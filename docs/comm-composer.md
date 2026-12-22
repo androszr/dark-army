@@ -325,18 +325,20 @@ several-question answer draw none). Daemon side and refusals:
 
 ## His replies read aloud (21 Dec 2026)
 
-`plans/2026-12-21-chief-replies-read-aloud.md`. Behind a per-device switch,
-**off by default**, the Chief Agent's next reply after a line the person
-*spoke* is read aloud by the system's on-device voice (`AVSpeechSynthesizer`,
-default voice for the device language, no network). A typed line never makes
-him speak. Mac: Settings ▸ General ▸ *Talk by voice* ▸ *Read the Chief Agent's
-replies aloud*, preference `speak_replies` (new key, read as `is True`, carried
-in the context push, set by the panel action `set_speak_replies`; not
-proposable). Phone: `@AppStorage("voice.speakReplies")` on the Menu screen
-(`docs/phone-contract.md`).
+`plans/2026-12-21-chief-replies-read-aloud.md`. **The Mac only for now.**
+Behind a switch, **off by default**, the Chief Agent's next reply after a line
+the person *spoke* is read aloud by the system's on-device voice
+(`AVSpeechSynthesizer`, default voice for the device language, no network). A
+typed line never makes him speak. Settings ▸ General ▸ *Talk by voice* ▸ *Read
+the Chief Agent's replies aloud*, preference `speak_replies` (new key, read as
+`is True`, carried in the context push, set by the panel action
+`set_speak_replies`; not proposable). The phone does not read aloud for now:
+Swift 6.4.2's optimiser crashes compiling that code (runs 51001987667 and
+51008985301), so it was removed from the phone app (`docs/phone-contract.md`).
 
 **The shared rule** is `CommChat`'s *Spoken replies* extension, byte-equal on
-both clients and run under `swiftc` by `test_spoken_replies.py`. `speakable`
+both clients (the phone's copy stays unused, for the Mac's sake) and run under
+`swiftc` by `test_spoken_replies.py`. `speakable`
 drops HTML comments, fenced code (one "There is code in the chat."), tables,
 link targets, URLs ("a link"), paths and file names; `spokenReply` is his
 **last** agent turn after the line; `speechScript` cuts to four sentences or 400
@@ -351,9 +353,9 @@ bubble (`TalkController.speakBubble`; the bubble's timer is held while he is
 read and a "reading aloud" mark shows; x, Escape or the key again stops it) and
 the Chief chat (`MissionChatPane.speakLoop`, **Stop reading** above the
 composer, the one added `.clickable()`). **Barge-in.** The voice stops before
-any microphone listens (`TalkController.pressed`, `ChiefTalkModel.begin`, and on
-the phone `DictationEngine.start`), so it never hears itself. One voice per
-device; a newer reply replaces an older. **Event.** `reply_spoken {surface:
+any microphone listens (`TalkController.pressed`, `ChiefTalkModel.begin`), so
+it never hears itself. One voice; a newer reply replaces an older. **Event.**
+`reply_spoken {surface:
 bubble | chat, ended: finished | stopped | barged | dismissed | replaced |
 expired | cancelled, cut, code, question, duration_seconds}`, never the words.
 What no test sees: sound out of the speakers and how fast it stops.

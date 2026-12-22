@@ -57,14 +57,6 @@ struct CommView: View {
     /// The microphone was started by a talk link (Control Center, the widget):
     /// the next stop runs the release decision (`mode: armed`).
     @State private var armedTalk = false
-    /// His reply read aloud after a line spoken into this chat
-    /// (`voice.speakReplies`, off by default, this device only): armed by a
-    /// spoken send or pick, disarmed by a typed line or leaving the tab.
-    @AppStorage("voice.speakReplies") private var speakReplies = false
-    @State private var speakArm: CommChat.SpeakArm?
-    /// The wait for his reply to the armed line; one at a time.
-    @State private var speakWait: Task<Void, Never>?
-    @ObservedObject private var speaker = ReplySpeaker.shared
     /// The draft as it stood when listening began: a spoken pick clears only
     /// what the hold added.
     @State private var preHold = ""
@@ -296,16 +288,10 @@ struct CommView: View {
             } else {
                 arm.disarm()
                 composerFocused = false
-                stopReading(.dismissed)
             }
-        }
-        .onChange(of: speakArm) { _, armed in
-            speakWait?.cancel()
-            speakWait = armed == nil ? nil : Task { @MainActor in await speakLoop() }
         }
         .onDisappear {
             arm.disarm()
-            stopReading(.dismissed)
         }
         .onChange(of: mission.tabs.map(\.id)) { _, ids in
             // The vanish rule first (byte-pinned), then a terminal opened
@@ -687,10 +673,6 @@ struct CommView: View {
                 .padding(.horizontal, 14)
             stagedStrip
                 .padding(.horizontal, 14)
-            if chief, speaker.speaking {
-                speakingRow
-                    .padding(.top, 6)
-            }
             if chief {
                 chiefRow
                     .padding(.top, 6)
@@ -864,30 +846,6 @@ struct CommView: View {
         .buttonStyle(.plain)
         .disabled(uploading || staged.count >= CommAttach.maxPhotos)
         .accessibilityLabel("Attach a photo or screenshot")
-    }
-
-    /// His reply is being read aloud: the mark, and Stop reading.
-    private var speakingRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "speaker.wave.2")
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.muted)
-                .accessibilityHidden(true)
-            Text(CommChat.speakingLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.muted)
-            Spacer(minLength: 0)
-            DecryptButton(action: { ReplySpeaker.shared.stop(.stopped) }) {
-                Text(CommChat.stopSpeakingLabel)
-                    .font(Theme.Text.meta.mono(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 12)
     }
 
     /// The Chief Agent tab's **Queue and Chat** switch, under his header.
@@ -1301,26 +1259,16 @@ struct CommView: View {
     /// person's bubble (`CommChat.Echo`), marked sent once the Mac took
     /// them, orange with the Mac's words if it refused; a chip is Send with
     /// the chip's question as the line.
-    @discardableResult
-    private func send(_ text: String, ownWords: Bool = true) -> Bool {
-        // A typed line never makes him speak: it ends an armed reading and
-        // any reading in progress. A spoken send arms after this, in `spoke`.
-        if chief {
-            if speakArm != nil {
-                speakArm = nil
-                ReplySpeaker.shared.noteUnspoken(.cancelled)
-            }
-            if speaker.speaking { ReplySpeaker.shared.stop(.stopped) }
-        }
+    private func send(_ text: String, ownWords: Bool = true) {
         // Line breaks survive (`message`, as the Mac sends): the daemon's
         // text route fences them as one bracketed paste for both doors.
         let line = CommRules.message(from: text)
         let sid = activeSessionId
         let photos = text == draft ? staged : []
         // Over the cap is refused in words, never clamped.
-        if text == draft, overCap { say(CommRules.overCapLine(length: draftLength), for: terminalTab); return false }
+        if text == draft, overCap { say(CommRules.overCapLine(length: draftLength), for: terminalTab); return }
         guard !line.isEmpty || !photos.isEmpty, !sid.isEmpty,
-              CommRules.canAsk(status: status) else { return false }
+              CommRules.canAsk(status: status) else { return }
         note = ""
         let echo = CommChat.Echo(id: UUID().uuidString,
                                  text: CommAttach.echoText(line, photos: photos.count),
@@ -1388,7 +1336,6 @@ struct CommView: View {
             if result.ok { held[at].taken = true } else { held[at].refusal = result.detail }
             echoes[sid] = held
         }
-        return true
     }
 
     /// A hold's release was decided, so the engine stopping under it is not
@@ -1425,10 +1372,6 @@ struct CommView: View {
             singleChoiceOptions: single?.options ?? [])
         if !byPerson, outcome != .empty { outcome = .keep }
         let word: String
-        // The journal's next turn, as the Mac takes it: never behind the
-        // turns held, never behind the cursor.
-        let heldBaseline = max(client.conversationCache.nextSeq(activeSessionId),
-                               (client.conversationCache.turns(activeSessionId).map(\.seq).max() ?? -1) + 1)
         switch outcome {
         case .empty:
             word = "empty"
@@ -1439,23 +1382,17 @@ struct CommView: View {
                     : ChiefTalkRules.notReadyLine, for: terminalTab)
         case .send:
             word = "sent"
-            if send(draft) {
-                armReading(baseline: heldBaseline, picked: false, answered: "")
-            }
+            send(draft)
         case .other:
             // Answers his open question in the person's own words: `send`
-            // routes the line to the own-words write while it is open. His
-            // next reply is read like a pick's, past the question it answered.
+            // routes the line to the own-words write while it is open.
             word = "other"
-            if send(draft), let asked = single {
-                armReading(baseline: heldBaseline, picked: true, answered: asked.id)
-            }
+            send(draft)
         case .pick(let index):
             word = "picked"
             // Only what the hold added goes; what was typed before stays.
             draft = preHold
             guard let asked = single, !activeSessionId.isEmpty else { break }
-            armReading(baseline: heldBaseline, picked: true, answered: asked.id)
             let sid = activeSessionId
             Task { @MainActor in
                 let refusal = await AnswerBox.pickByVoice(index: index, question: asked,
@@ -1464,66 +1401,6 @@ struct CommView: View {
             }
         }
         PhoneAnalytics.shared.chiefTalked(entry: entry, mode: mode, outcome: word)
-    }
-
-    /// Arm one reading of his next reply, for a spoken send or pick, when the
-    /// switch is on.
-    private func armReading(baseline: Int, picked: Bool, answered: String) {
-        guard chief, speakReplies else { return }
-        // A second spoken line replaces the first arm, recorded as cancelled.
-        if speakArm != nil { ReplySpeaker.shared.noteUnspoken(.cancelled) }
-        speakArm = CommChat.SpeakArm(baseline: baseline,
-                                     armedAt: Date().timeIntervalSince1970,
-                                     picked: picked, answeredQuestion: answered)
-    }
-
-    /// Wait for his reply to the armed line, then read it once.
-    private func speakLoop() async {
-        while !Task.isCancelled, speakStep() {
-            try? await Task.sleep(for: .seconds(CommChat.speakPoll))
-        }
-    }
-
-    /// One look at the armed line; true while it still waits. Kept out of the
-    /// async loop: Swift 6.4.2's optimiser crashes on the arm held in there.
-    private func speakStep() -> Bool {
-        guard let arm = speakArm else { return false }
-        // The switch went off while armed: nothing is said.
-        guard speakReplies else {
-            speakArm = nil
-            ReplySpeaker.shared.noteUnspoken(.cancelled)
-            return false
-        }
-        let turns = client.conversationCache.turns(activeSessionId).map {
-            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
-        }
-        let open = row?.0.questionList.first.map {
-            CommChat.SpeakQuestion(id: $0.id, text: $0.text, options: $0.options)
-        }
-        switch CommChat.speakDue(arm: arm, turns: turns, working: status == "thinking",
-                                 question: open, now: Date().timeIntervalSince1970,
-                                 micOpen: DictationEngine.shared.activeField != nil) {
-        case .speak(let script):
-            speakArm = nil
-            ReplySpeaker.shared.speak(script)
-            return false
-        case .expire:
-            speakArm = nil
-            ReplySpeaker.shared.noteUnspoken(.expired)
-            return false
-        case .wait:
-            return true
-        }
-    }
-
-    /// Leaving the tab or the app: drop an armed reading and quiet the voice.
-    private func stopReading(_ why: SpokenEnd) {
-        guard chief else { return }
-        if speakArm != nil {
-            speakArm = nil
-            ReplySpeaker.shared.noteUnspoken(why)
-        }
-        ReplySpeaker.shared.stop(why)
     }
 
     /// The pair's End: the one press that ends Lead Agents.
