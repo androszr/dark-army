@@ -1157,6 +1157,13 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
 HELD_EXCERPT_CHARS = 80
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
+#: Questions remembered as told per tab (`told` in `chief-lines.json`), and
+#: replies remembered as sent per tab (memory only).
+MAX_TOLD_PER_TAB = 8
+MAX_REPORTED_PER_TAB = 8
+#: A turn that ended on the words it held before the hand-off gets this long
+#: to show a new report before the hand-off is closed silently.
+ANSWER_SETTLE_SECONDS = 30
 
 _DELEGATION_HEAD_RE = re.compile(
     r"^From Bob, the Chief Agent, on the person's behalf, to "
@@ -1175,6 +1182,16 @@ def ask_digest(words) -> str:
         return ""
     block = " ".join(text[b.start:b.end].split())
     return hashlib.sha256(block.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def report_digest(words) -> str:
+    """Sixteen hex characters naming a report: the SHA-256 of its
+    whitespace-folded text, `""` for none. The same reply is the same reply
+    however it is spaced."""
+    text = " ".join(str(words or "").split())
+    if not text:
+        return ""
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
 def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
@@ -1235,7 +1252,7 @@ def load_lines(path) -> dict:
     bad entry are skipped, and a missing or damaged file reads as empty with
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
-    out = {"queued": {}, "delivered": {}, "fresh": True}
+    out = {"queued": {}, "delivered": {}, "told": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1256,6 +1273,14 @@ def load_lines(path) -> dict:
         for sid, digest in delivered.items():
             if isinstance(sid, str) and isinstance(digest, str) and digest:
                 out["delivered"][sid] = digest
+    told = raw.get("told")
+    if isinstance(told, dict):
+        for sid, digests in told.items():
+            if not isinstance(sid, str) or not isinstance(digests, list):
+                continue
+            kept = [x for x in digests if isinstance(x, str) and x]
+            if kept:
+                out["told"][sid] = kept[-MAX_TOLD_PER_TAB:]
     return out
 
 
@@ -1264,12 +1289,17 @@ def save_lines(path, data: dict) -> None:
     Raises `OSError`; the caller decides how loud to be."""
     delivered = dict(list((data.get("delivered") or {}).items())
                      [-MAX_DELIVERED_ASKS:])
+    told = {sid: [str(x) for x in digests][-MAX_TOLD_PER_TAB:]
+            for sid, digests in list(
+                (data.get("told") or {}).items())[-MAX_DELIVERED_ASKS:]
+            if isinstance(digests, (list, tuple)) and digests}
     paths.atomic_write_json(path, {
         "v": 1,
         "queued": {tab: [dict(e) for e in items]
                    for tab, items in (data.get("queued") or {}).items()
                    if items},
-        "delivered": delivered})
+        "delivered": delivered,
+        "told": told})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------
