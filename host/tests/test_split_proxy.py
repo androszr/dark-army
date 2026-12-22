@@ -459,7 +459,8 @@ def test_the_account_wrap_applies_the_split_after_the_account(daemon):
     daemon._split_proxy = _Serving()
     daemon.launch_accounts_enabled = False
     out, label = _run(daemon._account_wrap("claude", ["/x/claude", "p"]))
-    assert label == "" and out[0] == "/usr/bin/env" and out[-2:] == ["/x/claude", "p"]
+    assert label == "" and out[0] == "/usr/bin/env"
+    assert out[-3:] == ["/x/claude", "--remote-control=", "p"]
     # a local launch is never split
     out, _ = _run(daemon._account_wrap("claude", ["/x/claude", "p"],
                                        local="gemma4:31b"))

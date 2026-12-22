@@ -240,6 +240,9 @@ async def test_happy_path_a_card_run_is_handed_to_the_other_account(world):
     assert not argv[-1].startswith("-")
     assert w.spawned[0]["stamp"] == origin.stamp("card-start", w.cid, "")
     # The card moved to the new session, on the new account, column unchanged.
+    # Remote Control on the account it moves to, and the pane's name.
+    assert argv.count("--remote-control=") == 1
+    assert argv[argv.index("--name") + 1] == w.spawned[0]["name"]
     new_sid = argv[argv.index("--session-id") + 1]
     card = w.store.get(w.cid)
     assert card["session_id"] == new_sid and card["run_account"] == "Work"

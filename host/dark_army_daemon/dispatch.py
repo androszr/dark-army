@@ -59,9 +59,10 @@ Six properties, each with the specific thing it stops:
   the guard still tests the card's `root`, and only the terminal's `cwd` moves.
 
 * **argv only, and the prompt never touches a shell.** The executable comes from
-  `_EXECUTABLES`, a fixed allowlist; the card contributes exactly one element,
-  the prompt. Nothing is joined, quoted, interpolated, or handed to `/bin/sh` at
-  any point — there is no `subprocess` in this file at all. Dark Army's own pty
+  `_EXECUTABLES`, a fixed allowlist; the card contributes the prompt, always
+  last, and on a Claude launch its title, as `--name`'s value
+  (`with_session_name`). Nothing is joined, quoted, interpolated, or handed to
+  `/bin/sh` at any point — there is no `subprocess` in this file at all. Dark Army's own pty
   host spawns the argv directly. The prompt is **untrusted**: an agent may have
   written it through the channel's card tool. The Terminal app launcher
   (`spawn_terminal_app`) keeps the property: Terminal can only run a shell
@@ -986,7 +987,8 @@ def adhoc_argv(tool: str, executable: str) -> list:
 
     One element, and the property that buys is the whole reason this is a
     function rather than `argv_for(tool, exe, "")`. This module's fifth bound
-    says "the card contributes exactly one element (the prompt, always last)";
+    says "the card contributes the prompt, always last, and its title as
+    `--name`'s value";
     an ad-hoc launch contributes **zero**. There is no `--` separator to get
     right, no `--model` off an untrusted store field, and no string at all for
     `prompt_refusal`, `_SUBCOMMANDS` or `MODELS` to judge — the only thing on
@@ -1057,14 +1059,16 @@ def argv_config_dir(argv) -> str:
 #: a following prompt (`/buildidea …` included) as the session's name. The
 #: `=` form carries an empty value in the same element, which the CLI's own
 #: parser maps to "on" (`k || true`, read off claude 2.1.332), so it can
-#: swallow nothing and may sit anywhere before the prompt.
+#: swallow nothing and may sit anywhere before the prompt. Added to every
+#: Claude session Dark Army starts, on Main and on every added account,
+#: except local-model and model-router sessions.
 REMOTE_CONTROL_FLAG = "--remote-control="
 
 
 def remote_control_argv(argv) -> list:
     """`argv` with `REMOTE_CONTROL_FLAG` straight after the executable, for
-    a Claude launch on an account whose sessions start with Remote Control
-    on (`launch_accounts.remote_control_for`). A constant element: the
+    every Claude launch whose account has not turned Remote Control off
+    (`launch_accounts.remote_control_for`, Main included). A constant element: the
     prompt is still one element and still last. An argv that already asks
     for Remote Control, or an empty one, comes back unchanged."""
     out = [str(a) for a in argv]
@@ -1547,9 +1551,13 @@ def with_session_name(tool: str, argv: list, name: str) -> list:
 
     The CLI's display name (prompt box, `/resume`, terminal title and the
     Remote Control session on the phone). `--name` takes exactly one value,
-    so it cannot swallow the prompt, which stays the last element. Codex and
-    Grok have no such flag and get `argv` back unchanged, as does an empty
-    name.
+    so it cannot swallow the prompt, which stays the last element, and a
+    name starting with a dash is still that value. Codex and Grok have no
+    such flag and get `argv` back unchanged, as does an empty name.
+
+    Claude Code reports the name back as the session's own, so a launch that
+    passes one for the app alone records it (`_note_launch_plan`'s
+    `launch_name`) and Dark Army's rows ignore it (`_session_name`).
     """
     if tool != "claude" or not name or not argv:
         return list(argv)

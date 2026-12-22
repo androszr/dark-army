@@ -66,6 +66,13 @@ def _arm_spawn(daemon_obj, monkeypatch, spawns=None):
 # --- refine_card ---------------------------------------------------------------
 
 
+def _planning_argv(prompt):
+    """A planning run of the default card: Remote Control on, the tab's name
+    for the Claude app, the prompt last."""
+    return ["/bin/claude", "--remote-control=", "--name",
+            "refine: do the thing", prompt]
+
+
 @pytest.mark.asyncio
 async def test_refine_honours_the_dispatch_preference(daemon, monkeypatch):
     """One switch: Refine is Dark Army starting a session, and a second toggle for
@@ -94,7 +101,7 @@ async def test_a_spawned_refine_leaves_the_card_in_prep(daemon, monkeypatch):
     _arm_spawn(d, monkeypatch, spawns)
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
-    assert spawns[0]["argv"] == ["/bin/claude", dispatch.refine_prompt(card)]
+    assert spawns[0]["argv"] == _planning_argv(dispatch.refine_prompt(card))
     got = store.get(card["id"])
     assert got["column_name"] == "prep"
     assert got["session_id"] == "" and got["link_state"] == ""
@@ -227,7 +234,7 @@ async def test_refine_strips_baked_in_attachment_paths_from_instructions(
     _arm_spawn(d, monkeypatch, spawns)
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
-    prompt = spawns[0]["argv"][1]
+    prompt = spawns[0]["argv"][-1]
     assert "look at this" in prompt
     assert "and plan" in prompt
     assert prompt.count(abs_path) == 1
@@ -268,7 +275,7 @@ async def test_refine_appends_attachment_paths_to_the_ship_line(
     _arm_spawn(d, monkeypatch, spawns)
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
-    prompt = spawns[0]["argv"][1]
+    prompt = spawns[0]["argv"][-1]
     assert prompt.startswith("/buildidea make the thing work")
     assert "Attached files (open with your file tools):" in prompt
     assert str(dest.resolve()) in prompt
@@ -287,7 +294,7 @@ async def test_refine_with_a_vanished_attachment_still_ships_the_idea(
     _arm_spawn(d, monkeypatch, spawns)
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
-    assert spawns[0]["argv"] == ["/bin/claude", dispatch.refine_prompt(card)]
+    assert spawns[0]["argv"] == _planning_argv(dispatch.refine_prompt(card))
 
 
 # --- the shared in-flight budget ----------------------------------------------
@@ -1392,10 +1399,8 @@ async def test_refine_ends_the_prompt_with_the_objective_block(daemon,
     _arm_spawn(d, monkeypatch, spawns)
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
-    assert spawns[0]["argv"] == [
-        "/bin/claude",
-        dispatch.refine_prompt(card) + dispatch.objective_block(card),
-    ]
+    assert spawns[0]["argv"] == _planning_argv(
+        dispatch.refine_prompt(card) + dispatch.objective_block(card))
     assert dispatch.objective_block(card).startswith(
         dispatch.OBJECTIVE_BLOCK_HEAD)
 
@@ -1410,7 +1415,7 @@ async def test_refine_with_an_empty_objective_is_argv_unchanged(daemon,
     _arm_spawn(d, monkeypatch, spawns)
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
-    assert spawns[0]["argv"] == ["/bin/claude", dispatch.refine_prompt(card)]
+    assert spawns[0]["argv"] == _planning_argv(dispatch.refine_prompt(card))
 
 
 # --- refine_cards: several Prep cards, one planning session --------------------
@@ -1450,7 +1455,8 @@ async def test_refine_cards_spawns_one_session_and_marks_every_card(
     assert ok, detail
     assert len(spawns) == 1
     assert spawns[0]["name"] == "Cipher · Stacked cards 3"
-    assert spawns[0]["argv"][1:3] == ["--name", "Cipher · Stacked cards 3"]
+    assert spawns[0]["argv"][1:4] == [
+        "--remote-control=", "--name", "Cipher · Stacked cards 3"]
     prompt = spawns[0]["argv"][-1]
     assert prompt.startswith("/buildidea batch:")
     for k, card in enumerate(cards, start=1):
@@ -1774,7 +1780,8 @@ async def test_single_refine_argv_and_update_are_byte_identical(daemon,
     ok, detail = await d.refine_card(card["id"])
     assert ok, detail
     assert spawns == [{"root": "/tmp", "argv": [
-        "/bin/claude", "/buildidea make the thing work\n\nTitle: do the thing"
+        "/bin/claude", "--remote-control=", "--name", "refine: do the thing",
+        "/buildidea make the thing work\n\nTitle: do the thing"
         "\n\nInstructions:\ngo"], "name": "refine: do the thing"}]
     mine = [f for cid, f in updates if cid == card["id"]]
     assert len(mine) == 1

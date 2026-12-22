@@ -187,6 +187,9 @@ async def test_the_stamp_the_argv_and_the_folder(daemon, env):
     assert argv[start:start + len(rules)] == rules
     assert "Read" not in argv
     assert argv[argv.index("--name") + 1] == "Maintenance: Docs check"
+    # Runs on Main, with Remote Control on like every Claude session.
+    assert argv[1] == "--remote-control="
+    assert argv.count("--remote-control=") == 1
     assert origin.sentence("maintenance") == (
         "Dark Army opened this terminal for scheduled maintenance")
 
