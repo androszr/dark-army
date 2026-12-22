@@ -527,6 +527,12 @@ prompt keeps its name.
   (`ChiefPlacement.slot`); his header, the counts and the delegates' queue
   above it are unchanged, and every other view keeps his chat there. The queue
   and the tiles move in the column's one scroll; the panel has none of its own.
+  - **A tile's name, job and detail are selectable** (`FleetWords` draws
+    `ColumnText` in the tile's own letters), and web addresses in them open.
+    The tile's one button lies behind the words: a plain press on them or
+    beside them opens the agent, while a drag, a double click or a link does
+    not. A press on words waits out the double-click interval, and any newer
+    press in the fleet (`FleetWords.pressSubject`) drops it.
   - **One tile per live or recently finished agent**, never his own and never
     a cleared Lead tab's predecessor: face, name, the state mark and word
     (`run` / `wait` / `slp`), age, context, the job, and a third line (a
