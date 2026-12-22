@@ -199,6 +199,8 @@ The failures above are `card_start_failed`, `card_merge_blocked`,
 `session_errored` and `autopilot_merge_refused`. New failures follow the
 `<object>_failed` rule with an enum `reason`.
 
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
 | `away_outage_raised` | the away link has failed for five minutes and the panel's line appears (daemon) | `reason` (`no_answer` / `refused` / `error` / `no_pass` / `unconfigured` / `bad_address`), `notice` (bool: the notice was handed to the menu-bar app, which may still drop it: banners off or not authorized) | Does the away link still break unseen, and why? | live |
 | `away_outage_cleared` | that line goes, on recovery or Away access off (daemon) | `reason`, `duration_seconds` | For how long is the away link broken? | live |
 | `relay_address_refused` | a stored relay address that could never work is ignored, once per process and lane (daemon) | `lane` (`mailbox` / `socket`), `where` (`load` / `save`), `kept` (`last_good` / `none`) | Is anything still writing bad addresses? | live |
