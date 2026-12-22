@@ -511,6 +511,24 @@ KILL_SWITCH_ARM_SECONDS = 10.0
 ANNOUNCE_WAIT_PASSES = 10
 
 
+SETTINGS_SHRINK_IDENT = "dark-army.settings-shrink"
+SETTINGS_SHRINK_TITLE = "Dark Army's settings look much smaller than before"
+_SETTINGS_SHRINK_RESTORE = (
+    "To put it back, quit Dark Army and copy "
+    "~/.dark-army/preferences.json.prev over preferences.json.")
+
+
+def settings_shrink_body(finding) -> str:
+    """The launch notice's words, numbers only. The one place that names how
+    to put the copy back, so a one-press restore changes this function alone."""
+    if finding.reason == "unreadable":
+        return ("Dark Army could not read its settings file and started with "
+                f"the defaults. Its last good copy holds {finding.prev_keys} "
+                f"settings. {_SETTINGS_SHRINK_RESTORE}")
+    return (f"Dark Army started with {finding.live_keys} settings; its last "
+            f"good copy holds {finding.prev_keys}. {_SETTINGS_SHRINK_RESTORE}")
+
+
 def announce_should_wait(available: bool, authorized, waited: int) -> bool:
     """Whether the launch notice should hold for the authorization answer.
 
@@ -1407,6 +1425,34 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if not alerts:
             return
         callAfter(self._post_alerts, alerts)
+
+    def _post_settings_shrink_notice(self, finding) -> bool:
+        """Main thread. One banner for a launch that found the settings cut
+        down, then the memory so the next launch in that state stays quiet.
+        Not gated by `notification_banners`: that switch may be what was lost."""
+        posted = False
+        try:
+            posted = bool(self._notifier.post_notice(
+                SETTINGS_SHRINK_IDENT, SETTINGS_SHRINK_TITLE,
+                settings_shrink_body(finding)))
+        except Exception:
+            logger.warning("Could not post the settings notice", exc_info=True)
+        # Remembered whether or not a banner could be drawn: the log line was
+        # written, and a Mac with no bundle would otherwise retry for ever.
+        preferences.remember_shrink_warned(finding)
+        if self._daemon is None:
+            logger.debug("settings shrink event skipped: no daemon yet")
+        else:
+            try:
+                self._daemon.analytics().track(
+                    "preferences_shrink_warned",
+                    {"reason": finding.reason,
+                     "keys_dropped": preferences.keys_dropped_bucket(
+                         finding.dropped),
+                     "posted": bool(posted)})
+            except Exception:
+                logger.debug("settings shrink event failed", exc_info=True)
+        return posted
 
     def _post_alerts(self, alerts: list[dict]) -> None:
         """Main thread. Checked here rather than in `on_alerts` so the preference
@@ -5580,6 +5626,22 @@ def main():
     first = first_run.apply_first_run()
     LAUNCH_REPORT.set(launch_report.LOGIN_ITEM, first.login_status,
                       first.login_detail)
+    # Settings far smaller than their last-good copy (a wipe), found before
+    # the app reads them. Never fatal: a failed check is a log line.
+    try:
+        shrink = preferences.check_shrink_at_launch()
+    except Exception:
+        logger.warning("Settings launch check failed", exc_info=True)
+        shrink = None
+    if shrink is not None and not shrink.already_warned:
+        logger.warning(
+            "preferences: launch found %s holding %d keys where its "
+            "last-good copy holds %d (%s); restore by hand from %s",
+            paths.PREFS_PATH, shrink.live_keys, shrink.prev_keys,
+            shrink.reason, paths.PREFS_PREV_PATH)
+    elif shrink is not None:
+        logger.info("preferences: still %d keys short of the last-good copy "
+                    "(already reported)", shrink.dropped)
     # Hooks are judged by a before/after read around the ordinary conditional
     # install — the launch line must never say "installed" about an attempt.
     hooks_before = _hooks_current()
@@ -5725,6 +5787,24 @@ def main():
                                       self_restart.RESTARTED_BODY)
 
     rumps.Timer(_announce, 3.0).start()
+
+    if shrink is not None and not shrink.already_warned:
+        shrink_waited = [0]
+
+        def _announce_shrink(timer):
+            n = app._notifier
+            if announce_should_wait(n.available, n.authorized,
+                                    shrink_waited[0]):
+                shrink_waited[0] += 1
+                return
+            timer.stop()
+            try:
+                app._post_settings_shrink_notice(shrink)
+            except Exception:
+                logger.warning("Could not post the settings notice",
+                               exc_info=True)
+
+        rumps.Timer(_announce_shrink, 3.0).start()
 
     app.run()
 

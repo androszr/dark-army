@@ -53,7 +53,8 @@ FOLDERS = {
 #: it deletes and closes (`RowBars`). 40 since 20 Dec 2026: the dashboard's
 #: what-is-using-this-Mac box names its Expand / Collapse chevron on hover
 #: (`DashboardView`). 41 the same day: the right panel's Chief Agent banner
-#: says what a press opens (`ChiefBanner`).
+#: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
+#: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
@@ -63,7 +64,6 @@ HELP_SITES = {
     "DashboardView.swift": 1,
     "DependencyEditor.swift": 1,
     "DraftsSheet.swift": 2,
-    "InboxView.swift": 2,
     "ProcessTable.swift": 4,
     "ProjectRail.swift": 6,
     "ProviderSwitch.swift": 2,
@@ -159,7 +159,6 @@ EXACT_COUNTS = (
     ("panel", "Triage.swift", None, "case toggleKeys", 1, True),
     ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "StopBar(", 1, True),
     ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "DeleteBar(", 1, True),
-    ("panel", "InboxView.swift", None, "Inbox.spokenLabel(", 1, True),
     # Two notes, one claim: focus gained and focus lost (a block count).
     ("panel", "KeyboardFocus.swift", "struct ClaimsKeyboardFocus: ViewModifier {",
      "FocusedControls.shared.note(", 2, True),

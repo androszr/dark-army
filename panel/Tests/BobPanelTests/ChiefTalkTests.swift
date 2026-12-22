@@ -10,6 +10,7 @@ private final class ChiefTransport: TalkTransport {
     var chiefReadings: [TalkMissionReading?] = []
     var typed: [(session: String, text: String)] = []
     var answers: [(session: String, id: String, index: Int)] = []
+    var ownWords: [(session: String, id: String, text: String)] = []
     var pages: [CommChatPage?] = []
     private var readIndex = 0
     private var pageIndex = 0
@@ -26,6 +27,11 @@ private final class ChiefTransport: TalkTransport {
     func answerQuestion(_ session: String, questionId: String, index: Int) async -> ActionResult {
         calls.append("answerQuestion")
         answers.append((session, questionId, index))
+        return ActionResult(ok: true, detail: "")
+    }
+    func answerQuestionInOwnWords(_ session: String, questionId: String, text: String) async -> ActionResult {
+        calls.append("answerQuestionInOwnWords")
+        ownWords.append((session, questionId, text))
         return ActionResult(ok: true, detail: "")
     }
     func terminalInput(session: String, text: String) async -> ActionResult {
@@ -146,14 +152,29 @@ final class ChiefTalkTests: XCTestCase {
         XCTAssertEqual(tracked.first { $0.0 == "talk_used" }?.1["outcome"] as? String, "picked")
     }
 
-    func testAnUnmatchedLineOnAnOpenQuestionIsRefusedAndNothingIsWritten() async {
+    func testAnUnmatchedLineOnAnOpenQuestionAnswersInOwnWordsAndTypesNothing() async {
         let controller = make()
         listener.transcript = "something else entirely"
         transport.chiefReadings = [reading(ready: true, questions: [question(["Go ahead", "Stand by"])])]
         controller.pressed()
         await controller.release()
+        XCTAssertEqual(transport.ownWords.count, 1)
+        XCTAssertEqual(transport.ownWords.first?.text, "something else entirely")
+        XCTAssertEqual(transport.ownWords.first?.id, "q1")
         XCTAssertTrue(transport.typed.isEmpty)
         XCTAssertTrue(transport.answers.isEmpty)
+        XCTAssertEqual(tracked.first { $0.0 == "talk_used" }?.1["outcome"] as? String, "other")
+    }
+
+    func testAnUnpickableAskIsRefusedAndNothingIsWritten() async {
+        let controller = make()
+        listener.transcript = "something else entirely"
+        transport.chiefReadings = [reading(ready: true, questions: [question(["Go ahead", "Stand by"], multi: true)])]
+        controller.pressed()
+        await controller.release()
+        XCTAssertTrue(transport.typed.isEmpty)
+        XCTAssertTrue(transport.answers.isEmpty)
+        XCTAssertTrue(transport.ownWords.isEmpty)
         XCTAssertEqual(controller.state.phase, .refused)
         XCTAssertEqual(controller.state.message, TalkRules.askingLine(.chief))
     }
@@ -170,12 +191,20 @@ final class ChiefTalkTests: XCTestCase {
     func testTheDecisionNeverTypesWhileAQuestionIsOpen() {
         let open = [question(["One", "Two"])]
         XCTAssertEqual(ChiefTalkDecision.after(words: "two", canAsk: true, questions: open), .pick(1))
-        XCTAssertEqual(ChiefTalkDecision.after(words: "banana", canAsk: true, questions: open), .keep)
+        XCTAssertEqual(ChiefTalkDecision.after(words: "banana", canAsk: true, questions: open), .other)
+        XCTAssertEqual(ChiefTalkDecision.after(words: "banana", canAsk: true, questions: [question([])]), .keep)
         XCTAssertEqual(ChiefTalkDecision.after(words: "hello", canAsk: true, questions: []), .send)
         XCTAssertEqual(ChiefTalkDecision.after(words: "hello", canAsk: false, questions: []), .keep)
         XCTAssertEqual(ChiefTalkDecision.after(words: "  ", canAsk: true, questions: []), .empty)
         XCTAssertEqual(ChiefTalkDecision.after(words: "one", canAsk: true,
                                                questions: [question(["One", "Two"], multi: true)]), .keep)
+    }
+
+    func testOwnWordsQuestionIsOnlyAOnePickOneAskWithOptions() {
+        XCTAssertNotNil(ChiefTalkPick.ownWordsQuestion([question(["One", "Two"])]))
+        XCTAssertNil(ChiefTalkPick.ownWordsQuestion([question(["One", "Two"], multi: true)]))
+        XCTAssertNil(ChiefTalkPick.ownWordsQuestion([question(["One"]), question(["Two"])]))
+        XCTAssertNil(ChiefTalkPick.ownWordsQuestion([]))
     }
 
     func testTheChatMicRefusesWhileTheGlobalHoldListens() {

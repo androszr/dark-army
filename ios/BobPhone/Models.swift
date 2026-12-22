@@ -549,6 +549,110 @@ struct MissionLocalOffer: Decodable, Equatable {
     }
 }
 
+// The person's question queue items sit here, beside `MissionSection`, not in
+// `ChiefAgent.swift`: the swiftc fixtures under `host/tests` compile `Models.swift`
+// with a short list of sources, and a type it names must be in that list.
+/// One question waiting on the person (`mission.chief_asks`,
+/// `plans/2026-12-21-chief-question-queue.md`): the Chief Agent's own Next, a
+/// Lead's closing question or a card waiting on a decision. The Mac decides
+/// the order, the lane and the group; the phone draws them as sent. No
+/// session id rides the wire, and every key decodes with a default.
+struct ChiefQueueItem: Decodable, Equatable, Identifiable {
+    struct Option: Decodable, Equatable {
+        var label = ""
+        var detail = ""
+
+        init(label: String = "", detail: String = "") {
+            self.label = label
+            self.detail = detail
+        }
+
+        enum CodingKeys: String, CodingKey { case label, detail }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            label = c.value(.label, "")
+            detail = c.value(.detail, "")
+        }
+    }
+
+    var id = ""
+    var who = ""
+    var question = ""
+    var about = ""
+    var options: [Option] = []
+    var at: Double = 0
+    /// `blocking`, `risky` or `next`; `blocking` from an older Mac.
+    var lane = "blocking"
+    var source = "delegate"
+    var group = ""
+    var groupLabel = ""
+    var groupBulk = false
+    var expiresAt: Double = 0
+    var cardId = ""
+
+    enum CodingKeys: String, CodingKey {
+        case id, who, question, about, options, at, lane, source, group
+        case groupLabel = "group_label"
+        case groupBulk = "group_bulk"
+        case expiresAt = "expires_at"
+        case cardId = "card_id"
+    }
+
+    init(id: String, who: String = "", question: String, about: String = "",
+         options: [Option] = [], at: Double = 0, lane: String = "blocking",
+         source: String = "delegate", group: String = "", groupLabel: String = "",
+         groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "") {
+        self.id = id
+        self.who = who
+        self.question = question
+        self.about = about
+        self.options = options
+        self.at = at
+        self.lane = lane
+        self.source = source
+        self.group = group
+        self.groupLabel = groupLabel
+        self.groupBulk = groupBulk
+        self.expiresAt = expiresAt
+        self.cardId = cardId
+    }
+
+    /// An entry with no id or no question is no entry: it throws, and the
+    /// section's lossy decode skips it.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        who = c.value(.who, "")
+        question = c.value(.question, "")
+        about = c.value(.about, "")
+        at = c.value(.at, 0)
+        lane = c.value(.lane, "blocking")
+        source = c.value(.source, "delegate")
+        group = c.value(.group, "")
+        groupLabel = c.value(.groupLabel, "")
+        groupBulk = c.value(.groupBulk, false)
+        expiresAt = c.value(.expiresAt, 0)
+        cardId = c.value(.cardId, "")
+        let raw: [ChiefQueueOptionLossy] = c.value(.options, [])
+        options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
+        guard !id.isEmpty, !question.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "an empty ask"))
+        }
+    }
+}
+
+struct ChiefQueueItemLossy: Decodable {
+    let item: ChiefQueueItem?
+    init(from decoder: Decoder) throws { item = try? ChiefQueueItem(from: decoder) }
+}
+
+struct ChiefQueueOptionLossy: Decodable {
+    let option: ChiefQueueItem.Option?
+    init(from decoder: Decoder) throws { option = try? ChiefQueueItem.Option(from: decoder) }
+}
+
 /// The `mission` section of the state (`BobDaemon.mission_snapshot`):
 /// whether Lead Agents — the Mac's one standing lead agent — is
 /// alive, which session it is and where it lives. `available` is
@@ -570,9 +674,13 @@ struct MissionSection: Decodable, Equatable {
     var mainName = ""
     /// What the + offers: Claude or the local model (`MissionLocalChoice`).
     var localOffer = MissionLocalOffer()
+    /// The person's question queue (`ChiefQueueItem`), in the Mac's order: `[]`
+    /// from an older Mac, and a malformed entry is skipped, never the section.
+    var chiefAsks: [ChiefQueueItem] = []
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
+        case chiefAsks = "chief_asks"
         case localOffer = "local_offer"
         case sessionId = "session_id"
         case openedAt = "opened_at"
@@ -602,6 +710,8 @@ struct MissionSection: Decodable, Equatable {
         openedAt = c.value(.openedAt, 0)
         tabs = (try? c.decodeIfPresent([MissionTab].self, forKey: .tabs)) ?? []
         mainName = c.value(.mainName, "")
+        let asks: [ChiefQueueItemLossy] = c.value(.chiefAsks, [])
+        chiefAsks = asks.compactMap(\.item)
         localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
                                              forKey: .localOffer)) ?? MissionLocalOffer()
     }
@@ -3122,6 +3232,9 @@ struct WorkRecord: Decodable, Equatable {
     var partnerTurns: Int?
     var partnerCostUsd: Double?
     var partnerWords = ""
+    /// The procedure line the Mac's daemon writes (`procedure_words`); empty
+    /// for a run that was not checked and for an older daemon.
+    var procedureWords = ""
 
     enum CodingKeys: String, CodingKey {
         case verdict, report, summary, files
@@ -3146,6 +3259,7 @@ struct WorkRecord: Decodable, Equatable {
         case partnerTurns = "partner_turns"
         case partnerCostUsd = "partner_cost_usd"
         case partnerWords = "partner_words"
+        case procedureWords = "procedure_words"
     }
 
     init(from decoder: Decoder) throws {
@@ -3175,6 +3289,7 @@ struct WorkRecord: Decodable, Equatable {
         partnerTurns = c.maybe(.partnerTurns)
         partnerCostUsd = c.maybe(.partnerCostUsd)
         partnerWords = c.value(.partnerWords, "")
+        procedureWords = c.value(.procedureWords, "")
     }
 }
 
@@ -4348,6 +4463,10 @@ struct RunHealth: Decodable, Equatable {
     var attempts = 0
     var returns = 0
     var fixRounds: Int?
+    /// Failed tool calls (quantised) and their most common kind, a closed key
+    /// `RunHealthLine.failureWord` spells; absent where not counted.
+    var failedCalls: Int?
+    var failedKind = ""
     /// The effort the running session itself reported (`stats.effort`), `""`
     /// where unknown or from an older daemon — drawn verbatim, never derived.
     var effort = ""
@@ -4363,6 +4482,8 @@ struct RunHealth: Decodable, Equatable {
         case tokensK = "tokens_k"
         case ctxPct = "ctx_pct"
         case fixRounds = "fix_rounds"
+        case failedCalls = "failed_calls"
+        case failedKind = "failed_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -4377,6 +4498,8 @@ struct RunHealth: Decodable, Equatable {
         attempts = c.value(.attempts, 0)
         returns = c.value(.returns, 0)
         fixRounds = c.maybe(.fixRounds)
+        failedCalls = c.maybe(.failedCalls)
+        failedKind = c.value(.failedKind, "")
         effort = c.value(.effort, "")
         attention = c.value(.attention, false)
         live = c.value(.live, false)

@@ -1366,6 +1366,73 @@ its weight (`CardActionWeight` does not name it), and nothing gates on it
   window and the phone's card screen; amber on sensitive. Measured by `risk`
   on `card_work_recorded` and `card_review_finished` (`docs/analytics.md`).
 
+### Did the run keep the procedure
+
+Dark Army reads a finished Claude run's own tool trail back, with no model, and
+writes down which of three rules CLAUDE.md says an agent MUST keep it kept
+(`procedure_check.py`, stdlib-only, information only: it gates nothing and
+raises no notification). Each rule answers `kept`, `missed` or
+`not_applicable`; the line counts only the applicable ones.
+
+- **The rules**, each tied to the CLAUDE.md sentence it enforces (a test pins the
+  table to the file): `impact_before_edit` (*MUST run impact before editing*:
+  an impact call before the run's first `Edit` / `MultiEdit` of a `.py` or
+  `.swift` file; not applicable with no such edit or no `.gitnexus` folder in
+  the card's main checkout), `detect_before_commit` (*MUST analyze graph
+  changes before committing*: every `git commit` has a `detect-changes` /
+  `detect_changes` call after the previous commit or the window's start; not
+  applicable with no commit or no `.gitnexus`), `close_out` (the
+  `close-out.sh` call at the end; not applicable on a shared session or
+  without the buildidea pack). The other MUST lines are listed in
+  `NOT_CHECKED` with a reason each: they are judgements, not calls.
+- **What counts.** A Bash command is split into its simple commands (quotes
+  respected, heredoc bodies dropped), and each is classified by the program it
+  runs, in order: `detect-changes && git commit` is a check then a commit, and
+  a commit message or an `echo` naming a check is text. A check call is
+  GitNexus's CLI, its `run.cjs`, a package runner or a shell running `gate.sh`,
+  with the `impact` (or `detect-changes` / `detect_changes`) subcommand, or an
+  MCP tool of a `gitnexus` server ending `impact` / `detect_changes`; it counts
+  when issued, errored or not (a failed call is card 2's figure). A commit is
+  `git [global options] commit`; a close-out is the shell running
+  `close-out.sh`, never a command that merely names it.
+- **Where it is read.** `_collect_work_record` calls `_procedure_reading` on
+  the executor: the session transcript plus its helpers' journals
+  (`<stem>/subagents/agent-*.jsonl`), streamed by
+  `tool_trail.read_calls_between` (at most 64 MiB a run, only lines carrying
+  `tool_use` parsed, merged by each line's timestamp). The window is the
+  run's start, or for a shared session `_card_window`'s (never widened). A
+  checkout with neither `.gitnexus` nor the buildidea pack can have no
+  applicable rule, so it is answered without finding or reading a transcript
+  (`calls: 0`, *no rule applied*): a missing transcript's search walks every
+  account's projects folder, and the card's worktree release waits on the
+  record.
+- **Not checked.** A Codex or Grok run, a missing transcript, an over-budget,
+  non-regular or NUL-carrying journal, more than 200 helper journals
+  (`tool_trail.MAX_HELPER_FILES`), or a shared card with no start yet
+  stores `''` and shows nothing: a partial trail never says "missed". Records
+  from before this shipped read the same.
+- **The stored shape** (`card_runs.procedure`, a DEFAULT column, no version
+  bump; the nightly Crew check reads it): JSON
+  `{"v": 1, "rules": {id: state}, "kept": n, "applicable": m, "calls": n}`.
+  `kept` and `applicable` are recomputed on every encode and decode; a rule id
+  from a newer build is kept. `run_for` decodes it to `procedure` (a dict or
+  `None`); it is deliberately not in `work_record.RECORD_KEYS`.
+- **The words.** `procedure_check.words`: `Procedure: 3 of 3 kept`,
+  `Procedure: 2 of 3 kept; missed: impact before edit` or
+  `Procedure: no rule applied to this run`, published as `procedure_words` at
+  both record reads (the card fetch's `work_record_full` and
+  `/api/work-record`). Both clients draw it verbatim under the partner line.
+- **The weekly figure.** `tools/retro.py` reads each card's stored reading off
+  `GET /api/work-record` and reports the share of runs that kept every
+  applicable rule, with a missed count per rule.
+- **Measured** by `procedure` and `procedure_missed` on `card_work_recorded`.
+- **Limits.** No per-symbol match, no shell edits (`sed -i`), `Write` is not an
+  edit, and an edit to a test file counts as a code edit like any other. A
+  run stopped before its end (a person's stop, a limit) reads close-out
+  `missed`. Commands are read lexically: a check inside `bash -c '…'` or a
+  script is not seen. Tests: `test_procedure_check.py`,
+  `test_tool_trail.py`, `test_retro_tool.py`.
+
 ### Notes on changed lines
 
 A person reading a finished card's changes in the card window can click a

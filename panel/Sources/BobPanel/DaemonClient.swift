@@ -790,7 +790,8 @@ final class DaemonClient: ObservableObject {
     }
 
     /// Choose an option of the `AskUserQuestion` a session is stopped on. The
-    /// daemon types digit-then-Enter into the session's own terminal — see
+    /// daemon types the option's digit alone into the session's own terminal
+    /// (the digit selects and submits on the pick-one widget) — see
     /// `BobDaemon.answer_question` for the route and the refusals. The
     /// question id rides along so an answer to a question that has since been
     /// dealt with at the terminal misses rather than landing on its successor.
@@ -798,6 +799,16 @@ final class DaemonClient: ObservableObject {
                         index: Int) async -> ActionResult {
         await post(["action": "answer_question", "session_id": session,
                     "question_id": questionId, "option_index": String(index)])
+    }
+
+    /// Answer a single pick-one question in the person's own words: the daemon
+    /// steps to the dialog's free-text row on the hosted screen, types them and
+    /// presses Enter (`other_text`, never with `option_index`). A 409 carries
+    /// the refusal in words.
+    func answerQuestionInOwnWords(_ session: String, questionId: String,
+                                  text: String) async -> ActionResult {
+        await post(["action": "answer_question", "session_id": session,
+                    "question_id": questionId, "other_text": text])
     }
 
     /// Answer every question of a dialog in one ordered burst — see

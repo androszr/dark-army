@@ -353,6 +353,10 @@ struct WorkRecord: Decodable, Equatable {
     /// older daemon, which decodes to nothing drawn.
     var partnerHandoffs = 0
     var partnerWords = ""
+    /// Which of the three CLAUDE.md procedure rules the run kept, the
+    /// daemon's own sentence (`procedure_words`), drawn verbatim. Empty for a
+    /// run that was not checked and for an older daemon: nothing is drawn.
+    var procedureWords = ""
 
     enum CodingKeys: String, CodingKey {
         case verdict, report, summary, files
@@ -372,6 +376,7 @@ struct WorkRecord: Decodable, Equatable {
         case shuntWords = "shunt_words"
         case partnerHandoffs = "partner_handoffs"
         case partnerWords = "partner_words"
+        case procedureWords = "procedure_words"
     }
 
     init(from decoder: Decoder) throws {
@@ -396,6 +401,7 @@ struct WorkRecord: Decodable, Equatable {
         shuntWords = c.value(.shuntWords, "")
         partnerHandoffs = c.value(.partnerHandoffs, 0)
         partnerWords = c.value(.partnerWords, "")
+        procedureWords = c.value(.procedureWords, "")
     }
 }
 
@@ -1664,6 +1670,10 @@ struct RunHealth: Decodable, Equatable {
     var attempts = 0
     var returns = 0
     var fixRounds: Int?
+    /// Failed tool calls (quantised) and their most common kind, a closed key
+    /// `RunHealthLine.failureWord` spells; absent where not counted.
+    var failedCalls: Int?
+    var failedKind = ""
     /// The effort the running session itself reported (`stats.effort`), `""`
     /// where unknown or from an older daemon — drawn verbatim, never derived.
     var effort = ""
@@ -1679,6 +1689,8 @@ struct RunHealth: Decodable, Equatable {
         case tokensK = "tokens_k"
         case ctxPct = "ctx_pct"
         case fixRounds = "fix_rounds"
+        case failedCalls = "failed_calls"
+        case failedKind = "failed_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -1693,6 +1705,8 @@ struct RunHealth: Decodable, Equatable {
         attempts = c.value(.attempts, 0)
         returns = c.value(.returns, 0)
         fixRounds = c.maybe(.fixRounds)
+        failedCalls = c.maybe(.failedCalls)
+        failedKind = c.value(.failedKind, "")
         effort = c.value(.effort, "")
         attention = c.value(.attention, false)
         live = c.value(.live, false)
