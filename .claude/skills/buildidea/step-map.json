@@ -426,6 +426,7 @@
     "bug scan",
     "conditional integration review",
     "conditional security review",
+    "one full run",
     "handoff"
    ],
    "start": "phase0",
@@ -612,8 +613,8 @@
      "recorded": false,
      "outcomes": {
       "fast": {
-       "next": "handoff",
-       "cite": "**fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 7"
+       "next": "full_run",
+       "cite": "**fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10"
       },
       "fast_floor": {
        "next": "panel",
@@ -642,11 +643,11 @@
        "integration",
        "security"
       ],
-      "join": "handoff"
+      "join": "full_run"
      },
      "outcomes": {
       "done": {
-       "next": "handoff",
+       "next": "full_run",
        "cite": "Wait for all."
       }
      }
@@ -752,6 +753,29 @@
       "skipped": {
        "next": "panel",
        "cite": "A genuinely unnecessary stage is skipped with its reason.",
+       "source": ".claude/skills/buildidea/references/common.md"
+      }
+     }
+    },
+    {
+     "id": "full_run",
+     "kind": "script",
+     "phase": "Phase 6.10",
+     "source": ".claude/skills/buildidea/references/implement.md",
+     "anchor": "Phase 6.10: the one full run",
+     "inputs": [
+      "delta"
+     ],
+     "pass": "gate.sh reuse pytest-full answers REUSE and the closing pass passes",
+     "recorded": false,
+     "outcomes": {
+      "green": {
+       "next": "handoff",
+       "cite": "gives the final verdict"
+      },
+      "red": {
+       "next": "verify",
+       "cite": "The full run is red after the reviews (Phase 6.10)",
        "source": ".claude/skills/buildidea/references/common.md"
       }
      }
