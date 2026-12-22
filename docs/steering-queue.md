@@ -42,6 +42,10 @@ the agent detail lists them (see the section on the agent detail, below).
 | `stuck_nudge` (the stuck-turn nudge's one fixed channel sentence, `_stuck_nudge_now`) | no | never (the policy re-decides next turn) | none |
 | `permission_key` (Grok's digit), `raw` keys | no | never | none |
 
+A Chief Agent hand-off that replaces earlier ones is an ordinary `reply`
+typed mid-turn; the end-your-turn line to a waiting Lead goes as the briefing
+does (`_reply_to_hosted_terminal`) and is never replayed.
+
 The daemon's six acting places keep their contract: auto-compact is still
 decided on the executor and performed on the loop, now as a memory-only entry
 that is submitted and not awaited (a done-callback calls `note_failed` for a

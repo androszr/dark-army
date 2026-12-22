@@ -403,12 +403,14 @@ def test_the_panels_launch_window_is_the_daemons_delivery_wait():
 def test_the_panel_ages_the_launch_window_against_its_own_clock():
     """The snapshot's clock stands still while nothing changes, so a quiet
     fleet's rowless tab read "starting" long past the window."""
-    swift = (REPO / "panel/Sources/BobPanel/ChiefTeam.swift").read_text()
-    calls = re.findall(r"restingWords\(\s*openedAt:[^)]*asOf:([^)]*\)?)",
-                       swift.split("private func leadRow")[1])
-    assert calls, "leadRow draws no resting words"
+    panel = REPO / "panel/Sources/BobPanel"
+    view = (panel / "FleetTileView.swift").read_text()
+    calls = re.findall(r"rowlessWords\(\s*openedAt:[^)]*asOf:([^)]*\)?)", view)
+    assert calls, "the Lead tile draws no resting words"
     assert all("generatedAt" not in c for c in calls), calls
-    assert "TimelineView(.periodic" in swift
+    assert "TimelineView(.periodic" in view
+    rules = (panel / "FleetTiles.swift").read_text()
+    assert "ChiefTeamRules.restingWords(openedAt: openedAt, asOf: asOf)" in rules
 
 
 # --- a leftover registry file in another account's folder -------------------

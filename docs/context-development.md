@@ -66,6 +66,9 @@ cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cach
 # Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
+Real state is fenced (`tests/state_fence.py`): patch a missing name from a
+`-p` plugin, never a `sitecustomize.py` importing the daemon.
+
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
 Agent gates run at low priority through `.claude/skills/buildidea/low-priority.sh`;
 CI does not (`docs/machine-load.md`, *Agent suites at low priority*).

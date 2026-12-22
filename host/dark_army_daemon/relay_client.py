@@ -67,7 +67,9 @@ HEALTH_REPORT_SECONDS = 600.0
 #: `PUSH_SECRET` set. The panel draws each as its own sentence.
 HEALTH_NO_PASS = "no-pass"
 HEALTH_UNCONFIGURED = "unconfigured"
-_STANDINGS = (HEALTH_NO_PASS, HEALTH_UNCONFIGURED)
+#: The stored mailbox address could never work (`relay.address_ok`).
+HEALTH_BAD_ADDRESS = "bad-address"
+_STANDINGS = (HEALTH_NO_PASS, HEALTH_UNCONFIGURED, HEALTH_BAD_ADDRESS)
 #: A channel is **active** (held long-polls) while the last verified frame
 #: from the device (``relay.last_frame_at``, persisted) is inside this
 #: window, or the last buzz the mailbox accepted for it
@@ -229,12 +231,8 @@ def _fleet_usd(value):
 
 
 def _url_ok(url: str) -> bool:
-    """``https://`` only, with one stated exception: plain HTTP to loopback,
-    which is the test seam (a fake mailbox on 127.0.0.1) and cannot leak on
-    a network. ``relay.set_url`` already refuses storing anything else."""
-    if url.startswith("https://"):
-        return True
-    return url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
+    """`relay.address_ok`, the one rule for the mailbox address."""
+    return relay.address_ok(url, "https")
 
 
 def _next_gap(now: float, last_frame_at: float, last_push_at: float,
@@ -346,9 +344,11 @@ class RelayConnector:
         #: as a replay: the action ran, the phone reports failure.
         self._send_locks: dict[str, asyncio.Lock] = {}
         self._running = False
+        #: Called on the loop once a supervisor pass (the daemon's outage
+        #: check). No I/O belongs in it.
+        self.on_tick = None
         #: Refused frames by refusal code — a count, never a body.
         self.dropped: dict[str, int] = {}
-        self._warned_url = ""
         self._warned_no_pass = False
         #: Per-device away standing. Loop-owned; see ``health_snapshot``.
         self._health: dict[str, _Health] = {}
@@ -436,6 +436,13 @@ class RelayConnector:
                 for did in list(self._tasks):
                     if did not in wanted:
                         self._tasks.pop(did).cancel()
+                        # A forgotten phone's standing must not stay an outage.
+                        self._health.pop(did, None)
+                if self.on_tick is not None:
+                    try:
+                        self.on_tick()
+                    except Exception:
+                        logger.warning("relay tick failed", exc_info=True)
                 await asyncio.sleep(SUPERVISE_SECONDS)
         except asyncio.CancelledError:
             raise
@@ -466,10 +473,11 @@ class RelayConnector:
                     return  # forgotten mid-run: the channel goes silent
                 url = relay.get_url()
                 if not url or not _url_ok(url):
-                    if url and url != self._warned_url:
-                        self._warned_url = url
-                        logger.warning(
-                            "relay address refused: must start with https://")
+                    if url or relay.address_refused("mailbox"):
+                        self._note_bad_address(device_id)
+                    else:
+                        # Never set, or cleared by the person: no standing.
+                        self._health.pop(device_id, None)
                     await asyncio.sleep(RETRY_SECONDS)
                     continue
                 chan = relay.channel_id(key)
@@ -1198,6 +1206,13 @@ class RelayConnector:
         health.last_report = health.since
         return True
 
+    def _note_bad_address(self, device_id: str) -> None:
+        """The stored address could never work. One WARNING a spell."""
+        if self._note_standing(device_id, HEALTH_BAD_ADDRESS):
+            logger.warning(
+                "relay channel: the stored relay address cannot work — set "
+                "it in Relay address…")
+
     def _note_no_pass(self, device_id: str) -> None:
         """No push password stored: nothing is sent. One WARNING a spell."""
         self._note_standing(device_id, HEALTH_NO_PASS)
@@ -1297,7 +1312,8 @@ class RelayConnector:
                 "failing_for": max(0.0, time.monotonic() - worst.since),
                 "last_ok_at": float(worst.last_ok_at),
             }
-        for state in (HEALTH_UNCONFIGURED, HEALTH_NO_PASS):
+        for state in (HEALTH_BAD_ADDRESS, HEALTH_UNCONFIGURED,
+                      HEALTH_NO_PASS):
             standing = [h for h in records if h.state == state]
             if standing:
                 first = min(standing, key=lambda h: h.since)

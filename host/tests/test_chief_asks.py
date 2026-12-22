@@ -71,13 +71,14 @@ async def test_two_asks_in_one_pass_queue_two_and_the_baseline_none(
     asks = d._chief_state()["open_asks"]
     assert {a["session_id"] for a in asks} == {"l1", "l2"}
     assert asks[0]["question"] == "Push that?" and len(asks[0]["options"]) == 3
-    # Asking again from the same session replaces its entry.
+    # A second question from the same session is kept beside the first.
     d._agents_snapshot_cache = _rows(
         l1="Question for the Chief Agent: Again?\n1. Yes", l2=ASK + "  ")
     await d._chief_pass(1020.0)
     asks = d._chief_state()["open_asks"]
-    assert len(asks) == 2
-    assert [a["question"] for a in asks if a["session_id"] == "l1"] == ["Again?"]
+    assert len(asks) == 3
+    assert sorted(a["question"] for a in asks if a["session_id"] == "l1") == [
+        "Again?", "Push that?"]
 
 
 async def _queued(d, monkeypatch):
@@ -92,32 +93,28 @@ async def _queued(d, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_delegation_to_the_asker_settles_its_entry(daemon, monkeypatch):
+async def test_a_delegation_to_the_asker_keeps_its_entry(daemon, monkeypatch):
     d, _store = daemon
     await _queued(d, monkeypatch)
     monkeypatch.setattr(d, "reply_to_session", AsyncMock(return_value=(True, "")))
     ok, detail = await d.chief_delegate("bob", "mission", "push it", tab="main")
     assert ok, detail
-    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l2"]
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == [
+        "l1", "l2"]
 
 
 @pytest.mark.asyncio
-async def test_running_vanishing_ttl_and_dismiss_settle(daemon, monkeypatch):
+async def test_only_dismiss_settles_not_running_vanishing_or_age(
+        daemon, monkeypatch):
     d, _store = daemon
     await _queued(d, monkeypatch)
     # l1 is typed to directly and runs again; l2's row is gone.
     d._agents_snapshot_cache = {"running": [{"session_id": "l1"}]}
     await d._chief_pass(1020.0)
-    assert d._chief_state()["open_asks"] == []
-    await _queued(d, monkeypatch)
-    d._agents_snapshot_cache = _rows(l1=ASK)       # l2 vanished
     await d._chief_pass(1030.0)
-    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l1"]
-    # Age settles nothing: a Blocking or Risky question never answers itself
-    # (`plans/2026-12-21-chief-question-queue.md`).
     await d._chief_pass(1030.0 + chief.DELEGATION_TTL_SECONDS + 1)
-    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l1"]
-    await _queued(d, monkeypatch)
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == [
+        "l1", "l2"]
     wire = d.chief_asks_snapshot()
     ok, _ = d.chief_ask_dismiss(wire[0]["id"])
     assert ok and len(d._chief_state()["open_asks"]) == 1
@@ -145,7 +142,7 @@ async def test_the_wire_carries_no_session_id(daemon, monkeypatch):
     assert set(wire[0]) == {
         "id", "who", "question", "about", "options", "at", "lane", "source",
         "group", "group_label", "group_bulk", "expires_at", "card_id",
-        "snoozed_until", "questions"}
+        "snoozed_until", "questions", "link", "ready"}
     assert wire[0]["about"] == "Done."
     assert "l1" not in json.dumps(wire) and "session" not in json.dumps(wire)
 

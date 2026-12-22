@@ -24,7 +24,8 @@ MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 
 MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane",
-                "FleetMapView", "AgentDetailPane", "BoardCardView", "BoardCardSheet")
+                "FleetMapView", "AgentDetailPane", "BoardCardView", "BoardCardSheet",
+                "FleetTileView")
 PHONE_SURFACES = ("ProcessTable", "NeedsYouView", "AgentDetailView", "BoardView")
 
 

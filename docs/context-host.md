@@ -366,6 +366,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     (`BOB_COMPANION_LOG_LEVEL=DEBUG`, `BOB_PANEL_TRACE=1` via `launchctl
     setenv`, relaunch). Rare lines stay unconditional.
 
+    Away address and outage: `docs/transport-contract.md`.
+
     **The LAN door and the relay are two sealed doors under one contract**,
     in full in `docs/transport-contract.md`. What must hold:
     `_handle_lan_client` (`0.0.0.0:19875`, preference `lan_access`, default
@@ -612,7 +614,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     0600 (`buzz-ledger.jsonl` among them), re-checked on a 60s interval
     rather than latched once per process
     (SQLite creates `history.db` on first connect, 0644, long after the first
-    call). `_restrict` never raises — a permission that could not be set is a
+    call). Tests: `refuse_real_state`.
+    `_restrict` never raises — a permission that could not be set is a
     log line, not a daemon that will not start. **Under pytest the whole
     directory moves**: `_home()` returns a temp folder when `running_under_pytest()`
     (`pytest` imported or `PYTEST_CURRENT_TEST` set), so every constant derived from it
@@ -796,7 +799,7 @@ hold:
   raw (`stop_failure_message`, riding on as `error_kind`); `confused`
   counts as attention only beside a card (`docs/session-state-contract.md`).
 - **A turn nobody is waiting on is parked**, suppressing **both** card and
-  state. Three reasons: live subagents and a session nobody has prompted
+  state. Four rungs: live subagents and a session nobody has prompted
   (`_parked_reason`, pure; `prompted` tested `is False`, so a session restored
   from `sessions.json` reads as prompted), plus **an async subagent still
   running** (`_async_subagent_reason` over `subagent_watch`, apart because it
@@ -805,11 +808,10 @@ hold:
   own transcript answers it: the path is composed from the hook's own
   `transcript_path`, stored **before** the card decision (`.` mangles to `-`
   too), and opened `O_NONBLOCK` on a regular-**fd** test, a hook having chosen
-  that name. The reading is whether the file **moved since the last look** —
-  its stop hook first, then the mtime that look saw, stored back so a
-  finished child releases its parent at the next decision and not in 15
-  minutes — never the shape of its last line (many finished children write no
-  `end_turn`); both markers survive as an early release only. **A fourth
+  that name. The row and the rung share one helper reader, the daemon asks
+  again about a held turn itself, and a plain-prose question can be held
+  while a helper's own command runs, at most 60 minutes (rules and bounds:
+  `docs/session-state-contract.md`, *Parked turns*). **A fourth
   rung is the shell's version of the third** (`_background_task_reason`
   over `background_watch`): a `Bash` run in the background returns at once
   and the harness ends the turn, to resume the session itself when the
@@ -881,9 +883,9 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   when it has stopped; `docs/session-state-contract.md`, *A goal's thread
   wakes a card by name*), and the Chief Agent's briefing
   (`daemon_chief.py`: Dark Army's own `BRIEFING` lines, pushed as one
-  `kind="fleet"` channel event into the Chief Agent's own session, and a
-  coordinated card's milestone into its Lead Agents tab through his
-  delegate line; `docs/chief-agent.md`).
+  `kind="fleet"` channel event into his session, a coordinated card's
+  milestone into its Lead tab through his delegate line, and a stop line to a
+  waiting Lead; `docs/chief-agent.md`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
