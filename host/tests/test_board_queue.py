@@ -1644,10 +1644,10 @@ async def test_a_dependency_hold_in_one_project_leaves_another_alone(
 
 
 @pytest.mark.asyncio
-async def test_the_ninth_press_on_a_dependency_held_card_is_refused_in_the_stores_words(
+async def test_the_twenty_first_press_on_a_dependency_held_card_is_refused_in_the_stores_words(
         daemon, project, monkeypatch):
-    """`MAX_QUEUED_PER_PROJECT` stands: the ninth press is refused with the
-    store's sentence and the card is left with no `queue_state`."""
+    """`MAX_QUEUED_PER_PROJECT` stands: a press on a full queue is refused with
+    the store's sentence and the card is left with no `queue_state`."""
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
@@ -1663,6 +1663,34 @@ async def test_the_ninth_press_on_a_dependency_held_card_is_refused_in_the_store
                       "cards queued")
     assert store.get(card["id"])["queue_state"] == ""
     assert opened == []
+
+
+@pytest.mark.asyncio
+async def test_the_ninth_to_twentieth_press_queues_and_the_twenty_first_says_20(
+        daemon, project, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    cards = [_make(store, root=str(project), title=f"card {i}",
+                   plan_path=_plan(project, f"p{i}", ["host/a.py"]))
+             for i in range(22)]
+    ok, detail = await d.dispatch_card(cards[0]["id"])
+    assert ok, detail
+
+    for n, card in enumerate(cards[1:21], start=1):
+        ok, detail = await d.dispatch_card(card["id"])
+        assert not ok
+        assert store.get(card["id"])["queue_state"] == "queued", (n, detail)
+
+    ok, detail = await d.dispatch_card(cards[21]["id"])
+    assert not ok
+    assert detail == "bob already has 20 cards queued"
+    assert store.get(cards[21]["id"])["queue_state"] == ""
+    # The repeat press names the place, to the end of the line.
+    for index, word in ((9, "ninth"), (20, "twentieth")):
+        ok, detail = await d.dispatch_card(cards[index]["id"])
+        assert detail == _already_queued_reason(index, True)
+        assert f"{word} in line" in detail
 
 
 @pytest.mark.asyncio

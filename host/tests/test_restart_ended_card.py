@@ -156,8 +156,11 @@ async def test_handoff_start_works_on_an_ended_card(
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
     card = _ended(store, project)
-    ok, detail, _title = await d._handoff_card(action, {"card_id": card["id"]})
+    monkeypatch.setattr(d, "_lead_may", lambda sid, card: (True, "handed"))
+    ok, detail, _title, via, refused = await d._handoff_card(
+        action, {"card_id": card["id"]}, "lead-main")
     assert ok, detail
+    assert (via, refused) == ("handed", False)
     assert len(opened) == 1
 
 

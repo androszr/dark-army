@@ -220,6 +220,21 @@ final class CommComposerSupportTests: XCTestCase {
                        "the follow's own animation towards the end is not the reader leaving")
     }
 
+    func testAScrollDuringGrowthIsTheReaderLeaving() {
+        typealias F = CommFollowsBottom
+        let rest = F.Spot(height: 1000, gap: 14, frame: 600)
+        XCTAssertEqual(F.step(old: rest, new: .init(height: 1080, gap: 134, frame: 600),
+                              following: true), .reader(atBottom: false),
+                       "a larger gap than the growth explains")
+        XCTAssertEqual(F.step(old: rest, new: .init(height: 1080, gap: 110, frame: 600),
+                              following: true), .reader(atBottom: false),
+                       "even a small scroll as the reply grows")
+        XCTAssertEqual(F.step(old: rest, new: .init(height: 1000, gap: 40, frame: 574),
+                              following: true), .follow, "a bar taking room above is followed")
+        XCTAssertEqual(F.step(old: rest, new: .init(height: 970, gap: 14, frame: 600),
+                              following: true), .follow, "content shrinking is followed")
+    }
+
     func testTheWorkingRowsClockAndVerb() {
         XCTAssertEqual(CommWorkingRow.clock(9.7), "9s")
         XCTAssertEqual(CommWorkingRow.clock(125), "2m 05s")

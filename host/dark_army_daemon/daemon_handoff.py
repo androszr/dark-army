@@ -994,11 +994,17 @@ class HandoffMixin:
                 logger.debug("hand-off board publish failed", exc_info=True)
             return True, ""
         if ep.kind == "mission":
+            self._permission_move(
+                "main", str((self._mission or {}).get("handle") or ""),
+                str(spawned.get("handle") or ""), new_sid)
             self._mission = {**dict(self._mission or {}),
                              "handle": spawned.get("handle", ""),
                              "session_id": new_sid}
         elif ep.kind == "mission_tab":
             tab_id = ep.lineage.split(":", 1)[1]
+            self._permission_move(
+                tab_id, self._delegate_tab_handle(tab_id),
+                str(spawned.get("handle") or ""), new_sid)
             self._set_mission_extras([
                 {**e, "handle": spawned.get("handle", ""),
                  "session_id": new_sid} if e.get("id") == tab_id else e

@@ -1455,6 +1455,8 @@ struct HelperConversationPane: View {
     @State private var expanded: Set<Int> = []
     @State private var openRuns: Set<Int> = []
     @State private var atBottom = true
+    /// Says whether a finger is moving the list (`ChatFollowsBottom`).
+    @State private var keeper = ChatPlaceKeeper()
     /// A chip's picture, in its own sheet over this pane (`PicturePopup`).
     @State private var picture: PicturePick?
 
@@ -1541,14 +1543,24 @@ struct HelperConversationPane: View {
                     ForEach(shown) { item in
                         rowView(item)
                             .id(item.id)
-                            .onAppear { if item.id == shown.last?.id { atBottom = true } }
-                            .onDisappear { if item.id == shown.last?.id { atBottom = false } }
+                            // Before iOS 18 the last row is the only signal.
+                            .onAppear {
+                                if #unavailable(iOS 18), item.id == shown.last?.id { atBottom = true }
+                            }
+                            .onDisappear {
+                                if #unavailable(iOS 18), item.id == shown.last?.id { atBottom = false }
+                            }
                     }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .background(ChatPlaceProbe(keeper: keeper))
             }
+            .modifier(ChatFollowsBottom(atBottom: atBottom, keeper: keeper,
+                                        changed: { atBottom = $0 }) {
+                if let last = rows.last?.id { proxy.scrollTo(last, anchor: .bottom) }
+            })
             .onAppear {
                 if let last = rows.last?.id { proxy.scrollTo(last, anchor: .bottom) }
             }

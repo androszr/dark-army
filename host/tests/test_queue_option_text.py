@@ -49,7 +49,7 @@ async def test_the_picture_block_keeps_both_options_to_the_last_word(
 
     sent: list = []
 
-    async def send(bob, sid, target, text, label):
+    async def send(bob, sid, target, text, label, **kw):
         sent.append(text)
         return True, ""
 
@@ -256,3 +256,30 @@ async def test_the_daemon_reads_the_board_titles(daemon, monkeypatch):
         "bob", 'Start "Delete the old relay folder" now?')
     assert ok
     assert d.chief_asks_snapshot()[0]["lane"] == "blocking"
+
+
+@pytest.mark.asyncio
+async def test_a_leads_question_quoting_a_title_is_queued_beside_card_names(
+        daemon, monkeypatch):
+    """The lane reads the board's titles while the same item's card codes
+    become names: two readings of the board, one item."""
+    d, _store = daemon
+    board = {"cards": [{"id": "3751d995" + "a" * 24, "title":
+                        "Delete the old relay folder",
+                        "column_name": "backlog"}]}
+    # `_asked` starts from an empty board: this one stands on every pass.
+    ready = d._chief_pass
+
+    async def on_the_board(now):
+        d._board_state = board
+        return await ready(now)
+
+    monkeypatch.setattr(d, "_chief_pass", on_the_board)
+    await _asked(d, monkeypatch, l1=(
+        f'Done.\n\n{chief.ASK_MARKER} Start "Delete the old relay folder" '
+        "now?\n1. Yes: card 3751d995 goes first\n2. No: it waits\n"))
+    ask = next(w for w in d.chief_asks_snapshot() if "relay" in w["question"])
+    assert ask["lane"] == "blocking"
+    assert ask["options"][0]["label"] == "Yes"
+    assert '"Delete the old relay folder" goes first' in (
+        ask["options"][0]["detail"])

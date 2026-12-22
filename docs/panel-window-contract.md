@@ -820,8 +820,15 @@ dims, blocks and hides `widePane` alone, so the Chief column is never covered.
 **The layout (21 Dec 2026).** Headline; a 56pt strip of five counts (needs
 you, working, to review, spend, machine; `DashboardDense.cells`); the Map
 (`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt
-stack; then limits, machine (one line per reading) and the five sessions using
-this Mac most; below the fold the census and the local model. It fits a
+stack; then machine and the five sessions using this Mac most; below the fold
+the census and the local model. The stack is Needs you, Under way, Recently
+landed and the limits, drawn in the lists' own box, with a list's "show all" on
+its title line. The bottom row is three equal parts (`DashThirds`): machine
+takes two, one line per reading in two columns of at least 220pt (cpu, gpu,
+ram, chip (hottest) | net, battery, one per fan; `MachineChartRules.columns`),
+else one; under 744pt it sits above using this Mac. The chip and fan figures
+come from `machine_sensors.py` through the vitals history alone, never the
+`vitals` section. It fits a
 1440×900 window with the column at 400pt (`DashboardDense.foldBudget`); more
 than fits lengthens the page's one scroll. Needs you, Under way and Recently
 landed are back beside the Map (option A, 21 Dec 2026); the live fleet, Lead
@@ -835,7 +842,7 @@ opens the card window, armed where the board arms (`CardVerbRoute`,
 arms nothing is drawn in that window's header, and a Delete armed there is
 dropped. Recently landed offers Start only where the tile would
 (`DashboardDense.canStart`). Where the words no longer fit, the strip takes two
-lines and the limits box takes its own. A strip list holds 8 rows, then
+lines. A strip list holds 8 rows, then
 "N more on the board". Presses count `dashboard_item_pressed`.
 
 **The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
@@ -920,3 +927,14 @@ and the phone's byte-pins.
 - **Dismiss and Dismiss all are phone-only** (`inbox_ack`); the Mac's
   `inbox_dismiss*` verb values stay in `SessionVerb` and `SESSION_VERBS`.
 - Pinned by `test_chief_column_no_needs_you.py`.
+
+## The chat holds still under a reader (22 Dec 2026)
+
+Scrolled up, the window
+is held at the first drawn bubble (`CommChat.firstShown(bubbles:shown:heldFrom:)`)
+and `CommPlaceKeeper` keeps the topmost visible message at its height on screen
+through any layout change, a bar or a queued question above included, by moving
+the chat's own scroll just before the frame is committed. A button over the
+lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them to the
+newest; their own send and a session change go there too
+(`ChatHoldsStillTests`).
