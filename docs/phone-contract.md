@@ -1326,6 +1326,12 @@ long press on a reply raises Copy / Copy markdown / Share; a code block carries
 a 22 pt header with a copy button (44 pt target); a tapped bubble shows its time
 for 3 s; day dividers (`CommChat.startsDay`) and earlier messages loading at
 the top. A phone copy is counted nowhere.
+**Holding still (22 Dec 2026):** scrolled up, the message being read stays where
+it is on screen (`ChatPlaceKeeper`, the held window, the refresh line in room
+of its own above the chat); a permission or the keyboard no longer scrolls, and the button
+over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
+(`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
+reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
 
 The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
 also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;

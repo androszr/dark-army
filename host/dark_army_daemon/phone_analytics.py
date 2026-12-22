@@ -122,6 +122,9 @@ PHONE_EVENTS: dict = {
     "phone_comm_fold_expanded": {"kind": frozenset({
         "briefing", "handoff", "milestone", "review", "wake", "nudge", "account",
         "opening"})},
+    # The button over a chat scrolled up, the phone's side of the Mac's event.
+    "comm_newest_pressed": {"surface": frozenset({"phone"}),
+                            "kind": frozenset({"plain", "new", "needs_ok"})},
     # A press on a chat card in a phone chat.
     "phone_comm_card_action": {
         "kind": frozenset({"briefing", "question", "answer", "handoff",

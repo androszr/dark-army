@@ -104,8 +104,8 @@ def test_both_hide_modifiers_show_the_button_only_while_focused():
 def test_typing_scrolls_the_answer_box_above_the_keyboard():
     """25 Sep 2026: above a keyboard the reply box was a one-line strip
     whose SEND could not be reached. The conversation is one scrolling
-    page now, so nothing folds: the keyboard coming up scrolls the page
-    to the answer box. The terminal cover's keyboard does not count."""
+    page now, so nothing folds: the keyboard coming up scrolls a reader at
+    the foot to the answer box. The terminal cover's keyboard does not count."""
     text = _read(DETAIL)
     assert "if !keyboardUp {" not in text, "nothing folds with the keyboard now"
     assert "keyboardWillShowNotification" in text
@@ -119,7 +119,8 @@ def test_typing_scrolls_the_answer_box_above_the_keyboard():
     # The page is the Comm chat (`CommChatView`): it scrolls to its foot.
     conv = _read(PHONE / "CommChatView.swift")
     typing = conv.split(".onChange(of: typing) { _, up in", 1)[1].split(".onChange", 1)[0]
-    assert "guard up else { return }" in typing
+    # 22 Dec 2026: a reader scrolled up is left where they are.
+    assert "guard up, atBottom else { return }" in typing
     assert "scrollDown(proxy)" in typing
 
 

@@ -354,7 +354,7 @@ def test_swift_entries_equal_the_python_list():
 def test_swift_events_equal_the_allow_list_and_the_catalogue():
     literals = set()
     for path in (ROOT / "ios" / "BobPhone").rglob("*.swift"):
-        literals |= set(re.findall(r'track\("(phone_[a-z_]+)"', path.read_text(encoding="utf-8")))
+        literals |= set(re.findall(r'track\("((?:phone|comm)_[a-z_]+)"', path.read_text(encoding="utf-8")))
     assert literals == set(phone_analytics.PHONE_EVENTS)
     catalogue = (ROOT / "analytics" / "events.md").read_text(encoding="utf-8")
     for name in phone_analytics.PHONE_EVENTS:

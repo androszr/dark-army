@@ -195,6 +195,9 @@ PANEL_EVENTS: dict = {
                           "target": _set(COMM_TARGETS),
                           "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
+    # The button over a chat scrolled up (`plans/2026-12-22-chat-holds-still.md`).
+    "comm_newest_pressed": {"surface": _set(("mac",)),
+                            "kind": _set(("plain", "new", "needs_ok"))},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
     # A portrait on the org chart pressed

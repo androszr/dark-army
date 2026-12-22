@@ -879,6 +879,8 @@ carries a 2 px `CommChatLook.cyber` left edge for 2 s that then fades over
 motion cuts instead of fading. `CommChat.swift` stays byte-equal with the
 phone's (`test_comm_chat.py`).
 
+**The chat holds still under a reader:** `docs/panel-window-contract.md`.
+
 **The connection strip.** Two reads of `/api/conversation` in a row that fail
 (`CommChat.missesBeforeLost`) set `CommChatLog.linkDown` and lift the loading
 row; `CommLinkStrip` draws between the tab strip and the conversation a 26 px
