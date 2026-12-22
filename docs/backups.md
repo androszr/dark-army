@@ -149,11 +149,11 @@ files.
 
 Each launch also compares the file with `.prev` by the same more-than-three
 rule as a save (and treats an unreadable file as a trip). A trip writes one
-warning line to the log and shows one Dark Army notice naming the copy, once
-per `.prev`: the digest of the copy it warned about is remembered in
-`preferences-shrink-warned.json` (0600), and a healthy launch forgets it, so a
-later wipe is reported afresh. Nothing is restored automatically. An older
-build ignores the file.
+warning line to the log and shows one Dark Army notice pointing at the
+Settings row below, once per `.prev`: the digest of the copy it warned about
+is remembered in `preferences-shrink-warned.json` (0600), and a healthy launch
+forgets it, so a later wipe is reported afresh. Nothing is restored
+automatically. An older build ignores the file.
 
 ### Putting the last-good copy back from Settings
 

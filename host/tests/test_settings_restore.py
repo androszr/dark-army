@@ -275,9 +275,7 @@ def test_the_verb_is_on_no_door():
 @pytest.mark.parametrize("reason", ["shrank", "unreadable"])
 def test_the_launch_notice_points_at_the_row(reason):
     from dark_army_menubar import app as A
-    if not hasattr(A, "settings_shrink_body"):
-        pytest.skip("card 124ed1a0's notice has not landed")
     finding = type("F", (), {"reason": reason, "prev_keys": 40,
-                             "keys": 1, "dropped": 39})()
+                             "live_keys": 1, "dropped": 39})()
     body = A.settings_shrink_body(finding)
     assert SR.ROW_WORDS in body and "preferences.json.prev" not in body

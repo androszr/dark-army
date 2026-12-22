@@ -514,13 +514,12 @@ ANNOUNCE_WAIT_PASSES = 10
 SETTINGS_SHRINK_IDENT = "dark-army.settings-shrink"
 SETTINGS_SHRINK_TITLE = "Dark Army's settings look much smaller than before"
 _SETTINGS_SHRINK_RESTORE = (
-    "To put it back, quit Dark Army and copy "
-    "~/.dark-army/preferences.json.prev over preferences.json.")
+    f"To put it back, open {settings_restore.ROW_WORDS} and press it twice.")
 
 
 def settings_shrink_body(finding) -> str:
     """The launch notice's words, numbers only. The one place that names how
-    to put the copy back, so a one-press restore changes this function alone."""
+    to put the copy back: the Settings row that restores it in one press."""
     if finding.reason == "unreadable":
         return ("Dark Army could not read its settings file and started with "
                 f"the defaults. Its last good copy holds {finding.prev_keys} "
