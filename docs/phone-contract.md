@@ -2612,7 +2612,10 @@ An item with `questions` draws every part with its header, one pick or one
 typed line each, and a single **Send answers**, greyed until every part has an
 answer (`ChiefQueuePane.canSend`); the press posts `option_N` / `text_N`
 fields. An older phone's plain answer to such an item is refused by the Mac in
-words. The Mac's `ChiefQueueRules` and the phone's are tested against the same
+words. An item also carries `link` and `ready` (`""` from an older Mac): one
+button under the question, **Open · host** for an https link (`ChiefLink`,
+checked again on the phone, byte-equal to the Mac's) or **Open the card** for a
+card on the board, 44 points tall. The Mac's `ChiefQueueRules` and the phone's are tested against the same
 table; the daemon owns the choices, return times and order. What no
 test sees: the drawing and the round trip on a device.
 

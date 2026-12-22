@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import urllib.parse
 import time
 from datetime import datetime
 from typing import NamedTuple, Optional
@@ -65,13 +66,13 @@ DISALLOWED_TOOLS = ("AskUserQuestion",)
 #: person must decide; Status & next asks for next steps in his reply.
 ASK_RULE = (
     "Write the update as your reply's own text; words only in your "
-    "thinking never reach the person. Then stop, filing nothing, and ask "
-    "with dark_army_queue_ask (lane blocking or risky, recommendation "
-    "first) only when the person must decide: a STOP, a conflict or failed "
-    "check, a question a card or delegate cannot settle, or spending, "
-    "deleting or publishing. Never file next steps or a stand-by offer, "
-    "never ask again about what was answered or handed off, never use "
-    "AskUserQuestion.")
+    "thinking never reach the person. Then stop; ask with "
+    "dark_army_queue_ask (lane blocking or risky, recommendation first) "
+    "only when the person must decide: a STOP, a conflict or failed "
+    "check, a question no card or delegate can settle, spending, deleting "
+    "or publishing, or finished work to pick (ready). File no next steps "
+    "or stand-by offer, never re-ask what was answered or handed off, "
+    "never use AskUserQuestion.")
 
 #: Said in a briefing that carries a delegate's question: it is already in
 #: the person's queue, so he adds context and never asks it again.
@@ -728,6 +729,69 @@ def _tail_ok(lines: list, i: int, last: int, col: int,
     return True
 
 
+def _fenced(lines: list) -> tuple:
+    """`(pairs, skip)`: the fenced blocks of `lines`, paired from the end
+    (a tail can be cut after an opening fence), and every line inside one."""
+    fences = [i for i, row in enumerate(lines) if _FENCE_RE.match(row)]
+    pairs = []
+    if len(fences) % 2:
+        pairs.append((-1, fences[0]))
+        fences = fences[1:]
+    pairs += list(zip(fences[::2], fences[1::2]))
+    skip = set()
+    for o, c in pairs:
+        skip.update(range(max(o, 0), c + 1))
+    return pairs, skip
+
+
+#: How a Lead takes a question back, on its own line in its report:
+#: `Question withdrawn: <why>`, or `Question withdrawn ("<first words>"):
+#: <why>` when it has several open.
+WITHDRAW_MARKER = "Question withdrawn"
+_WITHDRAW_RE = re.compile(
+    r"^ {0,3}(?:[-*]\s+)?(?:\*\*|__|\*|_)?" + WITHDRAW_MARKER
+    + r"(?:\s*\(\s*[\"\u201c](.*?)[\"\u201d]\s*\))?"
+    r"\s*(?:\*\*|__|\*|_)?\s*(?::(.*))?\.?\s*$", re.I)
+
+
+def withdrawal(words) -> list:
+    """`[(first words, why)]` for each withdrawal line in a report, `[]` for
+    none. A line inside a fence, a quote, a table, an indented block or an
+    inline code span is only a mention. Pure; never raises."""
+    try:
+        lines = str(words or "").splitlines()
+        _pairs, skip = _fenced(lines)
+        out = []
+        for i, row in enumerate(lines):
+            if i in skip:
+                continue
+            m = _WITHDRAW_RE.match(row)
+            if not m:
+                continue
+            why = (m.group(2) or "").strip().strip("*_ ").strip()
+            out.append(((m.group(1) or "").strip(), why))
+        return out
+    except Exception:
+        return []
+
+
+def _fold(text) -> str:
+    text = str(text or "").replace("\u201c", '"').replace("\u201d", '"')
+    return " ".join(text.split()).strip(" \"'.\u2026?").casefold()
+
+
+def match_question(items, quote: str = ""):
+    """The one of `items` whose question starts with `quote`; with no quote,
+    the only one there is. `None` for no match or more than one."""
+    items = [i for i in items if isinstance(i, dict)]
+    want = _fold(quote)
+    if not want:
+        return items[0] if not str(quote or "").strip() and len(items) == 1 \
+            else None
+    hits = [i for i in items if _fold(i.get("question")).startswith(want)]
+    return hits[0] if len(hits) == 1 else None
+
+
 def ask_block(words):
     """The closing question block of a delegate's report as an `AskBlock`, or
     None when it does not end on one. The rule, in one place:
@@ -759,15 +823,7 @@ def ask_block(words):
         for row in lines:
             offs.append(pos)
             pos += len(row)
-        fences = [i for i, row in enumerate(lines) if _FENCE_RE.match(row)]
-        pairs = []
-        if len(fences) % 2:
-            pairs.append((-1, fences[0]))
-            fences = fences[1:]
-        pairs += list(zip(fences[::2], fences[1::2]))
-        skip = set()
-        for o, c in pairs:
-            skip.update(range(max(o, 0), c + 1))
+        pairs, skip = _fenced(lines)
         n = len(lines)
         if pairs and pairs[-1][1] == n - 1:
             o, c = pairs[-1]
@@ -836,7 +892,8 @@ def ask_line(target: str, words: str, label: str = "") -> str:
 
 
 #: The queue of questions waiting on the person (`state["open_asks"]`).
-MAX_OPEN_ASKS = 12
+#: Filed items kept at once; the oldest past it leaves with a line.
+MAX_OPEN_ASKS = 40
 MAX_ASK_OPTIONS = 4
 _OPTION_RE = re.compile(r"^\s*\d+[.)]\s+(.+)$")
 
@@ -913,8 +970,68 @@ NEXT_REFUSAL = (
     "your reply; file a decision with lane blocking, or risky for spending, "
     "deleting or publishing.")
 #: After this long a Blocking or Risky item is mentioned to the Chief Agent,
-#: once (`queue_remind_line`).
-QUEUE_REMIND_SECONDS = 24 * 3600
+#: once, one line for every item overdue (`queue_remind_line`).
+QUEUE_REMIND_SECONDS = 3600
+#: The longest that line is.
+QUEUE_REMIND_CHARS = 900
+_REMIND_TAIL = " Tell the person in one line; do not ask again."
+#: What he may file as ready for the person's pick, and how many of the
+#: keys ever filed are remembered (`ready_key`, newest kept).
+READY_KINDS = ("design", "plan", "merge")
+MAX_READY_ASKED = 200
+MAX_LINK_CHARS = 500
+ALREADY_ASKED_REFUSAL = "already asked: the person has had that item"
+
+
+def clean_link(link):
+    """An https link with a host, no user part, no control character and at
+    most `MAX_LINK_CHARS`; `""` for none given; `None` when refused."""
+    text = str(link or "")
+    if not text.strip():
+        return ""
+    if len(text) > MAX_LINK_CHARS or any(
+            ord(c) <= 32 or ord(c) == 127 or c.isspace() for c in text):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(text)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if (parts.scheme.lower() != "https" or not host or "@" in parts.netloc
+            or "%" in parts.netloc or "\\" in text):
+        return None
+    return text
+
+
+def ready_key(kind: str, card_id: str, link: str, tip: str = "") -> str:
+    """What makes a ready item the same one: the kind plus its card, else its
+    link; a merge also the branch tip, so later work may be asked about."""
+    key = f"{kind}:{card_id or link}"
+    if kind == "merge" and tip:
+        key += f"@{tip}"
+    return key
+
+
+def withdrawn_line(who: str, question: str, why: str) -> str:
+    return (f"\u2212 {_one_line(who, 60)} took back its question "
+            f"\"{_one_line(question, 120)}\": {_one_line(why, 200)}")
+
+
+def not_withdrawn_line(who: str, why: str) -> str:
+    return (f"\u26a0 {_one_line(who, 60)} wrote that it took a question back, "
+            f"but nothing was withdrawn: {why}.")
+
+
+def asker_gone_line(who: str, question: str) -> str:
+    return (f"\u26a0 {_one_line(who, 60)}'s conversation that asked has "
+            "ended; its question "
+            f"\"{_one_line(question, 150)}\" stays in the person's queue, and "
+            "the answer will come to you.")
+
+
+def overflow_line(who: str, question: str) -> str:
+    return ("\u26a0 The question queue is full, so the oldest item left it "
+            f"unanswered: {_one_line(who, 60)}: {_one_line(question, 200)}")
 #: The most card items the queue derives at once.
 MAX_QUEUE_CARDS = 12
 #: How a delegate's answer travels: `direct` types it into the asking Lead's
@@ -1035,16 +1152,23 @@ def queue_answer_line(who: str, question: str, answer: str,
             "delivered it; do not hand it down again.")
 
 
-def queue_remind_line(item: dict) -> str:
-    """The once-a-day reminder of a Blocking or Risky item still waiting."""
-    return (f"\u23f3 Still waiting on the person after a day: "
-            f"{_one_line(item.get('who'), 60)}: "
-            f"{_one_line(item.get('question'), 200)}")
+def queue_remind_line(items: list) -> str:
+    """The one line for every Blocking or Risky item past the hour: how many,
+    who and what, clipped to `QUEUE_REMIND_CHARS`."""
+    count = len(items)
+    head = ("\u23f3 Still waiting on the person after an hour: "
+            f"{count} item{'' if count == 1 else 's'}: ")
+    each = "; ".join(
+        f"{_one_line(i.get('who'), 40)}: {_one_line(i.get('question'), 90)}"
+        for i in items)
+    room = QUEUE_REMIND_CHARS - len(head) - len(_REMIND_TAIL) - 1
+    return head + _clip(each, room) + "." + _REMIND_TAIL
 
 
 _KEEP_KEYS = ("id", "session_id", "target", "who", "question", "about",
               "options", "at", "lane", "source", "group", "group_label",
-              "expires_at", "card_id", "reminded", "questions")
+              "expires_at", "card_id", "reminded", "questions", "digest",
+              "turn", "gone", "woke_at", "ready", "link", "ready_key")
 
 
 def _clean_queue_item(raw):
@@ -1076,6 +1200,11 @@ def _clean_queue_item(raw):
         expires = float(raw.get("expires_at") or 0.0)
     except (TypeError, ValueError):
         expires = 0.0
+    ready = raw.get("ready")
+    try:
+        woke = float(raw.get("woke_at") or 0.0)
+    except (TypeError, ValueError):
+        woke = 0.0
     return {"id": ident, "session_id": str(raw.get("session_id") or "")[:80],
             "target": str(raw.get("target") or "mission")[:16],
             "who": str(raw.get("who") or "")[:80],
@@ -1084,9 +1213,16 @@ def _clean_queue_item(raw):
             "options": options[:MAX_ASK_OPTIONS], "at": at, "lane": lane,
             "source": source, "group": str(raw.get("group") or "")[:80],
             "group_label": str(raw.get("group_label") or "")[:80],
-            "expires_at": expires, "card_id": "",
+            "expires_at": expires,
+            "card_id": str(raw.get("card_id") or "")[:64],
             "reminded": raw.get("reminded") is True,
-            "questions": parse_parts(raw.get("questions"))}
+            "questions": parse_parts(raw.get("questions")),
+            "digest": str(raw.get("digest") or "")[:32],
+            "turn": str(raw.get("turn") or "")[:32],
+            "gone": raw.get("gone") is True, "woke_at": woke,
+            "ready": ready if ready in READY_KINDS else "",
+            "link": clean_link(raw.get("link")) or "",
+            "ready_key": str(raw.get("ready_key") or "")[:600]}
 
 
 def load_queue(path) -> list:
@@ -1103,26 +1239,60 @@ def load_queue(path) -> list:
     return out[-(MAX_OPEN_ASKS + 4):]
 
 
-def queue_payload(items, snoozed=None) -> dict:
+def load_ready_asked(path) -> list:
+    """The ready keys ever filed, oldest first; `[]` for a missing, damaged
+    or older file."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return []
+    keys = raw.get("ready_asked") if isinstance(raw, dict) else None
+    if not isinstance(keys, list):
+        return []
+    return [k for k in keys if isinstance(k, str) and k][-MAX_READY_ASKED:]
+
+
+def load_reminded_cards(path) -> set:
+    """The ids of the card items already pointed out; empty for a missing,
+    damaged or older file."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return set()
+    ids = raw.get("reminded_cards") if isinstance(raw, dict) else None
+    if not isinstance(ids, list):
+        return set()
+    return {i[:64] for i in ids if isinstance(i, str) and i}
+
+
+def queue_payload(items, snoozed=None, ready_asked=None,
+                  reminded_cards=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
-    when it holds anything. Both keys are additive; `version` stays 1."""
+    when it holds anything. `ready_asked` and `reminded_cards` likewise. Every
+    added key is additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
     out: dict = {"version": QUEUE_VERSION, "items": kept}
     if snoozed:
         out["snoozed"] = {str(k): float(v) for k, v in snoozed.items()}
+    if ready_asked:
+        out["ready_asked"] = list(ready_asked)[-MAX_READY_ASKED:]
+    if reminded_cards:
+        out["reminded_cards"] = sorted(str(i) for i in reminded_cards)
     return out
 
 
-def dump_queue(items, snoozed=None) -> str:
-    """The file's text for `items` (and `snoozed`)."""
-    return json.dumps(queue_payload(items, snoozed))
+def dump_queue(items, snoozed=None, ready_asked=None) -> str:
+    """The file's text for `items` (`snoozed`, `ready_asked`)."""
+    return json.dumps(queue_payload(items, snoozed, ready_asked))
 
 
-def save_queue(path, items, snoozed=None) -> None:
+def save_queue(path, items, snoozed=None, ready_asked=None,
+               reminded_cards=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
-    paths.atomic_write_json(path, queue_payload(items, snoozed))
+    paths.atomic_write_json(
+        path, queue_payload(items, snoozed, ready_asked, reminded_cards))
 
 
 def load_snoozes(path) -> dict:
