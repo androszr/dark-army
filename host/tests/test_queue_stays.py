@@ -338,6 +338,7 @@ async def test_a_refused_send_settles_nothing(daemon, monkeypatch):
 def test_the_delegate_tool_carries_answers_question():
     props = channel_server.DELEGATE_TOOL["inputSchema"]["properties"]
     assert "answers_question" in props
+    assert {"cards", "takes_back"} <= set(props)
     queue = channel_server.QUEUE_ASK_TOOL["inputSchema"]["properties"]
     assert {"ready", "link", "card_id"} <= set(queue)
 

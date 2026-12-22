@@ -10,10 +10,12 @@ import json
 import re
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
 from dark_army_daemon import chat_cards, chief, conversation, mission, speed_up
+from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
 HOST = Path(__file__).resolve().parents[1]
@@ -609,7 +611,7 @@ def _queue_daemon():
         if target == "mission" else [])
     daemon._delegate_free = lambda entry, addressed=False: True
 
-    async def send(bob, session, target, text, label):
+    async def send(bob, session, target, text, label, **kw):
         typed.append((session, text))
         return True, "sent"
 
@@ -668,3 +670,69 @@ def test_the_openings_are_the_composers_own():
     assert "chief._DELEGATION_HEAD_RE" in source
     assert "chief.ask_block" in source
     assert mission is not None
+
+
+# --- card names (`plans/2026-12-22-queue-names-cards.md`) ---------------------
+
+NAMED_ASK = (f"Done.\n\n{chief.ASK_MARKER} Ship 3751d995 now?\n"
+             "1. Ship 3751d995 (recommended) \u2014 3751d995 goes\n2. Hold\n")
+
+
+def _names(code):
+    return {"3751d995": "Queue names"}.get(code)
+
+
+def test_a_chats_question_and_row_wear_the_cards_name():
+    context = chat_cards.Context(names=_names)
+    got = shape("agent", NAMED_ASK, context=context)
+    assert got["question"] == 'Ship "Queue names" now?'
+    assert got["options"][0] == {"label": 'Ship "Queue names" (recommended)',
+                                 "detail": '"Queue names" goes'}
+    text = briefing(chief.ask_line("mission", NAMED_ASK, "Alpha"))
+    row = shape("user", text, context=context)["rows"][0]
+    assert row["ask"] == 'Ship "Queue names" now?'
+    assert row["options"][0]["label"] == 'Ship "Queue names" (recommended)'
+    # The message's own words are untouched.
+    assert "3751d995" in row["text"]
+    assert shape("agent", NAMED_ASK)["question"] == "Ship 3751d995 now?"
+
+
+def test_the_daemons_chat_context_carries_the_card_names(tmp_path):
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    d._board_state = {"cards": [{"id": "3751d995" + "a" * 24,
+                                 "title": "Queue names"}]}
+    context = d._chat_card_context()
+    assert context.names("3751d995") == "Queue names"
+    assert context.names("9999abcd") is None
+
+
+@pytest.mark.asyncio
+async def test_a_chat_read_resolves_its_own_codes_then_publishes_once(
+        tmp_path, monkeypatch):
+    """A card off the board: the chat's first words are already the name, for
+    an app reads a turn once and keeps them."""
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        made, detail = store.create({"title": "Queue names", "root": "/tmp/p",
+                                     "project": "p"})
+        assert made, detail
+        ident = "3751d995" + "a" * 24
+        store._conn.execute("UPDATE cards SET id = ? WHERE id = ?",
+                            (ident, made["id"]))
+        store._conn.commit()
+        d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+        d._board, d._board_state = store, {"cards": []}
+        publish = AsyncMock()
+        monkeypatch.setattr(d, "_publish_board", publish)
+        monkeypatch.setattr(d, "conversation_source",
+                            lambda sid: ("claude", "journal", sid))
+        monkeypatch.setattr(
+            d._conversations, "page",
+            lambda *a, shape=None, **k: {"shape": shape("agent", NAMED_ASK)})
+        for _ in range(2):
+            got = await d.conversation_page("s1")
+            assert got["shape"]["question"] == 'Ship "Queue names" now?'
+        publish.assert_awaited_once()
+    finally:
+        store.close()
