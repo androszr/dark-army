@@ -59,15 +59,133 @@ func requestShowSession(_ sessionId: String) {
     NotificationCenter.default.post(name: .panelShowSession, object: sessionId)
 }
 
-/// The exact store-wide Done scope a person confirmed. Count alone is not a
-/// token: one card can leave while another enters and preserve it.
+/// The exact Done scope a person confirmed: every project (`root` nil) or
+/// one. Count alone is not a token: one card can leave while another enters
+/// and preserve it.
 struct BulkClearDoneScope: Equatable {
     let count: Int
     let token: String
+    var root: String? = nil
+    var project = ""
+    /// Words only, never part of the comparison. `displayName` is the
+    /// project told apart from a namesake; `live` is nil where unknown.
+    var displayName = ""
+    var live: Int? = nil
+    var retired = 0
 
     init(board: Board) {
         count = board.doneCount
         token = board.doneClearToken
+        live = board.doneLive
+        retired = board.doneScopes.reduce(0) { $0 + $1.retired }
+    }
+
+    init(_ scope: DoneScope, among scopes: [DoneScope] = []) {
+        count = scope.count
+        token = scope.token
+        root = scope.root
+        project = scope.project
+        displayName = DoneScopeMenu.name(
+            scope.project, root: scope.root,
+            among: scopes.map { ($0.project, $0.root) })
+        live = scope.live
+        retired = scope.retired
+    }
+
+    private init(goneFrom scope: BulkClearDoneScope) {
+        count = 0
+        token = ""
+        root = scope.root
+        project = scope.project
+        displayName = scope.displayName
+    }
+
+    /// The same kind of scope as the board holds it now.
+    func current(in board: Board) -> BulkClearDoneScope {
+        guard let root else { return BulkClearDoneScope(board: board) }
+        guard let scope = board.doneScopes.first(where: { $0.root == root })
+        else { return BulkClearDoneScope(goneFrom: self) }
+        return BulkClearDoneScope(scope, among: board.doneScopes)
+    }
+
+    static func == (a: BulkClearDoneScope, b: BulkClearDoneScope) -> Bool {
+        a.root == b.root && a.count == b.count && a.token == b.token
+    }
+
+    /// The "shown under Live" sentence, or nothing where unknown.
+    private var liveSentence: String {
+        live.map { " \($0) of them are shown under Live." } ?? ""
+    }
+
+    var warning: String {
+        guard root != nil else {
+            return "This includes all \(count) Done items across projects, "
+                + "outside this search, and outside the recent-card window."
+                + liveSentence
+        }
+        let left = retired > 0 ? ", and \(retired) have already left Live" : ""
+        let shown = live.map {
+            " \($0) of them are shown under Live\(left)."
+        } ?? ""
+        return "This deletes all \(count) finished cards of \(displayName), "
+            + "including ones outside this search.\(shown) "
+            + "Other projects' cards are not touched."
+    }
+
+    var finalWarning: String {
+        let ending = " There is no undo. Outcome evidence and measurements "
+            + "remain in history."
+        guard root != nil else {
+            return "Final confirmation: permanently clear all \(count) Done "
+                + "items across projects, outside this search, and outside the "
+                + "recent-card window." + liveSentence + ending
+        }
+        return warning + ending
+    }
+
+    var confirmWord: String {
+        root == nil ? "Confirm clear all" : "Confirm clear \(displayName)"
+    }
+
+    var finalWord: String {
+        root == nil ? "Clear all \(count) now"
+                    : "Clear \(count) in \(displayName) now"
+    }
+}
+
+/// The order and names of **Clear done in one project**.
+enum DoneScopeMenu {
+    /// The single filtered project first, then by name.
+    static func ordered(_ scopes: [DoneScope],
+                        filter: Set<String>) -> [DoneScope] {
+        let only = filter.count == 1 ? filter.first : nil
+        return scopes.sorted { a, b in
+            let first = a.project == only, second = b.project == only
+            if first != second { return first }
+            let order = a.project.localizedCaseInsensitiveCompare(b.project)
+            if order != .orderedSame { return order == .orderedAscending }
+            return a.root < b.root
+        }
+    }
+
+    /// A name two projects share is said with its folder.
+    static func name(_ project: String, root: String,
+                     among others: [(project: String, root: String)]) -> String {
+        let twins = others.filter { $0.project == project && $0.root != root }
+        if twins.isEmpty { return project }
+        func parent(_ path: String) -> String {
+            ((path as NSString).deletingLastPathComponent as NSString)
+                .lastPathComponent
+        }
+        let folder = twins.contains { parent($0.root) == parent(root) }
+            ? root : parent(root)
+        return "\(project) — \(folder)"
+    }
+
+    static func title(_ scope: DoneScope, among scopes: [DoneScope]) -> String {
+        let shown = name(scope.project, root: scope.root,
+                         among: scopes.map { ($0.project, $0.root) })
+        return "\(shown) (\(scope.count))…"
     }
 }
 
@@ -1222,12 +1340,12 @@ final class BoardState: ObservableObject {
     }
 
     private func reconcileClearDone(with board: Board) {
-        let current = BulkClearDoneScope(board: board)
         switch clearDoneGate {
-        case .firstConfirmation, .finalConfirmation:
-            noteDoneScopeChanged(current)
+        case .firstConfirmation(let expected),
+             .finalConfirmation(let expected):
+            noteDoneScopeChanged(expected.current(in: board))
         case .awaitingSnapshot(let expected):
-            if current != expected {
+            if expected.current(in: board) != expected {
                 resetClearDoneGate()
                 clearDoneRefusal = ""
             }
