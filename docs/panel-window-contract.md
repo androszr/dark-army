@@ -749,6 +749,7 @@ spoken.
 **Where it is drawn.** Mac: `ProcessRow` (a fixed 10pt slot before the
 STATE word, the header reserving the same), the project tab strip and the
 Terminals project tab (`!` when a tab holds an agent that needs you), the
+fleet tiles beside the Chief Agent (`FleetTileView`), the
 fleet map (beside the name), the agent detail header (mark and the
 shared word), and the board card: the live agent row, the compact line's
 `NEEDS YOU` / `WORKING` (decorated at the `Text` only, so the pinned word
