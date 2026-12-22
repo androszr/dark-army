@@ -457,7 +457,8 @@ async def test_an_accepted_spawn_marks_the_card_dispatching(daemon, monkeypatch)
     monkeypatch.setattr(dispatch, "spawn_local", accept)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
-    assert seen["argv"] == ["/bin/claude", "go"]
+    assert seen["argv"] == ["/bin/claude", "--remote-control=",
+                            "--name", "do the thing", "go"]
     got = store.get(card["id"])
     assert got["link_state"] == "dispatching"
     assert got["dispatched_at"] is not None
@@ -2290,7 +2291,7 @@ async def test_a_card_with_only_a_criterion_draws_one_line(daemon, monkeypatch):
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     assert seen["argv"] == [
-        "/bin/claude",
+        "/bin/claude", "--remote-control=", "--name", "do the thing",
         "go" + dispatch.OBJECTIVE_BLOCK_HEAD + "Success criterion: No page in a week.",
     ]
 
@@ -2302,7 +2303,8 @@ async def test_a_card_with_no_objective_dispatches_byte_identical_argv(
     byte against a card whose three fields are blank."""
     d, store = daemon
     _claude_default(d)
-    baseline = ["/bin/claude", "go"]
+    baseline = ["/bin/claude", "--remote-control=", "--name", "do the thing",
+                "go"]
     card = _make(store, beneficiary="  ", intended_benefit="",
                  success_criterion="")
     seen = _capture(d, monkeypatch)
@@ -2410,8 +2412,10 @@ async def test_everything_at_default_is_todays_argv_byte_for_byte(
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert ok, detail
     assert "--model" not in seen["argv"]
-    assert seen["argv"] == dispatch.argv_for(
-        "claude", "/bin/claude", dispatch.start_prompt(card))
+    assert seen["argv"] == dispatch.remote_control_argv(
+        dispatch.with_session_name("claude", dispatch.argv_for(
+            "claude", "/bin/claude", dispatch.start_prompt(card)),
+            card["title"][:40]))
 
 
 @pytest.mark.asyncio

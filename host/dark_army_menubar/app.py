@@ -4374,7 +4374,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 return {"op": "add", "ok": False,
                         "words": "that folder is already an account"}
             entry = next(a for a in cleaned if a["id"] == acc_id)
-            ok, words = account_setup.set_up(entry["config_dir"])
+            ok, words = account_setup.set_up(entry["config_dir"], entry)
             return {"op": "add", "ok": ok, "words": words, "entry": entry,
                     "status": account_setup.status(entry["config_dir"])}
 
@@ -4419,7 +4419,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
         def work():
             from . import account_setup
-            ok, words = account_setup.set_up(folder)
+            ok, words = account_setup.set_up(folder, dict(entry))
             return {"op": "repair", "ok": ok, "id": acc_id, "words": words,
                     "status": account_setup.status(folder)}
 
