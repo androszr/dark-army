@@ -1,0 +1,44 @@
+name: Re-run dropped runs
+
+# A hosted job no machine takes is dropped after about 15 minutes ("was not
+# acquired by Runner") and its run goes red with nothing built. When Tests or
+# TestFlight ends that way, `tools/ci_rerun_dropped.py` starts it again, once.
+# A job that ran and failed is never started again. The contract is
+# `docs/deploy.md`, *When GitHub goes red*.
+#
+# `actions: write` is more than re-running: it also allows dispatching,
+# cancelling and disabling workflows and deleting caches and logs. The
+# protection is that only the default branch's code runs here and the script
+# only re-runs: this job **never** checks out or runs the finished run's code,
+# and no branch name or title of that run reaches a shell line. `workflow_run` fires
+# only from the default branch.
+
+on:
+  workflow_run:
+    workflows: [Tests, TestFlight]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  rerun:
+    name: Try a run GitHub never gave a machine once more
+    if: >-
+      github.repository == 'androszr/dark-army'
+      && github.event.workflow_run.run_attempt == 1
+      && github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Re-run it if GitHub only dropped it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 tools/ci_rerun_dropped.py --run "$RUN_ID"

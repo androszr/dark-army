@@ -56,12 +56,17 @@ jobs:
     # "not acquired by Runner", and the run went red with nothing built.
     # So `upload` asks for xcode-27 first (the SDK App Store Connect wants,
     # and the label the phone tests just ran on), and `upload_fallback` runs
-    # the very same steps (`*upload_steps`) on macos-26 **only when this job
-    # never started**: its first step writes `started=true`, and a job no
-    # machine picked up writes nothing. A job that started and then failed
-    # is a real failure and is never retried on the other kind. `shipped`
+    # the very same steps (`*upload_steps`) on macos-26 in two cases: this
+    # job never started (its first step writes `started=true`, and a job no
+    # machine picked up writes nothing), or its **Archive step failed**.
+    # The second case is new on 22 Dec 2026: xcode-27's compiler crashed on
+    # code the other one may build (runs 51001987667, 51008985301). A failed
+    # export or upload never starts it: the build number may already be
+    # used, and App Store Connect refuses it twice. A run both kinds were
+    # dropped from is started again once by `rerun-dropped.yml`. `shipped`
     # turns the run red unless one of the two uploaded, which is why this
-    # job may carry `continue-on-error`.
+    # job may carry `continue-on-error`, and warns when only the fallback
+    # could build.
     # macos-26's newest is Xcode 26.6 (iOS 26.5 SDK): App Store Connect
     # takes it with a warning (ITMS-90725) until April 2027, and the step
     # below refuses it from then on.
@@ -70,6 +75,7 @@ jobs:
     continue-on-error: true
     outputs:
       started: ${{ steps.started.outputs.started }}
+      archive: ${{ steps.archive.outcome }}
       shipped: ${{ steps.shipped.outputs.shipped }}
 
     steps: &upload_steps
@@ -149,6 +155,7 @@ jobs:
       # a build number it has already seen, and the private repository's run
       # counter reached 95 before TestFlight moved here and restarted at 1.
       - name: Archive
+        id: archive
         run: |
           set -euo pipefail
           xcodebuild archive \
@@ -314,9 +321,9 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "It reaches the phone once App Store Connect finishes processing — internal testing needs no review." >> "$GITHUB_STEP_SUMMARY"
 
-  # The same steps on the other machine kind, only when `upload` was never
-  # picked up (see `upload`'s comment). `always()` because `upload` counts
-  # as failed when no machine took it.
+  # The same steps on the other machine kind, when `upload` was never picked
+  # up or could not archive (see `upload`'s comment). `always()` because
+  # `upload` counts as failed in both cases.
   upload_fallback:
     name: Archive and upload to TestFlight (fallback machine)
     needs: [phone, upload]
@@ -324,12 +331,14 @@ jobs:
       always()
       && github.repository == 'androszr/dark-army'
       && needs.phone.result == 'success'
-      && needs.upload.outputs.started != 'true'
+      && (needs.upload.outputs.started != 'true'
+      || needs.upload.outputs.archive == 'failure')
     environment: testflight
     runs-on: macos-26
     timeout-minutes: 45
     outputs:
       started: ${{ steps.started.outputs.started }}
+      archive: ${{ steps.archive.outcome }}
       shipped: ${{ steps.shipped.outputs.shipped }}
     steps: *upload_steps
 
@@ -348,12 +357,25 @@ jobs:
           FIRST: ${{ needs.upload.outputs.shipped }}
           FALLBACK: ${{ needs.upload_fallback.outputs.shipped }}
           STARTED: ${{ needs.upload.outputs.started }}
+          ARCHIVE: ${{ needs.upload.outputs.archive }}
+          FALLBACK_ARCHIVE: ${{ needs.upload_fallback.outputs.archive }}
         run: |
-          if [ "$FIRST" = "true" ] || [ "$FALLBACK" = "true" ]; then
+          if [ "$FIRST" = "true" ]; then
             echo "A build reached TestFlight."
             exit 0
           fi
-          if [ "$STARTED" = "true" ]; then
+          if [ "$FALLBACK" = "true" ]; then
+            if [ "$ARCHIVE" = "failure" ]; then
+              echo "::warning::The first machine (xcode-27) could not archive the app; the fallback machine (macos-26) built and uploaded it. Read the 'Archive and upload to TestFlight' job."
+            fi
+            echo "A build reached TestFlight."
+            exit 0
+          fi
+          if [ "$ARCHIVE" = "failure" ] && [ "$FALLBACK_ARCHIVE" = "failure" ]; then
+            echo "::error::The archive failed on both machine kinds (xcode-27, then macos-26); read both upload jobs."
+          elif [ "$ARCHIVE" = "failure" ]; then
+            echo "::error::The archive failed on xcode-27 and the fallback uploaded nothing; read both upload jobs."
+          elif [ "$STARTED" = "true" ]; then
             echo "::error::The upload started on xcode-27 and failed; read the 'Archive and upload to TestFlight' job."
           else
             echo "::error::Neither machine kind (xcode-27, then macos-26) uploaded a build; read both upload jobs."

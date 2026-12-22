@@ -92,13 +92,27 @@ def _entry_from(raw: dict) -> Optional[RegistryEntry]:
     )
 
 
-def read_registry(sessions_dir: Path = SESSIONS_DIR) -> dict[str, RegistryEntry]:
+def read_registry(sessions_dir: Path = SESSIONS_DIR,
+                  extra_dirs=()) -> dict[str, RegistryEntry]:
     """Every live session Claude Code has registered, keyed by session id.
+
+    `extra_dirs` are the other accounts' `<config_dir>/sessions` folders. A
+    session id seen twice keeps the first folder's entry, and `MAX_FILES`
+    bounds each folder on its own. Only `*.json` is opened: an account folder
+    also holds keys.
 
     Never raises: this is a best-effort read of another program's files, on the
     snapshot path. A missing directory (Claude Code too old, or never run) is the
     normal empty case, not an error worth logging every few seconds.
     """
+    out: dict[str, RegistryEntry] = {}
+    for folder in (sessions_dir, *extra_dirs):
+        for session_id, entry in _read_folder(Path(folder)).items():
+            out.setdefault(session_id, entry)
+    return out
+
+
+def _read_folder(sessions_dir: Path) -> dict[str, RegistryEntry]:
     out: dict[str, RegistryEntry] = {}
     try:
         paths = sorted(sessions_dir.glob("*.json"))[:MAX_FILES]
