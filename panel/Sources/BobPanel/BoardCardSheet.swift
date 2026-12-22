@@ -1101,7 +1101,7 @@ struct BoardCardSheet: View {
         case .instructions:
             // The draft's copy: the full instructions once the card's own
             // read lands (the snapshot's is clipped), and any unsaved edit.
-            if live != nil {
+            if let live {
                 Text(editor.draft.prompt + (editor.draft.promptTruncated ? "…" : ""))
                     .font(Theme.prose(13))
                     .foregroundStyle(Theme.text)
@@ -1111,6 +1111,8 @@ struct BoardCardSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                PageCopyRow(text: editor.draft.prompt, root: live.root,
+                            place: .instructions, client: client)
             }
         case .crew: EmptyView()
         case .session: sessionSection
@@ -3623,6 +3625,10 @@ struct BoardCardSheet: View {
                 if let planText {
                     let split = PlanSplit.split(planText)
                     PlanDiagram(source: planText)
+                    // The header lines only: a page cited deep in the plan
+                    // adds no row.
+                    PageCopyRow(text: PageCopyRules.headerLines(planText),
+                                root: live.root, place: .plan, client: client)
                     // The plan flows in the tab's own scroll: no inner
                     // ScrollView, no fixed height, no box.
                     VStack(alignment: .leading, spacing: 10) {

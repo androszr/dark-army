@@ -338,6 +338,26 @@ async def test_sealed_kinds_are_reads_on_both_doors(setup, door):
     assert list(getattr(daemon, "_remote_activity", [])) == []
 
 
+@pytest.mark.asyncio
+async def test_a_page_copy_in_plans_is_never_read_or_listed(setup):
+    """A page's saved copy (`docs/launch-accounts.md`) sits beside the plans
+    and is no plan: no door reads it and the list never names it."""
+    api, _, env = setup
+    copy = Path(env["a"], "plans", "2026-12-22-x.design.html")
+    copy.write_text("<!doctype html><p>a page</p>")
+    status, body = await _get(api, _body_target(os.path.realpath(copy)))
+    assert status == 200, body
+    assert json.loads(body)["reason"] == plan_index.NOT_LISTED
+    status, body = await _get(api, "/api/plans")
+    assert [r["path"] for r in json.loads(body)["rows"]] == [env["plan"]]
+    for actions, away in ((api.LAN_ACTIONS, False), (api.REMOTE_ACTIONS, True)):
+        status, _, raw = await api._sealed_run(
+            "plan", {"path": os.path.realpath(copy)}, "device",
+            actions=actions, check_lease=away, record=away)
+        assert status == 200
+        assert json.loads(raw)["reason"] == plan_index.NOT_LISTED
+
+
 def test_the_lan_door_admits_both_kinds():
     src = inspect.getsource(ApiServer._lan_home)
     assert '"plans", "plan", "image",' in src

@@ -46,9 +46,8 @@ prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages
 navigation and leaves a ‹ at the bar's leading edge
 (`BrandBarRules.showsBackToDashboard`). The wide pane stays mounted beneath
 (opacity 0, no hits, no VoiceOver); long form `docs/panel-window-contract.md`.
-Two Claude accounts draw one limits run each
-(`UsageAccountRules`; `docs/transport-contract.md`, *Usage bars name their
-account, never its email*).
+Two Claude accounts draw one limits run each (`UsageAccountRules`). Page
+links: `PageCopies.swift`, `docs/launch-accounts.md`.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
