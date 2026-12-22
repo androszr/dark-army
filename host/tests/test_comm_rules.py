@@ -572,3 +572,11 @@ def test_the_status_button_is_drawn_only_in_the_chief_agents_chat():
     assert "press(chip.question)" in phone
     chat = (REPO / "ios" / "BobPhone" / "CommChatView.swift").read_text()
     assert "CommRules.chipLabel(for:" in chat
+
+
+def test_the_fix_it_chip_is_delegated_never_done_by_the_chief():
+    # The button says "fix it directly from here"; the Chief never writes
+    # code, so his brief must say what the press means.
+    brief = (Path(__file__).resolve().parents[2] / "docs" / "chief-agent-brief.md").read_text()
+    rule = " ".join(brief[brief.index("**Fix it**"):].split()[:40])
+    assert "dark_army_delegate" in rule and "never fix it yourself" in rule
