@@ -684,7 +684,7 @@ async def test_a_group_answers_only_its_bulk_items_with_option_one(
         for i in "123"])
     sent: list = []
 
-    async def send(bob, sid, target, text, label):
+    async def send(bob, sid, target, text, label, **kw):
         sent.append((sid, text))
         return True, ""
 

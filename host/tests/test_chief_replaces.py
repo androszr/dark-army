@@ -320,7 +320,8 @@ async def test_the_tool_passes_replaces_through(daemon, monkeypatch):
     server.port, server.secret = 1, "s"
     server.call_daemon = lambda msg: sent.append(msg) or {"ok": True}
     server._call_delegate({"target": "mission", "message": "m",
-                           "tab": "main", "replaces": True})
+                           "tab": "main", "replaces": True,
+                           "cards": []})
     assert sent[0]["replaces"] is True
 
 
