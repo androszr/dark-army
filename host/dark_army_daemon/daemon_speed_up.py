@@ -245,7 +245,7 @@ class SpeedUpMixin:
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") \
             if port else ""
-        if not session_id:
+        if not session_id or not self._channel_proved(msg):
             return {"ok": False,
                     "detail": "Dark Army could not tell which session asked"}
         action = str(msg.get("action") or "").strip()
@@ -416,7 +416,12 @@ class SpeedUpMixin:
         cid = decision["refine"]
         if cid and self.board_dispatch_enabled:
             ok, detail = await self.refine_card(cid)
-            record = (self._speed_up or {}).get(root) or record
+            record = (self._speed_up or {}).get(root)
+            if (record is None
+                    or record.get("started_at") != decision["started_at"]):
+                # Stopped, ended or replaced while the planning launched.
+                await self._publish_board()
+                return
             if ok:
                 at = dict(record.get("refine_at") or {})
                 at[cid] = time.time()
@@ -435,7 +440,8 @@ class SpeedUpMixin:
             self._speed_up = {root: record}
 
         for sid in decision["start"]:
-            if not self.board_dispatch_enabled:
+            if not self.board_dispatch_enabled or not (
+                    self._speed_up or {}).get(root):
                 break
             try:
                 ok, detail = await self.dispatch_card(sid)

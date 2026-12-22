@@ -135,6 +135,7 @@ async def test_a_hand_off_too_long_for_the_terminal_is_refused_at_once(
 def test_the_channel_never_cuts_a_long_message(monkeypatch):
     server = channel_server.ChannelServer.__new__(channel_server.ChannelServer)
     server.port = 1
+    server.secret = "s"
     sent = {}
 
     def call(msg):

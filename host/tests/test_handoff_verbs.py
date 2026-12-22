@@ -310,3 +310,64 @@ async def test_the_diary_line_says_whether_a_start_was_a_hand_off(daemon, monkey
     monkeypatch.setattr(d, "_may_start_directly", lambda sid: True)
     assert (await d.handoff_action("lead-main", "start", {"card_id": "c2"}))[0]
     assert diary[-1][1]["detail"]["handoff"] is False
+
+
+#: Every delegated verb that presses one of the person's buttons, by its door.
+PROVED = ("chief_start", "chief_delegate", "chief_review", "chief_done",
+          "handoff_action", "speed_up")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verb", PROVED)
+async def test_a_port_without_its_channels_secret_presses_nothing(
+        daemon, monkeypatch, verb):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_board_request_session_fresh",
+                        AsyncMock(return_value="lead-main"))
+    d._channels[7] = {"secret": "right"}
+    reached = AsyncMock(return_value=(None, "reached", ""))
+    pair = AsyncMock(return_value=(None, "reached"))
+    monkeypatch.setattr(d, "handoff_action", reached)
+    for name in ("chief_start_card", "chief_delegate", "chief_review_merge",
+                 "chief_done_card", "speed_up_start"):
+        monkeypatch.setattr(d, name, pair)
+    handle = getattr(d, f"_handle_{verb}_request")
+    msg = {"port": 7, "action": "start"}
+    for wrong in ({}, {"secret": ""}, {"secret": "wr\u00f3ng"}):
+        reply = await handle({**msg, **wrong})
+        assert not reply["ok"] and "could not tell" in reply["detail"]
+    d._channels[7] = {}                          # a channel that gave none
+    assert "could not tell" in (await handle({**msg, "secret": ""}))["detail"]
+    assert not reached.await_count and not pair.await_count
+    d._channels[7] = {"secret": "right"}
+    assert (await handle({**msg, "secret": "right"}))["detail"] == "reached"
+
+
+def test_the_channel_sends_its_secret_with_every_proved_verb():
+    source = (REPO / "host/dark_army_daemon/channel_server.py").read_text()
+    for verb in PROVED:
+        call = source.split(f'"type": "{verb}_request"', 1)[1].split("})", 1)[0]
+        assert '"secret": self.secret' in call, verb
+
+
+@pytest.mark.asyncio
+async def test_the_desk_key_is_never_pressed_and_advanced_needs_the_word(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_wake_surfaces", AsyncMock())
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [
+        {"id": "custom:copyDeskToken", "kind": "custom", "section": "advanced",
+         "title": "Copy desk key"},
+        {"id": "send:rebuild", "kind": "send", "section": "advanced",
+         "title": "Rebuild"}])
+    ok, detail, _ = await d.handoff_action("lead-main", "setting", {
+        "row": "custom:copyDeskToken", "persons_word": "copy it"})
+    assert not ok and detail == hv.PERSON_ONLY_REFUSAL
+    ok, detail, _ = await d.handoff_action("lead-main", "setting",
+                                           {"row": "send:rebuild"})
+    assert not ok and detail == hv.WORD_REFUSAL
+    assert not d.handoff_press_snapshot()
+    assert (await d.handoff_action("lead-main", "setting", {
+        "row": "send:rebuild", "persons_word": "rebuild"}))[0]

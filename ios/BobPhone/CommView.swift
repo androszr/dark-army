@@ -1402,6 +1402,7 @@ struct CommView: View {
     private func armTalkIfAsked() {
         guard chief, selected, !chiefTabId.isEmpty, !opening else { return }
         guard router.takeTalk() else { return }
+        chiefPane = .chat           // the only stop button is on his chat
         guard ChiefTalkRules.armsOnArrival(talk: true, listening: voice.isListening("comm.ask")) else { return }
         talkEntry = router.talkEntry
         Task { @MainActor in

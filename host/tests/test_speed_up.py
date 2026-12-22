@@ -410,6 +410,23 @@ async def test_plans_ahead_within_bounds(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_stop_during_a_planning_launch_stays_stopped(
+        daemon, monkeypatch):
+    d, store = daemon
+    _sped(d, runs=6)
+    _card(store, "idea", column_name="prep")
+
+    async def refine(_card_id):
+        await d.speed_up_stop(ROOT, by="person")
+        return True, "planning"
+    monkeypatch.setattr(d, "refine_card", refine)
+    d._decide_speed_up(store.cards())
+    assert d._speed_up_decision["refine"]
+    await d._flush_speed_up()
+    assert not d._speed_up
+
+
+@pytest.mark.asyncio
 async def test_planned_card_is_started_once(daemon, monkeypatch, tmp_path):
     d, store = daemon
     idea = _card(store, "idea", column_name="prep")

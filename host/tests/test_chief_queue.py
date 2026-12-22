@@ -833,3 +833,22 @@ async def test_a_refused_card_answer_leaves_exactly_one_item_with_its_id(
     ok, _ = await d.chief_queue_answer(ask_id=ident, text="Yes")
     assert ok is False
     assert [a["id"] for a in d._chief_state()["open_asks"]] == [ident]
+
+
+@pytest.mark.asyncio
+async def test_a_dismissed_card_question_stays_dismissed(daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    card = {"id": "c1", "title": "T", "column_name": "in_progress",
+            "decision_question": "Ship?"}
+    d._board_state = {"cards": [card]}
+    state = d._chief_state()
+    d._queue_cards_sweep(state, 1.0)
+    d.chief_ask_dismiss(_by(d, source="card")[0]["id"])
+    for now in (2.0, 3.0, 4.0):
+        d._queue_cards_sweep(state, now)
+        assert _by(d, source="card") == []
+    # A new question on the same card is a new item.
+    card["decision_question"] = "Ship on Monday?"
+    d._queue_cards_sweep(state, 5.0)
+    assert len(_by(d, source="card")) == 1

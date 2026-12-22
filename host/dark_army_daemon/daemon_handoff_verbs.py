@@ -59,7 +59,10 @@ EDIT_FIELDS = ("title", "summary", "prompt")
 #: The columns `remove` may touch: the person's Delete on a waiting card.
 REMOVABLE_COLUMNS = ("prep", "backlog")
 #: The Settings pages whose rows also need the person's quoted word.
-GUARDED_SETTING_SECTIONS = frozenset({"security", "devices"})
+GUARDED_SETTING_SECTIONS = frozenset({"security", "devices", "advanced"})
+#: Rows no hand-off presses: the desk key opens every write on this Mac.
+PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken"})
+PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
 #: How long a pressed row waits for the panel, as `OPEN`'s freshness.
 PRESS_FRESH_SECONDS = 30
 MAX_WORD_CHARS = 300
@@ -155,7 +158,7 @@ class HandoffVerbsMixin:
         port = int(msg.get("port") or 0)
         session_id = ((await self._board_request_session_fresh(port)) or ""
                       ) if port else ""
-        if not session_id:
+        if not session_id or not self._channel_proved(msg):
             return {"ok": False,
                     "detail": "Dark Army could not tell which session asked"}
         args = msg.get("args")
@@ -379,6 +382,8 @@ class HandoffVerbsMixin:
             return False, setting_asks.UNKNOWN_ROW_REFUSAL, ""
         if row.get("kind") == "submenu":
             return False, SETTING_KIND_REFUSAL, str(row.get("title") or "")
+        if row.get("id") in PERSON_ONLY_ROWS:
+            return False, PERSON_ONLY_REFUSAL, str(row.get("title") or "")
         section = str(row.get("section") or "")
         if needs_word("setting", section) and not word:
             return False, WORD_REFUSAL, str(row.get("title") or "")
@@ -395,8 +400,8 @@ class HandoffVerbsMixin:
                  if row.get("crumb") else str(row.get("title") or ""))
         return True, (f"Pressed {where} on the Mac's panel. Read "
                       "/api/settings-list in a few seconds to see it took; "
-                      "a row that arms first (the kill switch, the desk "
-                      "key, a removal) needs a second press to fire."), \
+                      "a row that arms first (the kill switch, "
+                      "a removal) needs a second press to fire."), \
             str(row.get("title") or "")
 
     def handoff_press_snapshot(self) -> dict:
