@@ -3,36 +3,25 @@ import XCTest
 
 /// The Chief column's own rules (`ChiefColumn.swift`): what it draws and when.
 final class ChiefColumnTests: XCTestCase {
-    func testNeedsYouIsAListOnlyWhileSomethingWaits() {
-        XCTAssertFalse(ChiefColumnRules.listsNeeds(count: 0))
-        XCTAssertTrue(ChiefColumnRules.listsNeeds(count: 1))
-    }
-
     // MARK: each fact once (24 Dec 2026)
 
     func testWhileHeAsksTheColumnSaysNeedsYouExactlyOnce() {
         // The person's screenshot: one question from him, nothing else in
         // the inbox, one delegate question queued behind his.
-        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, inbox: 0, chiefAsking: true,
+        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
                                                     tally: 1, delegateAsks: 1)
         XCTAssertEqual(signals, ["tally"])
     }
 
-    func testAnotherAgentWaitingIsListedBesideTheTally() {
-        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, inbox: 1, chiefAsking: true,
+    func testAnotherAgentWaitingGivesTheTallyAlone() {
+        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
                                                     tally: 2, delegateAsks: 0)
-        XCTAssertEqual(signals, ["tally", "needs"])
+        XCTAssertEqual(signals, ["tally"])
     }
 
     func testTheHeaderNeverRepeatsHisQuestion() {
         XCTAssertNotEqual(ChiefColumnRules.headline(.needsYou), ChiefBannerRules.line(.needsYou))
         XCTAssertFalse(ChiefColumnRules.headerAlerts(.needsYou))
-    }
-
-    func testTheNeedsSectionStepsAsideForHisQuestionAlone() {
-        XCTAssertEqual(ChiefColumnRules.needsSection(inbox: 0, chiefAsking: true), .hidden)
-        XCTAssertEqual(ChiefColumnRules.needsSection(inbox: 0, chiefAsking: false), .nothing)
-        XCTAssertEqual(ChiefColumnRules.needsSection(inbox: 2, chiefAsking: true), .list)
     }
 
     func testTheQueueWaitsBehindHisQuestion() {
@@ -100,13 +89,6 @@ final class ChiefColumnTests: XCTestCase {
         for mood in [ChiefBannerRules.Mood.browsing, .working, .coffee, .offDuty] {
             XCTAssertEqual(ChiefColumnRules.headline(mood), ChiefBannerRules.line(mood))
         }
-    }
-
-    func testFourRowsShowBeforeTheListScrolls() {
-        // About four inbox entries (an entry is ~58pt) and a column that
-        // leaves the chat the larger share of a 700pt window.
-        XCTAssertGreaterThanOrEqual(ChiefColumnRules.needsMaxHeight, 4 * 52)
-        XCTAssertLessThanOrEqual(ChiefColumnRules.needsMaxHeight, 260)
     }
 
     func testTheRailHasNoTabStripToCycle() {

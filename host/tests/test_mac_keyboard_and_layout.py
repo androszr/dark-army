@@ -238,7 +238,7 @@ def test_the_palette_steers_by_four_keys_and_the_cursor_wraps(probe):
 def test_the_palette_performs_only_verbs_the_panel_already_has():
     view = _code(_read(PANEL_VIEW))
     run = _block(view, "private func runPalettePending() {")
-    for verb in ("handle(intent)", "showBoard()", "toggleTerminals()", "openInbox()",
+    for verb in ("handle(intent)", "showBoard()", "toggleTerminals()", "openTopWaiting()",
                  "openPage(next)", "show(row)", "board.openEditor(card, client: client)",
                  "board.soloProjectFilter(name)", "board.clearProjectFilter()",
                  "ProjectRailRules.requestPicker()", ".panelOpenSettings"):
