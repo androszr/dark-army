@@ -1238,6 +1238,29 @@ def partner_applies(card: dict) -> bool:
             and str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL))
 
 
+#: The line a card started in a sped-up project carries (`docs/speed-up.md`).
+#: It is permission, never a demand: the orchestrating session splits only a
+#: plan whose steps partition into parts touching different files.
+SPEED_UP_LINE = (
+    "Speed-up: on. This project is sped up: where the plan's steps split "
+    "into parts that touch different files, you may build those parts in "
+    "parallel (see implement.md, *Splitting a sped-up card*)."
+)
+
+
+def speed_up_applies(card: dict) -> bool:
+    """Whether a Start on `card` carries `SPEED_UP_LINE`: the transient
+    `speed_up` flag the dispatch hands in for a sped-up project, a Claude
+    card with a plan, and not a scout, a goal or a goal's child. Mirrors
+    `partner_applies`; absent flag is today's prompt, byte for byte."""
+    card = card or {}
+    return (bool(card.get("speed_up"))
+            and str(card.get("tool") or "") == "claude"
+            and bool(str(card.get("plan_path") or "").strip())
+            and not str(card.get("goal_id") or "")
+            and str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL))
+
+
 def start_prompt(card: dict) -> str:
     """The prompt a Start session opens with.
 
@@ -1277,6 +1300,8 @@ def start_prompt(card: dict) -> str:
     # The partner line rides the plan branch only, and only on a Claude card
     # whose switch is on; an off card's prompt is byte-for-byte today's.
     partner = "\n\n" + PARTNER_LINE if partner_applies(card) else ""
+    if speed_up_applies(card):
+        partner += "\n\n" + SPEED_UP_LINE
     return preamble + (
         f"Plan: {path}\n\n"
         f"Read that plan first, then run: /buildidea implement {path}\n"

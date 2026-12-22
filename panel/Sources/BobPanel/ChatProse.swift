@@ -1,0 +1,741 @@
+import SwiftUI
+import AppKit
+
+/// A chat message as one run of selectable text (21 Dec 2026,
+/// `plans/2026-12-21-chat-select-across-lines.md`).
+///
+/// SwiftUI's `.textSelection(.enabled)` makes every `Text` selectable on its
+/// own and a selection never crosses from one `Text` into the next, so a reply
+/// drawn as a stack of them could be copied one paragraph at a time. Here the
+/// parsed blocks (`Markdown.blocks`, read, never changed: the parser is
+/// byte-pinned with the phone) become one attributed string in one
+/// `NSTextView`, so a drag runs across paragraphs, bullets, headings, quotes,
+/// tables and code. Charts, comparison cards, checklists and the agent
+/// banners stay their SwiftUI views and split the run.
+enum ChatProse {
+    /// One code fence inside a text segment: where it sits, what it says and
+    /// the text block that draws its box (the copy glyph sits at its corner).
+    struct Code {
+        let range: NSRange
+        let text: String
+        let lang: String
+        let block: NSTextBlock
+        /// A fence named like a native block that did not parse as one.
+        let fallback: Bool
+    }
+
+    enum Segment {
+        case text(NSAttributedString, codes: [Code])
+        case wall(id: Int, [AgentBanner])
+        case native(id: Int, MarkdownBlocks.Native, source: Markdown.Block)
+    }
+
+    #if DEBUG
+    /// Builds that missed the memo, and lookups that hit it (tests).
+    nonisolated(unsafe) static var builds = 0
+    nonisolated(unsafe) static var hits = 0
+    #endif
+
+    private final class Box {
+        let segments: [Segment]
+        init(_ segments: [Segment]) { self.segments = segments }
+    }
+
+    private nonisolated(unsafe) static let memo: NSCache<NSString, Box> = {
+        let cache = NSCache<NSString, Box>()
+        cache.countLimit = 400
+        return cache
+    }()
+
+    /// The message as segments, memoised per `(base, plain, source)`: a
+    /// settled message is never parsed or styled twice.
+    static func segments(_ source: String, base: CGFloat, plain: Bool) -> [Segment] {
+        let key = ("\(base)|\(plain)|" + source) as NSString
+        if let held = memo.object(forKey: key) {
+            #if DEBUG
+            hits += 1
+            #endif
+            return held.segments
+        }
+        #if DEBUG
+        builds += 1
+        #endif
+        let built = plain ? plainSegments(source, base: base) : build(source, base: base)
+        memo.setObject(Box(built), forKey: key)
+        return built
+    }
+
+    // MARK: - Faces and colours
+
+    struct Face {
+        var size: CGFloat
+        var weight: NSFont.Weight = .regular
+        var mono = false
+        var italic = false
+        var digits = false
+
+        var font: NSFont {
+            var font: NSFont
+            if mono {
+                font = .monospacedSystemFont(ofSize: size, weight: weight)
+            } else if digits {
+                font = .monospacedDigitSystemFont(ofSize: size, weight: weight)
+            } else {
+                font = .systemFont(ofSize: size, weight: weight)
+            }
+            if italic { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+            return font
+        }
+    }
+
+    private static var textColor: NSColor { NSColor(Theme.text) }
+
+    /// `MarkdownText.headingSize`, restated: the original is private.
+    static func headingSize(_ level: Int, base: CGFloat) -> CGFloat {
+        switch level {
+        case 1: return base + 5
+        case 2: return base + 3
+        case 3: return base + 1.5
+        default: return base + 0.5
+        }
+    }
+
+    // MARK: - Building
+
+    private static func plainSegments(_ source: String, base: CGFloat) -> [Segment] {
+        guard !source.isEmpty else { return [] }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byWordWrapping
+        let text = NSAttributedString(string: source, attributes: [
+            .font: NSFont.systemFont(ofSize: base),
+            .foregroundColor: textColor,
+            .paragraphStyle: style,
+        ])
+        return [.text(text, codes: [])]
+    }
+
+    private static func build(_ source: String, base: CGFloat) -> [Segment] {
+        var out: [Segment] = []
+        var run: [Markdown.Block] = []
+        func flush() {
+            guard !run.isEmpty else { return }
+            let (text, codes) = attributed(run, base: base)
+            out.append(.text(text, codes: codes))
+            run = []
+        }
+        for piece in MarkdownPiece.group(Markdown.blocks(source)) {
+            switch piece {
+            case .block(let block):
+                run.append(block)
+            case .wall(let id, let banners):
+                flush()
+                out.append(.wall(id: id, banners))
+            case .native(let id, let native, let block):
+                flush()
+                out.append(.native(id: id, native, source: block))
+            }
+        }
+        flush()
+        return out
+    }
+
+    /// A run of blocks as one attributed string, one paragraph per line, the
+    /// last paragraph of each block carrying the gap to the next.
+    static func attributed(_ blocks: [Markdown.Block], base: CGFloat)
+        -> (NSAttributedString, [Code]) {
+        let out = NSMutableAttributedString()
+        var codes: [Code] = []
+        let gap: CGFloat = 7
+
+        for block in blocks {
+            switch block.kind {
+            case .heading(let level):
+                let face = Face(size: headingSize(level, base: base),
+                                weight: level <= 2 ? .bold : .semibold)
+                let body = inline(block.text, face: face, color: textColor)
+                append(out, body) { _, last in
+                    let s = NSMutableParagraphStyle()
+                    s.paragraphSpacing = last ? gap : 0
+                    s.paragraphSpacingBefore = level <= 2 ? 4 : 1
+                    return s
+                }
+
+            case .paragraph(let indent):
+                let body = inline(block.text, face: Face(size: base), color: textColor)
+                append(out, body) { _, last in
+                    let s = NSMutableParagraphStyle()
+                    s.firstLineHeadIndent = CGFloat(indent) * 14
+                    s.headIndent = CGFloat(indent) * 14
+                    s.paragraphSpacing = last ? gap : 0
+                    return s
+                }
+
+            case .bullet(let depth, let marker):
+                let face = Face(size: base)
+                let markerFace = Face(size: base, digits: true)
+                let markerWidth = ceil((marker as NSString)
+                    .size(withAttributes: [.font: markerFace.font]).width)
+                let lead = CGFloat(depth) * 14
+                let textStart = lead + markerWidth + 5
+                let body = NSMutableAttributedString(
+                    string: marker + "\t",
+                    attributes: [.font: markerFace.font, .foregroundColor: NSColor(Theme.muted)])
+                body.append(inline(block.text, face: face, color: textColor))
+                append(out, body) { index, last in
+                    let s = NSMutableParagraphStyle()
+                    s.firstLineHeadIndent = index == 0 ? lead : textStart
+                    s.headIndent = textStart
+                    s.tabStops = [NSTextTab(textAlignment: .left, location: textStart)]
+                    s.paragraphSpacing = last ? gap : 0
+                    return s
+                }
+
+            case .quote:
+                let bar = NSTextBlock()
+                bar.setWidth(2, type: .absoluteValueType, for: .border, edge: .minX)
+                bar.setBorderColor(NSColor(Theme.muted.opacity(0.45)), for: .minX)
+                bar.setWidth(7, type: .absoluteValueType, for: .padding, edge: .minX)
+                let body = inline(block.text, face: Face(size: base), color: NSColor(Theme.muted))
+                append(out, body) { _, last in
+                    let s = NSMutableParagraphStyle()
+                    s.textBlocks = [bar]
+                    s.paragraphSpacing = last ? gap : 0
+                    return s
+                }
+
+            case .rule:
+                let line = NSTextBlock()
+                line.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
+                line.setBorderColor(NSColor(Theme.line), for: .maxY)
+                let body = NSMutableAttributedString(
+                    string: "", attributes: [.font: NSFont.systemFont(ofSize: 2),
+                                             .foregroundColor: textColor])
+                append(out, body) { _, last in
+                    let s = NSMutableParagraphStyle()
+                    s.textBlocks = [line]
+                    s.paragraphSpacing = last ? gap : 0
+                    return s
+                }
+
+            case .table:
+                appendTable(block, base: base, to: out, gap: gap)
+
+            case .code:
+                if let code = appendCode(block, base: base, to: out, gap: gap) {
+                    codes.append(code)
+                }
+            }
+        }
+
+        // No gap after the last paragraph, and no trailing newline: a message
+        // ends where its words do, and a text block would draw an extra
+        // empty line after it.
+        if out.length > 0 {
+            if out.string.hasSuffix("\n") {
+                out.deleteCharacters(in: NSRange(location: out.length - 1, length: 1))
+            }
+            if out.length > 0 {
+                let last = (out.string as NSString)
+                    .paragraphRange(for: NSRange(location: out.length - 1, length: 0))
+                if let style = out.attribute(.paragraphStyle, at: last.location,
+                                             effectiveRange: nil) as? NSParagraphStyle,
+                   let tail = style.mutableCopy() as? NSMutableParagraphStyle {
+                    tail.paragraphSpacing = 0
+                    out.addAttribute(.paragraphStyle, value: tail, range: last)
+                }
+            }
+        }
+        return (out, codes)
+    }
+
+    /// `body` plus a newline, then a paragraph style per paragraph of it.
+    private static func append(_ out: NSMutableAttributedString,
+                               _ body: NSMutableAttributedString,
+                               style: (_ index: Int, _ last: Bool) -> NSParagraphStyle) {
+        body.append(NSAttributedString(string: "\n", attributes: newlineAttributes(body)))
+        let start = out.length
+        out.append(body)
+        var ranges: [NSRange] = []
+        let text = body.string as NSString
+        text.enumerateSubstrings(in: NSRange(location: 0, length: text.length),
+                                 options: [.byParagraphs, .substringNotRequired]) { _, _, enclosing, _ in
+            ranges.append(enclosing)
+        }
+        if ranges.isEmpty { ranges = [NSRange(location: 0, length: text.length)] }
+        for (index, range) in ranges.enumerated() {
+            out.addAttribute(.paragraphStyle,
+                             value: style(index, index == ranges.count - 1),
+                             range: NSRange(location: start + range.location, length: range.length))
+        }
+    }
+
+    /// The newline takes the last character's font and colour, so an empty
+    /// paragraph keeps the height of its neighbours.
+    private static func newlineAttributes(_ body: NSAttributedString) -> [NSAttributedString.Key: Any] {
+        guard body.length > 0 else {
+            return [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: textColor]
+        }
+        var attrs = body.attributes(at: body.length - 1, effectiveRange: nil)
+        attrs[.link] = nil
+        attrs[.backgroundColor] = nil
+        return attrs
+    }
+
+    // MARK: - Inline
+
+    /// `Markdown.inline`'s SwiftUI attributed string as AppKit attributes:
+    /// bold, italic and code from the presentation intent, a web link in the
+    /// accent colour (any other destination was stripped by the parser), a
+    /// code span on a tinted ground.
+    static func inline(_ text: String, face: Face, color: NSColor) -> NSMutableAttributedString {
+        let parsed = Markdown.inline(text)
+        let out = NSMutableAttributedString()
+        for run in parsed.runs {
+            let words = String(parsed[run.range].characters)
+            var look = face
+            var attrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
+            if let intent = run.inlinePresentationIntent {
+                if intent.contains(.stronglyEmphasized) { look.weight = .bold }
+                if intent.contains(.emphasized) { look.italic = true }
+                if intent.contains(.code) {
+                    look.mono = true
+                    attrs[.backgroundColor] = NSColor(Theme.muted.opacity(0.18))
+                }
+                if intent.contains(.strikethrough) {
+                    attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                }
+            }
+            if let link = run.link, Markdown.isWebLink(link) {
+                attrs[.link] = link
+                attrs[.foregroundColor] = NSColor(Theme.accent)
+            }
+            attrs[.font] = look.font
+            out.append(NSAttributedString(string: words, attributes: attrs))
+        }
+        return out
+    }
+
+    // MARK: - Tables and code
+
+    private static func appendTable(_ block: Markdown.Block, base: CGFloat,
+                                    to out: NSMutableAttributedString, gap: CGFloat) {
+        let rows = Markdown.tableRows(block.text)
+        let alignments = Markdown.tableAlignments(block.text)
+        let width = rows.map(\.count).max() ?? 0
+        guard width > 0 else { return }
+        let table = NSTextTable()
+        table.numberOfColumns = width
+        table.setContentWidth(100, type: .percentageValueType)
+        table.collapsesBorders = true
+        for (r, row) in rows.enumerated() {
+            for c in 0..<width {
+                let cell = NSTextTableBlock(table: table, startingRow: r, rowSpan: 1,
+                                            startingColumn: c, columnSpan: 1)
+                cell.backgroundColor = NSColor(Theme.muted.opacity(0.10))
+                cell.setWidth(6, type: .absoluteValueType, for: .padding)
+                let align = c < alignments.count ? alignments[c] : .leading
+                let face = Face(size: base - 0.5, weight: r == 0 ? .semibold : .regular,
+                                digits: align == .trailing)
+                let words = (c < row.count ? row[c] : "")
+                    .replacingOccurrences(of: "\n", with: " ")
+                let body = inline(words, face: face, color: textColor)
+                let last = r == rows.count - 1 && c == width - 1
+                append(out, body) { _, _ in
+                    let s = NSMutableParagraphStyle()
+                    s.textBlocks = [cell]
+                    switch align {
+                    case .leading: s.alignment = .left
+                    case .center: s.alignment = .center
+                    case .trailing: s.alignment = .right
+                    }
+                    s.paragraphSpacing = last ? gap : 0
+                    return s
+                }
+            }
+        }
+    }
+
+    private static func appendCode(_ block: Markdown.Block, base: CGFloat,
+                                   to out: NSMutableAttributedString, gap: CGFloat) -> Code? {
+        let box = NSTextBlock()
+        box.backgroundColor = NSColor(Theme.well)
+        box.setBorderColor(NSColor(Theme.line))
+        box.setWidth(1, type: .absoluteValueType, for: .border)
+        box.setWidth(8, type: .absoluteValueType, for: .padding)
+        let start = out.length
+
+        let header = NSMutableAttributedString(
+            string: block.lang,
+            attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .regular),
+                         .foregroundColor: NSColor(Theme.subtle)])
+        append(out, header) { _, _ in
+            let s = NSMutableParagraphStyle()
+            s.textBlocks = [box]
+            s.minimumLineHeight = 14
+            s.paragraphSpacing = 0
+            return s
+        }
+
+        var lines = block.text.components(separatedBy: "\n")
+        if lines.count > 1, lines.last == "" { lines.removeLast() }
+        let codeFace = Face(size: base - 0.5, mono: true)
+        for (index, line) in lines.enumerated() {
+            let body = NSMutableAttributedString(
+                string: line,
+                attributes: [.font: codeFace.font, .foregroundColor: textColor])
+            let last = index == lines.count - 1
+            append(out, body) { _, _ in
+                let s = NSMutableParagraphStyle()
+                s.textBlocks = [box]
+                s.lineBreakMode = .byCharWrapping
+                s.paragraphSpacing = last ? gap : 0
+                return s
+            }
+        }
+        let range = NSRange(location: start, length: out.length - start)
+        return Code(range: range, text: block.text, lang: block.lang, block: box,
+                    fallback: !block.unclosed && MarkdownBlocks.kinds.contains(block.lang))
+    }
+}
+
+// MARK: - The view
+
+/// A message drawn as runs of selectable text between its pictures.
+/// Equatable on what is drawn, never on the closures: `.equatable()` at the
+/// call site keeps a settled message from being rebuilt when the pane redraws.
+struct ChatProseView: View, Equatable {
+    let source: String
+    var base: CGFloat = 13
+    /// A person's words: verbatim, never parsed as markdown.
+    var plain = false
+    let messageId: Int
+    let selection: CommTranscriptSelection
+    var onCopyCode: (() -> Void)? = nil
+    var onOpenBanner: ((AgentBanner.Live) -> Void)? = nil
+
+    static func == (a: ChatProseView, b: ChatProseView) -> Bool {
+        a.source == b.source && a.base == b.base && a.plain == b.plain
+            && a.messageId == b.messageId && a.selection === b.selection
+    }
+
+    var body: some View {
+        let segments = ChatProse.segments(source, base: base, plain: plain)
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                switch segment {
+                case .text(let text, let codes):
+                    ChatProseRun(key: "\(base)|\(plain)|\(index)|" + source, text: text,
+                                 codes: codes, messageId: messageId, selection: selection,
+                                 onCopyCode: onCopyCode)
+                case .wall(_, let banners):
+                    AgentBannerWall(banners: banners, base: base, mono: false,
+                                    onCopy: onCopyCode, onOpen: onOpenBanner)
+                case .native(_, let native, let block):
+                    MarkdownNativeBlock(native: native, source: block, base: base,
+                                        mono: false, onCopy: onCopyCode)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            for case .text(_, let codes) in segments {
+                for code in codes where code.fallback {
+                    MarkdownBlockSeen.note(kind: code.lang, native: false, source: code.text)
+                }
+            }
+        }
+    }
+}
+
+/// The `NSTextView` behind one run: read-only, selectable, TextKit 1 (a text
+/// block's box and a table's cells are drawn by a layout manager only).
+struct ChatProseRun: NSViewRepresentable {
+    let key: String
+    let text: NSAttributedString
+    let codes: [ChatProse.Code]
+    let messageId: Int
+    let selection: CommTranscriptSelection
+    var onCopyCode: (() -> Void)?
+
+    /// Widest the chat's column gets; an unproposed width is laid out at it.
+    static let widest: CGFloat = 860
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var key = ""
+        var sizes: [CGFloat: CGSize] = [:]
+        #if DEBUG
+        /// Layouts this view ran for a size (tests).
+        var layouts = 0
+        #endif
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
+            // Only a web address opens, whatever the attribute says.
+            if let url, Markdown.isWebLink(url) { NSWorkspace.shared.open(url) }
+            return true
+        }
+
+        func size(of view: ChatProseTextView, width: CGFloat) -> CGSize {
+            if let held = sizes[width] { return held }
+            guard let layout = view.layoutManager, let container = view.textContainer else { return .zero }
+            #if DEBUG
+            layouts += 1
+            #endif
+            // The container tracks the view's width: give the view the width
+            // first, or a view not yet sized lays out at zero.
+            if view.frame.width != width {
+                view.setFrameSize(NSSize(width: width, height: max(view.frame.height, 1)))
+            }
+            container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+            layout.ensureLayout(for: container)
+            let used = layout.usedRect(for: container)
+            let size = CGSize(width: width, height: ceil(used.height))
+            if sizes.count >= 8 { sizes.removeAll() }
+            sizes[width] = size
+            return size
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> ChatProseTextView {
+        let view = ChatProseTextView(usingTextLayoutManager: false)
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.isRichText = true
+        view.importsGraphics = false
+        view.isVerticallyResizable = false
+        view.isHorizontallyResizable = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.heightTracksTextView = false
+        view.isAutomaticLinkDetectionEnabled = false
+        view.linkTextAttributes = [
+            .foregroundColor: NSColor(Theme.accent),
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .cursor: NSCursor.pointingHand,
+        ]
+        view.delegate = context.coordinator
+        apply(to: view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: ChatProseTextView, context: Context) {
+        view.messageId = messageId
+        view.selection = selection
+        view.onCopyCode = onCopyCode
+        selection.register(messageId, view)
+        if context.coordinator.key != key { apply(to: view, context: context) }
+    }
+
+    @MainActor
+    private func apply(to view: ChatProseTextView, context: Context) {
+        context.coordinator.key = key
+        context.coordinator.sizes.removeAll()
+        view.messageId = messageId
+        view.selection = selection
+        view.onCopyCode = onCopyCode
+        selection.register(messageId, view)
+        view.textStorage?.setAttributedString(text)
+        view.codes = codes
+        view.needsLayout = true
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ChatProseTextView,
+                      context: Context) -> CGSize? {
+        if let width = proposal.width, width.isFinite, width > 1 {
+            return context.coordinator.size(of: nsView, width: width)
+        }
+        let natural = context.coordinator.size(of: nsView, width: Self.widest)
+        guard let layout = nsView.layoutManager, let container = nsView.textContainer else {
+            return natural
+        }
+        let used = layout.usedRect(for: container)
+        return CGSize(width: min(ceil(used.width), Self.widest), height: natural.height)
+    }
+}
+
+/// The message's text view. It lays itself out only for the width it is
+/// given, never resizes itself and never sets SwiftUI state.
+final class ChatProseTextView: NSTextView {
+    var messageId = 0
+    var selection: CommTranscriptSelection?
+    var onCopyCode: (() -> Void)?
+    var codes: [ChatProse.Code] = [] {
+        didSet { rebuildButtons() }
+    }
+
+    /// Where the pointer is, in window coordinates, while a drag is in
+    /// progress (a test seam).
+    nonisolated(unsafe) static var pointer: (NSWindow) -> NSPoint = {
+        $0.mouseLocationOutsideOfEventStream
+    }
+
+    /// A drag leaving its message by more than this selects whole messages.
+    private static let slack: CGFloat = 4
+
+    private var buttons: [NSButton] = []
+
+    // MARK: copy glyphs
+
+    private func rebuildButtons() {
+        buttons.forEach { $0.removeFromSuperview() }
+        buttons = codes.indices.map { index in
+            let glyph = NSButton()
+            glyph.isBordered = false
+            glyph.imagePosition = .imageOnly
+            glyph.tag = index
+            glyph.target = self
+            glyph.action = #selector(copyCode(_:))
+            glyph.setAccessibilityLabel("Copy code")
+            showGlyph(glyph)
+            addSubview(glyph)
+            return glyph
+        }
+        needsLayout = true
+    }
+
+    private func showGlyph(_ glyph: NSButton) {
+        let config = NSImage.SymbolConfiguration(pointSize: 10, weight: .regular)
+        glyph.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy code")?
+            .withSymbolConfiguration(config)
+        glyph.attributedTitle = NSAttributedString(string: "")
+        glyph.imagePosition = .imageOnly
+        glyph.contentTintColor = NSColor(Theme.subtle)
+        glyph.sizeToFit()
+        needsLayout = true
+    }
+
+    @objc private func copyCode(_ sender: NSButton) {
+        guard codes.indices.contains(sender.tag) else { return }
+        CommClipboard.copy(codes[sender.tag].text)
+        onCopyCode?()
+        sender.image = nil
+        sender.imagePosition = .noImage
+        sender.attributedTitle = NSAttributedString(string: "copied", attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .semibold),
+            .foregroundColor: NSColor(Theme.accent),
+        ])
+        sender.sizeToFit()
+        needsLayout = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + CommChat.copiedHold) { [weak self, weak sender] in
+            guard let self, let sender, self.buttons.contains(sender) else { return }
+            self.showGlyph(sender)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        guard let layout = layoutManager, !buttons.isEmpty else { return }
+        for (index, glyph) in buttons.enumerated() where codes.indices.contains(index) {
+            let code = codes[index]
+            let length = (string as NSString).length
+            guard code.range.location < length else { continue }
+            let glyphs = layout.glyphRange(
+                forCharacterRange: NSIntersectionRange(code.range, NSRange(location: 0, length: length)),
+                actualCharacterRange: nil)
+            let box = layout.boundsRect(for: code.block, glyphRange: glyphs)
+            glyph.frame.origin = NSPoint(x: box.maxX - 8 - glyph.frame.width,
+                                         y: box.minY + 4)
+        }
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        for glyph in buttons { addCursorRect(glyph.frame, cursor: .pointingHand) }
+    }
+
+    // MARK: selecting
+
+    /// A bare text view hands the wheel up to the chat's scroll view.
+    override func scrollWheel(with event: NSEvent) {
+        nextResponder?.scrollWheel(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let selection {
+            if event.modifierFlags.contains(.shift),
+               let anchor = selection.anchor, anchor != messageId {
+                window?.makeFirstResponder(self)
+                selection.extend(to: messageId, via: .shift)
+                selection.collapseSelections()
+                collapse()
+                return
+            }
+            selection.click(messageId, from: self)
+        }
+        super.mouseDown(with: event)
+    }
+
+    private func collapse() {
+        let at = selectedRange().location
+        super.setSelectedRanges([NSValue(range: NSRange(location: at == NSNotFound ? 0 : at, length: 0))],
+                                affinity: .downstream, stillSelecting: false)
+    }
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity,
+                                    stillSelecting flag: Bool) {
+        if let selection, let window {
+            let started = selection.anchor == messageId
+            if flag {
+                let local = convert(Self.pointer(window), from: nil)
+                let outside = local.y < -Self.slack || local.y > bounds.height + Self.slack
+                if outside, started,
+                   let target = selection.messageId(atWindowPoint: Self.pointer(window)),
+                   target != messageId {
+                    selection.extend(to: target, via: .drag)
+                    selection.collapseSelections(except: self)
+                    let at = ranges.first?.rangeValue.location ?? 0
+                    super.setSelectedRanges([NSValue(range: NSRange(location: at, length: 0))],
+                                            affinity: affinity, stillSelecting: flag)
+                    return
+                }
+                if !outside, started, selection.range != nil, selection.via == .drag {
+                    selection.clearRange()
+                }
+            } else if started, selection.range != nil, selection.via == .drag {
+                // The drag ended in another message: this one keeps no marks.
+                let at = ranges.first?.rangeValue.location ?? 0
+                super.setSelectedRanges([NSValue(range: NSRange(location: at, length: 0))],
+                                        affinity: affinity, stillSelecting: false)
+                return
+            }
+        }
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: flag)
+    }
+
+    override func selectAll(_ sender: Any?) {
+        guard let selection else { return super.selectAll(sender) }
+        selection.selectAll()
+        collapse()
+    }
+
+    override func copy(_ sender: Any?) {
+        if let selection, selection.range != nil {
+            selection.copy()
+        } else {
+            super.copy(sender)
+        }
+    }
+
+    // A range of whole messages leaves this view's own selection empty, and
+    // the Edit menu's Copy is off for an empty selection.
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(NSText.copy(_:)), selection?.range != nil { return true }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(NSText.copy(_:)), selection?.range != nil { return true }
+        return super.validateMenuItem(menuItem)
+    }
+}

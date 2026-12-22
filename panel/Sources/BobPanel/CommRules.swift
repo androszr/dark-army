@@ -46,7 +46,7 @@ enum CommRules {
     /// `chief.STATUS_LINE`, word for word (`test_comm_rules.py`).
     static let chiefStatus: (label: String, question: String) = (
         label: "Status & next",
-        question: "Status and next steps: brief me on what is happening right now from the Bearings digest, needs-you first, then ask what next with one AskUserQuestion headed Next: up to three concrete next steps you propose, your recommendation first, and Stand by for now as the last option.")
+        question: "Status and next steps: brief me on what is happening right now from the Bearings digest, needs-you first, then file what next in my question queue with dark_army_queue_ask, lane next: up to three concrete next steps you propose, your recommendation first, and Stand by for now as the last option. Never use AskUserQuestion.")
 
     /// The line the menu's *Clear chat…* types once confirmed.
     static let clearLine = "/clear"
