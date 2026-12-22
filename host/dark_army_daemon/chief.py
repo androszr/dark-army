@@ -24,6 +24,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
@@ -47,8 +48,9 @@ AGENT_DESCRIPTION = (
 )
 BRIEF_RELPATH = "docs/chief-agent-brief.md"
 
-#: The last option of every status interview (`NEXT_QUESTION`): the
-#: person's way of saying "nothing now" without typing.
+#: The label a legacy Next carried as its last option, and the last step of
+#: Status & next's numbered list (`STATUS_PLAIN_ENDING`): the person's way of
+#: saying "nothing now" without typing. A filed question never gets it.
 STAND_BY = "Stand by for now"
 
 #: The one tool Bob is denied at launch (`--disallowed-tools`): the pop-up
@@ -57,22 +59,19 @@ STAND_BY = "Stand by for now"
 #: `chief` branch, the account hand-off included).
 DISALLOWED_TOOLS = ("AskUserQuestion",)
 
-#: What Bob does after every status he gives — the opening briefing, a
-#: relayed BRIEFING and any answer to "what is going on": file one Next in
-#: the person's question queue with `dark_army_queue_ask`, his recommendation
-#: first and `STAND_BY` last. Nothing opens over the person's work.
-NEXT_QUESTION = (
+#: What Bob does after every update he gives — the opening briefing, a
+#: relayed BRIEFING and any answer to "what is going on": say what changed
+#: and stop. He files a question with `dark_army_queue_ask` only when the
+#: person must decide; Status & next asks for next steps in his reply.
+ASK_RULE = (
     "Write the update as your reply's own text; words only in your "
-    "thinking never reach the person. "
-    "Then file what next in the person's question queue with "
-    "dark_army_queue_ask (lane \"next\"): one question and up to three "
-    "concrete next steps you propose \u2014 review & merge a finished "
-    "card, start a card, hand something to Lead Agents or Support Agents "
-    "\u2014 your recommendation first, and \"" + STAND_BY + "\" as the "
-    "last option. The person answers it when it suits them and the pick "
-    "is typed to you; never call AskUserQuestion, nothing may open over "
-    "their work. A briefing made only of \u21a9 answers from their queue "
-    "needs no new Next.")
+    "thinking never reach the person. Then stop, filing nothing, and ask "
+    "with dark_army_queue_ask (lane blocking or risky, recommendation "
+    "first) only when the person must decide: a STOP, a conflict or failed "
+    "check, a question a card or delegate cannot settle, or spending, "
+    "deleting or publishing. Never file next steps or a stand-by offer, "
+    "never ask again about what was answered or handed off, never use "
+    "AskUserQuestion.")
 
 #: Said in a briefing that carries a delegate's question: it is already in
 #: the person's queue, so he adds context and never asks it again.
@@ -82,10 +81,14 @@ ABOUT_RULE = (
     "\"about:\"), never only a tab id, a commit hash or a branch, and "
     "never ask it again.")
 
+#: The fixed first sentence of every opening prompt he has ever been sent;
+#: his row's name skips any turn that starts with it (`_chief_row_name`).
+OPENING_INTRO = "Introduce yourself as Bob, the Chief Agent, in one line"
+
 OPENING_PROMPT = (
-    "Introduce yourself as Bob, the Chief Agent, in one line, then give "
+    OPENING_INTRO + ", then give "
     "the person a short briefing of what is happening right now from the "
-    "Bearings digest. " + NEXT_QUESTION + " Delegate every piece of work; "
+    "Bearings digest. " + ASK_RULE + " Delegate every piece of work; "
     "never write code yourself."
 )
 
@@ -95,11 +98,9 @@ OPENING_PROMPT = (
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
 #: The chat draws it as its short label (`CommRules.chipLabel`).
 #:
-#: Two endings, one opening. The *plain ending* was used until the Chief
-#: question queue (`dark_army_queue_ask`, `channel_server.QUEUE_ASK_TOOL_NAME`)
-#: existed; the queue has landed, so the line is the opening (tally and
-#: length) plus the *queue ending*. The plain ending is kept only so the
-#: pinning test can prove exactly one of the two is in use.
+#: One opening, one ending: the line is the opening (tally and length) plus
+#: the plain ending. Next steps answer in his reply as a numbered list the Go
+#: chip accepts; nothing is filed in the person's question queue.
 STATUS_OPENING = (
     "Status and next: answer in at most twelve short lines. Open with the "
     "Tally line of the Bearings digest as it stands now, then each thing "
@@ -110,12 +111,7 @@ STATUS_PLAIN_ENDING = (
     "propose, your recommendation first and marked recommended, and Stand by "
     "for now last. Do not use AskUserQuestion for this; I will answer with a "
     "number or press Go.")
-STATUS_QUEUE_ENDING = (
-    " End by filing what next in my question queue with dark_army_queue_ask, "
-    "lane next: up to three concrete next steps you propose, your "
-    "recommendation first, and " + STAND_BY + " as the last option, then say "
-    "in one line that they are in my queue. Never use AskUserQuestion.")
-STATUS_LINE = STATUS_OPENING + STATUS_QUEUE_ENDING
+STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
 
 #: His other four buttons, `(key, label, line)`, in their row's order after
 #: Status & next. `key` is the `chief_chip_pressed` analytics value; the
@@ -887,14 +883,15 @@ def parse_ask(words) -> dict:
 
 # --- the person's question queue (21 Dec 2026) -----------------------------
 #
-# One list of everything waiting on the person: the Chief Agent's Next, each
+# One list of everything waiting on the person: the Chief Agent's decisions, each
 # Lead's closing question and each card waiting on a decision. The person
 # answers it on the Mac or the phone when it suits them; nothing opens over
 # their work. `daemon_chief.ChiefMixin` keeps it; this section is the pure half.
 
 #: The lanes, in the order they are drawn: something has stopped until the
 #: person answers (`blocking`), spending, deleting or publishing (`risky`),
-#: and the Chief Agent's suggestions (`next`).
+#: and `next`, kept only to read and draw an item filed before 22 Dec 2026
+#: (nothing new enters it; the sweep retires it).
 QUEUE_LANES = ("blocking", "risky", "next")
 #: Who filed an item.
 QUEUE_SOURCES = ("chief", "delegate", "card")
@@ -906,9 +903,11 @@ RISKY_WORDS = (
     "spend", "spending", "pay", "paying", "purchase", "buy", "force",
     "drop", "wipe", "erase", "destroy", "overwrite")
 _RISKY_RE = re.compile(r"\b(?:" + "|".join(RISKY_WORDS) + r")\b", re.I)
-#: A Next lapses after this long, or when a newer one replaces it; that
-#: counts as "stand by". A Blocking or Risky item never answers itself.
-NEXT_EXPIRY_SECONDS = 4 * 3600
+#: Why a `next` filing is turned away (`chief_queue_file`).
+NEXT_REFUSAL = (
+    "The queue holds only what the person must decide. Put next steps in "
+    "your reply; file a decision with lane blocking, or risky for spending, "
+    "deleting or publishing.")
 #: After this long a Blocking or Risky item is mentioned to the Chief Agent,
 #: once (`queue_remind_line`).
 QUEUE_REMIND_SECONDS = 24 * 3600
@@ -929,11 +928,13 @@ def lane_for(source: str, question: str = "", lane: str = "") -> str:
     """The lane an item takes. A card's decision blocks; a delegate's
     question is `risky` when it names spending, deleting or publishing, else
     `blocking`; the Chief Agent's own filing takes the lane he gives
-    (default `next`)."""
+    (`blocking` unless he says `risky` or the words do; never `next`)."""
     if source == "card":
         return "blocking"
     if source == "chief":
-        return lane if lane in QUEUE_LANES else "next"
+        if lane == "risky" or _RISKY_RE.search(str(question or "")):
+            return "risky"
+        return "blocking"
     return "risky" if _RISKY_RE.search(str(question or "")) else "blocking"
 
 
@@ -1012,6 +1013,13 @@ def next_answer_text(question: str, answer: str) -> str:
             f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
+def multi_reply_text(count: int, answer: str) -> str:
+    """The person's answers to his several-part item, typed into his chat as
+    one reply. Never clipped: `_queue_answer_item` refuses an answer too long
+    to deliver whole, before the item leaves the queue."""
+    return f"My answers to your {int(count)} questions: {answer}"
+
+
 def queue_answer_line(who: str, question: str, answer: str,
                       via: str = "queue") -> str:
     """Bob's one-line note that the person answered a Lead's or a card's
@@ -1032,7 +1040,7 @@ def queue_remind_line(item: dict) -> str:
 
 _KEEP_KEYS = ("id", "session_id", "target", "who", "question", "about",
               "options", "at", "lane", "source", "group", "group_label",
-              "expires_at", "card_id", "reminded")
+              "expires_at", "card_id", "reminded", "questions")
 
 
 def _clean_queue_item(raw):
@@ -1073,7 +1081,8 @@ def _clean_queue_item(raw):
             "source": source, "group": str(raw.get("group") or "")[:80],
             "group_label": str(raw.get("group_label") or "")[:80],
             "expires_at": expires, "card_id": "",
-            "reminded": raw.get("reminded") is True}
+            "reminded": raw.get("reminded") is True,
+            "questions": parse_parts(raw.get("questions"))}
 
 
 def load_queue(path) -> list:
@@ -1090,22 +1099,138 @@ def load_queue(path) -> list:
     return out[-(MAX_OPEN_ASKS + 4):]
 
 
-def queue_payload(items) -> dict:
+def queue_payload(items, snoozed=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
-    derived from the board again)."""
+    derived from the board again), and the `snoozed` map `{item id: epoch}`
+    when it holds anything. Both keys are additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
-    return {"version": QUEUE_VERSION, "items": kept}
+    out: dict = {"version": QUEUE_VERSION, "items": kept}
+    if snoozed:
+        out["snoozed"] = {str(k): float(v) for k, v in snoozed.items()}
+    return out
 
 
-def dump_queue(items) -> str:
-    """The file's text for `items`."""
-    return json.dumps(queue_payload(items))
+def dump_queue(items, snoozed=None) -> str:
+    """The file's text for `items` (and `snoozed`)."""
+    return json.dumps(queue_payload(items, snoozed))
 
 
-def save_queue(path, items) -> None:
+def save_queue(path, items, snoozed=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
-    paths.atomic_write_json(path, queue_payload(items))
+    paths.atomic_write_json(path, queue_payload(items, snoozed))
+
+
+def load_snoozes(path) -> dict:
+    """`{item id: epoch}` from the queue file's `snoozed` map. A missing or
+    bad file or map reads as `{}`; an entry whose value is not a positive
+    number is dropped."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    snoozed = raw.get("snoozed") if isinstance(raw, dict) else None
+    if not isinstance(snoozed, dict):
+        return {}
+    out: dict = {}
+    for key, value in snoozed.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if value > 0 and value == value and value != float("inf"):
+            out[str(key)[:64]] = float(value)
+    return out
+
+
+# --- snooze and several-question items (21 Dec 2026) -----------------------
+
+#: What the person may choose, `(key, words)`, in the order drawn. `wake`
+#: (Bring back now) is a third key the clients draw themselves.
+SNOOZE_CHOICES = (("hour", "For an hour"),
+                  ("morning", "Until tomorrow morning"))
+#: Only these lanes are snoozed: a legacy Next is retired by the sweep.
+SNOOZE_LANES = ("blocking", "risky")
+SNOOZE_HOUR_SECONDS = 3600
+#: Local hour "tomorrow morning" returns at; before 05:00 it is today's.
+SNOOZE_MORNING_HOUR = 9
+_SNOOZE_NIGHT_HOUR = 5
+
+
+def snooze_until(choice: str, now: float, tz=None) -> float:
+    """The epoch a snooze returns at. `hour` is `now` plus an hour;
+    `morning` is the next 09:00 local wall time (today's when it is before
+    05:00), so a DST change keeps 09:00. Raises `ValueError` for any other
+    choice."""
+    if choice == "hour":
+        return float(now) + SNOOZE_HOUR_SECONDS
+    if choice != "morning":
+        raise ValueError(f"unknown snooze choice: {choice!r}")
+    here = datetime.fromtimestamp(now, tz).astimezone(tz)
+    day = here.date()
+    if here.hour >= _SNOOZE_NIGHT_HOUR:
+        day = day.fromordinal(day.toordinal() + 1)
+    target = datetime(day.year, day.month, day.day, SNOOZE_MORNING_HOUR)
+    if tz is not None:
+        target = target.replace(tzinfo=tz)
+    return target.timestamp()
+
+
+def snooze_line(who: str, question: str, until: float, tz=None) -> str:
+    """The one line the Chief Agent hears about a snooze, so he does not
+    ask again. The mark is deliberately not an at-once one."""
+    when = datetime.fromtimestamp(until, tz).strftime("%H:%M")
+    return (f"\U0001f4a4 The person snoozed {_one_line(who, 60)}'s question "
+            f"until {when}: {_one_line(question, 200)}")
+
+
+#: The most parts one item holds, and the longest heading.
+MAX_PARTS = 4
+HEADER_CHARS = 12
+
+
+def parse_parts(raw) -> list:
+    """The several-question shape: 1 to `MAX_PARTS` parts, each
+    `{question, header, options}` with 2 to `MAX_ASK_OPTIONS` options of
+    `{label, detail}`. Anything malformed gives `[]`, never a half list."""
+    if not isinstance(raw, (list, tuple)) or not 1 <= len(raw) <= MAX_PARTS:
+        return []
+    parts = []
+    for p in raw:
+        if not isinstance(p, dict):
+            return []
+        question = _clip(p.get("question"), QUOTE_CHARS)
+        opts = p.get("options")
+        if not question or not isinstance(opts, (list, tuple)):
+            return []
+        if not 2 <= len(opts) <= MAX_ASK_OPTIONS:
+            return []
+        options = []
+        for o in opts:
+            if not isinstance(o, dict):
+                return []
+            label = _clip(o.get("label"), 80)
+            if not label:
+                return []
+            options.append({"label": label,
+                            "detail": _clip(o.get("detail"), 160)})
+        parts.append({"question": question,
+                      "header": _clip(p.get("header"), HEADER_CHARS),
+                      "options": options})
+    return parts
+
+
+def multi_answer_text(parts, picks) -> str:
+    """One answer for a several-part item: `<header or question>: <label or
+    words>` for each part, joined with `; `. `picks` is one `(option, text)`
+    per part (1-based option, or 0 with the typed words)."""
+    out = []
+    for part, (option, text) in zip(parts, picks):
+        name = part.get("header") or _clip(part.get("question"), 60)
+        if text:
+            said = " ".join(str(text).split())
+        else:
+            said = str(part["options"][int(option) - 1].get("label") or "")
+        out.append(f"{name}: {said}")
+    return "; ".join(out)
 
 
 def _rank(line) -> int:
@@ -1129,7 +1254,7 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
         line.startswith("\u2753") for line in ordered) else ""
     head = (f"{BRIEFING_HEAD} from Dark Army \u2014 tell the person what "
             "changed, formatted for reading, needs-you first. "
-            + NEXT_QUESTION + about)
+            + ASK_RULE + about)
     # Room for the lines: the header, and a counted tail should one be needed.
     room = limit - len(head) - len(f"\n\u2026 and {len(ordered)} more")
     shown: list = []

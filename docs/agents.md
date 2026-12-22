@@ -181,12 +181,38 @@ resolved configuration; the Codex shims under `.codex/agents/` are pinned to
 project choices may override these.
 Read the actual `model` field; do not copy a model identifier from an old plan.
 
+**The approved table** is `agent_models.ROLE_TABLE`, the one place to edit;
+`SHIPPED["claude"]` and `SHIPPED_EFFORTS["claude"]` are derived from it. Each
+cell is a preferred pin and a thinking level, and a slot ships the pin only
+where `dispatch.MODELS["claude"]` offers it, else its family alias, so the
+table picks the 5.6 ids up the day the model list names them:
+
+Opus 5.6 (`claude-opus-5-6`): `chief` high, `lead` medium, `refine` high
+(the planner session), `planner` high, `verifier` high, `security-reviewer`
+medium, `review` medium (Review & merge, card review, `/review`). Sonnet 5.6
+(`claude-sonnet-5-6`): `main` medium (the builder session: Start, queue,
+restart, merge Fix, consult, maintenance), `implementer` medium,
+`bug-auditor` medium, `integration-reviewer` low, `card-preparer` low. The
+small `claude -p` helpers and the shunt `worker` stay `haiku` at Default.
+
+A model picked by hand on a card, or for one project, still wins. Every
+launch asks `_role_launch` (which asks `_agent_model_for` / `_agent_effort_for`)
+for its slot; Chief and Lead Agents pass `--model --effort` through
+`dispatch.mission_argv` (a router or local tab keeps its own single `--model`),
+and an account hand-off continues the slot of the session it continues. A
+pinned id also gets `--fallback-model <family alias>`, so an account that
+cannot use it carries on with the older model and the row says so. The
+one-time reset (`ROLE_TABLE_VERSION`, `agent_models_role_table`) drops the
+stored machine-wide Claude cells once so the table shows through; project
+overrides stay. Each run's `outcome_runs` row records `role`, `planned_model`,
+`planned_effort` and `observed_model`.
+
 Change it once for the whole machine under **Agent models** in Dark Army's
 settings; a project under **Projects** may say otherwise for any single row
 (**Inherit** keeps the machine-wide value). A card that names its own model
 still wins for Start. The choice reaches a project's briefs at the press
-(and on every install and launch resync); the main-session slot is
-applied at every dispatch.
+(and on every install and launch resync); the main-session slots (`main`,
+`refine`, `review`, `chief`, `lead`) are applied at every launch that has one.
 
 The shared pack includes generic integration and security reviewers; profiles
 may supply more specific briefs.

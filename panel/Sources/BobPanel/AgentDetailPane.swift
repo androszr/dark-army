@@ -176,6 +176,7 @@ struct AgentDetailPane: View {
                         CardBriefBand(card: boardCard, onShowCard: onShowCard)
                         runRails
                         VStack(alignment: .leading, spacing: 6) {
+                            AgentModelLine(agent: agent)
                             if !agent.originLine.isEmpty {
                                 Text(agent.originLine)
                                     .font(Theme.mono(11))
@@ -214,6 +215,12 @@ struct AgentDetailPane: View {
                                   onShowCard: onShowCard, boardCard: boardCard,
                                   part: .hero)
                     .summaryTile()
+                if !agent.modelLine.isEmpty {
+                    AgentModelLine(agent: agent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .summaryTile()
+                }
                 if needsYou {
                     NeedsYouBand(agent: agent, prompt: prompt, card: card) {
                         stdout(messageHidden: true, chrome: false)
@@ -1320,4 +1327,24 @@ struct FactFlow: Layout {
 struct TerminalRequest: Equatable {
     let agentId: String
     let seq: Int
+}
+
+
+/// The session's role, model and thinking level, drawn verbatim from the
+/// daemon's `model_line`; amber when the session runs on something other than
+/// its role's model (`model_off_plan`). Nothing is drawn where the daemon sent
+/// no line, which is an older daemon or a session with no role.
+struct AgentModelLine: View {
+    let agent: Agent
+
+    var body: some View {
+        if !agent.modelLine.isEmpty {
+            Text(agent.modelLine)
+                .font(Theme.mono(11))
+                .foregroundStyle(agent.modelOffPlan ? Theme.amber : Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("agent-model-line")
+        }
+    }
 }

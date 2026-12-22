@@ -336,6 +336,24 @@ extension DaemonClient {
         return await post(body)
     }
 
+    /// Answer a several-part item: one pick per part, `option_N` (1-based) or
+    /// `text_N`, numbered from 1. The daemon refuses anything but every part.
+    func chiefQueueAnswerParts(id: String, picks: [ChiefQueueRules.PartPick]) async -> ActionResult {
+        var body = ["action": "chief_queue_answer", "id": id]
+        for (index, pick) in picks.enumerated() {
+            if pick.option > 0 { body["option_\(index + 1)"] = String(pick.option) }
+            let words = pick.text.trimmingCharacters(in: .whitespaces)
+            if pick.option == 0, !words.isEmpty { body["text_\(index + 1)"] = words }
+        }
+        return await post(body)
+    }
+
+    /// Put one queued question off (`hour`, `morning`) or bring it back
+    /// (`wake`). The daemon works out the return time.
+    func chiefQueueSnooze(id: String, choice: String) async -> ActionResult {
+        await post(["action": "chief_queue_snooze", "id": id, "choice": choice])
+    }
+
     /// Answer every item of a group that may be answered together with its
     /// recommended (first) option.
     func chiefQueueAnswerGroup(_ group: String) async -> ActionResult {

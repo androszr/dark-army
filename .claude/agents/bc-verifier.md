@@ -1,5 +1,7 @@
 ---
 name: bc-verifier
+model: claude-opus-5-6
+effort: high
 description: Checks the finished work against the plan's promises, one at a
   time, without reading the builder's own account of it. Runs straight after
   the build. Reads only.

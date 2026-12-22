@@ -9,10 +9,14 @@
 // The same route carries the phone's live card: body = {tok, env, event,
 //   nickname?, slug?, kind?, work?, since?, session_id?, run_id?, working?,
 //   needs_you?, standing_by?, cost_usd?, tokens_k?, cost_usd_hour?,
-//   tokens_k_hour?, request_id?, tool_class?} where `event` is
+//   tokens_k_hour?, request_id?, tool_class?, queue_count?, queue_top_source?,
+//   queue_top_since?} where `event` is
 //   "update" or "end" — an ActivityKit push to the activity's own token,
 //   its content-state built here from the same closed set of short fields.
 //   The seven fleet fields are optional numbers; absent stays absent.
+//   The three queue fields (a count 0-99, one of QUEUE_SOURCES, an epoch)
+//   are the question queue's closed summary, never its words; off the set or
+//   off shape they are dropped, never a 400.
 //   No `title` on that leg, so a mailbox deployed before it existed answers
 //   400 and the Mac logs a refused update; nothing is ever mis-sent as a buzz.
 //
@@ -100,6 +104,9 @@ const ACTIVITY_STALE_SECONDS = 1800;
 const FLEET_INT_KEYS = ["working", "needs_you", "standing_by", "tokens_k", "tokens_k_hour"];
 const FLEET_USD_KEYS = ["cost_usd", "cost_usd_hour"];
 const MAX_FLEET_INT = 999999;
+// The question queue's three closed fields (`live_activity.QUEUE_KEYS`): the
+// asker kind of the first blocking item, never a name or a word.
+const QUEUE_SOURCES = ["delegate", "card", "chief"];  // relay_client.ACTIVITY_QUEUE_SOURCES
 const MAX_FLEET_USD = 1000000;
 // Apple recommends refreshing the provider token between 20 and 60 minutes.
 const JWT_TTL_MS = 50 * 60 * 1000;
@@ -374,6 +381,12 @@ module.exports = async (req, res) => {
       }
       payload.aps["content-state"][key] = Math.round(usd * 100) / 100;
     }
+    // The queue's closed summary: dropped when off the set or off shape, never a 400.
+    const cs = payload.aps["content-state"];
+    const inRange = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+    if (inRange(body.queue_count, 99)) cs.queue_count = body.queue_count;
+    if (QUEUE_SOURCES.includes(body.queue_top_source)) cs.queue_top_source = body.queue_top_source;
+    if (inRange(body.queue_top_since, 4102444800)) cs.queue_top_since = body.queue_top_since;
     leg = "liveactivity";
   } else {
   const title = String(body.title || "").trim().slice(0, MAX_TITLE_CHARS);

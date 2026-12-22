@@ -373,9 +373,9 @@ stuck or idle? Say which, why, and give idle ones queued work."; Lineup
 order." Fix it is the person's own words, but the Chief Agent never writes
 code: his brief reads it as a "just fix it" and hands it to Lead Agents
 through a card. Status & next asks for at most twelve lines, the Bearings Tally
-line first, what needs the person next, and up to three next steps filed in
-the person's question queue (`dark_army_queue_ask`, lane next) rather than
-a pop-up question. The Tally counts cards: an In progress card whose session
+line first, what needs the person next, and up to three next steps as a numbered
+list in his reply (the Go chip accepts it), never a queue entry or a pop-up
+question. The Tally counts cards: an In progress card whose session
 is waiting on the person counts as running and also appears under what needs
 the person, so the two can differ by design.
 

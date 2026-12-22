@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS outcome_runs (
  late INTEGER NOT NULL DEFAULT 0, amount REAL, currency TEXT, source TEXT,
  observed_at REAL, cost_coverage TEXT NOT NULL DEFAULT 'unknown',
  cost_conflict INTEGER NOT NULL DEFAULT 0,
+ role TEXT NOT NULL DEFAULT '', planned_model TEXT NOT NULL DEFAULT '',
+ planned_effort TEXT NOT NULL DEFAULT '', observed_model TEXT NOT NULL DEFAULT '',
  PRIMARY KEY(provider, session_id), UNIQUE(card_id, provider, session_id, phase)
 );
 CREATE INDEX IF NOT EXISTS outcome_run_card ON outcome_runs(card_id);
@@ -321,11 +323,33 @@ class OutcomeStoreMixin:
         getattr(self, "_outcome_written", {}).pop(cid, None)
         return monotonic, utc, causes
 
-    def record_outcome_run(self, card_id, provider, session_id, phase, *, late=False):
+    def note_outcome_run_model(self, provider, session_id, observed):
+        """The model a bound session really ran on, written once and only
+        where the column is still empty. The observation pass's write, so it
+        is credited to the observer and never moves `change_counter`."""
+        observed = str(observed or "")[:80]
+        if not observed or not session_id:
+            return False
+        with self._lock:
+            start = self._conn.total_changes
+            try:
+                with self._conn:
+                    cur = self._conn.execute(
+                        "UPDATE outcome_runs SET observed_model=? WHERE provider=? "
+                        "AND session_id=? AND observed_model=''",
+                        (observed, provider, session_id))
+            finally:
+                self._observed_writes(start)
+            return bool(cur.rowcount)
+
+    def record_outcome_run(self, card_id, provider, session_id, phase, *, late=False,
+                           role="", planned_model="", planned_effort=""):
         if not session_id or provider not in ("claude", "codex", "grok") or phase not in ("implementation", "refinement"):
             return False
+        plan = (str(role or "")[:40], str(planned_model or "")[:80],
+                str(planned_effort or "")[:20])
         if not late:
-            return self._record_outcome_run(card_id, provider, session_id, phase, late=False)
+            return self._record_outcome_run(card_id, provider, session_id, phase, late=False, plan=plan)
         # `late=True` is the observation pass's call, made for every bound
         # card on every pass: its writes are the observer's, never a board
         # write the push's structural key should see (`change_counter`).
@@ -344,14 +368,15 @@ class OutcomeStoreMixin:
                 return True
             start = self._conn.total_changes
             try:
-                done = self._record_outcome_run(card_id, provider, session_id, phase, late=True)
+                done = self._record_outcome_run(card_id, provider, session_id, phase, late=True, plan=plan)
             finally:
                 self._observed_writes(start)
             if done:
                 settled.add(key)
             return done
 
-    def _record_outcome_run(self, card_id, provider, session_id, phase, *, late):
+    def _record_outcome_run(self, card_id, provider, session_id, phase, *, late,
+                            plan=("", "", "")):
         with self._lock, self._conn:
             card = self.get(card_id)
             if not card:
@@ -371,8 +396,9 @@ class OutcomeStoreMixin:
                                    (card_id,prior["card_id"]))
                 return False
             root = str(Path(card["root"]).resolve()) if card.get("root") else ""
-            self._conn.execute("INSERT INTO outcome_runs(card_id,provider,session_id,phase,root,bound_at,late) VALUES(?,?,?,?,?,?,?)",
-                               (card_id, provider, session_id, phase, root, time.time(), int(late)))
+            self._conn.execute("INSERT INTO outcome_runs(card_id,provider,session_id,phase,root,bound_at,late,"
+                               "role,planned_model,planned_effort) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                               (card_id, provider, session_id, phase, root, time.time(), int(late), *plan))
             if late:
                 self._conn.execute("UPDATE outcome_cards SET lifecycle_partial=1,wait_coverage='partial' WHERE card_id=?", (card_id,))
             return True
