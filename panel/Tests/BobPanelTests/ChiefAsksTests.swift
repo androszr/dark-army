@@ -58,6 +58,33 @@ final class ChiefAsksTests: XCTestCase {
         XCTAssertEqual(s.chiefAsks[2].expiresAt, 0)
     }
 
+    func testSnoozeAndPartKeysDecodeAbsentKeysDefaultAndABadPartIsSkipped() throws {
+        let s = try section(#"""
+            {"available": true,
+             "chief_queue_snooze_choices": [
+               {"key": "hour", "label": "For an hour"}, {"key": "", "label": "x"},
+               {"key": "morning", "label": "Until tomorrow morning"}, 7],
+             "chief_asks": [
+              {"id": "m1", "who": "Chief Agent", "question": "Part one?",
+               "snoozed_until": 1234.5, "questions": [
+                 {"question": "Part one?", "header": "Scope",
+                  "options": [{"label": "A"}, {"label": "B", "detail": "d"}]},
+                 {"question": "", "header": "Bad", "options": [{"label": "A"}]},
+                 {"question": "No options?", "header": "Bad2", "options": []},
+                 "junk",
+                 {"question": "Part two?", "header": "Where",
+                  "options": [{"label": "X"}, {"label": "Y"}]}]},
+              {"id": "b2", "who": "Lead", "question": "Which?"}]}
+            """#)
+        XCTAssertEqual(s.chiefQueueSnoozeChoices.map(\.key), ["hour", "morning"])
+        XCTAssertEqual(s.chiefAsks[0].snoozedUntil, 1234.5)
+        XCTAssertEqual(s.chiefAsks[0].questions.map(\.header), ["Scope", "Where"])
+        XCTAssertEqual(s.chiefAsks[0].questions[0].options[1].detail, "d")
+        XCTAssertEqual(s.chiefAsks[1].questions, [])
+        XCTAssertEqual(s.chiefAsks[1].snoozedUntil, 0)
+        XCTAssertEqual(try section(#"{"available": true}"#).chiefQueueSnoozeChoices, [])
+    }
+
     func testTheWordsTypedForTheChief() {
         let ask = ChiefAsk(id: "a1", who: "Lead Agents (main tab)", question: "Ship it?")
         XCTAssertEqual(ChiefAsks.answer(ask, "Yes"),

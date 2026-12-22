@@ -521,9 +521,11 @@ only of `↩` lines for answers from the queue needs no new Next.
   answered his question in own words, and the daemon's
   `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
   own-words answer, never the words.
-- `queue_item_filed` (`source`, `lane`), `queue_item_answered` (`surface`,
-  `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`) and
-  `queue_item_expired` (`reason`); the panel's `chief_ask_answered` keeps
+- `queue_item_filed` (`source`, `lane`, `parts`), `queue_item_answered`
+  (`surface`, `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`,
+  `parts`, `was_snoozed`), `queue_item_expired` (`reason`),
+  `queue_item_snoozed` (`lane`, `source`, `choice`) and `queue_item_woke`
+  (`reason`: `time` or `pressed`); the panel's `chief_ask_answered` keeps
   `chat` and `dismiss`.
 - `reply_spoken` and the phone's `phone_reply_spoken` (`ended`, `cut`, `code`,
   `question`, `duration_seconds`).
@@ -589,11 +591,50 @@ person's press, so the queue adds no eighth place where the daemon acts on a
 session (`steering.TYPING_SITES` is unchanged). The answer's words never reach
 analytics, the diary or a log line.
 
+**Snooze** (21 Dec 2026, `plans/2026-12-21-question-queue-snooze-multi.md`).
+A Blocking or Risky item can be put off: `chief_queue_snooze(id, choice)`,
+`choice` one of `hour` (an hour), `morning` (the next 09:00 local, today's
+when it is before 05:00; `chief.snooze_until`) or `wake` (Bring back now). A
+Next is refused: it lapses on its own. The daemon owns the choices and their
+words (`chief.SNOOZE_CHOICES`, on the wire as
+`mission.chief_queue_snooze_choices`) and the return time; the clients only
+format "back at HH:mm". The snooze is `state["snoozed"]`, `{item id: epoch}`,
+kept in `chief-queue.json` as a top-level `snoozed` map (additive, default
+`{}`), keyed by the item's stable id so a card item's snooze holds though the
+card item itself is re-derived. `_queue_snooze_sweep` runs in `_chief_pass`
+beside `_queue_cards_sweep`, above the Chief-absent return, on the 30 s tick
+and on the first pass after a restart, so a time that passed while Dark Army
+was off returns the item as soon as it starts. Entries whose item has left
+are pruned only once the agents snapshot is published and the cards
+baselined. A snoozed item is last on the wire (`snoozed_until > 0`, soonest
+first), stays answerable, is left out of `group_bulk`, of the awake count
+(crown badge, `queued` tally, the phone's Queue segment) and of the Lock
+Screen's first Blocking item, and its 24 h reminder is held. The Chief Agent
+hears one `💤` line (`chief.snooze_line`, through `_chief_note`; not in
+`AT_ONCE_MARKS`) and does not ask again. `_queue_item_awake(item, reason)`
+(`time` or `pressed`) is a no-op hook kept for the notification a question
+joining the queue may send; a snoozed item sends nothing while snoozed.
+
+**Several questions in one item.** The Chief Agent only: `dark_army_queue_ask`
+takes `questions` (1 to `chief.MAX_PARTS` = 4 parts of `{question, header ≤ 12,
+options 2 to 4}`) instead of `question`, in lane `blocking` or `risky`
+(refused on a `next`; `chief.parse_parts` rejects a bad list whole). The item
+mirrors part 1 into `question` / `options`, so an older client still shows
+something, and carries `questions` on the wire. The answer is one
+`chief_queue_answer` with `parts`, one `(option, text)` per part and nothing
+less ("answer every part"); on the doors it travels as numbered fields
+`option_1`…`option_4` and `text_1`…`text_4`. A plain `option` or `text` on such
+an item is refused ("This question has several parts. Answer it on the Mac or
+update the phone."). The reply is one line, `chief.multi_answer_text`: a
+`header: answer` per part joined with `; `. A group press answers it with
+option 1 on every part. Delegates' closing block stays one question.
+
 **The doors.** `mission.chief_asks`, `[{id, who, question, about, options,
-at, lane, source, group, group_label, group_bulk, expires_at, card_id}]`,
-never a session id. `chief_queue_answer` is on `MISSION_ACTIONS` (the Mac's
+at, lane, source, group, group_label, group_bulk, expires_at, card_id,
+snoozed_until, questions}]`, never a session id. `chief_queue_answer` is on `MISSION_ACTIONS` (the Mac's
 desk token), on `LAN_ACTIONS` and `REMOTE_ACTIONS` (answer-only) and on
-`BOT_NEVER_ACTIONS`; `chief_ask_dismiss` stays loopback only.
+`BOT_NEVER_ACTIONS`, and so is `chief_queue_snooze`; `chief_ask_dismiss` stays
+loopback only.
 
 **The Mac.** The Chief column's questions area (`ChiefQueueList`,
 `ChiefQueueRules`) draws the lanes and groups: options are buttons (the
@@ -606,7 +647,7 @@ queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
 **The phone.** The Chief Agent tab's **Queue · N | Chat** switch draws the
-same list (`ChiefQueueView`; `docs/phone-contract.md`).
+same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
 **A Lead's question and the briefing.** A question goes in `state["carrying"]`
 when gathered and into `state["delivered"]` (`{session id: digest}`,

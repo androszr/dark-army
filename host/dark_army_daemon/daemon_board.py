@@ -9589,6 +9589,11 @@ class BoardVerbsMixin:
             # Questions waiting on the person, oldest first: the Chief
             # Agent's Actions tab (`docs/chief-agent.md`). No session id.
             "chief_asks": self.chief_asks_snapshot(),
+            # What a Snooze may be: the daemon owns the choices and their
+            # words, the clients only draw them.
+            "chief_queue_snooze_choices": [
+                {"key": k, "label": label}
+                for k, label in chief_mod.SNOOZE_CHOICES],
             # The cards his hand-offs started and the last that finished
             # (`chief_chain.py`); read off the diary, no session id.
             "chief_chain": self._chief_chain_snapshot(tabs, session_id),
