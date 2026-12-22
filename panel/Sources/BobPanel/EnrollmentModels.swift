@@ -618,6 +618,25 @@ struct RelayHealth: Decodable, Hashable {
 /// `devices` section at all, and this struct's default has `available =
 /// false` — so "the daemon did not say" and "no phones are paired" stay
 /// different answers. That is `Enrollment.available`'s argument exactly.
+/// The away link's outage, the daemon's judgement (`away_outage.py`): the
+/// panel draws it and applies no threshold of its own.
+struct AwayOutage: Decodable, Hashable {
+    var reason = ""
+    var line = ""
+    var since: Double = 0
+
+    enum CodingKeys: String, CodingKey {
+        case reason, line, since
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reason = c.value(.reason, "")
+        line = c.value(.line, "")
+        since = c.value(.since, 0)
+    }
+}
+
 struct Devices: Decodable {
     var available = false
     var lanEnabled = false
@@ -657,9 +676,13 @@ struct Devices: Decodable {
     /// older daemon) decodes false so a live square is not closed on a
     /// missing key.
     var pairingOpen = false
+    /// Set only while the away link has been broken long enough to say so;
+    /// an older daemon sends none.
+    var awayOutage: AwayOutage?
 
     enum CodingKeys: String, CodingKey {
         case available, devices, port
+        case awayOutage = "away_outage"
         case homeSealed = "home_sealed"
         case lanEnabled = "lan_enabled"
         case remoteEnabled = "remote_enabled"
@@ -695,6 +718,8 @@ struct Devices: Decodable {
         relayWSHealth = c.value(.relayWSHealth, RelayHealth())
         homeSealed = c.value(.homeSealed, false)
         pairingOpen = c.value(.pairingOpen, false)
+        let outage: AwayOutage? = c.maybe(.awayOutage)
+        awayOutage = outage?.line.isEmpty == false ? outage : nil
     }
 
     init() {}

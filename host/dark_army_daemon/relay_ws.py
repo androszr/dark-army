@@ -115,12 +115,8 @@ _sleep = asyncio.sleep
 
 
 def _ws_url_ok(url: str) -> bool:
-    """``wss://`` only, with one stated exception: plain ``ws://`` to
-    loopback, the test seam (a fake relay on 127.0.0.1) that cannot leak on
-    a network. ``relay.set_ws_url`` already refuses storing anything else."""
-    if url.startswith("wss://"):
-        return True
-    return url.startswith("ws://127.0.0.1") or url.startswith("ws://localhost")
+    """`relay.address_ok`, the one rule for the socket address."""
+    return relay.address_ok(url, "wss")
 
 
 @dataclass(frozen=True)
@@ -287,7 +283,9 @@ class RelaySocketConnector:
                     self._connecting.discard(device_id)
                     self._note_no_address(
                         device_id,
-                        HEALTH_BAD_ADDRESS if url else HEALTH_NO_ADDRESS)
+                        HEALTH_BAD_ADDRESS
+                        if url or relay.address_refused("socket")
+                        else HEALTH_NO_ADDRESS)
                     await _sleep(WS_URL_RETRY_SECONDS)
                     continue
                 self._warned_no_address = False
@@ -698,8 +696,8 @@ class RelaySocketConnector:
         if not self._warned_no_address:
             self._warned_no_address = True
             what = ("no socket address set" if state == HEALTH_NO_ADDRESS
-                    else "the socket address is refused: "
-                         "must start with wss://")
+                    else "the socket address is refused: it must start with "
+                         "wss:// and name a server on the internet")
             logger.warning("%s: %s — %s", _HEALTH_SUBJECT, what,
                            _HEALTH_CONSEQUENCE)
 
