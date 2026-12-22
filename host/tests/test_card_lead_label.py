@@ -184,6 +184,36 @@ async def test_a_merged_card_has_no_key(daemon, monkeypatch, tmp_path):
     assert "lead_label" not in (await _published(d))[card["id"]]
 
 
+@pytest.mark.asyncio
+async def test_a_done_cards_lead_moves_the_done_view_token(
+        daemon, monkeypatch, tmp_path):
+    """A client holds the Done archive until this token moves, so a new
+    name on a finished card must move it, and one on a running card must
+    not."""
+    d, store = daemon
+    _tabs(d, monkeypatch, TWO_FACES)
+    finished = _card(store, tmp_path, column_name="done")
+    waiting = _card(store, tmp_path, "Card two")
+
+    async def token():
+        await d._publish_board()
+        got = d._board_state["done_view_token"]
+        assert d.done_archive_cards()["done_view_token"] == got
+        return got
+
+    bare = await token()
+    _follow(d, waiting)
+    assert await token() == bare
+    _follow(d, finished)
+    named = await token()
+    assert named != bare
+    d._nicknames_shown["lead-2"] = "Delta"
+    renamed = await token()
+    assert renamed not in (bare, named)
+    d._chief_state()["coordinating"].clear()
+    assert await token() == bare
+
+
 # --- reading only -------------------------------------------------------------
 
 
