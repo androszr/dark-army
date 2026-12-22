@@ -31,7 +31,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from . import account_handoff, dispatch, enrollment, goals, launch_accounts
+from . import account_handoff, agent_models, dispatch, enrollment, goals, launch_accounts
 from . import origin
 from . import paths, session_io, trust_marks
 from . import session_stats as ss
@@ -815,6 +815,20 @@ class HandoffMixin:
         self._handoff_launch_map()[minted] = ep
         return {"handle": handle, "root": canonical, "sid": minted}
 
+    def _handoff_observed_model(self, sid: str) -> str:
+        """The model the old session was last observed on (`stats.model` of its
+        row in the agents snapshot), `""` when none is known."""
+        snapshot = getattr(self, "_agents_snapshot_cache", None)
+        if not isinstance(snapshot, dict):
+            return ""
+        for rows in snapshot.values():
+            for row in rows if isinstance(rows, list) else ():
+                if isinstance(row, dict) and row.get("session_id") == sid:
+                    stats = row.get("stats")
+                    if isinstance(stats, dict):
+                        return str(stats.get("model") or "")
+        return ""
+
     async def _handoff_spawn_run(self, ep, new_sid, card, account, prompt,
                                  pane_name, off_claude: str = ""):
         """A card run or an ad-hoc terminal in the old session's own folder."""
@@ -860,6 +874,7 @@ class HandoffMixin:
             return dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
         router_name = dispatch.router_name(off_claude)
         local_tag = dispatch.local_tag(off_claude)
+        hand_plan: dict = {}
         if (local_tag or router_name) and card is not None:
             argv = dispatch.argv_for(
                 "claude", executable, prompt, model=off_claude)
@@ -868,17 +883,33 @@ class HandoffMixin:
         elif local_tag:
             argv = [executable, "--model", local_tag, prompt]
         elif card is not None:
-            model = (str(card.get("model") or "")
-                     or self._agent_model_for(card.get("root"), "claude", "main"))
+            # The hand-off continues the role it continues: the old session's
+            # own launch plan, else its origin stamp, else the builder.
+            old_plan = state.get("launch_plan") or {}
+            hand_slot = str(old_plan.get("slot") or "")
+            if hand_slot not in agent_models.SLOTS:
+                hand_slot = agent_models.role_for_origin(
+                    origin.parse(str(state.get("origin") or "")).get("by"),
+                    False)
+            if hand_slot in ("", "chief", "lead"):
+                hand_slot = "main"
+            model, effort, fallback, hand_picked = self._role_launch(
+                card.get("root"), "claude", hand_slot, card=card)
             if model not in dispatch.MODELS.get("claude", ()):
-                model = ""
-            effort = (str(card.get("effort") or "")
-                      or self._agent_effort_for(card.get("root"), "claude",
-                                                "main", model=model))
-            argv = dispatch.argv_for("claude", executable, prompt,
-                                     model=model, effort=effort)
+                model, fallback = "", ""
+            argv = dispatch.with_fallback(dispatch.argv_for(
+                "claude", executable, prompt, model=model, effort=effort),
+                fallback)
+            hand_plan = {"slot": hand_slot, "model": model, "effort": effort,
+                         "fallback": fallback, "picked": hand_picked}
         else:
-            argv = dispatch.adhoc_argv("claude", executable) + [prompt]
+            # An ad-hoc terminal has no role: it continues the model the old
+            # session was observed on, when that is one Dark Army offers.
+            seen = self._handoff_observed_model(ep.sid)
+            if seen and seen in dispatch.MODELS.get("claude", ()):
+                argv = [executable, "--model", seen, prompt]
+            else:
+                argv = dispatch.adhoc_argv("claude", executable) + [prompt]
         argv = dispatch.handoff_argv(argv, new_sid)
         if router_name:
             argv, _label = await self._account_wrap(
@@ -906,6 +937,11 @@ class HandoffMixin:
                         config_path=account_file))
         stamp = (origin.stamp("card-start", str(card.get("id") or ""), "")
                  if ep.kind == "card" else origin.stamp("adhoc"))
+        if ep.kind == "card" and card is not None and hand_plan:
+            self._note_launch_plan(
+                stamp, slot=hand_plan["slot"], model=hand_plan["model"],
+                effort=hand_plan["effort"], fallback=hand_plan["fallback"],
+                picked=hand_plan["picked"])
         where = {"cwd": cwd} if cwd and cwd != root else {}
         spawned, detail, pid = await dispatch.spawn_local(
             root, argv, pane_name, stamp=stamp, **where)

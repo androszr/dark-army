@@ -1169,10 +1169,10 @@ real columns and to what the prompt builders send.
   `agent_models_by_root` (the per-project override), both written by
   `_set_agent_model`. **`_agent_model_for(root, provider, slot)` is
   the one seam** — override → machine-wide → `agent_models.SHIPPED`,
-  re-validated on the way out so a hand-edited name is `""` — at four
-  sites: `_dispatch_card_locked` (the card's own `model` first),
-  `_refine_card_locked`, the consult and `_prepare_card_text_locked`
-  (`card-preparer`). The pack render writes the role's value as `model:`
+  re-validated on the way out so a hand-edited name is `""` — at every
+  launch site, through `_role_launch` (`docs/agents.md`, *Which model each one
+  runs on*; the approved table is `agent_models.ROLE_TABLE`) and
+  `_prepare_card_text_locked` (`card-preparer`). The pack render writes the role's value as `model:`
   into each brief and its two shims. The allowlist is `dispatch.MODELS`
   plus `card_prepare.HELPER_MODELS` for the preparer slot alone; the
   settings window draws only slots the pack can write

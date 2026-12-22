@@ -26,6 +26,10 @@ from dark_army_daemon.daemon import BobDaemon
 @pytest.fixture
 def daemon(tmp_path):
     d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    # The planner session is on the table's Opus; these tests describe the
+    # flag-free argv, so the Claude row is pinned to Default here.
+    d.set_agent_models({"claude": {"refine": ""}})
+    d.set_agent_efforts({"claude": {"refine": ""}})
     store = BoardStore(tmp_path / "board.db")
     store.connect()
     d._board = store

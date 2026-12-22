@@ -905,7 +905,11 @@ enum SettingsMenuModel {
     /// `workers.json`); every other slot is a helper role by its brief's name.
     static func slotLabel(_ slot: String) -> String {
         switch slot {
-        case "main": return "Main session"
+        case "main": return "Builder session"
+        case "chief": return "Chief Agent"
+        case "lead": return "Lead Agents"
+        case "refine": return "Planning session"
+        case "review": return "Review session"
         case "worker": return "Shunt worker"
         default: return slot
         }

@@ -327,6 +327,7 @@ struct PhoneProcessRow: View {
         // Where it came from, folded into the one sentence rather than added
         // as a second element: a row is one thing to hear about.
         if !agent.originLine.isEmpty { parts.append(agent.originLine) }
+        if agent.modelOffPlan && !agent.modelLine.isEmpty { parts.append(agent.modelLine) }
         if LocalMark.shown(agent) { parts.append(LocalMark.spoken(agent)) }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }

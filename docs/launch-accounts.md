@@ -285,6 +285,11 @@ precedence over `limit_resume`, is `docs/session-state-contract.md`,
   a pilot stopped on its limit stalled the whole goal until the window
   reset. Planning runs, consults, review and merge helpers and review runs
   are out of scope.
+- **Which model.** The role it continues: a card keeps its own `model` /
+  `effort`, else the slot of the old session's `launch_plan`; Lead Agents and
+  the Chief Agent go back through `_spawn_mission_terminal`; a cardless
+  ad-hoc one keeps the observed model when it is on `dispatch.MODELS`
+  (`docs/agents.md`, *Which model each one runs on*).
 - **Where to.** `account_handoff.target`: the pinned account, then Main, then
   ready accounts in the person's order, never the source, each at least
   `HEADROOM_PERCENT` (10) under both limits. An unknown reading holds, except
