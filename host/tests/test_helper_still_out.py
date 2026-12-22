@@ -516,8 +516,12 @@ def test_each_settled_turn_is_counted_once(world, monkeypatch, report,
     world.say(_note("a1", parked=False))
     _recheck(d, 4)
     settled = [p for e, p in tracker.sent if e == "parked_turn_settled"]
+    assert len(settled) == 1
+    # A whole number of seconds; how many depends on how busy the runner is.
+    seconds = settled[0].pop("seconds")
+    assert type(seconds) is int and 0 <= seconds < 60
     assert settled == [{"outcome": outcome, "held_on": "helper",
-                        "seconds": 0, "card_run": True}]
+                        "card_run": True}]
 
 
 def test_a_held_session_is_not_evicted(world):
