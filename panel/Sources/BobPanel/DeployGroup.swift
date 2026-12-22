@@ -292,9 +292,9 @@ enum DeployRules {
         let next = project.nextVersion.isEmpty ? "" : "next " + versionTag(project.nextVersion)
         guard !run.version.isEmpty, !run.id.isEmpty else { return next }
         let pushed = step(run, "push")?.status == "done"
-        if pushed || run.state == "done" {
+        if pushed {
             var line = "released " + versionTag(run.version)
-            if pushed, !running(run), step(run, "ci")?.status == "failed",
+            if !running(run), step(run, "ci")?.status == "failed",
                project.ahead > 0 || project.changed > 0,
                !next.isEmpty, project.nextVersion != run.version {
                 line += " · " + next
