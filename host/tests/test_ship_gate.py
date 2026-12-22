@@ -1884,3 +1884,277 @@ def test_the_closing_run_is_named_in_the_full_run_phase():
     section = text[text.index("### Phase 6.10: the one full run"):text.index("## Gates")]
     assert "gate.sh run pytest-full <last dispatch> --closing" in section
     assert "--closing" not in _flat(IMPLEMENTER)
+
+
+# --- the phone: queued, reused for the same code, deferred to the end --------
+
+PHONE_SCRIPT = (
+    'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone '
+    '-destination "platform=iOS Simulator,name={name}" -skipPackagePluginValidation '
+    '-derivedDataPath "$SCRATCH/build/phone"'
+)
+
+PHONE_LOG = "\n".join((
+    "Test Suite 'All tests' passed at 2026-12-22.",
+    "\t Executed 12 tests, with 0 failures (0 unexpected) in 1.0 (1.0) seconds",
+    "Test Suite 'All tests' passed at 2026-12-22.",
+    "\t Executed 5 tests, with 1 test skipped and 0 failures (0 unexpected) in 1.0 (1.0) seconds",
+    "** TEST SUCCEEDED **",
+))
+
+# No test starts a simulator or the real xcodebuild: these three are first on PATH.
+PHONE_STUBS = {
+    "xcodebuild": (
+        "#!/bin/sh\n"
+        'if [ "$1" = "-version" ]; then echo "${STUB_XCODE:-Xcode 27.0}"; exit "${STUB_XCODE_EXIT:-0}"; fi\n'
+        'printf "%s\\n" "$STUB_PHONE_LOG"\n'
+        'exit "${STUB_PHONE_EXIT:-0}"\n'
+    ),
+    "xcode-select": (
+        "#!/bin/sh\n"
+        'echo "${STUB_XCODE_PATH:-/Applications/Xcode.app/Contents/Developer}"\n'
+        'exit "${STUB_SELECT_EXIT:-0}"\n'
+    ),
+    "xcrun": (
+        "#!/bin/sh\n"
+        'echo "${STUB_RUNTIMES:-iOS 27.0}"\n'
+        'exit "${STUB_XCRUN_EXIT:-0}"\n'
+    ),
+}
+
+
+@pytest.fixture
+def phone_env(run, tmp_path):
+    repo, scratch = run
+    bin_dir = tmp_path / "phone-bin"
+    bin_dir.mkdir()
+    for name, body in PHONE_STUBS.items():
+        (bin_dir / name).write_text(body, encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    (repo / "ios/BobPhone").mkdir(parents=True)
+    (repo / "ios/BobPhone/A.swift").write_text("let a = 1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "phone")
+    (scratch / "ship-delta-paths.txt").write_text("ios/BobPhone/A.swift\n", encoding="utf-8")
+    env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "STUB_PHONE_LOG": PHONE_LOG}
+    return repo, scratch, env
+
+
+def _phone_run(repo, scratch, env, name="iPhone 18 Pro", dispatch="1", script=None, **more):
+    script = script or PHONE_SCRIPT.format(name=name)
+    return _gate(repo, scratch, "run", "phone", dispatch, "--", "bash", "-c", script,
+                 extra_env={**env, **more})
+
+
+def _phone_reuse(repo, scratch, env, **more):
+    return _gate(repo, scratch, "reuse", "phone", extra_env={**env, **more})
+
+
+def _phone_ask(repo, scratch, env, *args):
+    return _gate(repo, scratch, "phone", *args, extra_env=env)
+
+
+def test_a_phone_run_takes_the_suite_lock(phone_env):
+    repo, scratch, env = phone_env
+    done = _phone_run(repo, scratch, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    argv = _argv_line(scratch, "gate-phone-d1-a0.log")
+    assert "tools/suite_lock.py --label phone -- bash -c cd ios && xcodebuild test" in argv
+    assert (scratch / "suite.lock").exists()
+
+
+def test_a_phone_lock_timeout_is_not_an_attempt(phone_env):
+    repo, scratch, env = phone_env
+    held = open(scratch / "suite.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        done = _phone_run(repo, scratch, env, DARK_ARMY_SUITE_LOCK_TIMEOUT="1")
+    finally:
+        held.close()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "LOCK TIMEOUT" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+@pytest.mark.parametrize("name", ["iPhone 18 Pro", "iPhone 17e", "iPhone SE (3rd generation)", "iPhone-16.1"])
+def test_reuse_phone_accepts_an_unchanged_green_run_on_any_iphone(phone_env, name):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env, name=name).returncode == 0
+    done = _phone_reuse(repo, scratch, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _first(done).startswith("REUSE ") and _first(done).endswith("gate-phone-d1-a0.log")
+    assert "passed: 17" in done.stdout
+
+
+def _ios_byte(repo):
+    (repo / "ios/BobPhone/A.swift").write_text("let a = 2\n", encoding="utf-8")
+
+
+def _host_byte(repo):
+    with open(repo / "host/tests/test_thing.py", "a", encoding="utf-8") as fh:
+        fh.write("\n")
+
+
+@pytest.mark.parametrize("change", [_ios_byte, _host_byte, _new_file, _new_commit],
+                         ids=["ios-byte", "host-byte", "new-file", "new-commit"])
+def test_reuse_phone_refuses_after_a_change(phone_env, change):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env).returncode == 0
+    if change is _new_commit:
+        _git(repo, "commit", "-q", "--allow-empty", "-m", "later")
+    else:
+        change(repo)
+    done = _phone_reuse(repo, scratch, env)
+    assert done.returncode == 1 and _first(done) == "RERUN files changed since the run", done.stdout
+
+
+@pytest.mark.parametrize("key, value", [("STUB_XCODE", "Xcode 28.0"), ("STUB_XCODE_PATH", "/other/Xcode"),
+                                        ("STUB_RUNTIMES", "iOS 28.0")])
+def test_reuse_phone_refuses_another_toolchain(phone_env, key, value):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env).returncode == 0
+    done = _phone_reuse(repo, scratch, env, **{key: value})
+    assert _first(done) == "RERUN files changed since the run", done.stdout
+
+
+@pytest.mark.parametrize("broken", ["STUB_XCODE_EXIT", "STUB_SELECT_EXIT", "STUB_XCRUN_EXIT"])
+@pytest.mark.parametrize("when", ["at-the-run", "at-the-reuse"])
+def test_reuse_phone_refuses_an_unreadable_toolchain(phone_env, broken, when):
+    repo, scratch, env = phone_env
+    failing = {broken: "1"}
+    _phone_run(repo, scratch, env, **(failing if when == "at-the-run" else {}))
+    done = _phone_reuse(repo, scratch, env, **(failing if when == "at-the-reuse" else {}))
+    assert done.returncode == 1 and _first(done) == "RERUN toolchain unreadable", done.stdout
+
+
+@pytest.mark.parametrize("script", [
+    PHONE_SCRIPT.format(name="iPhone 18 Pro") + " -only-testing:BobPhoneTests",
+    PHONE_SCRIPT.format(name="iPhone 18 Pro") + " || true",
+], ids=["only-testing", "or-true"])
+def test_reuse_phone_refuses_a_non_canonical_command(phone_env, script):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env, script=script).returncode == 0
+    assert _first(_phone_reuse(repo, scratch, env)) == "RERUN not the canonical command"
+
+
+def test_reuse_phone_refuses_a_run_from_another_folder(phone_env):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env).returncode == 0
+    log = scratch / "gate-phone-d1-a0.log"
+    text = "".join(("cwd: " + str(repo / "host") if l.startswith("cwd: ") else l) + "\n"
+                   for l in log.read_text(encoding="utf-8").splitlines())
+    log.write_text(text, encoding="utf-8")
+    assert _first(_phone_reuse(repo, scratch, env)) == "RERUN not the canonical command"
+
+
+@pytest.mark.parametrize("output", [
+    "Executed 3 tests, with 2 failures (0 unexpected)\n" + PHONE_LOG,
+    PHONE_LOG + "\n** TEST FAILED **",
+    "Executed 3 tests, with 0 failures (0 unexpected)",
+    "** TEST SUCCEEDED **",
+    "Executed 0 tests, with 0 failures (0 unexpected)\n** TEST SUCCEEDED **",
+], ids=["failed-bundle", "test-failed", "no-banner", "no-summary", "no-tests"])
+def test_reuse_phone_refuses_no_passing_summary(phone_env, output):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env, STUB_PHONE_LOG=output).returncode == 0
+    assert _first(_phone_reuse(repo, scratch, env)) == "RERUN no passing summary"
+
+
+def test_phone_answers_later_only_while_ios_is_unchanged(phone_env):
+    repo, scratch, env = phone_env
+    assert _first(_phone_ask(repo, scratch, env)) == "PHONE: run"
+    assert _phone_run(repo, scratch, env).returncode == 0
+    _host_byte(repo)
+    done = _phone_ask(repo, scratch, env)
+    assert done.returncode == 1
+    assert _first(done) == ("PHONE: later — ios/ is unchanged since the green run of dispatch 1; "
+                            "the final run settles it")
+    final = _phone_ask(repo, scratch, env, "--final")
+    assert final.returncode == 0 and _first(final) == "PHONE: run"
+    _ios_byte(repo)
+    assert _first(_phone_ask(repo, scratch, env)) == "PHONE: run"
+
+
+def test_phone_never_answers_later_after_a_red_run(phone_env):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env).returncode == 0
+    assert _phone_run(repo, scratch, env, STUB_PHONE_EXIT="1").returncode == 1
+    assert _first(_phone_ask(repo, scratch, env)) == "PHONE: run"
+
+
+def test_phone_final_still_skips_without_an_ios_change(phone_env):
+    repo, scratch, env = phone_env
+    (scratch / "ship-delta-paths.txt").write_text("host/x.py\n", encoding="utf-8")
+    done = _phone_ask(repo, scratch, env, "--final")
+    assert done.returncode == 1 and _first(done).startswith("PHONE: skip")
+
+
+@pytest.mark.parametrize("break_it", ["garbled-ledger", "unreadable-ledger", "unreadable-digest"])
+def test_phone_is_built_when_something_is_unreadable(phone_env, break_it):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env).returncode == 0
+    assert _phone_ask(repo, scratch, env).returncode == 1
+    ledger = scratch / "ship-attempts.json"
+    target = {"unreadable-ledger": ledger, "unreadable-digest": repo / "ios/BobPhone/A.swift"}.get(break_it)
+    if target is None:
+        with open(ledger, "a", encoding="utf-8") as fh:
+            fh.write("{half a row\n")
+    else:
+        target.chmod(0)
+    try:
+        done = _phone_ask(repo, scratch, env)
+    finally:
+        if target is not None:
+            target.chmod(0o644)
+    assert done.returncode == 0 and _first(done) == "PHONE: run", done.stdout + done.stderr
+
+
+def test_phone_once_per_card(phone_env):
+    """A phone card with no repair: the builder builds, the checker's first
+    pass, the final run and the closing pass all reuse that one build."""
+    repo, scratch, env = phone_env
+    assert _gate(repo, scratch, "dispatch", "1", "initial").returncode == 0
+    assert _phone_ask(repo, scratch, env).returncode == 0
+    assert _phone_run(repo, scratch, env).returncode == 0
+    assert _phone_reuse(repo, scratch, env).returncode == 0       # first pass
+    assert _phone_ask(repo, scratch, env, "--final").returncode == 0
+    assert _phone_reuse(repo, scratch, env).returncode == 0       # final run
+    assert _phone_reuse(repo, scratch, env).returncode == 0       # closing pass
+    (row,) = [r for r in _ledger(scratch) if r["gate"] == "phone"]
+    assert row["exit"] == 0 and len(row["ios_digest"]) == 16
+    assert "suite_lock.py --label phone" in _argv_line(scratch, "gate-phone-d1-a0.log")
+
+
+def test_the_canonical_phone_command_matches_the_builders_words():
+    text = GATE.read_text(encoding="utf-8")
+    canon = next(l.split("=", 1)[1].strip()[1:-1] for l in text.splitlines() if l.startswith("CANON_PHONE="))
+    assert canon == "bash -c " + PHONE_SCRIPT.format(name="iPhone")
+    for path in (IMPLEMENTER, IMPLEMENT):
+        assert PHONE_SCRIPT.format(name="<an available iPhone>") in _flat(path), path
+
+
+@pytest.mark.parametrize("script", [
+    PHONE_SCRIPT.format(name="iPhone 18 Pro").replace("name=iPhone 18 Pro", "id=00008150-000A11112222333C"),
+    PHONE_SCRIPT.format(name="iPad Pro"),
+    PHONE_SCRIPT.format(name="iPhone 18 Pro -only-testing:BobPhoneTests"),
+], ids=["id", "ipad", "flag-in-the-name"])
+def test_a_phone_run_with_another_destination_is_refused_before_building(phone_env, script):
+    repo, scratch, env = phone_env
+    done = _phone_run(repo, scratch, env, script=script)
+    assert done.returncode == 2 and "never id=" in done.stderr, done.stdout + done.stderr
+    assert not (scratch / "ship-attempts.json").exists()
+    assert not list(scratch.glob("gate-phone-*"))
+    assert _first(_phone_reuse(repo, scratch, env)) == "RERUN no run recorded"
+
+
+def test_reuse_phone_is_reached_by_the_checkers_first_pass_chain(phone_env):
+    """The chain as the verifier's brief spells it, run after a green build."""
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env).returncode == 0
+    chain = next(part for part in _flat(VERIFIER).split("`")
+                 if part.startswith("SCRATCH=<scratch>") and " reuse phone" in part)
+    chain = chain.replace("<scratch>", str(scratch)).replace(".claude/skills/buildidea/gate.sh", str(GATE))
+    done = subprocess.run(["bash", "-c", chain], cwd=repo, env={**os.environ, **env},
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert any(line.startswith("REUSE ") for line in done.stdout.splitlines()), done.stdout
