@@ -125,15 +125,15 @@ async def test_running_vanishing_ttl_and_dismiss_settle(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_only_next_items_lapse_while_he_is_absent(daemon, monkeypatch):
+async def test_his_decisions_stay_while_he_is_absent(daemon, monkeypatch):
     d, _store = daemon
     await _queued(d, monkeypatch)
-    ok, _ = d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    ok, _ = d.chief_queue_file("bob", "Decide?", [{"label": "a"}])
     assert ok and len(d._chief_state()["open_asks"]) == 3
     monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     await d._chief_pass(1100.0)
     assert [a["source"] for a in d._chief_state()["open_asks"]] == [
-        "delegate", "delegate"]
+        "delegate", "delegate", "chief"]
 
 
 @pytest.mark.asyncio

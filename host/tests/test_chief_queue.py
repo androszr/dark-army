@@ -66,13 +66,12 @@ def _by(d, **match):
 
 def test_his_words_name_the_queue_and_never_the_pop_up():
     assert chief.DISALLOWED_TOOLS == ("AskUserQuestion",)
-    for words in (chief.NEXT_QUESTION, chief.STATUS_LINE,
-                  chief.render(["\u2713 Done: x"]), chief.OPENING_PROMPT):
+    for words in (chief.ASK_RULE, chief.render(["\u2713 Done: x"]),
+                  chief.OPENING_PROMPT):
         assert "dark_army_queue_ask" in words, words
-        assert chief.STAND_BY in words
         assert "AskUserQuestion" in words
-    for words in (chief.NEXT_QUESTION, chief.STATUS_LINE):
-        assert "never" in words.lower()
+    assert "AskUserQuestion" in chief.STATUS_LINE
+    assert "never" in chief.ASK_RULE.lower()
     assert '"' not in chief.STATUS_LINE and len(chief.STATUS_LINE) < 2000
     assert "already in the person's queue" in chief.ABOUT_RULE
     brief = (REPO / "docs" / "chief-agent-brief.md").read_text()
@@ -107,38 +106,34 @@ async def test_his_spawn_denies_the_pop_up_and_a_lead_tabs_does_not(
 
 
 @pytest.mark.asyncio
-async def test_the_chief_files_a_next_and_it_is_in_the_snapshot(
+async def test_the_chief_files_a_decision_and_it_is_in_the_snapshot(
         daemon, monkeypatch):
     d, _store = daemon
     _as_bob(d, monkeypatch)
     seen = _events(d, monkeypatch)
     ok, ident = d.chief_queue_file(
-        "bob", "What next?",
-        [{"label": "Merge it", "detail": "reviewed"}, {"label": "Start Y"},
-         {"label": chief.STAND_BY}], lane="next", about="A status.")
+        "bob", "Merge it?",
+        [{"label": "Merge it", "detail": "reviewed"}, {"label": "Start Y"}],
+        lane="blocking", about="A status.")
     assert ok, ident
     wire = d.mission_snapshot()["chief_asks"]
     assert [w["id"] for w in wire] == [ident]
-    assert wire[0]["lane"] == "next" and wire[0]["source"] == "chief"
-    assert [o["label"] for o in wire[0]["options"]] == [
-        "Merge it", "Start Y", chief.STAND_BY]
-    assert wire[0]["expires_at"] > wire[0]["at"]
-    assert wire[0]["expires_at"] - wire[0]["at"] == pytest.approx(
-        chief.NEXT_EXPIRY_SECONDS, abs=5)
+    assert wire[0]["lane"] == "blocking" and wire[0]["source"] == "chief"
+    assert [o["label"] for o in wire[0]["options"]] == ["Merge it", "Start Y"]
+    assert wire[0]["expires_at"] == 0
     assert ("queue_item_filed",
-            {"source": "chief", "lane": "next", "parts": 1}) in seen
+            {"source": "chief", "lane": "blocking", "parts": 1}) in seen
 
 
 @pytest.mark.asyncio
-async def test_a_next_without_stand_by_gets_it_last_and_four_at_most(
-        daemon, monkeypatch):
+async def test_a_filing_keeps_four_options_at_most(daemon, monkeypatch):
     d, _store = daemon
     _as_bob(d, monkeypatch)
     ok, _ = d.chief_queue_file(
         "bob", "q?", [{"label": f"o{i}"} for i in range(6)])
     assert ok
     labels = [o["label"] for o in d.chief_asks_snapshot()[0]["options"]]
-    assert labels == ["o0", "o1", "o2", chief.STAND_BY]
+    assert labels == ["o0", "o1", "o2", "o3"]
 
 
 @pytest.mark.asyncio
@@ -153,15 +148,14 @@ async def test_only_the_chief_may_file(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_second_next_replaces_the_first(daemon, monkeypatch):
+async def test_two_filings_coexist(daemon, monkeypatch):
     d, _store = daemon
     _as_bob(d, monkeypatch)
-    seen = _events(d, monkeypatch)
     d.chief_queue_file("bob", "First?", [{"label": "a"}])
     ok, ident = d.chief_queue_file("bob", "Second?", [{"label": "b"}])
     assert ok
-    assert [w["question"] for w in d.chief_asks_snapshot()] == ["Second?"]
-    assert ("queue_item_expired", {"reason": "replaced"}) in seen
+    assert [w["question"] for w in d.chief_asks_snapshot()] == [
+        "First?", "Second?"]
 
 
 @pytest.mark.asyncio
@@ -177,7 +171,7 @@ async def test_the_channel_request_resolves_the_caller_from_the_port(
     monkeypatch.setattr(d, "_board_request_session_fresh", resolve)
     reply = await d._handle_chief_queue_request(
         {"type": "chief_queue_request", "port": 7, "question": "Next?",
-         "options": [{"label": "Go"}], "lane": "next"})
+         "options": [{"label": "Go"}], "lane": "risky"})
     assert reply["ok"] and len(d.chief_asks_snapshot()) == 1
     reply = await d._handle_chief_queue_request(
         {"type": "chief_queue_request", "port": 8, "question": "Hi?"})
@@ -207,7 +201,7 @@ def test_the_channel_tool_is_listed_and_posts_the_request():
          "options": [{"label": "a", "detail": "b"}, "junk"]})
     assert not got["err"]
     msg = sent[0]
-    assert msg["type"] == "chief_queue_request" and msg["lane"] == "next"
+    assert msg["type"] == "chief_queue_request" and msg["lane"] == "blocking"
     assert msg["question"] == "What next?"
     assert msg["options"] == [{"label": "a", "detail": "b"}]
     assert server._call_queue_ask({"question": ""})["err"]
@@ -223,8 +217,8 @@ def test_lane_for_reads_the_source_and_the_words():
     assert chief.lane_for("delegate", "Which folder?") == "blocking"
     assert chief.lane_for("delegate", "Use the payload field?") == "blocking"
     assert chief.lane_for("chief", "q", "blocking") == "blocking"
-    assert chief.lane_for("chief", "q", "weird") == "next"
-    assert chief.lane_for("chief", "q") == "next"
+    assert chief.lane_for("chief", "q", "weird") == "blocking"
+    assert chief.lane_for("chief", "q") == "blocking"
 
 
 def test_queue_order_and_the_bulk_flag():
@@ -308,7 +302,7 @@ async def test_card_items_are_queued_while_he_is_absent(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_next_lapses_after_four_hours_and_nothing_is_done(
+async def test_a_legacy_next_is_retired_on_the_first_pass_and_nothing_is_done(
         daemon, monkeypatch):
     d, _store = daemon
     _as_bob(d, monkeypatch)
@@ -316,28 +310,25 @@ async def test_a_next_lapses_after_four_hours_and_nothing_is_done(
     reply = AsyncMock(return_value=(True, ""))
     monkeypatch.setattr(d, "reply_to_session", reply)
     d._agents_snapshot_cache = {}
-    ok, _ = d.chief_queue_file("bob", "Next?", [{"label": "a"}])
-    at = d.chief_asks_snapshot()[0]["at"]
-    await d._chief_pass(at + 60)
-    assert len(d.chief_asks_snapshot()) == 1
-    await d._chief_pass(at + chief.NEXT_EXPIRY_SECONDS + 5)
-    assert d.chief_asks_snapshot() == []
-    assert ("queue_item_expired", {"reason": "timeout"}) in seen
+    d.chief_queue_file("bob", "Decide?", [{"label": "a"}])
+    d._chief_state()["open_asks"].append(
+        {"id": "old", "session_id": "bob", "question": "Next?", "at": 1.0,
+         "lane": "next", "source": "chief", "options": [], "expires_at": 9e12})
+    await d._chief_pass(2000.0)
+    assert [w["question"] for w in d.chief_asks_snapshot()] == ["Decide?"]
+    assert ("queue_item_expired", {"reason": "retired"}) in seen
     reply.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_only_next_items_lapse_while_he_is_absent(daemon, monkeypatch):
+async def test_his_decisions_stay_while_he_is_absent(daemon, monkeypatch):
     d, _store = daemon
-    seen = _events(d, monkeypatch)
     await _asked(d, monkeypatch)
-    d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    d.chief_queue_file("bob", "Decide?", [{"label": "a"}])
     assert len(d.chief_asks_snapshot()) == 3
     monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     await d._chief_pass(1100.0)
-    assert [w["source"] for w in d.chief_asks_snapshot()] == [
-        "delegate", "delegate"]
-    assert ("queue_item_expired", {"reason": "chief_gone"}) in seen
+    assert len(d.chief_asks_snapshot()) == 3
 
 
 @pytest.mark.asyncio
@@ -572,7 +563,7 @@ async def test_a_card_answer_goes_through_the_cards_own_answer_box(
 
 
 @pytest.mark.asyncio
-async def test_a_next_answer_is_typed_to_him_and_stand_by_types_nothing(
+async def test_his_answer_is_typed_to_him_and_a_legacy_stand_by_types_nothing(
         daemon, monkeypatch):
     d, _store = daemon
     _as_bob(d, monkeypatch)
@@ -586,6 +577,9 @@ async def test_a_next_answer_is_typed_to_him_and_stand_by_types_nothing(
     assert sid == "bob" and "What next?" in text and "Merge it" in text
     assert d.chief_asks_snapshot() == []
     d.chief_queue_file("bob", "What next?", [{"label": "Merge it"}])
+    # A legacy item still carries Stand by as its last option.
+    d._chief_state()["open_asks"][0]["options"].append(
+        {"label": chief.STAND_BY, "detail": ""})
     reply.reset_mock()
     ok, detail = await d.chief_queue_answer(
         ask_id=d.chief_asks_snapshot()[0]["id"], option=2)   # Stand by
@@ -706,6 +700,10 @@ async def test_analytics_carry_only_their_listed_properties(
     d.chief_queue_file("bob", "A second?", [{"label": "Other pick"}])
     await d.chief_queue_answer(ask_id=d.chief_asks_snapshot()[0]["id"],
                                text="my secret words", surface="phone")
+    d._chief_state()["open_asks"].append(
+        {"id": "old", "session_id": "bob", "question": "Next?", "at": 1.0,
+         "lane": "next", "source": "chief", "options": []})
+    d._chief_asks_sweep(d._chief_state(), 2.0, "bob")
     names = {n: set(p) for n, p in seen}
     assert names["queue_item_filed"] == {"source", "lane", "parts"}
     assert names["queue_item_expired"] == {"reason"}
@@ -778,21 +776,19 @@ async def test_a_refusal_is_a_409_in_the_daemons_words():
 
 
 @pytest.mark.asyncio
-async def test_a_restart_never_drops_a_persisted_next_before_the_roster_is_read(
+async def test_a_restart_keeps_a_persisted_decision_while_he_is_absent(
         daemon, monkeypatch):
     d, _store = daemon
     seen = _events(d, monkeypatch)
     _as_bob(d, monkeypatch)
-    d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    d.chief_queue_file("bob", "Decide?", [{"label": "a"}])
     monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     d._agents_snapshot_cache = None                # nothing published yet
     d._chief_asks_sweep(d._chief_state(), 1000.0, "")
-    assert len(d.chief_asks_snapshot()) == 1
-    assert not [e for e in seen if e[0] == "queue_item_expired"]
     d._agents_snapshot_cache = {}                  # published, he is still absent
     d._chief_asks_sweep(d._chief_state(), 1001.0, "")
-    assert d.chief_asks_snapshot() == []
-    assert ("queue_item_expired", {"reason": "chief_gone"}) in seen
+    assert len(d.chief_asks_snapshot()) == 1
+    assert not [e for e in seen if e[0] == "queue_item_expired"]
 
 
 @pytest.mark.asyncio
