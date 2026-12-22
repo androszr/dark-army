@@ -533,7 +533,11 @@ class Lanes:
             elif self.run is None:
                 answer = (False, STEER_FAILED_REFUSAL)
             else:
-                answer = await self.run(entry)
+                # The body runs as its own press: the worker task keeps the
+                # context of whichever press started it, so a phone entry
+                # queued behind a Mac one (or replayed) would read "mac".
+                with calling(Caller(entry.source or "mac", entry.dedupe)):
+                    answer = await self.run(entry)
         except asyncio.CancelledError:
             if future is not None and not future.done():
                 # Cancelled mid-entry: part of its words may have landed.
