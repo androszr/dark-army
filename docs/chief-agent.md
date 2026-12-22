@@ -449,6 +449,33 @@ leaves the card reading the same as the one before it, so recording a STOP
 clears the record's merge mark (`_chief_review_stopped`) and the tab is told
 again.
 
+**The board names that Lead** (`lead_label` on a board card: text, at most 40
+characters; `_compose_card_leads`). It is the name the Lead pool gives the tab
+now, never the `label` stored on the record, and it is sent whether or not the
+Chief Agent is alive.
+
+| Case | Card |
+|---|---|
+| An open Lead tab follows it (a queued card included) | `"lead_label": "Bravo"` |
+| Nobody follows it | no key |
+| The tab is closed, or was closed and opened again | no key |
+| The record is older than `chief.COORDINATE_TTL_SECONDS` (48 hours) | no key |
+| The card is merged | no key |
+
+The daemon composes the names on the loop, at each board publish and once per
+full agents push; a name that moved with no card write publishes the board,
+an unchanged one publishes nothing. **So the name can end while the work goes
+on**: the record lapses 48 hours after its last milestone, and a card a person
+started alone has none.
+
+**How a client finds the Lead.** It compares without case, among open Lead
+tabs only (never the Chief Agent's or a Support tab), in this order: the face
+name on the Lead's row (`nickname`); the name the person gave the tab
+(`mission.main_name` or `mission.tabs[].name`); `main tab` or `tab <id>`. The
+first of the three with a match decides. No match, or two there, means no
+Lead, never a guess. The client draws the Lead it found, **never the word
+itself**. An absent key reads as empty.
+
 ## A Lead never waits inside its turn
 
 A turn that loops on `sleep` for a card holds back every message to that

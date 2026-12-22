@@ -2205,6 +2205,40 @@ class ChiefMixin:
         return any(p["session_id"] == session_id and p["tab"] == rec.get("tab")
                    for p in self._delegate_pool("mission"))
 
+    def _compose_card_leads(self) -> dict:
+        """`{card id: name}` for the board's `lead_label`: the name the pool
+        gives, today, to the open Lead tab each coordination record points
+        at. A record past its 48 hours, for a tab that is gone, or whose
+        terminal is no longer the tab's gives nothing; the record's stored
+        `label` is never used and no record is changed
+        (`_coordination_pass` only runs while the Chief Agent is alive, so
+        this checks for itself). Loop only: the pool reads
+        `mission_snapshot`, which may update the Lead Agents record."""
+        try:
+            records = self._chief_state().get("coordinating") or {}
+            if not records:
+                return {}
+            pool = {p["tab"]: p for p in self._delegate_pool("mission")}
+            now = time.time()
+            leads = {}
+            for cid, rec in records.items():
+                if (now - float(rec.get("at") or 0)
+                        > chief.COORDINATE_TTL_SECONDS):
+                    continue
+                entry = pool.get(rec.get("tab"))
+                if entry is None:
+                    continue
+                here = self._delegate_tab_handle(rec["tab"])
+                if here and rec.get("terminal") and here != rec["terminal"]:
+                    continue
+                label = str(entry.get("label") or "")[:40]
+                if label:
+                    leads[cid] = label
+            return leads
+        except Exception:
+            logger.debug("could not compose the cards' Leads", exc_info=True)
+            return {}
+
     def _wake_note(self, session_id: str, card_id: str) -> str:
         """`chief.WAKE_NOTE` where Dark Army can keep it: this tab
         coordinates the card and the Chief Agent is alive (the milestones
