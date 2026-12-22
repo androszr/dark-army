@@ -506,7 +506,7 @@ def test_the_chat_stack_is_eager_so_a_typed_reply_never_blanks_it():
 
 def test_the_phone_sends_a_message_with_its_line_breaks_as_the_mac_does():
     comm = (PHONE / "CommView.swift").read_text()
-    send = comm.split("private func send(_ text: String)", 1)[1].split("private func ", 1)[0]
+    send = comm.split("private func send(_ text: String", 1)[1].split("private func ", 1)[0]
     assert "CommRules.message(from: text)" in send
     assert "CommRules.line(from: text)" not in send
     mac = (PANEL / "MissionChatPane.swift").read_text()

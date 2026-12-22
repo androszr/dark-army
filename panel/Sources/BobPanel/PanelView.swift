@@ -1721,8 +1721,9 @@ struct PanelView: View {
             },
             onChat: { ask in
                 PanelAnalytics.track("chief_ask_answered", ["via": "chat"])
-                openChiefConversation(prefill: ChiefAsks.prefix(ask))
-                Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
+                openChiefConversation(prefill: ChiefAsks.prefix(ask)) {
+                    Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
+                }
             },
             onDismiss: { ask in
                 PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
@@ -1731,12 +1732,14 @@ struct PanelView: View {
             .frame(maxHeight: .infinity)
     }
 
-    /// The rail tile's press, from the Chief tab, with the composer prefilled.
-    private func openChiefConversation(prefill: String) {
+    /// The rail tile's press, from the Chief tab, with the composer prefilled
+    /// above any unsent draft. `opened` runs once the words are in his
+    /// composer: on a refusal the question stays in the queue.
+    private func openChiefConversation(prefill: String, opened: @escaping () -> Void) {
         if let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) {
-            CommDrafts.set(tab.sessionId, prefill)
-            CommDrafts.flush()
+            CommDrafts.restore(tab.sessionId, prefill)
             pressSupport(tab.id)
+            opened()
             return
         }
         Task { @MainActor in
@@ -1749,8 +1752,8 @@ struct PanelView: View {
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
             if let tab = client.snapshot.mission.tabs.first(where: { $0.id == id }) {
-                CommDrafts.set(tab.sessionId, prefill)
-                CommDrafts.flush()
+                CommDrafts.restore(tab.sessionId, prefill)
+                opened()
             }
             pressSupport(id)
         }

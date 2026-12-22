@@ -1283,7 +1283,7 @@ struct CommView: View {
     /// A chip: Stop is the Escape key, sent as a keystroke with no bubble;
     /// every other chip is Send with the chip's question as the line.
     private func press(_ question: String) {
-        guard CommRules.isKey(question) else { send(question); return }
+        guard CommRules.isKey(question) else { send(question, ownWords: false); return }
         let sid = activeSessionId
         guard !sid.isEmpty, CommRules.canAsk(status: status) else { return }
         Haptics.light()
@@ -1302,7 +1302,7 @@ struct CommView: View {
     /// them, orange with the Mac's words if it refused; a chip is Send with
     /// the chip's question as the line.
     @discardableResult
-    private func send(_ text: String) -> Bool {
+    private func send(_ text: String, ownWords: Bool = true) -> Bool {
         // A typed line never makes him speak: it ends an armed reading and
         // any reading in progress. A spoken send arms after this, in `spoke`.
         if chief {
@@ -1350,8 +1350,9 @@ struct CommView: View {
         let previous = sendChain
         // His open single pick-one question: the line answers it in the
         // person's own words instead of being typed (the Mac refuses a typed
-        // line while a question is open). Photos keep the typed route.
-        let own = photos.isEmpty ? ownWordsQuestion : nil
+        // line while a question is open). Photos keep the typed route, and so
+        // does a pressed line ("/clear", a chip), which is no answer.
+        let own = ownWords && photos.isEmpty ? ownWordsQuestion : nil
         sendChain = Task { @MainActor in
             // In order, one at a time: wait for the line before this one.
             await previous?.value

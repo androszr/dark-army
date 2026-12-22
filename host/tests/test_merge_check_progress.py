@@ -103,15 +103,21 @@ def test_the_watch_skips_last_runs_log_and_publishes_each_new_check(
     host._publish_board = publish
     watch = types.MethodType(BoardVerbsMixin._merge_check_watch, host)
 
+    async def published_count(n):
+        for _ in range(1000):           # at most ~10 s on a busy machine
+            if len(published) >= n:
+                return
+            await asyncio.sleep(0.01)
+
     async def run():
         task = asyncio.ensure_future(watch("c1", str(log), time.time()))
         await asyncio.sleep(0.1)
         assert published == []          # the last run's log is not read
         log.write_bytes(b"merge check: 2 gate(s) to check\nmerge check: build_gate\n")
-        await asyncio.sleep(0.1)
+        await published_count(1)
         with log.open("ab") as fh:
             fh.write(b"noise\nmerge check: test_gate\n")
-        await asyncio.sleep(0.1)
+        await published_count(2)
         task.cancel()
 
     asyncio.run(run())

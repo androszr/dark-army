@@ -2465,6 +2465,7 @@ class ChiefMixin:
             chief.URGENT_SECONDS if state["urgent"] else chief.DIGEST_SECONDS)
         if not due:
             return
+        sent = len(state["lines"])
         text = chief.render(state["lines"])
         delivered = await self._chief_deliver(bob, text)
         if not delivered:
@@ -2474,10 +2475,14 @@ class ChiefMixin:
             self._log_event("chief_briefing_sent", project="", title="",
                             card_id="", session_id=bob, nickname="",
                             detail={"state": "urgent" if state["urgent"] else "digest",
-                                    "count": len(state["lines"])})
+                                    "count": sent})
         except Exception:
             logger.debug("could not log a briefing", exc_info=True)
-        state.update(lines=[], urgent=False, first_at=0.0, sent_at=now)
+        # A line noted while the briefing was being typed was not in it: it
+        # stays for the next one.
+        late = state["lines"][sent:]
+        state.update(lines=late, urgent=bool(late),
+                     first_at=now if late else 0.0, sent_at=now)
         self._chief_mark_delivered(state)
 
     async def _chief_deliver(self, bob: str, text: str) -> bool:
