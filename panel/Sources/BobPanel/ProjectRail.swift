@@ -543,7 +543,7 @@ struct ProjectRail: View {
         return (ChiefQueueRules.tileBadge(
                     sessionsWaiting: ProjectRailRules.split(
                         snap.agents.waiting, mission: snap.mission).chief,
-                    queued: snap.mission.chiefAsks.count),
+                    queued: ChiefQueueRules.awakeCount(snap.mission.chiefAsks)),
                 ProjectRailRules.split(snap.agents.running, mission: snap.mission).chief)
     }
 

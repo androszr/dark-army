@@ -77,4 +77,27 @@ final class BrandBarRulesTests: XCTestCase {
         XCTAssertTrue(BrandBarRules.keepsBackToDashboard(paneIsBoard: false, isLandingPane: false))
         XCTAssertFalse(BrandBarRules.keepsBackToDashboard(paneIsBoard: true, isLandingPane: false))
     }
+
+    // MARK: the waiting tally's press
+
+    private func waiting(_ id: String) throws -> SectionRow {
+        let agent = try JSONDecoder().decode(
+            Agent.self, from: Data(#"{"session_id":"\#(id)","idle_seconds":90}"#.utf8))
+        return SectionRow(agent: agent, category: .waiting)
+    }
+
+    func testTheTallyOpensTheTopEntry() throws {
+        let items = Inbox.items(rows: [try waiting("s1"), try waiting("s2")],
+                                prompts: [], cards: [])
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(BrandBarRules.tallyTarget(items), items.first)
+    }
+
+    func testTheTallyHasNoTargetWhenNothingWaits() {
+        XCTAssertNil(BrandBarRules.tallyTarget([]))
+    }
+
+    func testTheTallyHintNamesNoInbox() {
+        XCTAssertFalse(BrandBarRules.tallyHint.contains("Inbox"))
+    }
 }

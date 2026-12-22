@@ -89,6 +89,8 @@ struct Tally: View {
     let value: Int
     let tint: Color
     var footnote: Int = 0
+    /// A muted word beside the label (`1 snoozed`), `""` for none.
+    var note: String = ""
 
     var body: some View {
         HStack(spacing: 5) {
@@ -104,6 +106,11 @@ struct Tally: View {
             Text(label)
                 .font(.caption)
                 .foregroundStyle(Theme.muted)
+            if !note.isEmpty {
+                Text("\u{00B7} \(note)")
+                    .font(.caption)
+                    .foregroundStyle(Theme.subtle)
+            }
         }
         // A tally is one unit: in a narrow column "16 working" broke into
         // "1" over "6" and "wor-king" (21 Dec 2026). Its ideal size, always.

@@ -346,6 +346,12 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertEqual(record.filesTotal, 0)
     }
 
+    func testTheProcedureLineAbsentDecodesToNothingAndPresentIsVerbatim() throws {
+        XCTAssertEqual(try decode(WorkRecord.self, "{}").procedureWords, "")
+        let r = try decode(WorkRecord.self, #"{"procedure_words":"Procedure: 3 of 3 kept"}"#)
+        XCTAssertEqual(r.procedureWords, "Procedure: 3 of 3 kept")
+    }
+
     // MARK: - run health
 
     /// A card carrying `run_health` decodes it; a card without decodes
@@ -373,6 +379,20 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertTrue(health.live)
         XCTAssertEqual(RunHealthLine.text(health),
                        "LARGE · 84t · 2.1M · ctx 65% · asks 3 · refusals 1 · attempt 2 · back 1 · fixes 2")
+
+        XCTAssertNil(health.failedCalls)
+        XCTAssertEqual(health.failedKind, "")
+
+        let failed = try decode(BoardCard.self, """
+            {"id":"c","run_health":{"class":"large","turns":84,
+             "failed_calls":30,"failed_kind":"shell_exit"}}
+            """)
+        let struggled = try XCTUnwrap(failed.runHealth)
+        XCTAssertEqual(struggled.failedCalls, 30)
+        XCTAssertTrue(RunHealthLine.text(struggled).hasSuffix("failed 30, mostly failing commands"))
+        let wrongTyped = try decode(BoardCard.self,
+            #"{"id":"c","run_health":{"class":"large","failed_calls":"x"}}"#)
+        XCTAssertNil(try XCTUnwrap(wrongTyped.runHealth).failedCalls)
 
         let without = try decode(BoardCard.self, #"{"id":"c"}"#)
         XCTAssertNil(without.runHealth)
@@ -779,6 +799,25 @@ extension DecodeToleranceTests {
         XCTAssertEqual(GoalThreadRule.verb, "posted")
     }
 
+    // MARK: - the model line
+
+    func testTheModelLineKeysDecodeTolerantly() throws {
+        let bare = try decode(Agent.self, #"{"session_id": "s"}"#)
+        XCTAssertEqual(bare.modelLine, "")
+        XCTAssertFalse(bare.modelOffPlan)
+        XCTAssertEqual(bare.modelRole, "")
+        let full = try decode(
+            Agent.self,
+            #"{"session_id": "s", "model_line": "Lead Agents · planned Opus 5.6, running Sonnet 5.6", "model_off_plan": true, "model_role": "lead"}"#)
+        XCTAssertEqual(full.modelLine,
+                       "Lead Agents · planned Opus 5.6, running Sonnet 5.6")
+        XCTAssertTrue(full.modelOffPlan)
+        XCTAssertEqual(full.modelRole, "lead")
+        let one = try decode(Agent.self, #"{"session_id": "s", "model_role": "main"}"#)
+        XCTAssertEqual(one.modelRole, "main")
+        XCTAssertEqual(one.modelLine, "")
+    }
+
     func testANicknameWearsTheFaceOfItsStem() {
         XCTAssertEqual(Cast.character(forNickname: "Cipher-ab12"), "cipher")
     }
@@ -828,5 +867,87 @@ extension DecodeToleranceTests {
         XCTAssertTrue(sections[0].groups[0].bulk)
         XCTAssertEqual(sections[0].groups[0].items.map(\.id), ["b1", "b2"])
         XCTAssertFalse(sections[1].groups[0].bulk)
+    }
+
+    // MARK: - snooze and several-part items (21 Dec 2026)
+
+    func testSnoozeKeysDecodeAbsentKeysDefaultAndABadPartIsSkipped() throws {
+        let section = try decode(MissionSection.self, #"""
+            {"available": true,
+             "chief_queue_snooze_choices": [
+               {"key": "hour", "label": "For an hour"}, {"key": "", "label": "x"}, 7,
+               {"key": "morning", "label": "Until tomorrow morning"}],
+             "chief_asks": [
+              {"id": "m1", "who": "Chief Agent", "question": "Part one?",
+               "snoozed_until": 1234.5, "questions": [
+                 {"question": "Part one?", "header": "Scope",
+                  "options": [{"label": "A"}, {"label": "B", "detail": "d"}]},
+                 {"question": "", "header": "Bad", "options": [{"label": "A"}]},
+                 {"question": "No options?", "header": "Bad2", "options": []},
+                 "junk",
+                 {"question": "Part two?", "header": "Where",
+                  "options": [{"label": "X"}, {"label": "Y"}]}]},
+              {"id": "b2", "who": "Lead", "question": "Which?"}]}
+            """#)
+        XCTAssertEqual(section.chiefQueueSnoozeChoices.map(\.key), ["hour", "morning"])
+        XCTAssertEqual(section.chiefAsks[0].snoozedUntil, 1234.5)
+        XCTAssertEqual(section.chiefAsks[0].questions.map(\.header), ["Scope", "Where"])
+        XCTAssertEqual(section.chiefAsks[1].questions, [])
+        XCTAssertEqual(section.chiefAsks[1].snoozedUntil, 0)
+        let bare = try decode(MissionSection.self, #"{"available": true}"#)
+        XCTAssertEqual(bare.chiefQueueSnoozeChoices, [])
+    }
+
+    /// The same table as the Mac's `ChiefQueueTests`.
+    func testCountWordsTable() {
+        let table: [(Int, Int, String)] = [
+            (2, 0, "2 queued"), (2, 1, "2 queued \u{00B7} 1 snoozed"),
+            (0, 1, "1 snoozed"), (0, 0, ""), (1, 3, "1 queued \u{00B7} 3 snoozed"),
+        ]
+        for (awake, snoozed, words) in table {
+            XCTAssertEqual(ChiefQueuePane.countWords(awake: awake, snoozed: snoozed), words)
+        }
+    }
+
+    /// The same table as the Mac's `ChiefQueueTests`.
+    func testCanSendIsFalseUntilEveryPartHasAnAnswer() {
+        typealias P = ChiefQueuePane.PartPick
+        let parts = [2, 2, 3].enumerated().map { i, n in
+            ChiefQueuePart(question: "Q\(i)?", header: "H\(i)",
+                           options: (0..<n).map { .init(label: "o\($0)") })
+        }
+        let table: [([P], Bool)] = [
+            ([P(option: 1), P(option: 2), P(option: 3)], true),
+            ([P(option: 1), P(), P(option: 3)], false),
+            ([P(option: 1), P(text: "mine"), P(option: 3)], true),
+            ([P(option: 1), P(text: "   "), P(option: 3)], false),
+            ([P(option: 3), P(option: 1), P(option: 1)], false),
+            ([P(option: 1), P(option: 1)], false),
+            ([], false),
+        ]
+        for (picks, expected) in table {
+            XCTAssertEqual(ChiefQueuePane.canSend(parts: parts, picks: picks), expected)
+        }
+    }
+
+    func testSnoozedItemsSitLastAndTheAwakeCountFeedsThePane() {
+        let items = [
+            ChiefQueueItem(id: "s", question: "q", snoozedUntil: 9),
+            ChiefQueueItem(id: "a", question: "q"),
+            ChiefQueueItem(id: "n", question: "q", lane: "next", source: "chief"),
+        ]
+        XCTAssertEqual(ChiefQueuePane.sections(items).map(\.lane),
+                       ["blocking", "next", "snoozed"])
+        XCTAssertEqual(ChiefQueuePane.awakeCount(items), 2)
+        XCTAssertEqual(ChiefQueuePane.snoozedCount(items), 1)
+        XCTAssertEqual(ChiefQueuePane.initial(count: ChiefQueuePane.awakeCount(items)), .queue)
+        XCTAssertEqual(ChiefQueuePane.initial(
+            count: ChiefQueuePane.awakeCount([items[0]])), .chat)
+        XCTAssertEqual(ChiefQueuePane.queueLabel(awake: 2, snoozed: 1),
+                       "Queue \u{00B7} 2 queued \u{00B7} 1 snoozed")
+        XCTAssertEqual(ChiefQueuePane.queueLabel(awake: 2, snoozed: 0), "Queue \u{00B7} 2")
+        XCTAssertTrue(ChiefQueuePane.canSnooze(items[1]))
+        XCTAssertFalse(ChiefQueuePane.canSnooze(items[2]))
+        XCTAssertFalse(ChiefQueuePane.canSnooze(items[0]))
     }
 }

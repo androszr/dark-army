@@ -291,6 +291,9 @@ struct MissionSection: Decodable, Equatable {
     /// (`plans/2026-12-20-chief-asks-queue.md`): `[]` from an older Mac, and
     /// a malformed entry is skipped, never the section.
     var chiefAsks: [ChiefAsk] = []
+    /// What a Snooze may be (`chief_queue_snooze_choices`), drawn as the
+    /// daemon sent it; `[]` from an older Mac, and then no Snooze button.
+    var chiefQueueSnoozeChoices: [ChiefSnoozeChoice] = []
     /// The main tab's waiting line (each extra tab carries its own); nil
     /// when nothing waits or from an older Mac.
     var mainMessageQueue: MessageQueue?
@@ -301,6 +304,7 @@ struct MissionSection: Decodable, Equatable {
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
         case chiefAsks = "chief_asks"
+        case chiefQueueSnoozeChoices = "chief_queue_snooze_choices"
         case chiefChain = "chief_chain"
         case mainMessageQueue = "main_message_queue"
         case localOffer = "local_offer"
@@ -334,6 +338,8 @@ struct MissionSection: Decodable, Equatable {
         mainName = c.value(.mainName, "")
         let asks: [ChiefAskLossy] = c.value(.chiefAsks, [])
         chiefAsks = asks.compactMap(\.ask)
+        let choices: [ChiefSnoozeChoiceLossy] = c.value(.chiefQueueSnoozeChoices, [])
+        chiefQueueSnoozeChoices = choices.compactMap(\.choice)
         mainMessageQueue = c.maybe(.mainMessageQueue)
         chiefChain = (try? c.decodeIfPresent(ChiefChain.self, forKey: .chiefChain))
             ?? ChiefChain()

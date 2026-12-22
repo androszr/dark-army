@@ -590,9 +590,17 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
     var groupBulk = false
     var expiresAt: Double = 0
     var cardId = ""
+    /// The several-part shape: up to four related questions answered
+    /// together, `[]` for a single question and from an older Mac. Part 1 is
+    /// mirrored into `question` / `options`.
+    var questions: [ChiefQueuePart] = []
+    /// When a snoozed item returns (a UTC epoch), `0` while awake. Never
+    /// compared with the phone's clock: "snoozed" is `> 0` as the Mac sent it.
+    var snoozedUntil: Double = 0
 
     enum CodingKeys: String, CodingKey {
-        case id, who, question, about, options, at, lane, source, group
+        case id, who, question, about, options, at, lane, source, group, questions
+        case snoozedUntil = "snoozed_until"
         case groupLabel = "group_label"
         case groupBulk = "group_bulk"
         case expiresAt = "expires_at"
@@ -602,7 +610,8 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
     init(id: String, who: String = "", question: String, about: String = "",
          options: [Option] = [], at: Double = 0, lane: String = "blocking",
          source: String = "delegate", group: String = "", groupLabel: String = "",
-         groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "") {
+         groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "",
+         questions: [ChiefQueuePart] = [], snoozedUntil: Double = 0) {
         self.id = id
         self.who = who
         self.question = question
@@ -616,6 +625,8 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
         self.groupBulk = groupBulk
         self.expiresAt = expiresAt
         self.cardId = cardId
+        self.questions = questions
+        self.snoozedUntil = snoozedUntil
     }
 
     /// An entry with no id or no question is no entry: it throws, and the
@@ -634,6 +645,9 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
         groupBulk = c.value(.groupBulk, false)
         expiresAt = c.value(.expiresAt, 0)
         cardId = c.value(.cardId, "")
+        snoozedUntil = c.value(.snoozedUntil, 0)
+        let parts: [ChiefQueuePartLossy] = c.value(.questions, [])
+        questions = parts.compactMap(\.part)
         let raw: [ChiefQueueOptionLossy] = c.value(.options, [])
         options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
         guard !id.isEmpty, !question.isEmpty else {
@@ -641,6 +655,70 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
                                                     debugDescription: "an empty ask"))
         }
     }
+}
+
+/// One part of a several-question item: a short heading, its question and
+/// two to four options. A part with no question or no option throws and the
+/// item's lossy decode skips it.
+struct ChiefQueuePart: Decodable, Equatable {
+    var question = ""
+    var header = ""
+    var options: [ChiefQueueItem.Option] = []
+
+    init(question: String = "", header: String = "",
+         options: [ChiefQueueItem.Option] = []) {
+        self.question = question
+        self.header = header
+        self.options = options
+    }
+
+    enum CodingKeys: String, CodingKey { case question, header, options }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        question = c.value(.question, "")
+        header = c.value(.header, "")
+        let raw: [ChiefQueueOptionLossy] = c.value(.options, [])
+        options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
+        guard !question.isEmpty, !options.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "an empty part"))
+        }
+    }
+}
+
+struct ChiefQueuePartLossy: Decodable {
+    let part: ChiefQueuePart?
+    init(from decoder: Decoder) throws { part = try? ChiefQueuePart(from: decoder) }
+}
+
+/// One Snooze choice the Mac offers (`mission.chief_queue_snooze_choices`):
+/// its key and its words. The phone draws them and computes no time.
+struct ChiefQueueSnoozeChoice: Decodable, Equatable {
+    var key = ""
+    var label = ""
+
+    init(key: String = "", label: String = "") {
+        self.key = key
+        self.label = label
+    }
+
+    enum CodingKeys: String, CodingKey { case key, label }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = c.value(.key, "")
+        label = c.value(.label, "")
+        guard !key.isEmpty, !label.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "an empty choice"))
+        }
+    }
+}
+
+struct ChiefQueueSnoozeChoiceLossy: Decodable {
+    let choice: ChiefQueueSnoozeChoice?
+    init(from decoder: Decoder) throws { choice = try? ChiefQueueSnoozeChoice(from: decoder) }
 }
 
 struct ChiefQueueItemLossy: Decodable {
@@ -677,10 +755,14 @@ struct MissionSection: Decodable, Equatable {
     /// The person's question queue (`ChiefQueueItem`), in the Mac's order: `[]`
     /// from an older Mac, and a malformed entry is skipped, never the section.
     var chiefAsks: [ChiefQueueItem] = []
+    /// What a Snooze may be, as the Mac sent it; `[]` from an older Mac, and
+    /// then no Snooze control is drawn.
+    var chiefQueueSnoozeChoices: [ChiefQueueSnoozeChoice] = []
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
         case chiefAsks = "chief_asks"
+        case chiefQueueSnoozeChoices = "chief_queue_snooze_choices"
         case localOffer = "local_offer"
         case sessionId = "session_id"
         case openedAt = "opened_at"
@@ -712,6 +794,8 @@ struct MissionSection: Decodable, Equatable {
         mainName = c.value(.mainName, "")
         let asks: [ChiefQueueItemLossy] = c.value(.chiefAsks, [])
         chiefAsks = asks.compactMap(\.item)
+        let choices: [ChiefQueueSnoozeChoiceLossy] = c.value(.chiefQueueSnoozeChoices, [])
+        chiefQueueSnoozeChoices = choices.compactMap(\.choice)
         localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
                                              forKey: .localOffer)) ?? MissionLocalOffer()
     }
@@ -1764,6 +1848,15 @@ struct Agent: Decodable, Identifiable {
     var originBy = ""
     var originCard = ""
     var originLine = ""
+    /// What this session was meant to run on and whether it does: its role,
+    /// model and thinking level from the approved table
+    /// (`agent_models.ROLE_TABLE`), or where it really ran when that differs.
+    /// **Composed by the daemon and drawn verbatim** (`originLine`'s rule);
+    /// all three keys are absent on a session with no role and from an older
+    /// daemon, and absent draws nothing.
+    var modelLine = ""
+    var modelOffPlan = false
+    var modelRole = ""
     /// The one sentence about an account hand-off — "Handing off to Work:
     /// asking for a brief", "Took over from Main at 90% of five hours" —
     /// composed by the daemon and drawn verbatim under `originLine`. Absent
@@ -1890,6 +1983,9 @@ struct Agent: Decodable, Identifiable {
         case originBy = "origin_by"
         case originCard = "origin_card"
         case originLine = "origin_line"
+        case modelLine = "model_line"
+        case modelOffPlan = "model_off_plan"
+        case modelRole = "model_role"
         case handoffLine = "handoff_line"
         case area
         case areaLine = "area_line"
@@ -1936,6 +2032,9 @@ struct Agent: Decodable, Identifiable {
         originBy = c.value(.originBy, "")
         originCard = c.value(.originCard, "")
         originLine = c.value(.originLine, "")
+        modelLine = c.value(.modelLine, "")
+        modelOffPlan = c.value(.modelOffPlan, false)
+        modelRole = c.value(.modelRole, "")
         handoffLine = c.value(.handoffLine, "")
         area = c.value(.area, "")
         areaLine = c.value(.areaLine, "")
@@ -3239,6 +3338,9 @@ struct WorkRecord: Decodable, Equatable {
     var partnerTurns: Int?
     var partnerCostUsd: Double?
     var partnerWords = ""
+    /// The procedure line the Mac's daemon writes (`procedure_words`); empty
+    /// for a run that was not checked and for an older daemon.
+    var procedureWords = ""
 
     enum CodingKeys: String, CodingKey {
         case verdict, report, summary, files
@@ -3263,6 +3365,7 @@ struct WorkRecord: Decodable, Equatable {
         case partnerTurns = "partner_turns"
         case partnerCostUsd = "partner_cost_usd"
         case partnerWords = "partner_words"
+        case procedureWords = "procedure_words"
     }
 
     init(from decoder: Decoder) throws {
@@ -3292,6 +3395,7 @@ struct WorkRecord: Decodable, Equatable {
         partnerTurns = c.maybe(.partnerTurns)
         partnerCostUsd = c.maybe(.partnerCostUsd)
         partnerWords = c.value(.partnerWords, "")
+        procedureWords = c.value(.procedureWords, "")
     }
 }
 
@@ -4465,6 +4569,10 @@ struct RunHealth: Decodable, Equatable {
     var attempts = 0
     var returns = 0
     var fixRounds: Int?
+    /// Failed tool calls (quantised) and their most common kind, a closed key
+    /// `RunHealthLine.failureWord` spells; absent where not counted.
+    var failedCalls: Int?
+    var failedKind = ""
     /// The effort the running session itself reported (`stats.effort`), `""`
     /// where unknown or from an older daemon — drawn verbatim, never derived.
     var effort = ""
@@ -4480,6 +4588,8 @@ struct RunHealth: Decodable, Equatable {
         case tokensK = "tokens_k"
         case ctxPct = "ctx_pct"
         case fixRounds = "fix_rounds"
+        case failedCalls = "failed_calls"
+        case failedKind = "failed_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -4494,6 +4604,8 @@ struct RunHealth: Decodable, Equatable {
         attempts = c.value(.attempts, 0)
         returns = c.value(.returns, 0)
         fixRounds = c.maybe(.fixRounds)
+        failedCalls = c.maybe(.failedCalls)
+        failedKind = c.value(.failedKind, "")
         effort = c.value(.effort, "")
         attention = c.value(.attention, false)
         live = c.value(.live, false)

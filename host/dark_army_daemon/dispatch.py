@@ -315,10 +315,12 @@ MODELS = {
     # than a different family. Read off this build's own known-model list
     # (`~/.local/share/claude/versions/<v>`), which names far more than these:
     # the two current generations are a menu, the archive is not.
-    "claude": ("opus", "claude-opus-5-5", "claude-opus-5-5[1m]",
+    # The 5.6 pins come from Anthropic's model pages (2026-12-22): 1M is their
+    # standard window, hence no `[1m]` pin, as Haiku 5.5.
+    "claude": ("opus", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-5[1m]",
                "claude-opus-5", "claude-opus-5[1m]",
                "claude-opus-4-8",
-               "sonnet", "claude-sonnet-5-5", "claude-sonnet-5-5[1m]",
+               "sonnet", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5-5[1m]",
                "claude-sonnet-5", "claude-sonnet-5[1m]",
                "claude-sonnet-4-6",
                "fable", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
@@ -1075,7 +1077,8 @@ def remote_control_argv(argv) -> list:
 
 def mission_argv(executable: str, agents_json: str, allowed_tools,
                  agent_name: str, prompt: str, display_name: str = "",
-                 session_id: str = "", disallowed_tools=()) -> list:
+                 session_id: str = "", disallowed_tools=(),
+                 model: str = "", effort: str = "", fallback: str = "") -> list:
     """The argv of Lead Agents, the one standing lead session:
     `[executable, "--agents", <json>, "--allowed-tools", <rule>, <rule>, …,
     "--agent", <name>, <prompt>]` — the prompt last, as the fifth bound
@@ -1136,10 +1139,22 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     # the trust prompt, where no hook fires, and the pane must still show it
     # so a person can answer. One value, so it cannot swallow the prompt.
     pinned = ["--session-id", str(session_id)] if session_id else []
+    # The role's model, thinking level and fallback family
+    # (`agent_models.ROLE_TABLE`): each flag takes exactly one value, so none
+    # can swallow the prompt, and all sit before `--agents`. Empty adds
+    # nothing, so a Default argv is byte for byte what it was.
+    chosen = []
+    if model:
+        chosen += ["--model", str(model)]
+    if effort:
+        chosen += ["--effort", str(effort)]
+    if fallback:
+        chosen += ["--fallback-model", str(fallback)]
     return [
         str(executable),
         *named,
         *pinned,
+        *chosen,
         "--agents", str(agents_json),
         "--allowed-tools", *[str(r) for r in rules],
         *denied,
@@ -1150,7 +1165,8 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
 
 def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
                 in_flight: Iterable[dict], tool: str, now: float,
-                last_attempt: Optional[float] = None) -> tuple:
+                last_attempt: Optional[float] = None,
+                lead_tab: bool = False) -> tuple:
     """Whether an assistant may be started in `root` right now. `(ok, detail)`.
 
     `guard`'s sibling for a launch with no card behind it: pure, judged at the
@@ -1164,6 +1180,13 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
     bound. The order is deliberate: the cheap shape checks, then the three
     time-and-place bounds, then the folder — so somebody pressing twice hears
     the cooldown rather than a complaint about a folder that is fine.
+
+    `lead_tab` (set only inside `_spawn_mission_terminal`, never by a payload)
+    skips the machine-wide and per-project bounds: a Lead Agents terminal is
+    spawned with its own minted `--session-id` on a pty handle Dark Army
+    records, so it is never bound by elimination and has nothing to race
+    (`_candidate_matches` refuses to take its row for a card's). The tool
+    checks, the cooldown and the folder tests run unchanged.
     """
     tool = str(tool or "")
     if not tool:
@@ -1175,7 +1198,7 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
 
     if last_attempt is not None and now - last_attempt < DISPATCH_COOLDOWN:
         return False, COOLDOWN_REFUSAL
-    pending = list(in_flight or ())
+    pending = [] if lead_tab else list(in_flight or ())
     if len(pending) >= MAX_CONCURRENT_DISPATCH:
         return False, MACHINE_BUSY_REFUSAL
     if project and any((c.get("project") or "") == project for c in pending):
@@ -1506,6 +1529,17 @@ def stacked_title(agent: str, count: int) -> str:
     base = f"Stacked cards {int(count)}"
     agent = str(agent or "").strip()
     return (f"{agent} · {base}" if agent else base)[:40]
+
+
+def with_fallback(argv: list, alias: str) -> list:
+    """`argv` with `--fallback-model <alias>` right after the executable, so a
+    session whose account cannot use its pinned model continues on the older
+    model of the same family. Empty `alias`, an empty argv or a flag already
+    present returns `argv` unchanged; the flag takes one value, so the prompt
+    stays the last element."""
+    if not alias or not argv or "--fallback-model" in argv:
+        return list(argv)
+    return [argv[0], "--fallback-model", str(alias), *argv[1:]]
 
 
 def with_session_name(tool: str, argv: list, name: str) -> list:

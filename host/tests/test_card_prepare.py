@@ -1059,7 +1059,9 @@ async def test_prepare_runs_on_the_card_preparer_slot(tmp_path, monkeypatch):
     fields = {"title": "t", "summary": "s", "tool": "claude", "project": "p"}
     result, detail = await daemon._prepare_card_text_locked(fields, str(root))
     assert result is not None, detail
-    assert seen[-1][seen[-1].index("--model") + 1] == card_prepare.MODEL
+    from dark_army_daemon import agent_models
+    assert seen[-1][seen[-1].index("--model") + 1] == (
+        agent_models.SHIPPED["claude"]["card-preparer"])
 
     daemon.set_agent_model_override(str(root), {"claude": {"card-preparer": "sonnet"}})
     result, detail = await daemon._prepare_card_text_locked(fields, str(root))

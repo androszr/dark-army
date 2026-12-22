@@ -401,6 +401,29 @@ def _push(acc: _Accum, kind: str, ts: float, **fields: Any) -> None:
     ))
 
 
+def _own_words_answer(tur) -> str:
+    """The words of a one-question, pick-one `AskUserQuestion` answered in the
+    person's own words — an answer that is none of the offered labels — else
+    "". Claude Code's `toolUseResult` is `{questions, answers, annotations}`;
+    anything shaped otherwise draws nothing."""
+    if not isinstance(tur, dict):
+        return ""
+    questions, answers = tur.get("questions"), tur.get("answers")
+    if (not isinstance(questions, list) or len(questions) != 1
+            or not isinstance(questions[0], dict)
+            or questions[0].get("multiSelect") is True
+            or not isinstance(answers, dict) or len(answers) != 1):
+        return ""
+    answer = next(iter(answers.values()))
+    if not isinstance(answer, str) or not answer.strip():
+        return ""
+    answer = answer.strip()
+    options = questions[0].get("options")
+    labels = {str(o.get("label")) for o in (options if isinstance(options, list) else [])
+              if isinstance(o, dict)}
+    return "" if answer in labels else answer
+
+
 def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
     """One Claude Code journal line. ``sidechain`` is a helper's own
     journal (``subagents/agent-<id>.jsonl``), where **every** line carries
@@ -452,6 +475,11 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
                     call_id=str(block.get("tool_use_id") or ""),
                     result_bytes=len(raw),
                 )
+            own = _own_words_answer(obj.get("toolUseResult"))
+            if own:
+                # An answer typed into the question's free-text row is the
+                # person's own line; a pick (a label) draws nothing.
+                _push(acc, "user", ts, text=own)
             return
         if obj.get("isSidechain") is True and not sidechain:
             return

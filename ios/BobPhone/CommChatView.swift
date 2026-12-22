@@ -462,7 +462,8 @@ struct CommChatView: View {
             }
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
-                ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text))
+                ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text),
+                                 label: CommRules.chipLabel(for: bubble.text))
                     .contentShape(Rectangle())
                     .onTapGesture { revealTime(bubble.id) }
                 timeFoot(bubble, trailing: true)
@@ -591,7 +592,8 @@ struct CommChatView: View {
                          mark: echo.refusal.isEmpty
                              ? (echo.taken ? takenMark : CommChat.sendingMark)
                              : echo.refusal,
-                         refused: !echo.refusal.isEmpty, pending: true)
+                         refused: !echo.refusal.isEmpty, pending: true,
+                         label: CommRules.chipLabel(for: echo.text))
     }
 
     private var askKey: String {
@@ -995,26 +997,42 @@ struct ChatPersonBubble: View {
     var mark = ""
     var refused = false
     var pending = false
+    /// One of the Chief Agent's buttons (`CommRules.chipLabel`): its name is
+    /// drawn, small, in place of the long line that went to him.
+    var label: String? = nil
 
     var body: some View {
         HStack {
             Spacer(minLength: 44)
             VStack(alignment: .trailing, spacing: 4) {
-                // A person's words are sentences: prose at body size, the
-                // Claude app's own bubble (UI audit Q6). Mono stays for the
-                // agent's replies, which quote paths and commands.
-                Text(text)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.text.opacity(pending ? 0.7 : 1))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(CommPhoneLook.personFill.opacity(pending ? 0.6 : 1)))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(refused ? Theme.attention : Color.clear,
-                                style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                if let label {
+                    Text(label)
+                        .font(Theme.Text.meta.mono(.medium))
+                        .foregroundStyle(Theme.accent.opacity(pending ? 0.7 : 1))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(CommPhoneLook.personFill.opacity(pending ? 0.6 : 1)))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(refused ? Theme.attention : Color.clear,
+                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                } else {
+                    // A person's words are sentences: prose at body size, the
+                    // Claude app's own bubble (UI audit Q6). Mono stays for the
+                    // agent's replies, which quote paths and commands.
+                    Text(text)
+                        .font(Theme.Text.body.prose())
+                        .foregroundStyle(Theme.text.opacity(pending ? 0.7 : 1))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(CommPhoneLook.personFill.opacity(pending ? 0.6 : 1)))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(refused ? Theme.attention : Color.clear,
+                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                }
                 if !mark.isEmpty {
                     Text(mark)
                         .font(Theme.Text.micro.mono())
@@ -1026,7 +1044,8 @@ struct ChatPersonBubble: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(mark.isEmpty ? "You: \(text)" : "You, \(mark): \(text)")
+        .accessibilityLabel(label.map { mark.isEmpty ? "You pressed \($0)" : "You pressed \($0), \(mark)" }
+            ?? (mark.isEmpty ? "You: \(text)" : "You, \(mark): \(text)"))
     }
 }
 
