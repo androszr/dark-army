@@ -1242,7 +1242,8 @@ runs of 153 to 273 s over about 20,680 tests.
 **Figures.** The guard set on 22 Dec 2026: 151 entries, about 4,600 tests,
 **108.5 CPU-seconds** (81.2 user, 27.3 system) and 42 s wall on four workers at
 low priority, load 6.7 at the start. An earlier draft of the list measured 128
-CPU-seconds and 90 s at load 14. The pick, simulated over the last 120 card
+CPU-seconds and 90 s at load 14. `test_state_fence.py` joined `SAFETY` later the
+same day, alone about 19 CPU-seconds, so the set sits close to its cap. The pick, simulated over the last 120 card
 merges, answered `full` for 20 (17%: 12 a fixture, 5 `conftest.py`, 2 a wide
 module with no test of its own, 1 a deleted file); the rest picked a median of
 1,910 tests beyond the guard set (90th percentile 5,335). At 0.027 CPU-seconds

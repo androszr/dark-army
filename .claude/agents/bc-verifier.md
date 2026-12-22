@@ -73,8 +73,8 @@ and quote `gate.sh fingerprint pytest-full` from before and after.
    rows cite its evidence — the full host suite runs once per pass, not twice. If the standing Tests gate is that full suite, a
    criterion whose pytest argv is a subset of `tests/` cites the full-suite
    row; do not run the subset first. The implementer's report and claimed
-   results never satisfy a row. A gate log may, for the standing *Tests* and
-   *Panel* rows only: before running the command, run `SCRATCH=<the run's
+   results never satisfy a row. A gate log may, for the standing *Tests* (closing
+   pass) and *Panel* rows only: before running the command, run `SCRATCH=<the run's
    scratch dir> bash .claude/skills/buildidea/gate.sh reuse pytest-full`
    (`swift` for the panel). On `REUSE` the verifier re-proves it itself —
    the helper took its own fingerprint now and read the log's exit and

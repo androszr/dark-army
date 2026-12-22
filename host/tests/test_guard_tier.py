@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 WHOLE_WORDS = frozenset({"lan"})
 WORD_STARTS = ("relay", "seal", "token", "enroll", "backup", "preferences",
                "pty", "kill", "schema", "permission")
-PHRASES = ("state_dir", "worktree_remove")
+PHRASES = ("state_dir", "state_fence", "worktree_remove")
 
 
 def safety_named(filename: str) -> bool:
@@ -82,7 +82,7 @@ def test_no_safety_named_file_is_unclassified():
 
 def test_the_safety_name_rule_reads_whole_words():
     assert safety_named("test_lan_door.py") and safety_named("test_ptyhost.py")
-    assert safety_named("test_state_dir_permissions.py")
+    assert safety_named("test_state_dir_permissions.py") and safety_named("test_state_fence.py")
     assert not safety_named("test_plan_review.py")
     assert not safety_named("test_skill_load_context.py")
 
