@@ -253,8 +253,9 @@ enum ChiefQueuePane: Equatable {
 
 /// The queue on the Chief Agent tab: lanes, groups, option buttons with the
 /// recommended one first and marked, **Other…** and a group's answer-all.
-/// Every press is `PhoneActions.chiefQueueAnswer` through `client.post` (the
-/// sealed door, the receipt token), at home and away.
+/// A press is **queued, not awaited** (`client.enqueue`): each question reads
+/// its own state off the press records (`ChiefQueueSend`), so only the one
+/// being answered goes quiet and the next can be answered straight away.
 struct ChiefQueueView: View {
     @ObservedObject var client: PhoneClient
     let items: [ChiefQueueItem]
@@ -265,12 +266,16 @@ struct ChiefQueueView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @Environment(\.openURL) private var openURL
 
-    @State private var otherFor: String?
-    @State private var otherText = ""
-    @State private var refusals: [String: String] = [:]
-    @State private var sending = false
+    /// Other's open state and typed text, by item id, so typing on one
+    /// question is never cleared by another.
+    @State private var otherOpen: [String: Bool] = [:]
+    @State private var otherText: [String: String] = [:]
     /// Each several-part item's picks, by item id.
     @State private var picks: [String: [ChiefQueuePane.PartPick]] = [:]
+    /// A press between the tap and its record (Face ID, from away), by scope.
+    @State private var pressing: [String: ChiefQueueSend.Pick] = [:]
+    /// The phone's own refusal of a press that left no record, by scope.
+    @State private var declined: [String: ChiefQueueSend.State] = [:]
 
     var body: some View {
         ScrollView {
@@ -289,19 +294,10 @@ struct ChiefQueueView: View {
                         .accessibilityAddTraits(.isHeader)
                     ForEach(section.groups) { group in
                         if group.bulk {
-                            DecryptButton(ChiefQueuePane.answerAllLabel) {
-                                send(["group": group.key], refusalKey: group.key)
-                            }
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.accent)
-                            .frame(minHeight: 44)
-                            .disabled(sending)
-                            if let words = refusals[group.key], !words.isEmpty {
-                                refusal(words)
-                            }
+                            answerAll(group)
                         }
                         ForEach(group.items) { item in
-                            card(item)
+                            card(item, state: state(item, in: group))
                         }
                     }
                 }
@@ -313,14 +309,75 @@ struct ChiefQueueView: View {
         .background(Theme.bg)
         .onChange(of: items.map(\.id)) { _, ids in
             picks = picks.filter { ids.contains($0.key) }
+            otherText = otherText.filter { ids.contains($0.key) }
+            otherOpen = otherOpen.filter { ids.contains($0.key) }
         }
     }
 
-    private func refusal(_ words: String) -> some View {
-        Text(words)
-            .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.attention)
-            .fixedSize(horizontal: false, vertical: true)
+    // MARK: per-question state
+
+    /// A tap not yet written down, then a press in play, then the phone's own
+    /// refusal, then the last record's.
+    private func resolved(_ scope: String,
+                          _ recorded: ChiefQueueSend.State) -> ChiefQueueSend.State {
+        if let pick = pressing[scope] {
+            return .sending(word: ReceiptLedger.queuedLine, pick: pick)
+        }
+        if recorded.isSending { return recorded }
+        return declined[scope] ?? recorded
+    }
+
+    private func state(_ item: ChiefQueueItem,
+                       in group: ChiefQueuePane.Group) -> ChiefQueueSend.State {
+        if group.bulk,
+           let pick = pressing[ReceiptLedger.queueGroupScope(group.key)] {
+            return .sending(word: ReceiptLedger.queuedLine, pick: pick)
+        }
+        return resolved(ReceiptLedger.queueScope(item.id),
+                        ChiefQueueSend.state(itemId: item.id,
+                                             receipts: client.receipts.receipts))
+    }
+
+    /// Disabled while any member is in play: a held-up personal pick must
+    /// never be overtaken by the group's recommended one.
+    @ViewBuilder
+    private func answerAll(_ group: ChiefQueuePane.Group) -> some View {
+        let scope = ReceiptLedger.queueGroupScope(group.key)
+        let mine = resolved(scope, ChiefQueueSend.state(
+            groupKey: group.key, receipts: client.receipts.receipts))
+        let busy = mine.isSending
+            || group.items.contains { state($0, in: group).isSending }
+        DecryptButton(ChiefQueuePane.answerAllLabel) {
+            press(["group": group.key], scope: scope, pick: .init(option: 1))
+        }
+        .font(Theme.Text.meta.mono())
+        .foregroundStyle(Theme.accent)
+        .frame(minHeight: 44)
+        .disabled(busy)
+        .opacity(busy ? 0.5 : 1)
+        statusLine(mine, scope: scope)
+    }
+
+    /// Where this answer is, or why it did not go. Drawing the Mac's words
+    /// is reading them (`readQueueNote`), the rule every screen keeps.
+    @ViewBuilder
+    private func statusLine(_ state: ChiefQueueSend.State, scope: String) -> some View {
+        switch state {
+        case .idle:
+            EmptyView()
+        case .sending(let word, _):
+            Text(word)
+                .font(Theme.Text.micro.mono(.semibold))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        case .failed(let reason, _):
+            Text(reason)
+                .font(Theme.Text.micro.mono())
+                .foregroundStyle(Theme.attention)
+                .fixedSize(horizontal: false, vertical: true)
+                .onAppear { client.readQueueNote(for: scope) }
+                .onChange(of: reason) { client.readQueueNote(for: scope) }
+        }
     }
 
     private func meta(_ item: ChiefQueueItem) -> String {
@@ -328,7 +385,8 @@ struct ChiefQueueView: View {
         return expiry.isEmpty ? item.who : "\(item.who) \u{00B7} \(expiry)"
     }
 
-    private func card(_ item: ChiefQueueItem) -> some View {
+    private func card(_ item: ChiefQueueItem,
+                      state: ChiefQueueSend.State) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(meta(item))
                 .font(Theme.Text.micro.mono())
@@ -345,13 +403,13 @@ struct ChiefQueueView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if item.questions.isEmpty {
-                singleBody(item)
+                singleBody(item, state: state)
             } else {
-                partsBody(item)
+                partsBody(item, state: state)
             }
             openButton(item)
-            if let words = refusals[item.id], !words.isEmpty { refusal(words) }
-            snoozeRow(item)
+            statusLine(state, scope: ReceiptLedger.queueScope(item.id))
+            snoozeRow(item, busy: state.isSending)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -379,39 +437,43 @@ struct ChiefQueueView: View {
 
     /// Snooze (a menu of the Mac's choices) or Bring back now.
     @ViewBuilder
-    private func snoozeRow(_ item: ChiefQueueItem) -> some View {
+    private func snoozeRow(_ item: ChiefQueueItem, busy: Bool) -> some View {
         if item.snoozedUntil > 0 {
             DecryptButton(ChiefQueuePane.bringBackLabel) {
-                send(["id": item.id, "choice": "wake"], refusalKey: item.id,
-                     action: PhoneActions.chiefQueueSnooze)
+                press(["id": item.id, "choice": "wake"],
+                      action: PhoneActions.chiefQueueSnooze,
+                      scope: ReceiptLedger.queueScope(item.id))
             }
             .font(Theme.Text.micro.mono())
             .foregroundStyle(Theme.accent)
             .frame(minHeight: 44, alignment: .leading)
-            .disabled(sending)
+            .disabled(busy)
+            .opacity(busy ? 0.5 : 1)
         } else if ChiefQueuePane.canSnooze(item), !snoozeChoices.isEmpty {
             Menu(ChiefQueuePane.snoozeLabel) {
                 ForEach(snoozeChoices, id: \.key) { choice in
                     DecryptButton(choice.label) {
-                        send(["id": item.id, "choice": choice.key],
-                             refusalKey: item.id,
-                             action: PhoneActions.chiefQueueSnooze)
+                        press(["id": item.id, "choice": choice.key],
+                              action: PhoneActions.chiefQueueSnooze,
+                              scope: ReceiptLedger.queueScope(item.id))
                     }
                 }
             }
             .font(Theme.Text.micro.mono())
             .foregroundStyle(Theme.dim)
             .frame(minHeight: 44, alignment: .leading)
-            .disabled(sending)
+            .disabled(busy)
+            .opacity(busy ? 0.5 : 1)
         }
     }
 
     /// One part per heading, one pick or one typed line each, one Send. The
     /// press posts `option_N` / `text_N` (the sealed door's strings only).
     @ViewBuilder
-    private func partsBody(_ item: ChiefQueueItem) -> some View {
-        let current = picks[item.id]
-            ?? Array(repeating: ChiefQueuePane.PartPick(), count: item.questions.count)
+    private func partsBody(_ item: ChiefQueueItem,
+                           state: ChiefQueueSend.State) -> some View {
+        let current = partPicks(item, state: state)
+        let busy = state.isSending
         ForEach(Array(item.questions.enumerated()), id: \.offset) { index, part in
             VStack(alignment: .leading, spacing: 6) {
                 if !part.header.isEmpty {
@@ -425,7 +487,7 @@ struct ChiefQueueView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(part.options.enumerated()), id: \.offset) { optIndex, option in
                     partOption(item, part: index, index: optIndex, option: option,
-                               selected: current[index].option == optIndex + 1)
+                               current: current, busy: busy)
                 }
                 TextField(ChiefQueuePane.otherLabel, text: Binding(
                     get: { current[index].text },
@@ -437,6 +499,8 @@ struct ChiefQueueView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(Theme.Text.meta.mono())
                     .hidesKeyboard()
+                    .disabled(busy)
+                    .opacity(busy ? 0.5 : 1)
             }
         }
         DecryptButton(ChiefQueuePane.sendAnswersLabel) {
@@ -449,20 +513,34 @@ struct ChiefQueueView: View {
                     if !words.isEmpty { fields["text_\(index + 1)"] = words }
                 }
             }
-            send(fields, refusalKey: item.id) { picks[item.id] = nil }
+            picks[item.id] = current
+            press(fields, scope: ReceiptLedger.queueScope(item.id),
+                  pick: .init(parts: current))
         }
         .font(Theme.Text.meta.mono(.medium))
         .frame(minHeight: 44)
-        .disabled(sending
+        .disabled(busy
                   || !ChiefQueuePane.canSend(parts: item.questions, picks: current))
+        .opacity(busy ? 0.5 : 1)
+    }
+
+    /// What the person has picked here, else what the last press carried.
+    private func partPicks(_ item: ChiefQueueItem,
+                           state: ChiefQueueSend.State) -> [ChiefQueuePane.PartPick] {
+        let held = picks[item.id] ?? state.pick.parts
+        return (0..<item.questions.count).map {
+            $0 < held.count ? held[$0] : ChiefQueuePane.PartPick()
+        }
     }
 
     private func partOption(_ item: ChiefQueueItem, part: Int, index: Int,
-                            option: ChiefQueueItem.Option, selected: Bool) -> some View {
+                            option: ChiefQueueItem.Option,
+                            current: [ChiefQueuePane.PartPick],
+                            busy: Bool) -> some View {
         let recommended = index == 0
+        let selected = current[part].option == index + 1
         return DecryptButton(action: {
-            var next = picks[item.id]
-                ?? Array(repeating: ChiefQueuePane.PartPick(), count: item.questions.count)
+            var next = current
             next[part] = ChiefQueuePane.PartPick(option: index + 1, text: "")
             picks[item.id] = next
         }) {
@@ -497,52 +575,74 @@ struct ChiefQueueView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(sending)
+        .disabled(busy)
+        .opacity(busy ? 0.5 : 1)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder
-    private func singleBody(_ item: ChiefQueueItem) -> some View {
+    private func singleBody(_ item: ChiefQueueItem,
+                            state: ChiefQueueSend.State) -> some View {
+        let busy = state.isSending
+        let typed = otherText[item.id] ?? state.pick.text
+        let open = otherOpen[item.id] ?? !state.pick.text.isEmpty
         VStack(alignment: .leading, spacing: 8) {
             Text(item.question)
                 .font(Theme.Text.meta.mono(.medium))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(Array(item.options.enumerated()), id: \.offset) { index, option in
-                optionButton(item, index: index, option: option)
+                optionButton(item, index: index, option: option,
+                             selected: state.pick.option == index + 1, busy: busy)
             }
-            if otherFor == item.id {
+            if open {
                 HStack(spacing: 8) {
-                    TextField("Your answer", text: $otherText)
+                    TextField("Your answer", text: Binding(
+                        get: { typed },
+                        set: { otherText[item.id] = $0 }))
                         .textFieldStyle(.roundedBorder)
                         .font(Theme.Text.meta.mono())
                         .submitLabel(.send)
                         .hidesKeyboard()
-                        .onSubmit { sendOther(item) }
-                    DecryptButton(ChiefQueuePane.sendLabel) { sendOther(item) }
-                        .font(Theme.Text.meta.mono(.medium))
-                        .frame(minHeight: 44)
-                        .disabled(sending
-                                  || otherText.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .onSubmit { if !busy { sendOther(item, words: typed) } }
+                        .disabled(busy)
+                    DecryptButton(ChiefQueuePane.sendLabel) {
+                        sendOther(item, words: typed)
+                    }
+                    .font(Theme.Text.meta.mono(.medium))
+                    .frame(minHeight: 44)
+                    .disabled(busy
+                              || typed.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+                .opacity(busy ? 0.5 : 1)
             }
             DecryptButton(ChiefQueuePane.otherLabel) {
-                otherText = ""
-                otherFor = otherFor == item.id ? nil : item.id
+                otherOpen[item.id] = !open
             }
             .font(Theme.Text.micro.mono())
             .foregroundStyle(Theme.dim)
             .frame(minHeight: 44, alignment: .leading)
+            .disabled(busy)
+            .opacity(busy ? 0.5 : 1)
         }
     }
 
     private func optionButton(_ item: ChiefQueueItem, index: Int,
-                              option: ChiefQueueItem.Option) -> some View {
+                              option: ChiefQueueItem.Option, selected: Bool,
+                              busy: Bool) -> some View {
         let recommended = index == 0
         return DecryptButton(action: {
-            send(["id": item.id, "option": String(index + 1)], refusalKey: item.id)
+            press(["id": item.id, "option": String(index + 1)],
+                  scope: ReceiptLedger.queueScope(item.id),
+                  pick: .init(option: index + 1))
         }) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(Theme.Text.meta.mono(.medium))
+                            .accessibilityHidden(true)
+                    }
                     Text(option.label)
                         .font(Theme.Text.meta.mono(.medium))
                         .multilineTextAlignment(.leading)
@@ -570,28 +670,36 @@ struct ChiefQueueView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(sending)
+        .disabled(busy)
+        .opacity(busy ? 0.5 : 1)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func sendOther(_ item: ChiefQueueItem) {
-        let words = otherText.trimmingCharacters(in: .whitespaces)
+    private func sendOther(_ item: ChiefQueueItem, words typed: String) {
+        let words = typed.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else { return }
-        send(["id": item.id, "text": words], refusalKey: item.id) {
-            otherFor = nil
-            otherText = ""
-        }
+        otherText[item.id] = typed
+        otherOpen[item.id] = true
+        press(["id": item.id, "text": words],
+              scope: ReceiptLedger.queueScope(item.id),
+              pick: .init(text: words))
     }
 
-    private func send(_ fields: [String: String], refusalKey: String,
-                      action: String = PhoneActions.chiefQueueAnswer,
-                      landed: @escaping () -> Void = {}) {
-        guard !sending else { return }
-        sending = true
+    /// Write the press down and hand it to the one ordered sender. Only this
+    /// question waits; the phone's own refusal is said on it and keeps the pick.
+    private func press(_ fields: [String: String],
+                       action: String = PhoneActions.chiefQueueAnswer,
+                       scope: String, pick: ChiefQueueSend.Pick = .init()) {
+        guard pressing[scope] == nil else { return }
+        pressing[scope] = pick
+        declined[scope] = nil
         Task { @MainActor in
-            let result = await client.post(action: action, fields: fields)
-            sending = false
-            refusals[refusalKey] = result.ok ? "" : result.detail
-            if result.ok { landed() }
+            let result = await client.enqueue(action: action, fields: fields,
+                                              scope: scope)
+            pressing[scope] = nil
+            if !result.ok {
+                declined[scope] = .failed(reason: result.detail, pick: pick)
+            }
         }
     }
 }
