@@ -1261,13 +1261,46 @@ QUEUE_ASK_TOOL = {
         "The answer comes back typed into your chat; never ask it again, "
         "and never open a pop-up with AskUserQuestion, which is denied to "
         "you. A briefing made only of \u21a9 answers from the queue needs "
-        "no new filing."
+        "no new filing. Related questions the person should answer in one "
+        "go (up to four) go in ONE call: give 'questions' instead of "
+        "'question', each with a short header and 2 to 4 options, in lane "
+        "'blocking' or 'risky'; a 'next' filing takes 'question' only. "
+        "Give exactly one of 'question' or 'questions'. A line starting "
+        "\U0001f4a4 means the person put a question off: do not ask it "
+        "again."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
             "question": {"type": "string", "maxLength": 600,
                          "description": "The question, in plain words."},
+            "questions": {
+                "type": "array", "minItems": 1, "maxItems": 4,
+                "description": ("Up to four related questions answered "
+                                "together, instead of 'question'."),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "question": {"type": "string", "maxLength": 600},
+                        "header": {"type": "string", "maxLength": 12,
+                                   "description": "A short heading."},
+                        "options": {
+                            "type": "array", "minItems": 2, "maxItems": 4,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "label": {"type": "string",
+                                              "maxLength": 80},
+                                    "detail": {"type": "string",
+                                               "maxLength": 160},
+                                },
+                                "required": ["label"],
+                            },
+                        },
+                    },
+                    "required": ["question", "options"],
+                },
+            },
             "options": {
                 "type": "array", "maxItems": 4,
                 "description": "The choices, your recommendation first.",
@@ -1285,7 +1318,6 @@ QUEUE_ASK_TOOL = {
             "about": {"type": "string", "maxLength": 200,
                       "description": "One sentence of context."},
         },
-        "required": ["question"],
     },
 }
 
@@ -3084,7 +3116,15 @@ class ChannelServer:
     def _call_queue_ask(self, args: dict) -> dict:
         """`dark_army_queue_ask`. See `QUEUE_ASK_TOOL`."""
         question = " ".join(str(args.get("question") or "").split())[:600]
-        if not question:
+        questions = args.get("questions")
+        if question and questions:
+            return self._tool_result(
+                "give either question or questions, not both",
+                is_error=True)
+        if questions is not None and not isinstance(questions, list):
+            return self._tool_result(
+                "questions is a list of up to four questions", is_error=True)
+        if not question and not questions:
             return self._tool_result("say the question", is_error=True)
         options = []
         raw = args.get("options")
@@ -3103,6 +3143,7 @@ class ChannelServer:
             "options": options,
             "lane": lane,
             "about": str(args.get("about") or "")[:200],
+            "questions": questions if questions else [],
         })
         if reply is None:
             return self._tool_result(

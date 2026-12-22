@@ -374,6 +374,16 @@ decision, and `chief_ask_dismiss` stays loopback only. The queue on the wire,
 sealed door inside `mission` and must never reach a push body or the Live
 Activity, which stay closed sets. Pinned by `test_chief_queue.py`.
 
+**`chief_queue_snooze`** (21 Dec 2026, `docs/chief-agent.md`, *The question
+queue*, *Snooze*) is chosen on its own line on both tuples, on
+`MISSION_ACTIONS` (the Mac's desk token) and on `BOT_NEVER_ACTIONS`: putting a
+person's blocking question out of sight is the person's call. It reads one `id`
+(at most 64) and a `choice` (`hour`, `morning` or `wake`), names no session and
+is pinned by `test_chief_queue_snooze.py` and `test_phone_parity_verbs.py`. A
+several-part answer is the same `chief_queue_answer` with numbered string
+fields, `option_1`…`option_4` (a digit) and `text_1`…`text_4` (at most 1000),
+because the phone's `post` carries strings only.
+
 ## The terminal stream is a sealed held-open route
 
 **The phone reads and types into a Dark Army-hosted terminal on the

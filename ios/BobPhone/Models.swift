@@ -590,9 +590,17 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
     var groupBulk = false
     var expiresAt: Double = 0
     var cardId = ""
+    /// The several-part shape: up to four related questions answered
+    /// together, `[]` for a single question and from an older Mac. Part 1 is
+    /// mirrored into `question` / `options`.
+    var questions: [ChiefQueuePart] = []
+    /// When a snoozed item returns (a UTC epoch), `0` while awake. Never
+    /// compared with the phone's clock: "snoozed" is `> 0` as the Mac sent it.
+    var snoozedUntil: Double = 0
 
     enum CodingKeys: String, CodingKey {
-        case id, who, question, about, options, at, lane, source, group
+        case id, who, question, about, options, at, lane, source, group, questions
+        case snoozedUntil = "snoozed_until"
         case groupLabel = "group_label"
         case groupBulk = "group_bulk"
         case expiresAt = "expires_at"
@@ -602,7 +610,8 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
     init(id: String, who: String = "", question: String, about: String = "",
          options: [Option] = [], at: Double = 0, lane: String = "blocking",
          source: String = "delegate", group: String = "", groupLabel: String = "",
-         groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "") {
+         groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "",
+         questions: [ChiefQueuePart] = [], snoozedUntil: Double = 0) {
         self.id = id
         self.who = who
         self.question = question
@@ -616,6 +625,8 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
         self.groupBulk = groupBulk
         self.expiresAt = expiresAt
         self.cardId = cardId
+        self.questions = questions
+        self.snoozedUntil = snoozedUntil
     }
 
     /// An entry with no id or no question is no entry: it throws, and the
@@ -634,6 +645,9 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
         groupBulk = c.value(.groupBulk, false)
         expiresAt = c.value(.expiresAt, 0)
         cardId = c.value(.cardId, "")
+        snoozedUntil = c.value(.snoozedUntil, 0)
+        let parts: [ChiefQueuePartLossy] = c.value(.questions, [])
+        questions = parts.compactMap(\.part)
         let raw: [ChiefQueueOptionLossy] = c.value(.options, [])
         options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
         guard !id.isEmpty, !question.isEmpty else {
@@ -641,6 +655,70 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
                                                     debugDescription: "an empty ask"))
         }
     }
+}
+
+/// One part of a several-question item: a short heading, its question and
+/// two to four options. A part with no question or no option throws and the
+/// item's lossy decode skips it.
+struct ChiefQueuePart: Decodable, Equatable {
+    var question = ""
+    var header = ""
+    var options: [ChiefQueueItem.Option] = []
+
+    init(question: String = "", header: String = "",
+         options: [ChiefQueueItem.Option] = []) {
+        self.question = question
+        self.header = header
+        self.options = options
+    }
+
+    enum CodingKeys: String, CodingKey { case question, header, options }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        question = c.value(.question, "")
+        header = c.value(.header, "")
+        let raw: [ChiefQueueOptionLossy] = c.value(.options, [])
+        options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
+        guard !question.isEmpty, !options.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "an empty part"))
+        }
+    }
+}
+
+struct ChiefQueuePartLossy: Decodable {
+    let part: ChiefQueuePart?
+    init(from decoder: Decoder) throws { part = try? ChiefQueuePart(from: decoder) }
+}
+
+/// One Snooze choice the Mac offers (`mission.chief_queue_snooze_choices`):
+/// its key and its words. The phone draws them and computes no time.
+struct ChiefQueueSnoozeChoice: Decodable, Equatable {
+    var key = ""
+    var label = ""
+
+    init(key: String = "", label: String = "") {
+        self.key = key
+        self.label = label
+    }
+
+    enum CodingKeys: String, CodingKey { case key, label }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = c.value(.key, "")
+        label = c.value(.label, "")
+        guard !key.isEmpty, !label.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "an empty choice"))
+        }
+    }
+}
+
+struct ChiefQueueSnoozeChoiceLossy: Decodable {
+    let choice: ChiefQueueSnoozeChoice?
+    init(from decoder: Decoder) throws { choice = try? ChiefQueueSnoozeChoice(from: decoder) }
 }
 
 struct ChiefQueueItemLossy: Decodable {
@@ -677,10 +755,14 @@ struct MissionSection: Decodable, Equatable {
     /// The person's question queue (`ChiefQueueItem`), in the Mac's order: `[]`
     /// from an older Mac, and a malformed entry is skipped, never the section.
     var chiefAsks: [ChiefQueueItem] = []
+    /// What a Snooze may be, as the Mac sent it; `[]` from an older Mac, and
+    /// then no Snooze control is drawn.
+    var chiefQueueSnoozeChoices: [ChiefQueueSnoozeChoice] = []
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
         case chiefAsks = "chief_asks"
+        case chiefQueueSnoozeChoices = "chief_queue_snooze_choices"
         case localOffer = "local_offer"
         case sessionId = "session_id"
         case openedAt = "opened_at"
@@ -712,6 +794,8 @@ struct MissionSection: Decodable, Equatable {
         mainName = c.value(.mainName, "")
         let asks: [ChiefQueueItemLossy] = c.value(.chiefAsks, [])
         chiefAsks = asks.compactMap(\.item)
+        let choices: [ChiefQueueSnoozeChoiceLossy] = c.value(.chiefQueueSnoozeChoices, [])
+        chiefQueueSnoozeChoices = choices.compactMap(\.choice)
         localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
                                              forKey: .localOffer)) ?? MissionLocalOffer()
     }
