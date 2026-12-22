@@ -499,7 +499,9 @@ on the first briefing to a session since Dark Army started and once every
 it is one short sentence, his brief saying the rest.
 
 Nothing is gathered or pushed while he is not alive, and the first look
-after he appears is only a baseline. Diary `chief_briefing_sent`, with
+after he appears is only a baseline. A Lead's answer still held when his
+tab is cleared or closed is kept for his next conversation
+(`_undelivered_answers`); the other gathered lines are dropped. Diary `chief_briefing_sent`, with
 `state` (`urgent` or `digest`), `count` (lines) and `kind`, the class that made
 it due: `decision`, `answer`, `landed` or `progress`. This is the daemon's
 seventh place of acting on a session (`docs/context-host.md`).
