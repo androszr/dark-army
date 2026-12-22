@@ -994,9 +994,9 @@ ATTACH_AUTHOR_WINDOW_SECONDS = 10 * 60.0
 # every project's queue for ever, which is `board_autostart` off wearing a
 # number's clothes, and two spellings of one switch is not a switch. The
 # **ceiling is 4** because the accepted risk — two agents in one tree — grows
-# pairwise (one chance-pair at 2, six at 4) while `MAX_QUEUED_PER_PROJECT` (8)
-# already says a project's pipeline is meant to fit on a screen; past 4 the
-# dial is asking for a different product. It sits deliberately *above*
+# pairwise (one chance-pair at 2, six at 4), and a longer line
+# (`MAX_QUEUED_PER_PROJECT`) is the answer to more work, not more places; past
+# 4 the dial is asking for a different product. It sits deliberately *above*
 # `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
 # rather than running: slots above that fill one at a time as each card binds,
 # which is the designed shape and not a stall.
@@ -1049,11 +1049,11 @@ def _scout_queue_reason(usage_held: bool, autostart: bool) -> str:
 
 
 #: How many lines of "this one was left alone" one `start_project` reply may
-#: carry before it stops being a report and becomes a log. Eight is
+#: carry before it stops being a report and becomes a log. It is
 #: `MAX_QUEUED_PER_PROJECT`, deliberately: past the point where the queue
 #: itself is full, naming another card by title tells the reader nothing the
 #: tail line does not.
-START_PROJECT_MAX_LINES = 8
+START_PROJECT_MAX_LINES = board.MAX_QUEUED_PER_PROJECT
 
 
 def _start_project_report(started: int, queued: int, already: int,
@@ -1148,8 +1148,11 @@ def _start_batch_report(head_title: str, waiting: int, skips: list) -> str:
     return "\n".join(lines)
 
 
-_ORDINALS = ("first", "second", "third", "fourth",
-             "fifth", "sixth", "seventh", "eighth")
+_ORDINALS = ("first", "second", "third", "fourth", "fifth",
+             "sixth", "seventh", "eighth", "ninth", "tenth",
+             "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth",
+             "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+             "twentieth")
 
 
 def _already_queued_reason(position: int, autostart: bool) -> str:
@@ -1164,7 +1167,7 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
 
     The position is the card's place in the drain's own ordering
     (`board_queue.queue_key`), never a second count: a number the drain will
-    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 8, so the
+    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
     words run out exactly where the queue does; the numeric tail beyond that
     is defensive rather than expected.
     """

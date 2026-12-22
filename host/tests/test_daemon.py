@@ -2212,13 +2212,23 @@ def test_the_already_queued_sentence_cannot_collide_with_the_plan_gate():
     that started either sentence with the gate's opening words would route a
     queue answer into the "Start unplanned?" confirmation."""
     for autostart in (True, False):
-        for position in (1, 2, 8, 12):
+        for position in (1, 2, 8, 20, 24):
             line = daemon_mod._already_queued_reason(position, autostart)
             assert not line.startswith(daemon_mod.PLAN_GATE_REFUSAL[:28])
             assert line.startswith("Already queued — ")
     assert daemon_mod._already_queued_reason(0, True).startswith(
         "Already queued — first in line")
-    assert "12th in line" in daemon_mod._already_queued_reason(12, True)
+    assert "24th in line" in daemon_mod._already_queued_reason(24, True)
+
+
+def test_every_place_in_a_full_queue_has_a_word():
+    words = [daemon_mod._already_queued_reason(n, True).split(" — ")[1]
+             .split(" in line")[0]
+             for n in range(1, daemon_mod.board.MAX_QUEUED_PER_PROJECT + 1)]
+    assert not [w for w in words if w[0].isdigit()]
+    assert len(set(words)) == len(words)
+    assert words[8] == "ninth"
+    assert words[19] == "twentieth"
 
 
 # --- card dependencies: the three sentences both clients draw verbatim ------
