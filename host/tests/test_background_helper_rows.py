@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from dark_army_daemon import subagent_watch as w
@@ -234,14 +235,64 @@ def _parked(aid: str) -> str:
     })
 
 
+def _own_task(tmp_path: Path, task_id: str, exited: bool = False) -> str:
+    """A helper's record of its own background command, with its output."""
+    out = tmp_path / "tasks" / f"{task_id}.output"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text("running\n" + ("[exited with code 0]\n" if exited else ""))
+    return json.dumps({
+        "type": "user",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "message": {"role": "user", "content": [{
+            "type": "tool_result", "content": (
+                f"Command running in background with ID: {task_id}. Output is "
+                f"being written to: {out}.")}]}})
+
+
 def test_a_child_parked_on_its_own_shells_stays_shown(tmp_path):
     path = _setup(tmp_path, [_launch("a1"), _launch("a2"), _parked("a1"),
                              _parked("a2")],
-                  {"a1": ENDED, "a2": ENDED})
+                  {"a1": ENDED,
+                   "a2": _own_task(tmp_path, "bg2") + "\n" + ENDED})
     child = tmp_path / "sess" / "subagents" / "agent-a2.jsonl"
     quiet = time.time() - 40 * 60          # silent past STALE_SECONDS
     os.utime(child, (quiet, quiet))
     assert w.BackgroundSpawns().running(path) == ["a1", "a2"]
+
+
+def test_a_mid_turn_child_silent_in_one_command_stays_shown(tmp_path):
+    path = _setup(tmp_path, [_launch("a1")], {"a1": WORKING})
+    child = _child(tmp_path, "a1")
+    quiet = time.time() - 10 * 60
+    os.utime(child, (quiet, quiet))
+    assert w.BackgroundSpawns().running(path) == ["a1"]
+
+
+def test_an_ended_child_with_a_running_command_needs_no_note(tmp_path):
+    path = _setup(tmp_path, [_launch("a1")],
+                  {"a1": _own_task(tmp_path, "bg1") + "\n" + ENDED})
+    assert w.BackgroundSpawns().running(path) == ["a1"]
+
+
+def test_an_ended_child_whose_command_exited_has_the_settle_gap(tmp_path):
+    path = _setup(tmp_path, [_launch("a1"), _parked("a1")],
+                  {"a1": _own_task(tmp_path, "bg1", exited=True) + "\n" + ENDED})
+    spawns = w.BackgroundSpawns()
+    assert spawns.running(path) == ["a1"]
+    then = time.time() - w.PARKED_SETTLE_SECONDS - 5
+    for f in (_child(tmp_path, "a1"), tmp_path / "tasks" / "bg1.output"):
+        os.utime(f, (then, then))
+    assert spawns.running(path) == []
+
+
+def test_a_parked_child_with_no_visible_command_has_the_quarter_hour(tmp_path):
+    path = _setup(tmp_path, [_launch("a1"), _parked("a1")], {"a1": ENDED})
+    child = _child(tmp_path, "a1")
+    spawns = w.BackgroundSpawns()
+    assert spawns.running(path) == ["a1"]
+    then = time.time() - w.STALE_SECONDS - 5
+    os.utime(child, (then, then))
+    assert spawns.running(path) == []
 
 
 def test_a_parked_child_goes_on_its_real_return(tmp_path):
