@@ -110,9 +110,15 @@ async def test_a_blocking_item_snoozes_and_is_listed_last(daemon, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_next_is_refused(daemon, monkeypatch):
+    # Nothing new enters the `next` lane; an item filed before 22 Dec 2026
+    # can still be on the list until the sweep retires it.
     d, _store = daemon
     _as_bob(d, monkeypatch)
-    ok, ident = d.chief_queue_file("bob", "What next?", YES_NO)
+    ident = "legacy"
+    d._chief_state()["open_asks"].append(
+        {"id": ident, "session_id": "bob", "question": "What next?",
+         "at": 1.0, "lane": "next", "source": "chief", "options": YES_NO,
+         "expires_at": 0.0})
     ok, detail = d.chief_queue_snooze(ident, "hour")
     assert not ok and "lapses" in detail
     assert _wire(d, ident)["snoozed_until"] == 0.0
