@@ -1377,8 +1377,8 @@
   },
   "98acba243427": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "The full suite runs once per clean run when the verifier's own `gate.sh reuse` re-proves the implementer's green log for an unchanged tree",
-   "why": "the run-order and classify paragraph restated bc-implementer.md's Gates; the reuse rule stays here and the rest is a pointer"
+   "anchor": "Every run goes through `gate.sh run`; the implementer's order, budgets and `gate.sh classify` rule are its brief's",
+   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the run-order paragraph is a pointer; reuse is Phase 6.10"
   },
   "eeea972ff3ad": {
    "home": ".claude/skills/buildidea/references/implement-check-file.md",
@@ -1449,8 +1449,8 @@
   },
   "14cc54baa9b3": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "across workers, eight (never one per core); single-process under fleet load is where the two-hour runs went",
-   "why": "the full-suite gate stays in place; its stale timing figures were removed so the text cannot go stale again"
+   "anchor": "Once, at Phase 6.10: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core",
+   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the full suite gate runs once, at Phase 6.10"
   },
   "3640b195c010": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1491,6 +1491,36 @@
    "home": "docs/decisions/0001-macos-only.md",
    "anchor": "Dark Army runs on macOS only. There is no `sys.platform` branch in `host/` without an explicit decision recorded here",
    "why": "The standing no moved into a numbered decision record (20 Dec 2026); AGENTS.md now points at docs/decisions/ and CLAUDE.md keeps the invariant."
+  },
+  "e768379b06da": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "conditional security review → one full run → handoff. The plan file is the whole brief",
+   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the flow gained the one full run"
+  },
+  "1b35c0a47aa7": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "**One execution table per verifier pass, and no report crosses a role.** The rule is its brief's: one execution per identical command",
+   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the table rules live in bc-verifier.md; the reuse rule and the two passes stay here"
+  },
+  "9ee2b7d85059": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "**fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10; the handoff says",
+   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the fast lane now goes through the full run"
+  },
+  "90798bc621d2": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "consume the door reviewers' results from the same panel (already spawned), or Phase 6.10 when neither door review ran",
+   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: a shipped panel now goes through the full run"
+  },
+  "e4653bf1c6b4": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>`",
+   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the fast tier left the route; the touched run replaces it"
+  },
+  "0146c1cdac4f": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`), which `gate.sh run` applies to `pytest-full` and `swift`",
+   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the fast tier left the list of queued gates"
   }
  }
 }

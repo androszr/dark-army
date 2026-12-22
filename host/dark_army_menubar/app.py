@@ -1465,8 +1465,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if not self._settings["notification_banners"]:
             return
         for alert in alerts:
-            if alert.get("kind") == "security":
-                # A security alert is about nobody's session: `post` would
+            if alert.get("kind") in ("security", "notice"):
+                # A security alert, or a notice from Dark Army about
+                # itself, is about nobody's session: `post` would
                 # stamp the category and hang Open / Dismiss / Mute
                 # on it, all inert against an empty session id. A notice
                 # carries no buttons and no thread.

@@ -107,6 +107,8 @@ starting `From Dark Army, for the card you coordinate`:
 - **it finished** (moved to Done) — press Review & merge if the hand-off
   asked for it.
 - **its run stopped** without finishing — read why and report it.
+- **it was cancelled** by the person — drop it: never start, merge or push
+  it again, and end the turn.
 - **it was merged**, or its merge was turned down (a conflict, a failed
   check, a STOP) — report it; a turned-down merge is the person's call.
 
