@@ -2655,6 +2655,10 @@ async def test_dispatching_a_card_with_a_model_puts_the_flag_on_the_argv(
 async def test_a_default_card_dispatches_with_no_model_flag(
         tmp_path, monkeypatch):
     daemon, store = _board_daemon(tmp_path)
+    # "Default" is the Default row: the shipped builder model is the approved
+    # table's (`agent_models.ROLE_TABLE`), so the flag-free argv is a choice.
+    daemon.set_agent_models({"claude": {"main": ""}})
+    daemon.set_agent_efforts({"claude": {"main": ""}})
     seen: list = []
     root = _argv_recording_project(tmp_path, daemon, monkeypatch, seen)
     try:

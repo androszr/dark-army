@@ -353,7 +353,7 @@ def test_render_with_the_shipped_model_table_pins_every_slot():
     mapping = _mapping("both", models=_shipped())
     claude = mapping[".claude/agents/xx-planner.md"].decode("utf-8")
     fm = pack_render._frontmatter(claude)
-    assert fm["model"] == "opus"
+    assert fm["model"] == _shipped()["claude"]["planner"]
     assert fm["name"] == "xx-planner"
     assert _model_lines(mapping[".codex/agents/xx-planner.toml"])[0] == (
         'model = "gpt-6-astra"')
@@ -362,7 +362,7 @@ def test_render_with_the_shipped_model_table_pins_every_slot():
     # Each Codex checker rides its role's GPT-6 tier.
     assert pack_render._frontmatter(
         mapping[".claude/agents/xx-security-reviewer.md"].decode("utf-8")
-    )["model"] == "sonnet"
+    )["model"] == agent_models.SHIPPED["claude"]["security-reviewer"]
     assert _model_lines(mapping[".codex/agents/xx-security-reviewer.toml"])[0] == (
         'model = "gpt-6-astra"')
     assert _model_lines(mapping[".grok/agents/xx-security-reviewer.md"]) == [
@@ -380,7 +380,8 @@ def test_the_model_line_sits_where_each_cli_reads_it():
     claude = mapping[".claude/agents/xx-verifier.md"].decode("utf-8").split("\n")
     assert claude[0] == "---"
     assert claude[1] == "name: xx-verifier"
-    assert claude[2] == "model: sonnet"
+    from dark_army_daemon import agent_models
+    assert claude[2] == "model: " + agent_models.SHIPPED["claude"]["verifier"]
     codex = mapping[".codex/agents/xx-verifier.toml"].decode("utf-8").split("\n")
     at = next(i for i, line in enumerate(codex) if line.startswith("description = "))
     assert codex[at + 1] == 'model = "gpt-6-luna"'
@@ -429,7 +430,8 @@ def test_the_shims_ride_a_different_model_per_provider():
         mapping[".claude/agents/xx-planner.md"].decode("utf-8"))["model"]
     grok = pack_render._frontmatter(
         mapping[".grok/agents/xx-planner.md"].decode("utf-8"))["model"]
-    assert claude == "opus" and grok == "grok-4.6"
+    assert claude == _shipped()["claude"]["planner"]
+    assert grok == "grok-4.6"
 
 
 def test_pin_model_replaces_rather_than_adding_a_second_line():
@@ -463,7 +465,8 @@ def test_shipped_roles_are_the_vendored_briefs_minus_the_prefix():
 def test_a_pack_rendered_with_another_prefix_still_finds_the_role():
     mapping = pack_render.render("web", "ab", "sample-app", models=_shipped())
     assert pack_render._frontmatter(
-        mapping[".claude/agents/ab-planner.md"].decode("utf-8"))["model"] == "opus"
+        mapping[".claude/agents/ab-planner.md"].decode("utf-8"))["model"] == (
+            _shipped()["claude"]["planner"])
     assert _model_lines(mapping[".codex/agents/ab-planner.toml"])[0] == (
         'model = "gpt-6-astra"')
 
@@ -804,8 +807,19 @@ def test_effort_render_with_no_table_is_byte_identical_and_codex_still_says_high
 
 
 def test_effort_render_with_the_shipped_table_is_byte_identical():
-    assert _mapping("both", models=_shipped(), efforts=_efforts()) == _mapping(
-        "both", models=_shipped())
+    # Codex and Grok ship no new effort line; Claude's briefs now carry the
+    # approved table's `effort:` line (plans/2026-12-22-model-per-role.md),
+    # and nothing else differs.
+    with_table = _mapping("both", models=_shipped(), efforts=_efforts())
+    plain = _mapping("both", models=_shipped())
+    assert set(with_table) == set(plain)
+    for key, data in plain.items():
+        if key.startswith(".claude/agents/"):
+            lines = [ln for ln in with_table[key].decode("utf-8").split("\n")
+                     if not ln.startswith("effort: ")]
+            assert "\n".join(lines).encode("utf-8") == data, key
+        else:
+            assert with_table[key] == data, key
 
 
 def test_effort_a_chosen_level_lands_in_all_three_files_where_each_cli_reads_it():
@@ -815,7 +829,8 @@ def test_effort_a_chosen_level_lands_in_all_three_files_where_each_cli_reads_it(
     mapping = _mapping("web", models=_shipped(), efforts=table)
     claude = mapping[".claude/agents/xx-verifier.md"].decode("utf-8").split("\n")
     assert claude[1] == "name: xx-verifier"
-    assert claude[2] == "model: sonnet"
+    from dark_army_daemon import agent_models
+    assert claude[2] == "model: " + agent_models.SHIPPED["claude"]["verifier"]
     assert claude[3] == "effort: low"
     assert _effort_lines(mapping[".codex/agents/xx-verifier.toml"]) == [
         'model_reasoning_effort = "low"']
@@ -840,7 +855,7 @@ def test_effort_default_removes_the_line_in_all_three_files():
 
 def test_effort_shipped_codex_effort_is_the_agent_models_shipped_level():
     from dark_army_daemon import agent_models
-    for role in agent_models.EFFORT_SLOTS[1:-2]:
+    for role in agent_models.EFFORT_SLOTS[1 + len(agent_models.LAUNCH_SLOTS):-2]:
         assert pack_render.SHIPPED_CODEX_EFFORT == (
             agent_models.SHIPPED_EFFORTS["codex"][role])
 

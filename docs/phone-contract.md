@@ -2329,6 +2329,27 @@ otherwise. The phone has no review screen: `PhoneTab.retired` lands the
 review link on Needs you, behind the gate, where the run's entry is listed,
 and the banner's **Open review** button does the same.
 
+**The queue's line on the Lock Screen card** (`plans/2026-12-21-lock-screen-question-queue.md`).
+The fleet card's summary header row, beside the brand mark, draws one line
+from three closed optional fields, `queue_count`, `queue_top_source` and
+`queue_top_since` (`ContentState.queueWords`, `QueueLine`): "3 queued · an
+agent's question · 14 min" — the number of awake items in `chief_asks_snapshot()`
+(clamped to 99; a snoozed item, `snoozed_until > 0`, is left out of the count
+and of the top), the asker kind of the **first `blocking`** item in the
+daemon's order (`delegate` "an agent's question", `card` "a card's decision",
+`chief` "the Chief Agent's question"; a word off `QueueSource.words` draws no
+kind) and how long ago it was asked. A queue with no blocking item draws the
+count alone; a count of 0 or an unknown one draws nothing. The line is one
+`lineLimit(1)` at a lower layout priority than the freshness text, so the card
+stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
+kind. The words of the question, the asker's name, the options and every id
+never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
+`source`, `at` and `snoozed_until` alone). The phone composes the fields for its own start and
+update only where the board says `live_activity_queue` (absent means false), from
+`mission.chief_asks` by `NeedsYouActivityRule.queueFields`, which restates the
+Mac's rule rule for rule, so the two ends agree. `is_up` is unchanged: the
+queue alone never keeps the card up. The card's tap is unchanged.
+
 **The one agent at the top of Needs you is a Live Activity** — a card on
 the Lock Screen and, on phones that have one, in the Dynamic Island: the
 portrait, the nickname and what it wants (`ContentState.askLine`: "wants to
@@ -2470,7 +2491,7 @@ card with no ask id offer nothing.
   (the alert policy's `answerable`), in the relay's id shape, and never the
   ask's words (`live_activity.ACTION_KEYS`, `relay_client.ACTIVITY_ACTION_KEYS`,
   `push.js`, `NeedsYouAttributes.ContentState.requestId`; with `tool_class`
-  the card is at most seventeen keys — `docs/transport-contract.md`, *A
+  the card is at most twenty keys — `docs/transport-contract.md`, *A
   permission card says what kind of thing is asked*). A relay deployed before the key builds its state from
   the keys it knows and drops it: the card still updates, and draws no Allow
   or Deny. `live_activity.same` compares it, so a new ask on the same agent
@@ -2585,7 +2606,19 @@ questions, **Answer all with the recommended choice**. A press is
 `PhoneActions.chiefQueueAnswer` through `client.post`, the receipt token and
 the sealed door, at home and away; a refusal in the Mac's words shows under the
 item. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
-start: Queue when anything waits, else Chat. Dismiss stays on the Mac. What no
+start: Queue when anything waits, else Chat. Dismiss stays on the Mac.
+Since 21 Dec 2026 a Blocking or Risky item has a **Snooze** menu made from the
+daemon's choices (`MissionSection.chiefQueueSnoozeChoices`, `[]` from an older
+Mac hides it); a snoozed item moves to a last **SNOOZED** group with "back at
+HH:mm" and **Bring back now**, still answerable, and the Queue segment, the
+initial pane and the Lock Screen's first Blocking item count the awake items
+only (`ChiefQueuePane.countWords(awake:snoozed:)`: "2 queued · 1 snoozed").
+An item with `questions` draws every part with its header, one pick or one
+typed line each, and a single **Send answers**, greyed until every part has an
+answer (`ChiefQueuePane.canSend`); the press posts `option_N` / `text_N`
+fields. An older phone's plain answer to such an item is refused by the Mac in
+words. The Mac's `ChiefQueueRules` and the phone's are tested against the same
+table; the daemon owns the choices, return times and order. What no
 test sees: the drawing and the round trip on a device.
 
 ## Siri asks Dark Army

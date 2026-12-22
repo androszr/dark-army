@@ -34,6 +34,9 @@ data-residency uplift). What those pages said that day, and did not say:
   at $1/MTok (0.10x), not $0.25; Fable 5.1 and Mythos 5.1 do read at $0.25
   (0.025x); Opus 5.5 reads at $0.20 on $4 (0.05x). Haiku 5.5 is $0.10/$0.50
   (checked 2026-11-11; its over-100K tier is not stored).
+* Anthropic (2026-12-22): Opus 5.6 is $4/$20 and Sonnet 5.6 is $2/$10, both
+  reading cache at 0.05x; Sonnet 5.5's cache read is $0.10 (0.05x), not the
+  $0.20 its row carried before.
 * Claude Code 2.1.322's own model table (2026-11-12): Fable 5.2 is $8/$40 with
   cache reads at $0.20 (0.025x), tier `tier_8_40_cache_read_0_20`.
 * xAI: a request whose prompt reaches 200,000 tokens is billed at the long
@@ -134,6 +137,9 @@ RATES: dict[str, Rate] = {
     # Same ordering rule: the 5-1 row must sit above "claude-mythos-5".
     "claude-mythos-5-1": Rate(10.00, 50.00, cache_read_multiplier=_FABLE_CACHE_READ),
     "claude-mythos-5": Rate(10.00, 50.00),
+    # Opus 5.6: $4/$20, cache read $0.20 (0.05x), writes at the default
+    # 1.25x / 2x. Anthropic's pricing page, 2026-12-22. Above the 5-5 row.
+    "claude-opus-5-6": Rate(4.00, 20.00, cache_read_multiplier=0.05),
     # Same ordering rule: the 5-5 row must sit above "claude-opus-5". Opus 5.5
     # reads cache at $0.20/MTok on a $4.00 input rate, 0.05x.
     "claude-opus-5-5": Rate(4.00, 20.00, cache_read_multiplier=0.05),
@@ -141,9 +147,13 @@ RATES: dict[str, Rate] = {
     "claude-opus-4-8": Rate(5.00, 25.00),
     "claude-opus-4-7": Rate(5.00, 25.00),
     "claude-opus-4-6": Rate(5.00, 25.00),
+    # Sonnet 5.6: $2/$10, cache read $0.10 (0.05x), writes at the default
+    # 1.25x / 2x. Anthropic's pricing page, 2026-12-22. Above the 5-5 row.
+    "claude-sonnet-5-6": Rate(2.00, 10.00, cache_read_multiplier=0.05),
     # Same ordering rule: the 5-5 row must sit above "claude-sonnet-5".
-    # Sonnet 5.5 is $2/$10 with cache reads at $0.20/MTok, the default 0.10x.
-    "claude-sonnet-5-5": Rate(2.00, 10.00),
+    # Sonnet 5.5 is $2/$10 with cache reads at $0.10/MTok, 0.05x (corrected
+    # 2026-12-22; the row said the default 0.10x, i.e. $0.20).
+    "claude-sonnet-5-5": Rate(2.00, 10.00, cache_read_multiplier=0.05),
     # $2/$10 with no end date on the publisher's page on 2026-09-28. The
     # launch notes said $3/$15 from 2026-09-01; the page no longer does.
     "claude-sonnet-5": Rate(2.00, 10.00),

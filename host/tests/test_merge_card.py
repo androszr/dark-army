@@ -166,6 +166,8 @@ async def _settle(d):
         tasks = [t for t in list(d._merge_tasks) if not t.done()]
         tasks += [t for t in (getattr(d, "_worktree_tasks", None) or set())
                   if not t.done()]
+        tasks += [t for t in (getattr(d, "_cleanup_card_tasks", None) or set())
+                  if not t.done()]
         if not tasks:
             return
         await asyncio.gather(*tasks, return_exceptions=True)

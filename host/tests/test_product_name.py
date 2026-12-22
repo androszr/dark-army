@@ -629,6 +629,7 @@ def test_display_names() -> None:
 
 # --- (k) no preference key carries the product name -------------------------
 EXPECTED_PREFERENCE_KEYS = {
+    "agent_models_role_table",
     "model_router_enabled", "model_router_models",
     "local_split_mode", "local_split_model",
     "helpers_local_model",

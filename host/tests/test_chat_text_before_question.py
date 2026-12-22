@@ -129,7 +129,7 @@ def test_the_rule_is_pinned_in_the_brief_and_both_clients():
     swift = (ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text(encoding="utf-8")
     assert f'static let thinkingLead = "{THINKING_LEAD}"' in swift
     rule = "Write the update as your reply's own text; words only in your thinking never reach the person"
-    assert rule in chief.NEXT_QUESTION
+    assert rule in chief.ASK_RULE
     assert rule in chief.render(["\u2713 Done: x"])
     brief = (ROOT / "docs/chief-agent-brief.md").read_text(encoding="utf-8")
     assert "reply's own text" in " ".join(brief.split())

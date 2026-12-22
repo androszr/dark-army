@@ -684,7 +684,11 @@ def test_the_activity_views_render_only_and_clip_nothing():
     assert text.count("ActivityConfiguration(for: NeedsYouAttributes.self)") == 1
     assert "WidgetFacePortrait(" in text
     assert "style: .timer" in text
-    assert ".lineLimit(" not in text
+    # Nothing is clipped but the one line the plan names: the question
+    # queue's header line truncates by design so the card keeps its height
+    # (`plans/2026-12-21-lock-screen-question-queue.md`).
+    assert text.count(".lineLimit(") == 1
+    assert text.split("struct QueueLine")[1].split("}\n}")[0].count(".lineLimit(1)") == 1
     assert "context.isStale" in text
     assert text.count("FleetLinks.waiter(") == 2
     assert "FleetLinks.agent(" not in text
