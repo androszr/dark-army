@@ -1800,6 +1800,12 @@ class BoardVerbsMixin:
             out["start_ask_id"] = ask["id"]
             out["start_asked_at"] = ask["asked_at"]
             out["start_asked_by"] = START_ASK_BY
+        # The Lead following this card (`_compose_card_leads`). Absent where
+        # nobody does, and on a merged card.
+        lead = (getattr(self, "_card_leads", None) or {}).get(
+            str(out.get("id") or ""))
+        if lead and str(out.get("merge_state") or "") != "merged":
+            out["lead_label"] = lead
         # The one predicate the gate, the hold and the goal share, composed
         # once here; both clients draw it and never re-derive it.
         out["decision_due"] = board_queue.decision_pending(out)
@@ -2478,6 +2484,11 @@ class BoardVerbsMixin:
         if self._board is None:
             return
         loop = asyncio.get_running_loop()
+        # Which Lead follows each card, composed here on the loop; the
+        # executor only reads the dictionary.
+        compose = getattr(self, "_compose_card_leads", None)
+        if compose is not None:
+            self._card_leads = compose()
         await loop.run_in_executor(None, self._refresh_board_state)
         self._notify_board()
         # A board change is an event the Chief Agent's briefer looks at.
@@ -5855,18 +5866,20 @@ class BoardVerbsMixin:
             return {"ok": False, "detail": detail}
         return {"ok": True, "detail": detail, "root": root}
 
-    #: How many Backlog cards one `start_project` press will walk. Above
-    #: `board.MAX_QUEUED_PER_PROJECT` (8) plus the parallel clamp's ceiling
-    #: (4), so the bound can never truncate a batch that would otherwise have
-    #: fitted — by the twelfth card either the queue is full (the walk stops
-    #: on the store's own refusal) or every place is taken. It is also the
+    #: How many Backlog cards one `start_project` press will walk:
+    #: `board.MAX_QUEUED_PER_PROJECT` plus the parallel clamp's ceiling
+    #: (`daemon.BOARD_PARALLEL_MAX`, 4 — spelled here because that module is
+    #: still importing when this class is built), so the bound can never
+    #: truncate a batch that would otherwise have fitted — by the last card
+    #: either the queue is full (the walk stops on the store's own refusal)
+    #: or every place is taken. It is also the
     #: bound on how long `_dispatch_lock` is held: each card pays a
     #: `_known_project_roots()` and a `_claiming_session_ids()` hop, and no
     #: other Start may land meanwhile. If a batch is ever measured over a
     #: couple of seconds the fix is a smaller number here, never hoisting
     #: those reads out of the per-card judgment — that would be a second copy
     #: of it.
-    START_PROJECT_MAX_CARDS = 12
+    START_PROJECT_MAX_CARDS = board.MAX_QUEUED_PER_PROJECT + 4
 
     async def start_project(self, root: str) -> tuple:
         """Press Start on this project's whole Backlog, in board order. `(ok, detail)`
@@ -20793,8 +20806,8 @@ class BoardVerbsMixin:
     def _done_view_now(self, store_token: str) -> str:
         """The store's Done view token with the daemon's in-memory merge
         work folded in — merging, queued in a batch, a review running, a
-        Review & merge waiting — which a Done card draws and no column
-        records. The frame and the archive page both stamp this one, so a
+        Review & merge waiting — and the Lead's name (`lead_label`), which a
+        Done card draws and no column records. The frame and the archive page both stamp this one, so a
         held copy refetches when any of it moves and never otherwise."""
         if not store_token:
             return store_token
@@ -20812,6 +20825,15 @@ class BoardVerbsMixin:
         parts += sorted(f"c:{k}:{(v or {}).get('purpose') or ''}"
                         for k, v in (getattr(self, "_consults", None)
                                      or {}).items())
+        # Only a Lead a Done card shows: a name on a running card must not
+        # refetch the archive.
+        leads = getattr(self, "_card_leads", None) or {}
+        if leads:
+            rows = self._board.cards_by_id(list(leads))
+            parts += sorted(
+                f"l:{k}:{leads[k]}" for k, c in rows.items()
+                if c.get("column_name") == "done"
+                and str(c.get("merge_state") or "") != "merged")
         if len(parts) == 1:
             return store_token
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()

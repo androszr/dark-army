@@ -44,6 +44,9 @@ Hosted terminals are told the socket: `PtyHost(hook_sock=)` puts
 socket is known; `_spawn_broker` passes `--hook-sock` and the broker's hello
 carries `hook_sock`.
 
+**One line may be 1 MiB** (`socket_server.LINE_LIMIT_BYTES`, both doors):
+asyncio's own 64 KiB dropped a full non-ASCII question dialog.
+
 ## The bridge
 
 **The port is a bridge for one release.** Still on it: sessions in terminals

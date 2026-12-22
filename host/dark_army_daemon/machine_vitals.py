@@ -41,7 +41,10 @@ module globals so a test can stand in.
 **The last hour is kept** (`VitalsHistory`): one sample per reading, at most
 `HISTORY_SECONDS` old and `HISTORY_MAX_SAMPLES` long, served on the
 loopback-only `GET /api/vitals-history` for the dashboard's charts.
-`dashboard_memory` carries it across a restart.
+`dashboard_memory` carries it across a restart. A sample also holds the
+chip's temperature and the fans' speeds (`machine_sensors.py`), which are
+**only** in the history: never in `compose`, whose section rides every state
+frame.
 """
 
 from __future__ import annotations
@@ -269,14 +272,17 @@ HISTORY_SECONDS = 3600.0
 HISTORY_MAX_SAMPLES = int(HISTORY_SECONDS / VITALS_INTERVAL) + 16
 
 
-def history_sample(reading: dict, power: dict | None, ts: float) -> dict:
+def history_sample(reading: dict, power: dict | None, ts: float,
+                   sensors: dict | None = None) -> dict:
     """One history row from a `compose` reading and the `power` section:
     `ts` (wall clock, whole seconds), the four vitals, `online`, and the
     battery's `percent` / `source` (`power`'s own names: `ac`, `battery`)
-    when the Mac has one, else `None` / `""`."""
+    when the Mac has one, else `None` / `""`; and `sensors`'s `chip_c` and
+    `fan_rpm` (`machine_sensors.SensorReader.read`), else `None` / `[]`."""
     power = power if isinstance(power, dict) else {}
     has_battery = bool(power.get("available")) and bool(power.get("present"))
     percent = power.get("percent") if has_battery else None
+    sensors = sensors if isinstance(sensors, dict) else {}
     return {
         "ts": int(ts),
         "cpu_pct": reading.get("cpu_pct"),
@@ -286,6 +292,8 @@ def history_sample(reading: dict, power: dict | None, ts: float) -> dict:
         "online": bool(reading.get("online")),
         "percent": percent if isinstance(percent, int) else None,
         "source": str(power.get("source") or "") if has_battery else "",
+        "chip_c": sensors.get("chip_c"),
+        "fan_rpm": list(sensors.get("fan_rpm") or []),
     }
 
 
@@ -327,11 +335,16 @@ class VitalsHistory:
 
     def restore(self, rows, now: float) -> None:
         """Take back the rows an earlier daemon saved: under an hour old,
-        in order, every figure a whole number or `None`. Anything else is
-        dropped, never repaired."""
+        in order, every figure a whole number or `None`, `fan_rpm` a list of
+        at most 8 of those. Anything else is dropped, never repaired."""
         def figure(value):
             return (value if isinstance(value, int)
                     and not isinstance(value, bool) else None)
+
+        def speeds(value):
+            good = (isinstance(value, list) and len(value) <= 8
+                    and all(v is None or figure(v) is not None for v in value))
+            return list(value) if good else []
 
         for row in rows if isinstance(rows, list) else []:
             ts = figure(row.get("ts")) if isinstance(row, dict) else None
@@ -344,6 +357,8 @@ class VitalsHistory:
                 "online": bool(row.get("online")),
                 "percent": figure(row.get("percent")),
                 "source": str(row.get("source") or ""),
+                "chip_c": figure(row.get("chip_c")),
+                "fan_rpm": speeds(row.get("fan_rpm")),
             })
 
     def samples(self) -> list[dict]:

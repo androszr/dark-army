@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from dark_army_daemon import dispatch, merge_trip, paths
+from dark_army_daemon import board, dispatch, merge_trip, paths
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.event_log import EventLog
@@ -423,7 +423,7 @@ async def test_start_when_planned_in_a_paused_project_with_a_full_line_says_so(
         daemon, monkeypatch):
     d, store = daemon
     await _trip(d, store, "alpha")
-    for i in range(8):
+    for i in range(board.MAX_QUEUED_PER_PROJECT):
         _queue(store, _card(store, "alpha", f"q{i}"))
     card = _card(store, "alpha", "planned", start_when_planned="1")
     started: list = []

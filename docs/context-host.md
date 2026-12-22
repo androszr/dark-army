@@ -81,7 +81,11 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   minutes of `(t, ctx%, cost, output)` per live session, published as
   `trend`. `session_stats.py` streams a transcript once to roll up models,
   tokens, duration, turns, per-tool counts and files touched, memoised by
-  mtime in a `StatsCache`. A card surfacing plays an `afplay` chime (0.5s
+  mtime in a `StatsCache`. `transcript_scan.py` backfills `history.db` from
+  `~/.claude/projects` and every added account's (newest first, in capped
+  passes). It also stores what started each turn (`agent_wakes`: a cause,
+  never words), read by `tools/agent_wakes.py --day` and sent once a day by
+  `_count_agent_wakes`. A card surfacing plays an `afplay` chime (0.5s
   debounce), muted by `notification_sound` (read when the timer *fires*)
   and for a quiet project's session. `power_source.py`: battery, `docs/phone-contract.md`.
 
@@ -279,7 +283,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     go stale at different moments. **Two tokens ride the board and are not
     interchangeable** — `done_clear_token` is exact membership and the only
     thing `clear_done` compares; `done_view_token` also moves on a revision,
-    a review and merge work, which is what tells a held copy it is stale.
+    a review, merge work and a Done card's `lead_label`, which is what tells a held copy it is stale.
     `BoardStore.done_tokens()` reads both under one lock. A client that never
     sends the query keeps today's whole Done preview, so no older screen can
     lose its finished column.
@@ -345,10 +349,11 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
 
     **The dashboard's three loopback-only reads**: the `spend` section
     (`spend_today.py`; `daily_report` priced at API rates, composed on the
-    executor beside `_vitals_refresh`, memoised 60 s, `{"available":
-    false}` before the store) and `GET /api/vitals-history`, the last hour
-    of `_vitals_refresh` readings (`machine_vitals.VitalsHistory`; kept over
-    a restart by `dashboard_memory.py`, with the CPU and burn baselines), and
+    executor beside `_vitals_refresh`, memoised 60 s; before the store opens,
+    today's remembered figure marked `counting` when there is one, else
+    `{"available": false}`) and `GET /api/vitals-history`, the last hour
+    of `_vitals_refresh` readings (`machine_vitals.VitalsHistory`, sensors by
+    `machine_sensors.py`; kept by `dashboard_memory.py`), and
     `GET /api/processes`, what is using the Mac process by process
     (`process_census.py`: one `ps` and one `ioreg -c AGXDeviceUserClient`
     per reading, deltas against the previous one — CPU as percent of one

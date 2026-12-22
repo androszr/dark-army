@@ -35,7 +35,8 @@ def _cpu(monkeypatch):
 
 def _sample(ts, cpu=40):
     return {"ts": int(ts), "cpu_pct": cpu, "gpu_pct": 20, "ram_pct": 50, "ping_ms": 10,
-            "online": True, "percent": 35, "source": "battery"}
+            "online": True, "percent": 35, "source": "battery",
+            "chip_c": 71, "fan_rpm": [4950, None]}
 
 
 def _row(cost, tokens=None):
@@ -70,6 +71,19 @@ def test_the_whole_dashboard_comes_back_in_a_second_daemon(tmp_path, _cpu):
     rows = second.vitals_history_snapshot()["samples"]
     assert len(rows) == 4
     assert rows[-1]["cpu_pct"] == 50
+
+
+def test_a_file_written_before_the_sensors_reads_as_none(tmp_path):
+    now = time.time()
+    first = _daemon(tmp_path)
+    ring = first._vitals_history = mv.VitalsHistory()
+    old = _sample(now - 15)
+    del old["chip_c"], old["fan_rpm"]
+    ring.append(old)
+    first._save_dashboard_memory()
+    row = _daemon(tmp_path).vitals_history_snapshot()["samples"][0]
+    assert row["chip_c"] is None
+    assert row["fan_rpm"] == []
 
 
 def test_without_a_file_nothing_changes(tmp_path):
