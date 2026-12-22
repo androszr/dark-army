@@ -26,15 +26,19 @@ struct PhonePlace: Codable, Equatable {
     var push: String
     /// Bottom rung first.
     var trail: [Entry]
+    /// A link typed or pasted on the Magpie screen and not yet sent.
+    var magpieLink: String
 
     init(version: Int = PhonePlace.currentVersion, pairing: String = "", tab: String = "",
-         menuSection: String = "", push: String = "", trail: [Entry] = []) {
+         menuSection: String = "", push: String = "", trail: [Entry] = [],
+         magpieLink: String = "") {
         self.version = version
         self.pairing = pairing
         self.tab = tab
         self.menuSection = menuSection
         self.push = push
         self.trail = trail
+        self.magpieLink = magpieLink
     }
 
     /// One sheet rung: what it named and what was typed into it.
@@ -115,7 +119,7 @@ struct PhonePlace: Codable, Equatable {
 
 extension PhonePlace {
     enum CodingKeys: String, CodingKey {
-        case version, pairing, tab, menuSection, push, trail
+        case version, pairing, tab, menuSection, push, trail, magpieLink
     }
 
     init(from decoder: Decoder) throws {
@@ -125,7 +129,8 @@ extension PhonePlace {
                   tab: c.placeValue(.tab, ""),
                   menuSection: c.placeValue(.menuSection, ""),
                   push: c.placeValue(.push, ""),
-                  trail: c.placeValue(.trail, []))
+                  trail: c.placeValue(.trail, []),
+                  magpieLink: c.placeValue(.magpieLink, ""))
     }
 }
 
@@ -304,6 +309,10 @@ final class PhonePlaceStore: ObservableObject {
     /// The live place, composed on demand by `ContentView`; nil while it is
     /// not mounted.
     var compose: (() -> PhonePlace?)?
+    /// The Magpie screen writes it as typed; `flushNow()` carries it into
+    /// the file. Unpublished: typing redraws nothing else. It outlives
+    /// `setAside()`, so a notification tap does not lose it.
+    var magpieLink = ""
 
     private var armed: PhonePlace?
     private var pushSlot: (tab: String, push: String)?
@@ -343,6 +352,7 @@ final class PhonePlaceStore: ObservableObject {
             }
             // A stash made before this read is newer than the file.
             if record == nil { record = decoded }
+            if magpieLink.isEmpty { magpieLink = decoded.magpieLink }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             loaded = true
         } catch {
@@ -355,10 +365,12 @@ final class PhonePlaceStore: ObservableObject {
     func adopt(identity: String) {
         guard !identity.isEmpty else { return }
         if identity != self.identity { agentPages = AgentPageMemory() }
+        if !self.identity.isEmpty, identity != self.identity { magpieLink = "" }
         if let record, record.pairing != identity {
             self.record = nil
             armed = nil
             orphanDrafts = [:]
+            magpieLink = ""
             if let url = fileURL { try? FileManager.default.removeItem(at: url) }
         }
         self.identity = identity
@@ -474,6 +486,7 @@ final class PhonePlaceStore: ObservableObject {
         pushSlot = nil
         profileTabs = []
         orphanDrafts = [:]
+        magpieLink = ""
         agentPages = AgentPageMemory()
         lastDropped = []
         identity = ""

@@ -494,9 +494,13 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     `/Applications` or `~/Applications` (`MagpiePipelinePath`: absolute,
     named `magpie`, executable); both commands run as argument lists, never a
     shell, with `--` before the phone's text. The `magpie` state section
-    (`supported`, `enabled`, `installed`, `sends`, `asks`, `busy`) carries no
-    path, and its sends and asks live in memory only (the last 20 each). A
-    send's state is read from Magpie's own inbox folder and `app-history.json`
+    (`supported`, `enabled`, `installed`, `takes_send_id`, `sends`, `asks`,
+    `busy`) carries no path. The last 20 sends are kept in
+    `magpie-sends.json` (`paths.MAGPIE_SENDS_PATH`, 0600, read once at
+    start-up, written on a one-worker executor); the last 20 asks live in
+    memory only. A `magpie_add` carrying a `send_id` puts its row in the list
+    before Magpie is awaited, and a second copy of that id is answered from
+    the row and runs nothing. A send's state is read from Magpie's own inbox folder and `app-history.json`
     (at most 1 MB, never written). The switch is the `magpie_enabled`
     preference (default on), set by the menu-bar app's `_set_magpie_enabled`
     from the Devices group of Settings; the verbs refuse `magpie_off` and

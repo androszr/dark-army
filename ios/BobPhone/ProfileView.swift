@@ -524,7 +524,7 @@ struct ProfileView: View {
                             ? "Sending \(receipt.wording) again"
                             : "Send \(receipt.wording) again")
                         DecryptButton("Discard") {
-                            receipts.remove(receipt.id)
+                            client.discardPress(receipt.id)
                         }
                         .buttonStyle(AlarmOutline(color: Theme.alarm))
                         // Off while a RETRY is out, and while **this** press
