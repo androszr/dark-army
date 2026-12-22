@@ -32,7 +32,7 @@ from dark_army_daemon.daemon import BobDaemon, DaemonObserver
 from . import (
     channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
     launch_report, menu_format, notifier, pack_install,
-    pack_ledger, pack_render, self_restart, statusline,
+    pack_ledger, pack_render, self_restart, settings_restore, statusline,
 )
 from .logsetup import log_file_path
 from . import preferences
@@ -1664,7 +1664,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         except Exception:
             pack_self_roots = list(getattr(self, "_pack_self_roots", []) or [])
             pack_self_roots_mtime = getattr(self, "_pack_self_roots_mtime", None)
+        try:
+            restore_facts = settings_restore.facts()
+        except Exception:
+            restore_facts = {"available": False}
         return {
+            "settings_restore": restore_facts,
             "build_info": info,
             "accessibility_trusted": ax_trusted,
             "macwhisper_installed": whisper,
@@ -4555,6 +4560,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_account_thresholds":     lambda app, v: app._set_account_thresholds(v),
         "set_account_handoff_enabled": lambda app, v: app._set_account_handoff_enabled(v),
         "account_handoff_now":        lambda app, _v: app._account_handoff_now(),
+        # Settings ▸ Advanced ▸ the last-good copy, put back. Local-only by
+        # construction: the panel's stdout pipe, on no ApiServer action list.
+        "restore_preferences":        lambda app, v: app._restore_preferences(v),
     }
 
     def _on_panel_action(self, name: str, value=None) -> None:
@@ -4620,10 +4628,52 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # pushes with `respawn=False` — a second push here would race a
             # panel that quit between sending the line and its delivery.
             if name not in ("dictate_down", "dictate_up", "quit_app", "restart",
-                            "kill_all", "refresh_notification_status"):
+                            "kill_all", "refresh_notification_status",
+                            "restore_preferences"):
                 self._push_panel_context()
 
         callAfter(run)
+
+    def _restore_preferences(self, value) -> None:
+        """Put the last-good copy of the settings back, then restart. Main
+        thread, the one writer of the settings file. `value` is
+        `{"stamp": …}`, the copy's stamp the row was drawn from; the restore
+        re-checks it at the moment it fires."""
+        stamp = value.get("stamp") if isinstance(value, dict) else ""
+        if self.__dict__.get("_restarting", False):
+            outcome = settings_restore.Outcome(
+                "refused_busy", 0, 0, "", "Dark Army is already restarting.")
+        else:
+            try:
+                outcome = settings_restore.restore(stamp=str(stamp or ""))
+            except RuntimeError:
+                raise
+            except Exception:
+                logger.exception("Settings restore failed")
+                outcome = settings_restore.Outcome(
+                    "failed", 0, 0, "",
+                    "Nothing was changed: the restore failed.")
+        daemon = self.__dict__.get("_daemon")
+        if daemon is not None:
+            try:
+                daemon.analytics().track("settings_restore_pressed", {
+                    "outcome": outcome.outcome,
+                    "keys_restored": outcome.keys_restored,
+                    "consent_returned": outcome.consent_returned,
+                })
+            except Exception:
+                logger.debug("Could not track the settings restore",
+                             exc_info=True)
+        if outcome.outcome == "restored":
+            self._settings_restore_note = ""
+            self._on_restart(None)
+            return
+        self._settings_restore_note = outcome.words
+        if self.__dict__.get("_panel_probes") is not None:
+            probes = dict(self._panel_probes)
+            probes["settings_restore"] = settings_restore.facts()
+            self._panel_probes = probes
+        self._push_panel_context(respawn=False)
 
     def _desk_token(self) -> str:
         """The daemon's desk token for the context push, or `""` before the
@@ -4702,6 +4752,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             grok_resets_at=float(resets) if isinstance(resets, (int, float)) else None,
             settings={
                 **self._settings,
+                "settings_restore": {
+                    **(probes.get("settings_restore") or {"available": False}),
+                    "note": str(self.__dict__.get(
+                        "_settings_restore_note", "") or ""),
+                },
                 # Whether a client key file exists; never the key itself.
                 "model_router_key_set": _router_key_present(),
                 # Two in-flight jobs, not preferences: the panel greys and
