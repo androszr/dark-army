@@ -468,10 +468,10 @@ struct LockedView: View {
     }
 }
 
-/// The five tabs, named so a banked draft can say which one it was written
+/// The tabs, named so a banked draft can say which one it was written
 /// on. Raw values are persisted in `draft.json`; a value an older build does
-/// not know reads back as its first tab. Five is the tab bar's ceiling: a
-/// sixth would fold into More. The Dashboard took Needs you's place on
+/// not know reads back as its first tab. The bar holds four (Fleet and Comm open
+/// from the Menu); a sixth would fold into More. The Dashboard took Needs you's place on
 /// 6 Dec 2026; the Needs you list is one press inside it, and `needs` —
 /// a stored draft's tab, the widget's link, a buzz — lands on it.
 enum PhoneTab: String, CaseIterable, Hashable {

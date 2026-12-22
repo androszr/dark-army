@@ -100,7 +100,7 @@ OPENING_PROMPT = (
     "never write code yourself."
 )
 
-#: The line his chat's **Status & next** button types, Mac and phone
+#: The line his chat's **Status & next** phrase sends, Mac and phone
 #: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
 #: The sealed door counts a phone press by matching it exactly
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
