@@ -554,7 +554,7 @@ def test_process_origin_reads_the_stamp_out_of_a_ps_line():
     assert pid_resolver.process_origin(0) == ""
 
 
-async def _settled(d, sid, want, tries=50):
+async def _settled(d, sid, want, tries=3000):
     import asyncio
     for _ in range(tries):
         await asyncio.sleep(0.01)

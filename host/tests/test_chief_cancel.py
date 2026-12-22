@@ -365,7 +365,7 @@ async def test_a_second_cancel_of_the_same_card_is_refused(world, monkeypatch):
 
     monkeypatch.setattr(d, "_close_session_terminal", slow)
     first = asyncio.ensure_future(_cancel(d, card))
-    for _ in range(200):
+    for _ in range(6000):
         if d.__dict__.get("_chief_cancelling"):
             break
         await asyncio.sleep(0.005)

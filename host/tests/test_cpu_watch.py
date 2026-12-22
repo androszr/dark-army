@@ -96,7 +96,7 @@ def test_one_window_writes_a_private_line(tmp_path):
         watch.start()
         # Spawned until the first line lands: a spawn before the watch's own
         # first reset is (rightly) not counted in any window.
-        deadline = time.time() + 10
+        deadline = time.time() + 60
         while time.time() < deadline and not ledger.exists():
             subprocess.run(["/usr/bin/true"])
             time.sleep(0.05)

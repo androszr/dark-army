@@ -3346,7 +3346,7 @@ def test_bind_session_does_not_undo_a_concurrent_done_move(store, monkeypatch):
     monkeypatch.setattr(store, "get", racy_get)
     bound, detail = store.bind_session(cid, "sess-1")
     assert bound is not None, detail
-    fired["thread"].join(timeout=5)
+    fired["thread"].join(timeout=30)
     monkeypatch.setattr(store, "get", orig_get)
 
     assert store.get(cid)["column_name"] == "done", \

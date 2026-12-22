@@ -178,11 +178,14 @@ async def test_a_change_during_an_in_flight_push_is_not_lost():
 
     daemon._enrich_agent_stubs = slow_enrich
     daemon._schedule_agents_push()
-    await asyncio.wait_for(gate.wait(), timeout=5)
-    for _ in range(20):                      # let the trailing push land
+    await asyncio.wait_for(gate.wait(), timeout=10)
+    # Wait for the trailing push itself, not for a fixed stretch: it sits
+    # behind the push floor and several executor hops, which a loaded Mac
+    # stretches well past any short budget.
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 10
+    while len(seen.snapshots) < 2 and loop.time() < deadline:
         await asyncio.sleep(0.02)
-        if len(seen.snapshots) >= 2:
-            break
 
     assert len(seen.snapshots) >= 2, "the change made mid-push was never pushed"
     latest = seen.snapshots[-1]

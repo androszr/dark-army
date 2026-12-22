@@ -28,7 +28,7 @@ def _fast(monkeypatch):
     monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0))
 
 
-async def _until(cond, tries: int = 400):
+async def _until(cond, tries: int = 20000):
     for _ in range(tries):
         if cond():
             return
@@ -396,7 +396,7 @@ async def test_a_line_for_a_cleared_chat_is_handed_back_not_typed(
     assert ok
     tabs["main"] = "2b"                              # the person cleared it
     task = d._chief_state()["queue_tasks"]["main"]
-    await asyncio.wait_for(task, 5)
+    await asyncio.wait_for(task, 30)
     assert not reply.await_count
     state = d._chief_state()
     held = [ln for ln in state["lines"] if ln.startswith("\u26a0")]

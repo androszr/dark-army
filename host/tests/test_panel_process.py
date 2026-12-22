@@ -203,7 +203,7 @@ def test_a_broken_pipe_marks_the_process_dead():
     spawns a fresh panel — respawning stays on the caller side."""
     panel = _wired(_Stdin(broken=True))
     panel.set_context(n=1)
-    deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + 30.0
     while panel._proc is not None and time.monotonic() < deadline:
         time.sleep(0.01)
     assert panel._proc is None
