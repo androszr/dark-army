@@ -2700,7 +2700,11 @@ enum CardJourney {
         if let project = deploy.projects.first(where: { project in
             project.cards.contains(where: { $0.id == card.id })
         }) {
-            out.append(deployRail(run: project.run))
+            // A listed card is not on the remote yet, so a finished run
+            // that already pushed was not this card's deploy.
+            let run = project.run
+            let pushed = run.steps.contains { $0.id == "push" && $0.status == "done" }
+            out.append(deployRail(run: pushed && !DeployRules.running(run) ? DeployRun() : run))
         }
         return out
     }

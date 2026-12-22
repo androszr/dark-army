@@ -633,8 +633,12 @@ class DeployVerbsMixin:
             if entry["held_run"]:
                 kind = kinds.get(root) or "stale"
                 entry["held_stale"] = kind == "stale"
+                # Read after `offered` is final: only an offered row may
+                # say what Deploy will do.
+                note = "stale_closed" \
+                    if kind == "stale" and not entry.get("offered") else kind
                 entry["held_note"] = deploys.HELD_NOTES.get(
-                    kind, deploys.HELD_NOTES["stale"])
+                    note, deploys.HELD_NOTES["stale"])
             projects.append(entry)
         projects = projects[:deploys.MAX_PROJECTS]
         section = {"available": True, "projects": projects}
@@ -866,12 +870,21 @@ class DeployVerbsMixin:
     @staticmethod
     def _deploy_run_age(run, now: float) -> tuple:
         """`(live, recent)`: still at work, or finished within
-        `deploys.SHOW_FINISHED_SECONDS` and not ended by the person."""
+        `deploys.SHOW_FINISHED_SECONDS` and not ended by the person. A deploy
+        whose check failed after its push landed stays
+        `SHOW_FAILED_CHECK_SECONDS`, while `done` or once it closed itself."""
         live = bool(run) and run.get("state") in review_run.LIVE_STATES
-        recent = bool(run) and not live and run.get("state") != "ended" \
-            and now - float(run.get("finished_at") or 0.0) \
-            < deploys.SHOW_FINISHED_SECONDS
-        return live, recent
+        if not run or live:
+            return live, False
+        ended = run.get("state") == "ended"
+        keep = deploys.SHOW_FINISHED_SECONDS
+        shown = not ended
+        if (not ended or run.get("closed_itself")) \
+                and review_run.check_failed_after_push(run):
+            keep = deploys.SHOW_FAILED_CHECK_SECONDS
+            shown = True
+        return live, shown \
+            and now - float(run.get("finished_at") or 0.0) < keep
 
     def deploy_snapshot(self) -> dict:
         """The board snapshot's `deploy` key: `{available, projects}`. The

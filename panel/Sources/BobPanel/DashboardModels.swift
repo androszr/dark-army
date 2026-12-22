@@ -611,6 +611,8 @@ enum DashboardRules {
         let line: String
         /// The last five local days, oldest first; empty draws no sparkline.
         let bars: [Double]
+        /// The live sessions' own figure, not today's spend.
+        var live = false
         /// Nothing measured: the tile is drawn as empty.
         var empty: Bool { value == "—" }
     }
@@ -644,7 +646,7 @@ enum DashboardRules {
                                   : " · \(k)k tokens"
             }
         }
-        return Spend(value: value, line: line, bars: [])
+        return Spend(value: value, line: line, bars: [], live: true)
     }
 
     /// The live pulse's state: green and beating while the daemon answers

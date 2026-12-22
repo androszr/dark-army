@@ -53,6 +53,10 @@ STATUS_RECHECK_SECONDS = 60.0
 #: How long a finished deploy keeps its project in the group with nothing
 #: left to push, so the person sees how it ended.
 SHOW_FINISHED_SECONDS = 15 * 60.0
+#: How long a failed check after a landed push stays on the row once the
+#: run is over, unless a newer deploy replaces it (`KEEP_FINISHED_SECONDS`,
+#: the record's own life).
+SHOW_FAILED_CHECK_SECONDS = 7 * 24 * 3600.0
 
 VISIBILITIES = ("public", "private", "unset")
 
@@ -77,8 +81,12 @@ TERMINAL_OPEN_REFUSAL = ("the last deploy or review of this project still "
                          "has its terminal open — End that run to start again")
 # What the group says beside End that run (`held_note`), by what holds it.
 HELD_NOTES = {
-    "stale": ("The last review/deploy finished but its terminal is still "
-              "open \u2014 End it to deploy again."),
+    # An idle holder: `stale` on a row that offers Deploy (the press closes
+    # it), `stale_closed` on a row that offers none.
+    "stale": ("The last review/deploy finished and its terminal is still "
+              "open. Deploy closes it first, then starts a new one."),
+    "stale_closed": ("The last review/deploy finished and its terminal is "
+                     "still open. End that run closes it."),
     "running": ("The last review/deploy finished but its session is still "
                 "working \u2014 End it to deploy again."),
     "waiting": ("The last review/deploy finished but its session is still "
@@ -417,9 +425,20 @@ def rerun_rule(reruns=CI_RERUNS) -> str:
                   "workflow on the pushed branch (gh workflow run <its file> "
                   "--ref <branch>), because a workflow may refuse a re-run "
                   "(a TestFlight build number refuses run_attempt above 1); "
-                  "otherwise gh run rerun <id> --failed. ")
+                  "otherwise gh run rerun <id> --failed. When the repository "
+                  "re-runs such a run by itself (Dark Army's "
+                  ".github/workflows/rerun-dropped.yml does, once), wait for "
+                  "that second attempt and count it as one of those tries "
+                  "before starting another, so TestFlight never uploads "
+                  "twice. That wait is bounded: if the run is still on attempt "
+                  "1 (gh run view <id> --json attempt,status) a few minutes "
+                  "after the \"Re-run dropped runs\" run for it has finished, "
+                  "or none appears, carry on with this rule. ")
     else:
-        first += "is not re-run (re-runs are off in Settings): report it. "
+        first += ("is not re-run (re-runs are off in Settings): report it. "
+                  "The repository may still try it once on its own, so check "
+                  "its attempt (gh run view <id> --json attempt,status,"
+                  "conclusion) before reporting. ")
     return (first + "A run that failed in its own steps (a build, a test, an "
             "upload) is not re-run: name the workflow and the failing step. "
             "Never edit a workflow, never start any other workflow, never "
@@ -433,7 +452,10 @@ def ci_how(reruns=CI_RERUNS) -> str:
         ".github/workflows and gh answers gh auth status, list the runs the "
         "pushed commit started (gh run list --commit <the pushed HEAD sha> "
         "--json databaseId,name,status,conclusion; ask again for up to two "
-        "minutes until they appear) and follow each to its end (gh run watch "
+        "minutes until they appear). Runs of \"Re-run dropped runs\" "
+        "(rerun-dropped.yml) are not checks: a skipped or failed one is never "
+        "a red check, and it is not watched with --exit-status. Follow each "
+        "of the others to its end (gh run watch "
         "<id> --exit-status, in a background shell or repeated short waits, "
         "since a build can take 20 minutes). " + rerun_rule(reruns) + " "
         + CI_REPAIR + " Write "
@@ -474,8 +496,12 @@ FULL_SUITE = (
     "Then, before the first step, run every test suite the project's CI "
     "runs, whole and on this working tree — read .github/workflows for the "
     "exact commands (in Dark Army: cd host && .venv/bin/pytest -q, ruff "
-    "check ., and cd panel && swift build --build-tests && swift test) — "
-    "never only the tests that cover what changed, because repository-wide "
+    "check ., and cd panel && swift build --build-tests && swift test, and "
+    "python3 tools/suite_lock.py --timeout 1800 --label phone-archive -- "
+    "python3 tools/phone_archive_check.py --since <remote>/<branch>, the "
+    "phone app's release build, where exit 1 or 2 is a BLOCK like any red "
+    "suite and a GAP: line it prints is repeated word for word in the STEP "
+    "push line) — never only the tests that cover what changed, because repository-wide "
     "guards (a context or byte budget, an allowlist, a name list) fail on "
     "files nobody touched. Every failure is a BLOCK finding: fix it, then "
     "run that suite whole again. A suite still red, or one you could not "
@@ -567,7 +593,7 @@ def prompt(run: dict) -> str:
 def run_line(run: Optional[dict]) -> dict:
     """The few facts of a project's newest deploy run the group draws:
     `{id, state, verdict, error, finished_at, steps: [{id, label, status,
-    words}]}`; `{}` with no run."""
+    words, url}]}`; `{}` with no run."""
     if not isinstance(run, dict) or not run.get("id"):
         return {}
     ledger = {ln.get("id"): ln for ln in run.get("ledger") or []
@@ -583,6 +609,7 @@ def run_line(run: Optional[dict]) -> dict:
         "steps": [
             {"id": str(s.get("id") or ""), "label": str(s.get("label") or ""),
              "status": str((ledger.get(s.get("id")) or {}).get("status") or ""),
-             "words": str((ledger.get(s.get("id")) or {}).get("words") or "")}
+             "words": str((ledger.get(s.get("id")) or {}).get("words") or ""),
+             "url": str((ledger.get(s.get("id")) or {}).get("url") or "")}
             for s in run.get("steps") or [] if isinstance(s, dict)],
     }
