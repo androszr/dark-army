@@ -104,9 +104,20 @@ older ones and removes their folders.
   working nor waiting for `DEPLOY_CLOSE_IDLE_SECONDS` (30 s), and nobody has
   typed into it since it finished (`prompt_at` after `finished_at` sets
   `keep_open` on the record, for good). All of it is read again under
-  `_dispatch_lock` before the close. A deploy with a failed, unfinished or
-  missing step or a skipped push, and every review run, keeps its
-  terminal until somebody presses **End that run**. A merge run does the
+  `_dispatch_lock` before the close. **A deploy whose push landed and whose
+  only failure is the GitHub check closes itself too**
+  (`review_run.finished_check_failed`: `push` `done`, `ci` `failed`, every
+  authorised step has a line, every other line `done` or `skipped`), by the
+  same wait and the same guards. A confirmed unasked close writes
+  `closed_itself` on the record (default false; a person's End never sets
+  it), which keeps the failure on the Deploy row (`docs/deploy.md`); so does
+  the close `start_review` makes of such a run's idle terminal before
+  another run starts, which is not counted as `deploy_closed_itself`. Each
+  ledger row also carries `url`, the last GitHub Actions run link in the
+  step's words, read before they are clipped (`review_run.step_url`). Any
+  other failed, unfinished or missing step or a skipped push, and every
+  review run, keeps its terminal until somebody presses **End that run**.
+  A merge run does the
   same, with one exception: while **Review & merge all** still has branches
   queued for its project, a clean merge (`review_run.merge_finished_clean`:
   the merge step `done`, every line `done` or `skipped`) closes itself by

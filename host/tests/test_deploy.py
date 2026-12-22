@@ -510,6 +510,23 @@ async def test_a_finished_run_with_its_terminal_open_is_not_offered(
     assert entry["held_run"] == run_id
     assert entry["held_stale"] is True
     assert entry["held_note"] == deploys.HELD_NOTES["stale"]
+    assert entry["held_note"] == (
+        "The last review/deploy finished and its terminal is still open. "
+        "Deploy closes it first, then starts a new one.")
+    # Idle holder on a row that offers no Deploy: the note must not name it.
+    root = dispatch.normalise_root(str(project))
+    reading = dict(daemon._deploy_cache[root][1], offered=False, reason="no")
+    with monkeypatch.context() as m:
+        m.setattr(daemon, "_deploy_reading_sync", lambda r: dict(reading))
+        daemon._deploy_forget()
+        daemon._reconcile_deploy()
+    entry = daemon.deploy_snapshot()["projects"][0]
+    assert not entry["offered"] and entry["held_stale"] is True
+    assert entry["held_note"] == (
+        "The last review/deploy finished and its terminal is still open. "
+        "End that run closes it.")
+    for kind in ("running", "waiting"):
+        assert "End it to deploy again." in deploys.HELD_NOTES[kind]
     monkeypatch.setattr(daemon, "_review_hold_state", lambda rec: "running")
     daemon._deploy_note_terminals()
     # Once that terminal is gone, the next pass offers DEPLOY again and
