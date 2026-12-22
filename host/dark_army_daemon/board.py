@@ -370,18 +370,18 @@ def live_run_clear_refusal(n: int) -> str:
 QUEUE_STATES = ("", "queued")
 
 #: How many cards one project may hold in its queue. Refused at the store, so
-#: every route inherits it. Past eight queued cards a person is
-#: batching, and Backlog is the surface for a batch — the queue is a live
-#: pipeline, not a second backlog. It also bounds the per-pass interference
-#: work the drain does (at most eight plan reads per project, all mtime-cached)
-#: and the pipeline band the panel draws. Eight matches `MAX_BLOCKERS`'
-#: calibration: past any real pile.
-MAX_QUEUED_PER_PROJECT = 8
+#: every route inherits it. Past twenty queued cards a person is batching, and
+#: Backlog is the surface for a batch — the queue is a live pipeline, not a
+#: second backlog. It also sizes the press that walks a whole Backlog
+#: (`START_PROJECT_MAX_CARDS`), the lines that press reports
+#: (`START_PROJECT_MAX_LINES`) and the ordinal words for a place in the line
+#: (`daemon._ORDINALS`): move those with it.
+MAX_QUEUED_PER_PROJECT = 20
 
 #: How many cards one batch press may hand one session (`refine_cards`; the
-#: batch-implement sibling shares it). Eight is `MAX_QUEUED_PER_PROJECT`'s
-#: calibration: a batch is one project's pile, and past eight a person is
-#: better served by two sittings than by one interview that never ends.
+#: batch-implement sibling shares it). It bounds one batch interview, not the
+#: queue: past eight a person is better served by two sittings than by one
+#: interview that never ends.
 MAX_BATCH_CARDS = 8
 
 #: The board holds as many cards as a person files: there is no card-count
