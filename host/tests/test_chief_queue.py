@@ -1224,3 +1224,19 @@ async def test_a_code_found_to_be_shared_loses_the_name_it_showed(
     assert wire["question"] == SEEN
     assert wire["about"] == "Two of the three are done."
     assert d._chat_card_context().names("3751d995") is None
+
+
+@pytest.mark.asyncio
+async def test_a_failed_publish_of_a_name_never_stops_the_pass(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _screenshot(d, monkeypatch, cards=[])
+    _stored_card(store, NAMED_ID, NAMED, SUMMARY)
+    d.__dict__.pop("_card_names_read", None)
+    monkeypatch.setattr(d, "_publish_board",
+                        AsyncMock(side_effect=RuntimeError("locked")))
+    swept = AsyncMock()
+    monkeypatch.setattr(d, "_permission_sweep", swept)
+    await d._chief_pass(1020.0)
+    swept.assert_awaited_once()
+    assert d.chief_asks_snapshot()[0]["question"] == SHOWN

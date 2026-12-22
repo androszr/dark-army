@@ -3299,7 +3299,13 @@ class ChiefMixin:
         self._card_names_keep(wanted, found)
         find = self._card_finder()
         if any((find(c) or {}).get("title") != before[c] for c in wanted):
-            await self._publish_board()
+            try:
+                await self._publish_board()
+            except Exception:
+                # The Chief Agent's pass goes on; the name rides the next
+                # board publish.
+                logger.warning("could not publish the queue's card names",
+                               exc_info=True)
 
     def _queue_named(self, item: dict, find) -> dict:
         """A copy of `item` as it reads on screen: card codes as names, and
