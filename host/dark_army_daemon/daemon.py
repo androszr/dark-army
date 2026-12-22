@@ -4560,9 +4560,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         Reads files on the loop, like its sibling and for the same reason:
         an `await` between the reading and the card decision would let a
-        second message for the session interleave. One 512 KiB tail and a
-        4 KiB tail per pending task, once per Stop, and only when the first
-        three rungs found nothing to park on.
+        second message for the session interleave. One transcript tail (512 KiB,
+        grown to at most 8 MiB, `background_watch._read_window`) and a 4 KiB
+        tail per pending task, once per Stop, and only when the first three
+        rungs found nothing to park on.
         """
         state = self._session_states.get(session_id)
         if not state:
