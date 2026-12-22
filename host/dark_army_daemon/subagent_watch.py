@@ -63,13 +63,16 @@ name blocks `open()` for ever and would wedge the whole daemon — no SSE, no
 API, no hooks — and `sessions.json` would restore the state and re-hang it on
 the next start.
 
-The cost, stated plainly: a session whose async child is still writing has its
-genuine ask held back. It is released at the **next card decision** at which
-the file has not moved since the previous one — which is why the observed
-mtime is stamped back over the stop time each time, rather than the parent
-latching on "it wrote past its hook once" and only `STALE_SECONDS` or a
-terminal marker ever letting go. That is the price of not raising a card
-every time an agent delegates.
+All of the above is the fallback reading (`still_running` / `running_ids`),
+for a child the parent's transcript does not name. For the rest the parent's
+transcript is the authority (`BackgroundSpawns`, `helpers_out`), and the row
+and the card rung both ask it.
+
+The cost, stated plainly: a session whose helper, or whose helper's own
+command, is still running has a plain-prose ask held back, at most
+`background_watch.PARK_MAX_SECONDS`. That is the price of not raising a card
+every time an agent delegates. `docs/session-state-contract.md`, *Parked
+turns*, holds the rules.
 """
 
 from __future__ import annotations
@@ -77,10 +80,12 @@ from __future__ import annotations
 import os
 import re
 import stat as stat_mod
+import threading
 import time
 from pathlib import Path
 from typing import Iterable, Mapping, Optional, Union
 
+from . import background_watch
 from . import session_stats
 
 # A subagent transcript untouched for this long stops holding its parent.
@@ -255,11 +260,11 @@ def still_running(path: Optional[Path], since: Optional[float] = None,
     The cost of the re-stamp, stated: two card decisions less than
     `WROTE_AFTER_STOP_SECONDS` apart release a child that is genuinely
     running. That is the fail-open direction — the person is told about an
-    ask that is real — and the decision cadence is thirty times the guard: a
-    parked parent is re-asked by the `idle_prompt` Notification that fires
-    ~60s into any quiet spell, which is also what bounds the release. A
-    child that finishes is let go within about a minute, not at its parent's
-    next Stop and not at `STALE_SECONDS`.
+    ask that is real. Card decisions come from hooks, which may be minutes
+    apart or never: the `idle_prompt` Notification does not reliably fire
+    for a parked session, so the daemon asks again on its own tick, and with
+    `since` None there, so that the ten-second cadence cannot release a
+    child that is merely silent (`BobDaemon._recheck_parked_turns`).
     """
     if path is None:
         return None
@@ -320,15 +325,16 @@ def running_ids(transcript_path: str,
 # `toolUseResult.status == "async_launched"` with the child's `agentId`, and
 # the child's return arrives as a `<task-notification>` whose `<task-id>` is
 # that same id. Launched minus notified is what is still out; the child's own
-# transcript must then still be moving (inside `STALE_SECONDS`, no terminal
-# marker) for it to be drawn. Failure means "not shown" — this feeds a
-# display, never a card decision.
+# transcript says whether it is still out (`BackgroundSpawns.running`). The
+# row and the card rungs ask the same reader, so the two cannot disagree.
+# Failure means "not out": neither drawn nor holding a card back.
 #
 # Read incrementally: the enrich pass runs on every snapshot, and a working
 # parent's transcript grows every second, so each look reads only the bytes
 # appended since the last one, from a starting window of `SPAWN_WINDOW_BYTES`.
 
 ASYNC_LAUNCHED = b"async_launched"
+RESUMED = b"resumedAgentId"
 NOTIFIED_ID = re.compile(rb"<task-id>([A-Za-z0-9_-]+)</task-id>")
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 SPAWN_WINDOW_BYTES = 4 * 1024 * 1024
@@ -349,15 +355,24 @@ NOTIFICATION_OPEN = b"<task-notification>"
 PARKED_NOTE = re.compile(
     rb"stopped with background work of its own still running"
     rb"|is waiting on its own background work")
-# A parked child's transcript is silent while its shells run, so the
+# A child's transcript is silent while its own command runs, so the
 # fifteen-minute staleness test cannot apply; this longer one still lets a
 # child that died parked go.
 PARKED_STALE_SECONDS = 2 * 60 * 60
+# How long after a child's own commands have all ended it still counts as out:
+# the gap in which the harness resumes it.
+PARKED_SETTLE_SECONDS = 60
+# Windows one card decision will read to reach the end of the parent.
+CATCH_UP_WINDOWS = 16
+# Bound on the launched or resumed ids one session remembers naming.
+MAX_NAMED_SPAWNS = 512
 
 
 def _async_launch_id(line: bytes) -> Optional[str]:
-    """The `agentId` of an async spawn the harness itself reported on this
-    record, else None. A record that will not parse reports nothing."""
+    """The child the harness itself reported setting to work on this record:
+    the `agentId` of an async spawn, or the `resumedAgentId` of a finished
+    one woken by `SendMessage` (which carries no `status`). Else None; a
+    record that will not parse reports nothing."""
     import json
 
     try:
@@ -367,9 +382,11 @@ def _async_launch_id(line: bytes) -> Optional[str]:
     if not isinstance(record, dict) or record.get("type") != "user":
         return None
     result = record.get("toolUseResult")
-    if not isinstance(result, dict) or result.get("status") != "async_launched":
+    if not isinstance(result, dict):
         return None
-    aid = result.get("agentId")
+    aid = result.get("resumedAgentId")
+    if not aid and result.get("status") == "async_launched":
+        aid = result.get("agentId")
     if isinstance(aid, str) and SAFE_ID.match(aid):
         return aid
     return None
@@ -406,21 +423,27 @@ def _settle(line: bytes, pending: "dict[str, float]", parked: set) -> None:
 
 
 class BackgroundSpawns:
-    """Per-transcript reader of a parent's unanswered async spawns.
+    """Per-transcript reader of a parent's unanswered async spawns and
+    resumes.
 
     `{transcript path: [offset read to, {agent_id: first seen},
-    {agent_ids parked on their own background work}]}`. One
-    instance lives on the daemon and is touched only by the enrich pass,
-    which runs one at a time, so neither memo needs a lock.
+    {agent_ids parked on their own background work},
+    {every agent_id seen launched}]}`. One instance lives on the daemon and
+    is asked from two threads — the enrich pass on the executor and the card
+    decision on the loop — so every public call takes `_lock`, over one
+    transcript at a time and never across an `await`.
 
-    `_tails` is `{transcript path: {agent_id: (key, last line)}}`, each
-    pending child's last reading, so a child whose file has not changed since
-    the previous push is not read again (`_tail_unless_same`). It holds only
-    the children `running` saw on its latest look and is dropped with the
-    transcript by `keep_only`.
+    `_tails` is `{transcript path: {agent_id: (key, last line, launches)}}`,
+    each pending child's last reading, so a child whose file has not changed
+    since the previous look is not read again (`_tail_unless_same`).
+    `launches` is `background_watch.launched` over that child, filled only
+    once its turn has ended; the output files it names are checked afresh at
+    every look. The memo holds only the children seen on the latest look and
+    is dropped with the transcript by `keep_only`.
     """
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self._seen: "dict[str, list]" = {}
         self._tails: "dict[str, dict[str, tuple]]" = {}
 
@@ -434,9 +457,10 @@ class BackgroundSpawns:
                 return {}
             got = self._seen.get(transcript_path)
             if got is None or st.st_size < got[0]:
-                got = [max(0, st.st_size - SPAWN_WINDOW_BYTES), {}, set()]
+                got = [max(0, st.st_size - SPAWN_WINDOW_BYTES), {}, set(),
+                       set()]
                 self._seen[transcript_path] = got
-            offset, pending, parked = got
+            offset, pending, parked, named = got
             if st.st_size > offset:
                 os.lseek(fd, offset, os.SEEK_SET)
                 want = min(st.st_size - offset, SPAWN_WINDOW_BYTES)
@@ -453,11 +477,16 @@ class BackgroundSpawns:
                 cut = data.rfind(b"\n")
                 if cut >= 0:
                     for line in data[:cut].split(b"\n"):
-                        if ASYNC_LAUNCHED in line:
+                        if ASYNC_LAUNCHED in line or RESUMED in line:
                             aid = _async_launch_id(line)
                             if aid and (aid in pending
                                         or len(pending) < MAX_PENDING_SPAWNS):
-                                pending.setdefault(aid, now)
+                                # A resume starts a fresh stretch of work:
+                                # new clock, not parked.
+                                pending[aid] = now
+                                parked.discard(aid)
+                                if len(named) < MAX_NAMED_SPAWNS:
+                                    named.add(aid)
                         if b"task-id>" in line:
                             _settle(line, pending, parked)
                     got[0] = offset + cut + 1
@@ -482,45 +511,82 @@ class BackgroundSpawns:
                 except OSError:
                     pass
 
-    def running(self, transcript_path: str,
-                now: Optional[float] = None) -> "list[str]":
-        """The async children of this transcript still out and still writing,
-        in launch order. Empty for anything but a Claude Code transcript."""
+    def running(self, transcript_path: str, now: Optional[float] = None,
+                catch_up: bool = False) -> "list[str]":
+        """The async children of this transcript still out, in launch order.
+        Empty for anything but a Claude Code transcript.
+
+        `catch_up` reads on until the parent stops yielding more (at most
+        `CATCH_UP_WINDOWS`), so a card decision never judges a half-read
+        parent; the enrich pass reads one window per look."""
         if not transcript_path or "\x00" in transcript_path:
             return []
         now = time.time() if now is None else now
+        with self._lock:
+            return self._running(transcript_path, now, catch_up)
+
+    def names(self, transcript_path: str) -> "set[str]":
+        """Every child this parent's transcript has been seen to launch,
+        returned or not: for those the transcript is the authority."""
+        with self._lock:
+            seen = self._seen.get(transcript_path)
+            return set(seen[3]) if seen else set()
+
+    def _running(self, transcript_path: str, now: float,
+                 catch_up: bool) -> "list[str]":
         out: "list[str]" = []
         memo = self._tails.get(transcript_path) or {}
         fresh: "dict[str, tuple]" = {}
         pending = self._advance(transcript_path, now)
+        if catch_up:
+            for _ in range(CATCH_UP_WINDOWS - 1):
+                seen = self._seen.get(transcript_path)
+                offset = seen[0] if seen else None
+                pending = self._advance(transcript_path, now)
+                seen = self._seen.get(transcript_path)
+                if (seen[0] if seen else None) == offset:
+                    break
         seen = self._seen.get(transcript_path)
         parked = seen[2] if seen else set()
         for aid in pending:
-            got = _tail_unless_same(
-                transcript_for(transcript_path, aid) or Path("/nonexistent"),
-                memo.get(aid))
+            child = transcript_for(transcript_path, aid) or Path("/nonexistent")
+            prior = memo.get(aid)
+            got = _tail_unless_same(child, prior)
             if got is None:
                 # Refused or unreadable: no memo, so a regular file later put
                 # at that name is read whole.
                 continue
             st, last, key = got
-            fresh[aid] = (key, last)
+            launches = (prior[2] if prior is not None and prior[0] == key
+                        else None)
+            fresh[aid] = (key, last, launches)
             if last is None:
                 continue
-            # Judged on the fresh `st` every pass, never the memo's: a child
-            # that stopped writing must still age out.
-            if aid in parked:
-                # Its turn ended on `end_turn` while its own shells run on;
-                # only silence far past any test run lets it go.
-                if now - st.st_mtime <= PARKED_STALE_SECONDS:
+            # Judged on the fresh `st` every look, never the memo's: a child
+            # that stopped writing must still age out. First match wins.
+            quiet = now - st.st_mtime
+            if INTERRUPT_MARKER.search(last) is not None:
+                continue
+            if END_MARKER.search(last) is None:
+                # Mid-turn: silence inside one command does not release it.
+                if quiet <= STALE_SECONDS:
                     out.append(aid)
                 continue
-            if now - st.st_mtime > STALE_SECONDS:
-                continue
-            if (END_MARKER.search(last) is not None
-                    or INTERRUPT_MARKER.search(last) is not None):
-                continue
-            out.append(aid)
+            if launches is None:
+                launches = background_watch.launched(str(child))
+                fresh[aid] = (key, last, launches)
+            running, saw_any, newest = background_watch.judge_launches(
+                launches, now)
+            if running:
+                # Its turn ended while its own command runs on.
+                if quiet <= PARKED_STALE_SECONDS:
+                    out.append(aid)
+            elif saw_any:
+                # The command is over; the harness is about to resume it.
+                if now - max(st.st_mtime, newest or 0.0) <= PARKED_SETTLE_SECONDS:
+                    out.append(aid)
+            elif aid in parked and quiet <= STALE_SECONDS:
+                out.append(aid)
         if fresh:
             self._tails[transcript_path] = fresh
         else:
@@ -530,9 +596,33 @@ class BackgroundSpawns:
     def keep_only(self, transcript_paths: Iterable[str]) -> None:
         """Forget every transcript not in `transcript_paths`."""
         keep = set(transcript_paths)
-        for path in list(self._seen):
-            if path not in keep:
-                del self._seen[path]
-        for path in list(self._tails):
-            if path not in keep:
-                del self._tails[path]
+        with self._lock:
+            for path in list(self._seen):
+                if path not in keep:
+                    del self._seen[path]
+            for path in list(self._tails):
+                if path not in keep:
+                    del self._tails[path]
+
+
+def helpers_out(live: Iterable[str], stamped_at: Optional[float],
+                transcript_path: str, spawns: BackgroundSpawns,
+                now: Optional[float] = None, catch_up: bool = False,
+                *, park_max: float) -> "list[str]":
+    """The one answer to "which of this Claude session's helpers are out",
+    asked by the row and by the card rung alike.
+
+    The hook-fed live set while its clock (`stamped_at`) is within `park_max`
+    or it has no stamp; past that, only live ids whose own transcript still
+    reads as mid-turn. Then the children the parent's transcript has not had
+    back (`BackgroundSpawns`)."""
+    now = time.time() if now is None else now
+    held = (not isinstance(stamped_at, (int, float))
+            or now - stamped_at <= park_max)
+    out = [aid for aid in live
+           if held or still_running(transcript_for(transcript_path, aid),
+                                    None, now) is not None]
+    listed = set(out)
+    out.extend(aid for aid in spawns.running(transcript_path, now, catch_up)
+               if aid not in listed)
+    return out

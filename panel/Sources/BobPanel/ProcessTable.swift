@@ -75,9 +75,6 @@ struct ProcessRow: View, Equatable {
     /// goal's cards is running or next. Empty on every other row.
     var pilotLine: String = ""
 
-    @State private var cardHover = false
-    @State private var jumpHover = false
-
     /// What a redraw depends on: the data and whether each chip is present.
     /// The closures are excluded — they capture the same row and the panel's
     /// own state, and an unchanged row must not redraw for a new closure.
@@ -97,6 +94,9 @@ struct ProcessRow: View, Equatable {
     /// The estimated-progress ring's slot, reserved on every row like the
     /// chips so CTX stays a straight edge.
     static let estimateSize: CGFloat = 12
+    /// The two chips' spoken labels, shared with the fleet's tiles.
+    static let cardLabel = "Open this session's card"
+    static let jumpLabel = "Jump to terminal"
 
     var body: some View {
         Button(action: onSelect) {
@@ -133,10 +133,8 @@ struct ProcessRow: View, Equatable {
                     .frame(width: 36, alignment: .leading)
                 ageCell
                 commandCell
-                chip("⌗", action: onShowCard, hover: $cardHover,
-                     label: "Open this session's card")
-                chip("↗", action: onJump, hover: $jumpHover,
-                     label: "Jump to terminal")
+                chip("⌗", action: onShowCard, label: Self.cardLabel)
+                chip("↗", action: onJump, label: Self.jumpLabel)
                 estimateSlot
                 Text(ctxLabel)
                     .font(Theme.mono(10))
@@ -218,25 +216,9 @@ struct ProcessRow: View, Equatable {
     /// row, so `⌗` reveals the card with the board still in view.
     @ViewBuilder
     private func chip(_ glyph: String, action: (() -> Void)?,
-                      hover: Binding<Bool>, label: String) -> some View {
+                      label: String) -> some View {
         if let action {
-            Button(action: action) {
-                Text(glyph)
-                    .font(Theme.mono(10, weight: .semibold))
-                    .foregroundStyle(hover.wrappedValue ? Theme.phosphorBright : Theme.phosphor)
-                    .frame(width: Self.chipSize, height: Self.chipSize)
-                    .background(Theme.phosphor.opacity(hover.wrappedValue ? 0.16 : 0.08))
-                    .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
-                    // A 16pt square under a 26pt row is a miss-prone press:
-                    // the target reaches 6pt past the drawn chip, the slot
-                    // (and so the CTX edge) stays where it was.
-                    .contentShape(Rectangle().inset(by: -6))
-            }
-            .buttonStyle(.plain)
-            .clickable()
-            .reportsKeyboardFocus()
-            .onHover { hover.wrappedValue = $0 }
-            .accessibilityLabel(label)
+            RowChip(glyph: glyph, label: label, action: action)
         } else {
             Color.clear.frame(width: Self.chipSize, height: Self.chipSize)
         }
@@ -385,12 +367,20 @@ struct ProcessRow: View, Equatable {
 
     private var stateLabel: String {
         switch category {
-        case .waiting: return "wait"
-        case .running: return "run"
-        case .sleeping: return "slp"
         // The daemon's word, "done" only where a report says so; an older
         // daemon sends none and the column keeps its old word.
         case .finished: return agent.finishWord.isEmpty ? "done" : agent.finishWord
+        default: return Self.stateWord(category: category, finishWord: agent.finishWord)
+        }
+    }
+
+    /// The row's state word, the one the fleet's tiles draw too.
+    static func stateWord(category: Category, finishWord: String) -> String {
+        switch category {
+        case .waiting: return "wait"
+        case .running: return "run"
+        case .sleeping: return "slp"
+        case .finished: return finishWord.isEmpty ? "done" : finishWord
         case .abandoned: return "dead"
         }
     }
@@ -437,6 +427,36 @@ struct ProcessRow: View, Equatable {
         if metrics.exceeds200k || pct >= 85 { return Theme.danger }
         if pct >= 75 { return Theme.attention }
         return Theme.dim
+    }
+}
+
+/// The row's small press (`⌗`, `↗`), drawn here once for the process table
+/// and the fleet's tiles.
+struct RowChip: View {
+    let glyph: String
+    let label: String
+    let action: () -> Void
+
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(glyph)
+                .font(Theme.mono(10, weight: .semibold))
+                .foregroundStyle(hover ? Theme.phosphorBright : Theme.phosphor)
+                .frame(width: ProcessRow.chipSize, height: ProcessRow.chipSize)
+                .background(Theme.phosphor.opacity(hover ? 0.16 : 0.08))
+                .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
+                // A 16pt square under a 26pt row is a miss-prone press:
+                // the target reaches 6pt past the drawn chip, the slot
+                // (and so the CTX edge) stays where it was.
+                .contentShape(Rectangle().inset(by: -6))
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .reportsKeyboardFocus()
+        .onHover { hover = $0 }
+        .accessibilityLabel(label)
     }
 }
 

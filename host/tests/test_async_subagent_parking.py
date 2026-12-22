@@ -550,3 +550,38 @@ def test_a_parked_parent_is_not_evicted_out_from_under_its_own_park(tmp_path):
     d._session_states["s"]["last_event_monotonic"] = time.monotonic() - 10 * 60
     d._evict_stale_sessions()
     assert "s" not in d._session_states
+
+
+# ── the shared reader ───────────────────────────────────────────────────────
+
+def _launched(tmp_path, *ids):
+    with open(_session_transcript(tmp_path), "a") as fh:
+        for aid in ids:
+            fh.write(json.dumps({"type": "user", "toolUseResult": {
+                "status": "async_launched", "agentId": aid}}) + "\n")
+
+
+def test_a_named_helper_silent_past_its_stamp_still_parks(tmp_path):
+    """`running_ids` would let it go: the file has not moved since `since`."""
+    child = _transcript(tmp_path, "s", "ag", NARRATING + "\n", wrote_after=0)
+    _launched(tmp_path, "ag")
+    d = _daemon()
+    d._session_states["s"] = {"state": "working", "last_event": time.time(),
+                              "subagents": set(),
+                              "transcript_path": _session_transcript(tmp_path),
+                              "subagents_async": {"ag": child.stat().st_mtime}}
+    for _ in range(2):
+        assert d._async_subagent_reason("s")
+
+
+def test_the_re_ask_does_not_re_stamp_an_unnamed_child(tmp_path):
+    _transcript(tmp_path, "s", "ag", NARRATING + "\n", wrote_after=0)
+    d = _daemon()
+    pending = {"ag": STOPPED_AT}
+    d._session_states["s"] = {"state": "working", "last_event": time.time(),
+                              "subagents": set(),
+                              "transcript_path": _session_transcript(tmp_path),
+                              "subagents_async": dict(pending)}
+    for _ in range(3):
+        assert d._async_subagent_reason("s", restamp=False)
+    assert d._session_states["s"]["subagents_async"] == pending

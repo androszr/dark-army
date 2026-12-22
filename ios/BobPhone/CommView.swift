@@ -220,7 +220,8 @@ struct CommView: View {
             }
             if chief, chiefPane == .queue, !chiefTabId.isEmpty {
                 ChiefQueueView(client: client, items: mission.chiefAsks,
-                                snoozeChoices: mission.chiefQueueSnoozeChoices)
+                                snoozeChoices: mission.chiefQueueSnoozeChoices,
+                                cards: client.snapshot.board.cards)
             } else if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
                 HelperConversationPane(
                     client: client,

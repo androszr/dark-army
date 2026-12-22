@@ -198,3 +198,20 @@ def test_a_recheck_that_finds_it_parked_restores_the_state():
     asyncio.run(go())
     assert "s" not in d._active_notifications
     assert d._session_states["s"]["state"] == "working"
+
+
+def test_the_recheck_asks_the_one_verdict():
+    d = _daemon()
+    asked = []
+
+    def verdict(session_id, msg, restamp=True):
+        asked.append(msg["hook"])
+        return ("", len(asked) > 1)
+    d._card_verdict = verdict
+
+    async def go():
+        await d._handle_message(_stop())
+        await asyncio.sleep(GRACE * 3)
+    asyncio.run(go())
+    assert asked == ["Stop", "Stop"]
+    assert "s" not in d._active_notifications

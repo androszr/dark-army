@@ -1,15 +1,14 @@
 import SwiftUI
 
-/// **The Chief Agent's team** (`plans/2026-12-21-right-column-team-panel.md`):
-/// what the right column draws in place of his chat while his conversation is
-/// in the middle. One row per Lead (face, ring, job, the hand-off of his still
-/// waiting for it), the cards his hand-offs started that are still running,
-/// and the last that finished. Mac only; nothing here is byte-pinned.
+/// **The fleet beside the Chief Agent**
+/// (`plans/2026-12-22-fleet-tiles-in-chief-column.md`): what the right column
+/// draws in place of his chat while his conversation is in the middle. One
+/// tile per agent, in bands (`FleetTiles`), and a link that brings his chat
+/// back. Mac only; nothing here is byte-pinned.
 
 /// `mission.chief_chain` (`chief_chain.py`): the cards the Chief Agent or one
-/// of his Leads started on his hand-off, and the last that finished. Every key
-/// through the tolerant helpers; a malformed entry is skipped, never the
-/// section.
+/// of his Leads started on his hand-off. Every key through the tolerant
+/// helpers; a malformed entry is skipped, never the section.
 struct ChiefChain: Decodable, Equatable {
     struct Card: Decodable, Equatable {
         var cardId = ""
@@ -37,66 +36,33 @@ struct ChiefChain: Decodable, Equatable {
         }
     }
 
-    struct Landed: Decodable, Equatable {
-        var cardId = ""
-        var title = ""
-        var nickname = ""
-        var at: Double = 0
-
-        enum CodingKeys: String, CodingKey {
-            case title, nickname, at
-            case cardId = "card_id"
-        }
-
-        init(cardId: String = "", title: String = "", nickname: String = "", at: Double = 0) {
-            self.cardId = cardId
-            self.title = title
-            self.nickname = nickname
-            self.at = at
-        }
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            cardId = c.value(.cardId, "")
-            title = c.value(.title, "")
-            nickname = c.value(.nickname, "")
-            at = c.value(.at, 0)
-        }
-    }
-
     private struct Lossy<T: Decodable>: Decodable {
         let value: T?
         init(from decoder: Decoder) throws { value = try? T(from: decoder) }
     }
 
     var cards: [Card] = []
-    var landed: [Landed] = []
 
-    enum CodingKeys: String, CodingKey { case cards, landed }
+    enum CodingKeys: String, CodingKey { case cards }
 
     init() {}
 
-    init(cards: [Card], landed: [Landed]) {
+    init(cards: [Card]) {
         self.cards = cards
-        self.landed = landed
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let rawCards: [Lossy<Card>] = c.value(.cards, [])
-        let rawLanded: [Lossy<Landed>] = c.value(.landed, [])
         cards = rawCards.compactMap(\.value).filter { !$0.cardId.isEmpty }
-        landed = rawLanded.compactMap(\.value).filter { !$0.cardId.isEmpty }
     }
 }
 
-/// The pure rules behind the team panel: who is listed, what each line says,
-/// which cards are under way and which verb a card gets.
+/// The rules behind the Leads' tiles and the panel's links.
 enum ChiefTeamRules {
-    static let maxUnderWay = 5
     static let armSeconds: Double = 4
     static let footerLink = "Show his chat here"
-    static let teamHereLink = "Show the team here"
+    static let teamHereLink = "Show the fleet here"
     static let restartQuestion = "Really restart?"
 
     /// The Leads in order: the main tab, then every extra tab that is
@@ -147,53 +113,6 @@ enum ChiefTeamRules {
                                      mainName: mission.mainName)
     }
 
-    /// How long it has been at it, or how long it has sat.
-    static func age(agent: Agent, bucket: String, asOf: Double) -> String {
-        if bucket == "running" {
-            guard let started = agent.startedAt, started > 0 else { return "" }
-            return AgentFacts.elapsed(asOf - started)
-        }
-        return AgentFacts.elapsed(agent.idleSeconds)
-    }
-
-    struct UnderWay: Equatable {
-        var cards: [BoardCard]
-        var more: Int
-    }
-
-    /// The chain's cards still running, newest start first, at most five.
-    static func underWay(chain: ChiefChain, cards: [BoardCard]) -> UnderWay {
-        let byId = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let running = chain.cards
-            .sorted { $0.at > $1.at }
-            .compactMap { byId[$0.cardId] }
-            .filter { $0.column == "in_progress" }
-        return UnderWay(cards: Array(running.prefix(maxUnderWay)),
-                        more: max(0, running.count - maxUnderWay))
-    }
-
-    enum Verb: Equatable { case open, restart }
-
-    /// Restart when its assistant has gone; Open otherwise.
-    static func verb(card: BoardCard) -> Verb { card.needsYou ? .restart : .open }
-
-    static func teamHeading(count: Int) -> String {
-        "THE TEAM \u{00B7} \(count) \(count == 1 ? "LEAD" : "LEADS")"
-    }
-
-    static func underWayHeading(count: Int) -> String {
-        "UNDER WAY \u{00B7} FROM \(ChiefAgent.persona.uppercased())'S HAND-OFFS \u{00B7} \(count)"
-    }
-
-    static let landedHeading = "LANDED \u{00B7} LAST HOUR"
-
-    /// `✓ Cipher finished Title`, or `✓ Title` without a nickname.
-    static func landedLine(_ l: ChiefChain.Landed) -> String {
-        l.nickname.isEmpty
-            ? "\u{2713} \(l.title)"
-            : "\u{2713} \(l.nickname) finished \(l.title)"
-    }
-
     /// Whether any Lead has a hand-off waiting (the shown event's flag).
     static func anyWaiting(snapshot: Snapshot) -> Bool {
         leads(mission: snapshot.mission).contains { lead in
@@ -210,278 +129,120 @@ enum ChiefTeamRules {
 final class ChiefTeamChoice: ObservableObject {
     static let shared = ChiefTeamChoice()
     @Published var chatHere = false
+    /// The folding bands a person opened. Held here and not in the panel,
+    /// which goes whenever the slot turns to his chat.
+    @Published var openBands: Set<FleetTileBand> = []
+    /// The sessions that need the person, as the panel last handed the
+    /// column, for the shown event's count. Not published: it redraws
+    /// nothing.
+    var needsYou: Set<String> = []
 }
 
-/// The team, drawn: Leads, under way, landed, and the footer link.
+/// The fleet, drawn: the bands of tiles and the footer link.
 struct ChiefTeamPanel: View {
     @ObservedObject var client: DaemonClient
-    /// A Lead's Open: the middle switches to that Lead's tab (`"main"` or an id).
-    let onOpenLead: (String) -> Void
-    let onOpenCard: (BoardCard) -> Void
+    /// The sessions that need the person: the panel's `inAttention`.
+    let needsYou: Set<String>
+    let sessionCards: [String: BoardCard]
+    let onPress: (FleetTile) -> Void
+    /// `⌗` and `↗`, by session id.
+    let onShowCard: (String) -> Void
+    let onJump: (String) -> Void
     let onRestartCard: (BoardCard) -> Void
     let onBringChatHere: () -> Void
 
-    @State private var expanded: String?
+    /// The gone card whose Restart is asking, by card id.
     @State private var armed: String?
+    @ObservedObject private var choice = ChiefTeamChoice.shared
 
     private var snapshot: Snapshot { client.snapshot }
 
+    private var sections: [FleetTiles.Section] {
+        FleetTiles.build(agents: snapshot.agents, mission: snapshot.mission,
+                         cards: snapshot.board.cards, sessionCards: sessionCards,
+                         needsYou: needsYou)
+    }
+
+    /// As tall as its tiles: the column scrolls it with the question queue
+    /// (`ChiefScrollLayout`), so it has no scroll of its own.
     var body: some View {
-        let leads = ChiefTeamRules.leads(mission: snapshot.mission)
-        let chain = snapshot.mission.chiefChain
-        let under = ChiefTeamRules.underWay(chain: chain, cards: snapshot.board.cards)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                heading(ChiefTeamRules.teamHeading(count: leads.count))
-                ForEach(leads, id: \.tabId) { lead in leadRow(lead) }
-                if !under.cards.isEmpty {
-                    heading(ChiefTeamRules.underWayHeading(count: under.cards.count + under.more))
-                    ForEach(under.cards) { card in cardRow(card) }
-                    if under.more > 0 {
-                        Text("+\(under.more) more")
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.faint)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 4)
-                    }
+        let sections = self.sections
+        let gone = Set(sections.flatMap(\.tiles).filter(\.gone).map(\.cardId))
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(sections, id: \.band) { section in
+                SectionHeader(
+                    title: section.band.title, count: section.tiles.count,
+                    collapsed: section.band.folds && !choice.openBands.contains(section.band),
+                    collapsible: section.band.folds,
+                    note: section.note ?? "", noteTint: Theme.needsYou,
+                    toggle: { toggle(section.band) })
+                ForEach(FleetTiles.drawn(section, open: choice.openBands)) { tile in
+                    tileView(tile)
                 }
-                if !chain.landed.isEmpty {
-                    heading(ChiefTeamRules.landedHeading)
-                    ForEach(chain.landed, id: \.cardId) { landed in
-                        Text(ChiefTeamRules.landedLine(landed))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 3)
-                    }
-                }
-                Button {
-                    PanelAnalytics.track("chief_team_pressed", ["target": "chat_here"])
-                    onBringChatHere()
-                } label: {
-                    Text(ChiefTeamRules.footerLink)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.accent)
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .padding(14)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func heading(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.mono(10, weight: .semibold))
-            .tracking(0.8)
-            .foregroundStyle(Theme.faint)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 4)
-    }
-
-    // MARK: a Lead
-
-    private func leadRow(_ lead: (tabId: String, sessionId: String)) -> some View {
-        let mission = snapshot.mission
-        let hit = snapshot.agents.row(session: lead.sessionId)
-        let agent = hit?.0
-        let bucket = hit?.1 ?? ""
-        let name = ChiefTeamRules.name(agent: agent, tabId: lead.tabId, mission: mission)
-        let waiting = ChiefTeamRules.waitingLine(
-            ChiefTeamRules.queue(tabId: lead.tabId, mission: mission, agent: agent))
-        let open = expanded == lead.tabId
-        let openedAt = lead.tabId == "main"
-            ? mission.openedAt
-            : mission.tabs.first(where: { $0.id == lead.tabId })?.openedAt ?? 0
-        return VStack(alignment: .leading, spacing: 3) {
             Button {
-                if !open { PanelAnalytics.track("chief_team_pressed", ["target": "lead_preview"]) }
-                expanded = open ? nil : lead.tabId
+                PanelAnalytics.track("chief_team_pressed", ["target": "chat_here"])
+                onBringChatHere()
             } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    face(agent: agent, bucket: bucket, name: name)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(name)
-                                .font(Theme.mono(11, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                                .lineLimit(1)
-                            if let agent {
-                                let meta = meta(agent: agent, bucket: bucket)
-                                if !meta.isEmpty {
-                                    Text(meta)
-                                        .font(Theme.mono(10))
-                                        .foregroundStyle(Theme.faint)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                        Group {
-                            if let agent {
-                                Text(ChiefTeamRules.jobWords(agent: agent))
-                            } else {
-                                resting(openedAt: openedAt)
-                            }
-                        }
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        if let waiting {
-                            Text("\u{29D7} \(waiting.headline) \u{00B7} \(waiting.excerpt)")
-                                .font(Theme.mono(10))
-                                .foregroundStyle(Theme.attention)
-                                .lineLimit(2)
-                                .truncationMode(.tail)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
+                Text(ChiefTeamRules.footerLink)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.accent)
             }
             .buttonStyle(.plain)
             .clickable()
-            if open, let agent {
-                let said = agent.lastSummary.isEmpty ? agent.lastText : agent.lastSummary
-                VStack(alignment: .leading, spacing: 6) {
-                    if !said.isEmpty {
-                        Text(said)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
-                    }
-                    Button("Open") {
-                        PanelAnalytics.track("chief_team_pressed", ["target": "lead_open"])
-                        onOpenLead(lead.tabId)
-                    }
-                    .clickable()
-                    .controlSize(.small)
-                    .buttonStyle(.bordered)
-                }
-                .padding(.leading, 36)
-            }
+            .padding(14)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // An arm never outlives its tile.
+        .onChange(of: gone) { _, now in
+            if let id = armed, !now.contains(id) { armed = nil }
+        }
     }
 
-    /// A Lead with no row, aged against the panel's own clock: the
-    /// snapshot's stands still while nothing changes.
-    @ViewBuilder
-    private func resting(openedAt: Double) -> some View {
-        if client.visible {
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                Text(ChiefTeamRules.restingWords(
-                    openedAt: openedAt, asOf: context.date.timeIntervalSince1970))
-            }
+    private func tileView(_ tile: FleetTile) -> some View {
+        FleetTileView(
+            tile: tile,
+            armed: tile.gone && armed == tile.cardId,
+            ticking: client.visible,
+            onPress: {
+                PanelAnalytics.track("chief_team_pressed",
+                                     ["target": FleetTilePress.analytics(tile)])
+                onPress(tile)
+            },
+            onShowCard: {
+                PanelAnalytics.track("chief_team_pressed", ["target": "card_window"])
+                onShowCard(tile.sessionId)
+            },
+            onJump: {
+                PanelAnalytics.track("chief_team_pressed", ["target": "terminal_jump"])
+                onJump(tile.sessionId)
+            },
+            onRestart: {
+                if let card = snapshot.board.cards.first(where: { $0.id == tile.cardId }) {
+                    pressRestart(card)
+                }
+            })
+            .equatable()
+    }
+
+    private func toggle(_ band: FleetTileBand) {
+        guard band.folds else { return }
+        PanelAnalytics.track("chief_team_pressed", ["target": "band_\(band.rawValue)"])
+        if choice.openBands.remove(band) == nil { choice.openBands.insert(band) }
+    }
+
+    /// The first press asks; the second, inside four seconds, restarts.
+    private func pressRestart(_ card: BoardCard) {
+        if armed == card.id {
+            armed = nil
+            PanelAnalytics.track("chief_team_pressed", ["target": "card_restart"])
+            onRestartCard(card)
         } else {
-            Text(ChiefTeamRules.restingWords(
-                openedAt: openedAt, asOf: Date().timeIntervalSince1970))
-        }
-    }
-
-    private func meta(agent: Agent, bucket: String) -> String {
-        var parts: [String] = []
-        let helpers = agent.subagentRows.count
-        if helpers > 0 { parts.append("\(helpers) helper\(helpers == 1 ? "" : "s")") }
-        let age = ChiefTeamRules.age(agent: agent, bucket: bucket, asOf: snapshot.generatedAt)
-        if !age.isEmpty { parts.append(age) }
-        return parts.joined(separator: " \u{00B7} ")
-    }
-
-    @ViewBuilder
-    private func face(agent: Agent?, bucket: String, name: String) -> some View {
-        let category = Category(rawValue: bucket) ?? .sleeping
-        let errors = agent.flatMap { snapshot.fleetActivity.sessions[$0.sessionId]?.errors } ?? 0
-        let ring = FleetMap.ringState(category: category, errors: errors)
-        let size: CGFloat = 28
-        ZStack {
-            FleetRing(state: ring,
-                      fill: FleetMap.ringFill(state: ring,
-                                              ctxPercent: agent?.metrics.ctxUsedPct),
-                      size: size + 6)
-            if let agent, let image = Cast.portrait(Cast.character(for: agent)) {
-                Image(nsImage: image)
-                    .interpolation(.high)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipShape(Circle())
-                    .opacity(AvatarView.portraitDim)
-            } else {
-                Text(AvatarView.initial(of: name.lowercased()))
-                    .font(Theme.mono(size * 0.4, weight: .medium))
-                    .foregroundStyle(Theme.faint)
-                    .frame(width: size, height: size)
-                    .background(Circle().fill(Theme.bg))
-            }
-        }
-        .frame(width: size + 6, height: size + 6)
-    }
-
-    // MARK: a card
-
-    private func cardRow(_ card: BoardCard) -> some View {
-        let verb = ChiefTeamRules.verb(card: card)
-        let isArmed = armed == card.id
-        let health = card.runHealth
-        let figures = RunFigures.line(card.runFigures)
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(card.title)
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            if let health {
-                Text(RunHealthLine.text(health))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(health.attention ? Theme.attention : Theme.dim)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            if let figures {
-                Text(figures)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            Button(verb == .open ? "Open" : (isArmed ? ChiefTeamRules.restartQuestion : "Restart")) {
-                press(card, verb: verb)
-            }
-            .clickable()
-            .controlSize(.small)
-            .buttonStyle(.bordered)
-            .padding(.top, 2)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 5)
-    }
-
-    private func press(_ card: BoardCard, verb: ChiefTeamRules.Verb) {
-        switch verb {
-        case .open:
-            PanelAnalytics.track("chief_team_pressed", ["target": "card_open"])
-            onOpenCard(card)
-        case .restart:
-            if armed == card.id {
-                armed = nil
-                PanelAnalytics.track("chief_team_pressed", ["target": "card_restart"])
-                onRestartCard(card)
-            } else {
-                armed = card.id
-                let id = card.id
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(ChiefTeamRules.armSeconds))
-                    if armed == id { armed = nil }
-                }
+            armed = card.id
+            let id = card.id
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(ChiefTeamRules.armSeconds))
+                if armed == id { armed = nil }
             }
         }
     }

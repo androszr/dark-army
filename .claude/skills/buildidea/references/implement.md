@@ -27,6 +27,8 @@ is git-ignored crew output carried home at release, where a differing twin
 keeps the folder, and a partial `plans/` there turned `test_docs_current.py`
 red on 16 Dec 2026).
 
+Making a page for the person? Follow *A page opens for every account* in `references/plan.md` first.
+
 Show the **bc-implementer** banner (`banners/implementer.txt`), then spawn
 `bc-implementer` with `description: "Implement: <card title, or <slug> where
 there is no card>"` and the handoff packet:

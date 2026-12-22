@@ -77,8 +77,8 @@ async def test_an_answered_question_is_never_carried_again(daemon, monkeypatch):
     await d._chief_pass(1020.0)
     await d._chief_pass(1300.0)
     assert _marks(d, "\u2753", skip=1) == 0
-    assert d._chief_state()["open_asks"] == [] or all(
-        a["session_id"] != "l1" for a in d._chief_state()["open_asks"])
+    # The question stays in the queue, once.
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l1"]
 
 
 @pytest.mark.asyncio

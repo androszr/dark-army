@@ -55,13 +55,16 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import math
 import os
+import socket
 import secrets
 import time
 import zlib
+from urllib.parse import urlsplit
 from typing import NamedTuple
 
 from cryptography.exceptions import InvalidTag
@@ -493,6 +496,138 @@ def phone_arrival_waiter(device_id: str) -> "asyncio.Event":
     return waiter
 
 
+# ── addresses ────────────────────────────────────────────────────────────────
+
+#: Lets plain ``http`` / ``ws`` to this computer through: the fake mailbox and
+#: relay of the tests and the latency bench. Set by them in memory only —
+#: never read from the environment or a file.
+ALLOW_LOOPBACK = False
+
+#: ``(lane, key, the last good one's key, scheme)``.
+_LANES = (("mailbox", "url", "url_good", "https"),
+          ("socket", "ws_url", "ws_url_good", "wss"))
+_PLAIN = {"https": "http", "wss": "ws"}
+
+#: Lanes whose stored address was refused with no good one to use instead.
+_address_refused: set = set()
+#: Lanes already warned about and reported, once per process.
+_address_warned: set = set()
+_refusal_reporter = None
+_unreported: list = []
+
+
+def _this_computer(host: str) -> bool:
+    name = host.rstrip(".").lower()
+    if name == "localhost" or name.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(name.split("%")[0])
+    except ValueError:
+        try:
+            # The short and numeric spellings `connect` also takes
+            # (`127.1`, `2130706433`).
+            address = ipaddress.ip_address(socket.inet_aton(name))
+        except (OSError, ValueError):
+            return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    return address.is_loopback or address.is_unspecified
+
+
+def address_ok(url: str, scheme: str) -> bool:
+    """Whether a relay address could ever work: ``scheme`` exactly
+    (``https`` or ``wss``), a host, and a host that is not this computer."""
+    if not isinstance(url, str) or any(c.isspace() for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        parts.port  # raises on a port that is no number
+    except ValueError:
+        return False
+    if not host:
+        return False
+    local = _this_computer(host)
+    if url.startswith(scheme + "://") and not local:
+        return True
+    return bool(ALLOW_LOOPBACK and local
+                and url.startswith(_PLAIN[scheme] + "://"))
+
+
+def _host_refusal(url: str) -> str:
+    """Why `address_ok` refused an address whose scheme is right."""
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return INVALID_ADDRESS_REFUSAL
+    if not host or _this_computer(host):
+        return LOCAL_HOST_REFUSAL
+    return INVALID_ADDRESS_REFUSAL
+
+
+def address_refused(lane: str) -> bool:
+    """True while ``lane``'s stored address was refused and none stands in."""
+    return lane in _address_refused
+
+
+def set_refusal_reporter(reporter) -> None:
+    """``reporter(lane, where, kept)`` for each refused lane, once a process;
+    a refusal seen before it was set is handed over now."""
+    global _refusal_reporter
+    _refusal_reporter = reporter
+    if reporter is not None:
+        while _unreported:
+            _report_refusal(*_unreported.pop(0))
+
+
+def _report_refusal(lane: str, where: str, kept: str) -> None:
+    if _refusal_reporter is None:
+        _unreported.append((lane, where, kept))
+        return
+    try:
+        _refusal_reporter(lane, where, kept)
+    except Exception:
+        logger.debug("relay refusal report failed", exc_info=True)
+
+
+def _settle_addresses(data: dict, where: str) -> None:
+    """Replace a stored address that could never work with the last good one,
+    else with nothing. Empty stays empty: it means cleared, unless
+    ``<key>_refused`` says the emptying was a refusal, so a later `save` and
+    a restart still read it as one. An older build carries that key through.
+    """
+    for lane, key, good_key, scheme in _LANES:
+        value = data.get(key)
+        refused_key = key + "_refused"
+        if not value:
+            if data.get(refused_key):
+                _address_refused.add(lane)
+            else:
+                _address_refused.discard(lane)
+            continue
+        if address_ok(value, scheme):
+            data.pop(refused_key, None)
+            _address_refused.discard(lane)
+            if where == "save":
+                data[good_key] = value
+            continue
+        good = data.get(good_key)
+        kept = "last_good" if good and address_ok(good, scheme) else "none"
+        data[key] = good if kept == "last_good" else ""
+        if kept == "none":
+            data[refused_key] = True
+            _address_refused.add(lane)
+        else:
+            data.pop(refused_key, None)
+            _address_refused.discard(lane)
+        if lane not in _address_warned:
+            _address_warned.add(lane)
+            logger.warning(
+                "relay address refused on %s (%s lane); %s", where, lane,
+                "using the last good one" if kept == "last_good"
+                else "no good one is remembered")
+            _report_refusal(lane, where, kept)
+
+
 def _revision(path):
     try:
         st = path.stat()
@@ -528,6 +663,7 @@ def load() -> dict:
     # an older build never reads it and `save` carries it through.
     if not isinstance(data.get("ws_url"), str):
         data["ws_url"] = ""
+    _settle_addresses(data, "load")
     _cache = (rev, data)
     return data
 
@@ -545,12 +681,17 @@ def reset() -> None:
     _recv_mem = {}
     _send_mem = {}
     _frame_mem = {}
+    _address_refused.clear()
+    _address_warned.clear()
+    _unreported.clear()
 
 
 def save(data: dict) -> bool:
     """Write the store atomically at 0600 — ``devices.save``'s shape."""
+    paths.refuse_real_state(paths.RELAY_PATH)
     paths.ensure_state_dir()
     path = paths.RELAY_PATH
+    _settle_addresses(data, "save")
     payload = json.dumps(data, indent=2).encode("utf-8")
     if not path.exists():
         try:
@@ -639,6 +780,19 @@ def channel_key(device_id: str) -> bytes | None:
     except (ValueError, TypeError):
         return None
     return key if len(key) == _KEY_BYTES else None
+
+
+def drop_orphan_channels(paired_ids) -> int:
+    """Forget channels whose device is not paired; returns how many. An empty
+    ``paired_ids`` deletes nothing: an unreadable ledger must never cost the
+    real phone its key."""
+    paired = {str(i) for i in paired_ids if i}
+    if not paired:
+        return 0
+    orphans = [d for d in (load().get("channels") or {}) if d not in paired]
+    for did in orphans:
+        forget(did)
+    return len(orphans)
 
 
 def channel_ids() -> dict:
@@ -1126,10 +1280,16 @@ def set_url(url: str, push_secret=None) -> tuple:
     address clears the secret with it: a secret for no mailbox is a leftover.
     """
     text = str(url or "").strip().rstrip("/")
-    if text and not text.startswith("https://"):
-        return False, "the relay address must start with https://"
+    if text and not address_ok(text, "https"):
+        if not text.startswith("https://"):
+            return False, "the relay address must start with https://"
+        return False, _host_refusal(text)
     data = load()
     data["url"] = text
+    data.pop("url_refused", None)
+    _address_refused.discard("mailbox")
+    if not text:
+        data["url_good"] = ""
     secret = str(push_secret or "").strip()
     if not text:
         data["push_secret"] = ""
@@ -1190,6 +1350,10 @@ def pass_for_device(device_id: str) -> str:
 
 #: The socket address refusal, in words — the panel's sheet shows it verbatim.
 WS_URL_REFUSAL = "the socket address must start with wss://"
+#: Right scheme, but no server: a name for this computer, or no host at all.
+LOCAL_HOST_REFUSAL = ("the address must name a server on the internet, not "
+                      "this computer")
+INVALID_ADDRESS_REFUSAL = "that is not a valid web address"
 
 
 def set_ws_url(url: str) -> tuple:
@@ -1210,10 +1374,16 @@ def set_ws_url(url: str) -> tuple:
     # stripped, never a host that happens to be named `ws`.
     if text.count("/") > 2 and text.endswith("/ws"):
         text = text[:-3].rstrip("/")
-    if text and not text.startswith("wss://"):
-        return False, WS_URL_REFUSAL
+    if text and not address_ok(text, "wss"):
+        if not text.startswith("wss://"):
+            return False, WS_URL_REFUSAL
+        return False, _host_refusal(text)
     data = load()
     data["ws_url"] = text
+    data.pop("ws_url_refused", None)
+    _address_refused.discard("socket")
+    if not text:
+        data["ws_url_good"] = ""
     if not save(data):
         return False, "could not record the socket address"
     return True, ""
