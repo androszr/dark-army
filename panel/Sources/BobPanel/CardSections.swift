@@ -209,13 +209,15 @@ enum CardSections {
     /// progress card nobody is working — moved there with the launcher
     /// off, or sent Back and dropped in again — is `.running` by column,
     /// and saying an assistant is working on it would be a lie.
-    static func stateWords(for stage: Stage, linked: Bool) -> String {
+    static func stateWords(for stage: Stage, linked: Bool,
+                           working: Bool = true) -> String {
         switch stage {
         case .prep: return "Not planned yet"
         case .backlog: return "Planned — ready to start"
         case .running:
-            return linked ? "An assistant is working on it"
-                          : "In progress — nobody working on it yet"
+            if !linked { return "In progress — nobody working on it yet" }
+            return working ? "An assistant is working on it"
+                           : "The assistant has stopped — not marked done yet"
         case .manualCheck: return statusLine
         case .ended: return "The run ended — not marked done yet"
         case .done: return "Done"

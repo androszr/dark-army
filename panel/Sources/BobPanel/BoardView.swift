@@ -2128,7 +2128,8 @@ struct BoardView: View {
         switch column {
         case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .drop, column: card.column, source: card.source)
         case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .drop, column: card.column, source: card.source)
-        case .done: PanelUsage.shared.cardVerb(.done, via: .drop, column: card.column, source: card.source)
+        case .done: PanelUsage.shared.cardVerb(.done, via: .drop, column: card.column, source: card.source,
+                                               working: card.beingWorked)
         case .prep: break
         }
         Task { @MainActor in

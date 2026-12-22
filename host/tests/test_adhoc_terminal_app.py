@@ -81,7 +81,7 @@ async def test_the_terminal_launcher_opens_a_terminal_window(
     assert [o[0] for o in opened] == ["terminal"]
     kind, root, argv, stamp = opened[0]
     assert root == str(project)
-    assert argv == ["/usr/local/bin/claude"]
+    assert argv == ["/usr/local/bin/claude", "--remote-control="]
     assert stamp  # still says Dark Army opened it
     entry = next(iter(d._adhoc_launches.values()))
     assert entry["pid"] == 5151

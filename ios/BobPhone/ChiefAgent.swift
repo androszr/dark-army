@@ -10,8 +10,10 @@ enum ChiefAgent {
     static let persona = "Bob"
     static let role = "Chief Agent"
     static let title = "Bob \u{2014} Chief Agent"
-    /// The tab bar's label: three letters, so five tabs still fit.
+    /// The tab bar's label.
     static let tabLabel = "Chief Agent"
+    /// The tab bar's icon, the Mac rail tile's twin.
+    static let tabSymbol = "briefcase"
     static let openVerb = "Open Bob"
     static let opening = "Opening Bob\u{2026}"
     static let intro = "Bob is your Chief Agent. Tell him what you want done: he files and starts cards, hands work to Lead Agents and Support Agents, and keeps you briefed on everything that happens."

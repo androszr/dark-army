@@ -99,7 +99,9 @@ async def test_a_spawn_puts_one_argv_element_on_the_command_line(
     ok, detail = await d.open_adhoc_terminal(str(project), "claude")
     assert ok, detail
     assert len(opened) == 1
-    assert opened[0]["argv"] == ["/usr/local/bin/claude"]
+    # Nothing of a card's and no `--name`: only the Remote Control switch
+    # every Claude session Dark Army starts carries.
+    assert opened[0]["argv"] == ["/usr/local/bin/claude", "--remote-control="]
     assert opened[0]["root"] == str(project)
 
 

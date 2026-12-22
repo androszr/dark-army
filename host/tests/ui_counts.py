@@ -61,6 +61,9 @@ HELP_SITES = {
     "BoardProjectControls.swift": 2,
     "ChiefBanner.swift": 1,
     "CommRail.swift": 1,
+    # One tooltip on the dashboard rows' icon buttons: the action and the
+    # card, which an icon cannot say (the person asked for it, 22 Dec 2026).
+    "DashboardStack.swift": 1,
     "DashboardView.swift": 1,
     "DependencyEditor.swift": 1,
     "DraftsSheet.swift": 2,

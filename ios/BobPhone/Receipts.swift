@@ -112,6 +112,11 @@ enum ReceiptEffect: Codable, Equatable {
     /// (gone or put off) or `awake` (gone or back). A group press names its
     /// `memberIds` instead, and lands when none of them is listed.
     case queueItem(itemId: String, end: String, memberIds: [String])
+    /// A link sent to Magpie should be listed under this `send_id`. Given
+    /// only where the Mac says it runs a link once per id
+    /// (`ReceiptLedger.magpieBaseline`), which is also what lets a lost
+    /// reply be sent again. An older build reads it as `.none`.
+    case magpieSent(sendId: String)
     /// Nothing on the board or the fleet says whether this landed
     /// (`register_push_token`, `prepare_card`). Settles on acceptance.
     case none
@@ -295,6 +300,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.boardReviewMerge: return "Review and merge a card"
         case PhoneActions.deployStart: return "Deploy a project"
         case PhoneActions.deployAll: return "Deploy every project"
+        case PhoneActions.magpieAdd: return "Send a link to Magpie"
         default: return action
         }
     }
@@ -305,7 +311,8 @@ struct Receipt: Identifiable, Codable, Equatable {
     var subject: String {
         let id = fields["card_id"] ?? fields["session_id"] ?? scope
         guard !id.isEmpty, !id.hasPrefix("verb:"),
-              !id.hasPrefix("queue:"), !id.hasPrefix("queue-group:")
+              !id.hasPrefix("queue:"), !id.hasPrefix("queue-group:"),
+              !id.hasPrefix("magpie:")
         else { return "" }
         return String(id.prefix(8))
     }
@@ -493,8 +500,11 @@ final class ReceiptLedger: ObservableObject {
     /// `open` writes 1 for a direct press and `markSending` counts each send).
     /// A person's RETRY resets `attempts` to 0 under a fresh token, so it is a
     /// new press and goes out exactly once.
+    /// The one exception: a Magpie link whose `send_id` the Mac runs once.
     nonisolated static func neverReplays(_ receipt: Receipt) -> Bool {
-        neverReplayed.contains(receipt.action) && receipt.attempts > 0
+        if receipt.action == PhoneActions.magpieAdd,
+           case .magpieSent = receipt.effect { return false }
+        return neverReplayed.contains(receipt.action) && receipt.attempts > 0
     }
     nonisolated static let notReplayedLine =
         "Not sent again, so the Mac does not do it twice. Look at the Mac, then RETRY if it did not start."
@@ -514,6 +524,9 @@ final class ReceiptLedger: ObservableObject {
             || queueVerbs.contains(receipt.action) {
             return tooOldLine
         }
+        // Past the window the Mac may have forgotten the id (its list holds
+        // twenty), so a second copy could run.
+        if case .magpieSent = receipt.effect { return tooOldLine }
         if receipt.authorised { return faceNeededLine }
         return nil
     }
@@ -526,6 +539,51 @@ final class ReceiptLedger: ObservableObject {
         PhoneActions.answerQuestion, PhoneActions.answerQuestions,
         PhoneActions.reply,
     ]
+    // --- a link sent to Magpie ------------------------------------------
+
+    /// The scope one link's press queues under, so two links never share
+    /// one; nil for any other verb.
+    nonisolated static func magpieScope(action: String,
+                                        fields: [String: String]) -> String? {
+        guard action == PhoneActions.magpieAdd,
+              let id = fields["send_id"], !id.isEmpty else { return nil }
+        return "magpie:\(id)"
+    }
+
+    /// The id is evidence only where the Mac's section says it takes one.
+    static func magpieBaseline(_ effect: ReceiptEffect, action: String,
+                               fields: [String: String],
+                               in snapshot: Snapshot) -> ReceiptEffect {
+        guard action == PhoneActions.magpieAdd, snapshot.magpie.takesSendId,
+              let id = fields["send_id"], !id.isEmpty else { return effect }
+        return .magpieSent(sendId: id)
+    }
+
+    /// Whether this link is already being sent from this phone.
+    static func magpieOnItsWay(_ url: String, in receipts: [Receipt]) -> Bool {
+        receipts.contains {
+            $0.action == PhoneActions.magpieAdd && $0.fields["url"] == url
+                && Receipt.unresolved.contains($0.state)
+        }
+    }
+
+    /// The Mac lists the id: the press is over, whatever this record says
+    /// (a lost reply that was given up on, a failure the Mac's own row now
+    /// words). And one it accepted never goes `.stuck`: it reached the Mac.
+    static func magpieSettled(_ receipt: Receipt, in snapshot: Snapshot,
+                              now: Double) -> Bool {
+        guard case .magpieSent = receipt.effect else { return false }
+        switch receipt.state {
+        case .stuck, .refused:
+            return landed(receipt.effect, in: snapshot)
+        case .accepted:
+            return landed(receipt.effect, in: snapshot)
+                || (receipt.acceptedAt > 0 && now - receipt.acceptedAt > effectDeadline)
+        default:
+            return false
+        }
+    }
+
     // --- the question queue: one question, one subject -------------------
 
     /// The two presses on the person's question queue.
@@ -1038,7 +1096,8 @@ final class ReceiptLedger: ObservableObject {
         var changed = false
         for index in receipts.indices {
             if Self.queueAlreadyGone(receipts[index], in: snapshot)
-                || Self.queueGroupOver(receipts[index], in: snapshot) {
+                || Self.queueGroupOver(receipts[index], in: snapshot)
+                || Self.magpieSettled(receipts[index], in: snapshot, now: now) {
                 receipts[index].state = .done
                 receipts[index].lastError = ""
                 changed = true
@@ -1235,6 +1294,10 @@ final class ReceiptLedger: ObservableObject {
             guard let card = snapshot.board.cards.first(where: { $0.id == cardId })
             else { return false }
             return card.reviewRunning || card.reviewVerdict != verdict
+        case .magpieSent(let sendId):
+            // A picture without the section, or switched off, proves nothing.
+            return snapshot.magpie.supported && snapshot.magpie.enabled
+                && snapshot.magpie.sends.contains { $0.sendId == sendId }
         case .queueItem(let itemId, let end, let memberIds):
             // A picture without the mission section proves nothing.
             guard snapshot.mission.available else { return false }

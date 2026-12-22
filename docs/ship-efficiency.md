@@ -741,6 +741,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `4d925876cccc` | Do not end the turn on "shall I build it?" | `CLAUDE.md` (the product-name sweep, 22 Sep 2026) | 53 → 54 |
 | `2f8029f1db92` | A card may name the model | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 89 → 90 |
 | `ec32208975d6` | A `.md` file is drawn as a document | `docs/context-panel.md` (live web links in Markdown, 6 Dec 2026) | 79 → 95 |
+| `d7b7c5e6cd98` | 5. **argv only, and that is not enough.** | `docs/context-board.md` (a card's title rides a Claude launch as `--name`'s value, 22 Dec 2026) | 63 → 70 |
 | `c79af5f046f6` | Start's prompt is `dispatch.start_prompt` | `docs/context-board.md` (the taste canvas line, 13 Dec 2026) | 28 → 46 |
 | `4088b45f3aef` | `ptyhost.py` and `pty_broker.py` keep a hosted terminal | `docs/context-host.md` (the product-name sweep, 22 Sep 2026) | 166 → 167 |
 | `4577b76a0050` | Every card carries a change number | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 164 → 166 |

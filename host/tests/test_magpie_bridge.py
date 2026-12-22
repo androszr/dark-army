@@ -238,3 +238,22 @@ def test_send_state_matches_exact_then_trailing_slash_and_takes_newest():
     both = [job(link + "/", "running"), job(link, "queued")]
     assert mb.send_state(link, False, both)[0] == "queued"
     assert mb.send_state(link, False, [{"input": 3}])[0] == "waiting"
+
+
+def test_a_send_id_is_letters_digits_and_dashes():
+    assert mb.validate_send_id("6A1B-c3") == "6A1B-c3"
+    for bad in ("", "a b", "x" * 65, "a/b", "a_b", 3, None):
+        assert mb.validate_send_id(bad) == ""
+
+
+def test_the_saved_sends_round_trip_without_the_monotonic_stamp():
+    row = {"id": "s-1", "send_id": "a", "url": "https://x.example", "at": "t",
+           "state": "waiting", "title": "", "detail": "d", "since": 5.0,
+           "magpie_id": "job1", "sent_mono": 12.0, "reserved": True}
+    text = mb.encode_sends([row])
+    assert "sent_mono" not in text and "reserved" not in text
+    assert mb.decode_sends(text) == [{k: v for k, v in row.items()
+                                      if k not in ("sent_mono", "reserved")}]
+    assert mb.decode_sends("nonsense") == []
+    assert mb.decode_sends('{"version": 2, "sends": [{}]}') == []
+    assert mb.decode_sends('{"version": 1, "sends": [3, {"id": 4}]}') == []
