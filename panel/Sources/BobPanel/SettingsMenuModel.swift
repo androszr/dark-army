@@ -109,6 +109,10 @@ struct SettingsRow: Equatable, Identifiable {
         case measureScratch
         /// … and Free: armed, then confirmed (`ScratchSpaceRules`).
         case freeScratch
+        /// Settings ▸ Advanced ▸ the last-good copy of the settings, put
+        /// back: armed, then confirmed. `stamp` is the copy's identity the
+        /// row was drawn from; the menu bar re-checks it when it fires.
+        case restoreSettings(stamp: String)
         /// Settings ▸ Board ▸ Accounts: the add dialog, then
         /// `add_launch_account` (`docs/launch-accounts.md`).
         case addAccount
@@ -419,6 +423,7 @@ enum SettingsMenuModel {
         scratchFreeing: Bool = false,
         scratchFreeArmed: Bool = false,
         scratchFreeNote: String = "",
+        restoreSettingsArmed: String? = nil,
         recordingTalkShortcut: Bool = false,
         talkConsent: TalkConsent = .unknown,
         talkClash: Bool = false,
@@ -801,6 +806,8 @@ enum SettingsMenuModel {
                              id: launchRowId))
         advanced.append(divider("advanced-log"))
         advanced.append(send("Open log", action: "open_log"))
+        advanced.append(contentsOf: restoreRows(
+            s.settingsRestore, armedStamp: restoreSettingsArmed))
         // The desk key, for the person's own command-line tools. Drawn only
         // once the panel holds one, so a press never copies an empty string;
         // armed then confirmed, because it puts a secret on the clipboard.
@@ -905,7 +912,11 @@ enum SettingsMenuModel {
     /// `workers.json`); every other slot is a helper role by its brief's name.
     static func slotLabel(_ slot: String) -> String {
         switch slot {
-        case "main": return "Main session"
+        case "main": return "Builder session"
+        case "chief": return "Chief Agent"
+        case "lead": return "Lead Agents"
+        case "refine": return "Planning session"
+        case "review": return "Review session"
         case "worker": return "Shunt worker"
         default: return slot
         }
@@ -917,6 +928,59 @@ enum SettingsMenuModel {
     static let killRowId = "custom:killSwitch"
     /// The Copy desk key row under Advanced, spelled once for the tests.
     static let deskTokenRowId = "custom:copyDeskToken"
+
+    // MARK: - Restore settings from the last-good copy
+
+    static let restoreRowId = "custom:restoreSettings"
+    static let restoreReasonRowId = "info:restoreSettingsReason"
+    static let restoreNoteRowId = "info:restoreSettingsNote"
+    static let restoreTitle = "Restore settings from the last-good copy"
+    static let restoreUnreadable =
+        "The last-good copy cannot be read, so there is nothing safe to put back."
+    static let restoreSame = "The last-good copy already matches your settings."
+
+    /// The armed title names both counts and the restart.
+    static func restoreArmedTitle(_ r: DaemonClient.SettingsRestore) -> String {
+        let now = r.currentKeys < 0
+            ? "(the file now cannot be read)"
+            : "(the file now holds \(r.currentKeys))"
+        return "Press again: put back \(r.prevKeys) settings \(now) and restart"
+    }
+
+    /// The row, only while a last-good copy exists; greyed with its reason
+    /// when the copy cannot be read or already matches. Armed only while the
+    /// armed stamp is the copy's current stamp, so a changed copy draws
+    /// unarmed.
+    static func restoreRows(_ r: DaemonClient.SettingsRestore,
+                            armedStamp: String?) -> [SettingsRow] {
+        guard r.available else { return [] }
+        var rows: [SettingsRow] = []
+        if !r.readable || r.same {
+            rows.append(SettingsRow(
+                id: restoreRowId, title: restoreTitle,
+                kind: .custom(.restoreSettings(stamp: r.stamp)),
+                disabled: true))
+            rows.append(info(r.readable ? restoreSame : restoreUnreadable,
+                             id: restoreReasonRowId))
+        } else {
+            var tip = "Your current settings file is kept beside it first, "
+                + "then Dark Army restarts."
+            if !r.consentBack.isEmpty {
+                tip += " These come back from the copy too: "
+                    + r.consentBack.joined(separator: ", ") + "."
+            }
+            let armed = armedStamp != nil && armedStamp == r.stamp
+            rows.append(SettingsRow(
+                id: restoreRowId,
+                title: armed ? restoreArmedTitle(r) : restoreTitle,
+                kind: .custom(.restoreSettings(stamp: r.stamp)),
+                tooltip: tip))
+        }
+        if !r.note.isEmpty {
+            rows.append(info(r.note, id: restoreNoteRowId))
+        }
+        return rows
+    }
     static let deskTokenTitle = "Copy desk key"
     static let deskTokenArmedTitle = "Press again: copy the desk key"
     static let deskTokenTooltip =

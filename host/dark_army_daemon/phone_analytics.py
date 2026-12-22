@@ -122,8 +122,8 @@ PHONE_EVENTS: dict = {
         "opening"})},
     "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
                               "mode": frozenset({"hold", "tap", "armed"}),
-                              "outcome": frozenset({"sent", "picked", "kept", "empty",
-                                                    "refused"})},
+                              "outcome": frozenset({"sent", "picked", "other", "kept",
+                                                    "empty", "refused"})},
     # The Chief Agent's reply read aloud on the phone after a spoken line.
     "phone_reply_spoken": {"ended": frozenset({"finished", "stopped", "barged", "dismissed",
                                                "replaced", "expired", "cancelled"}),

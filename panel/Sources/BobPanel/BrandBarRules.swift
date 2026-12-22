@@ -94,4 +94,12 @@ enum BrandBarRules {
 
     /// The arrow's words, for its tooltip and VoiceOver.
     static let backToDashboardLabel = "Back to dashboard"
+
+    /// What the top bar's waiting tally opens when pressed: the ranked
+    /// inbox's top entry (`Inbox.items` is already in rank order), nil when
+    /// nothing waits — and then the tally is plain text, no button.
+    static func tallyTarget(_ ranked: [InboxItem]) -> InboxItem? { ranked.first }
+
+    /// The tally's spoken hint.
+    static let tallyHint = "Opens what is waiting on you first"
 }

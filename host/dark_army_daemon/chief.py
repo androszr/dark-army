@@ -24,6 +24,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
@@ -93,12 +94,55 @@ OPENING_PROMPT = (
 #: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
 #: The sealed door counts a phone press by matching it exactly
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
-STATUS_LINE = (
-    "Status and next steps: brief me on what is happening right now from "
-    "the Bearings digest, needs-you first, then file what next in my "
-    "question queue with dark_army_queue_ask, lane next: up to three "
-    "concrete next steps you propose, your recommendation first, and "
-    "Stand by for now as the last option. Never use AskUserQuestion.")
+#: The chat draws it as its short label (`CommRules.chipLabel`).
+#:
+#: Two endings, one opening. The *plain ending* was used until the Chief
+#: question queue (`dark_army_queue_ask`, `channel_server.QUEUE_ASK_TOOL_NAME`)
+#: existed; the queue has landed, so the line is the opening (tally and
+#: length) plus the *queue ending*. The plain ending is kept only so the
+#: pinning test can prove exactly one of the two is in use.
+STATUS_OPENING = (
+    "Status and next: answer in at most twelve short lines. Open with the "
+    "Tally line of the Bearings digest as it stands now, then each thing "
+    "that needs me, most urgent first, one line each naming the card or the "
+    "agent, then one line on what landed and one on what is underway.")
+STATUS_PLAIN_ENDING = (
+    " End with Next: a numbered list of up to three concrete steps you "
+    "propose, your recommendation first and marked recommended, and Stand by "
+    "for now last. Do not use AskUserQuestion for this; I will answer with a "
+    "number or press Go.")
+STATUS_QUEUE_ENDING = (
+    " End by filing what next in my question queue with dark_army_queue_ask, "
+    "lane next: up to three concrete next steps you propose, your "
+    "recommendation first, and " + STAND_BY + " as the last option, then say "
+    "in one line that they are in my queue. Never use AskUserQuestion.")
+STATUS_LINE = STATUS_OPENING + STATUS_QUEUE_ENDING
+
+#: His other four buttons, `(key, label, line)`, in their row's order after
+#: Status & next. `key` is the `chief_chip_pressed` analytics value; the
+#: lines are the person's own most repeated words, restated byte for byte in
+#: `CommRules.chiefChips` (`test_comm_rules.py`).
+CHIEF_CHIPS = (
+    ("go", "Go", "Proceed with your recommendation."),
+    ("fix", "Fix it",
+     "Find the root cause of what I just showed you, fix it directly from "
+     "here, then commit on main, rebuild and restart."),
+    ("leads", "Leads?",
+     "Are any Lead Agents stuck or idle? Say which, why, and give idle ones "
+     "queued work."),
+    ("lineup", "Lineup",
+     "List the queue and what each Lead Agent is working on, in priority "
+     "order."),
+)
+
+
+def chip_for(text: str) -> str:
+    """The key of an exact `CHIEF_CHIPS` line, whitespace collapsed; else ``""``."""
+    said = " ".join(str(text).split())
+    for key, _label, line in CHIEF_CHIPS:
+        if said == line:
+            return key
+    return ""
 
 #: The row name before anybody asked him anything, and the prefix after.
 READY_NAME = "Bob - Ready"
@@ -127,6 +171,12 @@ MAX_LEAD_AGENTS = 4
 #: or a tab Bob just opened to finish its opening turn — before it gives up
 #: and tells Bob.
 DELIVERY_WAIT_SECONDS = 240
+#: How long a `/clear` before a hand-off has to show itself (the tab's
+#: session id moving to its successor) before Dark Army stops waiting,
+#: wipes the unsent line and re-routes the hand-off (21 Dec 2026: Bravo, on
+#: its usage limit, never ran the clear and the hand-off was typed behind
+#: it). A working clear takes about 3 s in the log.
+CLEAR_CONFIRM_SECONDS = 20
 #: How long a hand-off to a *named* tab that is busy waits in that tab's
 #: line before Dark Army gives up and tells Bob. A busy tab is the main tab
 #: building something, so this is hours, not minutes: the line, not Bob's
@@ -963,6 +1013,13 @@ def next_answer_text(question: str, answer: str) -> str:
             f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
+def multi_reply_text(count: int, answer: str) -> str:
+    """The person's answers to his several-part item, typed into his chat as
+    one reply. Never clipped: `_queue_answer_item` refuses an answer too long
+    to deliver whole, before the item leaves the queue."""
+    return f"My answers to your {int(count)} questions: {answer}"
+
+
 def queue_answer_line(who: str, question: str, answer: str,
                       via: str = "queue") -> str:
     """Bob's one-line note that the person answered a Lead's or a card's
@@ -983,7 +1040,7 @@ def queue_remind_line(item: dict) -> str:
 
 _KEEP_KEYS = ("id", "session_id", "target", "who", "question", "about",
               "options", "at", "lane", "source", "group", "group_label",
-              "expires_at", "card_id", "reminded")
+              "expires_at", "card_id", "reminded", "questions")
 
 
 def _clean_queue_item(raw):
@@ -1024,7 +1081,8 @@ def _clean_queue_item(raw):
             "source": source, "group": str(raw.get("group") or "")[:80],
             "group_label": str(raw.get("group_label") or "")[:80],
             "expires_at": expires, "card_id": "",
-            "reminded": raw.get("reminded") is True}
+            "reminded": raw.get("reminded") is True,
+            "questions": parse_parts(raw.get("questions"))}
 
 
 def load_queue(path) -> list:
@@ -1041,22 +1099,138 @@ def load_queue(path) -> list:
     return out[-(MAX_OPEN_ASKS + 4):]
 
 
-def queue_payload(items) -> dict:
+def queue_payload(items, snoozed=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
-    derived from the board again)."""
+    derived from the board again), and the `snoozed` map `{item id: epoch}`
+    when it holds anything. Both keys are additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
-    return {"version": QUEUE_VERSION, "items": kept}
+    out: dict = {"version": QUEUE_VERSION, "items": kept}
+    if snoozed:
+        out["snoozed"] = {str(k): float(v) for k, v in snoozed.items()}
+    return out
 
 
-def dump_queue(items) -> str:
-    """The file's text for `items`."""
-    return json.dumps(queue_payload(items))
+def dump_queue(items, snoozed=None) -> str:
+    """The file's text for `items` (and `snoozed`)."""
+    return json.dumps(queue_payload(items, snoozed))
 
 
-def save_queue(path, items) -> None:
+def save_queue(path, items, snoozed=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
-    paths.atomic_write_json(path, queue_payload(items))
+    paths.atomic_write_json(path, queue_payload(items, snoozed))
+
+
+def load_snoozes(path) -> dict:
+    """`{item id: epoch}` from the queue file's `snoozed` map. A missing or
+    bad file or map reads as `{}`; an entry whose value is not a positive
+    number is dropped."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    snoozed = raw.get("snoozed") if isinstance(raw, dict) else None
+    if not isinstance(snoozed, dict):
+        return {}
+    out: dict = {}
+    for key, value in snoozed.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if value > 0 and value == value and value != float("inf"):
+            out[str(key)[:64]] = float(value)
+    return out
+
+
+# --- snooze and several-question items (21 Dec 2026) -----------------------
+
+#: What the person may choose, `(key, words)`, in the order drawn. `wake`
+#: (Bring back now) is a third key the clients draw themselves.
+SNOOZE_CHOICES = (("hour", "For an hour"),
+                  ("morning", "Until tomorrow morning"))
+#: Only these lanes are snoozed: a Next lapses on its own.
+SNOOZE_LANES = ("blocking", "risky")
+SNOOZE_HOUR_SECONDS = 3600
+#: Local hour "tomorrow morning" returns at; before 05:00 it is today's.
+SNOOZE_MORNING_HOUR = 9
+_SNOOZE_NIGHT_HOUR = 5
+
+
+def snooze_until(choice: str, now: float, tz=None) -> float:
+    """The epoch a snooze returns at. `hour` is `now` plus an hour;
+    `morning` is the next 09:00 local wall time (today's when it is before
+    05:00), so a DST change keeps 09:00. Raises `ValueError` for any other
+    choice."""
+    if choice == "hour":
+        return float(now) + SNOOZE_HOUR_SECONDS
+    if choice != "morning":
+        raise ValueError(f"unknown snooze choice: {choice!r}")
+    here = datetime.fromtimestamp(now, tz).astimezone(tz)
+    day = here.date()
+    if here.hour >= _SNOOZE_NIGHT_HOUR:
+        day = day.fromordinal(day.toordinal() + 1)
+    target = datetime(day.year, day.month, day.day, SNOOZE_MORNING_HOUR)
+    if tz is not None:
+        target = target.replace(tzinfo=tz)
+    return target.timestamp()
+
+
+def snooze_line(who: str, question: str, until: float, tz=None) -> str:
+    """The one line the Chief Agent hears about a snooze, so he does not
+    ask again. The mark is deliberately not an at-once one."""
+    when = datetime.fromtimestamp(until, tz).strftime("%H:%M")
+    return (f"\U0001f4a4 The person snoozed {_one_line(who, 60)}'s question "
+            f"until {when}: {_one_line(question, 200)}")
+
+
+#: The most parts one item holds, and the longest heading.
+MAX_PARTS = 4
+HEADER_CHARS = 12
+
+
+def parse_parts(raw) -> list:
+    """The several-question shape: 1 to `MAX_PARTS` parts, each
+    `{question, header, options}` with 2 to `MAX_ASK_OPTIONS` options of
+    `{label, detail}`. Anything malformed gives `[]`, never a half list."""
+    if not isinstance(raw, (list, tuple)) or not 1 <= len(raw) <= MAX_PARTS:
+        return []
+    parts = []
+    for p in raw:
+        if not isinstance(p, dict):
+            return []
+        question = _clip(p.get("question"), QUOTE_CHARS)
+        opts = p.get("options")
+        if not question or not isinstance(opts, (list, tuple)):
+            return []
+        if not 2 <= len(opts) <= MAX_ASK_OPTIONS:
+            return []
+        options = []
+        for o in opts:
+            if not isinstance(o, dict):
+                return []
+            label = _clip(o.get("label"), 80)
+            if not label:
+                return []
+            options.append({"label": label,
+                            "detail": _clip(o.get("detail"), 160)})
+        parts.append({"question": question,
+                      "header": _clip(p.get("header"), HEADER_CHARS),
+                      "options": options})
+    return parts
+
+
+def multi_answer_text(parts, picks) -> str:
+    """One answer for a several-part item: `<header or question>: <label or
+    words>` for each part, joined with `; `. `picks` is one `(option, text)`
+    per part (1-based option, or 0 with the typed words)."""
+    out = []
+    for part, (option, text) in zip(parts, picks):
+        name = part.get("header") or _clip(part.get("question"), 60)
+        if text:
+            said = " ".join(str(text).split())
+        else:
+            said = str(part["options"][int(option) - 1].get("label") or "")
+        out.append(f"{name}: {said}")
+    return "; ".join(out)
 
 
 def _rank(line) -> int:
@@ -1108,6 +1282,13 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
 HELD_EXCERPT_CHARS = 80
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
+#: Questions remembered as told per tab (`told` in `chief-lines.json`), and
+#: replies remembered as sent per tab (memory only).
+MAX_TOLD_PER_TAB = 8
+MAX_REPORTED_PER_TAB = 8
+#: A turn that ended on the words it held before the hand-off gets this long
+#: to show a new report before the hand-off is closed silently.
+ANSWER_SETTLE_SECONDS = 30
 
 _DELEGATION_HEAD_RE = re.compile(
     r"^From Bob, the Chief Agent, on the person's behalf, to "
@@ -1126,6 +1307,16 @@ def ask_digest(words) -> str:
         return ""
     block = " ".join(text[b.start:b.end].split())
     return hashlib.sha256(block.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def report_digest(words) -> str:
+    """Sixteen hex characters naming a report: the SHA-256 of its
+    whitespace-folded text, `""` for none. The same reply is the same reply
+    however it is spaced."""
+    text = " ".join(str(words or "").split())
+    if not text:
+        return ""
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
 def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
@@ -1186,7 +1377,7 @@ def load_lines(path) -> dict:
     bad entry are skipped, and a missing or damaged file reads as empty with
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
-    out = {"queued": {}, "delivered": {}, "fresh": True}
+    out = {"queued": {}, "delivered": {}, "told": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1207,6 +1398,14 @@ def load_lines(path) -> dict:
         for sid, digest in delivered.items():
             if isinstance(sid, str) and isinstance(digest, str) and digest:
                 out["delivered"][sid] = digest
+    told = raw.get("told")
+    if isinstance(told, dict):
+        for sid, digests in told.items():
+            if not isinstance(sid, str) or not isinstance(digests, list):
+                continue
+            kept = [x for x in digests if isinstance(x, str) and x]
+            if kept:
+                out["told"][sid] = kept[-MAX_TOLD_PER_TAB:]
     return out
 
 
@@ -1215,12 +1414,17 @@ def save_lines(path, data: dict) -> None:
     Raises `OSError`; the caller decides how loud to be."""
     delivered = dict(list((data.get("delivered") or {}).items())
                      [-MAX_DELIVERED_ASKS:])
+    told = {sid: [str(x) for x in digests][-MAX_TOLD_PER_TAB:]
+            for sid, digests in list(
+                (data.get("told") or {}).items())[-MAX_DELIVERED_ASKS:]
+            if isinstance(digests, (list, tuple)) and digests}
     paths.atomic_write_json(path, {
         "v": 1,
         "queued": {tab: [dict(e) for e in items]
                    for tab, items in (data.get("queued") or {}).items()
                    if items},
-        "delivered": delivered})
+        "delivered": delivered,
+        "told": told})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------

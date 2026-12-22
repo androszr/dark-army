@@ -95,8 +95,8 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   person's own reply lane), to the first **free** tab of the pool
   (`_delegate_pool`): for `mission` Lead Agents' main tab and its extra
   tabs on Claude, for `support` the Support Agents tabs. Free means not
-  working, no dialog or question on its input line and no hand-off of his
-  already pending — and **a tab whose turn has ended counts as free even
+  working, no dialog or question on its input line, not stopped on its usage
+  limit and no hand-off of his already pending — and **a tab whose turn has ended counts as free even
   while it watches something in the background** (`background_ok`,
   `_delegate_parked`: a merge watch kept its bucket `running`, so Bob was
   refused "all 4 busy" beside an idle Lead, 21 Dec 2026). `_delegate_pick`
@@ -104,7 +104,8 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   watching one. A watching tab is typed to as it is, never cleared, so its
   watch goes on; an idle tab whose row is named for an earlier request is
   `/clear`ed first (`wrap_up_session`) and the message is delivered to its
-  successor once it is up. When no tab is free and fewer than
+  successor once it is up — seen within `chief.CLEAR_CONFIRM_SECONDS`, else
+  the unsent line is wiped and the hand-off re-routed once, else handed back. When no tab is free and fewer than
   `chief.MAX_LEAD_AGENTS` (4) Lead Agents — or `MAX_SUPPORT_TABS` Support
   Agents — are open, one more is opened (`open_mission` /
   `open_mission_tab`) and the message is delivered after its opening turn.
@@ -216,6 +217,7 @@ moment it fires and it gets nothing the press would not:
 | `pick` | a pick in the question dialog the card's session is stopped on: `answer_questions` with the dialog's own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
+| `unqueue` | the board's *take out of the queue*: `unqueue_card`, start queue only (a card not queued, including one waiting in the Review & merge line, is refused); hand-off only |
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
 | `rebuild` | Rebuild & restart: `request_rebuild` (refused mid-merge; installs and restarts) |
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
@@ -257,7 +259,7 @@ Start themselves.
 **The Lead Agents tab coordinates the card it was handed** (21 Dec 2026,
 the person's word). A card a Lead Agents tab presses something on while it
 carries Bob's hand-off — any `dark_army_handoff_action` card action but
-`remove`, `close` and `request_start`, or `dark_army_review_merge` — is
+`remove`, `close`, `request_start` and `unqueue`, or `dark_army_review_merge` — is
 recorded as coordinated by that tab (`_chief_coordinate`,
 `_chief_state()["coordinating"]`, memory only, `chief.COORDINATE_TTL_SECONDS`
 since the last milestone, dropped when the card is merged or gone). Each
@@ -294,11 +296,21 @@ Lead Agents' verbs do: `_is_mission_session` counts his tab.
 
 ## The briefing
 
-`ChiefMixin._chief_briefer` looks every `chief.TICK_SECONDS` (30 s) at the
-board snapshot and the agents snapshot — sooner while a delegation of his is
-out: each agents snapshot wakes it (`_chief_nudge`, settling
+`ChiefMixin._chief_briefer` looks at the board snapshot and the agents
+snapshot **only on a real event** (21 Dec 2026): each agents snapshot and each
+board publish (`_publish_board`) wakes it (`_chief_nudge`, settling
 `WAKE_SETTLE_SECONDS`), so a delegate's answer reaches him seconds after its
-turn ends. `chief.diff` turns what changed into lines:
+turn ends and a quiet machine sends him nothing, however long it waits. The
+briefer keeps no idle clock of its own. One runs only while lines are gathered
+(a refused typing is retried every `chief.TICK_SECONDS`; the `URGENT_SECONDS` /
+`DIGEST_SECONDS` holds run out) or a hand-off is settling
+(`ANSWER_SETTLE_SECONDS`). The agents snapshot is still re-pushed on the
+daemon's slow refresh (`SNAPSHOT_REFRESH_SECONDS`, `_snapshot_refresher`), and
+each push is a look: that is what brings the time-based lines due (an idle
+Lead, a run place held, a Next expiring, a queue reminder); a look that finds
+nothing new sends nothing. The event is cleared before a pass, and a pass
+never wakes itself.
+`chief.diff` turns what changed into lines:
 
 | Mark | Meaning |
 |---|---|
@@ -375,8 +387,22 @@ Only a *closing* block counts (`chief.ask_block`, the one reader, both
 spellings); a report that merely quotes the words is a `↩`, never a `❓`.
 A delegation's answer that carries it is split into a `↩` line and a `❓`
 line (`_delegate_lines`); a turn the person sent a tab directly is watched
-by `_chief_asks`, which carries a new question once and takes a baseline
-when Bob first appears. Every `❓` line carries `(about: …)`, one sentence
+by `_chief_asks`, which takes a baseline when Bob first appears.
+**A question reaches him once per tab** (`state["told"]`, `{session id:
+[chief.ask_digest]}`, at most `chief.MAX_TOLD_PER_TAB` a tab, persisted in
+`chief-lines.json` as one optional key an older build skips): a Lead's
+background check-in rewrites the report above its closing question and repeats
+the question, and the digest hashes the question alone, so the repeat is held
+back (`chief_repeat_dropped`, `kind: question`) whether or not he answered; his
+`chief_delegate` to a tab marks its current question told. A reworded question
+goes through. **A reply reaches him once** (`state["reported"]`, memory only,
+`chief.report_digest`, at most `MAX_REPORTED_PER_TAB`), and a hand-off is
+**answered only by the turn his message started**: the delegation records the
+tab's prompt count (`submits`, `_prompt_submits`), a report from a later turn
+(the Lead's own check-in, or the person typing to it) closes it silently
+(`kind: tick`), and a turn that ended on the words it held before the
+hand-off needs a new report or closes silently after `ANSWER_SETTLE_SECONDS`
+(`kind: answer`) — being seen working is no report. Every `❓` line carries `(about: …)`, one sentence
 of what the work was (`chief.gist`: the report's `**Asked:**` line, else its
 first prose line), and the queue's entry carries it as `about`; a
 briefing holding a `❓` line tells him to add that sentence of context, never
@@ -463,7 +489,9 @@ only of `↩` lines for answers from the queue needs no new Next.
   (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
   phone; the phone has a *Talk to Chief Agent* control and widget that open
   his chat listening. A spoken line while his question is open picks a matching
-  option or stays in the field; his questions sit in one fixed dock
+  option, or answers it in the person's own words when it matches none (a
+  typed line does the same; `docs/transport-contract.md`, *An answer may be the
+  person's own words*); his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
   chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
   per-device switch, off by default, his next reply after a *spoken* line is
@@ -483,14 +511,21 @@ only of `↩` lines for answers from the queue needs no new Next.
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).
+- `chief_repeat_dropped` (`kind`: `question` / `answer` / `tick`): a repeat
+  held out of a briefing.
 - `lead_idle_noted` (`leads`, `cards`, `queue_full`).
 - `run_slot_held_noted` (`reason`, `minutes`, `queued`, `coordinated`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
-  the phone's `phone_chief_talk_used`.
-- `queue_item_filed` (`source`, `lane`), `queue_item_answered` (`surface`,
-  `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`) and
-  `queue_item_expired` (`reason`); the panel's `chief_ask_answered` keeps
+  the phone's `phone_chief_talk_used`; the outcome `other` is a spoken line that
+  answered his question in own words, and the daemon's
+  `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
+  own-words answer, never the words.
+- `queue_item_filed` (`source`, `lane`, `parts`), `queue_item_answered`
+  (`surface`, `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`,
+  `parts`, `was_snoozed`), `queue_item_expired` (`reason`),
+  `queue_item_snoozed` (`lane`, `source`, `choice`) and `queue_item_woke`
+  (`reason`: `time` or `pressed`); the panel's `chief_ask_answered` keeps
   `chat` and `dismiss`.
 - `reply_spoken` and the phone's `phone_reply_spoken` (`ended`, `cut`, `code`,
   `question`, `duration_seconds`).
@@ -560,11 +595,50 @@ person's press, so the queue adds no eighth place where the daemon acts on a
 session (`steering.TYPING_SITES` is unchanged). The answer's words never reach
 analytics, the diary or a log line.
 
+**Snooze** (21 Dec 2026, `plans/2026-12-21-question-queue-snooze-multi.md`).
+A Blocking or Risky item can be put off: `chief_queue_snooze(id, choice)`,
+`choice` one of `hour` (an hour), `morning` (the next 09:00 local, today's
+when it is before 05:00; `chief.snooze_until`) or `wake` (Bring back now). A
+Next is refused: it lapses on its own. The daemon owns the choices and their
+words (`chief.SNOOZE_CHOICES`, on the wire as
+`mission.chief_queue_snooze_choices`) and the return time; the clients only
+format "back at HH:mm". The snooze is `state["snoozed"]`, `{item id: epoch}`,
+kept in `chief-queue.json` as a top-level `snoozed` map (additive, default
+`{}`), keyed by the item's stable id so a card item's snooze holds though the
+card item itself is re-derived. `_queue_snooze_sweep` runs in `_chief_pass`
+beside `_queue_cards_sweep`, above the Chief-absent return, on the 30 s tick
+and on the first pass after a restart, so a time that passed while Dark Army
+was off returns the item as soon as it starts. Entries whose item has left
+are pruned only once the agents snapshot is published and the cards
+baselined. A snoozed item is last on the wire (`snoozed_until > 0`, soonest
+first), stays answerable, is left out of `group_bulk`, of the awake count
+(crown badge, `queued` tally, the phone's Queue segment) and of the Lock
+Screen's first Blocking item, and its 24 h reminder is held. The Chief Agent
+hears one `💤` line (`chief.snooze_line`, through `_chief_note`; not in
+`AT_ONCE_MARKS`) and does not ask again. `_queue_item_awake(item, reason)`
+(`time` or `pressed`) is a no-op hook kept for the notification a question
+joining the queue may send; a snoozed item sends nothing while snoozed.
+
+**Several questions in one item.** The Chief Agent only: `dark_army_queue_ask`
+takes `questions` (1 to `chief.MAX_PARTS` = 4 parts of `{question, header ≤ 12,
+options 2 to 4}`) instead of `question`, in lane `blocking` or `risky`
+(refused on a `next`; `chief.parse_parts` rejects a bad list whole). The item
+mirrors part 1 into `question` / `options`, so an older client still shows
+something, and carries `questions` on the wire. The answer is one
+`chief_queue_answer` with `parts`, one `(option, text)` per part and nothing
+less ("answer every part"); on the doors it travels as numbered fields
+`option_1`…`option_4` and `text_1`…`text_4`. A plain `option` or `text` on such
+an item is refused ("This question has several parts. Answer it on the Mac or
+update the phone."). The reply is one line, `chief.multi_answer_text`: a
+`header: answer` per part joined with `; `. A group press answers it with
+option 1 on every part. Delegates' closing block stays one question.
+
 **The doors.** `mission.chief_asks`, `[{id, who, question, about, options,
-at, lane, source, group, group_label, group_bulk, expires_at, card_id}]`,
-never a session id. `chief_queue_answer` is on `MISSION_ACTIONS` (the Mac's
+at, lane, source, group, group_label, group_bulk, expires_at, card_id,
+snoozed_until, questions}]`, never a session id. `chief_queue_answer` is on `MISSION_ACTIONS` (the Mac's
 desk token), on `LAN_ACTIONS` and `REMOTE_ACTIONS` (answer-only) and on
-`BOT_NEVER_ACTIONS`; `chief_ask_dismiss` stays loopback only.
+`BOT_NEVER_ACTIONS`, and so is `chief_queue_snooze`; `chief_ask_dismiss` stays
+loopback only.
 
 **The Mac.** The Chief column's questions area (`ChiefQueueList`,
 `ChiefQueueRules`) draws the lanes and groups: options are buttons (the
@@ -572,17 +646,17 @@ recommended one first and filled), **Other…** a one-line field, **Answer in
 chat** and **Dismiss** stay, and a group gets **Answer all with the
 recommended choice**. The crown tile's badge adds the queue to the sessions
 waiting (`tileBadge`), the top bar shows a separate `queued` tally beside
-`need you` (never added into it), and the column's Needs you list drops a
-`.decision` row whose card is queued (`needsRows`). Only chat and dismiss are
+`need you` (never added into it); the column draws no Needs you list, so a
+queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
 **The phone.** The Chief Agent tab's **Queue · N | Chat** switch draws the
-same list (`ChiefQueueView`; `docs/phone-contract.md`).
+same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
 **A Lead's question and the briefing.** A question goes in `state["carrying"]`
 when gathered and into `state["delivered"]` (`{session id: digest}`,
 `chief.ask_digest`, in `chief-lines.json`) only once `_chief_deliver` returned
-True; the baseline after a restart carries one not delivered
+True (and then in `state["told"]`); the baseline after a restart carries one not delivered
 (`chief_ask_carried`, `via: after_restart`), never one he has, and a first run
 with no file carries nothing. A tab whose turn ended **parked** on background
 work is finished for the answers, asks and sweep (`_turn_parked_over`).

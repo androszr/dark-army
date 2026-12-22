@@ -2,9 +2,9 @@
 run and Increase Contrast swap (`plans/2026-12-06-ui-audit-pass.md`,
 B-mac-1: Q4, Q7, Q9, B5, B7).
 
-Text pins over the Swift sources, `test_inbox_drawing.py`'s shape: the panel
-is another language, so reading the files off disk is the cross-language
-guard. The inbox's own Q1 pins live in `test_inbox_drawing.py`.
+Text pins over the Swift sources: the panel is another language, so reading
+the files off disk is the cross-language guard. The Mac's inbox list is gone
+(`test_chief_column_no_needs_you.py`).
 """
 from __future__ import annotations
 
@@ -120,20 +120,17 @@ def test_the_settings_press_is_28_square():
 # --- Q9: one empty state, a mark beside every loading sentence ---------------
 
 
-def test_one_blankslate_is_drawn_by_inbox_agents_terminals_and_board():
+def test_one_blankslate_is_drawn_by_agents_terminals_and_board():
     slate = _code(_read("Blankslate.swift"))
     assert "struct Blankslate<Caption: View>: View {" in slate
     assert "case portrait(String)" in slate and "case symbol(String)" in slate
     assert ".buttonStyle(AlarmOutline(variant: .primary))" in slate
-    for name in ("InboxView.swift", "PanelView.swift", "TerminalsPane.swift",
-                 "BoardView.swift"):
+    for name in ("PanelView.swift", "TerminalsPane.swift", "BoardView.swift"):
         assert "Blankslate(" in _code(_read(name)), name
 
 
 def test_the_empty_states_say_the_plan_s_words():
     slate = _read("Blankslate.swift")
-    assert 'static let inboxHeading = "All clear — nobody is waiting"' in slate
-    assert 'static let inboxAction = "Open board"' in slate
     assert 'static let boardUnavailableAction = "Open log"' in slate
     board = _code(_read("BoardView.swift"))
     unavailable = _between(board, "private var unavailable: some View {", "private var empty")
@@ -143,8 +140,6 @@ def test_the_empty_states_say_the_plan_s_words():
     empty = _between(agents, "private var empty: some View {", "private var overwatchCaption")
     assert 'Blankslate(mark: .portrait("overwatch")' in empty
     assert "overwatchCaption" in empty
-    inbox = _code(_read("PanelView.swift"))
-    assert "onOpenBoard: { showBoard() }" in inbox
 
 
 def test_every_loading_sentence_wears_the_mark_and_nothing_spins():

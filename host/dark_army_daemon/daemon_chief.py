@@ -49,8 +49,10 @@ import logging
 import secrets
 import threading
 import time
+from datetime import datetime
 
-from . import board_queue, chief, identity, live_activity, mission, paths
+from . import (board_queue, chief, identity, limit_resume, live_activity,
+               mission, paths, session_io)
 
 logger = logging.getLogger("dark-army.chief")
 
@@ -125,6 +127,9 @@ class ChiefMixin:
                      "urgent": False, "first_at": 0.0, "sent_at": 0.0,
                      "delegations": {}, "pending": {}, "asked": {},
                      "open_asks": chief.load_queue(paths.CHIEF_QUEUE_PATH),
+                     # `{item id: epoch}`: what the person put off, kept in
+                     # the same file so it survives a restart.
+                     "snoozed": chief.load_snoozes(paths.CHIEF_QUEUE_PATH),
                      "coordinating": {}, "cards_baselined": False,
                      # Memory only: when each idle Lead tab and each held run
                      # place was first seen, and whether it was told
@@ -134,7 +139,11 @@ class ChiefMixin:
                      # Bob (`{session id: digest}`), the ones gathered but
                      # not yet delivered, and whether the next baseline
                      # seeds the first run silently.
-                     "delivered": {}, "carrying": {}, "seed_pending": True}
+                     # `told`: every question already carried, per tab
+                     # (persisted); `reported`: the replies already sent,
+                     # per tab (memory only).
+                     "delivered": {}, "carrying": {}, "seed_pending": True,
+                     "told": {}, "reported": {}}
             self.__dict__["_chief"] = state
         return state
 
@@ -407,12 +416,21 @@ class ChiefMixin:
         stricter reading."""
         if not sid or sid in self._prompts_by_session():
             return False
+        if self._delegate_limit_stopped(sid):
+            # Stopped on its usage limit: nothing typed there is answered,
+            # and a `/clear` never runs (21 Dec 2026, Bravo).
+            return False
         if (self.__dict__.get("_questions") or {}).get(sid) or \
                 (self.__dict__.get("_pending_questions") or {}).get(sid):
             return False
         if addressed:
             return self._turn_over(sid)
         return self._reconciled_categories().get(sid) in ("waiting", "sleeping")
+
+    def _delegate_limit_stopped(self, sid: str) -> bool:
+        """Whether `sid` holds a usage-limit card (`limit_resume`)."""
+        return limit_resume.is_limit_card(
+            (self.__dict__.get("_active_notifications") or {}).get(sid))
 
     def _delegate_free(self, entry: dict, addressed: bool = False,
                        background_ok: bool = False) -> bool:
@@ -461,7 +479,8 @@ class ChiefMixin:
         return min(free, key=lambda p: (rank(p), pool.index(p)))
 
     async def _delegate_hand_free(self, session_id: str, target: str,
-                                  entry: dict, text: str) -> tuple:
+                                  entry: dict, text: str, *,
+                                  rerouted: bool = False) -> tuple:
         """Hand `text` to the free tab `entry` the untargeted way: typed as it
         is to a fresh tab or one watching in the background, typed after a
         `/clear` to an idle tab holding an earlier conversation.
@@ -473,12 +492,13 @@ class ChiefMixin:
         taking.add(entry["tab"])
         try:
             return await self._delegate_hand_free_now(
-                session_id, target, entry, text)
+                session_id, target, entry, text, rerouted=rerouted)
         finally:
             taking.discard(entry["tab"])
 
     async def _delegate_hand_free_now(self, session_id: str, target: str,
-                                      entry: dict, text: str) -> tuple:
+                                      entry: dict, text: str, *,
+                                      rerouted: bool = False) -> tuple:
         where = chief.who_of(target, entry["label"])
         sid = entry["session_id"]
         if self._delegate_parked(sid):
@@ -498,7 +518,7 @@ class ChiefMixin:
         if not ok:
             return False, f"{where} could not be cleared: {detail}"
         self._delegate_later(session_id, target, entry["tab"], sid, text,
-                             fresh=False)
+                             fresh=False, rerouted=rerouted)
         return True, (f"handed to {where}; its earlier conversation is "
                       "being cleared first")
 
@@ -513,6 +533,8 @@ class ChiefMixin:
             words = "on your hand-off"
         elif sid and sid in self._prompts_by_session():
             words = "waiting on a permission prompt"
+        elif sid and self._delegate_limit_stopped(sid):
+            words = "stopped on its usage limit"
         elif self._delegate_ready(sid):
             words = "free"
         elif self._delegate_parked(sid):
@@ -564,13 +586,21 @@ class ChiefMixin:
     async def _delegate_send(self, session_id: str, sid: str, target: str,
                              text: str, label: str) -> tuple:
         row = self._chief_row(sid)[0] or {}
+        # Read before the message is typed: the reply turn is then the one
+        # prompt after it (+1), a Lead's own background check-in a later one.
+        submits = int((self.__dict__.get("_prompt_submits") or {}).get(sid, 0))
         ok, detail = await self.reply_to_session(sid, text)
         if not ok:
             return False, detail
         self._chief_ask_settle(sid=sid)
+        before = str(row.get("last_text") or "")
+        # The Chief has answered the question the tab ended on: it is told.
+        digest = chief.ask_digest(before)
+        if digest:
+            self._chief_mark_told(self._chief_state(), sid, digest)
         self._chief_state()["delegations"][sid] = {
             "target": target, "at": time.time(), "seen_working": False,
-            "before": str(row.get("last_text") or ""), "label": label,
+            "before": before, "label": label, "submits": submits,
             "text": text[:chief.COORDINATION_BRIEF_CHARS * 2]}
         try:
             self._log_event("chief_delegated", project="", title="",
@@ -582,14 +612,21 @@ class ChiefMixin:
 
     async def _delegate_when_ready(self, session_id: str, target: str,
                                    tab: str, old_sid: str, text: str,
-                                   fresh: bool) -> None:
+                                   fresh: bool, rerouted: bool = False
+                                   ) -> None:
         """Deliver a hand-off once its tab is ready: after its `/clear`
         (`old_sid` replaced by a successor) or, on a tab just opened
         (`fresh`), after its opening turn. Gives up after
-        `chief.DELIVERY_WAIT_SECONDS` and tells Bob."""
+        `chief.DELIVERY_WAIT_SECONDS` and tells Bob.
+
+        A `/clear` has to be **seen**: the tab's session id moving off
+        `old_sid` is how a clear shows itself. If it has not within
+        `chief.CLEAR_CONFIRM_SECONDS`, nothing is typed into that tab
+        (`_delegate_clear_failed`): the hand-off goes elsewhere."""
         state = self._chief_state()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + chief.DELIVERY_WAIT_SECONDS
+        clear_by = loop.time() + chief.CLEAR_CONFIRM_SECONDS
         detail = "it did not become ready in time"
         seen_working = False
         label = next((p["label"] for p in self._delegate_pool(target)
@@ -602,6 +639,11 @@ class ChiefMixin:
                 if entry is None:
                     continue
                 sid, label = entry["session_id"], entry["label"]
+                if old_sid and sid == old_sid and loop.time() > clear_by:
+                    await self._delegate_clear_failed(
+                        session_id, target, tab, old_sid, text,
+                        rerouted=rerouted)
+                    return
                 if not sid or sid == old_sid:
                     continue
                 row = self._chief_row(sid)[0] or {}
@@ -636,11 +678,123 @@ class ChiefMixin:
                          f"your hand-off ({detail}); hand it over again.")
 
     def _delegate_later(self, session_id: str, target: str, tab: str,
-                        old_sid: str, text: str, fresh: bool) -> None:
+                        old_sid: str, text: str, fresh: bool,
+                        rerouted: bool = False) -> None:
         state = self._chief_state()
         task = asyncio.ensure_future(self._delegate_when_ready(
-            session_id, target, tab, old_sid, text, fresh))
+            session_id, target, tab, old_sid, text, fresh, rerouted))
         state["pending"][tab] = task
+
+    def _delegate_tab_handle(self, tab: str) -> str:
+        """The pty handle the record holds for Lead tab `tab`, `""` for none."""
+        if tab == "main":
+            return str((getattr(self, "_mission", None) or {}).get("handle")
+                       or "")
+        for entry in self._mission_extras():
+            if str(entry.get("id") or "") == tab:
+                return str(entry.get("handle") or "")
+        return ""
+
+    async def _delegate_clear_failed(self, session_id: str, target: str,
+                                     tab: str, old_sid: str, text: str, *,
+                                     rerouted: bool = False) -> None:
+        """The `/clear` typed before a hand-off did not take within
+        `chief.CLEAR_CONFIRM_SECONDS`. The unsent `/clear` is wiped off the
+        tab's input line (Ctrl-U, once, on the tab's own pty under the lock
+        every typed line takes, and never over a dialog), then the hand-off
+        is re-routed once (`_delegate_reroute`) — never typed into this tab,
+        even if its successor turns up later."""
+        from .daemon import INPUT_LINE_CLEAR
+        wiped = False
+        try:
+            handle = (self._pty_handle_for(old_sid)
+                      or self._delegate_tab_handle(tab))
+            if (handle and not self._pty_exited(handle)
+                    and self._input_line_still_clear(old_sid)):
+                async with session_io._pty_lock(handle):
+                    # Asked again under the lock, right before the byte: a
+                    # dialog may have opened, or the clear may have landed
+                    # late (the tab now wears a successor) while we waited.
+                    current = next((p["session_id"]
+                                    for p in self._delegate_pool(target)
+                                    if p["tab"] == tab), old_sid)
+                    if (current == old_sid
+                            and self._input_line_still_clear(old_sid)):
+                        wiped = bool(self._pty.write(handle,
+                                                     INPUT_LINE_CLEAR))
+                logger.info("clear before a hand-off did not take on %s; "
+                            "%s", tab, "wiped the line" if wiped
+                            else "line left as it was")
+            else:
+                logger.info("clear before a hand-off did not take on %s; "
+                            "line left as it was", tab)
+        except Exception:
+            logger.warning("could not wipe a tab's unsent clear",
+                           exc_info=True)
+        label = next((p["label"] for p in self._delegate_pool(target)
+                      if p["tab"] == tab), tab)
+        outcome = "returned"
+        try:
+            if not rerouted:
+                outcome = await self._delegate_reroute(
+                    session_id, target, text, exclude_tab=tab)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("a hand-off could not be re-routed", exc_info=True)
+        if outcome == "returned":
+            self._chief_note(
+                f"\u26a0 {chief.who_of(target, label)} did not clear, so "
+                "your hand-off was not typed there and no other Lead could "
+                f"take it ({chief.held_excerpt(text)}); hand it over again.")
+        try:
+            self.track_event("chief_clear_unconfirmed", {
+                "outcome": outcome, "wiped": bool(wiped)})
+        except Exception:
+            logger.debug("could not count an unconfirmed clear",
+                         exc_info=True)
+
+    async def _delegate_reroute(self, session_id: str, target: str,
+                                text: str, *, exclude_tab: str) -> str:
+        """Give a hand-off whose tab did not clear to another Lead, once:
+        a free tab (its own clear, if any, is not re-routed again), else one
+        more tab while there is room, else the shortest other line. The
+        outcome: `rerouted`, `opened`, `queued` or `returned` (nothing took
+        it; the caller tells Bob)."""
+        full = self._delegate_pool(target)
+        pool = [p for p in full if p["tab"] != exclude_tab]
+        entry = self._delegate_pick(pool)
+        if entry is not None:
+            ok, detail = await self._delegate_hand_free(
+                session_id, target, entry, text, rerouted=True)
+            if ok:
+                return "rerouted"
+            logger.info("a re-routed hand-off could not go to %s: %s",
+                        entry["label"], detail)
+        from .daemon_board import MAX_SUPPORT_TABS
+        cap = chief.MAX_LEAD_AGENTS if target == "mission" else MAX_SUPPORT_TABS
+        if entry is None and len(full) < cap:
+            if target == "mission" and not any(p["tab"] == "main"
+                                               for p in full):
+                ok, detail = await self.open_mission()
+                new_tab = "main"
+            elif target == "mission":
+                ok, detail = await self.open_mission_tab()
+                new_tab = str(detail or "")
+            else:
+                ok, detail = await self.open_mission_tab(
+                    support=True, another=bool(full))
+                new_tab = str(detail or "")
+            if ok:
+                self._delegate_later(session_id, target, new_tab, "", text,
+                                     fresh=True, rerouted=True)
+                return "opened"
+        if pool:
+            ok, _detail = self._delegate_join_shortest(
+                session_id, target, pool, text)
+            if ok:
+                return "queued"
+        return "returned"
 
     def _delegate_queue(self, session_id: str, target: str, tab: str,
                         text: str, label: str, tied: bool = True) -> tuple:
@@ -882,7 +1036,9 @@ class ChiefMixin:
         return {"queued": {tab: [dict(e) for e in items]
                            for tab, items in
                            (state.get("queued") or {}).items() if items},
-                "delivered": dict(state.get("delivered") or {})}
+                "delivered": dict(state.get("delivered") or {}),
+                "told": {sid: list(ds) for sid, ds in
+                         (state.get("told") or {}).items() if ds}}
 
     def _chief_save_lines(self) -> None:
         """Write `chief-lines.json` after a change to the waiting lines or the
@@ -941,6 +1097,7 @@ class ChiefMixin:
         state = self._chief_state()
         state["queued"] = got["queued"]
         state["delivered"] = got["delivered"]
+        state["told"] = got["told"]
         state["seed_pending"] = bool(got["fresh"])
 
     def _chief_resume_lines(self, bob: str) -> None:
@@ -967,6 +1124,7 @@ class ChiefMixin:
         for sid, digest in carrying.items():
             delivered.pop(sid, None)
             delivered[sid] = digest
+            self._chief_mark_told(state, sid, digest, save=False)
         while len(delivered) > chief.MAX_DELIVERED_ASKS:
             delivered.pop(next(iter(delivered)))
         carrying.clear()
@@ -1196,6 +1354,39 @@ class ChiefMixin:
 
     # --- the briefing ----------------------------------------------------
 
+    def _chief_mark_told(self, state: dict, sid: str, digest: str,
+                         save: bool = True) -> None:
+        """A question is told to the Chief Agent for good (per tab, per
+        question): appended, the tab moved to the newest place, clipped per
+        tab and across tabs."""
+        if not sid or not digest:
+            return
+        told = state.setdefault("told", {})
+        seen = [d for d in told.pop(sid, []) if d != digest]
+        seen.append(digest)
+        told[sid] = seen[-chief.MAX_TOLD_PER_TAB:]
+        while len(told) > chief.MAX_DELIVERED_ASKS:
+            told.pop(next(iter(told)))
+        if save:
+            self._chief_save_lines()
+
+    @staticmethod
+    def _chief_is_told(state: dict, sid: str, digest: str) -> bool:
+        """The Chief Agent already has this question from this tab, or it is
+        gathered for his next briefing."""
+        return bool(digest) and (
+            digest in (state.get("told") or {}).get(sid, ())
+            or (state.get("delivered") or {}).get(sid) == digest
+            or (state.get("carrying") or {}).get(sid) == digest)
+
+    def _chief_repeat_dropped(self, kind: str) -> None:
+        """Count one question, answer or background check-in held out of a
+        briefing (`kind`: question / answer / tick)."""
+        try:
+            self.track_event("chief_repeat_dropped", {"kind": kind})
+        except Exception:
+            logger.debug("could not count a held-back repeat", exc_info=True)
+
     def _chief_row(self, sid: str) -> tuple:
         """`(row, bucket)` for `sid` on the agents snapshot."""
         snap = getattr(self, "_agents_snapshot_cache", None) or {}
@@ -1382,6 +1573,7 @@ class ChiefMixin:
         items = [dict(a) for a in
                  (self._chief_state().get("open_asks") or [])
                  if a.get("source") in ("chief", "delegate")]
+        snoozed = dict(self._chief_state().get("snoozed") or {})
         path = paths.CHIEF_QUEUE_PATH
         seq = self.__dict__["_queue_save_seq"] = (
             self.__dict__.get("_queue_save_seq", 0) + 1)
@@ -1392,7 +1584,7 @@ class ChiefMixin:
                 if seq < self.__dict__.get("_queue_saved_seq", 0):
                     return                          # a newer one already landed
                 try:
-                    chief.save_queue(path, items)
+                    chief.save_queue(path, items, snoozed)
                 except OSError:
                     logger.warning("could not save the question queue",
                                    exc_info=True)
@@ -1449,8 +1641,9 @@ class ChiefMixin:
         self._queue_save()
         self._notify_board()
         try:
-            self.track_event("queue_item_filed", {"source": item["source"],
-                                                  "lane": item["lane"]})
+            self.track_event("queue_item_filed", {
+                "source": item["source"], "lane": item["lane"],
+                "parts": len(item.get("questions") or []) or 1})
         except Exception:
             logger.debug("could not count a queued item", exc_info=True)
 
@@ -1483,6 +1676,8 @@ class ChiefMixin:
         if len(keep) == len(before):
             return False
         for a in before:
+            if a not in keep:
+                state.setdefault("snoozed", {}).pop(a.get("id"), None)
             if a not in keep and a.get("source") == "card":
                 state.setdefault("card_dismissed", set()).add(a.get("id"))
         state["open_asks"] = keep
@@ -1534,6 +1729,7 @@ class ChiefMixin:
         is mentioned to him once. Only while he is alive."""
         for ask in state.get("open_asks") or []:
             if (ask.get("lane") in ("blocking", "risky")
+                    and ask.get("id") not in (state.get("snoozed") or {})
                     and not ask.get("reminded")
                     and now - float(ask.get("at") or 0)
                     > chief.QUEUE_REMIND_SECONDS):
@@ -1573,6 +1769,7 @@ class ChiefMixin:
         for ident in list(have):
             if ident not in want:
                 asks.remove(have.pop(ident))
+                state.setdefault("snoozed", {}).pop(ident, None)
                 changed = True
         baselined = bool(state.get("cards_baselined"))
         for ident, (card, question) in list(want.items())[:chief.MAX_QUEUE_CARDS]:
@@ -1595,7 +1792,8 @@ class ChiefMixin:
             if baselined:
                 try:
                     self.track_event("queue_item_filed",
-                                     {"source": "card", "lane": "blocking"})
+                                     {"source": "card", "lane": "blocking",
+                                      "parts": 1})
                 except Exception:
                     logger.debug("could not count a queued card",
                                  exc_info=True)
@@ -1608,14 +1806,114 @@ class ChiefMixin:
             self._notify_board()
         self._queue_live_nudge()
 
+    def _queue_item_awake(self, item: dict, reason: str) -> None:
+        """A snoozed item joins the waiting ones again (`reason`: `time` or
+        `pressed`). A no-op on purpose: the one hook a notification for a
+        question joining the queue may use (`docs/chief-agent.md`)."""
+
+    def _queue_snooze_sweep(self, state: dict, now: float) -> None:
+        """Bring back each snoozed item whose time has passed, on every look
+        at the queue, the first after a restart included: the wake compares a
+        stored epoch with `now`, never a duration. Entries whose item has
+        left are pruned, but only once the agents snapshot has been published
+        and the cards baselined, so a restart never drops a snooze before the
+        roster and the board have been read."""
+        snoozed = state.setdefault("snoozed", {})
+        if not snoozed:
+            return
+        items = {a.get("id"): a for a in state.get("open_asks") or []}
+        changed = False
+        for ident, until in list(snoozed.items()):
+            item = items.get(ident)
+            if item is not None and float(until) <= now:
+                snoozed.pop(ident, None)
+                changed = True
+                self._queue_item_awake(item, "time")
+                self._queue_woke("time")
+        ready = (getattr(self, "_agents_snapshot_cache", None) is not None
+                 and bool(state.get("cards_baselined")))
+        if ready:
+            for ident in list(snoozed):
+                if ident not in items:
+                    snoozed.pop(ident, None)
+                    changed = True
+        if changed:
+            self._queue_save()
+            self._notify_board()
+
+    def _queue_woke(self, reason: str) -> None:
+        try:
+            self.track_event("queue_item_woke", {"reason": reason})
+        except Exception:
+            logger.debug("could not count a woken item", exc_info=True)
+
+    def chief_queue_snooze(self, ask_id: str = "", choice: str = "",
+                           surface: str = "mac") -> tuple:
+        """The person puts a Blocking or Risky question off (`hour`,
+        `morning`) or brings it back (`wake`). `(ok, detail)`; the detail is
+        the local return time, or `back`. A Next is refused: it lapses on its
+        own. The item is looked up again at the moment of the press, so a
+        press aimed at a snapshot that has moved on is refused. The words
+        never reach analytics. Snoozing a snoozed item resets its time."""
+        ask_id = str(ask_id or "").strip()
+        choice = str(choice or "").strip()
+        if not ask_id or len(ask_id) > 64:
+            return False, "say which question"
+        if choice not in ("hour", "morning", "wake"):
+            return False, "pick for an hour, until tomorrow morning or now"
+        state = self._chief_state()
+        item = next((a for a in state.get("open_asks") or []
+                     if a.get("id") == ask_id), None)
+        if item is None:
+            return False, "that question is no longer waiting"
+        snoozed = state.setdefault("snoozed", {})
+        if choice == "wake":
+            if ask_id not in snoozed:
+                return False, "that question is not snoozed"
+            snoozed.pop(ask_id, None)
+            self._queue_save()
+            self._notify_board()
+            self._queue_item_awake(item, "pressed")
+            self._queue_woke("pressed")
+            return True, "back"
+        if item.get("lane") not in chief.SNOOZE_LANES:
+            return False, "a suggestion lapses on its own"
+        until = chief.snooze_until(choice, time.time())
+        snoozed[ask_id] = until
+        self._queue_save()
+        self._notify_board()
+        try:
+            self.track_event("queue_item_snoozed", {
+                "lane": str(item.get("lane") or ""),
+                "source": str(item.get("source") or ""), "choice": choice})
+        except Exception:
+            logger.debug("could not count a snooze", exc_info=True)
+        if self._chief_session_id():
+            self._chief_note(chief.snooze_line(
+                str(item.get("who") or ""), str(item.get("question") or ""),
+                until))
+        return True, datetime.fromtimestamp(until).astimezone().isoformat(
+            timespec="minutes")
+
     def chief_asks_snapshot(self) -> list:
         """The wire form, in the order they are drawn (`chief.queue_order`):
         `{id, who, question, about, options, at, lane, source, group,
-        group_label, group_bulk, expires_at, card_id}`. Never a session id."""
-        asks = chief.queue_order(self._chief_state().get("open_asks") or [])
-        bulk = chief.group_bulk_ids(asks)
+        group_label, group_bulk, expires_at, card_id, snoozed_until,
+        questions}`. Never a session id. The awake items come first, in
+        `chief.queue_order`; the snoozed ones follow, soonest return first
+        (`snoozed_until` is `0.0` for an awake item); `group_bulk` reads the
+        awake items only."""
+        state = self._chief_state()
+        snoozed = state.get("snoozed") or {}
+        every = state.get("open_asks") or []
+        awake = chief.queue_order(
+            [a for a in every if a.get("id") not in snoozed])
+        bulk = chief.group_bulk_ids(awake)
+        asleep = sorted((a for a in every if a.get("id") in snoozed),
+                        key=lambda a: (float(snoozed[a.get("id")]),
+                                       float(a.get("at") or 0.0)))
         out = []
-        for a in asks:
+        for a in awake + asleep:
             out.append({"id": str(a.get("id") or ""),
                         "who": str(a.get("who") or ""),
                         "question": str(a.get("question") or ""),
@@ -1628,7 +1926,13 @@ class ChiefMixin:
                         "group_label": str(a.get("group_label") or ""),
                         "group_bulk": str(a.get("id") or "") in bulk,
                         "expires_at": float(a.get("expires_at") or 0.0),
-                        "card_id": str(a.get("card_id") or "")})
+                        "card_id": str(a.get("card_id") or ""),
+                        "snoozed_until": float(
+                            snoozed.get(a.get("id")) or 0.0),
+                        "questions": [
+                            {"question": p["question"], "header": p["header"],
+                             "options": [dict(o) for o in p["options"]]}
+                            for p in a.get("questions") or []]})
         return out
 
     def chief_ask_dismiss(self, ask_id: str) -> tuple:
@@ -1643,19 +1947,37 @@ class ChiefMixin:
     # --- filing a Next: dark_army_queue_ask ---------------------------------
 
     def chief_queue_file(self, session_id: str, question: str, options=None,
-                         lane: str = "next", about: str = "") -> tuple:
+                         lane: str = "next", about: str = "",
+                         questions=None) -> tuple:
         """The Chief Agent files one question in the person's queue.
         `(ok, id_or_refusal)`. Only he may. A `next` filing replaces his open
         Next (`queue_item_expired`, `replaced`), gets `STAND_BY` as its last
         option when it has none and lapses after `chief.NEXT_EXPIRY_SECONDS`.
-        Nothing opens over the person's work."""
+        Nothing opens over the person's work. `questions` files one item of
+        up to `chief.MAX_PARTS` related questions (`chief.parse_parts`),
+        answered together; it is refused on a `next`. Part 1 is mirrored into
+        `question` / `options`, so an older client still shows something."""
         if not self._is_chief_session(session_id):
             return False, CHIEF_ONLY_REFUSAL
+        parts: list = []
+        if questions:
+            parts = chief.parse_parts(questions)
+            if not parts:
+                return False, (
+                    f"give 1 to {chief.MAX_PARTS} questions, each with a "
+                    f"question and 2 to {chief.MAX_ASK_OPTIONS} options")
+            question, options = parts[0]["question"], parts[0]["options"]
+            heads = [p["header"] for p in parts if p["header"]]
+            if heads:
+                about = " \u00b7 ".join(heads)
         question = chief._clip(question, chief.QUOTE_CHARS)
         if not question:
             return False, "say the question"
         lane = chief.lane_for("chief", question,
                               str(lane or "next").strip().lower())
+        if parts and lane not in chief.SNOOZE_LANES:
+            return False, ("several questions go in the blocking or risky "
+                           "lane; a next takes one question")
         clean: list = []
         for o in (options if isinstance(options, (list, tuple)) else []):
             if isinstance(o, str):
@@ -1685,7 +2007,8 @@ class ChiefMixin:
                 "about": chief._clip(about, chief.GIST_CHARS),
                 "options": clean, "at": now, "lane": lane, "source": "chief",
                 "group": "chief", "group_label": chief.NAME,
-                "expires_at": expires, "card_id": "", "reminded": False}
+                "expires_at": expires, "card_id": "", "reminded": False,
+                "questions": parts}
         self._queue_add(state, item)
         return True, item["id"]
 
@@ -1699,20 +2022,24 @@ class ChiefMixin:
             session_id, str(msg.get("question") or ""),
             raw if isinstance(raw, list) else [],
             lane=str(msg.get("lane") or "next")[:16],
-            about=str(msg.get("about") or ""))
+            about=str(msg.get("about") or ""),
+            questions=(msg.get("questions")
+                       if isinstance(msg.get("questions"), list) else None))
         return {"ok": ok, "detail": detail}
 
     # --- answering: the one routing point ----------------------------------
 
     async def chief_queue_answer(self, ask_id: str = "", option=0,
                                  text: str = "", group: str = "",
-                                 surface: str = "mac") -> tuple:
+                                 surface: str = "mac", parts=None) -> tuple:
         """The person answers a queued question, on the Mac or the phone.
         `(ok, detail)`. Exactly one of `option` (1-based) or `text` for an
         `ask_id`; or a `group`, which answers each of its bulk-answerable
         items with option 1. The item is taken out and saved **before** it is
         routed, so a crash cannot deliver twice, and put back if the route
-        refuses (`_queue_route`). The words never reach analytics, the diary
+        refuses (`_queue_route`). An item of several questions takes `parts`,
+        one `(option, text)` per part, and nothing less; a plain `option` or
+        `text` on it is refused. The words never reach analytics, the diary
         or a log line."""
         surface = "phone" if surface == "phone" else "mac"
         ask_id = str(ask_id or "").strip()
@@ -1726,7 +2053,9 @@ class ChiefMixin:
         if group:
             if ask_id or option or text:
                 return False, "answer one question or one group, not both"
-            asks = chief.queue_order(state.get("open_asks") or [])
+            snoozed = state.get("snoozed") or {}
+            asks = chief.queue_order([a for a in state.get("open_asks") or []
+                                      if a.get("id") not in snoozed])
             bulk = chief.group_bulk_ids(asks)
             members = [a for a in asks if a.get("id") in bulk
                        and chief._group_of(a) == group]
@@ -1745,6 +2074,18 @@ class ChiefMixin:
             return True, f"answered {done}" + (f"; {last}" if last else "")
         if not ask_id or len(ask_id) > 64:
             return False, "say which question"
+        if parts is not None:
+            if option or text:
+                return False, "answer every part, not one answer"
+            item = next((a for a in state.get("open_asks") or []
+                         if a.get("id") == ask_id), None)
+            if item is None:
+                return False, "that question is no longer waiting"
+            picks = self._queue_picks(item, parts)
+            if isinstance(picks, str):
+                return False, picks
+            return await self._queue_answer_item(
+                item, 0, "", surface, picks=picks)
         if bool(option) == bool(text):
             return False, "pick one of the options or type an answer, not both"
         if text:
@@ -1759,20 +2100,70 @@ class ChiefMixin:
             return False, "that question is no longer waiting"
         return await self._queue_answer_item(item, option, text, surface)
 
+    @staticmethod
+    def _queue_picks(item: dict, parts):
+        """The per-part picks of a several-part answer as a list of
+        `(option, text)`, or the refusal's words. Every part needs exactly
+        one of an option within it or a one-line text."""
+        questions = item.get("questions") or []
+        if not questions:
+            return "that question has one part; pick one of its options"
+        every = "answer every part"
+        if (not isinstance(parts, (list, tuple))
+                or len(parts) != len(questions)):
+            return every
+        picks = []
+        for part, pick in zip(questions, parts):
+            try:
+                option, text = pick
+                option = int(option or 0)
+                text = str(text or "").strip()
+            except (TypeError, ValueError):
+                return every
+            if bool(option) == bool(text):
+                return every
+            if option and not 1 <= option <= len(part["options"]):
+                return every
+            if text:
+                if len(text) > chief.MAX_ANSWER_CHARS:
+                    return (f"keep each answer under "
+                            f"{chief.MAX_ANSWER_CHARS} characters")
+                if any(ord(c) < 32 or ord(c) == 127 for c in text):
+                    return "each answer must be one line"
+            picks.append((option, text))
+        return picks
+
     async def _queue_answer_item(self, item: dict, option: int, text: str,
-                                 surface: str, bulk: bool = False) -> tuple:
+                                 surface: str, bulk: bool = False,
+                                 picks=None) -> tuple:
         state = self._chief_state()
-        answer = chief.answer_words(item, option, text)
+        questions = item.get("questions") or []
+        if questions and picks is None:
+            if not bulk:
+                return False, ("This question has several parts. Answer it "
+                               "on the Mac or update the phone.")
+            picks = [(1, "")] * len(questions)
+        if picks is not None:
+            answer = chief.multi_answer_text(questions, picks)
+        else:
+            answer = chief.answer_words(item, option, text)
         if not answer:
             return False, "that is not one of its options"
+        if picks is not None and len(
+                chief.multi_reply_text(len(questions), answer)
+        ) > self.MAX_REPLY_CHARS:
+            return False, "keep the answers shorter: they must fit one reply"
         asks = state.get("open_asks") or []
         if item not in asks:
             return False, "that question is no longer waiting"
         position = asks.index(item)
-        stand_by = (not text and 1 <= option <= len(item.get("options") or [])
+        stand_by = (picks is None and not text
+                    and 1 <= option <= len(item.get("options") or [])
                     and item["options"][option - 1].get("label") == chief.STAND_BY)
         asks.remove(item)
         ident = item.get("id")
+        was_snoozed = ident in (state.get("snoozed") or {})
+        until = state.setdefault("snoozed", {}).pop(ident, None)
         answering = state.setdefault("answering", set())
         answering.add(ident)           # the cards sweep must not re-derive it
         self._queue_save()
@@ -1790,6 +2181,8 @@ class ChiefMixin:
                 asks = state.setdefault("open_asks", [])
                 if not any(a.get("id") == ident for a in asks):
                     asks.insert(min(position, len(asks)), item)
+                if until is not None:
+                    state.setdefault("snoozed", {})[ident] = until
                 self._queue_save()
             self._notify_board()
             return False, detail
@@ -1797,8 +2190,13 @@ class ChiefMixin:
             self.track_event("queue_item_answered", {
                 "surface": surface, "lane": str(item.get("lane") or ""),
                 "source": str(item.get("source") or ""),
-                "recommended": bool(not text and option == 1),
-                "other": bool(text), "bulk": bool(bulk),
+                "recommended": (all(o == 1 for o, _t in picks)
+                                if picks is not None
+                                else bool(not text and option == 1)),
+                "other": (any(bool(t) for _o, t in picks)
+                          if picks is not None else bool(text)),
+                "bulk": bool(bulk),
+                "parts": len(questions) or 1, "was_snoozed": was_snoozed,
                 "age_minutes": max(0, int((time.time()
                                            - float(item.get("at") or 0)) / 60))})
         except Exception:
@@ -1831,6 +2229,9 @@ class ChiefMixin:
                 return True, "standing by"
             if not bob:
                 return False, "the Chief Agent is not open"
+            if item.get("questions"):
+                return await self.reply_to_session(
+                    bob, chief.multi_reply_text(len(item["questions"]), answer))
             return await self.reply_to_session(
                 bob, chief.next_answer_text(question, answer))
         target = str(item.get("target") or "mission")
@@ -1873,6 +2274,7 @@ class ChiefMixin:
             if bucket == "running":
                 if not self._turn_parked_over(sid):
                     d["seen_working"] = True
+                    d.pop("still_at", None)
                     continue
                 # Its turn ended parked on background work (the bucket keeps
                 # drawing it as working): the report is in once the words
@@ -1880,17 +2282,36 @@ class ChiefMixin:
                 if not (words and words != d.get("before")):
                     continue
                 d["seen_working"] = True
-            if d.get("seen_working") or (words and words != d.get("before")):
-                state["delegations"].pop(sid, None)
-                state["asked"][sid] = words
-                if words:
-                    lines.extend(self._delegate_lines(
-                        d.get("target", "mission"), words, d.get("label", "")))
-                    if chief.asks(words):
-                        self._chief_ask_open(
-                            state, sid, d.get("target", "mission"),
-                            d.get("label", ""), words, now)
-                        self._chief_ask_carry(state, sid, words, "delegation")
+            if not (words and words != d.get("before")):
+                # The turn ended on the words it held before: no report. Give
+                # the transcript a moment, then close the hand-off silently.
+                if d.get("seen_working") and bucket != "running":
+                    still = d.setdefault("still_at", now)
+                    if now - float(still) >= chief.ANSWER_SETTLE_SECONDS:
+                        state["delegations"].pop(sid, None)
+                        self._chief_repeat_dropped("answer")
+                continue
+            state["delegations"].pop(sid, None)
+            submits = d.get("submits")
+            if submits is not None and int(
+                    (self.__dict__.get("_prompt_submits") or {}).get(sid, 0)
+            ) > int(submits) + 1:
+                # A later turn (the Lead's own check-in, or the person typing
+                # to it) has replaced the reply to the Chief's message.
+                logger.info("a Lead's later turn superseded its reply to "
+                            "the Chief Agent (%s)", sid[:8])
+                self._chief_repeat_dropped("tick")
+                continue
+            state["asked"][sid] = words
+            made, asked = self._chief_report_lines(
+                state, sid, d.get("target", "mission"), words,
+                d.get("label", ""))
+            lines.extend(made)
+            if asked:
+                self._chief_ask_open(
+                    state, sid, d.get("target", "mission"),
+                    d.get("label", ""), words, now)
+                self._chief_ask_carry(state, sid, words, "delegation")
         return lines
 
     def _chief_ask_carry(self, state: dict, sid: str, words: str,
@@ -1918,6 +2339,31 @@ class ChiefMixin:
                                            label))
         lines.append(chief.ask_line(target, words, label))
         return lines
+
+    def _chief_report_lines(self, state: dict, sid: str, target: str,
+                            words: str, label: str) -> tuple:
+        """`(lines, ask_emitted)`: the report and its question for Bob each on
+        a line of its own. A reply Bob already has (`reported`) and a
+        question already told for this tab (`told`) are held back."""
+        b = chief.ask_block(words)
+        report = words if b is None else words[:b.report_end]
+        lines = []
+        if report.strip():
+            digest = chief.report_digest(report)
+            seen = state.setdefault("reported", {}).setdefault(sid, [])
+            if digest in seen:
+                self._chief_repeat_dropped("answer")
+            else:
+                lines.append(chief.answer_line(target, report, label))
+                seen.append(digest)
+                del seen[:-chief.MAX_REPORTED_PER_TAB]
+        if b is None:
+            return lines, False
+        if self._chief_is_told(state, sid, chief.ask_digest(words)):
+            self._chief_repeat_dropped("question")
+            return lines, False
+        lines.append(chief.ask_line(target, words, label))
+        return lines, True
 
     def _chief_asks(self, state: dict, baseline: bool = False,
                     now: float = 0.0) -> list:
@@ -1949,11 +2395,17 @@ class ChiefMixin:
                 if not chief.asks(words):
                     continue
                 digest = chief.ask_digest(words)
+                # One question reaches him once per tab, whatever the report
+                # above it says today (a Lead's check-in rewrites the report
+                # and repeats the question).
+                if self._chief_is_told(state, sid, digest):
+                    if not baseline:
+                        self._chief_repeat_dropped("question")
+                    continue
                 if baseline:
                     if seed:
                         state.setdefault("delivered", {})[sid] = digest
-                        continue
-                    if state.setdefault("delivered", {}).get(sid) == digest:
+                        self._chief_mark_told(state, sid, digest, save=False)
                         continue
                     idle = row.get("idle_seconds")
                     if isinstance(idle, (int, float)) and \
@@ -1974,6 +2426,7 @@ class ChiefMixin:
             (getattr(self, "_board_state", None) or {}).get("cards") or [])
         self._chief_asks_sweep(state, now, bob)
         self._queue_cards_sweep(state, now)
+        self._queue_snooze_sweep(state, now)
         skip = self._mission_session_ids() | ({bob} if bob else set())
         wait = chief.waiting_marks(
             getattr(self, "_agents_snapshot_cache", None) or {}, skip=skip)
@@ -2063,19 +2516,42 @@ class ChiefMixin:
         return bool(ok)
 
     def _chief_nudge(self) -> None:
-        """A new agents snapshot while a delegation of Bob's is out: look now
-        rather than at the next tick, so the delegate's answer reaches him
-        seconds after its turn ends, not up to `TICK_SECONDS` later. On the
-        loop only (the snapshot push is)."""
+        """Something happened (a new agents snapshot, a board publish): look
+        now. On the loop only (both pushes are)."""
         wake = self.__dict__.get("_chief_wake")
-        if wake is not None and self._chief_state()["delegations"]:
+        if wake is not None:
             wake.set()
 
+    def _chief_wait_seconds(self, now: float):
+        """How long the briefer may sleep without an event: `None` (until
+        one) while nothing waits; else until gathered lines are due (a
+        refused typing retried every `TICK_SECONDS`) or a hand-off whose turn
+        ended on old words is to be closed."""
+        state = self._chief_state()
+        waits = []
+        if state["lines"]:
+            if any(str(line).startswith(chief.AT_ONCE_MARKS)
+                   for line in state["lines"]):
+                left = 0.0
+            else:
+                hold = (chief.URGENT_SECONDS if state["urgent"]
+                        else chief.DIGEST_SECONDS)
+                left = float(state["sent_at"] or 0) + hold - now
+            waits.append(max(chief.TICK_SECONDS, left))
+        for d in state["delegations"].values():
+            if d.get("still_at"):
+                waits.append(max(1.0, float(d["still_at"])
+                                 + chief.ANSWER_SETTLE_SECONDS - now))
+        return min(waits) if waits else None
+
     async def _chief_briefer(self) -> None:
-        """The briefing clock. Only in the run path. A pass every
-        `TICK_SECONDS`, or sooner when `_chief_nudge` wakes it."""
+        """The briefing's look. Only in the run path. A pass when something
+        happens (`_chief_nudge`: the agents snapshot, the board publish);
+        a clock runs only while lines wait to go out or to be retried."""
         wake = self.__dict__["_chief_wake"] = asyncio.Event()
         while True:
+            # Cleared before the pass: a wake raised while it runs is kept.
+            wake.clear()
             try:
                 await self._chief_pass(time.time())
             except asyncio.CancelledError:
@@ -2083,10 +2559,13 @@ class ChiefMixin:
             except Exception:
                 logger.warning("chief briefing pass failed; continuing",
                                exc_info=True)
-            wake.clear()
+            wait = self._chief_wait_seconds(time.time())
             try:
-                await asyncio.wait_for(wake.wait(), chief.TICK_SECONDS)
-                # A burst of snapshots is one look, not one look each.
+                if wait is None:
+                    await wake.wait()
+                else:
+                    await asyncio.wait_for(wake.wait(), wait)
+                # A burst of events is one look, not one look each.
                 await asyncio.sleep(chief.WAKE_SETTLE_SECONDS)
             except asyncio.TimeoutError:
                 pass

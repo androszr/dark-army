@@ -361,7 +361,7 @@ struct BrandBar: View {
                 .buttonStyle(.plain)
                 .clickable()
                 .accessibilityLabel(spoken)
-                .accessibilityHint("Opens Inbox")
+                .accessibilityHint(BrandBarRules.tallyHint)
         } else {
             capsule.accessibilityElement(children: .combine)
                 .accessibilityLabel(spoken)
