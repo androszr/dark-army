@@ -1843,8 +1843,8 @@ class ChiefMixin:
                            surface: str = "mac") -> tuple:
         """The person puts a Blocking or Risky question off (`hour`,
         `morning`) or brings it back (`wake`). `(ok, detail)`; the detail is
-        the local return time, or `back`. A Next is refused: it lapses on its
-        own. The item is looked up again at the moment of the press, so a
+        the local return time, or `back`. A legacy Next is refused: the sweep
+        retires it. The item is looked up again at the moment of the press, so a
         press aimed at a snapshot that has moved on is refused. The words
         never reach analytics. Snoozing a snoozed item resets its time."""
         ask_id = str(ask_id or "").strip()

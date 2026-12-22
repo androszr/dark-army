@@ -599,7 +599,7 @@ analytics, the diary or a log line.
 A Blocking or Risky item can be put off: `chief_queue_snooze(id, choice)`,
 `choice` one of `hour` (an hour), `morning` (the next 09:00 local, today's
 when it is before 05:00; `chief.snooze_until`) or `wake` (Bring back now). A
-Next is refused: it lapses on its own. The daemon owns the choices and their
+legacy Next is refused: the sweep retires it. The daemon owns the choices and their
 words (`chief.SNOOZE_CHOICES`, on the wire as
 `mission.chief_queue_snooze_choices`) and the return time; the clients only
 format "back at HH:mm". The snooze is `state["snoozed"]`, `{item id: epoch}`,

@@ -1147,7 +1147,7 @@ def load_snoozes(path) -> dict:
 #: (Bring back now) is a third key the clients draw themselves.
 SNOOZE_CHOICES = (("hour", "For an hour"),
                   ("morning", "Until tomorrow morning"))
-#: Only these lanes are snoozed: a Next lapses on its own.
+#: Only these lanes are snoozed: a legacy Next is retired by the sweep.
 SNOOZE_LANES = ("blocking", "risky")
 SNOOZE_HOUR_SECONDS = 3600
 #: Local hour "tomorrow morning" returns at; before 05:00 it is today's.
