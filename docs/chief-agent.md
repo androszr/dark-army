@@ -26,7 +26,7 @@ that happens below him. He never writes code.
   - `chief.AGENT_NAME` is `chief-agent` and `chief.DISPLAY_NAME` is his
     display name.
   - `chief.OPENING_PROMPT` asks for an introduction, a first briefing and
-    the `Next` interview (`chief.NEXT_QUESTION`).
+    the rule for asking (`chief.ASK_RULE`): say what changed and stop.
   - `chief.allowed_tools` is Lead Agents' grant plus the whole Dark Army
     channel server (`mcp__dark-army`).
 - **The record and the snapshot.** The extras entry carries `chief: true`.
@@ -160,7 +160,7 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   STOP, a conflict or a failed check stays the person's. The verb stays
   his, but his brief does not press it: by design he hands Review & merge
   to Lead Agents with `dark_army_delegate`, only on the person's word (their
-  pick in a `Next` interview counts), and reports that hand-off as the
+  pick on one of his questions, or a numbered step they chose, counts), and reports that hand-off as the
   normal route, never as a missing tool. **Lead Agents presses it**: the
   daemon's gate (`_may_review_merge`) lets Bob and every Lead Agents tab on
   Claude through and refuses Support Agents and every other session (20 Dec
@@ -307,7 +307,7 @@ briefer keeps no idle clock of its own. One runs only while lines are gathered
 (`ANSWER_SETTLE_SECONDS`). The agents snapshot is still re-pushed on the
 daemon's slow refresh (`SNAPSHOT_REFRESH_SECONDS`, `_snapshot_refresher`), and
 each push is a look: that is what brings the time-based lines due (an idle
-Lead, a run place held, a Next expiring, a queue reminder); a look that finds
+Lead, a run place held, a queue reminder); a look that finds
 nothing new sends nothing. The event is cleared before a pass, and a pass
 never wakes itself.
 `chief.diff` turns what changed into lines:
@@ -356,7 +356,7 @@ coordinates has a session waiting on the person. After
 exist (`chief.unplanned_prep`: the top three by priority), the next briefing
 names the tab, those cards and the run queue's length once per idle stretch;
 the stretch re-arms only after the tab has worked again. The line is an offer
-for his `Next` question: planning (`/buildidea` through `dark_army_delegate`),
+for his reply's numbered steps: planning (`/buildidea` through `dark_army_delegate`),
 never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
 
 **Held run places** (`⏏`, 21 Dec 2026). A card in In progress whose
@@ -422,24 +422,24 @@ the person gave the tab, else `main tab` or, only while no face is assigned
 yet, `tab <id>`. The id stays the entry's `tab`, which the tools address;
 `tab` also takes the name, any case, when one tab wears it.
 
-## Every status ends in a queued Next
+## He asks only on a real decision
 
-After every status he gives, Bob files what next with `dark_army_queue_ask`
-(lane `next`). That covers the opening briefing, each `BRIEFING` and any
-"what is going on". The filing offers one question and up to three concrete
-next steps he proposes, his recommendation first: review & merge a finished
-card, start a card, or hand something to Lead Agents or Support Agents. The
-last option is always **Stand by for now** (`chief.STAND_BY`), added when he
-leaves it out. `chief.NEXT_QUESTION` carries the rule in the opening prompt
-and in every `BRIEFING` line (`chief.render`), `chief.STATUS_LINE` in the
-**Status & next** button, and the brief states it. The status is written as
-reply text before the filing: words only in his thinking never reach the chat
-(`chief.NEXT_QUESTION`; the chat shows them labelled as a fallback,
-`docs/comm-composer.md`). Nothing opens over the person's work: the pop-up is
-denied to him, so a status no longer lands on Needs you as a dialog. The
-person's pick is typed into his chat as `chief.next_answer_text` and is their
-word; **Stand by for now** types nothing and settles the item. A briefing made
-only of `↩` lines for answers from the queue needs no new Next.
+An update says what changed and stops. `chief.ASK_RULE` carries the rule in
+the opening prompt and in every `BRIEFING` head (`chief.render`); the brief
+states it. He files a question with `dark_army_queue_ask` (lane `blocking`,
+or `risky` for spending, deleting or publishing, his recommendation first)
+only when the person must decide: a STOP, a conflict or failed check, or a
+question a card or delegate cannot settle. He never files next steps or a
+stand-by offer, never asks again about what was answered or handed off, and
+never uses the pop-up (denied to him). A `next` filing is refused with
+`chief.NEXT_REFUSAL`, which backstops a tab opened before the rule changed.
+The update is written as reply text: words only in his thinking never reach
+the chat (the chat shows them labelled as a fallback, `docs/comm-composer.md`).
+**Status & next** (`chief.STATUS_LINE`, the plain ending) answers in his reply
+with a numbered list of up to three steps the **Go** chip accepts, never a
+queue entry. `chief.OPENING_INTRO`, the opening prompt's fixed first
+sentence, is what his row's name skips, so a tab opened on any older opening
+prompt keeps its name.
 
 ## Surfaces
 
@@ -544,8 +544,8 @@ re-derives a lane. The phone's Lock Screen card carries a closed summary of it
 `docs/transport-contract.md`, *The Lock Screen card says how many questions
 wait*.
 
-**Sources.** `chief`: his own Next, filed with `dark_army_queue_ask`
-(`chief_queue_file`; one open Next, a new one replaces it). `delegate`: a
+**Sources.** `chief`: a decision he files with `dark_army_queue_ask`
+(`chief_queue_file`). `delegate`: a
 Lead's or Support's closing `Question for the Chief Agent:` block
 (`chief.ask_block`, `chief.parse_ask`: the question and at most four numbered
 options), queued wherever `chief.ask_line` is emitted, never in the baseline
@@ -558,15 +558,15 @@ pass, whether or not he is open, and never written to the file.
 **Lanes** (`chief.lane_for`, the daemon decides). A card is `blocking`; a
 delegate's question is `risky` when it names spending, deleting or publishing
 (`chief.RISKY_WORDS`, whole words), else `blocking`; his own filing takes the
-lane he gives (default `next`). `chief.queue_order`: `blocking`, `risky`,
+lane he gives, `blocking` or `risky` (default `blocking`; `next` is read and
+drawn only for items filed before 22 Dec 2026). `chief.queue_order`: `blocking`, `risky`,
 `next`; inside a lane the groups by their oldest item (a group is the same
 asker or the same card), oldest first inside a group. `group_bulk` is true on
 every item of a group of two or more where each has an option and the lane is
 not `risky`.
 
-**Lapse and reminders.** A Next lapses after `chief.NEXT_EXPIRY_SECONDS`
-(four hours), when a newer one replaces it or while he is absent; that counts
-as "stand by" and nothing is done (`queue_item_expired`). A Blocking or Risky
+**Lapse and reminders.** A legacy Next is retired on the first pass
+(`queue_item_expired`, `retired`); nothing is done. A Blocking or Risky
 item never answers itself: after `chief.QUEUE_REMIND_SECONDS` (a day) he is
 told once (`chief.queue_remind_line`, `⏳`). A delegate item settles when its
 asker runs again or its row is gone; "gone" counts only after the first
@@ -583,7 +583,7 @@ of `option` (1-based) or `text` (1 to 1000 characters, one line), or a `group`
 (each `group_bulk` item with option 1). The item is taken out and the file
 saved **before** it is routed, then `_queue_route`, **the one routing point**,
 delivers it, and a refusal puts the item back. A card goes through
-`answer_card_decision` with the stored question; his own Next is typed into
+`answer_card_decision` with the stored question; his own question is typed into
 his chat (`chief.next_answer_text`; Stand by types nothing); a Lead's answer
 goes straight to that Lead (`chief.DELEGATE_ANSWER_ROUTE == "direct"`: its own
 conversation through `_delegate_send`, or its line when it is busy, with its
@@ -599,7 +599,7 @@ analytics, the diary or a log line.
 A Blocking or Risky item can be put off: `chief_queue_snooze(id, choice)`,
 `choice` one of `hour` (an hour), `morning` (the next 09:00 local, today's
 when it is before 05:00; `chief.snooze_until`) or `wake` (Bring back now). A
-Next is refused: it lapses on its own. The daemon owns the choices and their
+legacy Next is refused: the sweep retires it. The daemon owns the choices and their
 words (`chief.SNOOZE_CHOICES`, on the wire as
 `mission.chief_queue_snooze_choices`) and the return time; the clients only
 format "back at HH:mm". The snooze is `state["snoozed"]`, `{item id: epoch}`,

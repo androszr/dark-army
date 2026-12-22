@@ -1245,27 +1245,23 @@ DELEGATE_TOOL = {
 }
 
 #: **This files one question in the person's queue**, and only the Chief
-#: Agent may call it: his "what next" after a status goes here, never in a
-#: pop-up. It writes one item to Dark Army's own list and types nothing; the
-#: daemon resolves the caller from the port, never from the message.
+#: Agent may call it: a real decision goes here, never in a pop-up, and
+#: never a "what next". It writes one item to Dark Army's own list and
+#: types nothing; the daemon resolves the caller from the port, never from the message.
 QUEUE_ASK_TOOL = {
     "name": QUEUE_ASK_TOOL_NAME,
     "description": (
-        "File one question in the person's question queue, which they "
-        "answer on the Mac or the phone when it suits them. Only the Chief "
-        "Agent may call it. End each status with one filing in lane "
-        "'next': a question and up to three concrete next steps, your "
-        "recommendation first; 'Stand by for now' is added as the last "
-        "option when it is missing. A new 'next' replaces your open one, "
-        "and an unanswered one lapses after four hours as a stand by. "
-        "The answer comes back typed into your chat; never ask it again, "
-        "and never open a pop-up with AskUserQuestion, which is denied to "
-        "you. A briefing made only of \u21a9 answers from the queue needs "
-        "no new filing. Related questions the person should answer in one "
+        "File one question in the person's question queue, only when they "
+        "must decide: a STOP, a conflict or failed check, a question a card "
+        "or delegate cannot settle, or spending, deleting or publishing "
+        "(lane 'risky'). Your recommendation first. Never file next steps "
+        "or a stand-by offer: put those in your reply; a 'next' filing is "
+        "refused. The answer comes back typed into your chat; never ask it "
+        "again, and never open a pop-up with AskUserQuestion, which is "
+        "denied to you. Related questions the person should answer in one "
         "go (up to four) go in ONE call: give 'questions' instead of "
-        "'question', each with a short header and 2 to 4 options, in lane "
-        "'blocking' or 'risky'; a 'next' filing takes 'question' only. "
-        "Give exactly one of 'question' or 'questions'. A line starting "
+        "'question', each with a short header and 2 to 4 options. Give "
+        "exactly one of 'question' or 'questions'. A line starting "
         "\U0001f4a4 means the person put a question off: do not ask it "
         "again."
     ),
@@ -1313,8 +1309,8 @@ QUEUE_ASK_TOOL = {
                     "required": ["label"],
                 },
             },
-            "lane": {"type": "string", "enum": ["next", "blocking", "risky"],
-                     "description": "Default 'next'."},
+            "lane": {"type": "string", "enum": ["blocking", "risky"],
+                     "description": "Default 'blocking'."},
             "about": {"type": "string", "maxLength": 200,
                       "description": "One sentence of context."},
         },
@@ -3132,9 +3128,9 @@ class ChannelServer:
             if isinstance(o, dict):
                 options.append({"label": str(o.get("label") or "")[:80],
                                 "detail": str(o.get("detail") or "")[:160]})
-        lane = str(args.get("lane") or "next").strip().lower()
-        if lane not in ("next", "blocking", "risky"):
-            lane = "next"
+        lane = str(args.get("lane") or "blocking").strip().lower()
+        if lane not in ("blocking", "risky", "next"):
+            lane = "blocking"           # "next" goes on: the daemon refuses it
         reply = self.call_daemon({
             "type": "chief_queue_request",
             "port": self.port,

@@ -46,7 +46,7 @@ enum CommRules {
     /// `chief.STATUS_LINE`, word for word (`test_comm_rules.py`).
     static let chiefStatus: (label: String, question: String) = (
         label: "Status & next",
-        question: "Status and next: answer in at most twelve short lines. Open with the Tally line of the Bearings digest as it stands now, then each thing that needs me, most urgent first, one line each naming the card or the agent, then one line on what landed and one on what is underway. End by filing what next in my question queue with dark_army_queue_ask, lane next: up to three concrete next steps you propose, your recommendation first, and Stand by for now as the last option, then say in one line that they are in my queue. Never use AskUserQuestion.")
+        question: "Status and next: answer in at most twelve short lines. Open with the Tally line of the Bearings digest as it stands now, then each thing that needs me, most urgent first, one line each naming the card or the agent, then one line on what landed and one on what is underway. End with Next: a numbered list of up to three concrete steps you propose, your recommendation first and marked recommended, and Stand by for now last. Do not use AskUserQuestion for this; I will answer with a number or press Go.")
 
     /// The Chief Agent's buttons, in their row's order: Status & next
     /// first. `key` is the analytics value (`chief_chip_pressed`), the
