@@ -546,8 +546,8 @@ def test_a_card_revision_is_never_evidence_before_sending():
     assert "return false" in body
     # And `settled(against:)` keeps the full test — there the Mac answered
     # 200, so the press demonstrably landed.
-    start = receipts.index("func settled(against snapshot: Snapshot)")
-    assert "Self.landed(" in receipts[start:start + 900]
+    start = receipts.index("func settled(against snapshot: Snapshot,")
+    assert "Self.landed(" in receipts[start:start + 1100]
 
 
 def test_a_refusal_the_person_read_is_not_filed_as_pending():

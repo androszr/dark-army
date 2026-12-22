@@ -153,6 +153,10 @@ struct Receipt: Identifiable, Codable, Equatable {
     /// never raises the sheet again for a press the person already
     /// authorised. Tolerant default false: an older record prompts.
     var authorised: Bool = false
+    /// The Mac's time on the picture that closed an accepted queue answer:
+    /// an older picture that still lists the question is not asking again
+    /// (`ChiefQueueSend`). `0`, the default, holds nothing.
+    var landedStamp: Double = 0
 
     enum State: String, Codable {
         /// Written down at the press, never yet attempted. The queue's own
@@ -193,7 +197,7 @@ struct Receipt: Identifiable, Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id, action, scope, fields, state, createdAt, acceptedAt
         case attempts, lastError, heldUntil, retryDelay, effect, pairingToken
-        case authorised, refusalCode
+        case authorised, refusalCode, landedStamp
     }
 
     init(id: String, action: String, scope: String, fields: [String: String],
@@ -231,6 +235,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         pairingToken = c.value(.pairingToken, "")
         authorised = c.value(.authorised, false)
         refusalCode = c.value(.refusalCode, "")
+        landedStamp = c.value(.landedStamp, 0)
     }
 
     /// Still inside a refusal's backoff window.
@@ -456,12 +461,17 @@ final class ReceiptLedger: ObservableObject {
     /// with RETRY rather than vanishing with no mark, no note and no row.
     nonisolated static let faceNeededLine =
         "Face ID or your passcode is needed to act from away."
+    /// An accepted queue press whose question a picture asked for
+    /// afterwards still lists.
+    nonisolated static let queueStillListedLine =
+        "The Mac still lists this question, so it may not have your answer. "
+        + "Answer it again if it still needs one."
     /// The sentences the phone writes on a `.stuck` record itself. Every
     /// other `lastError` is the Mac's, which is what `statusWord` reads as
     /// a refusal.
     nonisolated static let phoneAuthored: Set<String> = [
         stuckLine, gaveUpLine, tooOldLine, otherPairingLine, faceNeededLine,
-        groupGrewLine, groupGrewAgainLine,
+        queueStillListedLine, groupGrewLine, groupGrewAgainLine,
         notReplayedLine,
     ]
     /// Verbs a lost reply must never replay: a rebuild banked and re-sent
@@ -541,9 +551,11 @@ final class ReceiptLedger: ObservableObject {
     }
     /// The Mac's refusals that, for a question it no longer lists, mean the
     /// press's goal is already met (`daemon_chief.py`, byte for byte).
+    nonisolated static let queueGroupGoneRefusal =
+        "nothing in that group can be answered together"
     nonisolated static let queueGoneRefusals: Set<String> = [
         "that question is no longer waiting",
-        "nothing in that group can be answered together",
+        queueGroupGoneRefusal,
         "that question is not snoozed",
     ]
 
@@ -774,14 +786,15 @@ final class ReceiptLedger: ObservableObject {
     /// The goal — "the store holds my save" — is met at the number the
     /// Mac names, so the effect is lowered to it and the next frame
     /// closes the record.
-    func accept(_ id: String, revision: Int? = nil) {
+    func accept(_ id: String, revision: Int? = nil,
+                now: Double = Date().timeIntervalSince1970) {
         note(id) {
             if case .cardRevision(let cardId, let atLeast) = $0.effect,
                let revision, revision < atLeast {
                 $0.effect = .cardRevision(cardId: cardId, atLeast: revision)
             }
             $0.state = $0.effect == .none ? .done : .accepted
-            $0.acceptedAt = Date().timeIntervalSince1970
+            $0.acceptedAt = now
             $0.lastError = ""
             $0.heldUntil = 0
             $0.retryDelay = 0
@@ -812,9 +825,27 @@ final class ReceiptLedger: ObservableObject {
     /// control — so the person has read it and a second copy in PENDING is
     /// noise that buries the row that matters. A **resend** had no screen
     /// behind it: nobody saw that answer, so it stays listed.
+    ///
+    /// A queue press refused as "gone" is not a failure yet: it is what a
+    /// resend meets when the first reply was lost. It reads as accepted, and
+    /// `settled` closes it or fails it on a later picture.
+    /// A group's refusal is read so only on a resend: a first send refused
+    /// that way had nothing go out, and says so at once.
     func refuse(_ id: String, detail: String, surfaced: Bool = false,
-                refusal: String = "") {
+                refusal: String = "",
+                now: Double = Date().timeIntervalSince1970) {
         note(id) {
+            if Self.queueVerbs.contains($0.action),
+               Self.queueGoneRefusals.contains(detail),
+               detail != Self.queueGroupGoneRefusal || $0.attempts > 1 {
+                $0.state = .accepted
+                $0.acceptedAt = now
+                $0.lastError = ""
+                $0.refusalCode = ""
+                $0.heldUntil = 0
+                $0.retryDelay = 0
+                return
+            }
             // A refusal that says the press's goal is already met — the
             // item it would acknowledge is no longer waiting, or the Mac
             // named it `already` — is not a press to retry: the record
@@ -847,7 +878,8 @@ final class ReceiptLedger: ObservableObject {
     /// call it) stay silent; a refusal saying the goal is already met is no
     /// failure and taps nothing.
     func tapRefusal(_ detail: String, refusal: String = "") {
-        if !Self.goalAlreadyMet(detail) && refusal != "already" { Haptics.error() }
+        if !Self.goalAlreadyMet(detail) && refusal != "already"
+            && !Self.queueGoneRefusals.contains(detail) { Haptics.error() }
     }
 
     /// A transport failure leaves the receipt in `sent` — the press may have
@@ -939,6 +971,7 @@ final class ReceiptLedger: ObservableObject {
         again.heldUntil = 0
         again.retryDelay = 0
         again.acceptedAt = 0
+        again.landedStamp = 0
         // The ceiling is per press, and a person's RETRY *is* a new press.
         again.attempts = 0
         // And a new press is asked for the face again. The check that
@@ -952,6 +985,14 @@ final class ReceiptLedger: ObservableObject {
         // older than `replayWindow` closed on `tooOldLine` again, 4 Oct 2026.
         again.createdAt = now
         receipts[index] = again
+        persist()
+    }
+
+    /// The Mac's clock stepped back: a stamp taken on the old one would hold
+    /// every newer picture as older.
+    func forgetLandedStamps() {
+        guard receipts.contains(where: { $0.landedStamp != 0 }) else { return }
+        for index in receipts.indices { receipts[index].landedStamp = 0 }
         persist()
     }
 
@@ -985,9 +1026,15 @@ final class ReceiptLedger: ObservableObject {
     /// Close every accepted receipt whose effect the snapshot now shows, and
     /// call `stuck` the ones past `effectDeadline`. Driven at poll cadence
     /// from the existing `pruneSettling…` call sites.
-    func settled(against snapshot: Snapshot) {
+    ///
+    /// `askedAt` is when the picture was asked for, on the phone's clock (`0`
+    /// for a push). Only a picture asked for after the Mac accepted the press
+    /// can fail it: an older one proves nothing, so a push may confirm and
+    /// never fails.
+    func settled(against snapshot: Snapshot,
+                 askedAt: Double = .greatestFiniteMagnitude,
+                 now: Double = Date().timeIntervalSince1970) {
         guard !receipts.isEmpty else { return }
-        let now = Date().timeIntervalSince1970
         var changed = false
         for index in receipts.indices {
             if Self.queueAlreadyGone(receipts[index], in: snapshot)
@@ -1001,11 +1048,19 @@ final class ReceiptLedger: ObservableObject {
             if Self.landed(receipts[index].effect, in: snapshot)
                 || Self.holdExpired(receipts[index], now: now) {
                 receipts[index].state = .done
+                if receipts[index].action == PhoneActions.chiefQueueAnswer {
+                    receipts[index].landedStamp = snapshot.generatedAt
+                }
                 changed = true
             } else if receipts[index].acceptedAt > 0,
-                      now - receipts[index].acceptedAt > Self.effectDeadline {
+                      now - receipts[index].acceptedAt > Self.effectDeadline,
+                      askedAt >= receipts[index].acceptedAt {
                 receipts[index].state = .stuck
-                receipts[index].lastError = Self.stuckLine
+                if case .queueItem = receipts[index].effect {
+                    receipts[index].lastError = Self.queueStillListedLine
+                } else {
+                    receipts[index].lastError = Self.stuckLine
+                }
                 changed = true
             }
         }

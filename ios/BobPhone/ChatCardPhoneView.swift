@@ -295,13 +295,26 @@ struct ChatCardPhoneView: View {
                 words("\u{2713} \(pick.label)", Theme.faint)
             case .refused(let refusal):
                 options(key: key, written: written, cut: cut, entry: entry, note: note)
-                words(refusal, Theme.attention)
+                // A press still going out, or since confirmed, is no refusal.
+                if ChiefQueueSend.showsHeldRefusal(
+                    itemId: entry?.id, receipts: client.receipts.receipts,
+                    pictureStamp: client.snapshot.generatedAt) {
+                    words(refusal, Theme.attention)
+                }
             case nil:
                 options(key: key, written: written, cut: cut, entry: entry, note: note)
             }
         }
         // An answered card greys out and keeps the pick.
         .opacity(answered(key) ? 0.6 : 1)
+    }
+
+    /// The record of an answer to this question, the queue's own reading.
+    private func queueState(_ entry: CommChat.QueueEntry?) -> ChiefQueueSend.State {
+        guard let entry else { return .idle }
+        return ChiefQueueSend.state(itemId: entry.id,
+                                    receipts: client.receipts.receipts,
+                                    pictureStamp: client.snapshot.generatedAt)
     }
 
     private func answered(_ key: String) -> Bool {
@@ -315,9 +328,13 @@ struct ChatCardPhoneView: View {
     private func options(key: String, written: [CommChat.ShapeOption], cut: Bool,
                          entry: CommChat.QueueEntry?, note: String) -> some View {
         if let entry {
+            let record = queueState(entry)
             ForEach(Array(entry.options.enumerated()), id: \.offset) { index, option in
                 optionButton(key: key, entry: entry, index: index, option: option)
+                    .disabled(record.isSending)
+                    .opacity(record.isSending ? 0.6 : 1)
             }
+            if case .sending(let word, _) = record { words(word, Theme.faint) }
             words(CommChat.otherAnswersLine, Theme.faint)
         } else {
             ForEach(Array(written.enumerated()), id: \.offset) { index, option in
@@ -349,7 +366,10 @@ struct ChatCardPhoneView: View {
                     let result = await client.post(action: PhoneActions.chiefQueueAnswer,
                                                    fields: ["id": id, "option": String(number)],
                                                    scope: ReceiptLedger.queueScope(id))
-                    return result.ok ? "" : result.detail
+                    // "No longer waiting" is a lost reply, not a failure.
+                    return result.ok
+                        || ReceiptLedger.queueGoneRefusals.contains(result.detail)
+                        ? "" : result.detail
                 },
                 sent: { PhoneAnalytics.shared.chatCardAction(kind: "question", action: "option") })
         } label: {
