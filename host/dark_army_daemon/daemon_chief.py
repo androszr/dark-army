@@ -1008,7 +1008,10 @@ class ChiefMixin:
         ok, detail = await self._delegate_hand_free(
             session_id, target, taker, item["text"])
         if not ok:
-            # Back where it was, at its place in the line.
+            # Back where it was, at its place in the line, but never ahead of
+            # a replacing hand-off that arrived meanwhile.
+            if line and line[0].get("now"):
+                place = max(place, 1)
             line.insert(place, item)
             self._chief_save_lines()
             logger.info("a waiting hand-off could not move to %s: %s",
@@ -1676,8 +1679,10 @@ class ChiefMixin:
         tab's line took the milestone, so a full line loses nothing."""
         coord = state.setdefault("coordinating", {})
         board_state = getattr(self, "_board_state", None)
-        # Before the board has been read, no card is "gone".
-        if not coord or not board_state or "cards" not in board_state:
+        # Before the board has been read, or while it cannot be, no card is
+        # "gone".
+        if (not coord or not board_state or "cards" not in board_state
+                or board_state.get("available") is False):
             return [], {}
         cards = {str(c.get("id")): c for c in board_state.get("cards") or ()
                  if isinstance(c, dict)}
