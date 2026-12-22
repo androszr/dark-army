@@ -495,6 +495,9 @@ START_ASK_TTL_SECONDS = 3600.0
 # branch a queued card waits on is already part of the trunk
 # (`_consider_pending_merges`).
 MERGE_PENDING_RECHECK_SECONDS = 60.0
+#: `claude_accounts_read` is counted at most once in this many seconds
+#: while its `first` stays the same (`claude_accounts_read`).
+CLAUDE_ACCOUNTS_TRACK_SECONDS = 60.0
 #: At most this many asks at once; a ninth is refused, not queued.
 MAX_START_ASKS = 8
 START_ASK_BY = "Lead Agents"
@@ -22405,6 +22408,54 @@ class BoardVerbsMixin:
             handoff_enabled=self.account_handoff_enabled,
             sessions_by_account=sessions, handing_off_by_account=handing,
             helpers_by_account=dict(self._helper_tally))
+
+    def claude_accounts_read(self, now=None) -> dict:
+        """`GET /api/claude-accounts`'s body: the ordered account folders
+        another app on this Mac may run `claude` on, by the launch rule
+        (`launch_accounts.caller_accounts`). In-memory state only, so it is
+        safe on the loop; folders and a room bool, never a reading, label or
+        credential. Any failure answers the switch-off shape, so the caller
+        keeps its own default (`docs/launch-accounts.md`, *Other apps on this
+        Mac ask which account*)."""
+        off = {"schema": launch_accounts.CALLER_SCHEMA, "enabled": False,
+               "accounts": []}
+        rows: list = []
+        try:
+            if self.launch_accounts_enabled:
+                readings = self.launch_account_readings(now)
+                rows = launch_accounts.caller_accounts(
+                    self._launch_accounts_ready(readings), readings,
+                    enabled=True, choice=self.launch_account_choice,
+                    ceiling=float(self.launch_account_five_hour_percent),
+                    seven_day_ceiling=float(
+                        self.launch_account_seven_day_percent),
+                    main_dir=os.path.realpath(os.path.expanduser("~/.claude")),
+                    now=now)
+        except Exception:
+            logger.warning("claude accounts read failed", exc_info=True)
+            rows = []
+        body = off if not rows else {
+            "schema": launch_accounts.CALLER_SCHEMA, "enabled": True,
+            "accounts": rows}
+        try:
+            first = ("off" if not rows else
+                     "main" if rows[0]["id"] == launch_accounts.MAIN_ID
+                     else "other")
+            # Counted at most once a minute, and at once when `first`
+            # changes: a caller polling this read must not flood the
+            # sender's bounded queue and push other features' events out.
+            tick = time.monotonic()
+            last = getattr(self, "_claude_accounts_tracked", None)
+            if (last is None or last[0] != first
+                    or tick - last[1] >= CLAUDE_ACCOUNTS_TRACK_SECONDS):
+                self._claude_accounts_tracked = (first, tick)
+                self.analytics().track("claude_accounts_read", {
+                    "first": first,
+                    "listed": len(rows),
+                    "room": sum(1 for r in rows if r["room"])})
+        except Exception:
+            logger.debug("claude accounts analytics failed", exc_info=True)
+        return body
 
     async def _account_wrap(self, tool: str, argv: list, *, ceiling=None,
                             unknown_holds: bool = False,
