@@ -24,7 +24,7 @@ menu bar (`panel_process.py`), not respawned per click.
 
 **The right side is the Chief column** (`ChiefColumn.swift`; no Inbox / Agents /
 Map / Chief tab strip) on every top view: his face and mood, the counts,
-his question queue, then his chat; no Needs you list (the bar's waiting
+his question queue (one scroll), then his chat; no Needs you list (the bar's waiting
 tally opens the top entry, `docs/panel-window-contract.md`). His question shows once, in the
 dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), his team in its slot while he is in the middle (`ChiefTeam.swift`). 400pt by default, dragged 360–640. No
 agents table: agents open from the Map, the waiting tally or a banner tap;
