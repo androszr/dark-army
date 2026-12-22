@@ -144,8 +144,8 @@ night, once a day each, under the Light share, one Prep card a day per chore.
 (`docs/chief-agent.md`, *Cancelling a card*).
 
 **A Chief Agent hand-off lends the person's presses**
-(`dark_army_handoff_action`): each is the press's own method with every guard,
-re-checked as it fires (`docs/chief-agent.md`, *What a hand-off may do*).
+(`dark_army_handoff_action`): each is the press's own method, every guard
+re-checked as it fires, per card (`docs/chief-agent.md`, *What a hand-off may do*).
 
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`

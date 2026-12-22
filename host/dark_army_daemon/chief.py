@@ -29,7 +29,7 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, mission, paths
+from . import channel_server, lead_permission, mission, paths
 from .board_queue import CLAIMING_LINK_STATES
 
 #: The person-facing role and the persona.
@@ -81,6 +81,13 @@ ABOUT_RULE = (
     "sentence saying what that card or task was about (the line's "
     "\"about:\"), never only a tab id, a commit hash or a branch, and "
     "never ask it again.")
+
+#: The head's words once the rules above have been said to his session
+#: (`render(rules=False)`): his brief states both.
+SHORT_HEAD = ("tell the person what changed, needs-you first; your brief's "
+              "rules apply.")
+SHORT_ABOUT = (" A \u2753 is already in their queue: say what it was about, "
+               "never ask it again.")
 
 #: The fixed first sentence of every opening prompt he has ever been sent;
 #: his row's name skips any turn that starts with it (`_chief_row_name`).
@@ -191,15 +198,28 @@ ASK_MARKER = "Question for the Chief Agent:"
 #: The older wording, naming him by his persona; accepted for older sessions.
 LEGACY_ASK_MARKER = "Question for Bob:"
 ASK_MARKERS = (ASK_MARKER, LEGACY_ASK_MARKER)
+#: How a Lead closes a report on something the Chief Agent settles himself (a
+#: hand-off, a permission, the order of cards already approved): it never
+#: enters the person's queue (`question_owner`).
+SETTLE_MARKER = "For the Chief Agent to settle:"
+#: Every marker that opens a closing block.
+BLOCK_MARKERS = (*ASK_MARKERS, SETTLE_MARKER)
+#: The words a settle line carries; the briefer sends such a line urgently.
+SETTLE_WORDS = "asks you to settle, not the person"
 
-#: The briefing's pacing: a person-waiting change goes out after at most
-#: `URGENT_SECONDS`, everything else is gathered for `DIGEST_SECONDS`.
+#: The briefing's pacing (`wake_class`, `due_at`): what needs somebody goes on
+#: the pass that sees it, a Lead's answer at most `SOON_SECONDS` after the
+#: last briefing, landed work `DIGEST_SECONDS` after it, and progress rides
+#: along with the next briefing, going alone only after `RIDE_SECONDS`.
 TICK_SECONDS = 30
 #: After an agents snapshot wakes the briefer early (`_chief_nudge`), how
 #: long it lets a burst of snapshots settle before its one look.
 WAKE_SETTLE_SECONDS = 2
-URGENT_SECONDS = 60
+SOON_SECONDS = 120
 DIGEST_SECONDS = 600
+RIDE_SECONDS = 3600
+#: How often the full rules are said again to the same session.
+RULE_REPEAT_SECONDS = 3 * 3600
 #: The most lines one briefing carries; the rest is counted.
 MAX_LINES = 24
 #: The most characters one briefing carries, header included. His tab has no
@@ -211,10 +231,20 @@ MAX_LINES = 24
 BRIEFING_CHARS = 1900
 #: The shortest clipped line worth sending rather than counting.
 MIN_CLIPPED_LINE = 120
-#: Marks that go out on the tick they are seen, never held for
-#: `URGENT_SECONDS`: a delegate's answer and question are what Bob is waiting
-#: on, and the person with him.
-AT_ONCE_MARKS = ("\u2753", "\u21a9")
+#: The class of a briefing line, by its opening mark (`wake_class`). A mark
+#: not named here is `now`: an unknown line must never wait.
+_SOON_MARK = "\u21a9"
+_DIGEST_MARKS = ("\u2934", "\u2713", "\U0001f4c4")
+_RIDE_MARKS = ("\uff0b", "\u25b8", "\u21c4", "\u2212", "\u22ef",
+               "\U0001f50d", "\u2714", "\u21e2", "\u23f8")
+#: A removed card rides; the other `\u2212` line, a question taken back, does
+#: not (`withdrawn_line`).
+_REMOVED_HEAD = "\u2212 Removed:"
+_WITHDRAWN_WORDS = " took back its question "
+#: The person's own answer, already delivered to the asker: a receipt.
+_PERSON_ANSWERED_HEAD = "\u21a9 The person answered"
+#: Progress marks of one card of which only the newest says where it stands.
+_FOLD_MARKS = ("\u22ef", "\U0001f50d", "\u2714", "\u2934")
 #: The order lines are kept in when a briefing must leave some out: a
 #: question for the person, a delegate's answer, a session waiting on the
 #: person, a stopped merge, a worrying run; everything else after, in its
@@ -225,6 +255,8 @@ _RANK_MARKS = ("\u2753", "\u21a9", "\u23f3", "\u26d4", "\u29d7", "\u26a0",
 DELEGATION_TTL_SECONDS = 6 * 3600
 #: The longest quote of a delegate's last words.
 QUOTE_CHARS = 600
+#: The longest quote of a Lead's answer, so it arrives whole where it fits.
+ANSWER_CHARS = 1500
 
 BRIEFING_HEAD = "BRIEFING"
 
@@ -269,15 +301,17 @@ MAX_COORDINATED = 12
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("question", "decision", "waiting", "planned",
                       "finished", "stopped", "merged", "merge_stopped",
-                      "cancelled")
+                      "cancelled", "taken_back")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
 #: `cancelled` adds none either: the verb's own answer told him.
-SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "cancelled")
+SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "cancelled",
+                             "taken_back")
 #: How long a run reads stopped before its coordinating tab is told.
 STOP_SETTLE_SECONDS = 15
 #: Said with every press that leaves a tab coordinating a card.
 WAKE_NOTE = ("End your turn now; Dark Army wakes this tab when the card asks, "
-             "stops, finishes or is merged. Do not wait for it.")
+             "stops, finishes or is merged. Do not wait for it. Set no timer, "
+             "background watcher or schedule for it.")
 #: The longest quote of the hand-off that started the coordination.
 COORDINATION_BRIEF_CHARS = 500
 
@@ -308,6 +342,8 @@ _COORDINATION_WHAT = {
                       "is the person's call; name it in your report"),
     "cancelled": ("the person cancelled it: {ask}. Stop following it; never "
                   "start, merge or push it"),
+    "taken_back": ("the Chief Agent took it back from this tab. Stop working "
+                   "on it; never start, merge or push it"),
 }
 
 
@@ -331,7 +367,7 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
             "the question and up to three options, your recommendation first. "
             "End with a one-line report either way, then end the turn.")
     # A cancelled card has no question left to answer.
-    if kind == "cancelled":
+    if kind in ("cancelled", "taken_back"):
         rule = " End with a one-line report either way, then end the turn."
     lead = _BRIEF_LEAD
     # The quote gives way first: a line over the terminal's cap is refused
@@ -493,17 +529,25 @@ def row_name(request: str, generated: str = "") -> str:
     return TITLE_PREFIX + " ".join(words).rstrip(" .,:;…")
 
 
-def delegation_text(target: str, message: str) -> str:
+def delegation_text(target: str, message: str, cards=None) -> str:
     """The words a delegate receives, as its own person's message: who sent
     it, that the answer travels back on its own, and that a question for the
     person goes to Bob, never to the person."""
     who = "Lead Agents" if target == "mission" else "Support Agents"
-    return (f"From Bob, the Chief Agent, on the person's behalf, to "
+    text = (f"From Bob, the Chief Agent, on the person's behalf, to "
             f"{who}: {message.strip()} \u2014 When you are done, end with a "
             "short report; Dark Army hands it back to Bob. Never ask the "
             "person anything yourself (no AskUserQuestion): if you need a "
             f"decision, end your report with \"{ASK_MARKER}\" and the "
             "question with up to three options, your recommendation first.")
+    if cards:
+        # The line gives way to the message: a text over the terminal's cap
+        # is refused whole.
+        line = (" Cards handed to you: "
+                + ", ".join(str(c)[:8] for c in cards) + ".")
+        if len(text) + len(line) <= DELIVERY_CHARS:
+            text += line
+    return text
 
 
 #: Put after the standing head of a hand-off that replaces earlier ones, so
@@ -513,9 +557,9 @@ REPLACES_LINE = ("This replaces my earlier hand-offs to you; where they "
 REPLACES_NEEDS_TAB = "name the Lead whose hand-offs this replaces"
 
 
-def replacing_text(target: str, message: str) -> str:
+def replacing_text(target: str, message: str, cards=None) -> str:
     """`delegation_text` for a hand-off that replaces the earlier ones."""
-    return delegation_text(target, REPLACES_LINE + message.strip())
+    return delegation_text(target, REPLACES_LINE + message.strip(), cards)
 
 
 def replaced_brief(brief: str, message: str, at: float) -> str:
@@ -838,7 +882,7 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
 
 def answer_line(target: str, words: str, label: str = "") -> str:
     return (f"\u21a9 {who_of(target, label)} answered: "
-            f"{_one_line(words, QUOTE_CHARS)}")
+            f"{_one_line(words, ANSWER_CHARS)}")
 
 
 class AskBlock(NamedTuple):
@@ -855,10 +899,10 @@ _OPT_LINE_RE = re.compile(r"^\s*(\d+[.)]|[-*+])\s")
 _SENTENCE_ENDS = (".", "!", "?")
 
 
-def _marker_hits(line: str) -> list:
+def _marker_hits(line: str, markers=BLOCK_MARKERS) -> list:
     """`(index, length)` of every marker spelling in a line, in order."""
     low, hits = line.lower(), []
-    for marker in ASK_MARKERS:
+    for marker in markers:
         m, at = marker.lower(), 0
         while True:
             at = low.find(m, at)
@@ -870,7 +914,7 @@ def _marker_hits(line: str) -> list:
 
 
 def _closing_candidate(lines: list, offs: list, first: int, last: int,
-                       skip: set, end: int):
+                       skip: set, end: int, markers=BLOCK_MARKERS):
     """The last marker in lines[first:last] that opens a closing block, as
     `(start, after)`, else None."""
     for i in range(last - 1, first - 1, -1):
@@ -879,7 +923,7 @@ def _closing_candidate(lines: list, offs: list, first: int, last: int,
         line = lines[i]
         if line.lstrip().startswith((">", "|")):
             continue
-        for at, size in reversed(_marker_hits(line)):
+        for at, size in reversed(_marker_hits(line, markers)):
             before = line[:at]
             if before.count("`") % 2:
                 continue
@@ -986,7 +1030,7 @@ def match_question(items, quote: str = ""):
     return hits[0] if len(hits) == 1 else None
 
 
-def ask_block(words):
+def ask_block(words, markers=BLOCK_MARKERS):
     """The closing question block of a delegate's report as an `AskBlock`, or
     None when it does not end on one. The rule, in one place:
 
@@ -1022,13 +1066,14 @@ def ask_block(words):
         if pairs and pairs[-1][1] == n - 1:
             o, c = pairs[-1]
             inner = [i for i in range(o + 1, c) if lines[i].strip()]
-            if inner and _marker_hits(lines[inner[0]]):
-                got = _closing_candidate(lines, offs, o + 1, c, set(), end)
+            if inner and _marker_hits(lines[inner[0]], markers):
+                got = _closing_candidate(lines, offs, o + 1, c, set(), end,
+                                         markers)
                 if got:
                     cut = len(body[:offs[c]].rstrip())
                     return AskBlock(offs[o] if o >= 0 else 0, got[0],
                                     got[1], cut)
-        got = _closing_candidate(lines, offs, 0, n, skip, end)
+        got = _closing_candidate(lines, offs, 0, n, skip, end, markers)
         if got:
             return AskBlock(got[0], got[0], got[1], end)
         return None
@@ -1080,6 +1125,56 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     if b:
         text = text[b.start:b.end]
     head = f"\u2753 {who_of(target, label)} asks"
+    if about:
+        head += f" (about: {about})"
+    return f"{head}: {_one_line(text, QUOTE_CHARS)}"
+
+
+#: What says a block is about the Chief Agent's own permission.
+_PERMISSION_RE = re.compile(
+    r"\b(?:hand-?off|permission|renew\w*|lapsed)\b", re.I)
+
+
+#: Stems that keep a report's closing block with the person, every word form.
+#: `RISKY_WORDS` is shared with the queue's lanes and stays whole words.
+_PERSONS_RE = re.compile(
+    r"\b(?:delet|remov|spend|spent|cost|purchas|buy|bought|money|upload|"
+    r"publish|push|releas|deploy|eras|destroy|destruct|overwrit|discard)\w*"
+    # Bounded, so "payload", "dropdown" and "WIP" are not spending or deleting.
+    r"|\b(?:pay(?:s|ing|ment|ments|able|roll|out|outs)?|paid|"
+    r"drop(?:s|ped|ping)?|wip(?:e|es|ed|ing)|forc(?:e|es|ed|ing)|dollars?)\b"
+    r"|[$\u20ac\u00a3\u00a5]", re.I)
+
+
+def question_owner(words, refused: bool = False) -> str:
+    """Whose a report's closing block is: `person` or `chief`. A block that
+    names spending, deleting or publishing is the person's whatever marker it
+    carries. One under `SETTLE_MARKER` is the Chief Agent's; so is one about
+    a hand-off or a permission from a tab Dark Army itself refused
+    (`refused`). Everything else is the person's, as before. Pure."""
+    text = str(words or "")
+    b = ask_block(text)
+    if b is None:
+        return "person"
+    block = text[b.start:b.end]
+    if _RISKY_RE.search(block) or _PERSONS_RE.search(block):
+        return "person"
+    if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
+        return "chief"
+    if refused and _PERMISSION_RE.search(block):
+        return "chief"
+    return "person"
+
+
+def settle_line(target: str, words: str, label: str = "") -> str:
+    """The line for a block the Chief Agent settles himself; it enters no
+    queue."""
+    text = str(words or "")
+    about = gist(text)
+    b = ask_block(text)
+    if b:
+        text = text[b.start:b.end]
+    head = f"\u26a0 {who_of(target, label)} {SETTLE_WORDS}"
     if about:
         head += f" (about: {about})"
     return f"{head}: {_one_line(text, QUOTE_CHARS)}"
@@ -1207,7 +1302,7 @@ def ready_key(kind: str, card_id: str, link: str, tip: str = "") -> str:
 
 
 def withdrawn_line(who: str, question: str, why: str) -> str:
-    return (f"\u2212 {_one_line(who, 60)} took back its question "
+    return (f"\u2212 {_one_line(who, 60)}{_WITHDRAWN_WORDS}"
             f"\"{_one_line(question, 120)}\": {_one_line(why, 200)}")
 
 
@@ -1544,7 +1639,7 @@ def snooze_until(choice: str, now: float, tz=None) -> float:
 
 def snooze_line(who: str, question: str, until: float, tz=None) -> str:
     """The one line the Chief Agent hears about a snooze, so he does not
-    ask again. The mark is deliberately not an at-once one."""
+    ask again."""
     when = datetime.fromtimestamp(until, tz).strftime("%H:%M")
     return (f"\U0001f4a4 The person snoozed {_one_line(who, 60)}'s question "
             f"until {when}: {_one_line(question, 200)}")
@@ -1609,39 +1704,149 @@ def _rank(line) -> int:
     return len(_RANK_MARKS)
 
 
-def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
-    """One briefing, as Bob receives it. Dark Army's own words, never the
-    person's: Bob turns it into a well-formatted update.
+def wake_class(line) -> str:
+    """`now`, `soon`, `digest` or `ride`: how long a line may wait, by the
+    mark it opens with. Anything unknown is `now`. Pure."""
+    text = str(line)
+    mark = text.split(" ", 1)[0]
+    if mark == _SOON_MARK:
+        return "ride" if text.startswith(_PERSON_ANSWERED_HEAD) else "soon"
+    if mark in _DIGEST_MARKS:
+        return "digest"
+    if (text.startswith("\u2212 ") and not text.startswith(_REMOVED_HEAD)
+            and _WITHDRAWN_WORDS in text):
+        return "now"
+    if mark in _RIDE_MARKS:
+        return "ride"
+    return "now"
 
-    Never longer than `limit`: needs-you lines first (`_RANK_MARKS`), each
-    kept whole while it fits, a needs-you line clipped to the room left, and
-    whatever still does not fit counted as "… and N more" — a briefing that
-    is refused for its length is never delivered at all."""
-    ordered = sorted((str(x) for x in lines), key=_rank)
-    about = (" " + ABOUT_RULE) if any(
-        line.startswith("\u2753") for line in ordered) else ""
-    head = (f"{BRIEFING_HEAD} from Dark Army \u2014 tell the person what "
-            "changed, formatted for reading, needs-you first. "
-            + ASK_RULE + about)
-    # Room for the lines: the header, and a counted tail should one be needed.
-    room = limit - len(head) - len(f"\n\u2026 and {len(ordered)} more")
-    shown: list = []
-    for line in ordered:
-        if len(shown) >= MAX_LINES:
-            break
-        need = len(line) + 1                     # its line break
-        if need <= room:
-            shown.append(line)
-            room -= need
-        elif _rank(line) < len(_RANK_MARKS) and room - 1 >= MIN_CLIPPED_LINE:
-            shown.append(_clip(line, room - 1))
-            room = 0
+
+def due_at(line_at: dict, sent_at: float) -> Optional[float]:
+    """When what is gathered must go out: the earliest of each class's time,
+    and everything gathered goes with it. `line_at` is `{class: when first
+    gathered}`, `sent_at` the last briefing's time. None with nothing. Pure."""
+    due = []
+    for cls, at in line_at.items():
+        if cls == "soon":
+            due.append(max(at, sent_at + SOON_SECONDS))
+        elif cls == "digest":
+            due.append(max(at, sent_at + DIGEST_SECONDS))
+        elif cls == "ride":
+            due.append(at + RIDE_SECONDS)
         else:
+            due.append(at)
+    return min(due) if due else None
+
+
+def fold_progress(lines: list) -> list:
+    """Old steps of one card dropped: of its waiting, reviewing, SHIP and
+    merged lines only the last stays, and of the idle-Lead lines only the
+    newest. Only `ride` and `digest` lines are ever dropped. Pure."""
+    last: dict = {}
+    keys = []
+    for i, raw in enumerate(lines):
+        line = str(raw)
+        mark = line.split(" ", 1)[0]
+        key = None
+        if mark in _FOLD_MARKS:
+            label = line.partition(": ")[2]
+            if label:
+                key = ("card", label)
+        elif mark == IDLE_LEAD_MARK:
+            key = ("idle",)
+        keys.append(key)
+        if key is not None:
+            last[key] = i
+    return [line for i, line in enumerate(lines)
+            if keys[i] is None or last[keys[i]] == i]
+
+
+def _shares(lines: list, room: int, cap: int = MAX_LINES,
+            first: bool = True) -> tuple:
+    """`(shown, left, room left)` for the needs-you lines: each gets an equal
+    share of the room, a shorter one giving the rest back, clipped to its
+    share and never below `MIN_CLIPPED_LINE`. A line with no share is left
+    for the next briefing; with `first` the first always gets one. At most
+    `cap` lines. Costs count the line break."""
+    count = 0
+    least = 0
+    for line in lines[:max(0, cap)]:
+        least += min(len(line), MIN_CLIPPED_LINE) + 1
+        if least > room:
             break
-    more = len(ordered) - len(shown)
-    if more > 0:
-        shown.append(f"\u2026 and {more} more")
-    return head + "\n" + "\n".join(shown)
+        count += 1
+    if first and lines and count == 0:
+        count = 1
+    taking = lines[:count]
+    share: dict = {}
+    spare = room
+    order = sorted(range(len(taking)), key=lambda i: len(taking[i]))
+    for n, i in enumerate(order):
+        share[i] = min(len(taking[i]) + 1, spare // (len(order) - n))
+        spare -= share[i]
+    shown = [line if share[i] >= len(line) + 1
+             else _clip(line, max(1, share[i] - 1))
+             for i, line in enumerate(taking)]
+    return shown, lines[count:], spare
+
+
+def compose(lines: list, limit: int = BRIEFING_CHARS,
+            rules: bool = True) -> tuple:
+    """`(text, left)`: one briefing, as Bob receives it, and the lines that
+    had no room and stay gathered. Dark Army's own words, never the person's:
+    Bob turns it into a well-formatted update.
+
+    Never longer than `limit` (a briefing refused for its length is never
+    delivered): old progress is folded, the `now` lines take their room first,
+    Lead answers share what they leave (`_shares`), then what landed and last
+    the progress. A `now`, answer or landed line with no room is in `left`;
+    progress with none is counted as "… and N more". `rules` False says the
+    head's short form."""
+    ordered = sorted(fold_progress([str(x) for x in lines]), key=_rank)
+    asked = any(line.startswith("\u2753") for line in ordered)
+    if rules:
+        words = ("tell the person what changed, formatted for reading, "
+                 "needs-you first. " + ASK_RULE
+                 + ((" " + ABOUT_RULE) if asked else ""))
+    else:
+        words = SHORT_HEAD + (SHORT_ABOUT if asked else "")
+    head = f"{BRIEFING_HEAD} from Dark Army \u2014 {words}"
+    by_class: dict = {"now": [], "soon": [], "digest": [], "ride": []}
+    for line in ordered:
+        by_class[wake_class(line)].append(line)
+    rest = by_class["digest"] + by_class["ride"]
+    # Room for the lines: the header, and a counted tail should one be needed.
+    room = limit - len(head) - len(f"\n\u2026 and {len(rest)} more")
+    shown, left, room = _shares(by_class["now"], room)
+    answers, waiting, room = _shares(by_class["soon"], room,
+                                     cap=MAX_LINES - len(shown),
+                                     first=not shown)
+    shown = sorted(shown + answers, key=_rank)
+    left += waiting
+    counted = 0
+    for line in rest:
+        landed = wake_class(line) == "digest"
+        if len(shown) >= MAX_LINES or len(line) + 1 > room:
+            # A landed line alone too long for any briefing is clipped, never
+            # left to be tried for good.
+            if not (landed and not shown):
+                if landed:
+                    left.append(line)
+                else:
+                    counted += 1
+                continue
+            line = _clip(line, max(1, room - 1))
+        shown.append(line)
+        room -= len(line) + 1
+    if counted:
+        shown.append(f"\u2026 and {counted} more")
+    return head + "\n" + "\n".join(shown), left
+
+
+def render(lines: list, limit: int = BRIEFING_CHARS,
+           rules: bool = True) -> str:
+    """`compose`'s text alone."""
+    return compose(lines, limit, rules)[0]
 
 
 # --- the waiting hand-offs and the questions already carried (21 Dec 2026) ----
@@ -1650,7 +1855,7 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
 HELD_EXCERPT_CHARS = 80
 #: What a coordination record keeps across a restart, all but `at` text.
 _COORD_TEXT_KEYS = ("tab", "label", "brief", "column", "q_sig", "d_sig",
-                    "stop_sig", "merge_sig")
+                    "stop_sig", "merge_sig", "terminal")
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
 #: Questions remembered as told per tab (`told` in `chief-lines.json`), and
@@ -1752,7 +1957,13 @@ def _clean_entry(raw):
         withdrawn = max(0, int(raw.get("withdrawn") or 0))
     except (TypeError, ValueError):
         withdrawn = 0
+    # `None` (an older tool list) and `[]` (no cards) stay apart.
+    cards = raw.get("cards")
+    cards = ([str(c)[:64] for c in cards if isinstance(c, str) and c]
+             [:lead_permission.MAX_HANDED_CARDS]
+             if isinstance(cards, list) else None)
     return {"kind": kind, "card": str(raw.get("card") or "")[:64],
+            "cards": cards,
             "now": raw.get("now") is True, "withdrawn": withdrawn,
             "text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
             "conv": str(raw.get("conv") or "")[:80],
@@ -1789,7 +2000,7 @@ def load_lines(path) -> dict:
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
-           "cancelled": {}, "fresh": True}
+           "cancelled": {}, "grants": {}, "work": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1799,6 +2010,8 @@ def load_lines(path) -> dict:
     out["fresh"] = False
     out["coordinating"] = _clean_coordinated(raw.get("coordinating"))
     out["cancelled"] = clean_cancelled(raw.get("cancelled"))
+    out["grants"] = lead_permission.clean_grants(raw.get("grants"))
+    out["work"] = lead_permission.clean_work(raw.get("work"))
     queued = raw.get("queued")
     if isinstance(queued, dict):
         for tab, items in queued.items():
@@ -1843,7 +2056,9 @@ def save_lines(path, data: dict) -> None:
         "delivered": delivered,
         "told": told,
         "coordinating": _clean_coordinated(data.get("coordinating")),
-        "cancelled": clean_cancelled(data.get("cancelled"))})
+        "cancelled": clean_cancelled(data.get("cancelled")),
+        "grants": lead_permission.clean_grants(data.get("grants")),
+        "work": lead_permission.clean_work(data.get("work"))})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------

@@ -6,10 +6,14 @@ import AppKit
 /// web addresses open (`plans/2026-12-22-queue-shares-one-scroll.md`, steps 7
 /// to 9). It is as wide as its words and as tall as they wrap.
 struct ColumnText: View {
+    /// The letters: monospaced, or the proportional face sentences use.
+    enum Face { case mono, prose }
+
     let text: String
     let size: CGFloat
     var weight: NSFont.Weight = .regular
     let color: Color
+    var face: Face = .mono
     /// Nil wraps in full.
     var lineLimit: Int? = nil
     /// The link's colour where the accent would not read (an accent fill).
@@ -25,7 +29,7 @@ struct ColumnText: View {
     var pressSubject = ""
 
     var body: some View {
-        ChatProseRun(key: "\(size)|\(weight.rawValue)|\(color)|\(lineLimit ?? 0)|" + text,
+        ChatProseRun(key: "\(size)|\(weight.rawValue)|\(face)|\(color)|\(lineLimit ?? 0)|" + text,
                      text: attributed, codes: [], messageId: 0, selection: nil,
                      lineLimit: lineLimit, hugs: true,
                      linkColor: linkColor.map { NSColor($0) },
@@ -37,8 +41,11 @@ struct ColumnText: View {
     private var attributed: NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byWordWrapping
+        let font = face == .mono
+            ? NSFont.monospacedSystemFont(ofSize: size, weight: weight)
+            : NSFont.systemFont(ofSize: size, weight: weight)
         let out = NSMutableAttributedString(string: text, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: size, weight: weight),
+            .font: font,
             .foregroundColor: NSColor(color),
             .paragraphStyle: style,
         ])

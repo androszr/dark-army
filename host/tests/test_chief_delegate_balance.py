@@ -107,6 +107,7 @@ def test_the_room_is_what_fits_beside_dark_armys_own_lines():
             == chief.DELIVERY_CHARS
         assert channel_server.DELEGATE_MESSAGE_CHARS <= room
     schema = channel_server.DELEGATE_TOOL["inputSchema"]["properties"]
+    assert "cards" in channel_server.DELEGATE_TOOL["inputSchema"]["required"]
     assert schema["message"]["maxLength"] == channel_server.DELEGATE_MESSAGE_CHARS
     assert str(channel_server.DELEGATE_MESSAGE_CHARS) in \
         channel_server.DELEGATE_TOOL["description"]
@@ -143,7 +144,8 @@ def test_the_channel_never_cuts_a_long_message(monkeypatch):
         sent.update(msg)
         return {"ok": False, "detail": "too long"}
     monkeypatch.setattr(server, "call_daemon", call, raising=False)
-    server._call_delegate({"target": "mission", "message": "z" * 2500})
+    server._call_delegate({"target": "mission", "message": "z" * 2500,
+                           "cards": []})
     assert len(sent["message"]) == 2500
 
 

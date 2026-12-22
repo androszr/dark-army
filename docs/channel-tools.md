@@ -100,8 +100,8 @@ they did not have:
   `attach_plan_by_session` resolves in a three-rung ladder (the Prep card
   whose `refine_session_id` is the caller; failing that, exactly one Prep
   card the caller authored with no plan yet **within
-  `ATTACH_AUTHOR_WINDOW_SECONDS`**; failing that, only for Lead Agents
-  carrying the Chief Agent's hand-off (`_carries_chief_handoff`), the Prep
+  `ATTACH_AUTHOR_WINDOW_SECONDS`**; failing that, only for a Lead Agents tab
+  that may press that card (`_lead_may`), the Prep
   card the plan file's own `- **Card:**` header names, when it has no plan,
   no refinement run and the plan lies inside its root — one tab filed the
   card, another was handed its planning), ambiguity and absence failing
@@ -369,7 +369,9 @@ they did not have:
   something finished that waits on the person's pick, accepted once.
   `delegate` also takes `answers_question` (a queued question's first words):
   the message carries the person's answer and that one item leaves; no match
-  sends nothing. No delegation settles a question otherwise; an asker takes one
+  sends nothing. `cards` (required: ids, `[]` for none) names what the Lead
+  may press until each is finished or taken back, and `takes_back` (ids, or
+  `["all"]` with `tab`) takes them back. No delegation settles a question otherwise; an asker takes one
   back by writing `Question withdrawn: <why>` in its report.
 - `dark_army_handoff_action` — Lead Agents' presses on a Chief Agent
   hand-off (`docs/chief-agent.md`, *What a hand-off may do*). Two of its
