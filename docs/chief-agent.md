@@ -300,11 +300,16 @@ Lead Agents' verbs do: `_is_mission_session` counts his tab.
 snapshot **only on a real event** (21 Dec 2026): each agents snapshot and each
 board publish (`_publish_board`) wakes it (`_chief_nudge`, settling
 `WAKE_SETTLE_SECONDS`), so a delegate's answer reaches him seconds after its
-turn ends and a quiet machine sends him nothing, however long it waits. There
-is no idle clock. One runs only while lines are gathered (a refused typing is
-retried every `chief.TICK_SECONDS`; the `URGENT_SECONDS` / `DIGEST_SECONDS`
-holds run out) or a hand-off is settling (`ANSWER_SETTLE_SECONDS`). The
-event is cleared before a pass, and a pass never wakes itself.
+turn ends and a quiet machine sends him nothing, however long it waits. The
+briefer keeps no idle clock of its own. One runs only while lines are gathered
+(a refused typing is retried every `chief.TICK_SECONDS`; the `URGENT_SECONDS` /
+`DIGEST_SECONDS` holds run out) or a hand-off is settling
+(`ANSWER_SETTLE_SECONDS`). The agents snapshot is still re-pushed on the
+daemon's slow refresh (`SNAPSHOT_REFRESH_SECONDS`, `_snapshot_refresher`), and
+each push is a look: that is what brings the time-based lines due (an idle
+Lead, a run place held, a Next expiring, a queue reminder); a look that finds
+nothing new sends nothing. The event is cleared before a pass, and a pass
+never wakes itself.
 `chief.diff` turns what changed into lines:
 
 | Mark | Meaning |
