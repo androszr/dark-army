@@ -277,6 +277,84 @@ def running_tasks(transcript_path: str,
     ]
 
 
+def _open_calls(transcript_path: str) -> "dict[str, tuple]":
+    """`{tool id: (when, tool_use block)}` for every call in the transcript's
+    tail still waiting on its result (`open_tool_call`'s rules)."""
+    if not transcript_path or "\x00" in transcript_path:
+        return {}
+    tail = _read_tail(transcript_path, TAIL_BYTES)
+    if not tail:
+        return {}
+    open_calls: "dict[str, tuple]" = {}
+    for line in tail.split(b"\n"):
+        if b"tool_use" not in line and b'"user"' not in line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("isSidechain") \
+                or record.get("isMeta"):
+            continue
+        kind = record.get("type")
+        content = (record.get("message") or {}).get("content")
+        if kind == "assistant" and isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_use" \
+                        and isinstance(block.get("id"), str):
+                    open_calls[block["id"]] = (_stamp(record), block)
+        elif kind == "user":
+            answered = [b.get("tool_use_id") for b in content
+                        if isinstance(b, dict)
+                        and b.get("type") == "tool_result"] \
+                if isinstance(content, list) else []
+            if not answered:
+                open_calls.clear()
+            for tid in answered:
+                open_calls.pop(tid, None)
+    return open_calls
+
+
+def judge_launches(launches: "dict[str, tuple[str, Optional[float]]]",
+                   now: Optional[float] = None
+                   ) -> "tuple[list[str], bool, Optional[float]]":
+    """What `launched()`'s answer says right now: `(running ids, whether any
+    launch is visible, newest mtime among the output files that still
+    count)`. An output counts while its launch is inside `PARK_MAX_SECONDS`
+    or once it carries the exit marker: an expired command that goes on
+    writing (a server, `tail -f`) is evidence of nothing.
+
+    Split from the read so a caller may remember the launches of a file that
+    has not changed; the output files are looked at afresh every time."""
+    now = now or time.time()
+    running: "list[str]" = []
+    newest: Optional[float] = None
+    for task_id, (claimed, at) in launches.items():
+        if still_running(task_id, claimed, at, now):
+            running.append(task_id)
+        path = output_path(task_id, claimed)
+        if path is None:
+            continue
+        if at is None or now - at > PARK_MAX_SECONDS:
+            tail = _read_tail(path, OUTPUT_TAIL_BYTES)
+            if tail is None or EXIT_MARKER not in tail:
+                continue
+        try:
+            st = os.stat(path)
+        except (OSError, ValueError):
+            continue
+        if stat_mod.S_ISREG(st.st_mode):
+            newest = st.st_mtime if newest is None else max(newest, st.st_mtime)
+    return running, bool(launches), newest
+
+
+def own_work(transcript_path: str, now: Optional[float] = None
+             ) -> "tuple[list[str], bool, Optional[float]]":
+    """`judge_launches` over one read of the transcript (a session's own, or
+    a helper's)."""
+    return judge_launches(launched(transcript_path), now)
+
+
 def open_tool_call(transcript_path: str) -> Optional[float]:
     """When the newest tool call still waiting on its result was made, or
     None when every call in the tail has been answered.
@@ -295,37 +373,22 @@ def open_tool_call(transcript_path: str) -> Optional[float]:
     neither. Sidechain records are a helper's, not this session's. Any
     doubt is None, which is the evictor's old behaviour exactly.
     """
-    if not transcript_path or "\x00" in transcript_path:
-        return None
-    tail = _read_tail(transcript_path, TAIL_BYTES)
-    if not tail:
-        return None
-    open_calls: "dict[str, Optional[float]]" = {}
-    for line in tail.split(b"\n"):
-        if b"tool_use" not in line and b'"user"' not in line:
-            continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(record, dict) or record.get("isSidechain") \
-                or record.get("isMeta"):
-            continue
-        kind = record.get("type")
-        content = (record.get("message") or {}).get("content")
-        if kind == "assistant" and isinstance(content, list):
-            for block in content:
-                if isinstance(block, dict) and block.get("type") == "tool_use" \
-                        and isinstance(block.get("id"), str):
-                    open_calls[block["id"]] = _stamp(record)
-        elif kind == "user":
-            answered = [b.get("tool_use_id") for b in content
-                        if isinstance(b, dict)
-                        and b.get("type") == "tool_result"] \
-                if isinstance(content, list) else []
-            if not answered:
-                open_calls.clear()
-            for tid in answered:
-                open_calls.pop(tid, None)
-    stamps = [at for at in open_calls.values() if at is not None]
+    stamps = [at for at, _ in _open_calls(transcript_path).values()
+              if at is not None]
     return max(stamps) if stamps else None
+
+
+def open_command(transcript_path: str) -> Optional[tuple]:
+    """`(tool id, when, command)` of the newest foreground `Bash` call still
+    waiting on its result, or None."""
+    best = None
+    for tool_id, (at, block) in _open_calls(transcript_path).items():
+        if at is None or block.get("name") != "Bash":
+            continue
+        args = block.get("input")
+        if not isinstance(args, dict) or args.get("run_in_background") is True:
+            continue
+        command = args.get("command")
+        if isinstance(command, str) and (best is None or at > best[1]):
+            best = (tool_id, at, command)
+    return best

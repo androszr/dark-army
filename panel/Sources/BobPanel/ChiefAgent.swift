@@ -35,6 +35,35 @@ enum ChiefAgent {
 
 // MARK: the questions waiting on the person
 
+/// The link a queued item may open: https, a host, no user part, no control
+/// character, at most 500 characters. The daemon checked it
+/// (`chief.clean_link`); an agent wrote it, so it is checked again here.
+enum ChiefLink {
+    static func url(_ link: String) -> URL? {
+        guard !link.isEmpty, link.unicodeScalars.count <= 500,
+              !link.unicodeScalars.contains(where: {
+                  $0.value <= 32 || $0.value == 127
+                      || $0.properties.isWhitespace || $0 == "\\"
+              }),
+              let parts = URLComponents(string: link),
+              parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil,
+              // `host` arrives percent-decoded, so the written one is read.
+              let rest = link.components(separatedBy: "://").dropFirst().first,
+              !rest.prefix(while: { !"/?#".contains($0) }).contains("%"),
+              let url = parts.url else { return nil }
+        return url
+    }
+
+    /// `Open \u{00B7} example.com`: the host is always shown.
+    static func label(_ url: URL) -> String {
+        "Open \u{00B7} \(url.host ?? "")"
+    }
+
+    static let cardLabel = "Open the card"
+}
+
 /// One question waiting on the person in the queue (`mission.chief_asks`,
 /// `plans/2026-12-21-chief-question-queue.md`): the Chief Agent's own Next, a
 /// Lead's closing question or a card waiting on a decision. `id` is the
@@ -80,6 +109,12 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
     /// When a Next lapses (a UTC epoch), `0` for an item that never does.
     var expiresAt: Double = 0
     var cardId = ""
+    /// An https link to what is ready, `""` for none and from an older
+    /// daemon; drawn only through `ChiefLink.url`.
+    var link = ""
+    /// `design`, `plan` or `merge` for something ready for the person's
+    /// pick, `""` for a question.
+    var ready = ""
     /// The several-part shape (`plans/2026-12-21-question-queue-snooze-multi.md`):
     /// up to four related questions answered together, `[]` for a single
     /// question and from an older daemon. Part 1 is also mirrored into
@@ -97,13 +132,15 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
         case groupBulk = "group_bulk"
         case expiresAt = "expires_at"
         case cardId = "card_id"
+        case link, ready
     }
 
     init(id: String, who: String, question: String, about: String = "",
          options: [Option] = [], at: Double = 0, lane: String = "blocking",
          source: String = "delegate", group: String = "", groupLabel: String = "",
          groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "",
-         questions: [ChiefAskPart] = [], snoozedUntil: Double = 0) {
+         questions: [ChiefAskPart] = [], snoozedUntil: Double = 0,
+         link: String = "", ready: String = "") {
         self.id = id
         self.who = who
         self.question = question
@@ -119,6 +156,8 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
         self.cardId = cardId
         self.questions = questions
         self.snoozedUntil = snoozedUntil
+        self.link = link
+        self.ready = ready
     }
 
     /// An entry with no id or no question is no entry: it throws, and the
@@ -137,6 +176,8 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
         groupBulk = c.value(.groupBulk, false)
         expiresAt = c.value(.expiresAt, 0)
         cardId = c.value(.cardId, "")
+        link = c.value(.link, "")
+        ready = c.value(.ready, "")
         snoozedUntil = c.value(.snoozedUntil, 0)
         let parts: [ChiefAskPartLossy] = c.value(.questions, [])
         questions = parts.compactMap(\.part)

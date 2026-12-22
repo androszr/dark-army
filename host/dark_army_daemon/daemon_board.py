@@ -997,6 +997,18 @@ class BoardVerbsMixin:
                         and str(row.get("manual_steps") or "").strip()):
                     seen_ids.add(row["id"])
                     cards.append(row)
+            # So does a finished card an open queue item names: its Open
+            # button needs the card on the frame, and unstamped.
+            queued = getattr(self, "_queue_card_ids", None)
+            for cid in (queued() if queued is not None else ()):
+                if cid in seen_ids:
+                    continue
+                row = self._board.get(cid)
+                if row and row.get("column_name") == "done":
+                    # Marked, so the Chief Agent is not told it is new.
+                    row["queue_kept"] = True
+                    seen_ids.add(cid)
+                    cards.append(row)
             for row in self._board.done_since(
                     time.time() - self.BOARD_DONE_WINDOW,
                     self.BOARD_DONE_LIMIT):
@@ -9361,6 +9373,28 @@ class BoardVerbsMixin:
             return []
         return [dict(e) for e in raw
                 if isinstance(e, dict) and str(e.get("id") or "")]
+
+    def _open_lead_tabs(self) -> list:
+        """`(tab, entry, term, session_id)` for the main Lead Agents record
+        and every extra whose terminal is held and has not exited; `tab` is
+        `main` or the extra's id, and the id the terminal's own name, else the
+        record's. Reads memory only and never unbinds, so the executor may
+        call it, unlike `_mission_tabs_snapshot`."""
+        pty = getattr(self, "_pty", None)
+        record = getattr(self, "_mission", None) or {}
+        if pty is None:
+            return []
+        out = []
+        entries = [("main", record)] + [
+            (str(e.get("id") or ""), e) for e in self._mission_extras()]
+        for tab, entry in entries:
+            handle = str(entry.get("handle") or "")
+            term = pty.get(handle) if handle else None
+            if term is None or term.exited:
+                continue
+            out.append((tab, entry, term,
+                        str(term.session_id or entry.get("session_id") or "")))
+        return out
 
     def _set_mission_extras(self, extras: list) -> None:
         self._mission = {**dict(self._mission or {}),
@@ -20374,6 +20408,8 @@ class BoardVerbsMixin:
         door = "" if missing else str(settled.get("door") or "")
         await self._board_call("record_review_verdict", card_id, verdict, tip,
                                stored)
+        if verdict == "stop":
+            self._chief_review_stopped(card_id)
         # A SHIP stopped for a missing field says so, never "ship it" alone.
         gaps = {"missing": ", ".join(missing)} if missing else {}
         risk = await self._stored_change_risk(card_id)

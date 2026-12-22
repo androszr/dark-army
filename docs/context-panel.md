@@ -33,22 +33,21 @@ nothing selects itself on open, arrows walk agents only while one is open,
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
 `DashboardModels.swift`; the column stays usable): the top bar's first
-segment draws `LivePulse`, the four tiles, the **Map** (`FleetMapPane`, with an
-**expand**; `fleet_map_portrait_pressed` carries `where` = `dashboard` /
-`map_full`), then the machine charts (`GET /api/vitals-history` every 15 s while
-shown), *what is using this Mac* (`DashboardProcesses.swift`,
-`GET /api/processes` every 5 s while shown), limits and the local model. **It follows the project
+segment draws `LivePulse`, the five-cell strip, the **Map** (`FleetMapPane`,
+**expand**; `fleet_map_portrait_pressed` `where` = `dashboard` /
+`map_full`) beside Needs you / Under way / Recently landed, then limits, machine
+(`GET /api/vitals-history` every 15 s while shown) and using this Mac, and below
+the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
 rail**: its headline picker (All, or one project) writes the rail's choice, which
-the tiles, the Map and the resources rows keep (`DashboardRules.inScope`); the
+the strip, the Map and the lists keep (`DashboardRules.inScope`); the
 prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
 navigation and leaves a ‹ at the bar's leading edge
 (`BrandBarRules.showsBackToDashboard`). The wide pane stays mounted beneath
 (opacity 0, no hits, no VoiceOver); long form `docs/panel-window-contract.md`.
-Two Claude accounts draw one limits run each
-(`UsageAccountRules`; `docs/transport-contract.md`, *Usage bars name their
-account, never its email*).
+Two Claude accounts draw one limits run each (`UsageAccountRules`). Page
+links: `PageCopies.swift`, `docs/launch-accounts.md`.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
@@ -212,7 +211,7 @@ compares unequal on every snapshot — with times in `HoldStamps`, a reference
 box `@State` cannot invalidate on. Nothing that needs a human is ever held
 *back*.
 
-**Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift` retired 21 Dec 2026: the Mac counts and opens it, the phone lists it).
+**Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift` retired 21 Dec 2026: the Mac counts it and lists it on the dashboard).
 The right side has no tabs now (the Chief column, above); Reports,
 Autopilot, History and Scouting are segments of the top bar's view switch
 (`Tab.tucked`), a second press back to the board; ⌃Tab walks the board and those four.

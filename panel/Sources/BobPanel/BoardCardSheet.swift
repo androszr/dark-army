@@ -313,6 +313,11 @@ struct BoardCardSheet: View {
             lineNotesRefusal = ""
             changeLines = []
         }
+        // A verb pressed on the dashboard asks its own question, never a
+        // Delete armed here earlier.
+        .onChange(of: state.dashboardAsks) {
+            deleteArmed = false
+        }
         // A card that moves to another column while its window is up starts
         // back at the rule for where it is now.
         .onChange(of: stage) {
@@ -439,6 +444,15 @@ struct BoardCardSheet: View {
         } else {
             nextActionVerb(live)
         }
+        if donePinned(live) {
+            doneButton(live)
+        }
+    }
+
+    /// Done pressed on the dashboard is drawn beside the next action, not
+    /// behind MORE.
+    private func donePinned(_ live: BoardCard) -> Bool {
+        state.donePinned == live.id && reach.canMarkDone && nextAction != .done
     }
 
     @ViewBuilder
@@ -1087,7 +1101,7 @@ struct BoardCardSheet: View {
         case .instructions:
             // The draft's copy: the full instructions once the card's own
             // read lands (the snapshot's is clipped), and any unsaved edit.
-            if live != nil {
+            if let live {
                 Text(editor.draft.prompt + (editor.draft.promptTruncated ? "…" : ""))
                     .font(Theme.prose(13))
                     .foregroundStyle(Theme.text)
@@ -1097,6 +1111,8 @@ struct BoardCardSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                PageCopyRow(text: editor.draft.prompt, root: live.root,
+                            place: .instructions, client: client)
             }
         case .crew: EmptyView()
         case .session: sessionSection
@@ -1723,8 +1739,7 @@ struct BoardCardSheet: View {
     /// `BoardCardView.doneClears`: Done reaches a live session and types
     /// `/clear` into it, so it arms; Codex never arms — Dark Army cannot type there.
     private var doneClears: Bool {
-        guard let live, live.tool != "codex" else { return false }
-        return live.isDispatching || (live.linkState == "live" && !live.sessionId.isEmpty)
+        live.map(CardVerbRoute.doneClears) ?? false
     }
 
     /// The band: one verb, the same buttons the board tile draws, pressing
@@ -3008,7 +3023,7 @@ struct BoardCardSheet: View {
         if let live, reach.canStart, nextAction != .start {
             startButton(live, ownTerminal: false)
         }
-        if let live, reach.canMarkDone, nextAction != .done {
+        if let live, reach.canMarkDone, nextAction != .done, !donePinned(live) {
             doneButton(live)
         }
         if let live, mergeControls(live) {
@@ -3610,6 +3625,10 @@ struct BoardCardSheet: View {
                 if let planText {
                     let split = PlanSplit.split(planText)
                     PlanDiagram(source: planText)
+                    // The header lines only: a page cited deep in the plan
+                    // adds no row.
+                    PageCopyRow(text: PageCopyRules.headerLines(planText),
+                                root: live.root, place: .plan, client: client)
                     // The plan flows in the tab's own scroll: no inner
                     // ScrollView, no fixed height, no box.
                     VStack(alignment: .leading, spacing: 10) {

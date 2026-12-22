@@ -991,8 +991,11 @@ collides; `snapshot`, which `_window_start` reads, stays Main's. **No email
 and no folder rides any door** (and the `accounts` section names ids and
 labels only, *Account dials are on both phone tuples*): the email each account signed in with is
 read on the menu bar (`limits.account_email_for`) for the strip's tooltip
-and the panel's stdin `account_emails`, nothing else. Pinned by
-`test_account_rings.py`.
+and the panel's stdin `account_emails`, nothing else. The panel's
+`account_emails` also feeds its **Copy my accounts' emails** button, which
+writes this Mac's clipboard only (`docs/launch-accounts.md`, *A page opens for
+every account*): still no door. Pinned by `test_account_rings.py` and
+`test_page_copy_rule.py`.
 
 ## Phone Spenders are grouped by provider
 

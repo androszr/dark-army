@@ -83,6 +83,9 @@ CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
 #: (`CommChat.FoldKind`, pinned by `test_comm_fold.py`).
 COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge",
                    "account", "opening")
+#: The chat cards and what may be pressed on one (`ChatCardView.swift`).
+COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report")
+COMM_CARD_ACTIONS = ("option", "undo", "open_card", "copy_hash", "show_all", "raw")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
@@ -137,6 +140,14 @@ PANEL_EVENTS: dict = {
                                             "mission")),
                            "backend": _set(("ollama", "router"))},
     "autopilot_fix_pressed": {"ok": bool},
+    # A page link drawn, its saved copy opened, the accounts' emails copied
+    # (`docs/launch-accounts.md`, *A page opens for every account*).
+    "page_link_shown": {"place": _set(("plan", "instructions", "chat")),
+                        "has_copy": bool},
+    "page_copy_opened": {"place": _set(("plan", "instructions", "chat")),
+                         "ok": bool},
+    "page_emails_copied": {"place": _set(("plan", "instructions", "chat")),
+                           "count": (2, 5)},
     # A row of the dashboard's processes box opened to its processes
     # (`process_census.py`): which kind of row, under which sort.
     "machine_processes_expanded": {
@@ -195,6 +206,14 @@ PANEL_EVENTS: dict = {
         "ring": _set(("working", "waiting", "failing", "asleep")),
         "where": _set(("dashboard", "map_full")),
         "tab": _set(("main", "extra", "none"))},
+    # A press on the dashboard's strip, its ▾ lists or its three lists
+    # (`plans/2026-12-21-denser-dashboard.md`); enums only.
+    "dashboard_item_pressed": {
+        "place": _set(("needs_you_cell", "working_cell", "review_cell",
+                       "spend_cell", "machine_cell", "needs_you_row",
+                       "under_way_row", "landed_row", "list_row")),
+        "verb": _set(("open", "list", "scroll", "answer", "review_merge",
+                      "done", "start"))},
     # The team panel in the right column while his conversation is in the
     # middle (`plans/2026-12-21-right-column-team-panel.md`): once each time
     # the slot turns to the team, and every press inside it.
@@ -217,6 +236,8 @@ PANEL_EVENTS: dict = {
                           "what": _set(COMM_COPIES)},
     # A folded line of Dark Army's own opened in a chat (21 Dec 2026).
     "comm_fold_expanded": {"surface": _set(("mac",)), "kind": _set(COMM_FOLD_KINDS)},
+    "comm_card_action": {"surface": _set(("mac",)), "kind": _set(COMM_CARD_KINDS),
+                         "action": _set(COMM_CARD_ACTIONS)},
     # Several whole messages copied from a Mac chat: drag across messages,
     # shift-click or Select All, then Copy
     # (`plans/2026-12-21-chat-select-across-lines.md`).

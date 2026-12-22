@@ -256,7 +256,8 @@ struct CommChatPage {
                           text: t["text"] as? String ?? "",
                           tool: t["tool"] as? String ?? "",
                           brief: t["brief"] as? String ?? "",
-                          files: (t["files"] as? [Any] ?? []).compactMap { $0 as? String })
+                          files: (t["files"] as? [Any] ?? []).compactMap { $0 as? String },
+                          shape: CommChat.shape(fromJSON: t["shape"]))
         }
     }
 }
@@ -1084,6 +1085,8 @@ struct MissionChatPane: View {
                             runEnd: (id: Int, markdown: String?)? = nil,
                             current: Bool = false) -> some View {
         switch bubble.role {
+        case .person where bubble.shape != nil:
+            cardView(bubble, shape: bubble.shape!)
         case .person where bubble.fold != nil:
             foldRow(bubble, fold: bubble.fold!)
         case .person:
@@ -1144,28 +1147,25 @@ struct MissionChatPane: View {
             VStack(alignment: .leading, spacing: 4) {
                 VStack(alignment: .leading, spacing: 6) {
                     if opens { speaker }
-                    ChatProseView(source: bubble.text, base: 13, messageId: bubble.id,
-                                  selection: selection, onCopyCode: {
-                        PanelAnalytics.track("comm_copy_pressed", ["surface": "mac", "what": "code"])
-                    }, onOpenBanner: { live in
-                        PanelAnalytics.track("comm_banner_opened",
-                                             ["surface": "mac", "state": "\(live)"])
-                    }).equatable()
-                        .environment(\.agentBannerHelpers,
-                                     current ? helpers.map(\.kind) : [])
-                        .measuredOnce(bubble.text)
-                        .modifier(CommArrival(
-                            arrived: CommChat.animates(bubble, baseline: log.baseline)
-                                ? log.arrived[bubble.id] : nil,
-                            edged: bubble.id == edgedId))
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let shape = bubble.shape {
+                        // The card keeps the reply's own wrapper; a report's
+                        // words are drawn below it as any reply's are.
+                        cardView(bubble, shape: shape, prose: shape.kind == .report
+                            ? AnyView(agentProse(bubble, edgedId: edgedId, current: current))
+                            : nil)
+                    } else {
+                        agentProse(bubble, edgedId: edgedId, current: current)
+                    }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(name): \(bubble.text)")
+                .modifier(CommSpoken(label: "\(name): \(bubble.text)",
+                                     combine: bubble.shape == nil))
                 if !bubble.files.isEmpty {
                     CommSentFiles(files: bubble.files)
                 }
+                // Outside `measuredOnce` and the combined element: the copy
+                // is found after the words were measured.
+                PageCopyRow(text: bubble.text, root: row?.0.cwd ?? "",
+                            place: .chat, client: client)
                 if let run = runEnd, let markdown = run.markdown {
                     CommCopyRow(endId: run.id, ts: bubble.ts, markdown: markdown, hover: hover)
                 }
@@ -1203,6 +1203,63 @@ struct MissionChatPane: View {
 
     private var personShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 18, style: .continuous)
+    }
+
+    /// A reply's own words, with everything a reply carries.
+    private func agentProse(_ bubble: CommChat.Bubble, edgedId: Int?,
+                            current: Bool) -> some View {
+        ChatProseView(source: bubble.text, base: 13, messageId: bubble.id,
+                      selection: selection, onCopyCode: {
+            PanelAnalytics.track("comm_copy_pressed", ["surface": "mac", "what": "code"])
+        }, onOpenBanner: { live in
+            PanelAnalytics.track("comm_banner_opened",
+                                 ["surface": "mac", "state": "\(live)"])
+        }).equatable()
+            .environment(\.agentBannerHelpers,
+                         current ? helpers.map(\.kind) : [])
+            .measuredOnce(bubble.text)
+            .modifier(CommArrival(
+                arrived: CommChat.animates(bubble, baseline: log.baseline)
+                    ? log.arrived[bubble.id] : nil,
+                edged: bubble.id == edgedId))
+        .foregroundStyle(Theme.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A turn the page read as one of the card kinds (`ChatCardView.swift`).
+    private func cardView(_ bubble: CommChat.Bubble, shape: CommChat.Shape,
+                          prose: AnyView? = nil) -> some View {
+        ChatCardView(
+            bubble: bubble, shape: shape,
+            env: ChatCardEnv(
+                session: session,
+                speaker: row.flatMap { $0.0.nickname.isEmpty ? nil : $0.0.nickname } ?? name,
+                entries: CommChat.openEntries(ChatCardEnv.entries(facts.facts.asks),
+                                              after: bubble.id, in: bubbles),
+                selection: selection,
+                openCard: { [client] id in
+                    guard let card = client.snapshot.board.cards.first(where: { $0.id == id })
+                    else { return }
+                    NotificationCenter.default.post(name: .panelShowCard, object: card)
+                },
+                live: { [client] in client.snapshot.mission.chiefAsks.map(\.id) },
+                answer: { [client] id, option in
+                    let result = await client.chiefQueueAnswer(id: id, option: option)
+                    return result.ok ? "" : result.detail
+                }),
+            open: unfolded.contains(bubble.id),
+            toggleOpen: {
+                if unfolded.contains(bubble.id) {
+                    unfolded.remove(bubble.id)
+                } else {
+                    unfolded.insert(bubble.id)
+                    if let fold = bubble.fold {
+                        PanelAnalytics.track("comm_fold_expanded",
+                                             ["surface": "mac", "kind": fold.kind.rawValue])
+                    }
+                }
+            },
+            prose: prose)
     }
 
     /// A line Dark Army typed itself, folded to one quiet row (21 Dec 2026).
@@ -2395,5 +2452,19 @@ extension MissionChatPane: Equatable {
             && l.chief == r.chief
             && l.answers == r.answers
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
+    }
+}
+
+/// A plain reply reads as one element; a card keeps each of its buttons.
+private struct CommSpoken: ViewModifier {
+    let label: String
+    let combine: Bool
+
+    func body(content: Content) -> some View {
+        if combine {
+            content.accessibilityElement(children: .combine).accessibilityLabel(label)
+        } else {
+            content
+        }
     }
 }

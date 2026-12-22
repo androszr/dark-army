@@ -121,8 +121,16 @@ through `FleetMapPress.target` and one non-toggling verb (`openMissionTab`,
 tile toggles (`pressMission()`). Counted as `fleet_map_portrait_pressed`
 (`tier`, `ring`, `tab`: `main` / `extra` / `none`; on the Mac `where`:
 `dashboard` / `map_full`), and logged once as `map press <tier> → <tab>`.
-The dashboard sets `fleetRailWidth` to its width + 24 (640pt at most, 900
-expanded).
+The dashboard sets `fleetRailWidth` to its width + 24 (the panel's whole
+width, 900 expanded).
+
+**The dashboard's compact Map** (`FleetMapPane(compact: true)`,
+`FleetMap.layout(compact:)`): 70pt card tiles (32pt face, station and tool,
+one-line title, no figures), no "+n helpers" line, tighter upper tiers, the
+panel's full width at its natural height, one feed line, clipped to the panel.
+That line is a running call, else a card move less than 8 s old, else the
+newest call (`FleetFeed.capped`); a card agent's state mark sits on its ring.
+**expand** draws the full Map.
 
 **Motion.** One `TimelineView` on `AnimationTimelineSchedule(paused:)`, `paused`
 naming `visible`, `reduceMotion` and nothing in flight (calls, rings, glides,
