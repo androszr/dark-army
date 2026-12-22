@@ -13,6 +13,8 @@ enum DashboardDense {
     static let stackWidth: CGFloat = 408
     /// The least the machine and using-this-Mac boxes are drawn at.
     static let boxMinWidth: CGFloat = 240
+    /// The square a row's icon button is drawn in.
+    static let verbBox: CGFloat = 24
     /// The least a strip cell is drawn at before the strip takes two lines.
     static let cellMinWidth: CGFloat = 150
     static let rowGap: CGFloat = 12
@@ -120,6 +122,16 @@ enum DashboardDense {
         }
     }
 
+    /// The symbol for that word on the row's icon button.
+    static func needsIcon(for wire: InboxWireKind) -> String {
+        switch needsWord(for: wire) {
+        case "Answer": return CardActionWeight.icon(.answer)
+        case "Review": return "eye"
+        case "Check": return "checklist"
+        default: return "arrow.up.right"
+        }
+    }
+
     // MARK: - cards (already scoped by the caller)
 
     /// The finished cards offered Review & merge, in the board's order.
@@ -166,7 +178,8 @@ enum DashboardDense {
         let verb = CardActionWeight.primary(
             column: card.column, kind: card.kind,
             reviewMergeOffered: !ReviewMergeAll.ids([card]).isEmpty,
-            answerOffered: card.decisionDue)
+            answerOffered: card.decisionDue,
+            working: card.beingWorked ?? false)
         if verb == .start || verb == .startHere, !canStart(card, dispatchEnabled: dispatchEnabled) {
             return nil
         }

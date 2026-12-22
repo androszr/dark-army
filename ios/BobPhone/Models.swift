@@ -4280,6 +4280,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// degrade-safe direction: against a Mac that sends neither flag a
     /// dispatched card reads as running rather than as finished.
     var runActive = true
+    /// The daemon's `being_worked`: somebody is still working on this In
+    /// progress card. Nil on every other column and from a Mac too old to
+    /// say: nil never hides Done and never adds one.
+    var beingWorked: Bool?
     /// The queue gate's own per-card answer — `runActive` plus the release
     /// on a manual-check flag. Same default, same reason.
     var workActive = true
@@ -4323,6 +4327,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case agentTrail = "agent_trail"
         case parallelLimit = "parallel_limit"
         case runActive = "run_active"
+        case beingWorked = "being_worked"
         case workActive = "work_active"
         case queuedAt = "queued_at"
         case queueRank = "queue_rank"
@@ -4486,6 +4491,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         root = c.value(.root, "")
         parallelLimit = c.value(.parallelLimit, 0)
         runActive = c.value(.runActive, true)
+        beingWorked = c.maybe(.beingWorked)
         workActive = c.value(.workActive, true)
         queuedAt = c.maybe(.queuedAt)
         queueRank = c.maybe(.queueRank)

@@ -536,6 +536,20 @@ on the board tile, the card window and the phone alike.
   never primary). `[ ] auto` / `[ ] start when planned` is a real checkbox,
   **Start when planned**. `CardActionWeight` keeps its rule byte-equal on
   both platforms; only labels moved (`test_card_action_weight.py`).
+- **No Done while a card is being worked on** (22 Dec 2026). The daemon
+  publishes `being_worked` on every In progress card: the link is
+  `dispatching`; or `live` and the session's turn is still open (registered,
+  thinking, working, waiting, a failed tool, the running bucket, an open
+  question or prompt, a usage limit it will continue); or it went quiet
+  mid-turn; or it is a running goal whose pilot is heard. Before the first
+  agents snapshot it answers `run_active`. While it is true `CardActionWeight`
+  outlines nothing there (Answer still leads a waiting decision): the tile
+  draws dim "In progress" before a dim Done, the line draws the words in the
+  verb's place, the card window keeps Done under its other actions. Once it
+  is false Done is primary again, and in the window it leads the header above
+  the message box, with the status line "The assistant has stopped — not
+  marked done yet". An absent field (an older Mac) never hides Done and never
+  adds one.
 - **A card waiting on a decision outlines Answer** (13 Dec 2026): in any
   column but Done with `decision_due` (Backlog and Prep since 13 Dec 2026,
   scouts included; Delete on a no-work Prep card still leads),
@@ -841,7 +855,12 @@ opens the card window, armed where the board arms (`CardVerbRoute`,
 `PanelView.dashboardCardVerb`), and the dashboard never writes; a Done that
 arms nothing is drawn in that window's header, and a Delete armed there is
 dropped. Recently landed offers Start only where the tile would
-(`DashboardDense.canStart`). Where the words no longer fit, the strip takes two
+(`DashboardDense.canStart`). **A row's verb is an outlined icon** (22 Dec
+2026): a `DashboardDense.verbBox` (24pt) square, a 1pt border, no fill, the
+symbol from `CardActionWeight.icon` (`needsIcon(for:)` on Needs you rows),
+the action and the card in the tooltip and the accessible name; amber only on
+Needs you rows and Answer, grey otherwise. A worked-on card (`being_worked`)
+draws the words "in progress" and no button. Where the words no longer fit, the strip takes two
 lines. A strip list holds 8 rows, then
 "N more on the board". Presses count `dashboard_item_pressed`.
 

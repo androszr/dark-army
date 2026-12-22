@@ -899,6 +899,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// that daemon's behaviour exactly — a constant `true` would over-fill
     /// RUN with genuinely finished cards, a constant `false` would empty it.
     var runActive = true
+    /// The daemon's `being_worked`: somebody is still working on this In
+    /// progress card. Nil on every other column and from a Mac too old to
+    /// say: nil never hides Done and never adds one.
+    var beingWorked: Bool?
     /// What this card is waiting on, in the daemon's own words — the whole
     /// sentence, not a fragment to interpolate. Published per queued card and
     /// shown verbatim, so the refusal the press answered with and the badge
@@ -1328,6 +1332,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case queueReason = "queue_reason"
         case workActive = "work_active"
         case runActive = "run_active"
+        case beingWorked = "being_worked"
         case manualSteps = "manual_steps"
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
@@ -1468,6 +1473,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // key is absent, and the old single answer is the only honest one —
         // a literal default would over- or under-fill RUN on every frame.
         runActive = c.maybe(.runActive) ?? workActive
+        beingWorked = c.maybe(.beingWorked)
         // Same trap, same answer: a daemon not yet restarted after this
         // shipped sends cards with no `manual_steps` key at all, and Swift's
         // synthesized `Decodable` would throw on the absence even though the

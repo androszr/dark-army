@@ -168,7 +168,9 @@ PANEL_EVENTS: dict = {
                            "verbs": (0, 100)},
     "card_verb_pressed": {"verb": _set(CARD_VERBS), "via": _set(CARD_VIA),
                           "column": _COLUMN,
-                          "card_source": _set(CARD_SOURCES)},
+                          "card_source": _set(CARD_SOURCES),
+                          # With `verb=done`: the card's `being_worked`.
+                          "working": bool},
     "board_filter_changed": {"facet": _set(FILTER_FACETS),
                              "value": _set(FILTER_VALUES), "on": bool,
                              "active": (0, 20)},

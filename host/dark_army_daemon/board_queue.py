@@ -124,6 +124,55 @@ def run_active(card: Optional[Mapping],
     return True
 
 
+#: The hook states that mean a session's turn is still open. `confused` is
+#: added only beside `tool_snag`: the same word is what an idle reminder
+#: writes after a turn has ended.
+OPEN_TURN_STATES = ("registered", "thinking", "working", "waiting")
+
+
+def turn_closed(entry: Optional[Mapping]) -> bool:
+    """Whether a held session's state says its turn is over. None, a session
+    Dark Army does not hold, says nothing and reads as not closed."""
+    entry = entry or {}
+    state = entry.get("state")
+    return (state in ("idle", "error")
+            or (state == "confused" and not entry.get("tool_snag"))
+            or (state == "registered" and bool(entry.get("turn_closed"))))
+
+
+def being_worked(card: Optional[Mapping], *,
+                 active: Optional[Set[str]],
+                 open_turns: Optional[Set[str]],
+                 mid_turn: Optional[Set[str]],
+                 goal_running: bool = False) -> bool:
+    """Whether somebody is still working on an In progress card.
+
+    **False is when the person still needs Done.** `run_active` stays true
+    for a hosted session that finished hours ago and the running bucket drops
+    out on every failed command, so this reads whether the session's *turn*
+    is still open (`open_turns`, the daemon's `_open_turn_ids`). None there
+    means no agents snapshot has been built yet: answer `run_active`, so a
+    restart does not flash Done on every card.
+    """
+    card = card or {}
+    if str(card.get("column_name") or "") != "in_progress":
+        return False
+    state = str(card.get("link_state") or "")
+    if state == "dispatching":
+        return True
+    if open_turns is None:
+        return run_active(card, active)
+    sid = str(card.get("session_id") or "")
+    if state == "live" and sid:
+        heard = active is None or sid in active
+        if heard and sid in open_turns:
+            return True
+        if sid in (mid_turn or ()):
+            return True
+    # A running goal's pilot sleeps between wakes; that is its normal state.
+    return goal_running and run_active(card, active)
+
+
 def decision_pending(card: Optional[Mapping]) -> bool:
     """Whether a session parked a one-way question on this card and the
     person has not answered it (`board.py`, `flag_decision`).
