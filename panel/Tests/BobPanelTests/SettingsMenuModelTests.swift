@@ -869,8 +869,8 @@ final class SettingsMenuModelTests: XCTestCase {
             }
             XCTAssertEqual(cursor, block.count, "\(provider) block has extra rows")
         }
-        // `main` reads "Main session"; a role is its brief's name.
-        XCTAssertEqual(SettingsMenuModel.slotLabel("main"), "Main session")
+        // `main` reads "Builder session"; a role is its brief's name.
+        XCTAssertEqual(SettingsMenuModel.slotLabel("main"), "Builder session")
         XCTAssertEqual(SettingsMenuModel.slotLabel("card-preparer"), "card-preparer")
         // The shunt skill's cheap helper has a plain name; it is not a brief.
         XCTAssertEqual(SettingsMenuModel.slotLabel("worker"), "Shunt worker")

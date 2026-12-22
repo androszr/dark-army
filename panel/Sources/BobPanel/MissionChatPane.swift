@@ -731,7 +731,8 @@ struct MissionChatPane: View {
                             chief: chief,
                             hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
                             placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
-                                : canAsk ? phasePlaceholder : unavailable,
+                                : canAsk ? (ChiefTalkPick.ownWordsQuestion(questions) != nil
+                                            ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
                             press: press, send: send, complete: complete,
@@ -792,9 +793,15 @@ struct MissionChatPane: View {
     private func spoken(_ decision: ChiefTalkDecision) {
         guard ReplySpeaker.shared.enabled else { return }
         switch decision {
-        case .send, .pick:
+        case .send, .pick, .other:
+            // An own-words answer settles his question like a pick does: the
+            // reading skips the question it answered.
             var picked = false
             if case .pick = decision { picked = true }
+            if case .other = decision {
+                guard lastSendWent else { return }
+                picked = true
+            }
             // A refused send arms nothing; a second spoken line replaces the
             // first arm, which is recorded as cancelled.
             if !picked, !lastSendWent { return }
@@ -1078,7 +1085,21 @@ struct MissionChatPane: View {
             foldRow(bubble, fold: bubble.fold!)
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
-                if !bubble.text.isEmpty {
+                if let label = CommRules.chipLabel(for: bubble.text) {
+                    // One of the Chief Agent's buttons: the chat shows its name,
+                    // the full words went to him (`CommRules.chipLabel`).
+                    HStack {
+                        Spacer(minLength: 80)
+                        Text(label)
+                            .font(Theme.prose(12, weight: .medium))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(personShape.fill(CommChatLook.personFill))
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("You pressed \(label)")
+                } else if !bubble.text.isEmpty {
                     HStack {
                         Spacer(minLength: 80)
                         ChatProseView(source: bubble.text, base: 13, plain: true,
@@ -1227,12 +1248,15 @@ struct MissionChatPane: View {
         HStack {
             Spacer(minLength: 80)
             VStack(alignment: .trailing, spacing: 3) {
-                Text(echo.text)
-                    .font(Theme.prose(13))
-                    .foregroundStyle(Theme.text.opacity(echo.refusal.isEmpty ? 0.7 : 0.55))
+                let pressed = CommRules.chipLabel(for: echo.text)
+                Text(pressed ?? echo.text)
+                    .font(pressed == nil ? Theme.prose(13) : Theme.prose(12, weight: .medium))
+                    .foregroundStyle(pressed == nil
+                        ? Theme.text.opacity(echo.refusal.isEmpty ? 0.7 : 0.55)
+                        : Theme.accent.opacity(echo.refusal.isEmpty ? 1 : 0.7))
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, pressed == nil ? 14 : 10)
+                    .padding(.vertical, pressed == nil ? 9 : 6)
                     .background(personShape.fill(CommChatLook.personFill.opacity(0.6)))
                     .overlay(personShape.stroke(echo.refusal.isEmpty ? Color.clear : Theme.attention,
                                                 style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
@@ -1447,8 +1471,19 @@ struct MissionChatPane: View {
         feed.addEcho(echo, session: session)
         pace.touch()
         let sid = session
+        // His open single pick-one question: the line answers it in the
+        // person's own words instead of being typed (the daemon refuses a
+        // typed line while a question is open). A pasted picture keeps the
+        // typed route, which the daemon refuses in words.
+        let own = expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
+        let words = CommRules.line(from: expanded)
         Task { @MainActor in
-            let result = await client.terminalInput(session: sid, text: line)
+            let result: ActionResult
+            if let own, !words.isEmpty {
+                result = await client.answerQuestionInOwnWords(sid, questionId: own.id, text: words)
+            } else {
+                result = await client.terminalInput(session: sid, text: line)
+            }
             feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
             // Refused: the words go back into the composer, never lost.
             if !result.ok { CommDrafts.restore(sid, line) }
@@ -1873,7 +1908,7 @@ private struct CommComposerMac: View, Equatable {
 
     var body: some View {
         VStack(spacing: 8) {
-            if chief { statusRow }
+            if chief { chiefRow }
             if !voiceNote.isEmpty {
                 Text(voiceNote)
                     .font(Theme.mono(10))
@@ -2162,14 +2197,23 @@ private struct CommComposerMac: View, Equatable {
         .padding(.bottom, 2)
     }
 
-    /// The Chief Agent's one press for his status and proposed next steps.
-    private var statusRow: some View {
-        HStack(spacing: 6) {
-            CommChipButton(chip: CommRules.chiefStatus, canAsk: canAsk) {
-                PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
-                press(CommRules.chiefStatus.question)
+    /// The Chief Agent's buttons, one line: Status & next first, then Go,
+    /// Fix it, Leads? and Lineup (`CommRules.chiefChips`). Wider than the
+    /// column, it scrolls sideways.
+    private var chiefRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(CommRules.chiefChips, id: \.key) { chip in
+                    CommChipButton(chip: (chip.label, chip.question), canAsk: canAsk) {
+                        if chip.key == "status" {
+                            PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
+                        } else {
+                            PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])
+                        }
+                        press(chip.question)
+                    }
+                }
             }
-            Spacer(minLength: 0)
         }
     }
 

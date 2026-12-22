@@ -362,6 +362,15 @@ struct ProcessRow: View, Equatable {
                     .foregroundStyle(Theme.faint)
                     .lineLimit(1)
             }
+            // A session running on a model other than its role's says so on
+            // its row, in amber; the words are the daemon's `model_line`.
+            if agent.modelOffPlan {
+                Text("model")
+                    .font(Theme.mono(9, weight: .medium))
+                    .foregroundStyle(Theme.amber)
+                    .lineLimit(1)
+                    .accessibilityLabel(agent.modelLine)
+            }
             // The card's title in the board's prose.
             Text(lines.title)
                 .font(Theme.prose(12))

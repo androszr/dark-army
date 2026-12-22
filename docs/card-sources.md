@@ -13,7 +13,7 @@ A card's `source` is composed **once, by the daemon**, in
 | Source | When | Badge | Card screen |
 |---|---|---|---|
 | `owner` | `author` is `''` or `'user'`: every API write, a Promote included | none (most cards are yours, so no badge means yours) | "Added by you" |
-| `workflow` | `author` is a session id: every channel `dark_army_add_card` (a review follow-up, an autopilot pilot's card, a planning run's, a card Lead Agents filed on the person's word) | FOLLOW-UP | "Added by a Dark Army workflow" |
+| `workflow` | `author` is a session id, or `dark-army` for a card Dark Army filed itself (a tool suggestion, a landed merge's cleanup card; `author_name` "Dark Army"): every channel `dark_army_add_card` (a review follow-up, an autopilot pilot's card, a planning run's, a card Lead Agents filed on the person's word) | FOLLOW-UP | "Added by a Dark Army workflow" |
 | `analytics` | `filed_by = 'analytics'`: a card the daily analytics review filed | ANALYTICS | "Added by the daily analytics review" |
 | `papercut` | `filed_by = 'papercut'`: a card an agent filed through the papercut verb (its report of friction in Dark Army's own skills, briefs, hooks or tools) | PAPERCUT | "Added by an agent's papercut report" |
 

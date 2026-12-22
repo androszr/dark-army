@@ -215,16 +215,6 @@ enum ChiefQueueRules {
             $0.snoozedUntil <= 0 && ($0.lane == "blocking" || $0.lane == "risky")
         }
     }
-
-    /// The column's Needs you rows without the card decisions the queue
-    /// already holds: one true duplicate, each question once. A column-local
-    /// filter; `Inbox` itself is untouched (`Inbox.oneEntryPerSubject` is
-    /// byte-pinned to the phone).
-    static func needsRows(_ items: [InboxItem], asks: [ChiefAsk]) -> [InboxItem] {
-        let queued = Set(asks.filter { $0.source == "card" }.map(\.cardId))
-        guard !queued.isEmpty else { return items }
-        return items.filter { !($0.wire == .decision && queued.contains($0.cardId)) }
-    }
 }
 
 struct ChiefQueueList: View {

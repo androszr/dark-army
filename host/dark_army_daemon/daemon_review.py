@@ -379,10 +379,14 @@ class ReviewVerbsMixin:
                 logger.warning("could not write the review folder",
                                exc_info=True)
                 return False, "Dark Army could not write the review folder"
-            argv = dispatch.argv_for(
-                str(tool), executable, text,
-                self._agent_model_for(canonical, str(tool), "main"),
-                self._agent_effort_for(canonical, str(tool), "main"))
+            rv_model, rv_effort, rv_fallback, rv_picked = self._role_launch(
+                canonical, str(tool), "review")
+            argv = dispatch.with_fallback(dispatch.argv_for(
+                str(tool), executable, text, rv_model, rv_effort), rv_fallback)
+            self._note_launch_plan(
+                origin.stamp("review", run_id), slot="review",
+                model=rv_model, effort=rv_effort, fallback=rv_fallback,
+                picked=rv_picked, provider=str(tool))
             # Which Claude account the review runs on; Codex and Grok come
             # back untouched (`docs/launch-accounts.md`).
             argv, _account = await self._account_wrap(str(tool), argv)

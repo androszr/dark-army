@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from dark_army_daemon import (analytics, daemon_board, devices, dispatch,
-                              local_models, local_usage, mission,
+                              launch_accounts, local_models, local_usage, mission,
                               panel_analytics)
 from dark_army_daemon.api_server import ApiServer, _Request
 from tests.test_mission_control import (  # noqa: F401 — fixtures
@@ -100,8 +100,10 @@ async def test_a_local_tab_runs_on_the_model_with_no_account(
     async def boom(*_a, **_k):
         raise AssertionError("an account wrap on a local tab")
     monkeypatch.setattr(d, "_wrap_on_account", boom)
-    monkeypatch.setattr(d, "_mission_tab_account",
-                        lambda: (_ for _ in ()).throw(AssertionError("acct")))
+    # Every Claude tab weighs Main's limit (21 Dec 2026), the local one never.
+    weighed: list = []
+    monkeypatch.setattr(d, "_mission_tab_account", lambda: (
+        weighed.append(1), (launch_accounts.main_account(), "off"))[1])
     diary: list = []
     monkeypatch.setattr(d, "_log_event",
                         lambda kind, **kw: diary.append((kind, kw)))
@@ -116,6 +118,7 @@ async def test_a_local_tab_runs_on_the_model_with_no_account(
         d.set_launch_accounts_enabled(True)
         ok, tab = await d.open_mission_tab(local_model=TAG)
         assert ok, tab
+        assert len(weighed) == 2        # the main tab and the Claude tab
         argv = opened[-1]["argv"]
         assert argv[:len(LEAD) + 7] == LEAD + [
             "/usr/local/bin/claude", *dispatch.LEAN_FLAGS, "--model", TAG]
@@ -157,7 +160,9 @@ async def test_a_claude_tab_is_what_it_was(daemon, checkout, monkeypatch):
         ok, tab = await d.open_mission_tab()
         assert ok, tab
         argv = opened[-1]["argv"]
-        assert argv[0] == "/usr/local/bin/claude" and "--model" not in argv
+        # A Claude tab rides Lead Agents' own model row, never a local tag.
+        assert argv[0] == "/usr/local/bin/claude"
+        assert argv.count("--model") == 1 and TAG not in argv
         entry = next(e for e in d._mission["extras"] if e["id"] == tab)
         # The pre-change path, called directly under the same stubs: the
         # whole argv is equal byte for byte once each run's own session id

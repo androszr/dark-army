@@ -46,7 +46,27 @@ enum CommRules {
     /// `chief.STATUS_LINE`, word for word (`test_comm_rules.py`).
     static let chiefStatus: (label: String, question: String) = (
         label: "Status & next",
-        question: "Status and next steps: brief me on what is happening right now from the Bearings digest, needs-you first, then file what next in my question queue with dark_army_queue_ask, lane next: up to three concrete next steps you propose, your recommendation first, and Stand by for now as the last option. Never use AskUserQuestion.")
+        question: "Status and next: answer in at most twelve short lines. Open with the Tally line of the Bearings digest as it stands now, then each thing that needs me, most urgent first, one line each naming the card or the agent, then one line on what landed and one on what is underway. End by filing what next in my question queue with dark_army_queue_ask, lane next: up to three concrete next steps you propose, your recommendation first, and Stand by for now as the last option, then say in one line that they are in my queue. Never use AskUserQuestion.")
+
+    /// The Chief Agent's buttons, in their row's order: Status & next
+    /// first. `key` is the analytics value (`chief_chip_pressed`), the
+    /// host's `chief.CHIEF_CHIPS` word for word (`test_comm_rules.py`).
+    static let chiefChips: [(key: String, label: String, question: String)] = [
+        (key: "status", label: chiefStatus.label, question: chiefStatus.question),
+        (key: "go", label: "Go", question: "Proceed with your recommendation."),
+        (key: "fix", label: "Fix it", question: "Find the root cause of what I just showed you, fix it directly from here, then commit on main, rebuild and restart."),
+        (key: "leads", label: "Leads?", question: "Are any Lead Agents stuck or idle? Say which, why, and give idle ones queued work."),
+        (key: "lineup", label: "Lineup", question: "List the queue and what each Lead Agent is working on, in priority order."),
+    ]
+
+    /// A sent line that is exactly one of the Chief Agent's buttons is
+    /// drawn in the chat as the button's label; nil for anything else,
+    /// so words the person typed are never relabelled.
+    static func chipLabel(for text: String) -> String? {
+        let said = line(from: text)
+        guard !said.isEmpty else { return nil }
+        return chiefChips.first { $0.question == said }?.label
+    }
 
     /// The line the menu's *Clear chat…* types once confirmed.
     static let clearLine = "/clear"

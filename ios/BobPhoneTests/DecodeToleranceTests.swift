@@ -346,6 +346,12 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertEqual(record.filesTotal, 0)
     }
 
+    func testTheProcedureLineAbsentDecodesToNothingAndPresentIsVerbatim() throws {
+        XCTAssertEqual(try decode(WorkRecord.self, "{}").procedureWords, "")
+        let r = try decode(WorkRecord.self, #"{"procedure_words":"Procedure: 3 of 3 kept"}"#)
+        XCTAssertEqual(r.procedureWords, "Procedure: 3 of 3 kept")
+    }
+
     // MARK: - run health
 
     /// A card carrying `run_health` decodes it; a card without decodes
@@ -373,6 +379,20 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertTrue(health.live)
         XCTAssertEqual(RunHealthLine.text(health),
                        "LARGE · 84t · 2.1M · ctx 65% · asks 3 · refusals 1 · attempt 2 · back 1 · fixes 2")
+
+        XCTAssertNil(health.failedCalls)
+        XCTAssertEqual(health.failedKind, "")
+
+        let failed = try decode(BoardCard.self, """
+            {"id":"c","run_health":{"class":"large","turns":84,
+             "failed_calls":30,"failed_kind":"shell_exit"}}
+            """)
+        let struggled = try XCTUnwrap(failed.runHealth)
+        XCTAssertEqual(struggled.failedCalls, 30)
+        XCTAssertTrue(RunHealthLine.text(struggled).hasSuffix("failed 30, mostly failing commands"))
+        let wrongTyped = try decode(BoardCard.self,
+            #"{"id":"c","run_health":{"class":"large","failed_calls":"x"}}"#)
+        XCTAssertNil(try XCTUnwrap(wrongTyped.runHealth).failedCalls)
 
         let without = try decode(BoardCard.self, #"{"id":"c"}"#)
         XCTAssertNil(without.runHealth)
@@ -777,6 +797,25 @@ extension DecodeToleranceTests {
         XCTAssertEqual(GoalThreadRule.name(author: "agent", authorName: ""), "agent")
         XCTAssertEqual(GoalThreadRule.name(author: "agent", authorName: "Mira"), "Mira")
         XCTAssertEqual(GoalThreadRule.verb, "posted")
+    }
+
+    // MARK: - the model line
+
+    func testTheModelLineKeysDecodeTolerantly() throws {
+        let bare = try decode(Agent.self, #"{"session_id": "s"}"#)
+        XCTAssertEqual(bare.modelLine, "")
+        XCTAssertFalse(bare.modelOffPlan)
+        XCTAssertEqual(bare.modelRole, "")
+        let full = try decode(
+            Agent.self,
+            #"{"session_id": "s", "model_line": "Lead Agents · planned Opus 5.6, running Sonnet 5.6", "model_off_plan": true, "model_role": "lead"}"#)
+        XCTAssertEqual(full.modelLine,
+                       "Lead Agents · planned Opus 5.6, running Sonnet 5.6")
+        XCTAssertTrue(full.modelOffPlan)
+        XCTAssertEqual(full.modelRole, "lead")
+        let one = try decode(Agent.self, #"{"session_id": "s", "model_role": "main"}"#)
+        XCTAssertEqual(one.modelRole, "main")
+        XCTAssertEqual(one.modelLine, "")
     }
 
     func testANicknameWearsTheFaceOfItsStem() {

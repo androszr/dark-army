@@ -94,12 +94,55 @@ OPENING_PROMPT = (
 #: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
 #: The sealed door counts a phone press by matching it exactly
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
-STATUS_LINE = (
-    "Status and next steps: brief me on what is happening right now from "
-    "the Bearings digest, needs-you first, then file what next in my "
-    "question queue with dark_army_queue_ask, lane next: up to three "
-    "concrete next steps you propose, your recommendation first, and "
-    "Stand by for now as the last option. Never use AskUserQuestion.")
+#: The chat draws it as its short label (`CommRules.chipLabel`).
+#:
+#: Two endings, one opening. The *plain ending* was used until the Chief
+#: question queue (`dark_army_queue_ask`, `channel_server.QUEUE_ASK_TOOL_NAME`)
+#: existed; the queue has landed, so the line is the opening (tally and
+#: length) plus the *queue ending*. The plain ending is kept only so the
+#: pinning test can prove exactly one of the two is in use.
+STATUS_OPENING = (
+    "Status and next: answer in at most twelve short lines. Open with the "
+    "Tally line of the Bearings digest as it stands now, then each thing "
+    "that needs me, most urgent first, one line each naming the card or the "
+    "agent, then one line on what landed and one on what is underway.")
+STATUS_PLAIN_ENDING = (
+    " End with Next: a numbered list of up to three concrete steps you "
+    "propose, your recommendation first and marked recommended, and Stand by "
+    "for now last. Do not use AskUserQuestion for this; I will answer with a "
+    "number or press Go.")
+STATUS_QUEUE_ENDING = (
+    " End by filing what next in my question queue with dark_army_queue_ask, "
+    "lane next: up to three concrete next steps you propose, your "
+    "recommendation first, and " + STAND_BY + " as the last option, then say "
+    "in one line that they are in my queue. Never use AskUserQuestion.")
+STATUS_LINE = STATUS_OPENING + STATUS_QUEUE_ENDING
+
+#: His other four buttons, `(key, label, line)`, in their row's order after
+#: Status & next. `key` is the `chief_chip_pressed` analytics value; the
+#: lines are the person's own most repeated words, restated byte for byte in
+#: `CommRules.chiefChips` (`test_comm_rules.py`).
+CHIEF_CHIPS = (
+    ("go", "Go", "Proceed with your recommendation."),
+    ("fix", "Fix it",
+     "Find the root cause of what I just showed you, fix it directly from "
+     "here, then commit on main, rebuild and restart."),
+    ("leads", "Leads?",
+     "Are any Lead Agents stuck or idle? Say which, why, and give idle ones "
+     "queued work."),
+    ("lineup", "Lineup",
+     "List the queue and what each Lead Agent is working on, in priority "
+     "order."),
+)
+
+
+def chip_for(text: str) -> str:
+    """The key of an exact `CHIEF_CHIPS` line, whitespace collapsed; else ``""``."""
+    said = " ".join(str(text).split())
+    for key, _label, line in CHIEF_CHIPS:
+        if said == line:
+            return key
+    return ""
 
 #: The row name before anybody asked him anything, and the prefix after.
 READY_NAME = "Bob - Ready"
@@ -128,6 +171,12 @@ MAX_LEAD_AGENTS = 4
 #: or a tab Bob just opened to finish its opening turn — before it gives up
 #: and tells Bob.
 DELIVERY_WAIT_SECONDS = 240
+#: How long a `/clear` before a hand-off has to show itself (the tab's
+#: session id moving to its successor) before Dark Army stops waiting,
+#: wipes the unsent line and re-routes the hand-off (21 Dec 2026: Bravo, on
+#: its usage limit, never ran the clear and the hand-off was typed behind
+#: it). A working clear takes about 3 s in the log.
+CLEAR_CONFIRM_SECONDS = 20
 #: How long a hand-off to a *named* tab that is busy waits in that tab's
 #: line before Dark Army gives up and tells Bob. A busy tab is the main tab
 #: building something, so this is hours, not minutes: the line, not Bob's
@@ -1233,6 +1282,13 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
 HELD_EXCERPT_CHARS = 80
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
+#: Questions remembered as told per tab (`told` in `chief-lines.json`), and
+#: replies remembered as sent per tab (memory only).
+MAX_TOLD_PER_TAB = 8
+MAX_REPORTED_PER_TAB = 8
+#: A turn that ended on the words it held before the hand-off gets this long
+#: to show a new report before the hand-off is closed silently.
+ANSWER_SETTLE_SECONDS = 30
 
 _DELEGATION_HEAD_RE = re.compile(
     r"^From Bob, the Chief Agent, on the person's behalf, to "
@@ -1251,6 +1307,16 @@ def ask_digest(words) -> str:
         return ""
     block = " ".join(text[b.start:b.end].split())
     return hashlib.sha256(block.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def report_digest(words) -> str:
+    """Sixteen hex characters naming a report: the SHA-256 of its
+    whitespace-folded text, `""` for none. The same reply is the same reply
+    however it is spaced."""
+    text = " ".join(str(words or "").split())
+    if not text:
+        return ""
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
 def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
@@ -1311,7 +1377,7 @@ def load_lines(path) -> dict:
     bad entry are skipped, and a missing or damaged file reads as empty with
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
-    out = {"queued": {}, "delivered": {}, "fresh": True}
+    out = {"queued": {}, "delivered": {}, "told": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1332,6 +1398,14 @@ def load_lines(path) -> dict:
         for sid, digest in delivered.items():
             if isinstance(sid, str) and isinstance(digest, str) and digest:
                 out["delivered"][sid] = digest
+    told = raw.get("told")
+    if isinstance(told, dict):
+        for sid, digests in told.items():
+            if not isinstance(sid, str) or not isinstance(digests, list):
+                continue
+            kept = [x for x in digests if isinstance(x, str) and x]
+            if kept:
+                out["told"][sid] = kept[-MAX_TOLD_PER_TAB:]
     return out
 
 
@@ -1340,12 +1414,17 @@ def save_lines(path, data: dict) -> None:
     Raises `OSError`; the caller decides how loud to be."""
     delivered = dict(list((data.get("delivered") or {}).items())
                      [-MAX_DELIVERED_ASKS:])
+    told = {sid: [str(x) for x in digests][-MAX_TOLD_PER_TAB:]
+            for sid, digests in list(
+                (data.get("told") or {}).items())[-MAX_DELIVERED_ASKS:]
+            if isinstance(digests, (list, tuple)) and digests}
     paths.atomic_write_json(path, {
         "v": 1,
         "queued": {tab: [dict(e) for e in items]
                    for tab, items in (data.get("queued") or {}).items()
                    if items},
-        "delivered": delivered})
+        "delivered": delivered,
+        "told": told})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------

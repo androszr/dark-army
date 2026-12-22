@@ -118,7 +118,9 @@ after a confirmed press per project.
   provider, Codex included; the preparer's reaches `card_prepare.argv(effort=)`
   at Prepare and never a brief or shim (`ARGV_ONLY_EFFORT_ROLES`). The
   lines are written; the CLIs document reading them, and a real spawn
-  confirms each (a manual check, outcome not yet recorded).
+  confirms each (the model-per-role card's post-rebuild check records the
+  outcome). The verifier is pinned now and every Claude brief carries
+  `effort:` after `model:`, from `agent_models.ROLE_TABLE`.
 - The master tree ships as `dark_army_menubar/agent_pack` through
   `setup.py` `resources`.
 - **The generic `/buildidea` skill is an adapter plus three references** (20 Sep

@@ -252,13 +252,20 @@ class MaintenanceVerbsMixin:
             # channel verb; the deny list outranks all of it.
             project_allow = await loop.run_in_executor(
                 None, maintenance.project_allow_rules, canonical)
+            mt_model, mt_effort, mt_fallback, mt_picked = self._role_launch(
+                canonical, "claude", "main")
             argv = dispatch.mission_argv(
                 executable,
                 card_prepare.agents_json(name, chore.description, chore.brief),
                 chore.allowed_tools(canonical), name, chore.opening_prompt,
                 display_name=f"Maintenance: {chore.title}",
                 session_id=str(uuid.uuid4()),
-                disallowed_tools=maintenance.disallowed_tools(project_allow))
+                disallowed_tools=maintenance.disallowed_tools(project_allow),
+                model=mt_model, effort=mt_effort, fallback=mt_fallback)
+            self._note_launch_plan(
+                origin.stamp("maintenance", run_id, chore.id), slot="main",
+                model=mt_model, effort=mt_effort, fallback=mt_fallback,
+                picked=mt_picked)
             spawned, spawn_detail, pid = await dispatch.spawn_local(
                 canonical, argv, maintenance.pty_name(run_id),
                 stamp=origin.stamp("maintenance", run_id, chore.id))

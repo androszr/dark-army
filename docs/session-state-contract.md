@@ -243,7 +243,7 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
 
 ## Where a session came from
 
-`origin` is a session-state key and nothing else: the `BOB_COMPANION_ORIGIN` the hook handler carried, written **once** and never overwritten. Dark Army stamps it into a terminal's environment at the spawn (`origin.py`, `dispatch.spawn` / `spawn_local`), the handler carries it on **every** message the way `key` is — a `SessionStart` dropped while the daemon was restarting must not leave that session unattributed for ever — and `_update_session_state` records it first-writer-wins, a `session_start` carrying its predecessor's value across the one branch that replaces the dict whole. `_record_finished` copies it onto the tombstone, so a row keeps saying where it came from after `_forget_session` has popped its state. It is published as the row's `origin_by` / `origin_card` / `origin_line`, **all three absent** where there is no stamp — and the raw stamp itself never rides the published entry — and `origin.sentence()` composes that line on the daemon so both clients draw it verbatim. Persistence needs no migration: `save_sessions` writes every key and `load_sessions` keeps unknown ones, so an older build reads past it and a downgrade loses only the line. **It is an attribution boundary, not authentication** — a forged stamp grants nothing and every capability gate is untouched; a *missing* stamp is the honest default and draws nothing. **A Grok row is stamped off its own process, never off its hook**: Grok runs its hooks under the shared `grok agent leader`, whose environment is the terminal that first started it, so the stamp on a Grok message names whichever card *that* terminal was for (21 Sep 2026: one dark-army card on every Grok row for ten hours). `_handle_message` passes a Grok message's stamp as empty and `_probe_grok_origin` reads `BOB_COMPANION_ORIGIN` off the session's own pid (`pid_resolver.process_origin`, one `ps -E` in the executor, once per session and pid) — the one place `origin` is rewritten: replaced by the process's stamp, or cleared where the process carries none. Pinned by `test_session_origin.py`.
+`origin` is a session-state key and nothing else: the `BOB_COMPANION_ORIGIN` the hook handler carried, written **once** and never overwritten. Dark Army stamps it into a terminal's environment at the spawn (`origin.py`, `dispatch.spawn` / `spawn_local`), the handler carries it on **every** message the way `key` is — a `SessionStart` dropped while the daemon was restarting must not leave that session unattributed for ever — and `_update_session_state` records it first-writer-wins, a `session_start` carrying its predecessor's value across the one branch that replaces the dict whole. `_record_finished` copies it onto the tombstone, so a row keeps saying where it came from after `_forget_session` has popped its state. It is published as the row's `origin_by` / `origin_card` / `origin_line`, **all three absent** where there is no stamp — and the raw stamp itself never rides the published entry — and `origin.sentence()` composes that line on the daemon so both clients draw it verbatim. Persistence needs no migration: `save_sessions` writes every key and `load_sessions` keeps unknown ones, so an older build reads past it and a downgrade loses only the line. **It is an attribution boundary, not authentication** — a forged stamp grants nothing and every capability gate is untouched; a *missing* stamp is the honest default and draws nothing. **A Grok row is stamped off its own process, never off its hook**: Grok runs its hooks under the shared `grok agent leader`, whose environment is the terminal that first started it, so the stamp on a Grok message names whichever card *that* terminal was for (21 Sep 2026: one dark-army card on every Grok row for ten hours). `_handle_message` passes a Grok message's stamp as empty and `_probe_grok_origin` reads `BOB_COMPANION_ORIGIN` off the session's own pid (`pid_resolver.process_origin`, one `ps -E` in the executor, once per session and pid) — the one place `origin` is rewritten: replaced by the process's stamp, or cleared where the process carries none. Pinned by `test_session_origin.py`. **`launch_plan`** rides beside it (`_note_launch_plan`, claimed in `_after_state_step`, kept by `_step_session_start` and the tombstone); `_enrich_agent_stubs` publishes `model_role`, `model_line` and `model_off_plan` from it (`agent_models.model_note`), all absent without a plan, drawn verbatim by both clients.
 
 ## Session persistence
 
@@ -275,6 +275,40 @@ read-only layers.
   pushes anything.
 - **Evictions** go through `_forget_session` (`_economy_forget` clears the
   counter, policy, trail offset and used-tool set).
+
+## Failed tool calls
+
+A card's run-health line says how many of the session's tool calls failed
+and what kind was most common (`failed 30, mostly failing commands`).
+
+- **Source.** `session_stats._fold_line` counts every `tool_result` the
+  transcript marks `is_error`, over the whole transcript from byte 0, the
+  same scope as `turns`: it survives a daemon restart and needs no Settings
+  switch. Published on the row's `stats` as `failed_calls` and
+  `failure_kinds`. It is not the stuck-turn watch (`tool_trail.read_since`,
+  one turn, a repeated call) and adds no loop-side counter.
+- **Kinds.** `tool_trail.run_failure_kind(name, text)` returns one of
+  `RUN_FAILURE_KINDS`, in tie-break order: `blocked` (a refusal),
+  `bad_input` (`<tool_use_error>`), `module_missing`, `not_found`,
+  `shell_exit`, `tool_server` (an `mcp__` call), `other`. A closed key; tool
+  output never leaves `tool_trail`. `failure_class` is unchanged (it feeds
+  `signature` and `repo_facts`).
+- **Reading.** `run_health.compose` publishes `failed_calls`, quantised like
+  turns (exact to 20, then floored to 5), and `failed_kind`, the most common
+  kind (`top_failure_kind`). Both are absent where nothing was counted: a
+  Codex or Grok row (`NO_CALL_TRAIL_PROVIDERS`) and a row whose stats carry no
+  count; `failed_kind` is also absent at 0. The clients draw nothing for nil
+  or 0. `attention` turns amber at `FAILED_CALLS_WORRY` (20) failures that are
+  at least a third of the run's turns (raw counts); `class` never moves.
+- **Frozen.** The final reading keeps both under the names `failed_calls` and
+  `failed_kind` in `run-health.json`, which the weekly retrospective
+  (`tools/retro.py`, median and largest per run) and the planned nightly Crew
+  check read. A kind outside the set is dropped on load; a resume's reading
+  with fewer failed calls does not replace the frozen one. The event
+  `run_health_frozen` counts each freeze.
+- **Limits.** The session's own calls only: helpers' transcripts
+  (`<session>/subagents/`) are not read, so an implement run's figure is a
+  floor. A batch card shows the session's figure, as `turns` does.
 
 ## A goal's thread wakes a card by name
 

@@ -35,6 +35,10 @@ case "shows":
 case "height":
     out["v"] = CommChat.askDockHeight(measured: input["measured"] as! Double,
                                       held: input["held"] as! Double, cap: input["cap"] as! Double)
+case "own":
+    out["v"] = CommChat.answersInOwnWords(questionCount: input["count"] as! Int,
+                                          multiSelect: input["multi"] as! Bool,
+                                          optionCount: input["optionCount"] as! Int)
 case "pick":
     out["v"] = CommChat.spokenPick(words: input["words"] as! String,
                                    options: input["options"] as! [String]) as Any? ?? NSNull()
@@ -48,6 +52,7 @@ default:
     case .keep: out["v"] = "keep"
     case .empty: out["v"] = "empty"
     case .pick(let i): out["v"] = "pick:\(i)"
+    case .other: out["v"] = "other"
     }
 }
 FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]))
@@ -169,9 +174,21 @@ def test_release_picks_on_a_single_choice_question(probe):
     assert after(probe, "stand by", question_open=True, options=OPTIONS) == "pick:1"
 
 
-def test_release_keeps_on_an_unmatched_or_unpickable_question(probe):
-    assert after(probe, "banana", question_open=True, options=OPTIONS) == "keep"
+def test_release_answers_in_own_words_on_an_unmatched_pickable_question(probe):
+    assert after(probe, "banana", question_open=True, options=OPTIONS) == "other"
+
+
+def test_release_keeps_on_an_unpickable_question(probe):
     assert after(probe, "go ahead", question_open=True, options=[]) == "keep"
+
+
+def test_answers_in_own_words_truth_table(probe):
+    own = lambda c, m, o: probe(mode="own", count=c, multi=m, optionCount=o)
+    assert own(1, False, 3) is True
+    assert own(2, False, 3) is False
+    assert own(1, True, 3) is False
+    assert own(1, False, 0) is False
+    assert own(0, False, 3) is False
 
 
 # structure ------------------------------------------------------------------
@@ -221,6 +238,8 @@ def test_the_panel_rows_admit_the_new_properties_and_reject_a_word():
     events = panel_analytics.PANEL_EVENTS
     assert "target" in events["talk_used"]
     assert "picked" in events["talk_used"]["outcome"]
+    assert "other" in panel_analytics.TALK_OUTCOMES
+    assert "other" in events["comm_mic_used"]["outcome"]
     assert "talk" in events["chief_opened"]["surface"]
     assert "comm_ask_dock_shown" in events and "comm_mic_used" in events
     assert "kept" in events["comm_mic_used"]["outcome"]
@@ -232,6 +251,7 @@ def test_the_phone_row_admits_the_closed_words():
     assert row["entry"] == frozenset({"chat", "control", "widget"})
     assert row["mode"] == frozenset({"hold", "tap", "armed"})
     assert "picked" in row["outcome"]
+    assert "other" in row["outcome"]
 
 
 # the audit's repairs ---------------------------------------------------------
