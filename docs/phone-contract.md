@@ -297,9 +297,23 @@ text, accessibility, decrypt and terminal-tab contract suites.
 
 ## The Board tab is searched from a line at its top
 
+**The project strip is pinned above the Board's scroll** (22 Dec 2026), so
+another project is one tap away however far down the list is. It is 44pt tall
+at the ordinary text size (`PhoneProjectStrip(pinned: true)`, the Board's
+alone: the chips are drawn slimmer, the tap area stays 44pt) and grows with
+large text; with no project listed nothing is pinned. The chosen chip is
+brought into view by the smallest sideways scroll. There is no column strip:
+the rows' own headings carry the counts and folds, and nothing jumps to a
+section. A change of project (a chip here, or a choice made on another tab)
+lands the list at its top, with folds kept. A chip tap that changes the
+project counts `phone_board_project_chosen` (`scope` `one` or `all`,
+`scrolled`; never a name). The Mac's refusal of a + or a hide is drawn under
+the pinned row. Pinned by `test_phone_board_project_filter.py` and
+`ios/BobPhoneTests/BoardPinnedProjectsTests.swift`.
+
 A `>` line (`BoardView.searchField`) sits above the four rows and below
-`pipelineLink`, scrolling with them (UI audit Q10: PIPELINE, the project
-strip and the search are the scroll's first content), never `.searchable` — the tab root hides the
+`pipelineLink`, scrolling with them (UI audit Q10: PIPELINE and the search are
+the scroll's first content), never `.searchable` — the tab root hides the
 navigation bar, so a searchable field would draw into nothing. The rule is
 `BoardSearch.matches`: title, summary and project, `localizedStandardContains`,
 trimmed, an empty field matches everything; a query that starts with `#` instead finds a card by the prefix of its id (`#4c78`, case-insensitive; a bare `#` matches every card) and its no-match line says no card's id starts with it. Every
@@ -334,7 +348,9 @@ so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
 `test_phone_board_project_filter.py`, `ProjectSwitchTests`).
 
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
-Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`): the
+Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`; on the Board the same strip is
+pinned above the list and slimmer, *The Board tab is searched from a line at
+its top*): the
 **`!` state mark beside the count** of sessions waiting on a person and the
 **`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Lead Agents' rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab

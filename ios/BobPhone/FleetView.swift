@@ -522,6 +522,10 @@ struct PhoneProjectStrip: View {
     /// Which surface this strip is (`PhoneTab.rawValue`): the Mac's refusal of
     /// a + is drawn only on the surface whose press raised it.
     var surface = ""
+    /// The strip pinned above a list (the Board's): a row as tall as one
+    /// 44pt tap target, the chips drawn slimmer inside it, and the chosen
+    /// chip brought into view. Off everywhere else.
+    var pinned = false
     let press: (ProjectChipFacts.Press) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -547,20 +551,38 @@ struct PhoneProjectStrip: View {
         HStack(spacing: 8) {
             chip(title: "ALL", name: "", waiting: 0, working: false, count: total)
             Rectangle().fill(Theme.rule).frame(width: 1, height: 18)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(names, id: \.self) { name in
-                        chip(title: name, name: name,
-                             waiting: live.waiting[name, default: 0],
-                             working: live.working.contains(name),
-                             count: counts[name, default: 0])
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(names, id: \.self) { name in
+                            chip(title: name, name: name,
+                                 waiting: live.waiting[name, default: 0],
+                                 working: live.working.contains(name),
+                                 count: counts[name, default: 0])
+                                .id("chip:" + name)
+                        }
+                        PhoneProjectPlus(addable: addable, onShow: onShow)
                     }
-                    PhoneProjectPlus(addable: addable, onShow: onShow)
                 }
+                .onAppear { reveal(shownChip, proxy) }
+                .onChange(of: shownChip) { _, name in reveal(name, proxy) }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.vertical, pinned ? 0 : 6)
+    }
+
+    /// The chip the pinned strip keeps on screen, "" for none. Empty until
+    /// the names arrive, so a cold launch reveals it then.
+    private var shownChip: String { pinned && names.contains(active) ? active : "" }
+
+    /// The smallest sideways scroll that shows the chip: one already on
+    /// screen does not move under the finger.
+    private func reveal(_ name: String, _ proxy: ScrollViewProxy) {
+        guard !name.isEmpty else { return }
+        DispatchQueue.main.async {
+            proxy.scrollTo("chip:" + name)
+        }
     }
 
     private func chip(title: String, name: String, waiting: Int, working: Bool,
@@ -602,10 +624,13 @@ struct PhoneProjectStrip: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             // A floor, never a cap: the chip's own text grows past it.
-            .frame(minHeight: 44)
+            // Pinned, the outline hugs the text and only the tap area below
+            // keeps the floor.
+            .frame(minHeight: pinned ? nil : 44)
             .background(Rectangle().fill(on ? Theme.card : Color.clear))
             .overlay(Rectangle().stroke(on ? Theme.accent : Theme.control))
             .foregroundStyle(on ? Theme.phosphor : Theme.faint)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
