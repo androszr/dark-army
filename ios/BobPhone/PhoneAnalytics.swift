@@ -574,6 +574,12 @@ final class PhoneAnalytics {
         track("phone_comm_fold_expanded", ["kind": .word(kind)])
     }
 
+    /// A press on a chat card: `kind` is the card's, `action` the press.
+    /// `option` counts when the answer is sent. Never words or ids.
+    func chatCardAction(kind: String, action: String) {
+        track("phone_comm_card_action", ["kind": .word(kind), "action": .word(action)])
+    }
+
     /// A spoken line ended in the Chief Agent's chat. `entry` is `chat`,
     /// `control` or `widget`, `mode` `hold`, `tap` or `armed`, `outcome` `sent`,
     /// `picked`, `kept`, `empty` or `refused`. Never the words.

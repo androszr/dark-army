@@ -129,6 +129,14 @@ def test_the_two_views_draw_the_row_collapsed_by_default():
     assert 'track("comm_fold_expanded"' in mac
     assert "chatFoldExpanded(" in phone
     assert ".lineLimit(" not in phone
+    # A hand-off or milestone with a card keeps the same collapsed row.
+    mac_card = (PANEL / "ChatCardView.swift").read_text()
+    phone_card = (PHONE / "ChatCardPhoneView.swift").read_text()
+    for name, text in (("mac", mac_card), ("phone", phone_card)):
+        assert "CommChat.titledLine(fold" in text, name
+        assert "var open = false" in text, name
+        assert "UserDefaults" not in text and "@AppStorage" not in text, name
+    assert ".lineLimit(" not in phone_card
 
 
 def test_the_pair_is_byte_equal():
