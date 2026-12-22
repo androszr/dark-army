@@ -3,12 +3,6 @@ import XCTest
 
 /// The Chief Agent's team in the right column (`ChiefTeam.swift`).
 final class ChiefTeamTests: XCTestCase {
-    private func card(_ id: String, column: String = "in_progress",
-                      needsYou: Bool = false) throws -> BoardCard {
-        try JSONDecoder().decode(BoardCard.self, from: Data(
-            #"{"id":"\#(id)","title":"T \#(id)","column_name":"\#(column)","needs_you":\#(needsYou)}"#.utf8))
-    }
-
     private func mission(_ json: String) throws -> MissionSection {
         try JSONDecoder().decode(MissionSection.self, from: Data(json.utf8))
     }
@@ -65,23 +59,6 @@ final class ChiefTeamTests: XCTestCase {
         XCTAssertEqual(ChiefTeamRules.queue(tabId: "t1", mission: m, agent: nil)?.headline, "tab q")
     }
 
-    func testUnderWayKeepsRunningChainCardsNewestFirstAndCapsAtFive() throws {
-        var cards = [try card("done1", column: "done"), try card("other")]
-        var chain: [ChiefChain.Card] = [ChiefChain.Card(cardId: "done1", by: "chief", at: 99)]
-        for i in 0..<7 {
-            cards.append(try card("c\(i)"))
-            chain.append(ChiefChain.Card(cardId: "c\(i)", by: "lead", tab: "t1", at: Double(i)))
-        }
-        let got = ChiefTeamRules.underWay(chain: ChiefChain(cards: chain, landed: []), cards: cards)
-        XCTAssertEqual(got.cards.map(\.id), ["c6", "c5", "c4", "c3", "c2"])
-        XCTAssertEqual(got.more, 2)
-    }
-
-    func testRestartExactlyWhenItsAssistantHasGone() throws {
-        XCTAssertEqual(ChiefTeamRules.verb(card: try card("a")), .open)
-        XCTAssertEqual(ChiefTeamRules.verb(card: try card("a", needsYou: true)), .restart)
-    }
-
     func testAnOpenTabReadsStartingOnlyWhileItOpens() {
         let opened = 1_000_000.0
         XCTAssertEqual(ChiefTeamRules.restingWords(openedAt: opened, asOf: opened + 1), "starting")
@@ -92,30 +69,25 @@ final class ChiefTeamTests: XCTestCase {
         XCTAssertEqual(ChiefTeamRules.launchWindowSeconds, 240)
     }
 
-    func testHeadingsInterpolateThePersonaAndCount() {
-        XCTAssertTrue(ChiefTeamRules.underWayHeading(count: 2)
-            .contains("\(ChiefAgent.persona.uppercased())'S HAND-OFFS"))
-        XCTAssertEqual(ChiefTeamRules.teamHeading(count: 4), "THE TEAM \u{00B7} 4 LEADS")
-        XCTAssertEqual(ChiefTeamRules.teamHeading(count: 1), "THE TEAM \u{00B7} 1 LEAD")
-        XCTAssertEqual(ChiefTeamRules.landedLine(.init(cardId: "c", title: "Design", nickname: "Cipher")),
-                       "\u{2713} Cipher finished Design")
-        XCTAssertEqual(ChiefTeamRules.landedLine(.init(cardId: "c", title: "Design")), "\u{2713} Design")
-    }
-
     func testTheChainDecodesAbsentValidAndWithOneBadEntry() throws {
         XCTAssertEqual(try mission("{}").chiefChain, ChiefChain())
         let ok = try mission(#"""
-        {"chief_chain":{"cards":[{"card_id":"c1","by":"lead","tab":"t1","at":5}],
-                        "landed":[{"card_id":"c2","title":"D","nickname":"Cipher","at":9}]}}
+        {"chief_chain":{"cards":[{"card_id":"c1","by":"lead","tab":"t1","at":5}]}}
         """#)
         XCTAssertEqual(ok.chiefChain.cards.first?.tab, "t1")
-        XCTAssertEqual(ok.chiefChain.landed.first?.nickname, "Cipher")
         let ragged = try mission(#"""
-        {"session_id":"m","chief_chain":{"cards":["junk",{"card_id":"c1"},{"by":"lead"},7],
-                                         "landed":"nope"}}
+        {"session_id":"m","chief_chain":{"cards":["junk",{"card_id":"c1"},{"by":"lead"},7]}}
         """#)
         XCTAssertEqual(ragged.chiefChain.cards.map(\.cardId), ["c1"])
-        XCTAssertTrue(ragged.chiefChain.landed.isEmpty)
         XCTAssertEqual(ragged.sessionId, "m")
+    }
+
+    func testAnUnknownLandedKeyIsIgnored() throws {
+        let m = try mission(#"""
+        {"session_id":"m","chief_chain":{"cards":[{"card_id":"c1"}],
+          "landed":[{"card_id":"c2","title":"D"}]}}
+        """#)
+        XCTAssertEqual(m.chiefChain.cards.map(\.cardId), ["c1"])
+        XCTAssertEqual(m.sessionId, "m")
     }
 }

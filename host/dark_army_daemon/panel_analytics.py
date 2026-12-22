@@ -140,6 +140,14 @@ PANEL_EVENTS: dict = {
                                             "mission")),
                            "backend": _set(("ollama", "router"))},
     "autopilot_fix_pressed": {"ok": bool},
+    # A page link drawn, its saved copy opened, the accounts' emails copied
+    # (`docs/launch-accounts.md`, *A page opens for every account*).
+    "page_link_shown": {"place": _set(("plan", "instructions", "chat")),
+                        "has_copy": bool},
+    "page_copy_opened": {"place": _set(("plan", "instructions", "chat")),
+                         "ok": bool},
+    "page_emails_copied": {"place": _set(("plan", "instructions", "chat")),
+                           "count": (2, 5)},
     # A row of the dashboard's processes box opened to its processes
     # (`process_census.py`): which kind of row, under which sort.
     "machine_processes_expanded": {
@@ -206,14 +214,16 @@ PANEL_EVENTS: dict = {
                        "under_way_row", "landed_row", "list_row")),
         "verb": _set(("open", "list", "scroll", "answer", "review_merge",
                       "done", "start"))},
-    # The team panel in the right column while his conversation is in the
-    # middle (`plans/2026-12-21-right-column-team-panel.md`): once each time
-    # the slot turns to the team, and every press inside it.
+    # The fleet's tiles in the right column while his conversation is in the
+    # middle (`plans/2026-12-22-fleet-tiles-in-chief-column.md`): once each
+    # time the slot turns to the tiles, and every press inside it.
     "chief_team_shown": {"middle": _set(("chat", "terminal")), "waiting": bool,
-                         "under_way": (0, 50)},
+                         "needs_you": (0, 50), "on_cards": (0, 50),
+                         "others": (0, 50), "idle": (0, 50)},
     "chief_team_pressed": {"target": _set((
-        "lead_preview", "lead_open", "card_open", "card_restart",
-        "chat_here", "team_here"))},
+        "lead_open", "support_open", "agent_open", "finished_open",
+        "card_window", "card_restart", "terminal_jump", "band_idle",
+        "band_finished", "chat_here", "team_here"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},

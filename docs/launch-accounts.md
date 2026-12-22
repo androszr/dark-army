@@ -465,6 +465,40 @@ the next entry when an account refuses it. A daemon without the route answers
 most once a minute while its first entry's kind (Main, other, off) holds, and
 at once when it changes, so a polling caller cannot flood the analytics queue.
 
+## A page opens for every account
+
+A claude.ai page opens only for the account that published it, and the
+artifact tools cannot change sharing, so only its owner can, in the page's
+Share box. So an agent that makes a page for the person also saves a complete,
+self-contained copy as `plans/<YYYY-MM-DD>-<slug>.design.html` in the
+project's main checkout, with `<!-- page: <link> -->` on its second line, and
+gives both. The rule is one block, byte for byte, in the Chief Agent's and
+Lead Agents' briefs, the planner and `references/plan.md`, here and in the
+agent pack (`test_page_copy_rule.py`); the Chief Agent makes no page himself.
+
+On the Mac, a page link in a card's plan header lines, in its instructions or
+in an agent's chat message gets a row beneath it (`PageCopies.swift`):
+
+- **Open copy**, only where a copy was found: the file whose head comment
+  names the link's id (the card's own project first, then the newest), else,
+  for a text with one link naming one listed file, that file, unless its
+  comment names another page or only several other projects hold the name.
+  Copies are
+  `plans/*.html` of the enrolled projects, not nested, never behind a symlink,
+  at most 200 per project. The containment check is repeated at the press and
+  the file opens in the app that handles `https`. It is never drawn in the
+  panel or served over loopback, where its scripts would share Dark Army's
+  origin.
+- **Copy my accounts' emails**, only with two or more known: Main first, then
+  the registered order, comma-separated, onto this Mac's clipboard only
+  (`currentHostOnly`). Paste them into Share on the page. The addresses are
+  the ones the context push already carries (`account_emails`); they are never
+  drawn, logged or sent on.
+
+Nothing is shared automatically and no page is made public. The phone keeps
+the link alone, which opens once the page is shared with the account signed in
+there; copies and emails stay on the Mac.
+
 ## Scoped out
 
 Codex and Grok accounts; per-session "Hand off now" and "Hand off now" on the

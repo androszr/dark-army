@@ -1162,6 +1162,10 @@ struct MissionChatPane: View {
                 if !bubble.files.isEmpty {
                     CommSentFiles(files: bubble.files)
                 }
+                // Outside `measuredOnce` and the combined element: the copy
+                // is found after the words were measured.
+                PageCopyRow(text: bubble.text, root: row?.0.cwd ?? "",
+                            place: .chat, client: client)
                 if let run = runEnd, let markdown = run.markdown {
                     CommCopyRow(endId: run.id, ts: bubble.ts, markdown: markdown, hover: hover)
                 }
