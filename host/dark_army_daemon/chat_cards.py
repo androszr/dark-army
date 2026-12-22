@@ -175,6 +175,9 @@ def _fill_ask(row: dict, text: str) -> None:
     row["lead"] = _lead_of(head.group(1))
     row["about"] = head.group(2) or ""
     row["ask"], row["options"] = _split_ask(text[at + len(marker):])
+    if row["options"] and text.endswith("\u2026"):
+        # The briefing line stops short (`chief.ask_line`): say so.
+        row["options_cut"] = True
 
 
 def _split_ask(words: str) -> tuple[str, list]:
@@ -196,13 +199,8 @@ def _split_ask(words: str) -> tuple[str, list]:
     options = []
     for i, m in enumerate(found[:chief.MAX_ASK_OPTIONS]):
         end = found[i + 1].start() if i + 1 < len(found) else len(body)
-        label, detail = body[m.end():end].strip(), ""
-        for sep in (" \u2014 ", " - "):
-            if sep in label:
-                label, detail = label.split(sep, 1)
-                break
-        options.append({"label": chief._clip(label, 80),
-                        "detail": chief._clip(detail, 160)})
+        label, detail = chief.clean_option(body[m.end():end])
+        options.append({"label": label, "detail": detail})
     return body[:found[0].start()].rstrip("* "), options
 
 
