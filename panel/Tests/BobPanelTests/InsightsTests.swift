@@ -155,6 +155,7 @@ final class InsightsTests: XCTestCase {
     /// The accessibility tree holds the headline and the Review & merge all
     /// button, which is what "the page shows a sentence and a button" means to
     /// VoiceOver and to the person.
+    @MainActor
     func testTheAccessibilityTreeHoldsTheHeadlineAndTheMergeButton() {
         let host = host(width: 1100)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless],
@@ -166,25 +167,33 @@ final class InsightsTests: XCTestCase {
         let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         NSApp.accessibilitySetValue(true, forAttribute: enhanced)
         defer { NSApp.accessibilitySetValue(false, forAttribute: enhanced) }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        var queue: [AnyObject] = [host]
-        var labels: [String] = []
-        var seen = 0
-        while !queue.isEmpty, seen < 5000 {
-            let element = queue.removeFirst()
-            seen += 1
-            for name in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"] {
-                let selector = NSSelectorFromString(name)
-                if element.responds(to: selector),
-                   let answer = element.perform(selector)?.takeUnretainedValue() {
-                    if let text = answer as? NSAttributedString { labels.append(text.string) }
-                    else if let text = answer as? String { labels.append(text) }
+        func read() -> String {
+            var queue: [AnyObject] = [host]
+            var labels: [String] = []
+            var seen = 0
+            while !queue.isEmpty, seen < 5000 {
+                let element = queue.removeFirst()
+                seen += 1
+                for name in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"] {
+                    let selector = NSSelectorFromString(name)
+                    if element.responds(to: selector),
+                       let answer = element.perform(selector)?.takeUnretainedValue() {
+                        if let text = answer as? NSAttributedString { labels.append(text.string) }
+                        else if let text = answer as? String { labels.append(text) }
+                    }
                 }
+                let kids = element.accessibilityChildren?() ?? nil ?? []
+                queue += kids.map { $0 as AnyObject }
             }
-            let kids = element.accessibilityChildren?() ?? nil ?? []
-            queue += kids.map { $0 as AnyObject }
+            return labels.joined(separator: "\n")
         }
-        let joined = labels.joined(separator: "\n")
+        // Looked at until it is built: a busy machine takes more than one turn.
+        var joined = ""
+        PumpWait.until(step: 0.1) {
+            joined = read()
+            return joined.contains("Agents finish a card in 16 min")
+                && joined.contains("Review & merge all")
+        }
         XCTAssertTrue(joined.contains("Agents finish a card in 16 min"), joined)
         XCTAssertTrue(joined.contains("Review & merge all"), joined)
         XCTAssertTrue(joined.contains("Agent work per card: 16 min."), joined)

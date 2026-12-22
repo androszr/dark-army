@@ -236,6 +236,9 @@ struct CommChatPage {
     var total = 0
     var more = false
     var reason = ""
+    /// Where the journal ends now. A long journal's first page stops well
+    /// short of it, so `nextSeq` alone would call old turns new.
+    var end: Int { max(nextSeq, total) }
 
     init(json: [String: Any]) {
         available = json["available"] as? Bool ?? false
@@ -735,7 +738,7 @@ struct MissionChatPane: View {
                                             ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
-                            press: press, send: send, complete: complete,
+                            press: press, send: { send($0) }, complete: complete,
                             chiefRelease: chief ? chiefRelease : nil,
                             onSpoken: chief ? spoken : nil)
                 .equatable()
@@ -1423,7 +1426,7 @@ struct MissionChatPane: View {
 
     /// A chip: Stop is the Escape key, every other chip a line.
     private func press(_ question: String) {
-        guard CommRules.isKey(question) else { _ = send(question); return }
+        guard CommRules.isKey(question) else { _ = send(question, ownWords: false); return }
         guard canAsk, !session.isEmpty else { return }
         let sid = session
         PanelAnalytics.track("comm_stop_pressed", ["surface": "mac"])
@@ -1436,13 +1439,13 @@ struct MissionChatPane: View {
     /// marked *sending*, then *sent*, until the journal records them.
     /// Answers whether the line went out, so the composer clears its draft.
     @discardableResult
-    private func send(_ text: String) -> Bool {
-        let went = sendLine(text)
+    private func send(_ text: String, ownWords: Bool = true) -> Bool {
+        let went = sendLine(text, ownWords: ownWords)
         lastSendWent = went
         return went
     }
 
-    private func sendLine(_ text: String) -> Bool {
+    private func sendLine(_ text: String, ownWords: Bool) -> Bool {
         // A typed line never makes him speak: it ends any armed reading. A
         // spoken send arms after this, in `spoken(_:)`.
         disarmSpeech(.cancelled)
@@ -1474,8 +1477,9 @@ struct MissionChatPane: View {
         // His open single pick-one question: the line answers it in the
         // person's own words instead of being typed (the daemon refuses a
         // typed line while a question is open). A pasted picture keeps the
-        // typed route, which the daemon refuses in words.
-        let own = expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
+        // typed route, which the daemon refuses in words, and so does a
+        // pressed line ("/clear", a chip), which is no answer.
+        let own = ownWords && expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
         let words = CommRules.line(from: expanded)
         Task { @MainActor in
             let result: ActionResult

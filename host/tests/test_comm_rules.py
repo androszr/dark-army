@@ -399,7 +399,10 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     # ever takes the keystroke route.
     assert code.count('"bytes"') == 1
     press = code[code.index("private func press("):code.index("private func send(")]
-    assert '"bytes"' in press and "CommRules.isKey(question) else { send(question)" in press
+    assert '"bytes"' in press and "CommRules.isKey(question) else { send(question, ownWords: false)" in press
+    # The Mac's twin: a pressed line never answers his open question.
+    mac = _code((REPO / "panel/Sources/BobPanel/MissionChatPane.swift").read_text())
+    assert "else { _ = send(question, ownWords: false)" in mac
     # Each page's chat talks to its own terminal; the dock sends to the page
     # showing: main, or an extra terminal tab.
     assert "extraTab?.sessionId ?? mission.sessionId" in code

@@ -12,6 +12,7 @@ private final class FakeTransport: TalkTransport {
     var openResult = ActionResult(ok: true, detail: "started")
     var inputResult = ActionResult(ok: true, detail: "")
     var baselineNext = 10
+    var total = 0
     var pages: [CommChatPage?] = []
     var typed: [(session: String, text: String)] = []
     private var readIndex = 0
@@ -43,7 +44,7 @@ private final class FakeTransport: TalkTransport {
 
     func conversationPage(session: String, since: Int, key: String) async -> CommChatPage? {
         calls.append("conversationPage(\(since))")
-        if since == 0 { return CommChatPage(json: ["next_seq": baselineNext]) }
+        if since == 0 { return CommChatPage(json: ["next_seq": baselineNext, "total": total]) }
         guard !pages.isEmpty else { return CommChatPage(json: ["next_seq": baselineNext]) }
         defer { pageIndex += 1 }
         return pages[min(pageIndex, pages.count - 1)]
@@ -164,6 +165,22 @@ final class TalkControllerTests: XCTestCase {
         XCTAssertEqual(controller.state.phase, .reply)
         XCTAssertEqual(outcome()?.0, "sent")
         XCTAssertEqual(outcome()?.1, false)
+    }
+
+    /// A journal longer than one page: the wait starts at its end, not where
+    /// the first page stopped, so an old reply is never taken for the new one.
+    func testALongJournalIsReadFromItsEnd() async {
+        let controller = make()
+        listener.transcript = "status please"
+        transport.baselineNext = 150
+        transport.total = 400
+        transport.readings = [reading("ready")]
+        transport.pages = [page([user(400, "status please"), agent(401, "All quiet.")])]
+        controller.pressed()
+        await controller.release()
+        XCTAssertTrue(transport.calls.contains("conversationPage(400)"))
+        XCTAssertFalse(transport.calls.contains("conversationPage(150)"))
+        XCTAssertEqual(controller.state.phase, .reply)
     }
 
     func testEmptyHoldSendsNothing() async {

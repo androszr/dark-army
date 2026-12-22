@@ -120,8 +120,12 @@ def _handshake(proc):
 def test_a_replaced_script_is_reloaded_keeping_port_and_secret(rig):
     proc, script, daemon = rig
     _handshake(proc)
-    assert _wait(lambda: daemon.attaches())
+    # The first copy attaches twice, at start and on the handshake. Both are in
+    # before the count, which is taken before the swap: the new copy attaches
+    # from a thread and may be heard before its note is.
+    assert _wait(lambda: len(daemon.attaches()) >= 2)
     first = daemon.attaches()[0]
+    seen = len(daemon.attaches())
 
     script.write_text(_fast(SOURCE) + "\n# a newer build\n", encoding="utf-8")
     note = _read(proc, timeout=5.0)
@@ -129,7 +133,6 @@ def test_a_replaced_script_is_reloaded_keeping_port_and_secret(rig):
                     "method": "notifications/tools/list_changed"}
     assert proc.poll() is None          # the same process, re-exec'd in place
 
-    seen = len(daemon.attaches())
     assert _wait(lambda: len(daemon.attaches()) > seen)
     after = daemon.attaches()[-1]
     assert (after["port"], after["secret"]) == (first["port"], first["secret"])

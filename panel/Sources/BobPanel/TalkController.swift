@@ -345,7 +345,7 @@ final class TalkController: ObservableObject {
                 state.message = CommChat.ownWordsSentLine
                 publish()
                 trackOnce(outcome: "other")
-                await awaitAnswer(session: session, baseline: page.nextSeq, mine: mine, transport: transport)
+                await awaitAnswer(session: session, baseline: page.end, mine: mine, transport: transport)
                 return
             }
             guard let page = await transport.conversationPage(session: session, since: 0, key: ""),
@@ -366,7 +366,7 @@ final class TalkController: ObservableObject {
             state.phase = TalkRules.next(state.phase, .sent)
             publish()
             trackOnce(outcome: "picked")
-            await awaitAnswer(session: session, baseline: page.nextSeq, mine: mine, transport: transport)
+            await awaitAnswer(session: session, baseline: page.end, mine: mine, transport: transport)
             return
         }
         // The baseline: only turns at or above it are this hold's.
@@ -375,7 +375,7 @@ final class TalkController: ObservableObject {
             if alive(mine) { finishRefused("Dark Army did not answer.", tracking: true) }
             return
         }
-        let baseline = page.nextSeq
+        let baseline = page.end
         let result = await transport.terminalInput(session: session, text: line)
         guard alive(mine) else { return }
         if !result.ok {

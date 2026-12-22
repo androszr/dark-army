@@ -155,3 +155,36 @@ async def test_the_dismiss_action_is_loopback_only():
     assert "chief_ask_dismiss" in ApiServer.MISSION_ACTIONS
     assert "chief_ask_dismiss" not in ApiServer.LAN_ACTIONS
     assert "chief_ask_dismiss" not in ApiServer.REMOTE_ACTIONS
+
+
+@pytest.mark.parametrize("kind", chief.COORDINATION_KINDS)
+def test_a_milestone_line_always_fits_the_terminal(kind):
+    text = chief.coordination_text(kind, "T" * 200, "abcd1234",
+                                   ask="q" * 1000, brief="b" * 1000)
+    assert len(text) <= chief.DELIVERY_CHARS
+    assert "End with a one-line report" in text
+    short = chief.coordination_text(kind, "T", "abcd1234", ask="q", brief="b" * 40)
+    assert short.endswith("\u201c" + "b" * 40 + "\u201d")
+
+
+@pytest.mark.asyncio
+async def test_a_line_noted_while_a_briefing_is_typed_stays_for_the_next(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _two_asking(d, monkeypatch)
+    d._agents_snapshot_cache = _rows(l1="", l2="")
+    await d._chief_pass(1000.0)                    # the baseline
+    sent = []
+
+    async def deliver(_bob, text):
+        sent.append(text)
+        if len(sent) == 1:
+            d._chief_note("late line")
+        return True
+    monkeypatch.setattr(d, "_chief_deliver", deliver)
+    d._chief_note("early line")
+    await d._chief_pass(5000.0)
+    assert "early line" in sent[0] and "late line" not in sent[0]
+    assert d._chief_state()["lines"] == ["late line"]
+    await d._chief_pass(9000.0)
+    assert "late line" in sent[1] and "early line" not in sent[1]

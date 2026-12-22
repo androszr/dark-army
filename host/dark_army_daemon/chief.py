@@ -311,9 +311,13 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
             f"settle \u2014 goes up: end your report on \"{ASK_MARKER}\" with "
             "the question and up to three options, your recommendation first. "
             "End with a one-line report either way.")
-    quoted = _one_line(brief, COORDINATION_BRIEF_CHARS)
-    tail = f" The hand-off you took this card on: \u201c{quoted}\u201d" \
-        if quoted else ""
+    lead = " The hand-off you took this card on: "
+    # The quote gives way first: a line over the terminal's cap is refused
+    # whole, and the question would never arrive.
+    room = DELIVERY_CHARS - len(head) - len(rule) - len(lead) - 2
+    quoted = _one_line(brief, min(COORDINATION_BRIEF_CHARS, room)) \
+        if room > 0 else ""
+    tail = f"{lead}\u201c{quoted}\u201d" if quoted else ""
     return head + rule + tail
 
 
