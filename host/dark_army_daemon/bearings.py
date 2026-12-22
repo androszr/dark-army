@@ -47,13 +47,14 @@ _BUCKET_STATE = {
 
 
 def compose(*, snapshot, prompts, notified, cards, acks, events,
-            diary_available, since=None, now, skip_sessions=()) -> dict:
+            diary_available, since=None, now, skip_sessions=(),
+            queue=()) -> dict:
     """One digest. Equal inputs produce equal dicts and equal ``text``."""
     skip = _skip_set(skip_sessions)
     tally_counts = tally(snapshot, cards)
     sections = [
         _section("needs_your_call", needs_your_call(
-            snapshot, prompts, notified, cards, acks, skip)),
+            snapshot, prompts, notified, cards, acks, skip, queue)),
         _section("recently_landed", recently_landed(events, since)),
         _section("underway", underway(snapshot, cards, skip)),
         _section("coming_next", coming_next(cards)),
@@ -91,9 +92,10 @@ def render(sections, tally=None) -> str:
 
 
 def needs_your_call(snapshot, prompts, notified, cards, acks,
-                    skip_sessions=()) -> list[dict]:
+                    skip_sessions=(), queue=()) -> list[dict]:
     """Actionable waiters only: permission, question, look, check, stopped,
-    awaiting review. Nothing FYI."""
+    awaiting review, and the awake items of the person's question queue.
+    Nothing FYI."""
     snapshot = snapshot or {}
     prompts = prompts or {}
     skip = _skip_set(skip_sessions)
@@ -140,6 +142,21 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
                   project=str(row.get("project") or "")),
         ))
 
+    merge_listed: set[str] = set()
+    for ask in queue or ():
+        # A card item's card is listed below.
+        if not isinstance(ask, dict) or ask.get("source") == "card":
+            continue
+        ident = str(ask.get("id") or "")
+        who = str(ask.get("who") or "").strip() or "an agent"
+        if ask.get("ready") == "merge":
+            merge_listed.add(str(ask.get("card_id") or ""))
+        items.append(_rank_item(
+            "question", who, ident,
+            _item(text=f"{who} asks: {ask.get('question') or ''}",
+                  kind="question"),
+        ))
+
     seen_cards: set[str] = set()
     for card in _card_list(cards):
         cid = str(card.get("id") or "")
@@ -160,6 +177,7 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
             else:
                 text = f"{title} needs a manual check"
         elif (_awaits_review(card) and not card.get("goal_merging")
+              and cid not in merge_listed
               and not _merge_underway(card)):
             # A card whose Review & merge is already waiting, reviewing or
             # merging is Dark Army's to finish: it shows under Underway,

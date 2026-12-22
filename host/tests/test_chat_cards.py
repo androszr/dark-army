@@ -45,7 +45,7 @@ def every_line():
         chief.answer_line("mission", "Still running.", "Charlie"),
         chief.ask_line("mission", ASK, "Alpha"),
         chief.queue_answer_line("Lead Agents (Alpha)", "What next?", "Push"),
-        chief.queue_remind_line({"who": "Lead Agents (Alpha)", "question": "q"}),
+        chief.queue_remind_line([{"who": "Lead Agents (Alpha)", "question": "q"}]),
         chief.snooze_line("Lead Agents (Alpha)", "q", 1_000_000.0),
         chief.balance_line("mission", "Bravo", "Alpha", "Build the thing"),
         chief.held_back_line("mission", "Bravo", "gone", ["one", "two"]),

@@ -122,7 +122,8 @@ async def test_the_chief_files_a_decision_and_it_is_in_the_snapshot(
     assert [o["label"] for o in wire[0]["options"]] == ["Merge it", "Start Y"]
     assert wire[0]["expires_at"] == 0
     assert ("queue_item_filed",
-            {"source": "chief", "lane": "blocking", "parts": 1}) in seen
+            {"source": "chief", "lane": "blocking", "parts": 1,
+             "ready": "none"}) in seen
 
 
 @pytest.mark.asyncio
@@ -192,7 +193,7 @@ def test_the_channel_tool_is_listed_and_posts_the_request():
             channel_server.HOST_CODEX)]
     sent: list = []
     server = channel_server.ChannelServer.__new__(channel_server.ChannelServer)
-    server.port = 1234
+    server.port, server.secret = 1234, "s"
     server.call_daemon = lambda msg: sent.append(msg) or {"ok": True}
     server._tool_result = lambda text, is_error=False: {"text": text,
                                                          "err": is_error}
@@ -265,7 +266,8 @@ async def test_a_card_waiting_on_a_decision_is_queued(daemon, monkeypatch):
     await d._chief_pass(1030.0)
     assert [e for e in seen if e[0] == "queue_item_filed"] == [
         ("queue_item_filed",
-         {"source": "card", "lane": "blocking", "parts": 1})]
+         {"source": "card", "lane": "blocking", "parts": 1,
+          "ready": "none"})]
     assert len(d.chief_asks_snapshot()) == 2
 
 
@@ -342,7 +344,8 @@ async def test_a_blocking_item_never_answers_itself_and_is_reminded_once(
     await d._chief_pass(late)
     assert len(d.chief_asks_snapshot()) == 2           # age settles nothing
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
-    assert pushed.count("\u23f3 Still waiting on the person") == 2
+    assert pushed.count("\u23f3 Still waiting on the person") == 1
+    assert "2 items" in pushed
     d.push_channel_event.reset_mock()
     await d._chief_pass(late + 60)
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
@@ -350,14 +353,15 @@ async def test_a_blocking_item_never_answers_itself_and_is_reminded_once(
 
 
 @pytest.mark.asyncio
-async def test_a_lead_that_runs_again_settles_its_question(daemon, monkeypatch):
+async def test_a_lead_that_runs_again_keeps_its_question(daemon, monkeypatch):
     d, _store = daemon
     await _asked(d, monkeypatch)
     d._agents_snapshot_cache = {"running": [{"session_id": "l1"}],
                                 "sleeping": [{"session_id": "l2",
                                               "last_text": ASK + " "}]}
     await d._chief_pass(1020.0)
-    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l2"]
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == [
+        "l1", "l2"]
 
 
 @pytest.mark.asyncio
@@ -431,10 +435,14 @@ async def test_the_queue_survives_a_restart_until_the_first_snapshot(
     assert len(d2._chief_state()["open_asks"]) == 3
     await d2._chief_pass(2000.0)
     assert len(d2._chief_state()["open_asks"]) == 3
-    # The first published roster has neither Lead's row: now they are gone.
+    # The published roster has neither Lead's row: the questions stay,
+    # marked gone on the second look.
     d2._agents_snapshot_cache = {}
     await d2._chief_pass(2030.0)
-    assert [a["source"] for a in d2._chief_state()["open_asks"]] == ["chief"]
+    await d2._chief_pass(2060.0)
+    asks = d2._chief_state()["open_asks"]
+    assert [a["source"] for a in asks] == ["delegate", "delegate", "chief"]
+    assert [a.get("gone", False) for a in asks] == [True, True, False]
 
 
 # --- the wire ----------------------------------------------------------------
@@ -452,7 +460,7 @@ async def test_the_wire_carries_no_session_id(daemon, monkeypatch):
     assert set(wire[0]) == {
         "id", "who", "question", "about", "options", "at", "lane", "source",
         "group", "group_label", "group_bulk", "expires_at", "card_id",
-        "snoozed_until", "questions"}
+        "snoozed_until", "questions", "link", "ready"}
     blob = json.dumps(wire)
     assert "session" not in blob and '"l1"' not in blob and "bob" not in blob
 
@@ -513,14 +521,17 @@ async def test_direct_route_to_a_busy_lead_waits_in_its_line(
 
 
 @pytest.mark.asyncio
-async def test_direct_route_to_a_closed_tab_is_refused_and_settled(
+async def test_direct_route_to_a_closed_tab_goes_through_the_chief(
         daemon, monkeypatch):
     d, _store = daemon
     await _asked(d, monkeypatch)
     ask = _by(d, session_id="l1")[0]
     monkeypatch.setattr(d, "_delegate_pool", lambda target: [])
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
     ok, detail = await d.chief_queue_answer(ask_id=ask["id"], option=1)
-    assert not ok and "closed" in detail
+    assert ok, detail
+    assert reply.await_args.args[0] == "bob"
     assert not _by(d, session_id="l1")
 
 
@@ -705,7 +716,7 @@ async def test_analytics_carry_only_their_listed_properties(
          "lane": "next", "source": "chief", "options": []})
     d._chief_asks_sweep(d._chief_state(), 2.0, "bob")
     names = {n: set(p) for n, p in seen}
-    assert names["queue_item_filed"] == {"source", "lane", "parts"}
+    assert names["queue_item_filed"] == {"source", "lane", "parts", "ready"}
     assert names["queue_item_expired"] == {"reason"}
     assert names["queue_item_answered"] == {
         "surface", "lane", "source", "recommended", "other", "bulk",

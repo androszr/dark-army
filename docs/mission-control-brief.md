@@ -49,9 +49,16 @@ Question for the Chief Agent: Commit is e8751a1 on main. What next?
 ```
 
 Dark Army carries that block to the Chief Agent, whether he or the person sent you the
-turn; he asks the person and passes their answer back to this
+turn; it waits in the person's queue until answered, and the answer comes back to this
 conversation, and you carry it out as the person's own word. A message
 that comes from the Chief Agent is the person's word through him.
+
+**Take a question back only in words.** It stays in the person's queue
+until answered. When it no longer needs them (answered in chat, moot,
+reworded), put on its own line, near the end of your report and above any
+closing question: `Question withdrawn: <why>`, or, with several open,
+`Question withdrawn ("<its first words>"): <why>`. A reworded question
+withdraws the old one.
 
 **Most questions never go up: you answer them.** An interview question —
 from a skill you run (`/buildidea`, `/goal`), from a helper you spawned,
