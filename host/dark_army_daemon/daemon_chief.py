@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import logging
 import secrets
 import threading
@@ -179,10 +180,19 @@ class ChiefMixin:
             logger.debug("could not log a chief start", exc_info=True)
         return card, str(detail or "started")
 
+    def _channel_proved(self, msg: dict) -> bool:
+        """Whether a delegated verb's request carries the inbound secret of
+        the channel that announced its port. A port is a number any session on
+        this Mac can list, so it alone never presses the person's buttons."""
+        held = self._channels.get(int(msg.get("port") or 0)) or {}
+        return bool(held.get("secret")) and hmac.compare_digest(
+            str(msg.get("secret") or "").encode("utf-8", "replace"),
+            str(held["secret"]).encode("utf-8", "replace"))
+
     async def _handle_chief_start_request(self, msg: dict) -> dict:
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
-        if not session_id:
+        if not session_id or not self._channel_proved(msg):
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
         card, detail = await self.chief_start_card(
             session_id, str(msg.get("card_id") or ""))
@@ -241,7 +251,7 @@ class ChiefMixin:
     async def _handle_chief_review_request(self, msg: dict) -> dict:
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
-        if not session_id:
+        if not session_id or not self._channel_proved(msg):
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
         card, detail = await self.chief_review_merge(
             session_id, str(msg.get("card_id") or ""))
@@ -319,7 +329,7 @@ class ChiefMixin:
     async def _handle_chief_done_request(self, msg: dict) -> dict:
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
-        if not session_id:
+        if not session_id or not self._channel_proved(msg):
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
         card, detail = await self.chief_done_card(
             session_id, str(msg.get("card_id") or ""),
@@ -951,14 +961,13 @@ class ChiefMixin:
         state = self._chief_state()
         line = state.setdefault("queued", {}).setdefault(tab, [])
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + chief.QUEUED_WAIT_SECONDS
         gone_since = None
         label = next((p["label"] for p in self._delegate_pool(target)
                       if p["tab"] == tab), "")
         why = "stayed_busy"
         cancelled = False
         try:
-            while line and loop.time() < deadline:
+            while line:             # each item's own age is its limit
                 await asyncio.sleep(2.0)
                 if tab in state["pending"]:
                     continue
@@ -1229,7 +1238,7 @@ class ChiefMixin:
     async def _handle_chief_delegate_request(self, msg: dict) -> dict:
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
-        if not session_id:
+        if not session_id or not self._channel_proved(msg):
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
         ok, detail = await self.chief_delegate(
             session_id, str(msg.get("target") or ""), str(msg.get("message") or ""),
@@ -1752,9 +1761,11 @@ class ChiefMixin:
                 continue
             ident = "c" + hashlib.sha256(
                 f"{cid}\n{question}".encode("utf-8", "replace")).hexdigest()[:7]
-            if ident not in dismissed:
-                want[ident] = (card, question)
+            want[ident] = (card, question)
+        # A dismissal holds for as long as its card still asks the question.
         dismissed.intersection_update(want)
+        for ident in dismissed:
+            want.pop(ident)
         asks = state.setdefault("open_asks", [])
         have = {a.get("id"): a for a in asks if a.get("source") == "card"}
         changed = False
@@ -2252,6 +2263,12 @@ class ChiefMixin:
                 state["delegations"].pop(sid, None)
                 continue
             if row is None:
+                continue
+            if (sid in self._prompts_by_session() or self._questions.get(sid)):
+                # Stopped mid-turn on a prompt or a dialog: what it has written
+                # so far is not its report.
+                d["seen_working"] = True
+                d.pop("still_at", None)
                 continue
             words = str(row.get("last_text") or row.get("last_summary") or "")
             if bucket == "running":

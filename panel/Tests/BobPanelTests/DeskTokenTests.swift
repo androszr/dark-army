@@ -67,6 +67,20 @@ final class DeskTokenTests: XCTestCase {
                           SettingsMenuModel.deskTokenArmedTitle)
     }
 
+    /// The Chief Agent's hand-off press (`pressRow`) never arms or copies it.
+    @MainActor
+    func testAHandOffPressNeverCopiesTheDeskKey() {
+        let client = DaemonClient()
+        client.context.deskToken = "desk-secret"
+        let state = SettingsWindowState()
+        let actions = SettingsActions(client: client, state: state)
+        // The row is on the page, so the refusal is the guard's, not a miss.
+        XCTAssertNotNil(SettingsLocator.hit(rowId: SettingsMenuModel.deskTokenRowId,
+                                            rows: actions.rows()))
+        XCTAssertFalse(actions.pressRow(id: SettingsMenuModel.deskTokenRowId, wanted: nil))
+        XCTAssertFalse(state.deskTokenArmed)
+    }
+
     /// Clipboard-history managers skip the key: concealed and transient.
     func testClipboardTypesMarkTheKeyConcealedAndTransient() {
         XCTAssertEqual(DeskTokenClipboard.types.map(\.rawValue), [

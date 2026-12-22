@@ -578,3 +578,14 @@ def test_the_fix_it_chip_is_delegated_never_done_by_the_chief():
     brief = (Path(__file__).resolve().parents[2] / "docs" / "chief-agent-brief.md").read_text()
     rule = " ".join(brief[brief.index("**Fix it**"):].split()[:40])
     assert "dark_army_delegate" in rule and "never fix it yourself" in rule
+
+
+def test_a_question_taken_to_his_chat_lands_where_the_chat_is():
+    """Mac: Answer in chat shows the chat, not the terminal it was left on.
+    Phone: a talk link leaves the queue, whose page has no stop button."""
+    mac = _code((REPO / "panel/Sources/BobPanel/PanelView.swift").read_text())
+    opener = mac.split("private func openChiefConversation(", 1)[1].split("private func ", 1)[0]
+    assert opener.index("flippedForChat(") < opener.index("pressSupport(")
+    phone = _code((REPO / "ios/BobPhone/CommView.swift").read_text())
+    arm = phone.split("private func armTalkIfAsked()", 1)[1].split("private func ", 1)[0]
+    assert arm.index("takeTalk()") < arm.index("chiefPane = .chat") < arm.index(".start(")

@@ -2929,6 +2929,7 @@ class ChannelServer:
             "type": "chief_start_request",
             # Who is asking is resolved by the daemon from the port.
             "port": self.port,
+            "secret": self.secret,
             "pid": os.getppid(),
             "card_id": card_id,
         })
@@ -2954,6 +2955,7 @@ class ChannelServer:
             "type": "chief_review_request",
             # Who is asking is resolved by the daemon from the port.
             "port": self.port,
+            "secret": self.secret,
             "pid": os.getppid(),
             "card_id": card_id,
         })
@@ -2986,6 +2988,7 @@ class ChannelServer:
             "type": "chief_done_request",
             # Who is asking is resolved by the daemon from the port.
             "port": self.port,
+            "secret": self.secret,
             "pid": os.getppid(),
             "card_id": card_id,
             "note": note,
@@ -3026,6 +3029,7 @@ class ChannelServer:
             "type": "handoff_action_request",
             # Who is asking is resolved by the daemon from the port.
             "port": self.port,
+            "secret": self.secret,
             "pid": os.getppid(),
             "action": action,
             "args": passed,
@@ -3056,6 +3060,7 @@ class ChannelServer:
             "type": "speed_up_request",
             # Who is asking is resolved by the daemon from the port.
             "port": self.port,
+            "secret": self.secret,
             "pid": os.getppid(),
             "action": action,
             "args": passed,
@@ -3092,6 +3097,7 @@ class ChannelServer:
         reply = self.call_daemon({
             "type": "chief_delegate_request",
             "port": self.port,
+            "secret": self.secret,
             "pid": os.getppid(),
             "target": target,
             "message": message,

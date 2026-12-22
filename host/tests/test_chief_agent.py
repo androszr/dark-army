@@ -515,6 +515,26 @@ async def test_a_delegates_answer_travels_back(daemon, monkeypatch):
     assert state["delegations"] == {}
 
 
+@pytest.mark.asyncio
+async def test_words_before_a_permission_prompt_are_not_the_answer(
+        daemon, monkeypatch):
+    d, _store = daemon
+    state = d._chief_state()
+    state["delegations"]["lead-1"] = {"target": "mission", "at": 100.0,
+                                      "seen_working": True, "before": ""}
+    stopped = {"lead-1": object()}
+    monkeypatch.setattr(d, "_prompts_by_session", lambda: stopped)
+    d._agents_snapshot_cache = {"waiting": [
+        {"session_id": "lead-1", "last_text": "Now I will run the tests."}]}
+    assert d._chief_answers(state, 110.0) == []
+    assert "lead-1" in state["delegations"]
+    stopped.clear()
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "lead-1", "last_text": "All tests pass."}]}
+    assert d._chief_answers(state, 140.0) == [
+        "\u21a9 Lead Agents answered: All tests pass."]
+
+
 # --- the doors, the face, the words ----------------------------------------
 
 

@@ -1736,6 +1736,10 @@ struct PanelView: View {
     /// above any unsent draft. `opened` runs once the words are in his
     /// composer: on a refusal the question stays in the queue.
     private func openChiefConversation(prefill: String, opened: @escaping () -> Void) {
+        // The words land in his chat, so the middle shows the chat, whatever
+        // the terminal switch was left on.
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForChat(
+            preference: client.context.settings.commChat)
         if let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) {
             CommDrafts.restore(tab.sessionId, prefill)
             pressSupport(tab.id)

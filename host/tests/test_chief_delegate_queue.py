@@ -86,6 +86,38 @@ async def test_a_line_that_never_clears_tells_bob(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_fresh_hand_off_outlives_the_line_it_joined(daemon, monkeypatch):
+    """Only the hand-off that waited too long goes back; the one that joined
+    later keeps its own time."""
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "l1"}, {"l1": "running"})
+    monkeypatch.setattr(d, "reply_to_session", AsyncMock(return_value=(True, "")))
+    _fast(monkeypatch)
+    loop = asyncio.get_running_loop()
+    with monkeypatch.context() as clock:
+        clock.setattr(loop, "time", _leaping(loop.time))
+        for words in ("old", "fresh"):
+            ok, _ = await d.chief_delegate("bob", "mission", words, tab="main")
+            assert ok
+        state = d._chief_state()
+        line = state["queued"]["main"]
+        line[0]["at"] -= chief.QUEUED_WAIT_SECONDS + 1
+        await _until(lambda: len(line) == 1)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert "fresh" in line[0]["text"]
+        task = state["queue_tasks"]["main"]
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def _leaping(real):
+    """A loop clock that runs an hour a look: the delivery task is old at once."""
+    looks = iter(range(10 ** 9))
+    return lambda: real() + 3600 * next(looks)
+
+
+@pytest.mark.asyncio
 async def test_a_full_line_refuses(daemon, monkeypatch):
     d, _store = daemon
     _pool(d, monkeypatch, {"main": "l1"}, {"l1": "running"})

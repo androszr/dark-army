@@ -397,6 +397,7 @@ final class SettingsActions {
         // Replacing the settings file is the person's own click, never a
         // hand-off's: this entry serves only the Chief Agent's press.
         if case .custom(.restoreSettings) = row.kind { return false }
+        if case .custom(.copyDeskToken) = row.kind { return false }
         switch row.kind {
         case .toggle(let action, let isOn):
             sendToggle(action: action,
