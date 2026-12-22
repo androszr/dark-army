@@ -2558,7 +2558,8 @@ def test_the_limits_worker_hands_the_probes_in(monkeypatch):
 
     assert len(landed) == 1
     probes = landed[0][3]
-    assert probes == {"build_info": None, "accessibility_trusted": True,
+    assert probes == {"settings_restore": {"available": False},
+                      "build_info": None, "accessibility_trusted": True,
                       "macwhisper_installed": False,
                       "pack_self_roots": [], "pack_self_roots_mtime": 0}
 

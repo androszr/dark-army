@@ -40,6 +40,9 @@ final class SettingsWindowState: ObservableObject {
     @Published var scratchMeasuring = false
     @Published var scratchFreeing = false
     @Published var scratchFreeArmed = false
+    /// Restore settings from the last-good copy: the stamp of the copy the
+    /// first press armed. Its own slot, `killArmed`'s reason.
+    @Published var restoreSettingsArmed: String?
     @Published var scratchFreeNote = ""
     /// Pilot lessons: the last report, the editor's draft (the text a person is
     /// typing), whether a read or a press is in flight, the daemon's words after
@@ -230,6 +233,7 @@ final class SettingsActions {
             scratchFreeing: state.scratchFreeing,
             scratchFreeArmed: state.scratchFreeArmed,
             scratchFreeNote: state.scratchFreeNote,
+            restoreSettingsArmed: state.restoreSettingsArmed,
             recordingTalkShortcut: state.recordingTalkShortcut,
             talkConsent: state.talkConsent,
             talkClash: client.context.settings.talkEnabled
@@ -390,6 +394,9 @@ final class SettingsActions {
         }
         let row = hit.entry.row
         guard !row.disabled else { return false }
+        // Replacing the settings file is the person's own click, never a
+        // hand-off's: this entry serves only the Chief Agent's press.
+        if case .custom(.restoreSettings) = row.kind { return false }
         switch row.kind {
         case .toggle(let action, let isOn):
             sendToggle(action: action,
@@ -409,6 +416,7 @@ final class SettingsActions {
     func handleCustom(_ action: SettingsRow.CustomAction) {
         // One slot per armed verb: any press but Free's own disarms Free.
         if action != .freeScratch { state.scratchFreeArmed = false }
+        if case .restoreSettings = action {} else { state.restoreSettingsArmed = nil }
         switch action {
         case .killSwitch:
             state.deskTokenArmed = false
@@ -713,6 +721,17 @@ final class SettingsActions {
                 freeScratchSpace()
             } else {
                 state.scratchFreeArmed = true
+            }
+        case .restoreSettings(let stamp):
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            if state.restoreSettingsArmed == stamp {
+                state.restoreSettingsArmed = nil
+                Panel.send(action: "restore_preferences", value: ["stamp": stamp])
+            } else {
+                state.restoreSettingsArmed = stamp
             }
         case .copyDeskToken:
             state.killArmed = false

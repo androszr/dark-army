@@ -480,7 +480,8 @@ def test_install_writes_the_model_line_and_a_resync_rewrites_it(
         folder, "web", "xx", "sample-app", models=table)
     assert ok, detail
     brief = root / ".claude/agents/xx-planner.md"
-    assert "\nmodel: opus\n" in brief.read_text(encoding="utf-8")
+    shipped_planner = agent_models.SHIPPED["claude"]["planner"]
+    assert f"\nmodel: {shipped_planner}\n" in brief.read_text(encoding="utf-8")
     assert 'model = "gpt-6-astra"' in (
         root / ".codex/agents/xx-planner.toml").read_text(encoding="utf-8")
     assert "model: grok-4.6" in (
@@ -504,7 +505,7 @@ def test_install_writes_the_model_line_and_a_resync_rewrites_it(
     pack_install.resync_all(models_for=models_for)
     assert asked == [folder]
     assert "\nmodel: sonnet\n" in brief.read_text(encoding="utf-8")
-    assert "model: opus" not in brief.read_text(encoding="utf-8")
+    assert f"model: {shipped_planner}" not in brief.read_text(encoding="utf-8")
 
     pack_install.resync_all(models_for=lambda r: None)
     assert "model:" not in brief.read_text(encoding="utf-8").split("---")[1]

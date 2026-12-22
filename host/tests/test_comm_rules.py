@@ -106,6 +106,9 @@ if input.mode == "line" {
     out["over"] = CommRules.isOverCap(input.text!)
     out["counter"] = CommRules.counter(length: CommRules.length(of: input.text!))
     out["bucket"] = CommRules.charsBucket(CommRules.length(of: input.text!))
+} else if input.mode == "chip_label" {
+    out["label"] = CommRules.chipLabel(for: input.text!) ?? NSNull()
+    out["chiefChips"] = CommRules.chiefChips.map { [$0.key, $0.label, $0.question] }
 } else if input.mode == "mission_row" {
     out["isMissionRow"] = CommRules.isMissionRow(
         sessionId: input.sessionId!, originBy: input.originBy!,
@@ -495,15 +498,85 @@ def test_the_chief_status_line_is_the_hosts_word_for_word():
     assert '"' not in chief.STATUS_LINE and "\\" not in chief.STATUS_LINE
     assert not chief.STATUS_LINE.startswith(("/", "!"))
     assert len(chief.STATUS_LINE) < 2000
+    assert "Tally" in chief.STATUS_LINE
+    assert "one AskUserQuestion headed Next" not in chief.STATUS_LINE
+    plain = (" End with Next: a numbered list of up to three concrete steps you "
+             "propose, your recommendation first and marked recommended, and "
+             "Stand by for now last. Do not use AskUserQuestion for this; I will "
+             "answer with a number or press Go.")
+    queue = (" End by filing what next in my question queue with "
+             "dark_army_queue_ask, lane next: up to three concrete next steps "
+             "you propose, your recommendation first, and Stand by for now as "
+             "the last option, then say in one line that they are in my queue. "
+             "Never use AskUserQuestion.")
+    assert chief.STATUS_LINE.endswith(plain) != chief.STATUS_LINE.endswith(queue)
+    # The queue has landed, so the queue ending is the one in use.
+    assert chief.STATUS_LINE.endswith(queue)
+    assert chief.STATUS_LINE.startswith("Status and next: answer in at most twelve short lines.")
+
+
+def test_the_chief_chips_are_the_hosts_word_for_word():
+    from dark_army_daemon import chief, panel_analytics
+    region = _shared(PANEL_FILE)
+    assert region.count("static let chiefChips") == 1
+    for key, label, line in chief.CHIEF_CHIPS:
+        assert f'(key: "{key}", label: "{label}", question: "{line}"),' in region
+        assert '"' not in line and "\\" not in line
+        assert not line.startswith(("/", "!"))
+    assert tuple(k for k, _l, _q in chief.CHIEF_CHIPS) == panel_analytics.CHIEF_CHIP_KEYS
+    assert "Tidy main" not in region and "Speed up" not in region
+
+
+def test_the_chief_row_fits():
+    region = _shared(PANEL_FILE)
+    labels = re.findall(r'\(key: "[a-z]+", label: "([^"]+)", question:', region)
+    labels.insert(0, "Status & next") if "Status & next" not in labels else None
+    assert len(labels) == 5 and labels[0] == "Status & next"
+    assert sum(len(label) for label in labels) <= 34
+    mac = (REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift").read_text()
+    assert "var chiefRow" in mac and "ScrollView(.horizontal" in mac.split("var chiefRow", 1)[1][:400]
+    phone = COMM_VIEW.read_text()
+    assert "var chiefRow" in phone and "ScrollView(.horizontal" in phone.split("var chiefRow", 1)[1][:400]
+
+
+def test_chip_label_relabels_only_exact_lines(probe):
+    from dark_army_daemon import chief
+
+    def label(text):
+        return probe({"mode": "chip_label", "text": text})["label"]
+
+    chips = probe({"mode": "chip_label", "text": ""})["chiefChips"]
+    assert [c[0] for c in chips][0] == "status" and len(chips) == 5
+    for key, name, line in chief.CHIEF_CHIPS:
+        assert label(line) == name
+        assert label(line.replace(" ", "  ", 2)) == name
+        assert label(line + " now") is None
+    assert label(chief.STATUS_LINE) == "Status & next"
+    assert label("Go") is None
+    assert label("") is None
+    assert label("Proceed with your recommendation") is None
 
 
 def test_the_status_button_is_drawn_only_in_the_chief_agents_chat():
-    mac = (REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift").read_text()
-    assert "if chief { statusRow }" in mac
+    mac_path = REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift"
+    mac = mac_path.read_text()
+    assert "if chief { chiefRow }" in mac
     assert "a.chief == b.chief" in mac and "l.chief == r.chief" in mac
     assert 'PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])' in mac
+    assert 'PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])' in mac
+    assert "CommRules.chipLabel(for:" in mac
     rail = (REPO / "panel" / "Sources" / "BobPanel" / "CommRail.swift").read_text()
     assert "chief: extra?.chief == true," in rail
     phone = COMM_VIEW.read_text()
-    assert "if chief {\n                statusRow" in phone
-    assert "press(CommRules.chiefStatus.question)" in phone
+    assert "if chief {\n                chiefRow" in phone
+    assert "press(chip.question)" in phone
+    chat = (REPO / "ios" / "BobPhone" / "CommChatView.swift").read_text()
+    assert "CommRules.chipLabel(for:" in chat
+
+
+def test_the_fix_it_chip_is_delegated_never_done_by_the_chief():
+    # The button says "fix it directly from here"; the Chief never writes
+    # code, so his brief must say what the press means.
+    brief = (Path(__file__).resolve().parents[2] / "docs" / "chief-agent-brief.md").read_text()
+    rule = " ".join(brief[brief.index("**Fix it**"):].split()[:40])
+    assert "dark_army_delegate" in rule and "never fix it yourself" in rule

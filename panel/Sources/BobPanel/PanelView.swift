@@ -83,8 +83,6 @@ struct PanelView: View {
     /// value under which a selected row's detail may fill the wide pane
     /// (`Tab.showsFleet`). A tucked page never lands here: it is `page`.
     @State private var tab: Tab = .agents
-    /// Bumped by a jump to Needs you; the Chief column lights that section.
-    @State private var needsFlash = 0
     /// The tucked page filling the wide pane (`Tab.tucked`), or nil. Each
     /// page draws its own controls in a column at its left edge; the right
     /// rail is not touched (5 Dec 2026).
@@ -424,26 +422,13 @@ struct PanelView: View {
                     // fleet, so a row's `idleSeconds` is as old as the last
                     // frame that carried one; pairing it with a fresher clock
                     // would slide `waitingSince` forward a second per second
-                    // and freeze the age `InboxView` draws from it.
+                    // and freeze the age the phone's Needs you list draws from it.
                     now: snapshot.agentsStamp,
                     acks: snapshot.inbox.available ? snapshot.inbox.acks : [],
                     fleet: snapshot.agents,
                     review: snapshot.review,
                     trips: snapshot.board.mergeTrips,
                     proposals: snapshot.settingAsks.proposals)
-    }
-
-    /// The face an inbox entry wears: the fleet's own row for the session it
-    /// names, resolved through the same single source `ProcessRow` reads, so
-    /// one session cannot wear two faces on two surfaces. A session the
-    /// fleet has forgotten has no face — never a hashed stranger.
-    private func inboxFace(for item: InboxItem)
-        -> (character: String, state: Cast.State, mark: AgentStateMark?)? {
-        guard !item.sessionId.isEmpty,
-              let (agent, bucket) = snapshot.agents.row(session: item.sessionId)
-        else { return nil }
-        return (Cast.character(for: agent), Cast.state(forBucket: bucket),
-                AgentStateMark(bucket: bucket))
     }
 
     /// Land the reader on the surface that can answer the entry.
@@ -748,7 +733,7 @@ struct PanelView: View {
                      shownPage: page,
                      onPage: { openPage($0) },
                      onBoard: { showBoard() },
-                     onStatus: { openInbox() },
+                     onStatus: inbox.isEmpty ? nil : { openTopWaiting(); PanelUsage.shared.stamp(.inbox) },
                      dashboardShown: dashboardOpen,
                      onDashboard: { toggleDashboard() },
                      onBackToDashboard: BrandBarRules.showsBackToDashboard(
@@ -827,7 +812,7 @@ struct PanelView: View {
                     if !railHidden {
                         FleetRailDivider(width: $railWidth,
                                          commit: { PanelPlacement.saveFleetRailWidth($0) })
-                        chiefColumn(inbox: inbox)
+                        chiefColumn()
                             .frame(maxHeight: .infinity, alignment: .top)
                             // Glass on: an inset glass inspector inside the rail's
                             // width (the frame below holds the total, the inset
@@ -1697,9 +1682,10 @@ struct PanelView: View {
         if !terminalsOpen { toggleTerminals() }
     }
 
-    /// The column's queue: every question his delegates put to him, oldest
-    /// first. His own question to the person is not drawn here — it is in
-    /// his chat's dock, once (`ChiefColumnRules.chiefLine` points at it).
+    /// The column's queue: everything waiting on the person, in the daemon's
+    /// order. His own question to the person is not drawn here: with the
+    /// pop-up denied to him, only a permission prompt opens his dock, and
+    /// that has its own place (`ChiefColumnRules.chiefLine`).
     private var chiefAsksPane: some View {
         VStack(spacing: 0) {
             chiefQueueList
@@ -1707,31 +1693,22 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// The delegates' queue (`mission.chief_asks`).
+    /// The person's question queue (`mission.chief_asks`). A press goes to the
+    /// daemon, which delivers the answer to whoever asked.
     private var chiefQueueList: some View {
-        let mission = snapshot.mission
-        let chiefTab = ProjectRailRules.chiefTab(in: mission)
-        let sid = chiefTab?.sessionId ?? ""
-        return ChiefAsksList(
-            asks: mission.chiefAsks,
-            canAnswer: chiefTab != nil && !sid.isEmpty,
-            onOption: { ask, label in
-                guard !sid.isEmpty else { return }
-                PanelAnalytics.track("chief_ask_answered", ["via": "option"])
-                let line = ChiefAsks.answer(ask, label)
-                let echo = CommChat.Echo(id: UUID().uuidString, text: line,
-                                         sentAt: Date().timeIntervalSince1970)
-                CommChatFeed.shared.addEcho(echo, session: sid)
-                Task { @MainActor in
-                    let result = await client.terminalInput(session: sid, text: line)
-                    CommChatFeed.shared.settleEcho(echo.id, session: sid,
-                                                   refusal: result.ok ? "" : result.detail)
-                    if result.ok {
-                        _ = await client.chiefAskDismiss(ask.id)
-                    } else {
-                        CommDrafts.restore(sid, line)
-                    }
-                }
+        ChiefQueueList(
+            asks: snapshot.mission.chiefAsks,
+            onOption: { ask, option in
+                let result = await client.chiefQueueAnswer(id: ask.id, option: option)
+                return result.ok ? "" : result.detail
+            },
+            onText: { ask, text in
+                let result = await client.chiefQueueAnswer(id: ask.id, text: text)
+                return result.ok ? "" : result.detail
+            },
+            onGroup: { group in
+                let result = await client.chiefQueueAnswerGroup(group)
+                return result.ok ? "" : result.detail
             },
             onChat: { ask in
                 PanelAnalytics.track("chief_ask_answered", ["via": "chat"])
@@ -2170,8 +2147,7 @@ struct PanelView: View {
     /// the two would ping-pong. Raw `attentionRows` spans every tab and is
     /// deliberately not consulted here.
     private func selectTopAttentionIfNeeded() {
-        // The right side lists no agents any more (the Chief column's Needs
-        // you list is what the panel opens onto), so there is no row for the
+        // The right side lists no agents and no Needs you entries, so there is no row for the
         // highlight to land on, and a selection opens a detail over the
         // board: nothing selects itself. A press, a banner tap or a focus
         // request still selects through `show(_:)`.
@@ -2659,12 +2635,10 @@ struct PanelView: View {
 
     /// The Chief column — the right side on every top view
     /// (`ChiefColumn.swift`). BrandBar and the board sit outside it.
-    private func chiefColumn(inbox: [InboxItem]) -> some View {
+    private func chiefColumn() -> some View {
         ChiefColumn(
             client: client,
-            inboxCount: inbox.count,
             missionShown: terminalsOpen && terminalsMission,
-            flash: needsFlash,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
             counts: {
@@ -2679,12 +2653,6 @@ struct PanelView: View {
                     checklistBand
                     enrolmentBanner
                 }
-            },
-            needs: {
-                InboxView(client: client, board: board,
-                          groups: Inbox.groups(inbox), onOpen: open(item:),
-                          faceFor: inboxFace(for:),
-                          onOpenBoard: { showBoard() })
             },
             asks: { chiefAsksPane },
             chat: { chiefColumnChat },
@@ -3318,7 +3286,7 @@ struct PanelView: View {
                 markCameFromDashboard()
             },
             onBoard: { leaveDashboard(); showBoard(); markCameFromDashboard() },
-            onInbox: { leaveDashboard(); openInbox(); markCameFromDashboard() },
+            onInbox: { leaveDashboard(); openTopWaiting(); markCameFromDashboard() },
             onTerminals: {
                 leaveDashboard()
                 if !terminalsOpen { toggleTerminals() }
@@ -3398,11 +3366,14 @@ struct PanelView: View {
         syncKeyFlags()
     }
 
-    /// The bar's status tally: Inbox, where Needs you is, with the board in
-    /// the wide pane.
-    private func openInbox() {
+    /// The bar's waiting tally, the dashboard's "needs you" tile and the
+    /// palette's "Needs you": open the single most urgent waiting entry
+    /// (`BrandBarRules.tallyTarget`), read at the press, never a captured
+    /// list. The board comes first so the detail it opens is not closed after.
+    private func openTopWaiting() {
+        guard let top = BrandBarRules.tallyTarget(inboxItems) else { showBoard(); return }
         showBoard()
-        needsFlash += 1
+        open(item: top)
     }
 
     // MARK: - The fleet rail and the command palette (UI audit B4)
@@ -3452,7 +3423,7 @@ struct PanelView: View {
             switch name {
             case "Board": showBoard()
             case "Terminals": if !terminalsOpen { toggleTerminals() }
-            case "Inbox", "Needs you": openInbox()
+            case "Inbox", "Needs you": openTopWaiting()
             case "Dashboard": if !dashboardOpen { toggleDashboard() }
             // The old rail tabs: the agents are on the Map in the dashboard.
             case "Agents", "Map": if !dashboardOpen { toggleDashboard() }
@@ -3498,6 +3469,13 @@ struct PanelView: View {
                       tint: Theme.phosphor)
                 Tally(label: "idle", value: snapshot.counts.idle, tint: Theme.faint)
                 Tally(label: "need you", value: snapshot.counts.attention, tint: Theme.needsYou)
+                // The person's question queue, beside it and never added into
+                // it: `need you` is the one bucket count (`_activity_counts`).
+                if !snapshot.mission.chiefAsks.isEmpty {
+                    Tally(label: "queued", value: snapshot.mission.chiefAsks.count,
+                          tint: ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks)
+                              ? Theme.needsYou : Theme.muted)
+                }
                 Spacer()
             }
             .contentShape(Rectangle())

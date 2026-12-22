@@ -26,7 +26,6 @@ TRIAGE = PANEL / "Triage.swift"
 TRIAGE_KEYS = PANEL / "TriageKeys.swift"
 VERBS = PANEL / "Verbs.swift"
 INBOX = PANEL / "Inbox.swift"
-INBOX_VIEW = PANEL / "InboxView.swift"
 ROW_BARS = PANEL / "RowBars.swift"
 PROCESS_TABLE = PANEL / "ProcessTable.swift"
 PROJECT_TABS = PANEL / "ProjectTabs.swift"
@@ -244,26 +243,6 @@ def test_the_small_chips_and_hide_reach_past_their_drawing():
     assert ".contentShape(Rectangle().inset(by: -6))" in hide
 
 
-# --- the inbox row is a button ------------------------------------------------
-
-
-def test_the_inbox_row_is_a_button_with_a_spokenlabel():
-    view = _code(_read(INBOX_VIEW))
-    assert "onTapGesture { onOpen" not in view
-    entry = _block(view, "private func entry(_ item: InboxItem, now: TimeInterval) -> some View {")
-    assert "Button(action: { onOpen(item) })" in entry
-    assert ".buttonStyle(.plain)" in entry
-    # The spoken age rides the same tick as the drawn one, never `Date()`.
-    assert "FleetAge.spoken(startedAt: item.since, now: now)" in entry
-    assert "sentence: Inbox.sentence(for: item, refusal: refusal(item)," in entry
-    # UI audit B2: Dismiss fires at once and leaves a 5-second Undo, held
-    # client-side (`holdDismiss`), from the pointer and VoiceOver alike.
-    assert "Button(Verbs.dismiss.label) { holdDismiss(item) }" in entry
-    row = _block(view, "private func row(_ item: InboxItem) -> some View {")
-    assert "TimelineView(Clocks.SecondHand()) { context in" in row
-    assert "entry(item, now: context.date.timeIntervalSince1970)" in row
-
-
 @pytest.mark.slow
 def test_the_spokenlabel_reads_the_drawn_fields_in_order(tmp_path):
     """Run the function itself, beside only the types it reads: the file as
@@ -406,7 +385,7 @@ def test_one_writer_claims_focus_and_every_claim_withdraws():
     assert ".focused($focused)" in reporter
     assert ".modifier(ClaimsKeyboardFocus(focused: focused, keys: keys, onPress: onPress))" in reporter
     # PanelView drew the rail's tab buttons; the Chief column has none.
-    for path in (INBOX_VIEW, CARD_VIEW, ROW_BARS, PROJECT_TABS, BRAND_BAR,
+    for path in (CARD_VIEW, ROW_BARS, PROJECT_TABS, BRAND_BAR,
                  PROCESS_TABLE):
         assert ".reportsKeyboardFocus(" in panel_sources[path.name], path.name
     card = panel_sources["BoardCardView.swift"]
@@ -415,7 +394,7 @@ def test_one_writer_claims_focus_and_every_claim_withdraws():
     assert ".modifier(ClaimsKeyboardFocus(focused: jumpFocus == key))" in card
     # The entry and the tile press on Return only through the claim, which
     # acts for the focused view itself (a child's Return never bubbles up).
-    for name in ("InboxView.swift", "BoardCardView.swift"):
+    for name in ("BoardCardView.swift",):
         assert ".onKeyPress(" not in panel_sources[name], name
 
 
@@ -435,7 +414,7 @@ def test_the_remaining_drawn_verbs_report_focus():
     assert ".disabled(!enabled)" in tab_chip[:tab_chip.index(".accessibilityLabel(")]
 
 
-def test_a_focused_tile_and_inbox_entry_open_on_return():
+def test_a_focused_tile_opens_on_return():
     card = _code(_read(CARD_VIEW))
     tile = card[card.index(".onTapGesture { pressTile() }"):]
     tile = tile[:tile.index("private var ")]
@@ -443,9 +422,6 @@ def test_a_focused_tile_and_inbox_entry_open_on_return():
     assert ".reportsKeyboardFocus(keys: [.return, .space]," in tile
     # A card already being deleted takes no press.
     assert "onPress: isDeleting ? nil : { openDetail() })" in tile
-    entry = _block(_code(_read(INBOX_VIEW)),
-                   "private func entry(_ item: InboxItem, now: TimeInterval) -> some View {")
-    assert ".reportsKeyboardFocus(onPress: { onOpen(item) })" in entry
 
 
 @pytest.mark.slow

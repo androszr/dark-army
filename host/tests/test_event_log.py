@@ -38,7 +38,8 @@ def test_every_kind_has_a_sentence_case_here():
         "card_manual_outcome", "card_decision", "card_decision_answered", "card_decisions", "card_decision_reopened",
         "card_dispatch_failed", "card_plan_attached", "card_plan_approved",
         "card_no_work", "card_work_recorded", "access_burst", "card_merged",
-        "card_merge_blocked", "card_review_verdict", "action_interrupted",
+        "card_merge_blocked", "card_review_verdict", "card_cleanup_filed",
+        "card_cleanup_skipped", "card_cleanup_failed", "action_interrupted",
         "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
         "autopilot_merge_refused", "autopilot_merge_started",
         "autopilot_card_superseded", "autopilot_pilot_woken",
@@ -554,6 +555,19 @@ def test_the_review_and_merge_lines_read_plainly_and_carry_no_path():
     for kind in ("card_merged", "card_merge_blocked", "card_review_verdict"):
         assert "/" not in sentence(kind, title="Add it", state="conflict",
                                    verdict="ship", project="bob")
+
+
+def test_the_cleanup_card_kinds_have_exact_sentences():
+    assert sentence("card_cleanup_filed", title="Add it", project="bob") == \
+        "Dark Army filed a cleanup card after Add it was merged in bob"
+    assert sentence("card_cleanup_skipped", title="Add it", project="bob") == (
+        "Dark Army filed no cleanup card after Add it was merged: one "
+        "already waits in bob")
+    assert sentence("card_cleanup_failed", title="Add it") == \
+        "Dark Army could not file the cleanup card after Add it was merged"
+    for kind in ("card_cleanup_filed", "card_cleanup_skipped",
+                 "card_cleanup_failed"):
+        assert "/" not in sentence(kind, title="Add it", project="bob")
 
 
 def test_papercut_report_sentences():

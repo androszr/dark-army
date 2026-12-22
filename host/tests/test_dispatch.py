@@ -3463,3 +3463,70 @@ def test_resume_block_adds_the_ended_line_only_with_work_and_the_flag():
                                  ended=True) == ""
     assert dispatch.resume_block(branch="b", commits=1, changed=2,
                                  ended=False) == plain
+
+
+_CLAUDE_MODELS_BEFORE_5_6 = (
+    "opus", "claude-opus-5-5", "claude-opus-5-5[1m]",
+    "claude-opus-5", "claude-opus-5[1m]",
+    "claude-opus-4-8",
+    "sonnet", "claude-sonnet-5-5", "claude-sonnet-5-5[1m]",
+    "claude-sonnet-5", "claude-sonnet-5[1m]",
+    "claude-sonnet-4-6",
+    "fable", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+    "haiku", "claude-haiku-5-5")
+
+
+def test_the_opus_5_6_pin_is_on_the_menu():
+    t = dispatch.MODELS["claude"]
+    assert t.index("opus") < t.index("claude-opus-5-6") < t.index("claude-opus-5-5")
+    assert "claude-opus-5-6[1m]" not in t
+    assert dispatch.argv_for("claude", "claude", "do it",
+                             model="claude-opus-5-6") == [
+        "claude", "--model", "claude-opus-5-6", "do it"]
+
+
+def test_the_sonnet_5_6_pin_is_on_the_menu():
+    t = dispatch.MODELS["claude"]
+    assert t.index("sonnet") < t.index("claude-sonnet-5-6") < t.index(
+        "claude-sonnet-5-5")
+    assert "claude-sonnet-5-6[1m]" not in t
+    assert dispatch.argv_for("claude", "claude", "do it",
+                             model="claude-sonnet-5-6") == [
+        "claude", "--model", "claude-sonnet-5-6", "do it"]
+
+
+def test_every_earlier_claude_choice_is_still_offered():
+    assert _CLAUDE_MODELS_BEFORE_5_6 == tuple(
+        m for m in dispatch.MODELS["claude"] if "-5-6" not in m)
+
+
+def test_the_model_catalogue_offers_both_5_6_pins(daemon):
+    d, _store = daemon
+    assert "claude-opus-5-6" in d._model_catalogue()["claude"]
+    assert "claude-sonnet-5-6" in d._model_catalogue()["claude"]
+
+
+def test_the_5_6_pins_take_every_claude_effort():
+    levels = ["low", "medium", "high", "xhigh", "max"]
+    for m in ("claude-opus-5-6", "claude-sonnet-5-6"):
+        assert dispatch.efforts_for("claude", m) == tuple(levels)
+        assert dispatch.effort_catalogue()["claude"][m] == levels
+        for level in levels:
+            assert _effort_guard(_effort_card(model=m, effort=level))[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model,effort", [("claude-opus-5-6", "max"),
+                                          ("claude-sonnet-5-6", "low")])
+async def test_a_5_6_card_launches_with_its_model_and_effort(
+        daemon, monkeypatch, model, effort):
+    d, store = daemon
+    seen = _capture(d, monkeypatch)
+    card = _make(store, model=model, effort=effort)
+    got = store.get(card["id"])
+    assert (got["model"], got["effort"]) == (model, effort)
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert ok, detail
+    argv = seen["argv"]
+    assert argv[argv.index("--model") + 1] == model
+    assert argv[argv.index("--effort") + 1] == effort

@@ -89,6 +89,13 @@ def test_haiku_5_5_is_offered_on_every_claude_settings_slot():
         assert "haiku" in m.allowed("claude", slot)
 
 
+def test_the_5_6_pins_are_offered_on_every_claude_settings_slot():
+    for slot in m.SLOTS:
+        for pin in ("claude-opus-5-6", "claude-sonnet-5-6"):
+            assert pin in m.allowed("claude", slot)
+            assert m.validate("claude", slot, pin)
+
+
 def test_the_shipped_helper_models_need_no_widening():
     # Every shipped helper model is already on the dispatch list: no duplicate.
     for provider in ("codex", "grok"):
@@ -159,7 +166,8 @@ def test_an_empty_string_is_an_explicit_default_not_absent():
     stored = {"agent_models": {"claude": {"planner": ""}}}
     assert m.resolve_global(stored)["claude"]["planner"] == ""
     absent = {"agent_models": {"claude": {}}}
-    assert m.resolve_global(absent)["claude"]["planner"] == "opus"
+    assert m.resolve_global(absent)["claude"]["planner"] == (
+        m.SHIPPED["claude"]["planner"])
 
 
 def test_resolve_prefers_override_over_global_over_shipped():
@@ -170,7 +178,8 @@ def test_resolve_prefers_override_over_global_over_shipped():
     table = m.resolve(settings, "/tmp/proj")
     assert table["claude"]["planner"] == "opus"        # override
     assert table["claude"]["verifier"] == "haiku"      # global
-    assert table["claude"]["bug-auditor"] == "sonnet"  # shipped
+    assert table["claude"]["bug-auditor"] == (
+        m.SHIPPED["claude"]["bug-auditor"])  # shipped
     other = m.resolve(settings, "/tmp/other")
     assert other["claude"]["planner"] == "sonnet"
 

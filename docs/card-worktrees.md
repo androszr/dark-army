@@ -1231,6 +1231,51 @@ the raw card read carries the stored JSON, as it carries `review_tip`.
 `review-merge.json` gains no
 key but the consult's optional `plan_door`.
 
+**A merge that leaves something to delete files one Prep card** (22 Dec
+2026, `merge_cleanup.py`). When a merge lands (the built merge, or a branch
+already on the trunk: both reach `_merge_land`, which Review & merge, the
+person's MERGE, a batch and autopilot's merges all use), and the card's
+stored verdict is SHIP or STOP, current for the branch tip, with a rubric
+stored for that tip that says `Cleanup: needed` and a non-empty *What to
+delete*, `_schedule_cleanup_card` files one Prep card on the same project.
+The inputs are those `merges.merge_body` stamps on the merge commit, so the
+card and the commit cannot disagree. A merge with `Cleanup: none` or `done`,
+no review, a review at an older tip, or one that stopped on a conflict or a
+failed check files nothing; so does a containment discovery, a backfill or a
+sweep (they are not Dark Army's merges). The card: title `Cleanup: <what to
+delete>`; instructions whose first line is `Ready when:` and a command in
+backticks (`git merge-base --is-ancestor <reviewed tip> <trunk>` exits 0),
+which passes `board_workflow.cleanup_ready_refusal`, then *What to delete*,
+the origin card's id and title and the merge commit (or that the branch was
+already on the trunk); column Prep, `bc-planner` as its stage, the origin's
+project, root, area and tool; no objective, priority, goal, start-when-planned
+or queue state, so nothing starts it. `author` is `dark-army`
+(`card_source.AUTHOR_DARK_ARMY`, the one definition tool suggestions also
+use), which reads `workflow`, names "Dark Army" and matches no session's
+author rung. Every reviewer-written value goes through `merges.public_text`.
+**One card per reviewed version**: the `create_token` is
+`cleanup-<card id[:16]>-<reviewed tip[:12]>`, which `BoardStore.create`
+refuses to file twice and keeps in `board.db`, so a second press, a retry or
+a restart adds none; deleting the card deletes the token. **A card that
+already waits is not doubled**: just before filing, under `_board_write_lock`,
+`merge_cleanup.already_waiting` looks for a `Cleanup:` card on the project
+authored by the origin's own run (`session_id` or `manual_session_id`, any
+column) and for a card not in Done with the same title; either logs
+`card_cleanup_skipped` (`reason` `run_filed` or `same_title`) and files
+nothing. **It never touches the merge**: the filing is its own task
+(`_cleanup_card_tasks`) scheduled after `record_merge`, the `done` re-read
+and `card_merged`; the scheduler is wrapped whole, so nothing reaches
+`_merge_card_task`'s blanket `except`, and a refused or failed create leaves
+the merge `merged` with its usual note and only a `card_cleanup_failed` diary
+line (`reason` `refused` or `error`) and a warning. A daemon that stops
+between the merge and the create files nothing; there is no startup
+reconcile (it would re-file cards a person deleted), and the merge commit's
+`What-To-Delete` trailer still records the leftover. The diary kinds
+`card_cleanup_filed` (`mode` `merged` or `already`, `door`),
+`card_cleanup_skipped` and `card_cleanup_failed` are mapped to the events
+`cleanup_card_filed`, `cleanup_card_skipped` and `cleanup_card_failed`
+(`analytics/events.md`); none carries a title or the delete text.
+
 **A finished assistant still open.** A MERGE or Review & merge refused only on
 the card's own `sleeping`/`finished` sessions closes them (not `by_person`) and
 waits in `_card_press_waiting`; `_flush_card_press_waiting` presses again. A
@@ -1320,6 +1365,73 @@ its weight (`CardActionWeight` does not name it), and nothing gates on it
   `SENSITIVE` after REVIEW on the line, `text` on the open card, the card
   window and the phone's card screen; amber on sensitive. Measured by `risk`
   on `card_work_recorded` and `card_review_finished` (`docs/analytics.md`).
+
+### Did the run keep the procedure
+
+Dark Army reads a finished Claude run's own tool trail back, with no model, and
+writes down which of three rules CLAUDE.md says an agent MUST keep it kept
+(`procedure_check.py`, stdlib-only, information only: it gates nothing and
+raises no notification). Each rule answers `kept`, `missed` or
+`not_applicable`; the line counts only the applicable ones.
+
+- **The rules**, each tied to the CLAUDE.md sentence it enforces (a test pins the
+  table to the file): `impact_before_edit` (*MUST run impact before editing*:
+  an impact call before the run's first `Edit` / `MultiEdit` of a `.py` or
+  `.swift` file; not applicable with no such edit or no `.gitnexus` folder in
+  the card's main checkout), `detect_before_commit` (*MUST analyze graph
+  changes before committing*: every `git commit` has a `detect-changes` /
+  `detect_changes` call after the previous commit or the window's start; not
+  applicable with no commit or no `.gitnexus`), `close_out` (the
+  `close-out.sh` call at the end; not applicable on a shared session or
+  without the buildidea pack). The other MUST lines are listed in
+  `NOT_CHECKED` with a reason each: they are judgements, not calls.
+- **What counts.** A Bash command is split into its simple commands (quotes
+  respected, heredoc bodies dropped), and each is classified by the program it
+  runs, in order: `detect-changes && git commit` is a check then a commit, and
+  a commit message or an `echo` naming a check is text. A check call is
+  GitNexus's CLI, its `run.cjs`, a package runner or a shell running `gate.sh`,
+  with the `impact` (or `detect-changes` / `detect_changes`) subcommand, or an
+  MCP tool of a `gitnexus` server ending `impact` / `detect_changes`; it counts
+  when issued, errored or not (a failed call is card 2's figure). A commit is
+  `git [global options] commit`; a close-out is the shell running
+  `close-out.sh`, never a command that merely names it.
+- **Where it is read.** `_collect_work_record` calls `_procedure_reading` on
+  the executor: the session transcript plus its helpers' journals
+  (`<stem>/subagents/agent-*.jsonl`), streamed by
+  `tool_trail.read_calls_between` (at most 64 MiB a run, only lines carrying
+  `tool_use` parsed, merged by each line's timestamp). The window is the
+  run's start, or for a shared session `_card_window`'s (never widened). A
+  checkout with neither `.gitnexus` nor the buildidea pack can have no
+  applicable rule, so it is answered without finding or reading a transcript
+  (`calls: 0`, *no rule applied*): a missing transcript's search walks every
+  account's projects folder, and the card's worktree release waits on the
+  record.
+- **Not checked.** A Codex or Grok run, a missing transcript, an over-budget,
+  non-regular or NUL-carrying journal, more than 200 helper journals
+  (`tool_trail.MAX_HELPER_FILES`), or a shared card with no start yet
+  stores `''` and shows nothing: a partial trail never says "missed". Records
+  from before this shipped read the same.
+- **The stored shape** (`card_runs.procedure`, a DEFAULT column, no version
+  bump; the nightly Crew check reads it): JSON
+  `{"v": 1, "rules": {id: state}, "kept": n, "applicable": m, "calls": n}`.
+  `kept` and `applicable` are recomputed on every encode and decode; a rule id
+  from a newer build is kept. `run_for` decodes it to `procedure` (a dict or
+  `None`); it is deliberately not in `work_record.RECORD_KEYS`.
+- **The words.** `procedure_check.words`: `Procedure: 3 of 3 kept`,
+  `Procedure: 2 of 3 kept; missed: impact before edit` or
+  `Procedure: no rule applied to this run`, published as `procedure_words` at
+  both record reads (the card fetch's `work_record_full` and
+  `/api/work-record`). Both clients draw it verbatim under the partner line.
+- **The weekly figure.** `tools/retro.py` reads each card's stored reading off
+  `GET /api/work-record` and reports the share of runs that kept every
+  applicable rule, with a missed count per rule.
+- **Measured** by `procedure` and `procedure_missed` on `card_work_recorded`.
+- **Limits.** No per-symbol match, no shell edits (`sed -i`), `Write` is not an
+  edit, and an edit to a test file counts as a code edit like any other. A
+  run stopped before its end (a person's stop, a limit) reads close-out
+  `missed`. Commands are read lexically: a check inside `bash -c '…'` or a
+  script is not seen. Tests: `test_procedure_check.py`,
+  `test_tool_trail.py`, `test_retro_tool.py`.
 
 ### Notes on changed lines
 
