@@ -463,7 +463,9 @@ only of `↩` lines for answers from the queue needs no new Next.
   (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
   phone; the phone has a *Talk to Chief Agent* control and widget that open
   his chat listening. A spoken line while his question is open picks a matching
-  option or stays in the field; his questions sit in one fixed dock
+  option, or answers it in the person's own words when it matches none (a
+  typed line does the same; `docs/transport-contract.md`, *An answer may be the
+  person's own words*); his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
   chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
   per-device switch, off by default, his next reply after a *spoken* line is
@@ -487,7 +489,10 @@ only of `↩` lines for answers from the queue needs no new Next.
 - `run_slot_held_noted` (`reason`, `minutes`, `queued`, `coordinated`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
-  the phone's `phone_chief_talk_used`.
+  the phone's `phone_chief_talk_used`; the outcome `other` is a spoken line that
+  answered his question in own words, and the daemon's
+  `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
+  own-words answer, never the words.
 - `queue_item_filed` (`source`, `lane`), `queue_item_answered` (`surface`,
   `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`) and
   `queue_item_expired` (`reason`); the panel's `chief_ask_answered` keeps

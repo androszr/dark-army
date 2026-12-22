@@ -66,6 +66,9 @@ line or a snapshot; a card's not-delivered note carries an 80-character
 excerpt on that card's own thread. A store that cannot be written is logged
 once and the entry runs memory-only: typing is never refused for it.
 
+`Lanes._run_one` runs each body under its own entry's `source`: the worker
+keeps the context of the press that started it.
+
 ## Restart
 
 `recover_steering()` runs in `run()` after `recover_actions()`, in its own

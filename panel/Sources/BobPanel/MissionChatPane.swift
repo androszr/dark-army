@@ -731,7 +731,8 @@ struct MissionChatPane: View {
                             chief: chief,
                             hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
                             placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
-                                : canAsk ? phasePlaceholder : unavailable,
+                                : canAsk ? (ChiefTalkPick.ownWordsQuestion(questions) != nil
+                                            ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
                             press: press, send: send, complete: complete,
@@ -792,9 +793,15 @@ struct MissionChatPane: View {
     private func spoken(_ decision: ChiefTalkDecision) {
         guard ReplySpeaker.shared.enabled else { return }
         switch decision {
-        case .send, .pick:
+        case .send, .pick, .other:
+            // An own-words answer settles his question like a pick does: the
+            // reading skips the question it answered.
             var picked = false
             if case .pick = decision { picked = true }
+            if case .other = decision {
+                guard lastSendWent else { return }
+                picked = true
+            }
             // A refused send arms nothing; a second spoken line replaces the
             // first arm, which is recorded as cancelled.
             if !picked, !lastSendWent { return }
@@ -1447,8 +1454,19 @@ struct MissionChatPane: View {
         feed.addEcho(echo, session: session)
         pace.touch()
         let sid = session
+        // His open single pick-one question: the line answers it in the
+        // person's own words instead of being typed (the daemon refuses a
+        // typed line while a question is open). A pasted picture keeps the
+        // typed route, which the daemon refuses in words.
+        let own = expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
+        let words = CommRules.line(from: expanded)
         Task { @MainActor in
-            let result = await client.terminalInput(session: sid, text: line)
+            let result: ActionResult
+            if let own, !words.isEmpty {
+                result = await client.answerQuestionInOwnWords(sid, questionId: own.id, text: words)
+            } else {
+                result = await client.terminalInput(session: sid, text: line)
+            }
             feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
             // Refused: the words go back into the composer, never lost.
             if !result.ok { CommDrafts.restore(sid, line) }
