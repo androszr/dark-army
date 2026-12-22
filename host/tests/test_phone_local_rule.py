@@ -76,5 +76,22 @@ def test_the_lead_checklist_no_longer_asks_for_an_unconditional_simulator():
 
 
 def test_the_briefs_ask_before_they_run():
-    for name in ("bc-implementer.md", "bc-verifier.md"):
-        assert "gate.sh phone && " in _text(REPO / ".claude/agents" / name), name
+    assert "gate.sh phone && " in _text(REPO / ".claude/agents/bc-implementer.md")
+    # The checker asks with --final: a plain ask answers `later` after a green
+    # run and the chain would never reach `reuse`.
+    assert "gate.sh phone --final && " in _text(REPO / ".claude/agents/bc-verifier.md")
+
+
+def test_every_phone_command_is_addressed_by_name_never_id():
+    for rel in (".claude/agents/bc-implementer.md", ".claude/agents/bc-verifier.md",
+                ".claude/skills/buildidea/references/implement.md"):
+        assert "never `id=`" in _text(REPO / rel), rel
+
+
+def test_the_briefs_name_the_reuse_and_the_lock():
+    implementer = " ".join(_text(REPO / ".claude/agents/bc-implementer.md").split())
+    verifier = " ".join(_text(REPO / ".claude/agents/bc-verifier.md").split())
+    for text in (implementer, verifier):
+        assert "gate.sh reuse phone" in text
+        assert "suite lock" in text
+    assert "python3 tools/suite_lock.py --label phone -- " in verifier

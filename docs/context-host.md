@@ -1,14 +1,11 @@
 # Host context — the daemon, the hook handler and the menu-bar app
 
-Relocated verbatim from `CLAUDE.md` on 20 Sep 2026 (`docs/ship-efficiency.md`
-holds the paragraph map). This is the subject document for **the Python
-half**: Codex observation, the hook handler (`dark-army-notify`), the
-daemon and its modules (`api_server.py`, `bearings.py`, `event_log.py`, `enrollment.py`,
+This is the subject document for **the Python half**: Codex observation, the
+hook handler (`dark-army-notify`), the daemon and its modules
+(`api_server.py`, `bearings.py`, `event_log.py`, `enrollment.py`,
 `paths.py`, `terminal_title.py`, `session_title.py`), the menu-bar app and
-its submodules, and the session state model. Loaded when the work touches
-`host/dark_army_daemon/` or `host/dark_army_menubar/` — and always on
-the conservative fallback (`docs/agent-context.json`). `board.py`,
-`dispatch.py` and `workspace.py` are in `docs/context-board.md`.
+its submodules, and the session state model. `board.py`, `dispatch.py` and
+`workspace.py` are in `docs/context-board.md`.
 
 ## Host (`host/`)
 
