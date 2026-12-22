@@ -175,17 +175,20 @@ struct QueueLine: View {
     var body: some View {
         if let words = state.queueWords {
             let blocking = NeedsYouAttributes.QueueSource.phrase(state.queueTopSource) != nil
-            Group {
-                if state.queueTopSince > 0 {
-                    Text(words + " · ")
-                        + Text(Date(timeIntervalSince1970: state.queueTopSince), style: .relative)
-                } else {
-                    Text(words)
+            // Its own link: the rest of the card opens the waiting agent.
+            Link(destination: FleetLinks.chiefQueueURL) {
+                Group {
+                    if state.queueTopSince > 0 {
+                        Text(words + " · ")
+                            + Text(Date(timeIntervalSince1970: state.queueTopSince), style: .relative)
+                    } else {
+                        Text(words)
+                    }
                 }
+                .font(.system(size: 11))
+                .lineLimit(1)
+                .foregroundStyle(blocking && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
             }
-            .font(.system(size: 11))
-            .lineLimit(1)
-            .foregroundStyle(blocking && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
             .accessibilityHidden(true)
         }
     }

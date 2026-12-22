@@ -405,6 +405,10 @@ The slot count (`slot_head` over `_parallel_limit_for`) is the only rule,
 and its cost stands: **at a limit above 1, two agents may edit one tree, the
 same file included.**
 
+**A card a Lead Agents tab follows carries `lead_label`**, absent otherwise:
+`docs/chief-agent.md`, *The Lead Agents tab coordinates the card it was
+handed*.
+
 **A queued card says why in the daemon's words.** `_queue_reason(count,
 autostart)` composes the sentence; it rides the snapshot as `queue_reason`,
 per card, composed at decoration time so flipping `board_autostart` rewords

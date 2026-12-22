@@ -328,7 +328,12 @@ struct MagpieSend: Decodable, Equatable, Identifiable {
     var state = ""
     var title = ""
     var detail = ""
-    enum CodingKeys: String, CodingKey { case id, url, at, state, title, detail }
+    /// The id the phone minted for this link (`""`: none, or an older Mac).
+    var sendId = ""
+    enum CodingKeys: String, CodingKey {
+        case id, url, at, state, title, detail
+        case sendId = "send_id"
+    }
     init() {}
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -338,6 +343,7 @@ struct MagpieSend: Decodable, Equatable, Identifiable {
         state = c.value(.state, "")
         title = c.value(.title, "")
         detail = c.value(.detail, "")
+        sendId = c.value(.sendId, "")
     }
 }
 
@@ -379,8 +385,14 @@ struct MagpieSection: Decodable, Equatable {
     var sends: [MagpieSend] = []
     var asks: [MagpieAsk] = []
     var busy = false
+    /// This Mac runs a link once per `send_id`, so a lost reply may be sent
+    /// again. Absent from an older Mac.
+    var takesSendId = false
 
-    enum CodingKeys: String, CodingKey { case supported, enabled, installed, sends, asks, busy }
+    enum CodingKeys: String, CodingKey {
+        case supported, enabled, installed, sends, asks, busy
+        case takesSendId = "takes_send_id"
+    }
 
     init() {}
 
@@ -394,6 +406,7 @@ struct MagpieSection: Decodable, Equatable {
         let a: [FlagLossy<MagpieAsk>] = c.value(.asks, [])
         asks = a.compactMap(\.value)
         busy = c.value(.busy, false)
+        takesSendId = c.value(.takesSendId, false)
     }
 
     /// Any ask still being answered.

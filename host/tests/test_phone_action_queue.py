@@ -114,6 +114,7 @@ struct Probe: Decodable {
         case "questionGone": return .questionGone(sessionId: id, questionId: extra)
         case "replyHold": return .replyHold(sessionId: id, questionId: extra)
         case "planApproved": return .planApproved(cardId: id, digest: extra)
+        case "magpieSent": return .magpieSent(sendId: id)
         case "queueItem":
             // `extra` is the wanted end; an `id` with commas is a group's members.
             return id.contains(",")
@@ -198,6 +199,31 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
                                        effect: effect, pairingToken: "p",
                                        authorised: false)
                 bind(step, r.id)
+            }
+        case "magpiePress":
+            // A link the way the phone queues it: its own scope, and the
+            // effect only where the section takes a send id.
+            let fields = ["url": step["url"] ?? "", "send_id": step["sendId"] ?? ""]
+            let action = PhoneActions.magpieAdd
+            let scope = ReceiptLedger.magpieScope(action: action, fields: fields) ?? "none"
+            var effect = ReceiptLedger.effect(for: action, fields: fields, scope: scope)
+            if let snap = snapshot {
+                effect = ReceiptLedger.magpieBaseline(effect, action: action,
+                                                      fields: fields, in: snap)
+            }
+            let dup = ReceiptLedger.duplicate(action: action, scope: scope,
+                                              fields: fields, in: ledger.receipts)
+            print("DUPPRESS:\(step["as"] ?? "") \(dup)")
+            print("WAYPRESS:\(step["as"] ?? "") \(ReceiptLedger.magpieOnItsWay(fields["url"] ?? "", in: ledger.receipts))")
+            if !dup {
+                let r = ledger.enqueue(action: action, scope: scope, fields: fields,
+                                       effect: effect, pairingToken: "p",
+                                       authorised: false)
+                bind(step, r.id)
+            }
+        case "replays":
+            if let r = ledger.receipts.first(where: { $0.id == id(step) }) {
+                print("NEVER:\(step["ref"] ?? "") \(ReceiptLedger.neverReplays(r))")
             }
         case "sendNext":
             // The one ordered sender's pick; marked as going out.
@@ -1595,3 +1621,94 @@ def test_a_failed_group_closes_once_none_of_its_questions_is_listed(
         {"op": "accept", "ref": "g", "detail": "answered 1; no terminal"},
         {"op": "settledOn", "later": later}], _group("1", "2"))
     assert rows["g"]["state"] == state
+
+
+# --- a link sent to Magpie ---------------------------------------------------------
+
+
+def _magpie_snapshot(*ids: str, takes: bool = True, enabled: bool = True,
+                     section: bool = True) -> str:
+    if not section:
+        return json.dumps({"generated_at": 5})
+    return json.dumps({"generated_at": 5, "magpie": {
+        "supported": True, "enabled": enabled, "installed": True,
+        "takes_send_id": takes,
+        "sends": [{"id": "s-" + i, "send_id": i, "url": "https://x.example/" + i,
+                   "state": "waiting"} for i in ids]}})
+
+
+def _link(name: str, send_id: str) -> dict:
+    return {"op": "magpiePress", "as": name, "sendId": send_id,
+            "url": "https://x.example/" + send_id}
+
+
+def test_two_links_have_two_scopes_and_go_in_order(queue_bin):
+    out = _run(queue_bin, {"script": [
+        _link("a", "one"), _link("b", "two"),
+        {"op": "sendNext", "as": "first"}, {"op": "sendNext", "as": "second"},
+    ], "snapshot": _magpie_snapshot()})
+    rows = {r["name"]: r for r in json.loads(out["LEDGER"])}
+    assert (rows["a"]["scope"], rows["b"]["scope"]) == ("magpie:one", "magpie:two")
+    assert out["DUPPRESS:a"] == "false" and out["DUPPRESS:b"] == "false"
+    assert out["SENT:first"] == "magpie:one"
+    assert out["SENT:second"] == "magpie:two"
+    assert rows["a"]["subject"] == ""
+
+
+def test_the_same_link_already_on_its_way_is_named(queue_bin):
+    out = _run(queue_bin, {"script": [
+        _link("a", "one"),
+        {"op": "magpiePress", "as": "b", "sendId": "two",
+         "url": "https://x.example/one"},
+    ], "snapshot": _magpie_snapshot()})
+    assert out["WAYPRESS:a"] == "false" and out["WAYPRESS:b"] == "true"
+
+
+@pytest.mark.parametrize("takes,replays_never", [(True, "false"), (False, "true")])
+def test_a_lost_reply_is_resent_only_where_the_mac_knows_the_id(
+        queue_bin, takes, replays_never):
+    out = _run(queue_bin, {"script": [
+        _link("a", "one"), {"op": "markSending", "ref": "a"},
+        {"op": "holdOff", "ref": "a"}, {"op": "replays", "ref": "a"},
+    ], "snapshot": _magpie_snapshot(takes=takes)})
+    assert out["NEVER:a"] == replays_never
+
+
+@pytest.mark.parametrize("kwargs,landed", [
+    ({"ids": ["one"]}, True),
+    ({"ids": ["two"]}, False),
+    ({"ids": [], "section": False}, False),
+    ({"ids": ["one"], "enabled": False}, False),
+])
+def test_a_link_lands_by_its_id(queue_bin, kwargs, landed):
+    ids = kwargs.pop("ids")
+    out = _run(queue_bin, {"probe": {"effect": "magpieSent", "id": "one"},
+                           "snapshot": _magpie_snapshot(*ids, **kwargs)})
+    assert out["LANDED"] == ("true" if landed else "false")
+    assert out["EVIDENCE"] == out["LANDED"]
+
+
+def test_past_the_window_a_link_stops(queue_bin):
+    out = _run(queue_bin, {"script": [
+        _link("a", "one"),
+        {"op": "staleStop", "ref": "a", "now": str(time.time() + 1000)},
+    ], "snapshot": _magpie_snapshot()})
+    assert "Too long ago" in out["STALE:a"]
+
+
+def test_an_accepted_link_never_goes_stuck(queue_bin):
+    """It reached the Mac: drawn as Sent, never as a failure to try again."""
+    out = _ledger(queue_bin, [
+        _link("a", "one"), {"op": "markSending", "ref": "a"},
+        {"op": "accept", "ref": "a"},
+        {"op": "settledOn", "later": _magpie_snapshot("one")},
+    ], snapshot=_magpie_snapshot())
+    assert out["a"]["state"] == "done"
+
+
+def test_a_given_up_link_the_mac_lists_closes_done(queue_bin):
+    out = _ledger(queue_bin, [
+        _link("a", "one"), {"op": "gaveUp", "ref": "a"},
+        {"op": "settledOn", "later": _magpie_snapshot("one")},
+    ], snapshot=_magpie_snapshot())
+    assert out["a"]["state"] == "done"
