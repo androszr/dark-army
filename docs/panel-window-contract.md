@@ -557,8 +557,8 @@ on the board tile, the card window and the phone alike.
   exact set, its final confirm one place further right. Off the card, Stop,
   Delete and Close terminal arm in place: the question keeps its line and
   the trailing pair becomes `[Verb] [Cancel]`, Cancel on the arming spot so
-  a double click cancels and nothing jumps across the pane (`RowBars.swift`); keys press twice. Inbox Dismiss fires at
-  once with a 5-second Undo, held client-side (`InboxView.holdDismiss`).
+  a double click cancels and nothing jumps across the pane (`RowBars.swift`); keys press twice. The phone's Inbox Dismiss fires at
+  once with a 5-second Undo, held client-side (`NeedsYouView`).
   Every button verb is sentence case; in-flight marks stay caps.
 - **Row headings** (B6): chevron, name, the count in a pill, `+` on Prep
   (the composer) and a `⋯` holding Select…, Review & merge all and Clear
@@ -749,8 +749,7 @@ spoken.
 **Where it is drawn.** Mac: `ProcessRow` (a fixed 10pt slot before the
 STATE word, the header reserving the same), the project tab strip and the
 Terminals project tab (`!` when a tab holds an agent that needs you), the
-Inbox row (beside the kind's word, from `inboxFace(for:)`'s third member),
-the fleet map (beside the name), the agent detail header (mark and the
+fleet map (beside the name), the agent detail header (mark and the
 shared word), and the board card: the live agent row, the compact line's
 `NEEDS YOU` / `WORKING` (decorated at the `Text` only, so the pinned word
 order and the spoken sentence stay plain), the opened card and the card
@@ -818,8 +817,8 @@ page to keep open: it shows the rail's project choice and keeps time.
 dims, blocks and hides `widePane` alone, so the Chief column is never covered.
 Its centre is the Map (`DashboardView.mapPanel`, `PanelView.dashboardMap`);
 Decide now, the live fleet, Lead Agents, the pipeline and the jumps are gone
-(the scope and clock rules below still hold). A Needs you press lights the
-column's list (`needsFlash`).
+(the scope and clock rules below still hold). A needs you press opens the top
+waiting entry (`openTopWaiting`).
 
 **The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
 hands it `boardMirror.projectFilter` and `snapshot.board.projectNames`; the
@@ -880,3 +879,24 @@ dashboard is not up). Its press is `returnToDashboard()`, the same path as
 Escape and each view's ‹ Dashboard. Any bar press ends the way back, and so
 does the board coming back by its own route — except the pane change the
 press itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).
+
+## The Mac draws no Needs you list (21 Dec 2026)
+
+`plans/2026-12-21-remove-chief-column-needs-you.md`. The Chief column's
+Needs you block (heading, **Dismiss all**, one row per entry) and
+`InboxView.swift` are gone; the column reads header, counts, his
+delegates' questions, his chat. `Inbox.swift` stays: it feeds the tally,
+the dashboard tile, `open(item:)` and the phone's byte-pins.
+
+- **Where a waiter is reached on the Mac:** the menu-bar strip's count,
+  banners (a tap opens the agent), the Map's faces and "needs you" tile,
+  the rail tile's `!`, the board card's live-agent row, the Terminals tabs'
+  `!`, and the top bar's tally.
+- **The tally's rule:** `BrandBarRules.tallyTarget(inboxItems)` is the ranked
+  inbox's first entry; the press (`openTopWaiting`, read at the press, board
+  first, then `open(item:)`) opens it, stamps `PanelVia.inbox`, and the tally
+  is plain text, no button, when nothing waits. The dashboard's "needs you"
+  tile and the palette's "Needs you" take the same route.
+- **Dismiss and Dismiss all are phone-only** (`inbox_ack`); the Mac's
+  `inbox_dismiss*` verb values stay in `SessionVerb` and `SESSION_VERBS`.
+- Pinned by `test_chief_column_no_needs_you.py`.

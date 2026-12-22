@@ -70,19 +70,4 @@ final class ChiefQueueTests: XCTestCase {
         XCTAssertFalse(ChiefQueueRules.queueIsUrgent([ask("a", lane: "next")]))
         XCTAssertFalse(ChiefQueueRules.queueIsUrgent([]))
     }
-
-    func testNeedsRowsDropsOnlyQueuedCardDecisions() {
-        func item(_ wire: InboxWireKind, _ card: String) -> InboxItem {
-            InboxItem(wire: wire, project: "p", title: "t", detail: "",
-                      target: .card(card), cardId: card)
-        }
-        let rows = [item(.decision, "c1"), item(.decision, "c2"),
-                    item(.waiting, "c1")]
-        let asks = [ask("q1", source: "card", cardId: "c1"),
-                    ask("q2", source: "delegate", cardId: "c2")]
-        let kept = ChiefQueueRules.needsRows(rows, asks: asks)
-        XCTAssertEqual(kept.map(\.cardId), ["c2", "c1"])
-        XCTAssertEqual(kept.map(\.wire), [.decision, .waiting])
-        XCTAssertEqual(ChiefQueueRules.needsRows(rows, asks: []).count, 3)
-    }
 }
