@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
 
+from . import tool_trail
+
 # Where Claude Code stores per-session transcripts:
 #   ~/.claude/projects/<encoded-cwd>/<session-id>.jsonl
 CLAUDE_PROJECTS_DIR = Path.home() / ".claude" / "projects"
@@ -464,6 +466,12 @@ class SessionStats:
     assistant_messages: int = 0            # ≈ number of model turns
     user_prompts: int = 0                  # user turns that aren't tool results
     tool_counts: dict[str, int] = field(default_factory=dict)
+    # Every `tool_result` the transcript marks `is_error`, and how many of each
+    # `tool_trail.RUN_FAILURE_KINDS` kind. The session's own calls only, the
+    # same scope as `assistant_messages` (`docs/session-state-contract.md`,
+    # *Failed tool calls*).
+    failed_calls: int = 0
+    failure_kinds: dict[str, int] = field(default_factory=dict)
     files_touched: int = 0                 # distinct files edited/written
     agents: dict = field(default_factory=dict)  # agent_id -> AgentInfo
     # recipient name -> {"count": int, "last": iso-timestamp}. Who this session
@@ -730,6 +738,9 @@ class _Accum:
     # as a tool_result carrying this id, and matching on the id is the only way
     # to tell "answered" from "asked again".
     question_id: str = ""
+    # tool_use id -> tool name, so a failed result can be named by its call;
+    # bounded at `tool_trail.MAX_PENDING_CALLS`, oldest dropped.
+    call_names: "OrderedDict[str, str]" = field(default_factory=OrderedDict)
     offset: int = 0
 
 
@@ -878,6 +889,11 @@ def _fold_line(line: str, acc: _Accum) -> None:
                     continue
                 name = item.get("name") or "?"
                 stats.tool_counts[name] = stats.tool_counts.get(name, 0) + 1
+                call_id = item.get("id")
+                if isinstance(call_id, str) and call_id:
+                    acc.call_names[call_id] = name
+                    while len(acc.call_names) > tool_trail.MAX_PENDING_CALLS:
+                        acc.call_names.popitem(last=False)
                 if name in _EDIT_TOOLS:
                     tin = item.get("input")
                     if isinstance(tin, dict):
@@ -892,6 +908,7 @@ def _fold_line(line: str, acc: _Accum) -> None:
                     _record_question(acc, item)
 
     elif otype == "user":
+        _count_failures(msg.get("content"), acc)
         # Count genuine prompts, not tool-result carrier messages.
         if not _is_tool_result(msg.get("content")):
             stats.user_prompts += 1
@@ -949,6 +966,25 @@ def _fold_line(line: str, acc: _Accum) -> None:
                 model=str(tur.get("resolvedModel") or ""),
                 spawned_at=_spawn_time(obj.get("timestamp")),
             )
+
+
+def _count_failures(content, acc: _Accum) -> None:
+    """Step `failed_calls` and its kind for every `is_error` tool result in a
+    user line. The name comes from the call seen earlier (or later in the
+    same read); a result whose call was never seen is kinded by its text."""
+    if not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict) or block.get("type") != "tool_result":
+            continue
+        ident = block.get("tool_use_id")
+        name = acc.call_names.pop(ident, "") if isinstance(ident, str) else ""
+        if block.get("is_error") is not True:
+            continue
+        kind = tool_trail.run_failure_kind(
+            name, tool_trail.result_text(block.get("content")))
+        acc.stats.failed_calls += 1
+        acc.stats.failure_kinds[kind] = acc.stats.failure_kinds.get(kind, 0) + 1
 
 
 def _record_message(stats: SessionStats, tool_input, timestamp) -> None:
@@ -1782,6 +1818,8 @@ def stats_to_dict(s: SessionStats) -> dict:
         "prompt_at": s.prompt_at,
         "tool_counts": dict(s.tool_counts),
         "total_tool_calls": s.total_tool_calls,
+        "failed_calls": s.failed_calls,
+        "failure_kinds": dict(s.failure_kinds),
         "files_touched": s.files_touched,
         "output_tokens_per_sec": s.output_tokens_per_sec,
         "git_branch": s.git_branch,

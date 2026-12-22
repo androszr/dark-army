@@ -490,3 +490,25 @@ async def test_raw_keys_do_not_count_toward_the_lane_cap():
     assert lanes.submit("k", _e(9)) is None
     gate.set()
     await lanes.drained()
+
+
+def test_each_entry_runs_as_its_own_press():
+    """The worker task inherits the context of the press that started it; a
+    phone entry queued behind a Mac one must still read "phone" in its body
+    (the door `question_answered_own_words` counts)."""
+    seen = []
+
+    async def run(entry):
+        seen.append(steering.CALLER.get().source)
+        await asyncio.sleep(0)
+        return True, ""
+
+    async def go():
+        lanes = steering.Lanes(run=run)
+        first = lanes.submit("s1", steering.Entry(kind="reply", source="mac"))
+        second = lanes.submit("s1", steering.Entry(kind="answer", source="phone",
+                                                   dedupe="d"))
+        await asyncio.gather(first, second)
+
+    asyncio.run(go())
+    assert seen == ["mac", "phone"]
