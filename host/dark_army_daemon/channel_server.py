@@ -108,7 +108,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
-         "handoff_action", "speed_up")
+         "handoff_action", "speed_up", "cancel_card")
 
 
 def _known_name(name) -> str:
@@ -1189,6 +1189,34 @@ START_CARD_TOOL = {
     },
 }
 
+CANCEL_CARD_TOOL_NAME = tool_name("cancel_card")
+
+#: **This calls a card off**, and only the Chief Agent may call it, on the
+#: person's word quoted: out of the queue, or its run stopped, back in Prep,
+#: nothing merged (`daemon_chief_cancel.py`).
+CANCEL_CARD_TOOL = {
+    "name": CANCEL_CARD_TOOL_NAME,
+    "description": (
+        "Cancel one Dark Army board card on the person's word: out of the "
+        "start queue, or its agent stopped, or a finished unmerged card out "
+        "of the merge line. It goes back to Prep; nothing is merged and its "
+        "branch and folder are kept. Refused for a merged or merging card, a "
+        "running goal and a card sharing its agent with others. Only the "
+        "Chief Agent may call it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The card's id."},
+            "persons_word": {"type": "string", "maxLength": 300,
+                             "description": "The person's words that asked "
+                                            "for the cancel, quoted."},
+        },
+        "required": ["card_id", "persons_word"],
+    },
+}
+
 #: **This hands one message down**: to Lead Agents' main conversation
 #: or to Support Agents, as that conversation's own person. Only the Chief
 #: Agent may call it; the answer comes back to him in a briefing.
@@ -1219,6 +1247,10 @@ DELEGATE_TOOL = {
         "shortest line and whichever Lead is free first takes it, and you "
         "get one \u21c4 line naming both. The result ends with each Lead's "
         "state (free, working, waiting lines), so pick the next one on it. "
+        "`cards` names every card you hand over (ids from the board; [] for "
+        "none): the Lead may press those, and cards it files for the work, "
+        "until each is merged, removed or taken back, and no other. "
+        "`takes_back` takes cards back (ids, or [\"all\"] with `tab`). "
         "Set `replaces` (with `tab`) when the person changed their mind: your "
         "hand-offs still waiting for that tab are taken back and listed to "
         "you, and this one reaches it at its next step, mid-turn, never over "
@@ -1250,12 +1282,20 @@ DELEGATE_TOOL = {
                 "description": "Only when this message carries the person's "
                                "answer: the queued question's first words. "
                                "That one question leaves the queue."},
+            "cards": {"type": "array", "maxItems": 12,
+                      "items": {"type": "string", "maxLength": 64},
+                      "description": "The cards handed over: full ids, or "
+                                     "at least 8 characters. [] for none."},
+            "takes_back": {"type": "array", "maxItems": 12,
+                           "items": {"type": "string", "maxLength": 64},
+                           "description": "Cards taken back: ids, or "
+                                          "[\"all\"] with tab."},
             "replaces": {"type": "boolean",
                          "description": "Optional: this replaces your earlier "
                                         "hand-offs to that tab. Needs "
                                         "`tab`."},
         },
-        "required": ["target", "message"],
+        "required": ["target", "message", "cards"],
     },
 }
 
@@ -1380,7 +1420,8 @@ DONE_CARD_TOOL = {
         "Move one named Dark Army board card to Done, as the person's own "
         "Done press would, and leave a note on it. Only Lead Agents may call "
         "it, and only while working on a hand-off from the Chief Agent that "
-        "asked for it; every guard of the person's press still applies. Give "
+        "asked for it, or for a card you were handed; every guard of the "
+        "person's press still applies. Give "
         "the card's id, a one-sentence note, and manual_check when something "
         "is still left for the person to check by hand."
     ),
@@ -1415,8 +1456,10 @@ HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
-        "the Chief Agent. Only Lead Agents may call it, and only while "
-        "working on such a hand-off — except start and start_new_tab, which "
+        "the Chief Agent. Only Lead Agents may call it: a card action on a "
+        "card you were handed (until it is merged, removed or taken back), "
+        "any other action only while working on a hand-off — except start "
+        "and start_new_tab, which "
         "a Lead Agents tab may also press when the person typed the request "
         "into it: press Start yourself on the person's behalf, never tell "
         "them Start is theirs. Every guard of the person's press is "
@@ -2011,7 +2054,7 @@ def _tools_for_host(host: str) -> list[dict]:
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
-            SPEED_UP_TOOL]
+            SPEED_UP_TOOL, CANCEL_CARD_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2553,8 +2596,11 @@ class ChannelServer:
     #: blocks the session that made it, and a board write is one small SQLite
     #: statement behind an executor hop.
     CALL_TIMEOUT = 5.0
+    #: A cancel waits for a starting card to settle and for its agent's
+    #: process to go (`daemon_chief_cancel`), so it gets longer.
+    CANCEL_CALL_TIMEOUT = 45.0
 
-    def call_daemon(self, msg: dict) -> dict | None:
+    def call_daemon(self, msg: dict, timeout: float = 0.0) -> dict | None:
         """Send one line up to the daemon and read one line back. None on any
         failure.
 
@@ -2568,9 +2614,10 @@ class ChannelServer:
         """
         try:
             msg = self._keyed(msg)
-            with self._connect_daemon(self.CALL_TIMEOUT) as sock:
+            wait = timeout or self.CALL_TIMEOUT
+            with self._connect_daemon(wait) as sock:
                 sock.sendall(json.dumps(msg).encode("utf-8") + b"\n")
-                sock.settimeout(self.CALL_TIMEOUT)
+                sock.settimeout(wait)
                 line = sock.makefile("r", encoding="utf-8").readline()
         except OSError:
             return None
@@ -2739,6 +2786,8 @@ class ChannelServer:
             return self._call_handoff_action(args)
         if verb == "speed_up":
             return self._call_speed_up(args)
+        if verb == "cancel_card":
+            return self._call_cancel_card(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
 
     @staticmethod
@@ -2983,6 +3032,35 @@ class ChannelServer:
             f"Started{where}. Tell the person in one line; its progress "
             "reaches you in Dark Army's briefings.")
 
+    def _call_cancel_card(self, args: dict) -> dict:
+        """`dark_army_cancel_card`. See `CANCEL_CARD_TOOL`."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        word = str(args.get("persons_word") or "").strip()[:300]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        if not word:
+            return self._tool_result(
+                "quote what the person said, in persons_word", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_cancel_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "card_id": card_id,
+            "persons_word": word,
+        }, self.CANCEL_CALL_TIMEOUT)
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — look at the card before saying it "
+                "was cancelled.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the cancel."),
+                is_error=True)
+        return self._tool_result(
+            f"{reply.get('detail')} Tell the person in one line.")
+
     def _call_review_merge(self, args: dict) -> dict:
         """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""
         card_id = str(args.get("card_id") or "").strip()[:64]
@@ -3132,7 +3210,20 @@ class ChannelServer:
         if not message:
             return self._tool_result("say what the delegate should do",
                                      is_error=True)
+        lists = {}
+        for key in ("cards", "takes_back"):
+            if args.get(key) is None:
+                if key == "cards" and target == "mission":
+                    return self._tool_result(
+                        "cards is required: the ids of the cards you hand "
+                        "over, or [] for none", is_error=True)
+                continue          # missing stays missing: not an empty list
+            if not isinstance(args[key], list):
+                return self._tool_result(f"{key} is a list of card ids",
+                                         is_error=True)
+            lists[key] = [str(c)[:64] for c in args[key][:50]]
         reply = self.call_daemon({
+            **lists,
             "type": "chief_delegate_request",
             "port": self.port,
             "secret": self.secret,

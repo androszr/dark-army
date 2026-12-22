@@ -208,6 +208,7 @@ KINDS = (
     "chief_card_started",
     "chief_card_reviewed",
     "chief_card_done",
+    "chief_card_cancelled",
     "chief_delegated",
     "handoff_action",
     "mission_tab_opened",
@@ -345,6 +346,7 @@ def _loop_sentence(kind: str, merged: dict, title: str) -> str:
 
 _CHIEF_KINDS = ("chief_briefing_sent", "chief_card_started",
                 "chief_card_reviewed", "chief_card_done", "chief_delegated",
+                "chief_card_cancelled",
                 "handoff_action", "mission_tab_opened")
 
 
@@ -363,6 +365,8 @@ def _chief_sentence(kind: str, merged: dict, title: str) -> str:
         return f"The Chief Agent started {card}"
     if kind == "chief_card_reviewed":
         return f"Review & merge was pressed for {card} for the Chief Agent"
+    if kind == "chief_card_cancelled":
+        return f"The Chief Agent cancelled {card}"
     if kind == "chief_card_done":
         text = f"{card} was moved to Done on the Chief Agent's hand-off"
         return text + (", with a check left for you"

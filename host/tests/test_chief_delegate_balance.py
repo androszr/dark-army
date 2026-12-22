@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -106,6 +107,7 @@ def test_the_room_is_what_fits_beside_dark_armys_own_lines():
             == chief.DELIVERY_CHARS
         assert channel_server.DELEGATE_MESSAGE_CHARS <= room
     schema = channel_server.DELEGATE_TOOL["inputSchema"]["properties"]
+    assert "cards" in channel_server.DELEGATE_TOOL["inputSchema"]["required"]
     assert schema["message"]["maxLength"] == channel_server.DELEGATE_MESSAGE_CHARS
     assert str(channel_server.DELEGATE_MESSAGE_CHARS) in \
         channel_server.DELEGATE_TOOL["description"]
@@ -142,7 +144,8 @@ def test_the_channel_never_cuts_a_long_message(monkeypatch):
         sent.update(msg)
         return {"ok": False, "detail": "too long"}
     monkeypatch.setattr(server, "call_daemon", call, raising=False)
-    server._call_delegate({"target": "mission", "message": "z" * 2500})
+    server._call_delegate({"target": "mission", "message": "z" * 2500,
+                           "cards": []})
     assert len(sent["message"]) == 2500
 
 
@@ -277,3 +280,23 @@ def test_a_leads_agent_row_lists_its_waiting_hand_offs(daemon, monkeypatch):
     assert q["headline"] == "1 hand-off waiting \u00b7 1 waiting to be typed"
     assert [i["excerpt"] for i in q["items"]] == ["merge the cards", "hi"]
     assert "this Lead to finish" in q["items"][0]["status"]
+
+
+# --- a held line says why ------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_states_line_and_the_item_name_the_reason(daemon,
+                                                            monkeypatch):
+    d, _ = daemon
+    _pool(d, monkeypatch, {"main": "l1"}, {"l1": "running"})
+    state = d._chief_state()
+    at = time.time() - 600
+    state.setdefault("queued", {})["main"] = [
+        {"text": "old", "at": at, "conv": "l1", "target": "mission",
+         "label": "tab main", "tied": True}]
+    state.setdefault("holds", {})["main"] = {"why": "loop", "since": at}
+    assert "1 waiting (oldest 10 min, waiting in a loop)" in \
+        d._delegate_states("mission")
+    item = d._chief_line_details([("main", "l1")])["main"]["items"][0]
+    assert item["why"] == "Held 10 min: waiting in a loop"

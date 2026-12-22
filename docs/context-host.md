@@ -1,14 +1,11 @@
 # Host context — the daemon, the hook handler and the menu-bar app
 
-Relocated verbatim from `CLAUDE.md` on 20 Sep 2026 (`docs/ship-efficiency.md`
-holds the paragraph map). This is the subject document for **the Python
-half**: Codex observation, the hook handler (`dark-army-notify`), the
-daemon and its modules (`api_server.py`, `bearings.py`, `event_log.py`, `enrollment.py`,
+This is the subject document for **the Python half**: Codex observation, the
+hook handler (`dark-army-notify`), the daemon and its modules
+(`api_server.py`, `bearings.py`, `event_log.py`, `enrollment.py`,
 `paths.py`, `terminal_title.py`, `session_title.py`), the menu-bar app and
-its submodules, and the session state model. Loaded when the work touches
-`host/dark_army_daemon/` or `host/dark_army_menubar/` — and always on
-the conservative fallback (`docs/agent-context.json`). `board.py`,
-`dispatch.py` and `workspace.py` are in `docs/context-board.md`.
+its submodules, and the session state model. `board.py`, `dispatch.py` and
+`workspace.py` are in `docs/context-board.md`.
 
 ## Host (`host/`)
 
@@ -366,6 +363,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     (`BOB_COMPANION_LOG_LEVEL=DEBUG`, `BOB_PANEL_TRACE=1` via `launchctl
     setenv`, relaunch). Rare lines stay unconditional.
 
+    Away address and outage: `docs/transport-contract.md`.
+
     **The LAN door and the relay are two sealed doors under one contract**,
     in full in `docs/transport-contract.md`. What must hold:
     `_handle_lan_client` (`0.0.0.0:19875`, preference `lan_access`, default
@@ -487,21 +486,16 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
   - **Deploy** (`deploys.py`, `daemon_deploy.py`): `docs/deploy.md`.
   - **Scouting** (`scouting.py`, `daemon_scouting.py`, the /scouting skill): `docs/scouting.md`.
   - **Magpie on the phone** (`magpie_bridge.py` pure, `daemon_magpie.py`'s
-    `MagpieMixin`): the phone's `magpie_add` (a link joins Magpie's own queue
-    through `magpie enqueue --json -- LINK`, then `/usr/bin/open -g -a` wakes a
-    closed Magpie) and `magpie_ask` (`magpie ask --json -- QUESTION`, one at a
-    time and 20 an hour, in a background task cancelled at shutdown; the
-    answer is rebuilt from `paragraphs`, never Magpie's own markdown). Magpie is found from `Magpie.app`'s plist in
-    `/Applications` or `~/Applications` (`MagpiePipelinePath`: absolute,
-    named `magpie`, executable); both commands run as argument lists, never a
-    shell, with `--` before the phone's text. The `magpie` state section
-    (`supported`, `enabled`, `installed`, `sends`, `asks`, `busy`) carries no
-    path, and its sends and asks live in memory only (the last 20 each). A
-    send's state is read from Magpie's own inbox folder and `app-history.json`
-    (at most 1 MB, never written). The switch is the `magpie_enabled`
-    preference (default on), set by the menu-bar app's `_set_magpie_enabled`
-    from the Devices group of Settings; the verbs refuse `magpie_off` and
-    `magpie_missing` in words. Contract: `docs/phone-contract.md`, *Magpie*.
+    `MagpieMixin`), contract `docs/phone-contract.md`, *Magpie*. On the Mac:
+    `magpie enqueue --json -- LINK` then `/usr/bin/open -g -a`, and
+    `magpie ask --json -- QUESTION`, one at a time in a background task
+    cancelled at shutdown, both argument lists, never a shell. Magpie is found
+    from `Magpie.app`'s plist in `/Applications` or `~/Applications`
+    (`MagpiePipelinePath`: absolute, named `magpie`, executable). The `magpie`
+    state section carries no path; its sends and asks live in memory only (the
+    last 20 each). A send's state is read from Magpie's inbox folder and
+    `app-history.json` (at most 1 MB, never written). The switch is
+    `magpie_enabled` (default on, `_set_magpie_enabled`).
   - **Board backups** (`backups.py`, `_backup_keeper`) — one checked,
     gzipped copy of `board.db` (with `preferences.json`) a local day in
     `~/.dark-army/backups/`, seven kept, on its own one-worker executor;
@@ -612,7 +606,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     0600 (`buzz-ledger.jsonl` among them), re-checked on a 60s interval
     rather than latched once per process
     (SQLite creates `history.db` on first connect, 0644, long after the first
-    call). `_restrict` never raises — a permission that could not be set is a
+    call). Tests: `refuse_real_state`.
+    `_restrict` never raises — a permission that could not be set is a
     log line, not a daemon that will not start. **Under pytest the whole
     directory moves**: `_home()` returns a temp folder when `running_under_pytest()`
     (`pytest` imported or `PYTEST_CURRENT_TEST` set), so every constant derived from it
@@ -665,32 +660,22 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
 - **dark_army_menubar/** — macOS status bar app (rumps). **The status item
   is an animated multi-face strip that measures itself**, stated in full in
   `docs/menubar-strip-contract.md`; what must hold: `_compose_strip()` lays out
-  one animated face per live category (work / attn) with a count, at most one
-  face each (`MAX_FACES` is 1), rendered by `_render_strip()` and ticked by
-  `_animate_icon()` on its own `rumps.Timer`, fast while `work` moves and once
-  a second otherwise (`docs/menubar-strip-contract.md`, *The clock rests when
-  nothing moves*); the faces are the **Crisp Cipher** figure, drawn as
-  vector in the bar's own ink by `strip_art.py` (no PNG frames), every frame a
-  name that carries the bar's appearance; **only `work` animates** — `idle`
-  and `attn` hold one pose through `_held`/`STILL_FRAMES`, which is what stops
-  the repaint on a quiet Mac; counts stay **real text** in `labelColor` and
-  only the faces and the usage ring (`_usage_ring_image`) are `NSImage`s,
-  resolving their own ink; the board's to-do count is **not** on the strip;
-  the collapse ladder (`STRIP_LADDER`, `STRIP_BUDGET_PT` = 310pt, rungs named
-  on `StripRung`) is a **measured** search whose floor is the two live figures
-  and their counts, and the usage ring is one rung, given up whole; colour is
-  an exception signal alone (`menu_format.USAGE_WARN_PERCENT` 75%,
-  `USAGE_CRIT_PERCENT` 90%), and the percentages are spoken on the tooltip and
-  accessibility label (contract, *The usage ring ends the strip*);
-  `menu_format.py` formats the usage ring and its words and nothing else; **there is no dropdown** — both mouse buttons open the panel
-  (`_StatusClickHandler`), `self.menu` is empty, preferences are the app's own
-  state (`self._settings`) in `~/.dark-army/preferences.json`, and
-  `_install_emergency_menu_if_needed()` restores kill / log / restart / quit
-  **when the panel cannot run, or when the self-restart cap is spent** — a dead
-  daemon thread (`_daemon_alive` alone) makes `_health_check` take
-  `_on_restart`'s route, 3 an hour in `restart-watch.json`, said once through
-  the inert `post_notice`; an unstampable ledger counts as spent, and a
-  person's press never does. Pinned by `test_menubar.py`, `test_cast.py`,
+  at most one face per live category (`MAX_FACES` is 1), `_render_strip()`
+  renders it and `_animate_icon()` ticks it on its own `rumps.Timer`; faces are
+  vector (`strip_art.py`, no PNG frames), each frame's name carrying the bar's
+  appearance; **only `work` animates** (`idle` and `attn` hold one pose,
+  `_held`/`STILL_FRAMES`); counts stay **real text**, only the faces and the
+  usage ring are `NSImage`s, and the board's to-do count is not on the strip;
+  the collapse ladder (`STRIP_LADDER`, `STRIP_BUDGET_PT` = 310pt) is
+  **measured**, its floor the live figures and their counts; colour is an
+  exception signal alone, the percentages spoken on the tooltip and
+  accessibility label; **there is no dropdown** (both mouse buttons open the
+  panel, preferences are `self._settings` in `~/.dark-army/preferences.json`),
+  and `_install_emergency_menu_if_needed()` restores kill / log / restart /
+  quit **when the panel cannot run or the self-restart cap is spent** — a dead
+  daemon thread makes `_health_check` restart the app, 3 an hour in
+  `restart-watch.json`; an unstampable ledger counts as spent, and a person's
+  press never does. Pinned by `test_menubar.py`, `test_cast.py`,
   `test_limits.py` and `test_self_restart.py`.
     - **The kill switch** (`kill_switch.py`) stops every Dark Army process
       in one press; `docs/kill-switch.md`.
@@ -879,10 +864,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   text, into a running goal's own card session that Dark Army started, only
   when it has stopped; `docs/session-state-contract.md`, *A goal's thread
   wakes a card by name*), and the Chief Agent's briefing
-  (`daemon_chief.py`: Dark Army's own `BRIEFING` lines, pushed as one
-  `kind="fleet"` channel event into his session, a coordinated card's
-  milestone into its Lead tab through his delegate line, and a stop line to a
-  waiting Lead; `docs/chief-agent.md`).
+  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_permission.py`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same

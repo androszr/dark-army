@@ -1465,8 +1465,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if not self._settings["notification_banners"]:
             return
         for alert in alerts:
-            if alert.get("kind") == "security":
-                # A security alert is about nobody's session: `post` would
+            if alert.get("kind") in ("security", "notice"):
+                # A security alert, or a notice from Dark Army about
+                # itself, is about nobody's session: `post` would
                 # stamp the category and hang Open / Dismiss / Mute
                 # on it, all inert against an empty session id. A notice
                 # carries no buttons and no thread.
@@ -2669,7 +2670,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"board_dispatch": enabled})
         if self._daemon:
             self._daemon.board_dispatch_enabled = enabled
-            # The flag rides in the board snapshot, and the Start button is
+            # Off also ends every Lead's permission
+            # (`board_dispatch_changed`). And the flag rides in the board
+            # snapshot, and the Start button is
             # *absent* when it is false — so the panel has to be told now rather
             # than at whatever the next card edit happens to be. Over the loop
             # (this runs on the AppKit thread and the republish reads SQLite),
@@ -2677,7 +2680,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # other cross-thread call here takes.
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
-                    self._daemon._publish_board(), self._loop)
+                    self._daemon.board_dispatch_changed(), self._loop)
 
     def _set_board_own_terminal(self, enabled: bool) -> None:
         """Legacy toggle: `True` is the own terminal, `False` reads the same

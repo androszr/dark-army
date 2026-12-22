@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from dark_army_daemon import channel_server, daemon_handoff_verbs as hv, mission
+from dark_army_daemon import lead_permission
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
 
@@ -154,7 +155,10 @@ async def test_a_direct_lead_tab_gets_only_start(daemon, monkeypatch):
         if action in hv.DIRECT_ACTIONS:
             continue
         ok, detail, _ = await d.handoff_action("lead-main", action, {"card_id": "c1"})
-        assert not ok and detail == hv.HANDOFF_REFUSAL
+        words = (lead_permission.refusal("not_handed", "T", "c1")
+                 if action in hv.CARD_ACTIONS
+                 else lead_permission.NO_LIVE_HANDOFF_WORDS)
+        assert not ok and detail == words
 
 
 @pytest.mark.asyncio

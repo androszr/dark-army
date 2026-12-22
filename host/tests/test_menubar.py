@@ -2981,6 +2981,33 @@ def test_the_phones_table_is_narrower_than_the_panels():
 
 # --- reply by typing ------------------------------------------------------------
 
+def test_the_start_switch_tells_the_daemon_over_the_loop(monkeypatch):
+    """Off ends every Lead's permission: the attribute is written at once and
+    `board_dispatch_changed` crosses to the loop, which also republishes."""
+    from types import SimpleNamespace
+    from dark_army_menubar import app as A
+
+    scheduled = []
+    monkeypatch.setattr(A, "save_preferences", lambda updates: None)
+
+    async def board_dispatch_changed():
+        pass
+
+    def _threadsafe(coro, loop):
+        scheduled.append(coro.cr_code.co_name)
+        coro.close()
+
+    monkeypatch.setattr(A.asyncio, "run_coroutine_threadsafe", _threadsafe)
+    instance = _action_app(_loop=object())
+    instance._daemon = SimpleNamespace(
+        board_dispatch_enabled=True,
+        board_dispatch_changed=board_dispatch_changed)
+
+    instance._set_board_dispatch(False)
+    assert instance._daemon.board_dispatch_enabled is False
+    assert scheduled == ["board_dispatch_changed"]
+
+
 def test_set_typed_reply_saves_sets_the_flag_and_republishes(monkeypatch):
     """`_set_board_dispatch`'s shape: the preference is saved, the daemon's
     plain attribute is written, and the agents snapshot is republished over

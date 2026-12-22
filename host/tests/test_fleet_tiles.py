@@ -108,6 +108,24 @@ def test_the_new_files_hold_no_persona_name_and_no_bare_animation():
 def test_the_tiles_words_go_through_one_helper():
     view = _read("FleetTileView.swift")
     assert view.count("struct FleetWords: View") == 1
+    words = _block(view, "struct FleetWords: View")
+    assert "ColumnText(" in words and "Text(text)" not in words
+
+
+def test_the_tiles_have_no_scroll_of_their_own():
+    assert "ScrollView" not in _read("ChiefTeam.swift")
+
+
+def test_the_tiles_button_sits_behind_the_words_and_the_chips_outside_it():
+    # Text inside a SwiftUI button cannot be selected.
+    view = _read("FleetTileView.swift")
+    body = _block(view, "var body: some View {\n        face")
+    assert ".background {" in body
+    button = _block(body, ".background {")
+    assert "Button {" in button and "press(onPress)" in button
+    assert "RowChip(" not in button and "chips" not in button
+    assert "restart" not in button
+    assert "Button(action: onPress) { face }" not in view
 
 
 def test_a_heading_that_cannot_fold_is_not_a_button_and_is_not_dimmed():

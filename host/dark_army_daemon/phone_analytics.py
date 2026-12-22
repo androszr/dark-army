@@ -39,7 +39,7 @@ PHONE_SCREENS = (
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
     "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
-    "sheet_work_file", "sheet_notification", "other",
+    "sheet_work_file", "sheet_notification", "new_look", "other",
 )
 
 #: How the app was opened (`FleetLinks.Entry` raw values).

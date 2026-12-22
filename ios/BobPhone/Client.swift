@@ -636,6 +636,9 @@ final class PhoneClient: ObservableObject {
     /// `OutboxStore.transportSentences` for `stillSendingRefusal`'s reason.
     nonisolated static let queuedTwiceRefusal =
         "That press is already in the queue — it will go in turn."
+    /// A direct press on a queued question whose answer is already going.
+    nonisolated static let answerInPlayRefusal =
+        "An answer to this question is already being sent."
     /// Whether the single ordered sender is inside `flushReceipts`, and
     /// whether a press was queued while it was — so a kick that lands
     /// mid-sweep makes the sweep go round once more rather than starting a
@@ -1285,6 +1288,13 @@ final class PhoneClient: ObservableObject {
         if writesInFlight[scopeKey] != nil {
             return PhoneActionResult(ok: false, detail: Self.stillSendingRefusal)
         }
+        // A Chat card's press must not overtake a queued answer.
+        if token.isEmpty, action == PhoneActions.chiefQueueAnswer,
+           let ask = fields["id"],
+           ReceiptLedger.queueAnswerInPlay(ask, in: receipts.receipts) {
+            // Whichever option was pressed: only the one in play will go.
+            return PhoneActionResult(ok: false, detail: Self.answerInPlayRefusal)
+        }
         writesInFlight[scopeKey] = action
         defer { writesInFlight[scopeKey] = nil }
 
@@ -1354,7 +1364,9 @@ final class PhoneClient: ObservableObject {
                                                  code: answer.status)
             if answer.status == 200 {
                 if tap { receipts.tapAccepted() }
+                await refreshBeforePartial(action, fields, parsed.detail)
                 receipts.accept(mark, revision: parsed.revision)
+                receipts.answeredInPart(mark, detail: parsed.detail)
                 beginSettling(action: action,
                               sessionId: fields["session_id"] ?? scope)
                 if action == PhoneActions.boardDelete,
@@ -1453,7 +1465,9 @@ final class PhoneClient: ObservableObject {
                                                      code: answer.status)
                 if answer.status == 200 {
                     if tap { receipts.tapAccepted() }
+                    await refreshBeforePartial(action, fields, parsed.detail)
                     receipts.accept(mark, revision: parsed.revision)
+                    receipts.answeredInPart(mark, detail: parsed.detail)
                     beginSettling(action: action,
                                   sessionId: fields["session_id"] ?? scope)
                     if action == PhoneActions.boardDelete,
@@ -1492,6 +1506,15 @@ final class PhoneClient: ObservableObject {
         return PhoneActionResult(ok: false, detail: detail)
     }
 
+    /// A group answered in part: read which questions are left before the
+    /// record says so, or the answered ones would flash the reason too.
+    private func refreshBeforePartial(_ action: String, _ fields: [String: String],
+                                      _ detail: String) async {
+        guard ReceiptLedger.queuePartialReason(action: action, fields: fields,
+                                               detail: detail) != nil else { return }
+        await refreshAfterWrite()
+    }
+
     /// The scope a press locks and queues under: the session being written
     /// to, else the card, else the bare verb. One function for `post` and
     /// `enqueue`, so the lock and the queue can never disagree about which
@@ -1499,6 +1522,10 @@ final class PhoneClient: ObservableObject {
     private static func scopeKey(action: String, fields: [String: String],
                                  scope: String) -> String {
         if !scope.isEmpty { return scope }
+        // A queued question is its own subject: the wire says `id` / `group`.
+        if let queued = ReceiptLedger.queueScope(action: action, fields: fields) {
+            return queued
+        }
         if let sid = fields["session_id"], !sid.isEmpty { return sid }
         if let cid = fields["card_id"], !cid.isEmpty { return cid }
         return "verb:\(action)"
@@ -1529,6 +1556,8 @@ final class PhoneClient: ObservableObject {
                                    fields: fields, in: receipts.receipts) {
             return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
         }
+        // Read before Face ID: a check-in may land while its sheet is up.
+        let atTap = snapshot
         if knowsItIsAway {
             guard await RemoteAuth.shared.authorize() else {
                 return PhoneActionResult(ok: false,
@@ -1552,6 +1581,9 @@ final class PhoneClient: ObservableObject {
         // MERGE and Run review are judged against what the person was
         // looking at; the snapshot is the only place that is.
         effect = Self.reviewAndMergeBaseline(effect, in: snapshot)
+        // A queue group names the items the person saw it cover.
+        effect = ReceiptLedger.queueBaseline(effect, action: action,
+                                             fields: fields, in: atTap)
         // A row verb pressed on a row that is already out of the live
         // buckets (a Hide or Close offered on a finished row) is judged by
         // the row leaving every list: `.rowGone` would read as landed on
@@ -3709,6 +3741,15 @@ final class PhoneClient: ObservableObject {
                     receipts.gaveUp(receipt.id, why: why)
                     continue
                 }
+                // A queue group is read afresh and checked first.
+                if receipt.action == PhoneActions.chiefQueueAnswer,
+                   !(receipt.fields["group"] ?? "").isEmpty {
+                    let ready = await readyQueueGroup(receipt, pairing: record.token)
+                    guard self.record?.token == record.token else { return }
+                    // No fresh picture: the next tick.
+                    if ready == nil { holding.insert(receipt.scope) }
+                    if ready != true { continue }
+                }
                 // Counts the attempt; `post` closes the record — `accept`,
                 // `refuse(surfaced: false)` or `holdOff` — exactly as a
                 // replay always has, so a queued press's refusal is `.stuck`
@@ -3733,6 +3774,25 @@ final class PhoneClient: ObservableObject {
                 }
             }
         } while senderKicked
+    }
+
+    /// A queue group is sent on a picture read now, and only if it holds no
+    /// question the person did not press for. True to send, false when this
+    /// press is finished with, nil when no fresh picture could be read.
+    private func readyQueueGroup(_ receipt: Receipt, pairing: String) async -> Bool? {
+        let seen = clock.pictureAsOf
+        await refreshAfterWrite()
+        guard record?.token == pairing else { return false }
+        // Discarded or closed while that read was out: not sent.
+        guard let still = receipts.receipts.first(where: { $0.id == receipt.id }),
+              still.state == .queued || still.state == .sent else { return false }
+        if clock.pictureAsOf == seen { return nil }
+        if ReceiptLedger.queueGroupGrew(still, in: snapshot) {
+            receipts.gaveUp(receipt.id,
+                            why: ReceiptLedger.groupGrewWords(attempts: still.attempts))
+            return false
+        }
+        return true
     }
 
     /// A person's RETRY on the profile screen: a fresh token, the backoff

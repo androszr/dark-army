@@ -84,7 +84,8 @@ in Dark Army's own checkout and in every project with the agent pack (the same
 1,500 lines. Fields: `v` (1), `at`, `root` (where the run ran, a card worktree
 included), `project` (the project's main checkout; the retrospective reads only
 its own project's rows), `card`, `plan`, `dispatches`
-(count per reason), `gate_attempts`, `pre_existing`, `in_flight`, `verify`,
+(count per reason), `gate_attempts`, `gate_seconds`
+(`{gate: {cpu, wall, runs}}`), `pre_existing`, `in_flight`, `verify`,
 `audit`, `integration`, `security`, `closed`, `check_file`, `friction`
 (`title`, `status`) and `rules` (`finding`, `rule`, `ok`). It is a persisted
 shape: readers ignore unknown keys and default missing ones. The event log
@@ -99,7 +100,8 @@ machine-wide.
 (`script`, `judgment`, `review`, `person`), every outcome naming the step it
 leads to and the prose phrase it transcribes, and the caps (two verify
 cycles, three audit iterations, six implementer dispatches, two preflight
-rounds). It is **advisory**: the references stay in charge, no run is told to
+rounds). An implement run has one full test run (`full_run`) between its last
+review and the handoff. It is **advisory**: the references stay in charge, no run is told to
 obey the map, and where the two disagree the prose wins and
 `host/tests/test_ship_step_map.py` fails. Whoever changes a branch in
 `references/plan.md`, `references/implement.md` or the failure table in

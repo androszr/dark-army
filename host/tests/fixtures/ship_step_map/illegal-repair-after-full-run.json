@@ -1,0 +1,28 @@
+{
+ "steps": [
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "audit",
+   "verdict": "pass"
+  },
+  {
+   "step": "integration",
+   "verdict": "skipped"
+  },
+  {
+   "step": "security",
+   "verdict": "pass"
+  },
+  {
+   "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "repair",
+   "round": 1
+  }
+ ]
+}

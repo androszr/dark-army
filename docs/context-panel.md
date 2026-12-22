@@ -1,13 +1,10 @@
 # Panel context — the Mac window, the rail, the inbox and the API layer
 
-Relocated verbatim from `CLAUDE.md` on 20 Sep 2026 (`docs/ship-efficiency.md`
-holds the paragraph map). This is the subject document for **everything the
-Mac panel draws and how it reads the daemon**: the workspace pane and the
-rail, the process table, the detail tabs and the hosted terminal, the inbox,
-the window contract, the board's drawing, the card window and composer,
-drafts, markdown, areas, chatter and the three rules of the API layer.
-Loaded when the work touches `panel/` or `ios/` — and always on the
-conservative fallback (`docs/agent-context.json`). The board's *rules* are in
+This is the subject document for **everything the Mac panel draws and how it
+reads the daemon**: the workspace pane and the rail, the process table, the
+detail tabs and the hosted terminal, the inbox, the window contract, the
+board's drawing, the card window and composer, drafts, markdown, areas,
+chatter and the three rules of the API layer. The board's *rules* are in
 `docs/context-board.md`.
 
 Flags: `docs/feature-flags.md`. `FlagRules` (`FlagsModels.swift`) is
