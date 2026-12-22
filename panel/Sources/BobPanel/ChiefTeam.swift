@@ -163,13 +163,9 @@ struct ChiefTeamPanel: View {
                          needsYou: needsYou)
     }
 
+    /// As tall as its tiles: the column scrolls it with the question queue
+    /// (`ChiefScrollLayout`), so it has no scroll of its own.
     var body: some View {
-        // The panel's own scroll. The card that gives the queue and this
-        // panel one shared scroll removes this wrapper and nothing else.
-        ScrollView { fleet }
-    }
-
-    private var fleet: some View {
         let sections = self.sections
         let gone = Set(sections.flatMap(\.tiles).filter(\.gone).map(\.cardId))
         return VStack(alignment: .leading, spacing: 0) {

@@ -50,7 +50,7 @@ def _lead(d, monkeypatch, cards):
     monkeypatch.setattr(d, "push_channel_event", push)
     queued: list = []
 
-    def queue(session_id, target, tab, text, label):
+    def queue(session_id, target, tab, text, label, **kw):
         queued.append((tab, text))
         return True, "queued"
 

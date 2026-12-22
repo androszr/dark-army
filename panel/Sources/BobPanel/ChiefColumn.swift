@@ -5,6 +5,8 @@ import SwiftUI
 /// Map / Chief tab strip. From the top: his face and mood, a one-line count of
 /// the team, the person's question queue, then his chat with
 /// its fixed question dock and the composer with hold-to-talk filling the rest.
+/// The queue is as tall as its questions, and one scroll under the counts
+/// moves it with the slot below (`plans/2026-12-22-queue-shares-one-scroll.md`).
 /// The column draws no Needs you list (`plans/2026-12-21-remove-chief-column-needs-you.md`):
 /// the top bar's waiting tally opens the top waiting entry instead.
 ///
@@ -16,8 +18,15 @@ import SwiftUI
 /// the slot shows the fleet's tiles instead (`ChiefTeam.swift`) and a link brings his
 /// chat back (`ChiefPlacement.slot`).
 enum ChiefColumnRules {
-    /// The question queue's cap, so the chat keeps the room: three lanes fit.
-    static let asksMaxHeight: CGFloat = 220
+    /// The height his chat keeps under a long queue; the column scrolls
+    /// rather than squeeze it.
+    static let chatMinHeight: CGFloat = 360
+    /// His chat's height: what the queue (and the team bar) leaves of the
+    /// viewport, never under the minimum — or the whole viewport when that
+    /// is shorter still.
+    static func chatHeight(viewport: CGFloat, queue: CGFloat) -> CGFloat {
+        max(min(chatMinHeight, viewport), viewport - queue)
+    }
     /// The corner-office scene, at the header's right beside his name: a
     /// low header (21 Dec 2026), the scene's own 96 × 28 shape.
     static let officeHeight: CGFloat = 48
@@ -80,6 +89,14 @@ enum ChiefPlacement {
     /// Whether the column mounts his chat.
     static func columnMountsChat(middleShowsChat: Bool) -> Bool { !middleShowsChat }
 
+    /// Whether Lead Agents' terminals are really on screen: the Terminals
+    /// view is the wide pane, it is turned to them, and the dashboard is not
+    /// drawn over it. The one rule the rail and the column both read.
+    static func missionOnScreen(pane: RailLayout.LeftPane, missionShown: Bool,
+                                dashboardOpen: Bool) -> Bool {
+        pane == .terminals && missionShown && !dashboardOpen
+    }
+
     /// Whether his tab is the one the middle column shows (chat or terminal).
     static func middleShowsChief(missionShown: Bool, chiefSelected: Bool) -> Bool {
         missionShown && chiefSelected
@@ -105,11 +122,48 @@ enum ChiefPlacement {
     static func flippedForChat(preference: Bool) -> Bool { !preference }
 }
 
+/// The column's scrolled content: the queue's part at its natural height,
+/// then the slot — the team at its own height, or his chat at
+/// `ChiefColumnRules.chatHeight`. A layout rather than a measured `@State`,
+/// so no frame is drawn at the wrong height.
+private struct ChiefScrollLayout: Layout {
+    let viewport: CGFloat
+    let fillsChat: Bool
+
+    private func heights(width: CGFloat?, subviews: Subviews) -> (CGFloat, CGFloat) {
+        let natural = ProposedViewSize(width: width, height: nil)
+        let above = subviews[0].sizeThatFits(natural).height
+        let below = fillsChat
+            ? ChiefColumnRules.chatHeight(viewport: viewport, queue: above)
+            : subviews[1].sizeThatFits(natural).height
+        return (above, below)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let (above, below) = heights(width: width, subviews: subviews)
+        return CGSize(width: width, height: above + below)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        let (above, below) = heights(width: bounds.width, subviews: subviews)
+        subviews[0].place(at: bounds.origin,
+                          proposal: ProposedViewSize(width: bounds.width, height: above))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + above),
+                          proposal: ProposedViewSize(width: bounds.width, height: below))
+    }
+}
+
 struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
     @ObservedObject var client: DaemonClient
-    /// The Terminals view is open on Lead Agents (its Chief tab may be the
-    /// one showing).
+    /// Lead Agents' terminals are on screen (`ChiefPlacement.missionOnScreen`;
+    /// the Chief tab may be the one showing).
     let missionShown: Bool
+    /// The view is open on Lead Agents, covered by the dashboard or not: only
+    /// the pin reads it, so "Show his chat here" outlives the dashboard.
+    let missionOpen: Bool
     let hasOwnQuestion: Bool
     let onOpenChief: () -> Void
     @ViewBuilder let counts: () -> Counts
@@ -133,6 +187,12 @@ struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
     private var middleShowsChief: Bool {
         ChiefPlacement.middleShowsChief(
             missionShown: missionShown,
+            chiefSelected: tabChoice.extra(in: client.snapshot.mission)?.chief == true)
+    }
+
+    private var chiefTabOpen: Bool {
+        ChiefPlacement.middleShowsChief(
+            missionShown: missionOpen,
             chiefSelected: tabChoice.extra(in: client.snapshot.mission)?.chief == true)
     }
 
@@ -164,37 +224,51 @@ struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
             header
             counts()
             Divider()
-            if ChiefColumnRules.showsAsks(count: client.snapshot.mission.chiefAsks.count,
-                                          chiefAsking: hasOwnQuestion) {
-                // Clipped: a capped frame does not clip in SwiftUI, and the
-                // first build's taller card drew over the chat.
-                asks()
-                    .frame(maxHeight: ChiefColumnRules.asksMaxHeight)
-                    .clipped()
-                Divider()
-            }
-            switch slot {
-            case .team:
-                team()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-            case .chat:
-                if middleShowsChief { showTeamBar }
-                chat()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-            }
+            scrolled
         }
         .backgroundUnlessGlass(Theme.bg)
         .onAppear { if slot == .team { trackTeamShown() } }
         .onChange(of: slot) { _, now in if now == .team { trackTeamShown() } }
-        // The pin never outlives the reason for it: gone when the middle
-        // stops showing him, or draws his chat itself.
-        .onChange(of: middleShowsChief) { _, now in
+        // The pin never outlives the reason for it: gone when the view leaves
+        // his tab, or the middle draws his chat itself.
+        .onChange(of: chiefTabOpen) { _, now in
             if !now { teamChoice.chatHere = false }
         }
         .onChange(of: middleShowsChat) { _, now in
             if now { teamChoice.chatHere = false }
+        }
+    }
+
+    /// The queue and the slot under the counts, in the column's one scroll.
+    /// Both halves keep their place in the tree whatever arrives, so a
+    /// half-typed message survives a question coming or going.
+    private var scrolled: some View {
+        GeometryReader { geometry in
+            ScrollView(.vertical) {
+                ChiefScrollLayout(viewport: geometry.size.height, fillsChat: slot == .chat) {
+                    VStack(spacing: 0) {
+                        if ChiefColumnRules.showsAsks(
+                            count: client.snapshot.mission.chiefAsks.count,
+                            chiefAsking: hasOwnQuestion) {
+                            asks()
+                            Divider()
+                        }
+                        if slot == .chat, middleShowsChief { showTeamBar }
+                    }
+                    VStack(spacing: 0) {
+                        switch slot {
+                        case .team:
+                            team()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        case .chat:
+                            chat()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .clipped()
+                        }
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 

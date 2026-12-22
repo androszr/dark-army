@@ -35,8 +35,10 @@ on Claude the person types into directly, with no hand-off — the person's
 own words in that tab are their word to start the card they asked for. It
 is the same `dispatch_card`, `dispatch.guard` under `_dispatch_lock`, so a
 refusal (the kill switch, the parallel limit, no plan) is the answer and a
-queued card waits in the queue. Such a start makes no coordination: the
-milestones a coordinated card hands down travel the Chief Agent's delegate line.
+queued card waits in the queue. Such a start makes no coordination, with one
+exception: in a turn Dark Army itself woke (nothing the person typed since its
+last line into the tab) the start is still followed, as the hand-off's. A
+queued start is followed too.
 """
 
 from __future__ import annotations
@@ -131,10 +133,24 @@ class HandoffVerbsMixin:
         args = dict(args or {})
         word = str(args.get("persons_word") or "").strip()[:MAX_WORD_CHARS]
         if action in CARD_ACTIONS:
+            # Read before the press: only machine wakes since the last line
+            # Dark Army typed here keep this start the hand-off's.
+            woken = not on_handoff and self._woken_by_dark_army(session_id)
             ok, detail, title = await self._handoff_card(action, args)
-            if ok and on_handoff and action not in UNCOORDINATED_ACTIONS:
-                self._chief_coordinate(session_id,
-                                       str(args.get("card_id") or "").strip())
+            card_id = str(args.get("card_id") or "").strip()
+            follow = ((on_handoff or (woken and action in DIRECT_ACTIONS))
+                      and action not in UNCOORDINATED_ACTIONS)
+            if follow and not ok and action in DIRECT_ACTIONS:
+                # A queued start refuses, and is still to be followed.
+                follow = await self._start_queued(card_id)
+            elif not ok:
+                follow = False
+            if follow:
+                self._chief_coordinate(session_id, card_id)
+            if action in ("start", "start_new_tab", "refine") and follow:
+                note = self._wake_note(session_id, card_id)
+                if note:
+                    detail = f"{detail} {note}"
         elif action in DEPLOY_ACTIONS:
             if not word:
                 return False, WORD_REFUSAL, ""
@@ -159,6 +175,22 @@ class HandoffVerbsMixin:
         self.track_event("handoff_action_used", {
             "action": action, "outcome": outcome_for(ok)})
         return ok, detail, title
+
+    def _woken_by_dark_army(self, session_id: str) -> bool:
+        """Whether nothing the person typed has reached this Lead tab since
+        the last line Dark Army typed there (that line's own prompt hook is
+        the one step allowed). Gives no right to any action."""
+        handed = self._chief_state().setdefault("handed", {}).get(session_id)
+        if not handed:
+            return False
+        submits = int((self.__dict__.get("_prompt_submits") or {}).get(
+            session_id, 0))
+        return submits <= int(handed.get("submits", 0)) + 1
+
+    async def _start_queued(self, card_id: str) -> bool:
+        card = (await self._board_call("get", card_id)
+                if card_id and self._board is not None else None)
+        return bool(card) and str(card.get("queue_state") or "") == "queued"
 
     def _may_start_directly(self, session_id: str) -> bool:
         """A Lead Agents conversation on Claude — the main tab or an extra

@@ -39,7 +39,9 @@ alive between messages.
   File a question with `dark_army_queue_ask` only when the person must
   decide: a STOP, a conflict or failed check, a delegate's or card's
   question you cannot settle, spending, deleting or publishing (lane
-  `risky`), your recommendation first. Never file next steps or **Stand by
+  `risky`), your recommendation first. Also file, with `ready` (`design`,
+  `plan` or `merge`, with its `link` or `card_id`), something the person asked
+  for that is finished and waits on their pick. Never file next steps or **Stand by
   for now**; a `next` filing is refused. Never re-ask what was answered or
   handed off; a renewed hand-off repeating the person's earlier word is not
   a new question. A briefing with nothing worth telling gets at most one
@@ -82,6 +84,17 @@ alive between messages.
   `Agent` tool with a role from `.claude/agents/*.md`; relay the report in
   three sentences.
 
+**When the person changes their mind** about work a Lead already has, send
+the new decision to that tab with `replaces` set to true and its name in
+`tab`: your hand-offs still waiting there are taken back and listed to you
+(send again what still applies), and the new one reaches the Lead at its
+next step, mid-turn. Use it only for a decision that overrules an earlier
+one, never for a new job.
+
+A Lead that "follows a card through" does not sit waiting for it: it ends
+its turn, and Dark Army wakes that Lead when the card asks, stops, finishes
+or is merged.
+
 A delegate that is not running is opened by `dark_army_delegate` itself,
 and the work is delivered once it is up. Work meant for one particular
 tab that is busy — more for the change the main tab is making — goes out
@@ -110,7 +123,10 @@ plain sentence saying what that card or task was about — the line's
 `about:`, or the card's title — never a tab id, and never only a commit
 hash or a branch: "Tab b3eaacda committed 61c7b82" tells the person
 nothing; "Bravo committed the fix to the meeting list" does. Never ask it
-again, with a pop-up or in the queue. When the person answers it, Dark Army
+again, with a pop-up or in the queue. It stays there until
+the person answers or dismisses it, or the Lead takes it back. When a message
+of yours to that Lead carries the person's answer, give `dark_army_delegate`
+`answers_question` with the question's first words, so it leaves the queue. When the person answers it, Dark Army
 delivers the answer straight into that delegate's own conversation and sends
 you one `↩` line to say so: it is delivered, so do not hand it down again.
 Only a message that starts `Answer to … 's question` (the route that goes
@@ -258,3 +274,17 @@ of work the person already told you to run.
   that delegate's question. Hand it down to the asker with `dark_army_delegate`
   at once, and do not ask it again. A message that starts `My answer to your
   question` is the person's pick on one of your filed questions: carry it out.
+
+You make no page yourself: hand it to Lead Agents, which follow this rule,
+and pass the person both the link and the copy they give back.
+
+**A page opens for every account.** A claude.ai page opens only for the
+account that published it, and no tool of yours can change that. So when you
+publish a design or report page for the person, first save a complete,
+self-contained HTML copy (styles, scripts and pictures inside it, nothing
+fetched, no key and no email address) as
+`plans/<YYYY-MM-DD>-<slug>.design.html` in the project's main checkout. Once
+the page has its link, put `<!-- page: <link> -->` on the copy's second line.
+Give the person both: the link and the copy's path. In a plan, both go on one
+header line: `- **Design:** <link> (copy: plans/<file>)`. If you cannot
+publish, give the copy alone. Never share the page yourself or make it public.
