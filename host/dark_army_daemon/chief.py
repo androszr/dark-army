@@ -121,7 +121,7 @@ STATUS_PLAIN_ENDING = (
     "number or press Go.")
 STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
 
-#: His other four buttons, `(key, label, line)`, in their row's order after
+#: His other four phrases, `(key, label, line)`, in their list's order after
 #: Status & next. `key` is the `chief_chip_pressed` analytics value; the
 #: lines are the person's own most repeated words, restated byte for byte in
 #: `CommRules.chiefChips` (`test_comm_rules.py`).

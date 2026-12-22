@@ -3,7 +3,7 @@
 Bob, the **Chief Agent**, is the top of Dark Army's org chart
 (`plans/2026-12-20-chief-agent.md`). The person talks to him, from the
 Mac's **Chief column** (the right side of every view, `ChiefColumn.swift`),
-the rail's crown tile (his full terminal) or the phone's **Chief Agent** tab. He hands the work
+the rail's briefcase tile (his full terminal) or the phone's **Chief Agent** tab. He hands the work
 down: cards on the board, card starts, **Lead Agents** (Dark Army's standing
 conversation on Claude, the `mission` record) and **Support Agents** (the
 same on the local model). He also keeps the person told about everything
@@ -686,15 +686,15 @@ never uses the pop-up (denied to him). A `next` filing is refused with
 The update is written as reply text: words only in his thinking never reach
 the chat (the chat shows them labelled as a fallback, `docs/comm-composer.md`).
 **Status & next** (`chief.STATUS_LINE`, the plain ending) answers in his reply
-with a numbered list of up to three steps the **Go** chip accepts, never a
-queue entry. `chief.OPENING_INTRO`, the opening prompt's fixed first
+with a numbered list of up to three steps the **Go** phrase accepts (listed
+on "/" in his chat), never a queue entry. `chief.OPENING_INTRO`, the opening prompt's fixed first
 sentence, is what his row's name skips, so a tab opened on any older opening
 prompt keeps its name.
 
 ## Surfaces
 
 - **Mac rail.** The top tile (`ProjectRail.chiefTile`) is an icon in a box
-  (`ChiefAgent.railSymbol`, a crown), as Lead Agents' and Support Agents'
+  (`ChiefAgent.railSymbol`, a briefcase), as Lead Agents' and Support Agents'
   doors are, with the caption "chief agent". His portrait is for his rows.
   - A press opens or finds him and shows his conversation in the terminals
     view. A second press closes the view.
@@ -751,8 +751,8 @@ prompt keeps its name.
     (`handoff_action` start / start_new_tab, ok, its diary detail
     `handoff` not false: a start the person typed to the Lead directly is
     not his). Never a session id or the person's word.
-- **Phone.** The bottom bar is Dashboard, Fleet, Board, **Chief Agent**,
-  Menu (`PhoneTab.chief`). The Chief Agent tab is
+- **Phone.** The bottom bar is Dashboard, **Chief Agent** (a briefcase,
+  `ChiefAgent.tabSymbol`), Board, Menu (`PhoneTab.chief`). The Chief Agent tab is
   `CommView(chief: true)`: his one conversation with his header, opened
   once per visit with `chief_open`, and a **Queue · N | Chat** switch under
   the header (`ChiefQueuePane`; Queue when anything waits at the visit's
@@ -975,7 +975,7 @@ was off returns the item as soon as it starts. Entries whose item has left
 are pruned only once the agents snapshot is published and the cards
 baselined. A snoozed item is last on the wire (`snoozed_until > 0`, soonest
 first), stays answerable, is left out of `group_bulk`, of the awake count
-(crown badge, `queued` tally, the phone's Queue segment) and of the Lock
+(briefcase badge, `queued` tally, the phone's Queue segment) and of the Lock
 Screen's first Blocking item, and its reminder is held: the hour starts again
 when the snooze ends. The Chief Agent
 hears one `💤` line (`chief.snooze_line`, through `_chief_note`; class `now`,
@@ -1011,7 +1011,7 @@ loopback only.
 `ChiefQueueRules`) draws the lanes and groups: options are buttons (recommended
 first, filled), **Other…** a field, **Answer in
 chat** and **Dismiss** stay, groups get **Answer all with the
-recommended choice**. One scroll; words select, links open, neither answers. The crown tile's badge adds the queue to the sessions
+recommended choice**. One scroll; words select, links open, neither answers. The briefcase tile's badge adds the queue to the sessions
 waiting (`tileBadge`), the top bar shows a `queued` tally beside
 `need you` (never added into it); the column draws no Needs you list, so a
 queued card decision shows once, in the queue. Only chat and dismiss are
