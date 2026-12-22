@@ -127,6 +127,14 @@ extension AppDelegate {
             // the shape the window guards above use: the published flag, and
             // the floor that cannot lag — AppKit's own answer about who holds
             // the caret at the instant of the press.
+            // **A large picture over the panel owns every key** (`ChatPictureViewer`):
+            // Escape closes it and reaches nothing else, not the chat's Stop,
+            // the terminal or the panel.
+            if event.window == nil || event.window === self.panel,
+               ChatPictureViewer.shared.handle(keyCode: event.keyCode,
+                                               modifiers: event.modifierFlags) {
+                return nil
+            }
             let terminalWindow = event.window ?? NSApp.keyWindow
             if self.keys.terminalFocused || TerminalFocus.holdsCaret(terminalWindow) {
                 // …and a handful of them AppKit will not carry there by
