@@ -395,10 +395,12 @@ def read_calls_between(path, since: float, until: Optional[float] = None,
     return calls, True
 
 
-def helper_journals(transcript_path) -> list:
+def helper_journals(transcript_path) -> Optional[list]:
     """The sorted `agent-*.jsonl` regular files of the helpers that ran
-    beside a session transcript (`<stem>/subagents/`), at most
-    `MAX_HELPER_FILES`. Never raises."""
+    beside a session transcript (`<stem>/subagents/`), or `None` when there
+    are more than `MAX_HELPER_FILES`: a list cut short would be a partial
+    trail, and a partial trail must read as no reading, never as a run that
+    skipped a step. Never raises."""
     if not transcript_path:
         return []
     base = os.path.dirname(str(transcript_path))
@@ -419,6 +421,6 @@ def helper_journals(transcript_path) -> list:
             continue
         if regular:
             out.append(full)
-        if len(out) >= MAX_HELPER_FILES:
-            break
+        if len(out) > MAX_HELPER_FILES:
+            return None
     return out
