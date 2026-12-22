@@ -55,6 +55,8 @@ final class ChatAnswerHold: ObservableObject {
         hold.undo(key)
     }
 
+    func reopen(_ key: String) { hold.reopen(key) }
+
     /// The app is leaving the foreground, where the timer pauses: send every
     /// held answer now.
     func flush() {
@@ -292,7 +294,12 @@ struct ChatCardPhoneView: View {
                         .frame(minWidth: 44)
                 }
             case .sending(let pick), .sent(let pick):
-                words("\u{2713} \(pick.label)", Theme.faint)
+                if let reason = unlanded(key, entry) {
+                    options(key: key, written: written, cut: cut, entry: entry, note: note)
+                    words(reason, Theme.attention)
+                } else {
+                    words("\u{2713} \(pick.label)", Theme.faint)
+                }
             case .refused(let refusal):
                 options(key: key, written: written, cut: cut, entry: entry, note: note)
                 // A press still going out, or since confirmed, is no refusal.
@@ -306,7 +313,15 @@ struct ChatCardPhoneView: View {
             }
         }
         // An answered card greys out and keeps the pick.
-        .opacity(answered(key) ? 0.6 : 1)
+        .opacity(answered(key) && unlanded(key, entry) == nil ? 0.6 : 1)
+    }
+
+    /// Why a sent answer has to be given again: the Mac still lists the
+    /// question and its record failed. Nil while the tick stands.
+    private func unlanded(_ key: String, _ entry: CommChat.QueueEntry?) -> String? {
+        guard case .sent = holds.state(key),
+              case .failed(let reason, _) = queueState(entry) else { return nil }
+        return reason
     }
 
     /// The record of an answer to this question, the queue's own reading.
@@ -358,6 +373,7 @@ struct ChatCardPhoneView: View {
         let detail = first ? CommChat.optionLabel(option.detail) : option.detail
         let client = self.client
         return ChatPhoneButton {
+            if unlanded(key, entry) != nil { holds.reopen(key) }
             holds.press(
                 key, itemId: entry.id, option: index + 1, label: option.label,
                 live: { client.snapshot.mission.chiefAsks.map(\.id) },

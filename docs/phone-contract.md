@@ -2697,7 +2697,9 @@ RETRY clears the stamp, and a Mac clock that steps back while the app is
 running clears every stamp (the held time is memory-only, so a step taken
 while it is closed clears none). The Chat card prints what its own press
 answered only while the question is listed and its record is neither in play
-nor done (`ChiefQueueSend.showsHeldRefusal`). "Nothing in that group can be
+nor done (`ChiefQueueSend.showsHeldRefusal`), and a ticked card whose record
+fails while the question is still listed offers its options again, with the
+reason. "Nothing in that group can be
 answered together" reads as accepted only on a resend; on a first send nothing
 went out, so it fails at once. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
 start: Queue when anything waits, else Chat. Dismiss stays on the Mac.
