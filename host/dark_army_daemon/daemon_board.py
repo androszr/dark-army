@@ -123,6 +123,12 @@ MISSION_NO_CHECKOUT_REFUSAL = "Lead Agents needs Dark Army's own checkout"
 #: `open_mission` when that checkout is not enrolled — the ad-hoc rule.
 MISSION_NOT_ENROLLED_REFUSAL = (
     "Dark Army's own checkout is not enrolled — enrol it under Projects")
+#: A Lead Agents terminal when every Claude account Dark Army can use is at
+#: its usage limit (`launch_accounts.least_used`): a tab on one answers
+#: nothing, so none is opened. Lifts at the first reset.
+MISSION_ALL_AT_LIMIT_REFUSAL = (
+    "every Claude account Dark Army can use is at its usage limit; Lead "
+    "Agents opens once one resets")
 #: `end_mission` with nothing to end.
 MISSION_NOT_RUNNING_REFUSAL = "Lead Agents is not running"
 #: `end_mission` when the terminal at the recorded handle no longer wears
@@ -5930,6 +5936,8 @@ class BoardVerbsMixin:
             local_tags=self._local_tags(),
             router_models=self._router_choices_if_answering(),
             live_session_ids=live)
+        if not ok and card is not None:
+            self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
         if not ok and card is not None and dispatch.is_router_choice(
                 card.get("model")) and detail.startswith(
                 "the model router "):
@@ -7320,6 +7328,7 @@ class BoardVerbsMixin:
         ok, detail = dispatch.refine_guard(
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._dispatch_attempts.get(str(card_id)))
+        self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
         if not ok:
             return False, detail
         # A card that waits on another is not planned before it lands
@@ -8134,6 +8143,7 @@ class BoardVerbsMixin:
             card, roots=roots, in_flight=in_flight, now=time.time(),
             last_attempt=self._consult_attempts.get(cid),
             question=text)
+        self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
         if not ok:
             return False, detail
         executable = await loop.run_in_executor(
@@ -8469,6 +8479,13 @@ class BoardVerbsMixin:
         for cid, entry in self._consults.items():
             if entry.get("session_id"):
                 continue
+            if "started" in entry and now - float(
+                    entry.get("started") or 0.0) > dispatch.DISPATCH_BIND_WINDOW:
+                # The card leg's bound, one rung over: past the window nobody
+                # is waiting for this helper's session, and only
+                # `_bind_consults` (inside `_reconcile_board`) would drop the
+                # entry, so one that never answered held its project for good.
+                continue
             in_flight.append({
                 "id": f"consult:{cid}",
                 "project": entry.get("project") or "",
@@ -8620,6 +8637,7 @@ class BoardVerbsMixin:
                 in_flight=in_flight, tool=str(tool or ""), now=time.time(),
                 last_attempt=self._adhoc_attempt or None)
             if not ok:
+                self._log_busy(detail, in_flight, label)
                 return False, detail
 
             executable = await loop.run_in_executor(
@@ -8770,6 +8788,40 @@ class BoardVerbsMixin:
         the module at call time so a test can point it elsewhere."""
         mission.save_record(paths.MISSION_PATH, dict(self._mission or {}))
 
+    def _lead_tab_session_ids(self) -> set:
+        """The session ids Dark Army minted for its Lead Agents terminals
+        (the main tab's and every extra's). Loop-safe: the in-memory record."""
+        ids = {str((self._mission or {}).get("session_id") or "")}
+        ids.update(str(e.get("session_id") or "")
+                   for e in self._mission_extras())
+        ids.discard("")
+        return ids
+
+    def _busy_holders(self, in_flight: list, project: str) -> str:
+        """The kinds holding `project`'s launch slot, as `kind=count` pairs
+        sorted by kind (`card`, `batch`, `consult`, `merge-fix`, `adhoc`,
+        `worktree`, `review`): never a title, a path or a session id."""
+        preparing = getattr(self, "_worktree_preparing", None) or {}
+        counts: dict = {}
+        for c in in_flight or ():
+            if (c.get("project") or "") != (project or ""):
+                continue
+            ident = str(c.get("id") or "")
+            kind = ident.split(":", 1)[0] if ":" in ident else ""
+            if kind not in ("consult", "merge-fix", "adhoc", "review"):
+                kind = ("worktree" if ident in preparing
+                        else "batch" if c.get("batch_id") else "card")
+            counts[kind] = counts.get(kind, 0) + 1
+        return ", ".join(f"{k}={counts[k]}" for k in sorted(counts)) or "none"
+
+    def _log_busy(self, detail: str, in_flight: list, project: str) -> None:
+        """One log line naming what held the project when a start verb was
+        refused `PROJECT_BUSY_REFUSAL`, so the next false refusal can be
+        named. No-op for any other refusal."""
+        if detail == dispatch.PROJECT_BUSY_REFUSAL:
+            logger.info("launch in %s held by %s", project or "?",
+                        self._busy_holders(in_flight, project))
+
     def _session_origin_by(self, session_id: str) -> str:
         """The `by` of the origin stamp a session carries — off its live
         state, else its tombstone (`_record_finished` copies `origin` onto
@@ -8842,9 +8894,11 @@ class BoardVerbsMixin:
         reaches the argv, and the worst a stranger with the phone could do
         is start the one session the person would have started anyway.
 
-        Under `_dispatch_lock` for its whole body, so the one-per-project
-        launch bound is real across Start, Refine, + TERMINAL and this. The
-        launch is recorded in `_adhoc_launches` exactly as an ad-hoc one is,
+        Under `_dispatch_lock` for its whole body. It is not itself held by
+        the per-project or machine-wide launch bound (`adhoc_guard`
+        `lead_tab`: it is bound by its minted session id), but its launch
+        still holds the project against a card Start, Refine or + TERMINAL
+        for the bind window. The launch is recorded in `_adhoc_launches` exactly as an ad-hoc one is,
         which is what holds the bind race for `DISPATCH_BIND_WINDOW`; it
         holds **no board claim** (there is no card) and never counts against
         `board_parallel`. Blocking work goes through the executor.
@@ -8919,7 +8973,7 @@ class BoardVerbsMixin:
                             adopted.handle)
                 return True, MISSION_ALREADY_RUNNING
 
-            ok, detail, spawned_at = await self._spawn_mission_terminal()
+            ok, detail, spawned_at = await self._spawn_mission_terminal(least_used=True)
             if not ok:
                 return False, detail
             handle, canonical, label, digest, pinned = spawned_at
@@ -8957,7 +9011,8 @@ class BoardVerbsMixin:
                                       prompt: Optional[str] = None,
                                       local: str = "",
                                       chief: bool = False,
-                                      router: str = "") -> tuple:
+                                      router: str = "",
+                                      extra_tab: bool = False) -> tuple:
         """Spawn one Lead Agents terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -8967,7 +9022,9 @@ class BoardVerbsMixin:
 
         `least_used` (an extra tab, the Comm tab's **+**) runs the terminal
         on the Claude account that has spent less of its usage
-        (`_mission_tab_account`); the main terminal stays on Main.
+        (`_mission_tab_account`), the main terminal included: an account at its
+        limit is never chosen, and every account at its limit refuses in
+        words (`MISSION_ALL_AT_LIMIT_REFUSAL`).
 
         `account`, `reason` and `prompt` are the account hand-off's alone
         (`account_handoff.py`): an explicit account is wrapped through
@@ -9006,13 +9063,18 @@ class BoardVerbsMixin:
         if refusal:
             return False, refusal, None
 
-        all_cards = await self._board_call("cards") or []
-        in_flight = self._launch_inflight(all_cards)
+        # A Lead tab: a Lead Agents terminal is bound by its minted
+        # session id and recorded pty handle, never by elimination, so the
+        # per-project and machine-wide launch bounds do not apply to it (and
+        # `_candidate_matches` never takes its row for a card's).
         ok, detail = dispatch.adhoc_guard(
             root=canonical, project=label, roots=roots,
-            in_flight=in_flight, tool="claude", now=time.time(),
-            last_attempt=self._mission_attempt or None)
+            in_flight=[], tool="claude", now=time.time(),
+            last_attempt=self._mission_attempt or None, lead_tab=True)
         if not ok:
+            self._track_lead_tab_refused(
+                "cooldown" if detail == dispatch.COOLDOWN_REFUSAL
+                else "other", chief=chief, main=not (chief or extra_tab))
             return False, detail, None
 
         executable = await loop.run_in_executor(
@@ -9056,9 +9118,23 @@ class BoardVerbsMixin:
         elif account is not None:
             argv, _account = await self._wrap_on_account(
                 argv, account, reason or "hand-off")
-        elif least_used and self.launch_accounts_enabled:
+        elif least_used:
             account, reason = self._mission_tab_account()
-            argv, _account = await self._wrap_on_account(argv, account, reason)
+            if account is None:
+                logger.info("Lead Agents not opened: %s", reason)
+                self._track_lead_tab_refused(
+                    "all_at_limit", chief=chief, main=not (chief or extra_tab))
+                return False, MISSION_ALL_AT_LIMIT_REFUSAL, None
+            main_at_limit = self._main_at_limit()
+            self._track_lead_tab_account(
+                chief=chief, main=not (chief or extra_tab),
+                moved=account.get("id") != launch_accounts.MAIN_ID,
+                main_at_limit=main_at_limit)
+            if self.launch_accounts_enabled:
+                argv, _account = await self._wrap_on_account(
+                    argv, account, reason)
+            else:
+                argv = self._split_wrap(argv)
         else:
             argv = self._split_wrap(argv)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
@@ -9189,17 +9265,17 @@ class BoardVerbsMixin:
                     least_used=True, chief=True)
             elif router:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, router=router,
+                    least_used=True, extra_tab=True, router=router,
                     prompt=mission.SUPPORT_OPENING_PROMPT if support else None)
                 if ok:
                     self._router_launch_started("terminal", router)
             elif tag:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, local=tag,
+                    least_used=True, extra_tab=True, local=tag,
                     prompt=mission.SUPPORT_OPENING_PROMPT if support else None)
             else:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True)
+                    least_used=True, extra_tab=True)
             if not ok:
                 return False, detail
             handle, canonical, label, _digest, pinned = spawned
@@ -10942,6 +11018,15 @@ class BoardVerbsMixin:
             return "no"
         sid = row.get("session_id") or ""
         if not sid or sid in (baseline or set()):
+            return "no"
+        if (row.get("origin_by") == "mission"
+                or sid in self._lead_tab_session_ids()):
+            # A Lead Agents terminal (main, extra or the Chief Agent's): it
+            # is spawned with its own minted id and recorded pty handle and
+            # is never a card's or a helper's session. `adhoc_guard`'s
+            # lead-tab bypass lets one start while a launch is binding, so
+            # this is what keeps it from being taken for that launch. The
+            # stamp only ever excludes; it grants nothing.
             return "no"
         if sid in (self.__dict__.get("_handoff_launches") or {}):
             # An account hand-off's successor (`account_handoff.py`): it
@@ -19153,6 +19238,7 @@ class BoardVerbsMixin:
                 card, roots=roots, in_flight=in_flight, now=time.time(),
                 last_attempt=self._merge_attempts.get(cid), key="merge-fix",
                 tool=tool, prompt=prompt)
+            self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
             if not ok:
                 return False, detail
             executable = await loop.run_in_executor(
@@ -19226,6 +19312,7 @@ class BoardVerbsMixin:
                 card, roots=roots, in_flight=in_flight, now=time.time(),
                 last_attempt=self._review_attempts.get(cid), key="consult",
                 tool="claude", prompt=prompt)
+            self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
             if not ok:
                 return False, detail
             executable = await loop.run_in_executor(
@@ -19368,6 +19455,9 @@ class BoardVerbsMixin:
             # `helper_guard`.
             if await self._review_merge_turn_taken(str(card_id), card_root):
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
+                _proj = str((_card or {}).get("project") or "")
+                self._log_busy(detail, [{"id": "review:merge-turn",
+                                         "project": _proj}], _proj)
             else:
                 ok, detail = await self._spawn_review_merge_locked(
                     str(card_id))
@@ -19817,6 +19907,7 @@ class BoardVerbsMixin:
                 card, roots=roots, in_flight=in_flight, now=time.time(),
                 last_attempt=self._review_attempts.get(cid), key="consult",
                 tool="claude", prompt=prompt)
+            self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
             if not ok:
                 return False, detail
             executable = await loop.run_in_executor(
@@ -22410,13 +22501,48 @@ class BoardVerbsMixin:
     def _mission_tab_account(self) -> tuple:
         """`(account, reason)` for a new Lead Agents tab: the account
         that has spent less of its usage (`launch_accounts.least_used`),
-        Main on a tie, with no reading, or with the switch off. Loop-safe:
-        in-memory state only."""
-        if not self.launch_accounts_enabled:
-            return launch_accounts.main_account(), "off"
+        Main on a tie or with no reading, **never one at its limit**.
+        `(None, reason)` when every account is at its limit (with the switch
+        off: when Main is). Loop-safe: in-memory state only."""
         readings = self.launch_account_readings()
         return launch_accounts.least_used(
-            self._launch_accounts_ready(readings), readings, enabled=True)
+            self._launch_accounts_ready(readings), readings,
+            enabled=self.launch_accounts_enabled)
+
+    def _main_at_limit(self) -> bool:
+        """Whether Main's reading is at its limit now. Loop-safe."""
+        try:
+            return launch_accounts.at_limit(
+                self.launch_account_readings().get(launch_accounts.MAIN_ID),
+                time.time()) is True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _lead_tab_kind(chief: bool, main: bool) -> str:
+        return "chief" if chief else "main" if main else "extra"
+
+    def _track_lead_tab_account(self, *, chief: bool, main: bool,
+                                moved: bool, main_at_limit: bool) -> None:
+        """`lead_tab_account_chosen` (`analytics/events.md`). Never raises."""
+        try:
+            self.track_event("lead_tab_account_chosen", {
+                "tab": self._lead_tab_kind(chief, main),
+                "moved_off_main": bool(moved),
+                "main_at_limit": bool(main_at_limit)})
+        except Exception:
+            logger.debug("could not track a Lead tab account", exc_info=True)
+
+    def _track_lead_tab_refused(self, reason: str, *, chief: bool,
+                                main: bool) -> None:
+        """`lead_tab_open_refused` (`analytics/events.md`). Never raises."""
+        try:
+            self.track_event("lead_tab_open_refused", {
+                "tab": self._lead_tab_kind(chief, main),
+                "reason": reason if reason in (
+                    "all_at_limit", "cooldown") else "other"})
+        except Exception:
+            logger.debug("could not track a Lead tab refusal", exc_info=True)
 
     #: How soon a second Sign in press on one account is refused.
     ACCOUNT_LOGIN_COOLDOWN = 10.0

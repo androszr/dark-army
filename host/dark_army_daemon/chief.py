@@ -127,6 +127,12 @@ MAX_LEAD_AGENTS = 4
 #: or a tab Bob just opened to finish its opening turn — before it gives up
 #: and tells Bob.
 DELIVERY_WAIT_SECONDS = 240
+#: How long a `/clear` before a hand-off has to show itself (the tab's
+#: session id moving to its successor) before Dark Army stops waiting,
+#: wipes the unsent line and re-routes the hand-off (21 Dec 2026: Bravo, on
+#: its usage limit, never ran the clear and the hand-off was typed behind
+#: it). A working clear takes about 3 s in the log.
+CLEAR_CONFIRM_SECONDS = 20
 #: How long a hand-off to a *named* tab that is busy waits in that tab's
 #: line before Dark Army gives up and tells Bob. A busy tab is the main tab
 #: building something, so this is hours, not minutes: the line, not Bob's

@@ -544,32 +544,65 @@ def usage_share(reading_: Optional[Mapping], now: float) -> Optional[float]:
     return max(shares) if shares else None
 
 
+#: An account at or above this percent of either window, its reset still
+#: ahead, can answer nothing: a Lead Agents terminal is never started on it.
+AT_LIMIT_PERCENT = 100.0
+
+
+def at_limit(reading_: Optional[Mapping], now: float) -> Optional[bool]:
+    """True when the five-hour **or** seven-day share is at or above
+    `AT_LIMIT_PERCENT` with its reset still ahead (or unknown); False when a
+    window is known and none is at its limit (a passed reset reads not at
+    its limit, as `usage_share` reads it 0); `None` for no reading."""
+    return near_limit(reading_, AT_LIMIT_PERCENT, now)
+
+
 def least_used(accounts: Iterable[Mapping], readings: Mapping, *,
                enabled: bool, now: Optional[float] = None) -> tuple:
     """`(account, reason)` for a new Lead Agents terminal: the ready
     account that has spent the least of its usage (`usage_share`, compared
-    in whole percents, as the strip shows them). Main — Lead Agents'
-    account before this rule — on a tie, while Main has no reading, and with
-    the switch off; an account with no reading is never chosen. Pure."""
+    in whole percents, as the strip shows them), **never one at its limit**
+    (`at_limit`, Main included). Main on a tie and while Main has no reading
+    (and is not at its limit). An account with no reading is chosen only
+    when Main is at its limit and no read account under its limit exists.
+    `(None, reason)` when nothing is eligible: every account is at its
+    limit, or, with the switch off, Main is. Pure."""
     now = time.time() if now is None else now
     main = main_account()
+    main_reading = readings.get(MAIN_ID)
+    main_full = at_limit(main_reading, now) is True
     if not enabled:
+        if main_full:
+            return None, "Main is at its limit"
         return main, "off"
-    main_share = usage_share(readings.get(MAIN_ID), now)
-    if main_share is None:
+    ready = [a for a in accounts
+             if isinstance(a, Mapping) and a.get("ready")]
+    main_share = usage_share(main_reading, now)
+    best, best_share = None, 0
+    if not main_full and main_share is None:
         return main, "least used, Main has no reading"
-    best, best_share = main, int(main_share)
-    for acc in accounts:
-        if not isinstance(acc, Mapping) or not acc.get("ready"):
+    if not main_full:
+        best, best_share = main, int(main_share)
+    for acc in ready:
+        reading_ = readings.get(acc.get("id"))
+        share = usage_share(reading_, now)
+        if share is None or at_limit(reading_, now) is True:
             continue
-        share = usage_share(readings.get(acc.get("id")), now)
-        if share is None or int(share) >= best_share:
+        if best is not None and int(share) >= best_share:
             continue
         best, best_share = acc, int(share)
     if best is main:
         return main, "least used"
-    return dict(best), (f"least used, {best_share}% against Main's "
-                        f"{int(main_share)}%")
+    if best is not None:
+        if main_full:
+            return dict(best), (f"least used, {best_share}%, Main is at "
+                                "its limit")
+        return dict(best), (f"least used, {best_share}% against Main's "
+                            f"{int(main_share)}%")
+    for acc in ready:
+        if usage_share(readings.get(acc.get("id")), now) is None:
+            return dict(acc), "least used, Main is at its limit"
+    return None, "every account is at its limit"
 
 
 def remote_control_for(account: Optional[Mapping],
