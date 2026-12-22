@@ -776,7 +776,8 @@ class ChiefMixin:
         `reported`, so nothing makes it again: it outlives his `/clear` or a
         closed tab. (A question is carried again by the baseline.)"""
         return [line for line in state["lines"]
-                if chief.wake_class(line) == "soon"]
+                if chief.wake_class(line) == "soon"
+                or isinstance(line, chief.Riding)]
 
     def _chief_due(self, state: dict, now: float) -> tuple:
         """`(due, kind)`: when what is gathered goes out, and the class that
@@ -881,6 +882,11 @@ class ChiefMixin:
         state["delegations"][sid] = record
         if midturn:
             self._chief_state()["delegations"][sid]["midturn"] = True
+        # Only when nothing else was still unanswered there: the next words
+        # would else be that hand-off's own report, which may not wait.
+        if chief.is_merged_milestone(text) and (
+                not older or older.get("landed")):
+            self._chief_state()["delegations"][sid]["landed"] = True
         if target == "mission":
             handed = self._chief_state().setdefault("handed", {})
             brief = text[:chief.COORDINATION_BRIEF_CHARS * 2]
@@ -3853,6 +3859,10 @@ class ChiefMixin:
             made, owner = self._chief_report_lines(
                 state, sid, d.get("target", "mission"), words,
                 d.get("label", ""))
+            if d.get("landed") and not chief.asks(words):
+                # The merge was told already: the landing needs no turn of
+                # its own.
+                made = [chief.Riding(line) for line in made]
             lines.extend(made)
             if owner:
                 if owner == "person":

@@ -187,3 +187,24 @@ def test_the_phone_picture_never_carries_spend():
     assert (api_mod._state_digests(api_mod.phone_picture(
         dict(base, spend={"available": True})))
         == api_mod._state_digests(base))
+
+
+def test_a_day_spent_only_on_another_account_has_a_figure(tmp_path):
+    from dark_army_daemon import transcript_scan
+    from dark_army_daemon.history import HistoryStore
+
+    other = tmp_path / "other" / "projects" / "-repo"
+    other.mkdir(parents=True)
+    main = tmp_path / "main" / "projects"
+    main.mkdir(parents=True)
+    now = dt.datetime.now(dt.timezone.utc)
+    (other / "s1.jsonl").write_text(
+        '{"type": "assistant", "sessionId": "s1", "timestamp": "%s",'
+        ' "message": {"id": "m1", "model": "claude-opus-4-8",'
+        ' "usage": {"output_tokens": 100000}}}\n' % now.isoformat())
+    store = HistoryStore(tmp_path / "history.db")
+    store.connect()
+    transcript_scan.scan(store, main, extra_dirs=[other.parent])
+    out = spend_today.compose(store.daily_report(6), dt.date.today())
+    assert out["today_usd"] > 0
+    store.close()

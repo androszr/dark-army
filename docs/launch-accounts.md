@@ -184,6 +184,15 @@ the key on read. Main's argv is never touched, and a session the person
 starts by hand on that folder is unaffected — this is a launch flag, not
 the account's `.claude.json` setting.
 
+## History and the spending figure
+
+The transcript scan reads every added account's `<config_dir>/projects` beside
+`~/.claude/projects`, so History, the insights, skill costs and the
+dashboard's figure for today count the work done on every account. A turn is
+unique by its `message_id`, so a conversation moved between accounts counts
+once. The figure is kept in `spend-last.json` for the seconds after a start;
+while today's files are unread it is marked still counting.
+
 ## Attribution
 
 A session belongs to the account whose folder its transcript sits under

@@ -543,6 +543,12 @@ stays gathered for the next tick.
 | `digest` | `⤴ ✓ 📄` | `DIGEST_SECONDS` (600) after the last briefing |
 | `ride` | `＋ ▸ ⇄ − ⋯ 🔍 ✔ ⇢ ⏸` (of `−`, a removed card), and `↩ The person answered` | with the next briefing; alone only after `RIDE_SECONDS` (an hour) |
 
+One report takes a class its mark does not say: a Lead's answer to a merged
+card's `merged` milestone (`chief.Riding`, noted `landed` on the hand-off
+record) is `ride`, since the merge was told already. One that holds a closing
+question is untouched, so is the report of a Lead that still owed an answer to
+something else when the notice came, and every other milestone comes at once.
+
 A line with no stamp is due at once. Old progress is folded as the briefing is
 composed (`fold_progress`): of one card's `⋯ 🔍 ✔ ⤴` only the last stays, and
 of the `⏸` lines only the newest.
@@ -788,6 +794,10 @@ prompt keeps its name.
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).
+- `agent_wakes_counted` (`role`, `cause`, `count`, `calls`, `read_m`,
+  `shortened`): once a day, what woke the Chief Agent and the Leads and what
+  they read. `python3 tools/agent_wakes.py --day YYYY-MM-DD [--against …]`
+  prints the same with the estimated cost.
 - `chief_repeat_dropped` (`kind`: `question` / `answer` / `tick`): a repeat
   held out of a briefing.
 - `handoff_action_used` (`action`, `outcome`, `via`),
