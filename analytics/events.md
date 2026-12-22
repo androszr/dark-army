@@ -81,6 +81,7 @@ anonymous `distinct_id`.
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
+| `deploy_closed_itself` | Dark Army closes a finished deploy's terminal unasked (daemon) | `outcome` (`clean` / `check_failed`) | How often does a deploy's terminal close by itself, and how often after a red check? | live |
 | `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
 | `pilot_lessons_read` | a pilot's read of the shared pilot lessons is answered | `version`, `chars`, `empty` | Do pilots read the lessons at START? | live |
@@ -122,6 +123,7 @@ anonymous `distinct_id`.
 | `session_verb_pressed` | an agent verb is sent | `verb`, `via` | Which agent verbs are used, by key, button or palette? (`inbox_dismiss*` no longer sent by the Mac since 21 Dec 2026) | live |
 | `finished_row_dismissed` | a finished agent's row is cleared off Fleet by a person (`dismiss_finished_session`) | `provider`, `end_reason`, `via`, `minutes_since_finish` | Do people clear finished agents by hand, which kinds, and how soon after they finish? | live |
 | `needs_you_ended` | a raised Stop or idle-Notification card is dropped (`BobDaemon._end_needs_you`) | `outcome` (`self_resumed`, `finished`, `person`, `machine_prompt`, `ended`, `dismissed`), `seconds`, `card_run` | How many Needs you stretches end without a person typing, and how long do they last? | live |
+| `parked_turn_settled` | the daemon's own re-ask settles a turn that was held back as parked (`BobDaemon._settle_parked_turn`) | `outcome` (`raised`, `finished`), `held_on` (`helper`, `task`, `other`), `seconds`, `card_run` | Do sessions still call the person while a helper is working, and are held-back waits let through? | live |
 | `question_answered_own_words` | an answer in the person's own words is typed into a question dialog, or turned away (`BobDaemon._type_answer_burst`) | `door` (`mac` / `phone`), `outcome` (`typed` / `row_not_shown` / `not_sent` / `failed` / `refused`), `chars_bucket` (`lt_50` / `lt_200` / `gte_200`) | Do people answer the Chief Agent's questions in their own words, and does the typing land? | live |
 | `panel_shortcut_used` | a keyboard shortcut is pressed (arrows ride `arrow_moves`) | `shortcut` | How much of the panel is driven from the keyboard? | live |
 | `panel_composer_closed` | the new-card composer ends | `outcome`, `prepared`, `resumed`, `failed_saves`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
@@ -135,6 +137,7 @@ anonymous `distinct_id`.
 | `comm_stop_pressed` | the chat's Stop (composer square, Esc) sends the Escape key | `surface` | How often are running turns stopped from the chat? | live |
 | `comm_completion_used` | a `/` or `@` completion is inserted into the chat composer | `kind` | Are skills, commands and files reached from the chat's completion? | live |
 | `comm_fold_expanded` | a folded line Dark Army typed itself (briefing, hand-off, milestone, nudge, opening…) is opened in a Mac chat | `surface` (`mac`), `kind` | Does anybody need the full text of Dark Army's own lines, and which kinds? | live |
+| `comm_card_action` | a press on a chat card in a Mac chat (`option` counts when the answer is sent, not while it is held) | `surface` (`mac`), `kind` (`briefing` / `question` / `answer` / `handoff` / `milestone` / `report`), `action` (`option` / `undo` / `open_card` / `copy_hash` / `show_all` / `raw`) | Are questions answered with the card's buttons, and which cards are pressed or read raw? | live |
 | `comm_copy_pressed` | a reply, its markdown or a code block is copied from the chat (the Mac; the phone is not counted) | `surface`, `what` | Is the chat read to be copied from, and what is taken: prose, source or code? | live |
 | `comm_selection_copied` | several whole messages are copied from a Mac chat (drag across messages, shift-click or Select All, then Copy) | `surface`, `messages`, `via` | Do people copy across messages, how many at once, and by which gesture? | live |
 | `comm_banner_opened` | an agent banner's monitor in the chat is opened to show the full banner (the Mac; the phone is not counted) | `surface`, `state` | Are the control-room monitors opened, and while the helper is running or after? | live |
@@ -153,7 +156,7 @@ anonymous `distinct_id`.
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status`, `refusal_code` (the kind of a 409, `refusals.CODES`, else `none`) | Which phone verbs are used, at home or away, and do they work? | mapped |
-| `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`), `speak_replies` (bool) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
+| `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
 | `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? | live |
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
 | `phone_goal_thread_viewed` | a goal card's GOAL THREAD block first appears on the phone's card screen | `posts`, `more` | Do people follow a goal's conversation from the phone, and how long are the conversations they open there? | live |
@@ -169,8 +172,9 @@ anonymous `distinct_id`.
 | `phone_history_range_changed` | a range chip (7, 30 or 90 days) is pressed on the phone's History | `range` | Which ranges are read on the phone? | live |
 | `phone_history_finding_pressed` | Open the board is pressed under What to do next on the phone's History | `kind` | Does the phone's one to-do button get used? | live |
 | `phone_comm_fold_expanded` | a folded line Dark Army typed itself is opened in a phone chat | `kind` | The phone twin of `comm_fold_expanded`: are the folded lines ever opened on the phone? | live |
+| `phone_comm_card_action` | a press on a chat card in a phone chat | `kind`, `action` (as `comm_card_action`) | The phone twin of `comm_card_action`: are questions answered from the card on the phone? | live |
 | `phone_chief_talk_used` | a spoken line ends in the phone's Chief Agent chat: sent, picked as his question's option, answered in own words (`other`), kept in the field, empty or refused | `entry` (`chat` / `control` / `widget`), `mode` (`hold` / `tap` / `armed`), `outcome` | Do people talk to the Chief Agent from the phone, from where, and does a spoken pick land? | live |
-| `phone_reply_spoken` | the Chief Agent's reply to a spoken line, read aloud on the phone, ends | `ended` (`finished` / `stopped` / `barged` / `dismissed` / `replaced` / `expired` / `cancelled`), `cut`, `code`, `question`, `duration_seconds` | Same question as `reply_spoken`, on the phone. | live |
+| `phone_reply_spoken` | the Chief Agent's reply to a spoken line, read aloud on the phone, ends | `ended` (`finished` / `stopped` / `barged` / `dismissed` / `replaced` / `expired` / `cancelled`), `cut`, `code`, `question`, `duration_seconds` | Same question as `reply_spoken`, on the phone. | retired |
 | `phone_voice_asked` | a Siri phrase ends on the phone: "What needs me in Dark Army" answered, or "Ask Dark Army" sent, replied to or refused | `kind`, `outcome`, `duration_seconds` | Do people use Dark Army by voice, which phrase, and does an Ask get its reply spoken within the wait or end only as "sent"? | live |
 
 ### Review (mapped from the diary)

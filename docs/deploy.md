@@ -166,6 +166,21 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    the Mac, each left for a person.) Dark Army's own TestFlight step is not
    repaired this way.
 
+**A failed check after a landed push stays on the row.** The line reads
+*Pushed, but the GitHub check failed*, in red, with **Open the failed
+check** under it when the step's words held a GitHub Actions run link
+(`review_run.step_url`; the client accepts only `https` on `github.com`).
+While the run is `done`, or `ended` because it closed itself
+(`closed_itself`, also written when a next press closes its idle terminal
+first), the project stays listed for
+`SHOW_FAILED_CHECK_SECONDS` (a week) rather than 15 minutes, until a newer
+deploy replaces the line; a run the person ended is gone at once. The
+version words read *released* once the push is done, with *next vX* beside
+them when the finished failed-check project has something new
+(`DeployRules.versionLine`). A card
+listed afterwards was not that run's deploy, so its rail does not show it
+as pushed.
+
 A project whose own review steps leave the push out (the pack's
 `after_steps`; `review_offer`'s `push_allowed`) is refused
 (`NO_PUSH_STEP_REFUSAL`): Deploy reaches no further than that project's
@@ -382,7 +397,11 @@ That refusal (`TERMINAL_OPEN_REFUSAL`) is never a dead end: the entry's
 `held_run` names the run whose terminal is open (`""` otherwise), `held_note`
 is one plain line saying why (`deploys.HELD_NOTES`: stale, still working,
 still waiting on you) and `held_stale` is true when that run's session is idle
-or gone. Both clients draw `held_note` and **End that run** beside it — armed,
+or gone. An idle holder's note says what will happen: on a row that offers
+Deploy, *Deploy closes it first, then starts a new one*; on a row that offers
+none, *End that run closes it*. Where the holder is idle and Deploy is offered
+(`DeployRules.deployBesideEnd`) both clients draw Deploy beside (on the phone,
+above) End that run and not in the row's heading; never both. Both clients draw `held_note` and **End that run** beside it — armed,
 then confirmed — which sends `review_end {run_id}` (the Mac, and the phone
 through the sealed door; `review_end` is on both `LAN_ACTIONS` and
 `REMOTE_ACTIONS`). A stale holder keeps DEPLOY and REVIEW & MERGE offered:

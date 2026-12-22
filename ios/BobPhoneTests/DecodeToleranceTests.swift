@@ -14,6 +14,24 @@ import XCTest
 @MainActor
 final class DecodeToleranceTests: XCTestCase {
 
+    /// A conversation turn's card shape: a missing, malformed or unknown one
+    /// draws the plain turn and keeps the turn.
+    func testATurnWithABadShapeIsStillATurn() throws {
+        for shape in ["", #", "shape": 4"#, #", "shape": {"kind": "poster"}"#,
+                      #", "shape": {"kind": "question", "options": 4}"#] {
+            let turn = try decode(ConversationTurn.self,
+                                  #"{"seq": 1, "kind": "agent", "text": "hi""# + shape + "}")
+            XCTAssertEqual(turn.text, "hi")
+            XCTAssertNil(turn.shape, shape)
+        }
+        let card = try decode(ConversationTurn.self,
+                              #"{"seq": 1, "shape": {"kind": "question", "question": "q"}}"#)
+        XCTAssertEqual(card.shape?.kind, .question)
+        let kept = try decode(ConversationTurn.self,
+                              String(data: JSONEncoder().encode(card), encoding: .utf8)!)
+        XCTAssertEqual(kept.shape, card.shape)
+    }
+
     private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }

@@ -796,7 +796,7 @@ hold:
   raw (`stop_failure_message`, riding on as `error_kind`); `confused`
   counts as attention only beside a card (`docs/session-state-contract.md`).
 - **A turn nobody is waiting on is parked**, suppressing **both** card and
-  state. Three reasons: live subagents and a session nobody has prompted
+  state. Four rungs: live subagents and a session nobody has prompted
   (`_parked_reason`, pure; `prompted` tested `is False`, so a session restored
   from `sessions.json` reads as prompted), plus **an async subagent still
   running** (`_async_subagent_reason` over `subagent_watch`, apart because it
@@ -805,11 +805,10 @@ hold:
   own transcript answers it: the path is composed from the hook's own
   `transcript_path`, stored **before** the card decision (`.` mangles to `-`
   too), and opened `O_NONBLOCK` on a regular-**fd** test, a hook having chosen
-  that name. The reading is whether the file **moved since the last look** —
-  its stop hook first, then the mtime that look saw, stored back so a
-  finished child releases its parent at the next decision and not in 15
-  minutes — never the shape of its last line (many finished children write no
-  `end_turn`); both markers survive as an early release only. **A fourth
+  that name. The row and the rung share one helper reader, the daemon asks
+  again about a held turn itself, and a plain-prose question can be held
+  while a helper's own command runs, at most 60 minutes (rules and bounds:
+  `docs/session-state-contract.md`, *Parked turns*). **A fourth
   rung is the shell's version of the third** (`_background_task_reason`
   over `background_watch`): a `Bash` run in the background returns at once
   and the harness ends the turn, to resume the session itself when the

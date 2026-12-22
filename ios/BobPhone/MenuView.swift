@@ -152,7 +152,6 @@ struct MenuView: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("look.classic") private var classicLook = false
-    @AppStorage("voice.speakReplies") private var speakReplies = false
 
     /// Two across at every text size: a half-width tile holds "Rebuild &
     /// restart" on one line at the default size and wraps cleanly at an
@@ -200,7 +199,6 @@ struct MenuView: View {
                     }
                 }
                 classicLookRow
-                speakRepliesRow
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -236,32 +234,6 @@ struct MenuView: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
             .stroke(Theme.control, lineWidth: 1))
         .accessibilityHint("Switches off Liquid Glass")
-    }
-
-    /// The phone's own switch for hearing the Chief Agent's replies
-    /// (`voice.speakReplies`, off by default, this device only).
-    private var speakRepliesRow: some View {
-        Toggle(isOn: $speakReplies) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(CommChat.speakTitle)
-                    .font(Theme.Text.body.prose(.medium))
-                    .foregroundStyle(Theme.text)
-                Text(CommChat.speakHint)
-                    .font(Theme.Text.meta.prose())
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .tint(Theme.phosphor)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
-            .stroke(Theme.control, lineWidth: 1))
-        .onChange(of: speakReplies) { _, on in
-            if !on { ReplySpeaker.shared.stop(.stopped) }
-        }
     }
 
     private func tile(_ section: MenuSection) -> some View {

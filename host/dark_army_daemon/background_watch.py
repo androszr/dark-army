@@ -315,6 +315,46 @@ def _open_calls(transcript_path: str) -> "dict[str, tuple]":
     return open_calls
 
 
+def judge_launches(launches: "dict[str, tuple[str, Optional[float]]]",
+                   now: Optional[float] = None
+                   ) -> "tuple[list[str], bool, Optional[float]]":
+    """What `launched()`'s answer says right now: `(running ids, whether any
+    launch is visible, newest mtime among the output files that still
+    count)`. An output counts while its launch is inside `PARK_MAX_SECONDS`
+    or once it carries the exit marker: an expired command that goes on
+    writing (a server, `tail -f`) is evidence of nothing.
+
+    Split from the read so a caller may remember the launches of a file that
+    has not changed; the output files are looked at afresh every time."""
+    now = now or time.time()
+    running: "list[str]" = []
+    newest: Optional[float] = None
+    for task_id, (claimed, at) in launches.items():
+        if still_running(task_id, claimed, at, now):
+            running.append(task_id)
+        path = output_path(task_id, claimed)
+        if path is None:
+            continue
+        if at is None or now - at > PARK_MAX_SECONDS:
+            tail = _read_tail(path, OUTPUT_TAIL_BYTES)
+            if tail is None or EXIT_MARKER not in tail:
+                continue
+        try:
+            st = os.stat(path)
+        except (OSError, ValueError):
+            continue
+        if stat_mod.S_ISREG(st.st_mode):
+            newest = st.st_mtime if newest is None else max(newest, st.st_mtime)
+    return running, bool(launches), newest
+
+
+def own_work(transcript_path: str, now: Optional[float] = None
+             ) -> "tuple[list[str], bool, Optional[float]]":
+    """`judge_launches` over one read of the transcript (a session's own, or
+    a helper's)."""
+    return judge_launches(launched(transcript_path), now)
+
+
 def open_tool_call(transcript_path: str) -> Optional[float]:
     """When the newest tool call still waiting on its result was made, or
     None when every call in the tail has been answered.
