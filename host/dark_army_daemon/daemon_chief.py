@@ -2735,11 +2735,17 @@ class ChiefMixin:
             "id": secrets.token_hex(4), "session_id": sid, "target": target,
             "who": who, "question": parsed["question"],
             "about": chief.gist(words), "options": parsed["options"],
-            "at": now, "lane": chief.lane_for(source, parsed["question"], lane),
+            "at": now, "lane": chief.lane_for(
+                source, parsed["question"], lane, self._board_titles()),
             "source": source, "group": who, "group_label": who,
             "expires_at": 0.0, "card_id": "", "reminded": False,
             "digest": chief.ask_digest(words),
             "turn": chief.report_digest(words)})
+
+    def _board_titles(self) -> list:
+        """The board's card titles as the snapshot holds them, for
+        `chief.lane_for`."""
+        return [str(c.get("title") or "") for c in self._board_cards()]
 
     def _chief_ask_settle(self, ask_id: str = "") -> bool:
         """Remove the entry with id `ask_id`. True when it went, and state is
@@ -3432,6 +3438,14 @@ class ChiefMixin:
         once."""
         if not self._is_chief_session(session_id):
             return False, CHIEF_ONLY_REFUSAL
+        # Too long is refused by number before anything is cut.
+        asked = [p.get("options") for p in (
+            questions if isinstance(questions, (list, tuple)) else [])
+            if isinstance(p, dict)]
+        for group in asked or [options]:
+            refusal = chief.option_refusal(group)
+            if refusal:
+                return False, refusal
         parts: list = []
         if questions:
             parts = chief.parse_parts(questions)
@@ -3449,7 +3463,8 @@ class ChiefMixin:
         if str(lane or "").strip().lower() == "next":
             return False, chief.NEXT_REFUSAL
         lane = chief.lane_for("chief", question,
-                              str(lane or "").strip().lower())
+                              str(lane or "").strip().lower(),
+                              self._board_titles())
         if parts and lane not in chief.SNOOZE_LANES:
             return False, ("several questions go in the blocking or risky "
                            "lane")
@@ -3492,11 +3507,11 @@ class ChiefMixin:
                 o = {"label": o}
             if not isinstance(o, dict):
                 continue
-            label = chief._clip(o.get("label"), 80)
+            label, detail = chief.clean_option(o.get("label"),
+                                               o.get("detail"))
             if not label or label.lower() == chief.STAND_BY.lower():
                 continue
-            clean.append({"label": label,
-                          "detail": chief._clip(o.get("detail"), 160)})
+            clean.append({"label": label, "detail": detail})
         now = time.time()
         clean = clean[:chief.MAX_ASK_OPTIONS]
         item = {"id": secrets.token_hex(4), "session_id": session_id,

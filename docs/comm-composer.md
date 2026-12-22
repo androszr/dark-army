@@ -427,6 +427,11 @@ The words an agent receives do not change.
   Undo (`CommChat.AnswerHold`, one shared `ChatAnswerHold` per client, so
   hiding the panel or changing tabs cancels nothing; quitting inside the hold
   sends nothing, and the phone sends at once when it leaves the foreground).
+  A button and a plain option draw the name over its explanation, whole; only
+  the first option, which wears the tag, drops "(recommended)" or a leading
+  "Recommended:" from its words (`CommChat.optionLabel`). A briefing row the
+  daemon marked `options_cut` says, under its plain options, that the whole
+  text is in the asker's own chat.
   With no button the options are plain text: under "Answer this in the question
   queue" when it waits there but cannot be answered from the card (several
   parts, no options, two alike), else under "Not waiting in your question
