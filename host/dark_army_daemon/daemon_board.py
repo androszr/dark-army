@@ -1800,6 +1800,12 @@ class BoardVerbsMixin:
             out["start_ask_id"] = ask["id"]
             out["start_asked_at"] = ask["asked_at"]
             out["start_asked_by"] = START_ASK_BY
+        # The Lead following this card (`_compose_card_leads`). Absent where
+        # nobody does, and on a merged card.
+        lead = (getattr(self, "_card_leads", None) or {}).get(
+            str(out.get("id") or ""))
+        if lead and str(out.get("merge_state") or "") != "merged":
+            out["lead_label"] = lead
         # The one predicate the gate, the hold and the goal share, composed
         # once here; both clients draw it and never re-derive it.
         out["decision_due"] = board_queue.decision_pending(out)
@@ -2478,6 +2484,11 @@ class BoardVerbsMixin:
         if self._board is None:
             return
         loop = asyncio.get_running_loop()
+        # Which Lead follows each card, composed here on the loop; the
+        # executor only reads the dictionary.
+        compose = getattr(self, "_compose_card_leads", None)
+        if compose is not None:
+            self._card_leads = compose()
         await loop.run_in_executor(None, self._refresh_board_state)
         self._notify_board()
         # A board change is an event the Chief Agent's briefer looks at.

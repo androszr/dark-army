@@ -2953,6 +2953,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._review_lock = threading.Lock()
         self._review_busy: set = set()
         self._review_pty_facts: dict = {}
+        # `{card id: Lead's name}` for the board (`_compose_card_leads`):
+        # assigned whole on the loop, read by the executor's decorate.
+        self._card_leads: dict = {}
         # Scheduled maintenance's day ledger (loaded here, written on the
         # executor, **before** each spawn), the last five-hour reading seen
         # (a reset that has passed by night reads as 0%), the last accepted
@@ -14427,7 +14430,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 # store's `change_counter` leaves them out.
                 changed = await loop.run_in_executor(
                     None, self._reconcile_board, snapshot)
-                if changed:
+                # A Lead added, closed or renamed writes no card, so the
+                # names are compared with the ones last sent.
+                if changed or self._compose_card_leads() != self._card_leads:
                     await self._publish_board()
             except Exception:
                 # **Warning, not debug.** Everything that keeps the board honest
