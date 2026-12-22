@@ -224,6 +224,7 @@ async def test_dispatch_card_router_argv(daemon, tmp_path, monkeypatch):
     assert argv[:2] == ["/usr/bin/env",
                         "ANTHROPIC_BASE_URL=http://127.0.0.1:3456"]
     assert argv[len(LEAD):][:3] == ["/usr/local/bin/claude", "--model", NAME]
+    assert "--name" not in argv and "--remote-control=" not in argv
     assert store.get(card["id"])["run_account"] == ""
     assert "router_launch_started" in [k for k, _ in _events(d)]
     assert NAME in d._router_launched
