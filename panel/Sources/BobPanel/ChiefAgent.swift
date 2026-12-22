@@ -13,7 +13,7 @@ enum ChiefAgent {
     static let title = "Bob \u{2014} Chief Agent"
     /// The rail tile's icon, in the idiom of Lead Agents' and Support
     /// Agents' doors; his portrait is for his rows, never the rail.
-    static let railSymbol = "crown"
+    static let railSymbol = "briefcase"
     /// The rail tile's two-line caption.
     static let caption = "chief\nagent"
     static let help = "Bob, your Chief Agent \u{2014} delegate everything through him"

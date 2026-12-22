@@ -405,6 +405,10 @@ The slot count (`slot_head` over `_parallel_limit_for`) is the only rule,
 and its cost stands: **at a limit above 1, two agents may edit one tree, the
 same file included.**
 
+**A card a Lead Agents tab follows carries `lead_label`**, absent otherwise:
+`docs/chief-agent.md`, *The Lead Agents tab coordinates the card it was
+handed*.
+
 **A queued card says why in the daemon's words.** `_queue_reason(count,
 autostart)` composes the sentence; it rides the snapshot as `queue_reason`,
 per card, composed at decoration time so flipping `board_autostart` rewords
@@ -1028,9 +1032,9 @@ real columns and to what the prompt builders send.
      live session, realpath'd, and the card's root must
      be an exact member and a real directory.
   5. **argv only, and that is not enough.** The executable
-     comes from a fixed allowlist, the card contributes exactly one
-     element (the prompt, always last), nothing is joined, quoted or
-     handed to a shell. `_ARGV` puts codex's and grok's prompt behind `--`
+     comes from a fixed allowlist, the card contributes the prompt
+     (always last) and on a Claude launch its title as `--name`'s value,
+     nothing is joined, quoted or handed to a shell. `_ARGV` puts codex's and grok's prompt behind `--`
      and `guard()` refuses a prompt starting with `-` or consisting of one
      word naming a subcommand of that tool (`_SUBCOMMANDS`, per-tool).
   6. **Bounded and enforced, not computed**: `MAX_CONCURRENT_DISPATCH` (2)
@@ -1040,7 +1044,8 @@ real columns and to what the prompt builders send.
   **Which Claude account a launch uses** is chosen at the launch, on the
   loop, by `_account_wrap` at every Claude seam: an argv lead
   `/usr/bin/env CLAUDE_CONFIG_DIR=<folder>` (`dispatch.account_argv`), off
-  by default and byte-equal when off; the `claude -p` helpers stay on
+  by default, with no lead when off; every Claude launch but a local or
+  router one also gets Remote Control (`_remote_wrap`); the `claude -p` helpers stay on
   Main; Lead Agents takes the least-used account not at its limit. The card records `run_account`
   (`docs/launch-accounts.md`).
 

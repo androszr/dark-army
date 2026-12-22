@@ -776,7 +776,8 @@ class ChiefMixin:
         `reported`, so nothing makes it again: it outlives his `/clear` or a
         closed tab. (A question is carried again by the baseline.)"""
         return [line for line in state["lines"]
-                if chief.wake_class(line) == "soon"]
+                if chief.wake_class(line) == "soon"
+                or isinstance(line, chief.Riding)]
 
     def _chief_due(self, state: dict, now: float) -> tuple:
         """`(due, kind)`: when what is gathered goes out, and the class that
@@ -881,6 +882,11 @@ class ChiefMixin:
         state["delegations"][sid] = record
         if midturn:
             self._chief_state()["delegations"][sid]["midturn"] = True
+        # Only when nothing else was still unanswered there: the next words
+        # would else be that hand-off's own report, which may not wait.
+        if chief.is_merged_milestone(text) and (
+                not older or older.get("landed")):
+            self._chief_state()["delegations"][sid]["landed"] = True
         if target == "mission":
             handed = self._chief_state().setdefault("handed", {})
             brief = text[:chief.COORDINATION_BRIEF_CHARS * 2]
@@ -2199,6 +2205,40 @@ class ChiefMixin:
         return any(p["session_id"] == session_id and p["tab"] == rec.get("tab")
                    for p in self._delegate_pool("mission"))
 
+    def _compose_card_leads(self) -> dict:
+        """`{card id: name}` for the board's `lead_label`: the name the pool
+        gives, today, to the open Lead tab each coordination record points
+        at. A record past its 48 hours, for a tab that is gone, or whose
+        terminal is no longer the tab's gives nothing; the record's stored
+        `label` is never used and no record is changed
+        (`_coordination_pass` only runs while the Chief Agent is alive, so
+        this checks for itself). Loop only: the pool reads
+        `mission_snapshot`, which may update the Lead Agents record."""
+        try:
+            records = self._chief_state().get("coordinating") or {}
+            if not records:
+                return {}
+            pool = {p["tab"]: p for p in self._delegate_pool("mission")}
+            now = time.time()
+            leads = {}
+            for cid, rec in records.items():
+                if (now - float(rec.get("at") or 0)
+                        > chief.COORDINATE_TTL_SECONDS):
+                    continue
+                entry = pool.get(rec.get("tab"))
+                if entry is None:
+                    continue
+                here = self._delegate_tab_handle(rec["tab"])
+                if here and rec.get("terminal") and here != rec["terminal"]:
+                    continue
+                label = str(entry.get("label") or "")[:40]
+                if label:
+                    leads[cid] = label
+            return leads
+        except Exception:
+            logger.debug("could not compose the cards' Leads", exc_info=True)
+            return {}
+
     def _wake_note(self, session_id: str, card_id: str) -> str:
         """`chief.WAKE_NOTE` where Dark Army can keep it: this tab
         coordinates the card and the Chief Agent is alive (the milestones
@@ -2729,11 +2769,17 @@ class ChiefMixin:
             "id": secrets.token_hex(4), "session_id": sid, "target": target,
             "who": who, "question": parsed["question"],
             "about": chief.gist(words), "options": parsed["options"],
-            "at": now, "lane": chief.lane_for(source, parsed["question"], lane),
+            "at": now, "lane": chief.lane_for(
+                source, parsed["question"], lane, self._board_titles()),
             "source": source, "group": who, "group_label": who,
             "expires_at": 0.0, "card_id": "", "reminded": False,
             "digest": chief.ask_digest(words),
             "turn": chief.report_digest(words)})
+
+    def _board_titles(self) -> list:
+        """The board's card titles as the snapshot holds them, for
+        `chief.lane_for`."""
+        return [str(c.get("title") or "") for c in self._board_cards()]
 
     def _chief_ask_settle(self, ask_id: str = "") -> bool:
         """Remove the entry with id `ask_id`. True when it went, and state is
@@ -3426,6 +3472,14 @@ class ChiefMixin:
         once."""
         if not self._is_chief_session(session_id):
             return False, CHIEF_ONLY_REFUSAL
+        # Too long is refused by number before anything is cut.
+        asked = [p.get("options") for p in (
+            questions if isinstance(questions, (list, tuple)) else [])
+            if isinstance(p, dict)]
+        for group in asked or [options]:
+            refusal = chief.option_refusal(group)
+            if refusal:
+                return False, refusal
         parts: list = []
         if questions:
             parts = chief.parse_parts(questions)
@@ -3443,7 +3497,8 @@ class ChiefMixin:
         if str(lane or "").strip().lower() == "next":
             return False, chief.NEXT_REFUSAL
         lane = chief.lane_for("chief", question,
-                              str(lane or "").strip().lower())
+                              str(lane or "").strip().lower(),
+                              self._board_titles())
         if parts and lane not in chief.SNOOZE_LANES:
             return False, ("several questions go in the blocking or risky "
                            "lane")
@@ -3486,11 +3541,11 @@ class ChiefMixin:
                 o = {"label": o}
             if not isinstance(o, dict):
                 continue
-            label = chief._clip(o.get("label"), 80)
+            label, detail = chief.clean_option(o.get("label"),
+                                               o.get("detail"))
             if not label or label.lower() == chief.STAND_BY.lower():
                 continue
-            clean.append({"label": label,
-                          "detail": chief._clip(o.get("detail"), 160)})
+            clean.append({"label": label, "detail": detail})
         now = time.time()
         clean = clean[:chief.MAX_ASK_OPTIONS]
         item = {"id": secrets.token_hex(4), "session_id": session_id,
@@ -3853,6 +3908,10 @@ class ChiefMixin:
             made, owner = self._chief_report_lines(
                 state, sid, d.get("target", "mission"), words,
                 d.get("label", ""))
+            if d.get("landed") and not chief.asks(words):
+                # The merge was told already: the landing needs no turn of
+                # its own.
+                made = [chief.Riding(line) for line in made]
             lines.extend(made)
             if owner:
                 if owner == "person":

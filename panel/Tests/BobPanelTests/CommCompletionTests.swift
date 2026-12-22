@@ -94,4 +94,93 @@ final class CommCompletionTests: XCTestCase {
         XCTAssertNotNil(rung)
         if let ask, let rung { XCTAssertLessThan(ask.lowerBound, rung.lowerBound) }
     }
+
+    private func command(_ name: String) -> CommCompletionItem {
+        CommCompletionItem(name: name, detail: "")
+    }
+
+    private func phrase(_ label: String, key: String) -> CommCompletionItem {
+        CommCompletionItem(name: label, detail: "line", phrase: key)
+    }
+
+    private var fivePhrases: [CommCompletionItem] {
+        CommRules.chiefChips.map { phrase($0.label, key: $0.key) }
+    }
+
+    func testPhrasesStandFirstAndACommandTypedInFullStandsAboveThem() {
+        let commands = ["/compact", "/status", "/clear", "/cost"].map(command)
+        let some = [phrase("Status & next", key: "status")]
+        XCTAssertEqual(CommComplete.merged(phrases: some, commands: commands, query: "s").map(\.name),
+                       ["Status & next", "/compact", "/status", "/clear", "/cost"])
+        XCTAssertEqual(CommComplete.merged(phrases: some, commands: commands, query: "Status").map(\.name),
+                       ["/status", "Status & next", "/compact", "/clear", "/cost"])
+        let many = CommComplete.merged(phrases: fivePhrases, commands: commands, query: "")
+        XCTAssertEqual(many.count, 8)
+        XCTAssertEqual(many.prefix(5).map(\.phrase), ["status", "go", "fix", "leads", "lineup"])
+        XCTAssertEqual(many.suffix(3).map(\.name), ["/compact", "/status", "/clear"])
+    }
+
+    @MainActor
+    private func settled(_ model: CommCompletionModel) async throws {
+        for _ in 0..<100 {
+            if model.isOpen { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    @MainActor
+    func testTheListOpensOnThePhrasesWhenTheReadComesBackEmpty() async throws {
+        let model = CommCompletionModel()
+        var publishes: [[CommCompletionItem]] = []
+        let watch = model.$items.dropFirst().sink { publishes.append($0) }
+        defer { watch.cancel() }
+        model.update(text: "/", caret: 1, phrases: fivePhrases) { _, _ in [] }
+        XCTAssertFalse(model.isOpen, "nothing is shown before the read")
+        try await settled(model)
+        XCTAssertEqual(model.items, fivePhrases)
+        XCTAssertEqual(publishes.count, 1, "phrases and commands arrive together")
+    }
+
+    @MainActor
+    func testAFileWordNeverShowsThePhrases() async throws {
+        let model = CommCompletionModel()
+        model.update(text: "@a", caret: 2, phrases: fivePhrases) { _, _ in
+            [CommCompletionItem(name: "a.py", detail: "")]
+        }
+        try await settled(model)
+        XCTAssertEqual(model.items.map(\.name), ["a.py"])
+    }
+
+    func testTabNeverSendsAPhrase() {
+        let go = phrase("Go", key: "go")
+        XCTAssertFalse(CommComplete.accepts(.tab, go))
+        XCTAssertTrue(CommComplete.accepts(.enter, go))
+        XCTAssertTrue(CommComplete.accepts(.tab, command("/compact")))
+        XCTAssertTrue(CommComplete.accepts(.enter, command("/compact")))
+    }
+
+    @MainActor
+    func testTheSameWordGainsThePhrasesWhenTheyBecomeAskable() async throws {
+        let model = CommCompletionModel()
+        model.update(text: "/", caret: 1) { _, _ in [] }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(model.isOpen)
+        model.update(text: "/", caret: 1, phrases: fivePhrases) { _, _ in [] }
+        try await settled(model)
+        XCTAssertEqual(model.items, fivePhrases)
+    }
+
+    func testTheFooterSaysSendOnlyForAPhrase() {
+        XCTAssertEqual(CommCompletionPopover.footer(for: phrase("Go", key: "go")),
+                       "\u{2191}\u{2193} choose \u{00B7} \u{23CE} send \u{00B7} esc")
+        let insert = "\u{2191}\u{2193} choose \u{00B7} \u{23CE} insert \u{00B7} esc"
+        XCTAssertEqual(CommCompletionPopover.footer(for: command("/compact")), insert)
+        XCTAssertEqual(CommCompletionPopover.footer(for: nil), insert)
+    }
+
+    func testTheChiefAgentsIconIsABriefcaseThatExists() {
+        XCTAssertEqual(ChiefAgent.railSymbol, "briefcase")
+        XCTAssertNotNil(NSImage(systemSymbolName: ChiefAgent.railSymbol,
+                                accessibilityDescription: nil))
+    }
 }

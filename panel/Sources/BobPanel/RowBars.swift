@@ -237,7 +237,6 @@ struct QuestionOptionRow: View {
                 Text(label)
                     .font(prose ? Theme.prose(12.5) : .system(size: 10.5))
                     .foregroundStyle(labelStyle)
-                    .lineLimit(prose ? nil : 2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }

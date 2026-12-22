@@ -238,7 +238,7 @@ async def test_account_wrap_with_a_local_tag_returns_the_lead_and_no_account(
 async def test_account_wrap_without_local_is_unchanged(daemon):
     d, _ = daemon
     argv, label = await d._account_wrap("claude", ["/bin/claude", "p"])
-    assert argv == ["/bin/claude", "p"] and label == ""
+    assert argv == ["/bin/claude", "--remote-control=", "p"] and label == ""
 
 
 # --- starting a card ----------------------------------------------------------
@@ -269,6 +269,7 @@ async def test_dispatch_card_local_argv(daemon, tmp_path, monkeypatch):
         "/usr/local/bin/claude", "--model", TAG]
     assert store.get(card["id"])["run_account"] == ""
     assert "--remote-control=" not in argv
+    assert "--name" not in argv
 
 
 @pytest.mark.slow
