@@ -130,6 +130,16 @@ enum ChiefTeamRules {
         DashboardRules.missionLine(title: agent.name, activity: agent.agentActivity)
     }
 
+    /// How long after its tab opens a Lead with no row is still starting.
+    /// The daemon's `chief.DELIVERY_WAIT_SECONDS`.
+    static let launchWindowSeconds: Double = 240
+
+    /// What a Lead with no row says: `starting` just after its tab opened,
+    /// else `idle`.
+    static func restingWords(openedAt: Double, asOf: Double) -> String {
+        openedAt > 0 && asOf - openedAt < launchWindowSeconds ? "starting" : "idle"
+    }
+
     /// The face's name: the row's nickname, else the tab's label.
     static func name(agent: Agent?, tabId: String, mission: MissionSection) -> String {
         if let nick = agent?.nickname, !nick.isEmpty { return nick }
@@ -286,6 +296,9 @@ struct ChiefTeamPanel: View {
         let waiting = ChiefTeamRules.waitingLine(
             ChiefTeamRules.queue(tabId: lead.tabId, mission: mission, agent: agent))
         let open = expanded == lead.tabId
+        let openedAt = lead.tabId == "main"
+            ? mission.openedAt
+            : mission.tabs.first(where: { $0.id == lead.tabId })?.openedAt ?? 0
         return VStack(alignment: .leading, spacing: 3) {
             Button {
                 if !open { PanelAnalytics.track("chief_team_pressed", ["target": "lead_preview"]) }
@@ -309,11 +322,17 @@ struct ChiefTeamPanel: View {
                                 }
                             }
                         }
-                        Text(agent.map { ChiefTeamRules.jobWords(agent: $0) } ?? "starting")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        Group {
+                            if let agent {
+                                Text(ChiefTeamRules.jobWords(agent: agent))
+                            } else {
+                                resting(openedAt: openedAt)
+                            }
+                        }
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         if let waiting {
                             Text("\u{29D7} \(waiting.headline) \u{00B7} \(waiting.excerpt)")
                                 .font(Theme.mono(10))
@@ -351,6 +370,21 @@ struct ChiefTeamPanel: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 5)
+    }
+
+    /// A Lead with no row, aged against the panel's own clock: the
+    /// snapshot's stands still while nothing changes.
+    @ViewBuilder
+    private func resting(openedAt: Double) -> some View {
+        if client.visible {
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                Text(ChiefTeamRules.restingWords(
+                    openedAt: openedAt, asOf: context.date.timeIntervalSince1970))
+            }
+        } else {
+            Text(ChiefTeamRules.restingWords(
+                openedAt: openedAt, asOf: Date().timeIntervalSince1970))
+        }
     }
 
     private func meta(agent: Agent, bucket: String) -> String {
