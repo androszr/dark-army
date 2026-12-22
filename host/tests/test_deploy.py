@@ -234,6 +234,44 @@ def test_the_deploy_runs_every_ci_suite_whole_before_its_first_step():
     assert "every suite the project" in deploy_section and "whole" in deploy_section
 
 
+def test_the_deploy_archives_the_phone_app_before_the_push():
+    words = deploys.FULL_SUITE
+    assert ("python3 tools/suite_lock.py --timeout 1800 --label phone-archive "
+            "-- python3 tools/phone_archive_check.py --since "
+            "<remote>/<branch>") in words
+    assert "exit 1 or 2 is a BLOCK" in words
+    assert "GAP:" in words and "word for word in the STEP push line" in words
+
+
+def test_the_re_run_rule_waits_for_the_repositorys_own_second_try():
+    rule = deploys.rerun_rule(2)
+    assert "rerun-dropped.yml" in rule and "wait for that second attempt" in rule
+    assert "count it" in rule and "uploads twice" in rule
+    how = deploys.steps_for(remote="origin", branch="main", vis="private")[3]["how"]
+    assert rule in how
+
+
+def test_the_wait_for_the_second_try_is_bounded():
+    rule = deploys.rerun_rule(2)
+    assert "That wait is bounded" in rule and "still on attempt 1" in rule
+    assert "or none appears, carry on with this rule" in rule
+
+
+def test_with_re_runs_off_the_repositorys_own_try_is_still_looked_for():
+    off = deploys.rerun_rule(0)
+    assert "may still try it once on its own" in off
+    assert "check its attempt" in off and "before reporting" in off
+    assert "gh run rerun" not in off
+
+
+def test_the_re_run_workflows_own_runs_are_not_checks():
+    for reruns in (0, 2):
+        how = deploys.ci_how(reruns)
+        assert 'Runs of "Re-run dropped runs"' in how
+        assert "a skipped or failed one is never a red check" in how
+        assert "not watched with --exit-status" in how
+
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
