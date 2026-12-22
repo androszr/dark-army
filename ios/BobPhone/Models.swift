@@ -549,6 +549,35 @@ struct MissionLocalOffer: Decodable, Equatable {
     }
 }
 
+/// The link a queued item may open: https, a host, no user part, no control
+/// character, at most 500 characters. The daemon checked it
+/// (`chief.clean_link`); an agent wrote it, so it is checked again here.
+enum ChiefLink {
+    static func url(_ link: String) -> URL? {
+        guard !link.isEmpty, link.unicodeScalars.count <= 500,
+              !link.unicodeScalars.contains(where: {
+                  $0.value <= 32 || $0.value == 127
+                      || $0.properties.isWhitespace || $0 == "\\"
+              }),
+              let parts = URLComponents(string: link),
+              parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil,
+              // `host` arrives percent-decoded, so the written one is read.
+              let rest = link.components(separatedBy: "://").dropFirst().first,
+              !rest.prefix(while: { !"/?#".contains($0) }).contains("%"),
+              let url = parts.url else { return nil }
+        return url
+    }
+
+    /// `Open \u{00B7} example.com`: the host is always shown.
+    static func label(_ url: URL) -> String {
+        "Open \u{00B7} \(url.host ?? "")"
+    }
+
+    static let cardLabel = "Open the card"
+}
+
 // The person's question queue items sit here, beside `MissionSection`, not in
 // `ChiefAgent.swift`: the swiftc fixtures under `host/tests` compile `Models.swift`
 // with a short list of sources, and a type it names must be in that list.
@@ -590,6 +619,12 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
     var groupBulk = false
     var expiresAt: Double = 0
     var cardId = ""
+    /// An https link to what is ready, `""` for none and from an older
+    /// daemon; drawn only through `ChiefLink.url`.
+    var link = ""
+    /// `design`, `plan` or `merge` for something ready for the person's
+    /// pick, `""` for a question.
+    var ready = ""
     /// The several-part shape: up to four related questions answered
     /// together, `[]` for a single question and from an older Mac. Part 1 is
     /// mirrored into `question` / `options`.
@@ -605,13 +640,15 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
         case groupBulk = "group_bulk"
         case expiresAt = "expires_at"
         case cardId = "card_id"
+        case link, ready
     }
 
     init(id: String, who: String = "", question: String, about: String = "",
          options: [Option] = [], at: Double = 0, lane: String = "blocking",
          source: String = "delegate", group: String = "", groupLabel: String = "",
          groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "",
-         questions: [ChiefQueuePart] = [], snoozedUntil: Double = 0) {
+         questions: [ChiefQueuePart] = [], snoozedUntil: Double = 0,
+         link: String = "", ready: String = "") {
         self.id = id
         self.who = who
         self.question = question
@@ -627,6 +664,8 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
         self.cardId = cardId
         self.questions = questions
         self.snoozedUntil = snoozedUntil
+        self.link = link
+        self.ready = ready
     }
 
     /// An entry with no id or no question is no entry: it throws, and the
@@ -645,6 +684,8 @@ struct ChiefQueueItem: Decodable, Equatable, Identifiable {
         groupBulk = c.value(.groupBulk, false)
         expiresAt = c.value(.expiresAt, 0)
         cardId = c.value(.cardId, "")
+        link = c.value(.link, "")
+        ready = c.value(.ready, "")
         snoozedUntil = c.value(.snoozedUntil, 0)
         let parts: [ChiefQueuePartLossy] = c.value(.questions, [])
         questions = parts.compactMap(\.part)

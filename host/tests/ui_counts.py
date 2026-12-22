@@ -64,6 +64,9 @@ HELP_SITES = {
     "DashboardView.swift": 1,
     "DependencyEditor.swift": 1,
     "DraftsSheet.swift": 2,
+    # One tooltip per fleet tile beside the Chief Agent: the full title and
+    # line, the project, the provider and the quiet time the tile cuts.
+    "FleetTileView.swift": 1,
     "ProcessTable.swift": 4,
     "ProjectRail.swift": 6,
     "ProviderSwitch.swift": 2,

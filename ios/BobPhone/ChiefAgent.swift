@@ -260,6 +260,10 @@ struct ChiefQueueView: View {
     let items: [ChiefQueueItem]
     /// What Snooze offers, as the Mac sent it; empty hides the control.
     var snoozeChoices: [ChiefQueueSnoozeChoice] = []
+    /// The cards on the board: what **Open the card** shows.
+    var cards: [BoardCard] = []
+    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @Environment(\.openURL) private var openURL
 
     @State private var otherFor: String?
     @State private var otherText = ""
@@ -345,6 +349,7 @@ struct ChiefQueueView: View {
             } else {
                 partsBody(item)
             }
+            openButton(item)
             if let words = refusals[item.id], !words.isEmpty { refusal(words) }
             snoozeRow(item)
         }
@@ -352,6 +357,24 @@ struct ChiefQueueView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card)
         .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+    }
+
+    /// One Open button: the item's link (host shown), else its card on the
+    /// board. Nothing when neither holds. Opening is local.
+    @ViewBuilder
+    private func openButton(_ item: ChiefQueueItem) -> some View {
+        if let url = ChiefLink.url(item.link) {
+            DecryptButton(ChiefLink.label(url)) { openURL(url) }
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.accent)
+                .frame(minHeight: 44, alignment: .leading)
+        } else if !item.cardId.isEmpty,
+                  let card = cards.first(where: { $0.id == item.cardId }) {
+            DecryptButton(ChiefLink.cardLabel) { sheets.show(.card(card)) }
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(Theme.accent)
+                .frame(minHeight: 44, alignment: .leading)
+        }
     }
 
     /// Snooze (a menu of the Mac's choices) or Bring back now.

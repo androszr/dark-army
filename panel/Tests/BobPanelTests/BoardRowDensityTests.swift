@@ -250,7 +250,11 @@ final class BoardRowDensityTests: XCTestCase {
         func all(_ v: NSView) -> [NSScrollView] {
             ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(all)
         }
-        return all(view).map { $0.documentView?.frame.height ?? 0 }.max() ?? 0
+        // The board's side of the window only: the Chief column on the right
+        // has a scroll of its own, as tall as the window.
+        return all(view)
+            .filter { $0.convert($0.bounds, to: view).minX < view.bounds.width / 2 }
+            .map { $0.documentView?.frame.height ?? 0 }.max() ?? 0
     }
 
     /// The point of the change, measured on the hosted board: the same 24
