@@ -925,6 +925,9 @@ Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
 Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
+A picture the person sent is drawn above their words and opens large over the
+panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
+down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.
 Copy (hover row, code header), earlier messages at the top, day dividers,
 selecting across messages: *Reading and history* there; event
 `comm_copy_pressed {surface, what}`.

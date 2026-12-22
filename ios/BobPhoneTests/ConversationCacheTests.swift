@@ -282,6 +282,14 @@ final class ImageLinksAttachedTests: XCTestCase {
     }
 }
 
+extension ImageLinksAttachedTests {
+    func testAPathGluedInFrontOfTheWordsIsFoundAndDropped() {
+        let path = "/Users/you/.dark-army/attachments/0275100b-6305/IMG_1.png"
+        XCTAssertEqual(ImageLinks.attached(in: path + "when"), [path])
+        XCTAssertEqual(ImageLinks.withoutAttachedTail(path + "when"), "when")
+    }
+}
+
 final class ImageLinksBorrowTests: XCTestCase {
     func testAFarAwayBareNameKeepsItsOwnSpelling() {
         let text = "I wrote `assets/hero.png` and then, after a long while of other work, also `logo.png`."
