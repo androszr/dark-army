@@ -218,6 +218,10 @@ class SteeringMixin:
             if "option_indexes" in p:
                 return await self._answer_questions_now(
                     session_id, p.get("question_id"), p.get("option_indexes"))
+            if p.get("other_text"):
+                return await self._answer_question_now(
+                    session_id, p.get("question_id"), p.get("option_index"),
+                    p.get("other_text"))
             return await self._answer_question_now(
                 session_id, p.get("question_id"), p.get("option_index"))
         if kind == "card_message":

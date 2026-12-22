@@ -25,7 +25,8 @@ USAGE_EVENTS = (
     "setting_changed", "panel_request_failed", "panel_connection_restored",
     "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
-    "comm_completion_used", "comm_copy_pressed", "comm_banner_opened",
+    "comm_completion_used", "comm_copy_pressed", "comm_selection_copied",
+    "comm_banner_opened",
     "markdown_block_shown",
     "board_filter_changed",
     "talk_used", "card_change_opened", "project_selected",
@@ -33,8 +34,8 @@ USAGE_EVENTS = (
     "history_viewed", "history_range_changed", "history_finding_pressed",
     "machine_processes_expanded", "chief_opened", "chief_status_pressed",
     "chief_ask_answered", "fleet_map_portrait_pressed",
-    "comm_ask_dock_shown", "comm_mic_used", "reply_spoken",
-    "chief_team_shown", "chief_team_pressed",
+    "comm_ask_dock_shown", "comm_mic_used", "reply_spoken", "comm_fold_expanded",
+    "chief_team_shown", "chief_team_pressed", "chief_chip_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -83,9 +84,12 @@ VALID = {
     "comm_message_sent": {"surface": "mac", "target": "agent", "chars_bucket": "lt_200"},
     "comm_stop_pressed": {"surface": "mac"},
     "chief_status_pressed": {"surface": "mac"},
+    "chief_chip_pressed": {"surface": "mac", "chip": "go"},
     "comm_link_lost_shown": {"surface": "mac"},
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
+    "comm_fold_expanded": {"surface": "mac", "kind": "briefing"},
+    "comm_selection_copied": {"surface": "mac", "messages": 3, "via": "drag"},
     "comm_banner_opened": {"surface": "mac", "state": "running"},
     "markdown_block_shown": {"kind": "chart", "drawn": "native"},
     "talk_used": {"outcome": "picked", "opened": True, "target": "chief"},
@@ -374,3 +378,11 @@ def test_the_chief_team_events_take_closed_values_only():
                                       "under_way": 999}) == {
         "middle": "terminal", "waiting": False, "under_way": 50}
     assert admit("chief_team_shown", {"middle": "elsewhere"}) == {}
+
+
+def test_a_chief_chip_press_outside_the_four_is_dropped(tmp_path):
+    daemon = _Daemon(tmp_path)
+    server = _server(daemon)
+    _send(server, "chief_chip_pressed", {"surface": "mac", "chip": "tidy"})
+    rows = [r for r in daemon.rows() if r["event"] == "chief_chip_pressed"]
+    assert all(r["properties"].get("chip") != "tidy" for r in rows)
