@@ -577,6 +577,9 @@ struct MissionChatPane: View {
     /// be asked): a spoken line arms only then.
     @State private var lastSendWent = false
     @State private var openHelpers: Set<String> = []
+    /// Folded lines of Dark Army's own the person opened (21 Dec 2026). View
+    /// state only: never persisted, never sent.
+    @State private var unfolded: Set<Int> = []
     /// Where the reader is and how many arrived below them: held, not
     /// observed — a scroll that leaves or reaches the bottom redraws the
     /// pill (`CommNewPill`), never the conversation.
@@ -590,9 +593,19 @@ struct MissionChatPane: View {
     /// Which run the pointer is over, for its copy row (`CommCopyRow`): held,
     /// never observed here, so hovering redraws the rows alone.
     @State private var hover = CommHover()
+    /// The range of whole messages the person selected (21 Dec 2026). Held,
+    /// never observed here: only the highlight behind each row watches it.
+    @State private var selection = CommTranscriptSelection()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
+
+    /// Point the range at this pane's conversation and speaker name.
+    private func bindSelection() {
+        selection.source = { [session, name] in
+            (CommChatFeed.shared.bubbles(session), name)
+        }
+    }
     /// The pane's height, for the dock's cap (view-local, moves by > 1 pt).
     @State private var paneHeight: Double = 0
     /// The ask ids already counted in `comm_ask_dock_shown`.
@@ -718,7 +731,8 @@ struct MissionChatPane: View {
                             chief: chief,
                             hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
                             placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
-                                : canAsk ? phasePlaceholder : unavailable,
+                                : canAsk ? (ChiefTalkPick.ownWordsQuestion(questions) != nil
+                                            ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
                             press: press, send: send, complete: complete,
@@ -779,9 +793,15 @@ struct MissionChatPane: View {
     private func spoken(_ decision: ChiefTalkDecision) {
         guard ReplySpeaker.shared.enabled else { return }
         switch decision {
-        case .send, .pick:
+        case .send, .pick, .other:
+            // An own-words answer settles his question like a pick does: the
+            // reading skips the question it answered.
             var picked = false
             if case .pick = decision { picked = true }
+            if case .other = decision {
+                guard lastSendWent else { return }
+                picked = true
+            }
             // A refused send arms nothing; a second spoken line replaces the
             // first arm, which is recorded as cancelled.
             if !picked, !lastSendWent { return }
@@ -915,6 +935,9 @@ struct MissionChatPane: View {
                                                ? runEnd(bubbles, at: start + offset) : nil,
                                            current: start + offset > lastAsk)
                             }
+                            .background(bubble.role == .person || bubble.role == .agent
+                                ? AnyView(CommRangeMark(id: bubble.id, selection: selection))
+                                : AnyView(EmptyView()))
                             .id(bubble.id)
                             if bubble.role == .agent, let receipt = receipts[bubble.id],
                                !(open && bubble.id > lastAskId) {
@@ -974,6 +997,7 @@ struct MissionChatPane: View {
                 }
             })
             .onAppear {
+                bindSelection()
                 proxy.scrollTo(Self.foot, anchor: .bottom)
                 reader.snapToFoot = {
                     withTransaction(Transaction(animation: nil)) {
@@ -993,6 +1017,10 @@ struct MissionChatPane: View {
                 if loaded { proxy.scrollTo(Self.foot, anchor: .bottom) }
             }
             .onChange(of: session) { _, _ in
+                // The pane outlives a session change: a held range belongs to
+                // the old conversation and must not light or copy the new one.
+                selection.reset()
+                bindSelection()
                 shown = CommChat.shownAtFirst
                 proxy.scrollTo(Self.foot, anchor: .bottom)
             }
@@ -1053,15 +1081,31 @@ struct MissionChatPane: View {
                             runEnd: (id: Int, markdown: String?)? = nil,
                             current: Bool = false) -> some View {
         switch bubble.role {
+        case .person where bubble.fold != nil:
+            foldRow(bubble, fold: bubble.fold!)
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
-                if !bubble.text.isEmpty {
+                if let label = CommRules.chipLabel(for: bubble.text) {
+                    // One of the Chief Agent's buttons: the chat shows its name,
+                    // the full words went to him (`CommRules.chipLabel`).
                     HStack {
                         Spacer(minLength: 80)
-                        Text(bubble.text)
-                            .font(Theme.prose(13))
+                        Text(label)
+                            .font(Theme.prose(12, weight: .medium))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(personShape.fill(CommChatLook.personFill))
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("You pressed \(label)")
+                } else if !bubble.text.isEmpty {
+                    HStack {
+                        Spacer(minLength: 80)
+                        ChatProseView(source: bubble.text, base: 13, plain: true,
+                                      messageId: bubble.id, selection: selection)
+                            .equatable()
                             .foregroundStyle(Theme.text)
-                            .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 9)
@@ -1097,7 +1141,8 @@ struct MissionChatPane: View {
             VStack(alignment: .leading, spacing: 4) {
                 VStack(alignment: .leading, spacing: 6) {
                     if opens { speaker }
-                    MarkdownText(source: bubble.text, base: 13, onCopyCode: {
+                    ChatProseView(source: bubble.text, base: 13, messageId: bubble.id,
+                                  selection: selection, onCopyCode: {
                         PanelAnalytics.track("comm_copy_pressed", ["surface": "mac", "what": "code"])
                     }, onOpenBanner: { live in
                         PanelAnalytics.track("comm_banner_opened",
@@ -1105,7 +1150,6 @@ struct MissionChatPane: View {
                     }).equatable()
                         .environment(\.agentBannerHelpers,
                                      current ? helpers.map(\.kind) : [])
-                        .textSelection(.enabled)
                         .measuredOnce(bubble.text)
                         .modifier(CommArrival(
                             arrived: CommChat.animates(bubble, baseline: log.baseline)
@@ -1158,16 +1202,61 @@ struct MissionChatPane: View {
         RoundedRectangle(cornerRadius: 18, style: .continuous)
     }
 
+    /// A line Dark Army typed itself, folded to one quiet row (21 Dec 2026).
+    /// Pressing it shows the words verbatim beneath, pressing again folds it.
+    @ViewBuilder
+    private func foldRow(_ bubble: CommChat.Bubble, fold: CommChat.Fold) -> some View {
+        let open = unfolded.contains(bubble.id)
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if open {
+                    unfolded.remove(bubble.id)
+                } else {
+                    unfolded.insert(bubble.id)
+                    PanelAnalytics.track("comm_fold_expanded",
+                                         ["surface": "mac", "kind": fold.kind.rawValue])
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(CommChat.foldLine(fold))
+                        .font(Theme.mono(11))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.faint)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .accessibilityLabel("\(CommChat.foldLabel(fold.kind)), from Dark Army, "
+                                + (open ? "open" : "folded"))
+            if open {
+                // Verbatim, never markdown: a briefing's marks are not bullets.
+                // One selectable run, like every message (`ChatProse.swift`).
+                ChatProseView(source: bubble.text, base: 12, plain: true,
+                              messageId: bubble.id, selection: selection)
+                    .equatable()
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
     private func echoView(_ echo: CommChat.Echo) -> some View {
         HStack {
             Spacer(minLength: 80)
             VStack(alignment: .trailing, spacing: 3) {
-                Text(echo.text)
-                    .font(Theme.prose(13))
-                    .foregroundStyle(Theme.text.opacity(echo.refusal.isEmpty ? 0.7 : 0.55))
+                let pressed = CommRules.chipLabel(for: echo.text)
+                Text(pressed ?? echo.text)
+                    .font(pressed == nil ? Theme.prose(13) : Theme.prose(12, weight: .medium))
+                    .foregroundStyle(pressed == nil
+                        ? Theme.text.opacity(echo.refusal.isEmpty ? 0.7 : 0.55)
+                        : Theme.accent.opacity(echo.refusal.isEmpty ? 1 : 0.7))
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, pressed == nil ? 14 : 10)
+                    .padding(.vertical, pressed == nil ? 9 : 6)
                     .background(personShape.fill(CommChatLook.personFill.opacity(0.6)))
                     .overlay(personShape.stroke(echo.refusal.isEmpty ? Color.clear : Theme.attention,
                                                 style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
@@ -1382,8 +1471,19 @@ struct MissionChatPane: View {
         feed.addEcho(echo, session: session)
         pace.touch()
         let sid = session
+        // His open single pick-one question: the line answers it in the
+        // person's own words instead of being typed (the daemon refuses a
+        // typed line while a question is open). A pasted picture keeps the
+        // typed route, which the daemon refuses in words.
+        let own = expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
+        let words = CommRules.line(from: expanded)
         Task { @MainActor in
-            let result = await client.terminalInput(session: sid, text: line)
+            let result: ActionResult
+            if let own, !words.isEmpty {
+                result = await client.answerQuestionInOwnWords(sid, questionId: own.id, text: words)
+            } else {
+                result = await client.terminalInput(session: sid, text: line)
+            }
             feed.settleEcho(echo.id, session: sid, refusal: result.ok ? "" : result.detail)
             // Refused: the words go back into the composer, never lost.
             if !result.ok { CommDrafts.restore(sid, line) }
@@ -1808,7 +1908,7 @@ private struct CommComposerMac: View, Equatable {
 
     var body: some View {
         VStack(spacing: 8) {
-            if chief { statusRow }
+            if chief { chiefRow }
             if !voiceNote.isEmpty {
                 Text(voiceNote)
                     .font(Theme.mono(10))
@@ -2097,14 +2197,23 @@ private struct CommComposerMac: View, Equatable {
         .padding(.bottom, 2)
     }
 
-    /// The Chief Agent's one press for his status and proposed next steps.
-    private var statusRow: some View {
-        HStack(spacing: 6) {
-            CommChipButton(chip: CommRules.chiefStatus, canAsk: canAsk) {
-                PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
-                press(CommRules.chiefStatus.question)
+    /// The Chief Agent's buttons, one line: Status & next first, then Go,
+    /// Fix it, Leads? and Lineup (`CommRules.chiefChips`). Wider than the
+    /// column, it scrolls sideways.
+    private var chiefRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(CommRules.chiefChips, id: \.key) { chip in
+                    CommChipButton(chip: (chip.label, chip.question), canAsk: canAsk) {
+                        if chip.key == "status" {
+                            PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
+                        } else {
+                            PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])
+                        }
+                        press(chip.question)
+                    }
+                }
             }
-            Spacer(minLength: 0)
         }
     }
 

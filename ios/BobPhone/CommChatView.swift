@@ -43,6 +43,8 @@ struct CommChatView: View {
     /// each, so a send during a burst gets its own full window.
     @State private var burstToken = 0
     @State private var openHelpers: Set<String> = []
+    /// Folded lines of Dark Army's own the person opened. View state only.
+    @State private var unfolded: Set<Int> = []
     @State private var atBottom = true
     @State private var unseen = 0
     @State private var jump = 0
@@ -448,9 +450,20 @@ struct CommChatView: View {
     private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
                             run: (bubbles: [CommChat.Bubble], at: Int)? = nil) -> some View {
         switch bubble.role {
+        case .person where bubble.fold != nil:
+            ChatFoldRow(fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
+                        open: unfolded.contains(bubble.id)) {
+                if unfolded.contains(bubble.id) {
+                    unfolded.remove(bubble.id)
+                } else {
+                    unfolded.insert(bubble.id)
+                    PhoneAnalytics.shared.chatFoldExpanded(kind: bubble.fold!.kind.rawValue)
+                }
+            }
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
-                ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text))
+                ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text),
+                                 label: CommRules.chipLabel(for: bubble.text))
                     .contentShape(Rectangle())
                     .onTapGesture { revealTime(bubble.id) }
                 timeFoot(bubble, trailing: true)
@@ -579,7 +592,8 @@ struct CommChatView: View {
                          mark: echo.refusal.isEmpty
                              ? (echo.taken ? takenMark : CommChat.sendingMark)
                              : echo.refusal,
-                         refused: !echo.refusal.isEmpty, pending: true)
+                         refused: !echo.refusal.isEmpty, pending: true,
+                         label: CommRules.chipLabel(for: echo.text))
     }
 
     private var askKey: String {
@@ -863,6 +877,45 @@ struct ChatWorkingLine: View {
     }
 }
 
+/// A line Dark Army typed itself, folded to one quiet row with its time
+/// inside; a tap shows the words verbatim and a second tap folds it.
+struct ChatFoldRow: View {
+    let fold: CommChat.Fold
+    let text: String
+    let ts: Double
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            DecryptButton(action: toggle) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(Theme.Text.micro.mono())
+                    Text(CommChat.foldLine(fold) + (ts > 0 ? " \u{00B7} " + CommChat.clock(ts) : ""))
+                        .font(Theme.Text.micro.mono())
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.subtle)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(CommChat.foldLabel(fold.kind)), from Dark Army, "
+                                + (open ? "open" : "folded"))
+            if open {
+                Text(text)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.dim)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// The receipt under a finished exchange's last reply (`CommChat.receipts`).
 struct ChatReceiptLine: View {
     let text: String
@@ -944,26 +997,42 @@ struct ChatPersonBubble: View {
     var mark = ""
     var refused = false
     var pending = false
+    /// One of the Chief Agent's buttons (`CommRules.chipLabel`): its name is
+    /// drawn, small, in place of the long line that went to him.
+    var label: String? = nil
 
     var body: some View {
         HStack {
             Spacer(minLength: 44)
             VStack(alignment: .trailing, spacing: 4) {
-                // A person's words are sentences: prose at body size, the
-                // Claude app's own bubble (UI audit Q6). Mono stays for the
-                // agent's replies, which quote paths and commands.
-                Text(text)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.text.opacity(pending ? 0.7 : 1))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(CommPhoneLook.personFill.opacity(pending ? 0.6 : 1)))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(refused ? Theme.attention : Color.clear,
-                                style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                if let label {
+                    Text(label)
+                        .font(Theme.Text.meta.mono(.medium))
+                        .foregroundStyle(Theme.accent.opacity(pending ? 0.7 : 1))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(CommPhoneLook.personFill.opacity(pending ? 0.6 : 1)))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(refused ? Theme.attention : Color.clear,
+                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                } else {
+                    // A person's words are sentences: prose at body size, the
+                    // Claude app's own bubble (UI audit Q6). Mono stays for the
+                    // agent's replies, which quote paths and commands.
+                    Text(text)
+                        .font(Theme.Text.body.prose())
+                        .foregroundStyle(Theme.text.opacity(pending ? 0.7 : 1))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(CommPhoneLook.personFill.opacity(pending ? 0.6 : 1)))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(refused ? Theme.attention : Color.clear,
+                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                }
                 if !mark.isEmpty {
                     Text(mark)
                         .font(Theme.Text.micro.mono())
@@ -975,7 +1044,8 @@ struct ChatPersonBubble: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(mark.isEmpty ? "You: \(text)" : "You, \(mark): \(text)")
+        .accessibilityLabel(label.map { mark.isEmpty ? "You pressed \($0)" : "You pressed \($0), \(mark)" }
+            ?? (mark.isEmpty ? "You: \(text)" : "You, \(mark): \(text)"))
     }
 }
 
