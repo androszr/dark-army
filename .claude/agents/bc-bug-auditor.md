@@ -1,6 +1,7 @@
 ---
 name: bc-bug-auditor
-model: sonnet
+model: claude-sonnet-5-6
+effort: medium
 description: Hunts for bugs the plan never mentioned, in the code that just
   changed. Runs after the promises check passes. Reads only.
 tools: Read, Glob, Grep, Bash
