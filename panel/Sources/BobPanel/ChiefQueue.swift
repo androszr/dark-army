@@ -516,6 +516,14 @@ struct ChiefOptionRow: View {
 
     private var ink: Color { prominent ? Theme.accentInk : Theme.text }
 
+    /// The words drawn: the tagged option says "recommended" once, by its tag.
+    private var name: String {
+        recommended ? CommChat.optionLabel(option.label) : option.label
+    }
+    private var explanation: String {
+        recommended ? CommChat.optionLabel(option.detail) : option.detail
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
@@ -525,7 +533,7 @@ struct ChiefOptionRow: View {
                         .foregroundStyle(ink)
                         .allowsHitTesting(false)
                 }
-                words(option.label, size: 11, color: ink)
+                words(name, size: 11, weight: .semibold, color: ink)
                 if recommended {
                     Text(ChiefQueueRules.recommendedMark)
                         .font(Theme.mono(9))
@@ -535,8 +543,8 @@ struct ChiefOptionRow: View {
                         .allowsHitTesting(false)
                 }
             }
-            if !option.detail.isEmpty {
-                words(option.detail, size: 10,
+            if !explanation.isEmpty {
+                words(explanation, size: 10,
                       color: prominent ? Theme.accentInk.opacity(0.8) : Theme.dim)
             }
         }
@@ -550,9 +558,9 @@ struct ChiefOptionRow: View {
                 pick()
             } label: { Color.clear }
                 .buttonStyle(ChiefOptionStyle(prominent: prominent))
-                .accessibilityLabel([option.label,
+                .accessibilityLabel([name,
                                      recommended ? ChiefQueueRules.recommendedMark : "",
-                                     option.detail]
+                                     explanation]
                     .filter { !$0.isEmpty }.joined(separator: ". "))
                 .accessibilityAddTraits(selected == true ? .isSelected : [])
         }
@@ -560,8 +568,10 @@ struct ChiefOptionRow: View {
         .clickable()
     }
 
-    private func words(_ text: String, size: CGFloat, color: Color) -> some View {
-        ColumnText(text: text, size: size, color: color,
+    private func words(_ text: String, size: CGFloat,
+                       weight: NSFont.Weight = .regular,
+                       color: Color) -> some View {
+        ColumnText(text: text, size: size, weight: weight, color: color,
                    linkColor: prominent ? Theme.accentInk : nil,
                    onPress: { if enabled { pick() } },
                    onPressing: { pressing = $0 },

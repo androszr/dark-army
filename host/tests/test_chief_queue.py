@@ -1085,13 +1085,15 @@ async def test_the_screenshots_question_reads_with_the_cards_name(
     item = await _screenshot(d, monkeypatch)
     wire = d.chief_asks_snapshot()[0]
     assert wire["question"] == SHOWN
-    assert [o["label"] for o in wire["options"]] == [
-        "Wait for a free place (recommended)",
-        TAKE.replace("3751d995", f'"{NAMED}"'),
-        LEAVE.replace("3751d995", f'"{NAMED}"')]
+    # The name and its explanation are split first, then the code is named.
+    name, why = TAKE.split(": ", 1)
+    assert [(o["label"], o["detail"]) for o in wire["options"]] == [
+        ("Wait for a free place (recommended)", ""),
+        (name, why.replace("3751d995", f'"{NAMED}"')),
+        (LEAVE.replace("3751d995", f'"{NAMED}"'), "")]
     assert wire["about"] == ABOUT
     # The stored item keeps what the agent wrote.
-    assert item["question"] == SEEN and "3751d995" in item["options"][1]["label"]
+    assert item["question"] == SEEN and "3751d995" in item["options"][1]["detail"]
     assert item["about"] == "Two of the three are done."
     awake = d.chief_queue_awake()[0]
     assert awake["question"] == SHOWN and item["question"] == SEEN

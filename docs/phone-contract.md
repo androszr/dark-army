@@ -2371,7 +2371,11 @@ kind) and how long ago it was asked. A queue with no blocking item draws the
 count alone; a count of 0 or an unknown one draws nothing. The line is one
 `lineLimit(1)` at a lower layout priority than the freshness text, so the card
 stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
-kind. The words of the question, the asker's name, the options and every id
+kind. The line is its own link (`FleetLinks.chiefQueueURL`,
+`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab on its
+Queue side, also when the tab was left on Chat (`PhoneRouter.takeQueue`); the
+rest of the card still opens the waiting agent. The words of the question, the
+asker's name, the options and every id
 never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
 `source`, `at` and `snoozed_until` alone). The phone composes the fields for its own start and
 update only where the board says `live_activity_queue` (absent means false), from

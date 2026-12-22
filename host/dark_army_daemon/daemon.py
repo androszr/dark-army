@@ -86,10 +86,12 @@ from . import mission
 from . import origin
 from . import power_source
 from . import away_outage
+from . import machine_sensors
 from . import machine_vitals
 from . import fleet_load
 from . import process_census
 from . import spend_today
+from . import agent_wakes
 from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
@@ -994,9 +996,9 @@ ATTACH_AUTHOR_WINDOW_SECONDS = 10 * 60.0
 # every project's queue for ever, which is `board_autostart` off wearing a
 # number's clothes, and two spellings of one switch is not a switch. The
 # **ceiling is 4** because the accepted risk — two agents in one tree — grows
-# pairwise (one chance-pair at 2, six at 4) while `MAX_QUEUED_PER_PROJECT` (8)
-# already says a project's pipeline is meant to fit on a screen; past 4 the
-# dial is asking for a different product. It sits deliberately *above*
+# pairwise (one chance-pair at 2, six at 4), and a longer line
+# (`MAX_QUEUED_PER_PROJECT`) is the answer to more work, not more places; past
+# 4 the dial is asking for a different product. It sits deliberately *above*
 # `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
 # rather than running: slots above that fill one at a time as each card binds,
 # which is the designed shape and not a stall.
@@ -1049,11 +1051,11 @@ def _scout_queue_reason(usage_held: bool, autostart: bool) -> str:
 
 
 #: How many lines of "this one was left alone" one `start_project` reply may
-#: carry before it stops being a report and becomes a log. Eight is
+#: carry before it stops being a report and becomes a log. It is
 #: `MAX_QUEUED_PER_PROJECT`, deliberately: past the point where the queue
 #: itself is full, naming another card by title tells the reader nothing the
 #: tail line does not.
-START_PROJECT_MAX_LINES = 8
+START_PROJECT_MAX_LINES = board.MAX_QUEUED_PER_PROJECT
 
 
 def _start_project_report(started: int, queued: int, already: int,
@@ -1148,8 +1150,11 @@ def _start_batch_report(head_title: str, waiting: int, skips: list) -> str:
     return "\n".join(lines)
 
 
-_ORDINALS = ("first", "second", "third", "fourth",
-             "fifth", "sixth", "seventh", "eighth")
+_ORDINALS = ("first", "second", "third", "fourth", "fifth",
+             "sixth", "seventh", "eighth", "ninth", "tenth",
+             "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth",
+             "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+             "twentieth")
 
 
 def _already_queued_reason(position: int, autostart: bool) -> str:
@@ -1164,7 +1169,7 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
 
     The position is the card's place in the drain's own ordering
     (`board_queue.queue_key`), never a second count: a number the drain will
-    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 8, so the
+    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
     words run out exactly where the queue does; the numeric tail beyond that
     is defensive rather than expected.
     """
@@ -1697,6 +1702,9 @@ HISTORY_PRUNE_INTERVAL = 3600.0
 # one stat each, so this is cheap; the first pass on a large backlog is not, which
 # is why it runs in the background rather than blocking startup.
 TRANSCRIPT_SCAN_INTERVAL = 900.0
+#: While the other accounts' older records are still being read, the next pass
+#: comes this soon, so the first read takes minutes rather than hours.
+TRANSCRIPT_CATCH_UP_INTERVAL = 30.0
 
 
 # Synthesis rides the user's own Claude Code subscription, and this app is the
@@ -2950,6 +2958,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._review_lock = threading.Lock()
         self._review_busy: set = set()
         self._review_pty_facts: dict = {}
+        # `{card id: Lead's name}` for the board (`_compose_card_leads`):
+        # assigned whole on the loop, read by the executor's decorate.
+        self._card_leads: dict = {}
         # Scheduled maintenance's day ledger (loaded here, written on the
         # executor, **before** each spawn), the last five-hour reading seen
         # (a reset that has passed by night reads as 0%), the last accepted
@@ -10977,6 +10988,17 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         except Exception:
             logger.debug("vitals read failed", exc_info=True)
             return cache
+        # The chip's temperature and the fans, in their own `try`: a sensor
+        # fault never costs the other readings.
+        sensors = None
+        try:
+            reader = self.__dict__.get("_sensor_reader")
+            if reader is None:
+                reader = self._sensor_reader = machine_sensors.SensorReader()
+            sensors = reader.read()
+        except Exception:
+            logger.debug("sensor read failed", exc_info=True)
+        BobDaemon._report_sensors(self, sensors)
         self._vitals = dict(reading)
         self._vitals_at = now
         self._vitals_wall = wall
@@ -10990,12 +11012,27 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self.__dict__.setdefault(
             "_vitals_history", machine_vitals.VitalsHistory()).append(
             machine_vitals.history_sample(
-                reading, self.__dict__.get("_power"), wall))
+                reading, self.__dict__.get("_power"), wall, sensors=sensors))
         saved = self.__dict__.setdefault("_dashboard_saved_at", now)
         if (now - saved >= dashboard_memory.SAVE_INTERVAL
                 and self.__dict__.get("_dashboard_memory_path") is not None):
             self._save_dashboard_memory()
         return self._vitals
+
+    def _report_sensors(self, sensors: dict | None) -> None:
+        """`machine_sensors_read`, once per daemon run after the second
+        reading (the first never has a temperature): whether there is one and
+        how many fans, never a figure."""
+        count = self.__dict__.get("_sensor_readings", 0) + 1
+        self._sensor_readings = count
+        analytics = getattr(self, "analytics", None)
+        if count != 2 or analytics is None:
+            return
+        sensors = sensors or {}
+        analytics().track("machine_sensors_read", {
+            "chip": sensors.get("chip_c") is not None,
+            "fans": len(sensors.get("fan_rpm") or []),
+        })
 
     def _restore_dashboard_memory(self) -> None:
         """Give the dashboard's meters back what the last daemon measured
@@ -11103,20 +11140,45 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # One day past the window, so the oldest day is whole whatever
             # the hour; `compose` keeps only the days it names.
             daily = store.daily_report(spend_today.SPEND_DAYS + 1)
+            # Today's records on the other accounts not all read yet.
+            counting = bool(getattr(self, "launch_accounts", None)) and (
+                store.scan_mark(agent_wakes.MARK_TODAY)
+                != agent_wakes.local_midnight(today))
         except Exception:
             logger.debug("spend report failed", exc_info=True)
             return cache if cache is not None else spend_today.unavailable()
-        self._spend = spend_today.compose(daily, today)
+        self._spend = spend_today.compose(daily, today, counting=counting)
+        self._spend_written = spend_today.remember(
+            paths_mod.SPEND_LAST_PATH, self._spend,
+            self.__dict__.get("_spend_written"))
         self._spend_at = now
         self._spend_day = today
         return self._spend
 
     def spend_snapshot(self) -> dict:
         """The `spend` section of `/api/state` (Mac panel only). On the
-        loop; a copy of the executor's memo, `{"available": False}` before
-        the store is ready or the first composition."""
-        return dict(self.__dict__.get("_spend")
-                    or spend_today.unavailable())
+        loop; a copy of the executor's memo. Before the first composition it
+        is the last figure known for today (read once, only while the store
+        is not open), marked `counting`, else `{"available": False}`."""
+        section = self.__dict__.get("_spend")
+        if section and section.get("available"):
+            return dict(section)
+        if ("_spend_remembered" not in self.__dict__
+                and self.__dict__.get("_history") is None):
+            self._spend_remembered = spend_today.remembered(
+                paths_mod.SPEND_LAST_PATH)
+        return spend_today.for_today(
+            self.__dict__.get("_spend_remembered"), datetime.date.today())
+
+    def _account_dirs(self, leaf: str) -> list:
+        """Every added Claude account's `<config_dir>/<leaf>` (`projects` or
+        `sessions`)."""
+        out = []
+        for acc in getattr(self, "launch_accounts", None) or []:
+            folder = str(acc.get("config_dir") or "") if isinstance(acc, dict) else ""
+            if folder:
+                out.append(Path(folder) / leaf)
+        return out
 
     def _registry_cached(self) -> dict:
         """`session_registry.read_registry()`, reused for up to
@@ -11127,13 +11189,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         now = time.monotonic()
         if memo is not None and now - memo[0] < self.FULL_PUSH_INTERVAL_SECONDS:
             return memo[1]
-        extra = []
-        for acc in getattr(self, "launch_accounts", None) or []:
-            folder = str(acc.get("config_dir") or "") if isinstance(acc, dict) else ""
-            if folder:
-                extra.append(Path(folder) / "sessions")
         registry = session_registry.read_registry(
-            session_registry.SESSIONS_DIR, extra_dirs=extra)
+            session_registry.SESSIONS_DIR,
+            extra_dirs=BobDaemon._account_dirs(self, "sessions"))
         self._registry_memo = (now, registry)
         return registry
 
@@ -11148,12 +11206,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         claimed = str(state.get("transcript_path") or "")
         if claimed and claimed.endswith(".jsonl") and os.path.isfile(claimed):
             return claimed
-        extra = []
-        for acc in getattr(self, "launch_accounts", None) or []:
-            folder = str(acc.get("config_dir") or "") if isinstance(acc, dict) else ""
-            if folder:
-                extra.append(Path(folder) / "projects")
-        return ss.resolve_transcript(sid, extra_dirs=extra)
+        return ss.resolve_transcript(
+            sid, extra_dirs=BobDaemon._account_dirs(self, "projects"))
 
     def _compose_model_note(self, sid, entry, stub, stats, by) -> None:
         """Publish `model_role`, `model_line` and `model_off_plan` on a row
@@ -14424,7 +14478,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 # store's `change_counter` leaves them out.
                 changed = await loop.run_in_executor(
                     None, self._reconcile_board, snapshot)
-                if changed:
+                # A Lead added, closed or renamed writes no card, so the
+                # names are compared with the ones last sent.
+                if changed or self._compose_card_leads() != self._card_leads:
                     await self._publish_board()
             except Exception:
                 # **Warning, not debug.** Everything that keeps the board honest
@@ -15867,12 +15923,20 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         first pass over a long history is seconds of blocking file I/O, and the
         API must be answering before it finishes rather than after."""
         while self._running:
+            pending = 0
             if self._history is not None:
                 try:
                     loop = asyncio.get_running_loop()
+                    # The day before the scan: one that crosses midnight
+                    # must not finish a day whose last records it missed.
+                    day = datetime.date.today()
                     summary = await loop.run_in_executor(
-                        None, transcript_scan.scan, self._history
+                        None, functools.partial(
+                            transcript_scan.scan, self._history,
+                            extra_dirs=BobDaemon._account_dirs(
+                                self, "projects"))
                     )
+                    pending = summary.get("extra_pending") or 0
                     # Skill runs the scan stored from the last day (a backfill
                     # sends none): `track` only enqueues, so it is safe here on
                     # the loop. Shipped slug or "other", never a cost.
@@ -15885,6 +15949,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         })
                     if summary.get("turns_added"):
                         logger.info("Transcript backfill: %s", summary)
+                    try:
+                        await self._count_agent_wakes(day)
+                    except Exception:
+                        logger.warning("could not count the wake-ups",
+                                       exc_info=True)
                     grok = await loop.run_in_executor(
                         None, grok_scan.scan, self._history
                     )
@@ -15901,7 +15970,32 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     self._codex_history_partial = bool(codex.get("partial"))
                 except Exception:
                     logger.warning("transcript scan failed", exc_info=True)
-            await asyncio.sleep(TRANSCRIPT_SCAN_INTERVAL)
+            await asyncio.sleep(
+                min(TRANSCRIPT_CATCH_UP_INTERVAL, TRANSCRIPT_SCAN_INTERVAL)
+                if pending else TRANSCRIPT_SCAN_INTERVAL)
+
+    async def _count_agent_wakes(self, today) -> None:
+        """`agent_wakes_counted`, once for each local day before `today` not
+        yet sent: at most seven back, never before this build's first run and
+        nothing while older records are still being read."""
+        store = self._history
+        loop = asyncio.get_running_loop()
+
+        def due() -> list:
+            since = store.wakes_since(today.isoformat())
+            if not store.scan_mark(agent_wakes.MARK_CAUGHT_UP):
+                return []
+            sent = store.wake_days()
+            days = [(today - datetime.timedelta(days=n)).isoformat()
+                    for n in range(7, 0, -1)]
+            return [(day, agent_wakes.events(agent_wakes.fold(
+                        *store.agent_wakes(day), day=day)))
+                    for day in days if day >= since and day not in sent]
+
+        for day, rows in await loop.run_in_executor(None, due):
+            for props in rows:
+                self.track_event("agent_wakes_counted", props)
+            await loop.run_in_executor(None, store.mark_wake_day, day)
 
     async def _history_pruner(self) -> None:
         """Age out turn and sample rows on a slow timer. Sessions and state events
@@ -17495,8 +17589,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # History is opened here, not in __init__: constructing a BobDaemon must
         # not create a database as a side effect (the tests do it constantly).
         try:
-            self._history = history.HistoryStore()
-            self._history.connect()
+            # Read the last spend figure while the store is still shut.
+            self.spend_snapshot()
+            # Assigned once open: a snapshot on the executor must not read a
+            # half-open store as a day with nothing spent.
+            store = history.HistoryStore()
+            store.connect()
+            self._history = store
             self._prune_task = asyncio.create_task(self._history_pruner())
             self._scan_task = asyncio.create_task(self._transcript_scanner())
         except Exception:
