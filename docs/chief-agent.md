@@ -509,9 +509,9 @@ prompt keeps its name.
   person's own words*); his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
   chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
-  per-device switch, off by default, his next reply after a *spoken* line is
-  read aloud on that device (`docs/comm-composer.md`, *His replies read
-  aloud*).
+  switch, off by default, his next reply after a *spoken* line is read aloud
+  on the Mac; the phone does not read aloud for now (Swift 6.4.2 crashes
+  compiling that code; `docs/comm-composer.md`, *His replies read aloud*).
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.
@@ -542,8 +542,7 @@ prompt keeps its name.
   `queue_item_snoozed` (`lane`, `source`, `choice`) and `queue_item_woke`
   (`reason`: `time` or `pressed`); the panel's `chief_ask_answered` keeps
   `chat` and `dismiss`.
-- `reply_spoken` and the phone's `phone_reply_spoken` (`ended`, `cut`, `code`,
-  `question`, `duration_seconds`).
+- `reply_spoken` (`ended`, `cut`, `code`, `question`, `duration_seconds`).
 
 All are in `analytics/events.md`.
 

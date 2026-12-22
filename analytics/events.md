@@ -154,7 +154,7 @@ anonymous `distinct_id`.
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status`, `refusal_code` (the kind of a 409, `refusals.CODES`, else `none`) | Which phone verbs are used, at home or away, and do they work? | mapped |
-| `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`), `speak_replies` (bool) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
+| `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
 | `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? | live |
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
 | `phone_goal_thread_viewed` | a goal card's GOAL THREAD block first appears on the phone's card screen | `posts`, `more` | Do people follow a goal's conversation from the phone, and how long are the conversations they open there? | live |
@@ -171,7 +171,7 @@ anonymous `distinct_id`.
 | `phone_history_finding_pressed` | Open the board is pressed under What to do next on the phone's History | `kind` | Does the phone's one to-do button get used? | live |
 | `phone_comm_fold_expanded` | a folded line Dark Army typed itself is opened in a phone chat | `kind` | The phone twin of `comm_fold_expanded`: are the folded lines ever opened on the phone? | live |
 | `phone_chief_talk_used` | a spoken line ends in the phone's Chief Agent chat: sent, picked as his question's option, answered in own words (`other`), kept in the field, empty or refused | `entry` (`chat` / `control` / `widget`), `mode` (`hold` / `tap` / `armed`), `outcome` | Do people talk to the Chief Agent from the phone, from where, and does a spoken pick land? | live |
-| `phone_reply_spoken` | the Chief Agent's reply to a spoken line, read aloud on the phone, ends | `ended` (`finished` / `stopped` / `barged` / `dismissed` / `replaced` / `expired` / `cancelled`), `cut`, `code`, `question`, `duration_seconds` | Same question as `reply_spoken`, on the phone. | live |
+| `phone_reply_spoken` | the Chief Agent's reply to a spoken line, read aloud on the phone, ends | `ended` (`finished` / `stopped` / `barged` / `dismissed` / `replaced` / `expired` / `cancelled`), `cut`, `code`, `question`, `duration_seconds` | Same question as `reply_spoken`, on the phone. | retired |
 | `phone_voice_asked` | a Siri phrase ends on the phone: "What needs me in Dark Army" answered, or "Ask Dark Army" sent, replied to or refused | `kind`, `outcome`, `duration_seconds` | Do people use Dark Army by voice, which phrase, and does an Ask get its reply spoken within the wait or end only as "sent"? | live |
 
 ### Review (mapped from the diary)
