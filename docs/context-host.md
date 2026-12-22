@@ -366,6 +366,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     (`BOB_COMPANION_LOG_LEVEL=DEBUG`, `BOB_PANEL_TRACE=1` via `launchctl
     setenv`, relaunch). Rare lines stay unconditional.
 
+    Away address and outage: `docs/transport-contract.md`.
+
     **The LAN door and the relay are two sealed doors under one contract**,
     in full in `docs/transport-contract.md`. What must hold:
     `_handle_lan_client` (`0.0.0.0:19875`, preference `lan_access`, default
@@ -612,7 +614,8 @@ the conservative fallback (`docs/agent-context.json`). `board.py`,
     0600 (`buzz-ledger.jsonl` among them), re-checked on a 60s interval
     rather than latched once per process
     (SQLite creates `history.db` on first connect, 0644, long after the first
-    call). `_restrict` never raises — a permission that could not be set is a
+    call). Tests: `refuse_real_state`.
+    `_restrict` never raises — a permission that could not be set is a
     log line, not a daemon that will not start. **Under pytest the whole
     directory moves**: `_home()` returns a temp folder when `running_under_pytest()`
     (`pytest` imported or `PYTEST_CURRENT_TEST` set), so every constant derived from it

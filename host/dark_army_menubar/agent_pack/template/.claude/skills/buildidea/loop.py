@@ -257,6 +257,21 @@ def fold_ledger(scratch):
     return dispatches, attempts
 
 
+def fold_seconds(scratch):
+    """`{gate: {"cpu", "wall", "runs"}}` over the ledger rows that carry
+    processor and wall seconds; a row without both figures folds to nothing."""
+    out = {}
+    for row in _rows(os.path.join(scratch, "ship-attempts.json")):
+        gate, cpu, wall = row.get("gate"), row.get("cpu_s"), row.get("wall_s")
+        if not gate or not all(isinstance(v, (int, float)) for v in (cpu, wall)):
+            continue
+        entry = out.setdefault(str(gate), {"cpu": 0, "wall": 0, "runs": 0})
+        entry["cpu"] = round(entry["cpu"] + cpu, 1)
+        entry["wall"] = round(entry["wall"] + wall, 1)
+        entry["runs"] += 1
+    return out
+
+
 def append_row(path, row):
     folder = os.path.dirname(path)
     os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -415,6 +430,7 @@ def close(args, env, out):
         "plan": args.plan,
         "dispatches": dispatches,
         "gate_attempts": attempts,
+        "gate_seconds": fold_seconds(args.scratch),
         "pre_existing": _count_lines(os.path.join(args.scratch, "pre-existing.txt")),
         "in_flight": _count_lines(os.path.join(args.scratch, "in-flight.txt")),
         "verify": args.verify,

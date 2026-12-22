@@ -58,6 +58,7 @@ def test_every_kind_has_a_sentence_case_here():
         "router_launch_refused", "local_split_changed",
         "chief_briefing_sent", "chief_card_started", "chief_card_reviewed",
         "chief_card_done", "chief_delegated", "handoff_action",
+            "chief_card_cancelled",
         "mission_tab_opened",
     }
     assert covered == set(KINDS)

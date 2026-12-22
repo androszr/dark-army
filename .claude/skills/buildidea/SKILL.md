@@ -21,7 +21,7 @@ description: >-
 
 Flow, plan mode: **interview → plan → deterministic preflight → file the card →
 close out**. Flow, implement mode: **implement → blind verify → bug scan →
-conditional integration review → conditional security review → handoff**. A brief's model comes from Dark
+conditional integration review → conditional security review → one full run → handoff**. A brief's model comes from Dark
 Army's **Agent models** setting, written into the brief by the agent pack; a
 brief with no `model:` line inherits the session's default.
 

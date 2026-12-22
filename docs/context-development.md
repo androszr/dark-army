@@ -59,12 +59,15 @@ In a card folder `gate.sh snapshot` links `host/.venv` to the main checkout's, f
 ```bash
 # Python tests (host daemon)
 cd host && .venv/bin/pytest -v
-# Across workers (dated figures in docs/ship-efficiency.md); one file runs plain. -m "not slow":
-# the fix loop's pytest-fast gate (tests/slow_tier.py).
+# Across workers; one file runs plain. Card fix loops run gate.sh run pytest-touched
+# (tools/touched_tests.py); the full suite runs once after review.
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
 
 # Venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
+
+Real state is fenced (`tests/state_fence.py`): patch a missing name from a
+`-p` plugin, never a `sitecustomize.py` importing the daemon.
 
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
 Agent gates run at low priority through `.claude/skills/buildidea/low-priority.sh`;

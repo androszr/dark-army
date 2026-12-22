@@ -1466,3 +1466,40 @@ async def test_a_spent_write_bucket_still_lets_keys_through_and_back(
                       {"action": "dismiss", "session_id": "s1"})
     answered = await _phone_receive(key, url, keys_refused["ctr"])
     assert answered["body"]["status"] == 200
+
+
+@pytest.mark.asyncio
+async def test_a_refused_address_is_a_bad_address_standing(
+        enforce_relay_address, monkeypatch):
+    monkeypatch.setattr(relay_client, "RETRY_SECONDS", 0.01)
+    monkeypatch.setattr(relay_client, "SUPERVISE_SECONDS", 0.01)
+    paths.RELAY_PATH.write_text(json.dumps(
+        {"url": "http://127.0.0.1:1", "channels": {}}))
+    relay.invalidate()
+    relay_pass_fake.store_secret()
+    assert relay.create_channel("dev-1")
+    conn = relay_client.RelayConnector(None)
+    conn.start()
+    try:
+        await _until(lambda: conn.health_snapshot().get("state")
+                     == "bad-address")
+    finally:
+        await conn.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_tick_that_raises_does_not_stop_the_supervisor(monkeypatch):
+    monkeypatch.setattr(relay_client, "SUPERVISE_SECONDS", 0.01)
+    ticks = []
+
+    def boom():
+        ticks.append(1)
+        raise RuntimeError("tick")
+
+    conn = relay_client.RelayConnector(None)
+    conn.on_tick = boom
+    conn.start()
+    try:
+        await _until(lambda: len(ticks) >= 3)
+    finally:
+        await conn.stop()

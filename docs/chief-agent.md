@@ -227,6 +227,64 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   `docs/speed-up.md`; a start queues a `⏩` line and an end a `⏹` line for his
   next briefing (`_chief_note`).
 
+## Cancelling a card
+
+**`dark_army_cancel_card`** (`chief_cancel_request`, `daemon_chief_cancel.py`,
+`card_id` and `persons_word`, both required, Claude only, listed last) is his
+alone: `CHIEF_ONLY_REFUSAL` for any other session, `WORD_REFUSAL` without the
+person's words (cut to `MAX_WORD_CHARS`). The kill switch does not stop it: it
+only ever ends work. The session is proved by the channel's secret, and the
+channel waits `CANCEL_CALL_TIMEOUT` for the answer. Dark Army looks at the card
+again at that moment and does one thing per look, at most four looks; a second
+cancel of the same card while one runs is refused.
+
+| The card now | What happens |
+|---|---|
+| merged | refused: cancelling cannot undo it |
+| merging, in a merge line's batch, or in review / approved | refused, nothing stopped |
+| a goal or loop card In progress | refused: pause it by moving it to Backlog |
+| part of a batch with a member still waiting in Backlog, or with its own agent live | refused, naming how many cards share the agent |
+| its planner shared by a planning batch, a sibling still being planned with no session yet | refused, naming how many cards share it |
+| its agent (or planner) named by another card | refused, naming how many cards share it |
+| queued, or waiting for Review & merge | `unqueue_card`, look again |
+| starting, with no session yet | waited for, at most `CANCEL_SETTLE_SECONDS` (20), then refused |
+| running, or being planned | the agent is stopped, look again |
+| anything else | put down |
+
+**Stopping** reads the session again right before the act, closes its terminal
+(`_close_session_terminal`, never as the person's own press, which would file
+the card Done), falls back to `stop_session_recorded` where it owns no window,
+and waits at most 10 s for the process to go; if it does not, the card is left
+as it is. A process that cannot be read (macOS raises `SystemError` from
+`cmdline()` on an exiting one) is not yet known: it is looked at again, never
+read as gone, and a signal that could not read it first is tried again. An open permission prompt is not answered: it ends with the session.
+
+**Put down** is one `reset_card` write: Prep, no session, no queue place, no
+`start_when_planned`. The plan, branch and folder stay, and no commit is made
+for the stopped agent. The thread gets "Cancelled by the Chief Agent on your
+word: …". The diary keeps the words under `persons_word`, which no reader gets.
+A finished batch card with no live agent keeps its batch mark and is cancelled
+like any other. For a card with a branch of its own, the answer to him says what
+it was, that nothing was merged and what is left of the branch, and the note
+ends "Nothing was merged." A card with no branch ran in the project folder, so
+neither says nothing was merged: for a Done card, anything it committed is
+already on that folder's branch and nothing was undone; for a card whose agent
+ran, its edits stay in that folder.
+
+**Not taken up again.** The id goes into `cancelled` (`{card id: epoch}`, the
+newest 64, in `chief-lines.json`, `{}` when absent, ignored by an older build).
+The idle-Lead line, the question-queue card sweep and a speed-up's planning
+leave those cards alone until a card leaves Prep, is refined or is deleted: a
+press by anybody takes it up again. A goal's card keeps its `goal_id`; its
+pilot may move it back, and the thread note says why it should not.
+A `ready` item naming the card (a plan to start, a merge, a design) leaves the
+person's question queue with the cancel.
+
+**The Lead following it is told at once**: the coordination record and the
+card's waiting milestones are dropped, and one `cancelled` milestone goes first
+in the Lead's line, typed mid-turn. A full line does not refuse it: it sits
+over `chief.MAX_QUEUED_PER_TAB`.
+
 ## What a hand-off may do
 
 On the person's word (20 Dec 2026), a Lead Agents tab carrying a live
@@ -319,6 +377,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
 | `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
+| `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 
 A record's marks are written only once the tab's line took the milestone,
 so a full line loses nothing; it is handed over on a later pass. A STOP
@@ -393,6 +452,7 @@ never wakes itself.
 | ❓ | a delegate's question for the person (urgent) |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
 | ⏏ | a card run holds a run place with no work (`Held run places`) |
+| ⧗ | a message for a Lead has waited more than five minutes, and why (`Held lines say why`, urgent) |
 | ⏸ | a Lead Agents tab idles while Prep ideas wait unplanned (`Idle Leads`) |
 | ⏩ | a speed-up started (Dark Army's own line, urgent) |
 | ⏹ | a speed-up ended, and why (Dark Army's own line, urgent) |
@@ -407,13 +467,27 @@ stays gathered for the next tick: a delegate's `↩` or `❓` on the pass that
 sees it (`AT_ONCE_MARKS`), other urgent lines at most once a minute
 (`URGENT_SECONDS`), the rest every ten minutes (`DIGEST_SECONDS`), at most 24
 lines (`MAX_LINES`) and `BRIEFING_CHARS` (1,900) characters, under the typed
-line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⚠ ⏏ ⏸`), the rest counted as
+line's 2,000: needs-you lines first (`❓ ↩ ⏳ ⛔ ⧗ ⚠ ⏏ ⏸`), the rest counted as
 "… and N more" (21 Dec 2026: 111 `−` lines made every briefing too long to
 type, the gathered lines only grew, and a delegate's answer never arrived).
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. Diary `chief_briefing_sent`, with
 `state` (`urgent` or `digest`) and `count`. This is the daemon's seventh
 place of acting on a session (`docs/context-host.md`).
+
+**Held lines say why** (`⧗`, 22 Dec 2026). The delivery task notes why it
+cannot type a tab's line (`state["holds"][tab] = {why, since}`, memory only;
+`since` moves when the reason changes, except between `loop` and `turn`, which
+are one unended turn, and a delivery clears it).
+`chief.held_why` picks the first that fits: `clearing`, `gone`, `prompt`,
+`question`, `limit`, `answer` (the last answer not yet taken), `loop` (the
+turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
+has waited `chief.HELD_LINE_SECONDS` (300) he gets one urgent line, and one
+more `HELD_LINE_AGAIN_SECONDS` (1800) later; a delivery starts a new spell. It
+says how long, how many messages, why, the oldest's first words and, for `loop`
+and `turn`, that a hand-off with `replaces` reaches the tab now. The same
+reason, shorter, rides `Leads now` and each waiting item's `why` on the Mac and
+the phone. It types nothing into any session.
 
 **Idle Leads** (`⏸`, 21 Dec 2026). A Lead Agents tab on Claude is idle when
 its turn is over (`_delegate_ready(addressed=True)`, a parked turn included),
@@ -602,6 +676,8 @@ prompt keeps its name.
 - `chief_card_reviewed`.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
+- `chief_card_cancelled` (`was`, `outcome`) and `chief_held_line_noted`
+  (`why`, `minutes`, `count`).
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).

@@ -3,9 +3,9 @@
 guard that keeps it honest. A pytest plugin, registered by ``conftest.py``.
 
 The full suite stays the default: a bare ``pytest`` runs every test, and CI
-and the verifier run nothing else. The fast tier is the implementer's
-``pytest-fast`` gate, used in the fix loop after a red full run and run with
-``--dist load``, an explicit opt-in::
+does nothing else. The fast tier is no longer a card's fix-loop gate (that is
+the touched run, ``gate.sh run pytest-touched``); it stays an explicit opt-in
+by hand, with ``--dist load``::
 
     cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m "not slow"
 
@@ -112,6 +112,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_swift_build.py",
     "test_taste_planning.py",
     "test_tests_first.py",
+    "test_touched_tests.py",
     "test_work_record_api.py",
     "test_worker_share.py",
     "test_worktree_copies.py",
