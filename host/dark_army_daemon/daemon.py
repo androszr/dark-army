@@ -2041,6 +2041,8 @@ class _HookStep(NamedTuple):
     #: A prompt Claude Code submitted by itself (a helper's hand-back, a
     #: background task's result), the hook handler's `machine_prompt`.
     machine_prompt: bool = False
+    #: `SessionStart`'s `source` (`startup`, `resume`, `compact`, `clear`).
+    source: str = ""
 
 
 class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
@@ -2661,6 +2663,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # the board on every agents push.
         self._manual_due_seen: dict = {}
         self._needs_you_seen: dict = {}
+        self._being_worked_seen: dict = {}
         # A card's parked decision already buzzed the phone: card id ->
         # (fingerprint of the question, flagged-at). Memory only — the buzz
         # fires on the flag, never on a snapshot, so a restart re-arms
@@ -3932,12 +3935,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._cancel_card_grace(session_id)
         # The state the session held before this Stop's own step moves it, so
         # a re-check that finds it parked can put it back.
-        prior = (self._session_states.get(session_id) or {}).get("state")
+        before = self._session_states.get(session_id) or {}
+        prior = before.get("state")
+        prior_snag = bool(before.get("tool_snag"))
         tasks = self.__dict__.setdefault("_grace_tasks", set())
 
         def fire() -> None:
             graces.pop(session_id, None)
-            task = loop.create_task(self._grace_recheck(session_id, msg, prior))
+            task = loop.create_task(
+                self._grace_recheck(session_id, msg, prior, prior_snag))
             tasks.add(task)  # a reference, or the task may be collected
             task.add_done_callback(tasks.discard)
 
@@ -3945,7 +3951,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         return True
 
     async def _grace_recheck(self, session_id: str, msg: dict,
-                             prior: Optional[str] = None) -> None:
+                             prior: Optional[str] = None,
+                             prior_snag: bool = False) -> None:
         """The one more look: the same parking rungs and the transcript's
         quiet read, then the card through `_raise_card` as ever. A session
         forgotten meanwhile raises nothing. Withholds or delays, never acts
@@ -3961,6 +3968,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # A parked turn keeps the state it had (`_step_add`).
             if prior and entry.get("state") in ("idle", "confused"):
                 entry["state"] = prior
+                # The mark goes back with the state it qualifies.
+                if prior_snag:
+                    entry["tool_snag"] = True
             entry["turn_parked_at"] = time.time()
             self._keep_parked_turn(session_id, msg, parked)
         elif quiet:
@@ -4285,6 +4295,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             msg.get("agent_id", ""), msg.get("tool_name", ""),
             pid=incoming_pid, parked=bool(parked), quiet=quiet,
             subagent_type=msg.get("subagent_type", ""),
+            source=str(msg.get("source") or ""),
             # What started this session, stamped into its environment at the
             # spawn and carried on **every** message the way `key` is — a
             # `SessionStart` sent while the daemon was restarting is dropped
@@ -4692,6 +4703,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         before = state.get("state")
         state["state"] = ("confused" if hook == "Notification" and not quiet
                           else "idle")
+        # The turn is over, whatever failed during it.
+        state.pop("tool_snag", None)
         # The eviction clock restarts here, or a long-held turn would be
         # forgotten the moment it settled.
         state["last_event_monotonic"] = time.monotonic()
@@ -7666,6 +7679,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         agent_id: str = "", tool_name: str = "", pid: Optional[int] = None,
         parked: bool = False, quiet: bool = False, subagent_type: str = "",
         origin_stamp: str = "", machine_prompt: bool = False,
+        source: str = "",
     ) -> bool:
         """Apply one hook event to the state Dark Army keeps for `session_id`.
 
@@ -7697,7 +7711,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         step = _HookStep(hook=hook, agent_id=agent_id, tool_name=tool_name,
                          parked=parked, quiet=quiet, subagent_type=subagent_type,
                          now=time.time(), now_mono=time.monotonic(),
-                         machine_prompt=machine_prompt)
+                         machine_prompt=machine_prompt, source=source)
         apply = self._STATE_STEPS.get(event)
         if apply is not None and apply(self, session_id, step) is False:
             return False
@@ -7755,6 +7769,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # The origin survives the replacement, so a second SessionStart
         # cannot re-attribute a session that already said where it is from.
         fresh = {"state": "registered", "last_event": step.now, "prompted": False}
+        # A reload is not a new turn: `registered` after a resume, or after
+        # compacting a session whose turn was over, must not read as open
+        # (`being_worked`). Compaction in mid-turn stays open.
+        source = getattr(step, "source", "")
+        if source == "resume" or (
+                source == "compact"
+                and board_queue.turn_closed(self._session_states.get(session_id))):
+            fresh["turn_closed"] = True
         kept = (self._session_states.get(session_id) or {}).get("origin")
         if kept:
             fresh["origin"] = kept
@@ -7830,6 +7852,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # A tool that failed outright is a snag, lighter than an API error,
         # and raises no card. Never creates a session.
         self._enter_state(session_id, "confused", step.tool_name, step.now, create=False)
+        # The turn goes on: the one mark that tells this `confused` from an
+        # idle reminder's (`board_queue.being_worked`).
+        entry = self._session_states.get(session_id)
+        if entry is not None:
+            entry["tool_snag"] = True
 
     def _step_compact(self, session_id: str, step) -> None:
         self._touch_session(session_id, step.now)
@@ -7853,6 +7880,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             entry["state"] = "idle"
         elif step.hook == "Notification":
             entry.pop("turn_parked_at", None)
+            entry.pop("tool_snag", None)
             entry["state"] = "confused"
         elif step.hook == "StopFailure":
             entry.pop("turn_parked_at", None)

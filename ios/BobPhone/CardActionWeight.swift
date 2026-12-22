@@ -17,7 +17,10 @@ import Foundation
 /// included - and those draw dim; without the offer the column's verb stays
 /// primary, so an absent Answer promotes nothing. A Prep card whose
 /// refinement found nothing to plan (`deleteOffered`, the daemon's
-/// `no_work_due`) outlines Delete first, ahead of Answer and Refine. Foundation only, column ids as the daemon's plain strings,
+/// `no_work_due`) outlines Delete first, ahead of Answer and Refine. An In
+/// progress card somebody is still working on (`working`, the daemon's
+/// `being_worked`) outlines Answer where offered and nothing else: Done is
+/// the primary again once the turn is over. Foundation only, column ids as the daemon's plain strings,
 /// so the phone compiles the same block with no panel column type in reach.
 enum CardActionWeight {
     enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete }
@@ -30,14 +33,17 @@ enum CardActionWeight {
                         reviewMergeOffered: Bool = false,
                         fixOffered: Bool = false,
                         answerOffered: Bool = false,
-                        deleteOffered: Bool = false) -> Verb? {
+                        deleteOffered: Bool = false,
+                        working: Bool = false) -> Verb? {
         switch column {
         case "prep":
             if deleteOffered { return .delete }
             if answerOffered { return .answer }
             return kind == "scout" ? .start : .refine
         case "backlog": return answerOffered ? .answer : .start
-        case "in_progress": return answerOffered ? .answer : .done
+        case "in_progress":
+            if answerOffered { return .answer }
+            return working ? nil : .done
         case "done":
             if fixOffered { return .fix }
             return reviewMergeOffered ? .reviewMerge : nil
@@ -49,9 +55,31 @@ enum CardActionWeight {
                           reviewMergeOffered: Bool = false,
                           fixOffered: Bool = false,
                           answerOffered: Bool = false,
-                          deleteOffered: Bool = false) -> Bool {
+                          deleteOffered: Bool = false,
+                          working: Bool = false) -> Bool {
         primary(column: column, kind: kind, reviewMergeOffered: reviewMergeOffered,
                 fixOffered: fixOffered, answerOffered: answerOffered,
-                deleteOffered: deleteOffered) == verb
+                deleteOffered: deleteOffered, working: working) == verb
+    }
+
+    /// Whether the daemon says this card's assistant has stopped, which is
+    /// what offers a new Done. A missing field (an older Mac) offers none.
+    static func turnOver(beingWorked: Bool?) -> Bool { beingWorked == false }
+
+    /// Whether the phone's Done & close is armed then confirmed: a live
+    /// link is a terminal the press closes.
+    static func closeArms(linkState: String) -> Bool { linkState == "live" }
+
+    /// The SF Symbol that stands for a verb where a row draws it as an icon.
+    static func icon(_ verb: Verb) -> String {
+        switch verb {
+        case .start, .startHere: return "play.fill"
+        case .refine: return "wand.and.stars"
+        case .done: return "checkmark"
+        case .answer: return "arrowshape.turn.up.left"
+        case .reviewMerge: return "arrow.triangle.merge"
+        case .fix: return "wrench.and.screwdriver"
+        case .delete: return "trash"
+        }
     }
 }

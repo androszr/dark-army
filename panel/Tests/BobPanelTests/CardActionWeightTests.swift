@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import BobPanel
 
@@ -136,5 +137,43 @@ final class CardActionWeightTests: XCTestCase {
         XCTAssertEqual(CardActionWeight.primary(column: "backlog", kind: "scout"), .start)
         XCTAssertEqual(CardActionWeight.primary(column: "in_progress", kind: "scout"), .done)
         XCTAssertNil(CardActionWeight.primary(column: "done", kind: "scout"))
+    }
+
+    /// While somebody is still working a card, In progress outlines Answer
+    /// where it is offered and nothing else; no other column reads it.
+    func testAWorkedOnCardOffersNoDone() {
+        XCTAssertNil(CardActionWeight.primary(column: "in_progress", working: true))
+        XCTAssertNil(CardActionWeight.primary(column: "in_progress", kind: "scout", working: true))
+        XCTAssertFalse(CardActionWeight.isPrimary(.done, column: "in_progress", working: true))
+        XCTAssertEqual(CardActionWeight.primary(column: "in_progress", answerOffered: true,
+                                                working: true), .answer)
+        XCTAssertEqual(CardActionWeight.primary(column: "in_progress", working: false), .done)
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", working: true), .refine)
+        XCTAssertEqual(CardActionWeight.primary(column: "prep", deleteOffered: true,
+                                                working: true), .delete)
+        XCTAssertEqual(CardActionWeight.primary(column: "backlog", working: true), .start)
+        XCTAssertNil(CardActionWeight.primary(column: "done", working: true))
+    }
+
+    func testEveryVerbHasASymbolThatExists() {
+        for verb in verbs + [.delete] {
+            let name = CardActionWeight.icon(verb)
+            XCTAssertNotNil(NSImage(systemSymbolName: name, accessibilityDescription: nil),
+                            "\(verb) \(name)")
+        }
+        XCTAssertEqual(CardActionWeight.icon(.done), "checkmark")
+        XCTAssertEqual(CardActionWeight.icon(.answer), "arrowshape.turn.up.left")
+        XCTAssertEqual(CardActionWeight.icon(.startHere), CardActionWeight.icon(.start))
+    }
+
+    /// Only a reading of "stopped" offers a new Done: nil (an older Mac)
+    /// never does, on the window or on the phone.
+    func testAMissingReadingNeverOffersDone() {
+        XCTAssertFalse(CardActionWeight.turnOver(beingWorked: nil))
+        XCTAssertFalse(CardActionWeight.turnOver(beingWorked: true))
+        XCTAssertTrue(CardActionWeight.turnOver(beingWorked: false))
+        XCTAssertTrue(CardActionWeight.closeArms(linkState: "live"))
+        XCTAssertFalse(CardActionWeight.closeArms(linkState: "ended"))
+        XCTAssertFalse(CardActionWeight.closeArms(linkState: ""))
     }
 }
