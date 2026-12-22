@@ -30,6 +30,7 @@ struct ProfileView: View {
 
     @State private var confirmingForget = false
     @State private var confirmingKeyRemoval = false
+    @State private var showingNewLook = false
     /// The key being typed, cleared the moment it is saved. Never read back
     /// from the store into this field.
     @State private var keyDraft = ""
@@ -230,11 +231,23 @@ struct ProfileView: View {
                 row(label: "design system", value: "colours, type and controls")
             }
             .profileRow()
+            // The redesign's shared parts, working on made-up data, to judge
+            // on the phone before any screen changes.
+            DecryptButton {
+                showingNewLook = true
+            } label: {
+                row(label: "new look", value: "glass, colours and controls")
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens a sample page")
+            .profileRow()
 
             forgetButton
                 .profileRow()
         }
         .listStyle(.plain)
+        .fullScreenCover(isPresented: $showingNewLook) { NewLookView() }
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
         .onAppear { PhoneAnalytics.shared.pushOverlay("profile") }

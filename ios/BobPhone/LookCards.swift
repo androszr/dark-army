@@ -1,0 +1,310 @@
+import SwiftUI
+
+// The new look's content: solid, never glass.
+
+struct LookCard<Content: View>: View {
+    private let needsYou: Bool
+    private let content: Content
+
+    init(needsYou: Bool = false, @ViewBuilder content: () -> Content) {
+        self.needsYou = needsYou
+        self.content = content()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Look.Size.edge)
+            .background {
+                ZStack {
+                    shape.fill(Look.card)
+                    if needsYou { LookNeedsWash().clipShape(shape) }
+                }
+            }
+            .lookContrastEdge(shape)
+    }
+}
+
+/// The soft coral that marks a card waiting for the person.
+private struct LookNeedsWash: View {
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        LinearGradient(colors: [Look.needsSoft.color(in: environment), .clear],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A list row: a glyph, a title, a line under it, and a chevron where a press
+/// opens something.
+struct LookRow: View {
+    static let iconSide: CGFloat = 36
+
+    private let symbol: String
+    private let title: String
+    private let detail: String
+    private let opens: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(symbol: String, title: String, detail: String, opens: (() -> Void)? = nil) {
+        self.symbol = symbol
+        self.title = title
+        self.detail = detail
+        self.opens = opens
+    }
+
+    var body: some View {
+        if let opens {
+            DecryptButton(action: opens) { face }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens")
+        } else {
+            face
+        }
+    }
+
+    private var face: some View {
+        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: Look.Size.gap) {
+            Image(systemName: symbol)
+                .accessibilityHidden(true)
+                .lookFont(.body, .semibold)
+                .foregroundStyle(Look.accent)
+                .padding(4)
+                .frame(minWidth: Self.iconSide, minHeight: Self.iconSide)
+                .background(RoundedRectangle(cornerRadius: Look.Radius.icon, style: .continuous)
+                    .fill(Look.accentSoft))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .lookFont(.strong)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if opens != nil, !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "chevron.right")
+                    .accessibilityHidden(true)
+                    .lookFont(.fine, .semibold)
+                    .foregroundStyle(Look.subtle)
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: Look.Size.row, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One answer to a question.
+struct LookOption: Identifiable, Equatable {
+    let id: String
+    var label: String
+    var detail: String
+    var recommended: Bool
+
+    init(id: String, label: String, detail: String, recommended: Bool) {
+        self.id = id
+        self.label = label
+        self.detail = detail
+        self.recommended = recommended
+    }
+}
+
+struct LookOptionButton: View {
+    enum Drawn { case filled, plain, chosen, steppedBack }
+
+    let option: LookOption
+    let look: Drawn
+    var checked = false
+    let action: () -> Void
+    @Environment(\.signalOnGlass) private var onGlass
+
+    /// The first recommended option is filled; a second is drawn plain. Once
+    /// one is chosen it wears a check mark and the others step back.
+    static func look(of option: LookOption, in options: [LookOption],
+                     chosen: String?) -> Drawn {
+        let filled = options.first { $0.recommended }?.id == option.id
+        guard let chosen else { return filled ? .filled : .plain }
+        if chosen != option.id { return .steppedBack }
+        return filled ? .filled : .chosen
+    }
+
+    private var ink: LookColor {
+        switch look {
+        case .filled: return Look.accentInk
+        case .plain, .chosen: return Look.text
+        case .steppedBack: return Look.muted
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
+        let face = DecryptButton(action: action) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.label)
+                        .lookFont(.strong)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !option.detail.isEmpty {
+                        Text(option.detail)
+                            .lookFont(.fine)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if checked {
+                    Image(systemName: "checkmark")
+                        .accessibilityHidden(true)
+                        .lookFont(.strong)
+                }
+            }
+            .foregroundStyle(ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: Look.Size.main)
+            .background { ground(shape) }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(checked ? .isSelected : [])
+        if look == .filled {
+            face
+        } else {
+            face.lookContrastEdge(shape)
+        }
+    }
+
+    @ViewBuilder
+    private func ground(_ shape: RoundedRectangle) -> some View {
+        switch look {
+        case .filled: shape.fill(Look.accent)
+        case .plain: shape.fill(onGlass ? Look.glassFill : Look.raised)
+        case .chosen: shape.fill(Look.accentSoft)
+        case .steppedBack: shape.strokeBorder(Look.line, lineWidth: 1)
+        }
+    }
+}
+
+struct LookQuestionCard: View {
+    private let face: String
+    private let who: String
+    private let place: String
+    private let question: String
+    private let options: [LookOption]
+    private let other: String
+    private let chosen: String?
+    private let pick: (LookOption) -> Void
+    private let writeOwn: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(face: String, who: String, place: String, question: String,
+         options: [LookOption], other: String = "Something else…", chosen: String? = nil,
+         pick: @escaping (LookOption) -> Void, writeOwn: (() -> Void)? = nil) {
+        self.face = face
+        self.who = who
+        self.place = place
+        self.question = question
+        self.options = options
+        self.other = other
+        self.chosen = chosen
+        self.pick = pick
+        self.writeOwn = writeOwn
+    }
+
+    var body: some View {
+        LookCard(needsYou: true) {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 10) {
+                    LookFace(slug: face, state: .needsYou)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(who)
+                            .lookFont(.strong)
+                            .foregroundStyle(Look.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(place)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Text(question)
+                    .lookFont(.lead)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(spacing: 8) {
+                    ForEach(options) { option in
+                        LookOptionButton(option: option,
+                                         look: LookOptionButton.look(of: option, in: options,
+                                                                     chosen: chosen),
+                                         checked: chosen == option.id) { pick(option) }
+                    }
+                    if let writeOwn {
+                        LookOptionButton(option: LookOption(id: "other", label: other,
+                                                            detail: "", recommended: false),
+                                         look: chosen == nil || chosen == "other"
+                                            ? .plain : .steppedBack,
+                                         checked: chosen == "other", action: writeOwn)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A page with nothing on it, and the one thing to do about that.
+struct LookEmptyPage: View {
+    static let discSide: CGFloat = 84
+
+    private let symbol: String
+    private let title: String
+    private let detail: String
+    private let verb: LookVerb?
+
+    init(symbol: String, title: String, detail: String, verb: LookVerb? = nil) {
+        self.symbol = symbol
+        self.title = title
+        self.detail = detail
+        self.verb = verb
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol)
+                .accessibilityHidden(true)
+                .lookFont(.headline, .regular)
+                .foregroundStyle(Look.accent)
+                .padding(Look.Size.edge)
+                .frame(minWidth: Self.discSide, minHeight: Self.discSide)
+                .background(Circle().fill(Look.card))
+                .lookContrastEdge(Circle())
+            Text(title)
+                .lookFont(.lead)
+                .foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(detail)
+                .lookFont(.body)
+                .foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let verb {
+                LookVerbButton(verb: verb)
+                    .padding(.top, Look.Size.gap)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
