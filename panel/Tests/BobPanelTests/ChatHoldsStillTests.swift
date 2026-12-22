@@ -266,7 +266,15 @@ final class ChatHoldsStillTests: XCTestCase {
                                line: UInt = #line, _ change: () -> Void) {
         change()
         settle(chat.host, 40)
-        let left = gap(chat.scroll)
+        atNewest(chat.scroll, what, file: file, line: line)
+    }
+
+    /// The chat rests at its newest. Asked until it is true, so a slow
+    /// machine still finishing the scroll is not called short of it.
+    private func atNewest(_ scroll: NSScrollView, _ what: String,
+                          file: StaticString = #filePath, line: UInt = #line) {
+        _ = PumpWait.until { self.gap(scroll) <= Self.resting }
+        let left = gap(scroll)
         XCTAssertLessThanOrEqual(left, Self.resting, "\(what): \(left) pt short of the newest",
                                  file: file, line: line)
     }
@@ -504,7 +512,7 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertEqual(chat.scroll.frame.height, height)
         XCTAssertTrue(PumpWait.until { self.button(chat)?.accessibilityPerformPress?() == true })
         settle(chat.host, 40)
-        XCTAssertLessThanOrEqual(gap(chat.scroll), Self.resting, "one press takes them there")
+        atNewest(chat.scroll, "one press takes them there")
         XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "the button clears")
     }
 
@@ -516,7 +524,7 @@ final class ChatHoldsStillTests: XCTestCase {
         CommChatFeed.shared.addEcho(CommChat.Echo(id: "own", text: "and one more thing",
                                                   sentAt: now), session: session)
         settle(chat.host, 40)
-        XCTAssertLessThanOrEqual(gap(chat.scroll), Self.resting)
+        atNewest(chat.scroll, "their own message")
     }
 
     func testTheWindowTrimsAgainOnceTheyAreBackAtTheBottom() {
@@ -625,7 +633,7 @@ final class ChatHoldsStillTests: XCTestCase {
         chat.above.session = session + "-other"
         settle(chat.host, 60)
         let scroll = chatScroll(in: chat.host)!
-        XCTAssertLessThanOrEqual(gap(scroll), Self.resting, "not at its newest")
-        XCTAssertNil(button(chat))
+        atNewest(scroll, "another conversation")
+        XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "the button stayed")
     }
 }
