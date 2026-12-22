@@ -9,6 +9,11 @@ daemon owns what is published and when (`docs/transport-contract.md`,
 #: to skip a relay redeploy or a Wi-Fi change.
 AWAY_OUTAGE_SECONDS = 300.0
 
+#: How long this Mac must have been back online before the held notice goes
+#: out: longer than one mailbox poll and its retry, so a link that was down
+#: only because the Mac was offline answers first and nobody is told.
+NOTICE_SETTLE_SECONDS = 60.0
+
 _CAUSES = {
     "no_answer": "The relay is not answering",
     "refused": "The relay refuses this Mac's password or clock",

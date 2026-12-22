@@ -612,12 +612,6 @@ struct RelayHealth: Decodable, Hashable {
     var isFailing: Bool { state == "failing" }
 }
 
-/// The phone-pairing boundary, as the panel is shown it.
-///
-/// `available` is a **field, not an inference**. An older daemon sends no
-/// `devices` section at all, and this struct's default has `available =
-/// false` — so "the daemon did not say" and "no phones are paired" stay
-/// different answers. That is `Enrollment.available`'s argument exactly.
 /// The away link's outage, the daemon's judgement (`away_outage.py`): the
 /// panel draws it and applies no threshold of its own.
 struct AwayOutage: Decodable, Hashable {
@@ -637,6 +631,12 @@ struct AwayOutage: Decodable, Hashable {
     }
 }
 
+/// The phone-pairing boundary, as the panel is shown it.
+///
+/// `available` is a **field, not an inference**. An older daemon sends no
+/// `devices` section at all, and this struct's default has `available =
+/// false` — so "the daemon did not say" and "no phones are paired" stay
+/// different answers. That is `Enrollment.available`'s argument exactly.
 struct Devices: Decodable {
     var available = false
     var lanEnabled = false

@@ -186,8 +186,34 @@ def test_the_notice_waits_while_the_mac_is_offline(daemon):
     assert "away_outage" in daemon.devices_snapshot()
     daemon._vitals = {"available": True, "online": True}
     daemon._on_relay_tick()
+    assert daemon.observer.rows == []  # the link gets its chance to answer
+    daemon._away_offline_at -= away_outage.NOTICE_SETTLE_SECONDS
+    daemon._on_relay_tick()
     daemon._on_relay_tick()
     assert len(daemon.observer.rows) == 1
+
+
+def test_an_outage_raised_just_after_the_mac_is_back_waits_too(daemon):
+    daemon._vitals = {"available": True, "online": False}
+    daemon._relay_connector.health = _failing(295)
+    daemon._on_relay_tick()
+    daemon._vitals = {"available": True, "online": True}
+    daemon._relay_connector.health = _failing(301)
+    daemon._on_relay_tick()
+    assert "away_outage" in daemon.devices_snapshot()
+    assert daemon.observer.rows == []
+
+
+def test_an_outage_that_was_only_this_mac_offline_sends_no_notice(daemon):
+    daemon._vitals = {"available": True, "online": False}
+    daemon._relay_connector.health = _failing(301)
+    daemon._on_relay_tick()
+    daemon._vitals = {"available": True, "online": True}
+    daemon._on_relay_tick()
+    daemon._relay_connector.health = {"state": "ok"}
+    daemon._on_relay_tick()
+    assert daemon.observer.rows == []
+    assert "away_outage" not in daemon.devices_snapshot()
 
 
 def test_the_notice_never_reaches_the_phone_leg(daemon, monkeypatch):

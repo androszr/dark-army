@@ -962,7 +962,7 @@ and publishes `devices.away_outage` (`reason`, `line`, `since`) on a change
 only. It leaves when the link answers or Away access goes off. While the
 socket lane is `ok` the line says only that notifications are not reaching the
 phone. One Mac notice per outage (`on_alerts`, `kind` `notice`), held while
-the vitals say offline and never sent down the phone leg.
+the vitals say offline and for `NOTICE_SETTLE_SECONDS` (60) after, and never sent down the phone leg.
 
 How the phone chooses its route once it knows it is away — relay-first for writes, the direct walk's probe length, the cold-launch seed — is the phone's own rule and lives in `docs/phone-contract.md`. While the socket lane is open the phone sends every request down the socket first and falls the same request through to this mailbox; the rule is `docs/phone-contract.md`'s too.
 

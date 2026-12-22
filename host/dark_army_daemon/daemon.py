@@ -2416,6 +2416,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # dict is rebound whole, never mutated: it is read off the loop.
         self._away_outage: Optional[dict] = None
         self._away_notice_pending = False
+        # Monotonic: the last tick that saw this Mac offline, or None.
+        self._away_offline_at: Optional[float] = None
         # Stepped by every `set_remote_access`; the off-apply re-reads it
         # after each await and bails when a later stash has moved it.
         self._remote_access_generation = 0
@@ -16824,6 +16826,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
     def _on_relay_tick(self) -> None:
         """On the loop, from the relay supervisor: publish the away link's
         outage on a change only, and send its one Mac notice. No I/O."""
+        if (self.__dict__.get("_vitals") or {}).get("online") is False:
+            # Noted before any outage: one raised just after the Mac is back
+            # waits too.
+            self._away_offline_at = time.monotonic()
         connector = self._relay_connector
         health = (connector.health_snapshot()
                   if connector is not None and self.remote_access_enabled
@@ -16851,13 +16857,16 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             "reason": verdict["reason"], "notice": sent})
 
     def _send_away_notice(self) -> bool:
-        """The outage's one Mac notice, held while this Mac is offline. Straight
+        """The outage's one Mac notice, held while this Mac is offline and for
+        `away_outage.NOTICE_SETTLE_SECONDS` after it is back. Straight
         to the observers: never `_undelivered` or the phone leg, which go
         through the link that is down."""
         outage = self._away_outage
         if not self._away_notice_pending or outage is None:
             return False
-        if (self.__dict__.get("_vitals") or {}).get("online") is False:
+        offline_at = self._away_offline_at
+        if (offline_at is not None and time.monotonic() - offline_at
+                < away_outage.NOTICE_SETTLE_SECONDS):
             return False
         if not self._observers_implementing("on_alerts"):
             return False
