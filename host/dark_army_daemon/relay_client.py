@@ -181,6 +181,15 @@ ACTIVITY_ACTION_KEYS = ("request_id",)
 #: the card reads its kind word as before.
 ACTIVITY_ASK_KEYS = ("tool_class",)
 ACTIVITY_TOOL_CLASSES = ("bash", "edit", "write", "web", "mcp", "other")
+#: The question queue's three closed fields on the fleet card: a count, the
+#: first blocking item's asker kind and its stamp. Pinned equal to
+#: `live_activity.QUEUE_KEYS` / `QUEUE_SOURCES` by `test_live_activity_queue.py`.
+#: Each is joined only when it has the right shape and is otherwise dropped,
+#: never refused; a relay that predates them drops them too.
+ACTIVITY_QUEUE_KEYS = ("queue_count", "queue_top_source", "queue_top_since")
+ACTIVITY_QUEUE_SOURCES = ("delegate", "card", "chief")
+_QUEUE_COUNT_MAX = 99
+_QUEUE_SINCE_MAX = 4102444800
 #: A count or a token figure above this is clamped, not sent raw.
 _FLEET_INT_MAX = 999999
 #: The mailbox's own word for "this route is not wired up yet" — answered
@@ -990,6 +999,18 @@ class RelayConnector:
             cost = _fleet_usd(body.get(field))
             if cost is not None:
                 fields[field] = cost
+        # The queue's closed summary: right shape or dropped, never refused.
+        count = body.get("queue_count")
+        if (isinstance(count, int) and not isinstance(count, bool)
+                and 0 <= count <= _QUEUE_COUNT_MAX):
+            fields["queue_count"] = count
+        top = body.get("queue_top_source")
+        if isinstance(top, str) and top in ACTIVITY_QUEUE_SOURCES:
+            fields["queue_top_source"] = top
+        stamp = body.get("queue_top_since")
+        if (isinstance(stamp, int) and not isinstance(stamp, bool)
+                and 0 <= stamp <= _QUEUE_SINCE_MAX):
+            fields["queue_top_since"] = stamp
         carried_fleet = any(key in fields for key in ACTIVITY_FLEET_KEYS)
         payload = json.dumps(fields).encode("utf-8")
         post = f"{url}/api/push?ch={relay.channel_id(key)}"

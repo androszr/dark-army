@@ -6,13 +6,16 @@ import Foundation
 /// Compiled into the app, the widget extension and the widget tests.
 ///
 /// Foundation + ActivityKit only. The content state is the closed set of
-/// at most seventeen keys `push.js` writes into `aps.content-state` — the
+/// at most twenty keys `push.js` writes into `aps.content-state` — the
 /// six face keys `nickname`, `slug`, `kind`, `work`, `since`, `session_id`,
 /// the optional `run_id` (a review run waiting on picks), the optional
 /// `request_id` (a permission card's open ask, for the Allow / Deny buttons
 /// — an opaque id, never the ask's words), the optional `tool_class` (one
 /// word of `ToolClass.words`, classed from the tool's name), the relay's own
-/// send time `updated_at`, plus the seven optional fleet fields — spelled as the Mac spells them,
+/// send time `updated_at`, plus the seven optional fleet fields and the three
+/// optional queue fields (`queue_count`, `queue_top_source`, `queue_top_since`:
+/// a count, the first blocking question's asker kind and its stamp — never the
+/// question's words) — spelled as the Mac spells them,
 /// and decoded tolerantly: a missing key takes its default, so a Mac one
 /// field ahead or behind never leaves the Lock Screen blank. A missing
 /// count or cost is unknown, never zero.
@@ -74,6 +77,16 @@ struct NeedsYouAttributes: ActivityAttributes {
         /// push from the Mac, the phone's for the app's own refresh. The card
         /// says "N min ago" from it; 0 (an older relay) draws a dash.
         var updatedAt: Double = 0
+        /// How many questions wait in the Chief Agent's queue. Nil is
+        /// unknown (an older Mac or relay, or a phone-side card without the
+        /// Mac's flag) and draws nothing; 0 draws nothing too.
+        var queueCount: Int?
+        /// The asker kind of the first blocking question, one word of
+        /// `QueueSource.words`; empty when none blocks or the word is
+        /// unknown. Never a name or the question's words.
+        var queueTopSource: String = ""
+        /// When that question was asked, a UTC epoch; 0 is unknown.
+        var queueTopSince: Double = 0
 
         enum CodingKeys: String, CodingKey {
             case nickname, slug, kind, work, since
@@ -89,6 +102,9 @@ struct NeedsYouAttributes: ActivityAttributes {
             case costUsdHour = "cost_usd_hour"
             case tokensKHour = "tokens_k_hour"
             case updatedAt = "updated_at"
+            case queueCount = "queue_count"
+            case queueTopSource = "queue_top_source"
+            case queueTopSince = "queue_top_since"
         }
 
         init(nickname: String = "", slug: String = "", kind: String = "attention",
@@ -97,7 +113,8 @@ struct NeedsYouAttributes: ActivityAttributes {
              working: Int? = nil, needsYou: Int? = nil, standingBy: Int? = nil,
              costUsd: Double? = nil, tokensK: Int? = nil,
              costUsdHour: Double? = nil, tokensKHour: Int? = nil,
-             updatedAt: Double = 0) {
+             updatedAt: Double = 0, queueCount: Int? = nil,
+             queueTopSource: String = "", queueTopSince: Double = 0) {
             self.nickname = nickname
             self.slug = slug
             self.kind = kind
@@ -115,6 +132,9 @@ struct NeedsYouAttributes: ActivityAttributes {
             self.costUsdHour = costUsdHour
             self.tokensKHour = tokensKHour
             self.updatedAt = updatedAt
+            self.queueCount = queueCount
+            self.queueTopSource = queueTopSource
+            self.queueTopSince = queueTopSince
         }
 
         init(from decoder: Decoder) throws {
@@ -161,6 +181,15 @@ struct NeedsYouAttributes: ActivityAttributes {
             } else {
                 updatedAt = 0
             }
+            queueCount = (try? c.decodeIfPresent(Int.self, forKey: .queueCount)) ?? nil
+            queueTopSource = (try? c.decodeIfPresent(String.self, forKey: .queueTopSource)) ?? ""
+            if let number = try? c.decodeIfPresent(Double.self, forKey: .queueTopSince) {
+                queueTopSince = number
+            } else if let whole = try? c.decodeIfPresent(Int.self, forKey: .queueTopSince) {
+                queueTopSince = Double(whole)
+            } else {
+                queueTopSince = 0
+            }
         }
 
         func encode(to encoder: Encoder) throws {
@@ -182,6 +211,19 @@ struct NeedsYouAttributes: ActivityAttributes {
             try c.encodeIfPresent(costUsdHour, forKey: .costUsdHour)
             try c.encodeIfPresent(tokensKHour, forKey: .tokensKHour)
             if updatedAt > 0 { try c.encode(updatedAt, forKey: .updatedAt) }
+            try c.encodeIfPresent(queueCount, forKey: .queueCount)
+            if !queueTopSource.isEmpty { try c.encode(queueTopSource, forKey: .queueTopSource) }
+            if queueTopSince > 0 { try c.encode(queueTopSince, forKey: .queueTopSince) }
+        }
+
+        /// The Lock Screen's queue words: "3 queued" and, when a blocking
+        /// question waits, " · an agent's question". Nil when the count is
+        /// unknown or zero. Never the question's words.
+        var queueWords: String? {
+            guard let count = queueCount, count > 0 else { return nil }
+            var words = "\(count) queued"
+            if let top = QueueSource.phrase(queueTopSource) { words += " · \(top)" }
+            return words
         }
 
         /// The moment the card was last refreshed, or nil when no sender
@@ -267,6 +309,23 @@ struct NeedsYouAttributes: ActivityAttributes {
 
         /// The instant the clock counts from.
         var sinceDate: Date { Date(timeIntervalSince1970: since) }
+    }
+
+    /// The queue's asker kinds, both ends: the Mac's
+    /// `live_activity.QUEUE_SOURCES` (`test_live_activity_queue.py` pins the
+    /// two). A word off the set draws nothing.
+    enum QueueSource {
+        static let words = ["delegate", "card", "chief"]
+
+        /// The words for the first blocking question, or nil off the set.
+        static func phrase(_ word: String) -> String? {
+            switch word {
+            case "delegate": return "an agent's question"
+            case "card": return "a card's decision"
+            case "chief": return "the Chief Agent's question"
+            default: return nil
+            }
+        }
     }
 
     /// The ask's class, both ends: the Mac's `live_activity.TOOL_CLASSES` and

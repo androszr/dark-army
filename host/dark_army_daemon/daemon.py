@@ -15057,11 +15057,20 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             acks=self._inbox_ack_records())
         face = (self._activity_content(subject) if subject
                 else live_activity.empty_face(time.time()))
+        # The question queue's closed summary (count, the first blocking
+        # item's asker kind and stamp). A fault here never takes the card
+        # down: the fields are simply absent.
+        try:
+            queue = live_activity.queue_fields(self.chief_asks_snapshot())
+        except Exception:
+            logger.debug("could not read the question queue for the card",
+                         exc_info=True)
+            queue = None
         return live_activity.fleet_state(
             counts,
             fleet_figures.compose(snapshot, getattr(self, "_burn_meter", None),
                                   time.time()),
-            face)
+            face, queue)
 
     def _push_live_activity(self, snapshot: dict) -> None:
         """Keep every phone's Live Activity in step with the top of Needs you.
@@ -15213,6 +15222,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if self._live_activity_generation.get(device_id) != generation:
             return
         if outcome == "landed":
+            self._count_live_queue_landed(
+                body, self._live_activity_last.get(device_id))
             self._live_activity_last[device_id] = remember
             self._live_activity_attempt.pop(device_id, None)
             self._live_activity_sent_at[device_id] = time.monotonic()
@@ -15225,6 +15236,27 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         elif outcome in ("refused", "unreachable"):
             self._live_activity_attempt[device_id] = (
                 dict(body), outcome, time.monotonic())
+
+    def _count_live_queue_landed(self, body: dict, previous) -> None:
+        """`live_card_queue_landed`: an update whose queue triple differs
+        from the one this device last held landed. Closed properties only:
+        the count and the asker kind (or ``none``)."""
+        try:
+            if (not isinstance(body, dict) or body.get("event") != "update"
+                    or "queue_count" not in body):
+                return
+            before = previous if isinstance(previous, dict) else {}
+            keys = live_activity.QUEUE_KEYS
+            if all(body.get(k) == before.get(k) for k in keys):
+                return
+            count = body.get("queue_count")
+            if isinstance(count, bool) or not isinstance(count, int):
+                return
+            self.track_event("live_card_queue_landed", {
+                "count": max(0, min(count, live_activity.QUEUE_COUNT_MAX)),
+                "top_source": str(body.get("queue_top_source") or "none")})
+        except Exception:
+            logger.debug("could not count a queue card", exc_info=True)
 
     #: The buckets whose rows are stopped turns - the phone's `stopped`, the
     #: answer box's first gate.
