@@ -173,7 +173,8 @@ async def test_isolation_off_starts_in_the_root_byte_for_byte(
     assert opened[0]["root"] == repo
     assert "cwd" not in opened[0]["kw"]
     # `test_an_accepted_spawn_marks_the_card_dispatching`'s argv exactly.
-    assert opened[0]["argv"] == ["/bin/claude", "go"]
+    assert opened[0]["argv"] == ["/bin/claude", "--remote-control=",
+                                 "--name", card["title"][:40], "go"]
     assert store.get(card["id"])["link_state"] == "dispatching"
     assert store.get(card["id"])["worktree_path"] == ""
 

@@ -92,6 +92,10 @@ final class Arm: ObservableObject {
         /// Answer on a card's DECISION section. Its own slot, armed on the
         /// card id, so nothing else armed can confirm an answer.
         case decisionAnswer
+        /// Done & close on a card whose terminal is still live. Its own
+        /// slot: `.done` is the column mover's, whose pair is drawn
+        /// elsewhere with another question.
+        case doneClose
     }
 
     @Published private(set) var start: String?
@@ -127,6 +131,7 @@ final class Arm: ObservableObject {
     @Published private(set) var acceptOutcome: String?
     @Published private(set) var requestRevision: String?
     @Published private(set) var decisionAnswer: String?
+    @Published private(set) var doneClose: String?
 
     /// Card detail hangs plan-gate pending flags here so a timeout cannot
     /// leave `skip_plan_gate` armed for the next Menu tap.
@@ -170,6 +175,7 @@ final class Arm: ObservableObject {
         acceptOutcome = nil
         requestRevision = nil
         decisionAnswer = nil
+        doneClose = nil
         switch slot {
         case .start: start = id
         case .startHere: startHere = id
@@ -204,6 +210,7 @@ final class Arm: ObservableObject {
         case .acceptOutcome: acceptOutcome = id
         case .requestRevision: requestRevision = id
         case .decisionAnswer: decisionAnswer = id
+        case .doneClose: doneClose = id
         }
         timeoutTask = Task { [weak self] in
             let nanos = UInt64(Self.timeoutSeconds * 1_000_000_000)
@@ -259,6 +266,7 @@ final class Arm: ObservableObject {
         case .acceptOutcome: armed = acceptOutcome
         case .requestRevision: armed = requestRevision
         case .decisionAnswer: armed = decisionAnswer
+        case .doneClose: armed = doneClose
         }
         guard let armedId = armed, id.isEmpty || armedId == id else {
             return false
@@ -304,6 +312,7 @@ final class Arm: ObservableObject {
         acceptOutcome = nil
         requestRevision = nil
         decisionAnswer = nil
+        doneClose = nil
         onDisarm?()
     }
 }

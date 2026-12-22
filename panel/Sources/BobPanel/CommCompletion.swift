@@ -10,6 +10,9 @@ import SwiftUI
 struct CommCompletionItem: Equatable, Identifiable {
     let name: String
     let detail: String
+    /// The Chief Agent's phrase this row sends (`CommRules.chiefChips` key);
+    /// empty for a command or a file, which are inserted.
+    var phrase = ""
     var id: String { name }
 }
 
@@ -74,6 +77,22 @@ enum CommComplete {
         return (out, safe.location + (piece as NSString).length)
     }
 
+    /// The "/" list's rows: a command typed in full, then the phrases, then
+    /// the other commands, eight at most.
+    static func merged(phrases: [CommCompletionItem], commands: [CommCompletionItem],
+                       query: String) -> [CommCompletionItem] {
+        let typed = "/" + query.lowercased()
+        let exact = query.isEmpty ? [] : commands.filter { $0.name.lowercased() == typed }
+        let rest = commands.filter { !exact.contains($0) }
+        return Array((exact + phrases + rest).prefix(8))
+    }
+
+    /// Whether `key` takes the selected row: Return takes any, Tab never a
+    /// phrase, which would be sent rather than inserted.
+    static func accepts(_ key: CyberKey, _ item: CommCompletionItem?) -> Bool {
+        key == .enter || (key == .tab && item?.phrase.isEmpty != false)
+    }
+
     /// The selected row after a ↑ (−1) or ↓ (+1), wrapping.
     static func moved(_ index: Int, by step: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }
@@ -118,16 +137,20 @@ final class CommCompletionModel: ObservableObject {
     /// A word Escape put away stays away until the word changes.
     private var dismissed: String?
     private var task: Task<Void, Never>?
+    /// The phrases the standing word was offered with.
+    private var offered: [CommCompletionItem] = []
 
     var isOpen: Bool { trigger != nil && !items.isEmpty }
 
-    func update(text: String, caret: Int,
+    /// `phrases` join a `/` word's rows; a file word ignores them.
+    func update(text: String, caret: Int, phrases: [CommCompletionItem] = [],
                 fetch: @escaping (String, String) async -> [CommCompletionItem]) {
         let next = CommComplete.trigger(in: text, caret: caret)
         // No word under the caret ends Escape's hold on the last one, even
         // when the popover was already shut (the early return below).
         if next == nil { dismissed = nil }
-        guard next?.key != trigger?.key else { return }
+        guard next?.key != trigger?.key || phrases != offered else { return }
+        offered = phrases
         task?.cancel()
         // A new word never shows the old word's rows: Tab or Return in the
         // 70 ms before the read lands would insert a stale one.
@@ -143,7 +166,11 @@ final class CommCompletionModel: ObservableObject {
             guard !Task.isCancelled else { return }
             let found = await fetch(next.kind.rawValue, next.query)
             guard !Task.isCancelled, let self, self.trigger?.key == next.key else { return }
-            self.items = found
+            // One publish: a list that reordered under Return could send
+            // the wrong line.
+            self.items = next.kind == .slash
+                ? CommComplete.merged(phrases: phrases, commands: found, query: next.query)
+                : found
             self.selected = 0
         }
     }
@@ -178,7 +205,12 @@ struct CommCompletionPopover: View {
     let selected: Int
     let choose: (Int) -> Void
 
-    static let footer = "↑↓ choose · ⏎ insert · esc"
+    /// What Return does to the selected row: a phrase goes, the rest is
+    /// put in the box.
+    static func footer(for item: CommCompletionItem?) -> String {
+        item?.phrase.isEmpty == false ? "↑↓ choose · ⏎ send · esc"
+                                      : "↑↓ choose · ⏎ insert · esc"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -204,7 +236,7 @@ struct CommCompletionPopover: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(index == selected ? .isSelected : [])
             }
-            Text(Self.footer)
+            Text(Self.footer(for: items.indices.contains(selected) ? items[selected] : nil))
                 .font(Theme.mono(9))
                 .foregroundStyle(Theme.subtle)
                 .frame(maxWidth: .infinity, alignment: .leading)

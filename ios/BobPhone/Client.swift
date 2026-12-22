@@ -394,6 +394,68 @@ final class PhoneClient: ObservableObject {
     /// of reach. Filled at the end of `applyState`'s applied branch and
     /// restored once by `restoreHeldPicture()`; pairing-scoped.
     let heldPicture = HeldPictureStore()
+    /// The phone's own copy of Magpie's Recent (`MagpieRecentStore.swift`),
+    /// merged on every live answer; pairing-scoped. A `var` for the tests'
+    /// temporary folder.
+    var magpieStore = MagpieRecentStore()
+    private var magpieToken = ""
+    /// When the last answer was applied, 0 for none: what Recent measures a
+    /// missing send against. `magpieClock` is the test's handle on it.
+    private var magpieAnsweredAt: Double = 0
+    var magpieClock: () -> Double = { Date().timeIntervalSince1970 }
+    /// Whether an answer has been applied since this launch: only then may
+    /// Recent say it is empty, or that the Mac no longer lists a send.
+    @Published private(set) var magpieLive = false
+
+    /// The one Recent list (`MagpieRecent.rows`), records, live section and
+    /// saved copy together.
+    var magpieRecent: [MagpieRecentRow] {
+        let section = snapshot.magpie
+        return MagpieRecent.rows(
+            records: receipts.receipts,
+            sends: section.supported && section.enabled ? section.sends : nil,
+            saved: magpieStore.rows(for: magpieToken),
+            live: magpieLive, answeredAt: magpieAnsweredAt)
+    }
+
+    /// Merge what is on screen into the saved copy.
+    func keepMagpieRecent(token: String) {
+        magpieToken = token
+        // A row can change by age alone, on an answer that publishes nothing.
+        if magpieStore.save(magpieRecent, token: token) { objectWillChange.send() }
+    }
+
+    /// Before each lock: a press tapped since the last answer is saved too.
+    func flushMagpieRecent() {
+        guard !magpieToken.isEmpty else { return }
+        keepMagpieRecent(token: magpieToken)
+        magpieStore.flush()
+    }
+
+    /// DISCARD in the profile list. A Magpie press the Mac never took goes
+    /// from Recent too, or its Failed row would keep offering Try again.
+    func discardPress(_ id: String) {
+        if let receipt = receipts.receipts.first(where: { $0.id == id }),
+           receipt.action == PhoneActions.magpieAdd,
+           receipt.state != .accepted, receipt.state != .done {
+            let sendId = receipt.fields["send_id"] ?? ""
+            magpieStore.drop(sendId.isEmpty ? receipt.id : sendId, keepingMac: true)
+        }
+        receipts.remove(id)
+    }
+
+    /// Try again took over from this row: its record goes, so RETRY in the
+    /// profile list cannot send it twice, and so does a saved row the Mac
+    /// never held. The Mac's own row stays as history.
+    func dropMagpie(_ row: MagpieRecentRow) {
+        for receipt in receipts.receipts
+        where receipt.action == PhoneActions.magpieAdd
+            && (receipt.fields["send_id"] == row.id || receipt.id == row.id) {
+            receipts.remove(receipt.id)
+        }
+        if !row.fromMac { magpieStore.drop(row.id) }
+        objectWillChange.send()
+    }
     /// The buzzes this phone has seen (`NotificationLog.swift`): title,
     /// second line, when, and the opaque subject ids the push carried, so a
     /// tap with the Mac out of reach opens the card or agent from the held
@@ -790,6 +852,12 @@ final class PhoneClient: ObservableObject {
         readMemo.adopt(record.token)
         receipts.rebase(to: record.token)
         heldPicture.adopt(record.token)
+        magpieStore.adopt(record.token)
+        if magpieToken != record.token {
+            magpieToken = record.token
+            magpieLive = false
+            magpieAnsweredAt = 0
+        }
         notificationLog.adopt(record.token)
         linkTiming.adopt(record.token)
         PhoneAnalytics.shared.adopt(record.token)
@@ -1530,6 +1598,10 @@ final class PhoneClient: ObservableObject {
         if let queued = ReceiptLedger.queueScope(action: action, fields: fields) {
             return queued
         }
+        // Each link is its own subject, so a second one goes at once.
+        if let link = ReceiptLedger.magpieScope(action: action, fields: fields) {
+            return link
+        }
         if let sid = fields["session_id"], !sid.isEmpty { return sid }
         if let cid = fields["card_id"], !cid.isEmpty { return cid }
         return "verb:\(action)"
@@ -1588,6 +1660,8 @@ final class PhoneClient: ObservableObject {
         // A queue group names the items the person saw it cover.
         effect = ReceiptLedger.queueBaseline(effect, action: action,
                                              fields: fields, in: atTap)
+        effect = ReceiptLedger.magpieBaseline(effect, action: action,
+                                              fields: fields, in: atTap)
         // A row verb pressed on a row that is already out of the live
         // buckets (a Hide or Close offered on a finished row) is judged by
         // the row leaving every list: `.rowGone` would read as landed on
@@ -2824,6 +2898,7 @@ final class PhoneClient: ObservableObject {
             // scope is not held up to `backoffCap` for trouble that is over.
             receipts.releaseHolds()
             receipts.settled(against: snapshot, askedAt: asked?.at ?? 0)
+            noteMagpieAnswer(record)
             pruneAnswerDrafts()
             setIfChanged(\.status, .live)
             setIfChanged(\.lastError, "")
@@ -2925,6 +3000,8 @@ final class PhoneClient: ObservableObject {
         // says so, and `stuck` when nothing ever did. `settlingTimeout`
         // still decides only whether a control stops dimming.
         receipts.settled(against: snapshot, askedAt: asked?.at ?? 0)
+        // Every live answer, a delta too, reaches Recent's saved copy.
+        noteMagpieAnswer(record)
         pruneAnswerDrafts()
         setIfChanged(\.status, .live)
         setIfChanged(\.lastError, "")
@@ -2982,6 +3059,15 @@ final class PhoneClient: ObservableObject {
             receipts.forgetLandedStamps()
         }
         heldOrder = PictureOrder.Held(token: token, stamp: stamp)
+    }
+
+    /// A live answer was applied: Recent may trust the Mac's list, and its
+    /// saved copy follows. A background refresh writes nothing.
+    private func noteMagpieAnswer(_ record: PairingRecord) {
+        guard !backgroundRun else { return }
+        magpieAnsweredAt = magpieClock()
+        setIfChanged(\.magpieLive, true)
+        keepMagpieRecent(token: record.token)
     }
 
     /// Draw the held picture, once, on a launch that has decoded nothing
@@ -3963,6 +4049,10 @@ final class PhoneClient: ObservableObject {
         readMemo.forget()
         receipts.forget()
         heldPicture.forget()
+        magpieStore.forget()
+        magpieToken = ""
+        magpieLive = false
+        magpieAnsweredAt = 0
         notificationLog.forget()
         // The buzzes banked in memory and not yet filed go with the log:
         // left there, the next unlock would file the old Mac's under the

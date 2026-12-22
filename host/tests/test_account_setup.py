@@ -263,3 +263,84 @@ def test_repair_refreshes_hooks_beside_a_status_line_of_its_own(env):
     assert ok and "status line of its own" in words
     assert acs.status(str(folder)) == "foreign_statusline"
     assert _settings(folder)["statusLine"] == line
+
+
+# -- Remote Control and the phone notification ------------------------------
+
+REMOTE, PUSH = "remoteControlAtStartup", "agentPushNotifEnabled"
+
+
+def _managed(folder, **kw):
+    return {"id": "aa11bb22", "label": "Work", "config_dir": str(folder),
+            "managed": True, **kw}
+
+
+def _write(folder, data):
+    (folder / "settings.json").write_text(json.dumps(data))
+
+
+def test_fill_defaults_fills_only_what_is_absent(env):
+    folder = _folder(env)
+    _write(folder, {"theme": "dark"})
+    assert acs.fill_defaults(str(folder), _managed(folder)) is True
+    assert _settings(folder) == {"theme": "dark", REMOTE: True, PUSH: True}
+
+
+@pytest.mark.parametrize("stored", [False, True, None, "off"])
+def test_fill_defaults_keeps_a_stored_value(env, stored):
+    folder = _folder(env)
+    _write(folder, {REMOTE: stored, PUSH: stored})
+    before = (folder / "settings.json").read_bytes()
+    assert acs.fill_defaults(str(folder), _managed(folder)) is False
+    assert (folder / "settings.json").read_bytes() == before
+
+
+def test_an_account_turned_off_gets_no_remote_control_setting(env):
+    folder = _folder(env)
+    _write(folder, {})
+    acs.fill_defaults(str(folder), _managed(folder, remote_control=False))
+    assert _settings(folder) == {PUSH: True}
+
+
+def test_an_unreadable_settings_file_is_left_as_it_is(env):
+    folder = _folder(env)
+    (folder / "settings.json").write_text("{not json")
+    assert acs.fill_defaults(str(folder), _managed(folder)) is False
+    assert (folder / "settings.json").read_text() == "{not json"
+
+
+def test_the_main_folder_is_never_filled(env):
+    assert acs.fill_defaults(str(env["main"].parent), _managed("x")) is False
+    # The fixture checks the main file's bytes.
+
+
+def test_set_up_fills_both_and_honours_a_stored_off(env):
+    folder = _folder(env)
+    ok, words = acs.set_up(str(folder))
+    assert ok, words
+    assert _settings(folder)[REMOTE] is True and _settings(folder)[PUSH] is True
+    off = _folder(env, "off")
+    ok, words = acs.set_up(str(off), _managed(off, remote_control=False))
+    assert ok, words
+    assert REMOTE not in _settings(off) and _settings(off)[PUSH] is True
+
+
+def test_resync_fills_a_current_folder_once(env):
+    folder = _folder(env)
+    acs.set_up(str(folder))
+    data = _settings(folder)
+    del data[REMOTE], data[PUSH]
+    _write(folder, data)
+    assert acs.resync([_managed(folder)]) == {"aa11bb22": "current"}
+    assert _settings(folder)[REMOTE] is True and _settings(folder)[PUSH] is True
+    path = folder / "settings.json"
+    before = (path.read_bytes(), path.stat().st_mtime_ns)
+    acs.resync([_managed(folder)])
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+
+
+def test_resync_leaves_an_unmanaged_folder_alone(env):
+    folder = _folder(env)
+    _write(folder, {"theme": "dark"})
+    acs.resync([_managed(folder, managed=False)])
+    assert _settings(folder) == {"theme": "dark"}

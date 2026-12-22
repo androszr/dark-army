@@ -136,15 +136,41 @@ private struct DashFace: View {
     }
 }
 
+/// What a row's icon says to the pointer and to VoiceOver: the action and
+/// the card it lands on.
+private func dashSpoken(_ word: String, _ title: String) -> String {
+    "\(word): \(title)"
+}
+
+/// A row's one action: an outlined square holding its symbol, never filled.
+/// Amber only where the row needs the person; grey otherwise, brightening
+/// under the pointer. The words live in the tooltip and the accessible name.
 private struct DashVerbButton: View {
-    let word: String
+    let symbol: String
+    let spoken: String
+    let needsPerson: Bool
     let action: () -> Void
+    @State private var hovered = false
+
+    private var ink: Color {
+        needsPerson ? Theme.amber : (hovered ? Theme.text : Theme.dim)
+    }
 
     var body: some View {
-        Button(word, action: action)
-            .buttonStyle(AlarmOutline(variant: .primary, size: 9))
-            .fixedSize()
-            .clickable()
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(ink)
+                .frame(width: DashboardDense.verbBox, height: DashboardDense.verbBox)
+                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
+                    .strokeBorder(needsPerson ? Theme.amber : Theme.control, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .onHover { hovered = $0 }
+        .help(spoken)
+        .accessibilityLabel(spoken)
     }
 }
 
@@ -173,8 +199,10 @@ struct DashNeedsRow: View {
             Text(item.title).font(Theme.mono(11)).foregroundStyle(Theme.phosphorBright)
                 .lineLimit(1)
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            DashVerbButton(word: DashboardDense.needsWord(for: item.wire)) { onOpen(item) }
-                .accessibilityLabel("\(DashboardDense.needsWord(for: item.wire)): \(item.title)")
+            DashVerbButton(
+                symbol: DashboardDense.needsIcon(for: item.wire),
+                spoken: dashSpoken(DashboardDense.needsWord(for: item.wire), item.title),
+                needsPerson: true) { onOpen(item) }
         }
     }
 }
@@ -215,8 +243,12 @@ struct DashUnderWayRow: View {
             .accessibilityValue([progress.words, card.runEstimate.map(RunEstimate.spoken)]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
             if let verb = DashboardDense.verb(for: card) {
-                DashVerbButton(word: verb.dashWord) { onVerb(card, verb) }
-                    .accessibilityLabel("\(verb.dashWord): \(card.title)")
+                DashVerbButton(symbol: CardActionWeight.icon(verb),
+                               spoken: dashSpoken(verb.dashWord, card.title),
+                               needsPerson: verb == .answer) { onVerb(card, verb) }
+            } else if card.beingWorked == true {
+                Text("in progress").font(Theme.mono(9)).foregroundStyle(Theme.dim)
+                    .fixedSize()
             }
         }
     }
@@ -235,8 +267,9 @@ struct DashLandedRow: View {
             Text(card.column == "done" ? "finished" : "planned")
                 .font(Theme.mono(9)).foregroundStyle(Theme.dim)
             if let verb = DashboardDense.verb(for: card, dispatchEnabled: dispatchEnabled) {
-                DashVerbButton(word: verb.dashWord) { onVerb(card, verb) }
-                    .accessibilityLabel("\(verb.dashWord): \(card.title)")
+                DashVerbButton(symbol: CardActionWeight.icon(verb),
+                               spoken: dashSpoken(verb.dashWord, card.title),
+                               needsPerson: verb == .answer) { onVerb(card, verb) }
             }
         }
     }

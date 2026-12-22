@@ -210,6 +210,12 @@ class LimitResumePolicy:
             return None
         return ep.due_at
 
+    def sending(self) -> set:
+        """Sessions whose `continue` has been sent and not given up on, the
+        stretch where `due_at` answers None. Safe from another thread."""
+        return {sid for sid, ep in list(self._episodes.items())
+                if ep.sent_at is not None and not ep.gave_up}
+
     def consider(self, sid: str, card: Optional[dict], metrics: Iterable[dict],
                  now: float) -> str:
         """SEND (type now), WAIT (an episode is open) or PASS (nothing to do)."""

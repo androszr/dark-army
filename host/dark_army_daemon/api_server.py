@@ -2423,8 +2423,8 @@ class ApiServer:
                   else "lt_800" if n < 800 else "gte_800")
         tracker("comm_message_sent", {"surface": "phone", "target": target,
                                       "chars_bucket": bucket}, source=source)
-        # The Chief Agent's **Status & next** button, matched by its fixed
-        # line (`chief.STATUS_LINE`); the words are never sent. Imported
+        # The Chief Agent's **Status & next** phrase (listed on "/" in his
+        # chat), matched by its fixed line (`chief.STATUS_LINE`); the words are never sent. Imported
         # here, not at the top: `chief` pulls in the channel server.
         from . import chief as chief_mod
         if text == chief_mod.STATUS_LINE:
@@ -5834,7 +5834,9 @@ class ApiServer:
             if not isinstance(value, str) or handler is None:
                 return 400, "application/json", json.dumps(
                     {"error": "unknown action", "action": action}).encode()
-            status, body = await handler(value, surface="phone")
+            extra = ({"send_id": payload.get("send_id")}
+                     if action == "magpie_add" else {})
+            status, body = await handler(value, surface="phone", **extra)
             return status, "application/json", json.dumps(
                 body, allow_nan=False).encode()
         if action == "autopilot_fix":

@@ -6,10 +6,11 @@ opens will use. This page is the long-form contract. `docs/context-board.md`
 (under `dispatch.py`) and `docs/context-host.md` (under *Rate-limit windows*)
 point here.
 
-**It is off until switched on, and off changes nothing.** With
-`launch_accounts_enabled` false every argv is byte-equal to what it was
-before the feature, no card records an account, no row carries `account`,
-and the account ledger is never even loaded.
+**It is off until switched on.** With `launch_accounts_enabled` false no
+argv gets an account lead, no card records an account, no row carries
+`account`, and the account ledger is never even loaded. Remote Control and
+the session name (*Remote Control is on for every account*) do not depend on
+the switch.
 
 ## An account is a folder
 
@@ -160,29 +161,71 @@ included. Main on a tie and while Main has no reading; an account with no
 reading is chosen only when Main is at its limit and no read account is
 under it. When every account is at its limit nothing opens and Dark Army
 says so (`MISSION_ALL_AT_LIMIT_REFUSAL`); with the switch off only Main is
-weighed, its argv byte-equal under its limit. A Lead Agents terminal is held
+weighed, its argv carrying no account lead under its limit. A Lead Agents terminal is held
 by no per-project or machine-wide launch bound (`adhoc_guard(lead_tab=True)`:
 it is bound by its minted session id, and `_candidate_matches` never takes
 its row for a card's). It ignores "Sessions start on": the tab's rule is its own. The
 account rides the same argv lead through `_wrap_on_account`, the folder
 re-checked on the executor.
 
-## Remote Control on the second account
+## Remote Control is on for every account
 
-A Claude session Dark Army launches on the **second** Claude account — the
-first registered one, Main being the first — starts with Remote Control on:
-`_wrap_on_account` adds `dispatch.REMOTE_CONTROL_FLAG` (`--remote-control=`)
-straight after the executable when `launch_accounts.remote_control_for`
-says so. The `=` form is load-bearing: the CLI's option is
-`--remote-control [name]`, an optional value, so a bare flag would take a
-following prompt as the session's name; the empty value in one element maps
-to "on" in the CLI's own parser and swallows nothing. An account entry may
-carry `remote_control` (a bool, carried by `normalise` only when stored as
-one) to override the default either way; an absent key is the default, so
-a list written by an older build reads as before, and an older build drops
-the key on read. Main's argv is never touched, and a session the person
-starts by hand on that folder is unaffected — this is a launch flag, not
-the account's `.claude.json` setting.
+Every Claude session Dark Army starts has Remote Control on, on Main and on
+every added account, so it can be followed and steered from the Claude app of
+the account it runs on. Only that account can see it
+(`code.claude.com/docs/en/remote-control`). `_remote_wrap(argv, account)` adds
+`dispatch.REMOTE_CONTROL_FLAG` (`--remote-control=`) straight after the
+executable when `launch_accounts.remote_control_for(account)` says so. The `=`
+form is load-bearing: the CLI's option is `--remote-control [name]`, an
+optional value, so a bare flag would take a following prompt as the session's
+name; the empty value in one element maps to "on" in the CLI's own parser and
+swallows nothing. The rule is on for Main and every registered account, off
+for `other`, no id or a non-account. An account entry may carry
+`remote_control` (a bool, carried by `normalise` only when stored as one) to
+override it either way; Main has no entry, so it is always on.
+
+Every launch goes through it: `_wrap_on_account` (cards, planning, consults,
+reviews, merges, + Terminal, hand-offs, Lead Agents and the Chief Agent),
+`_account_wrap` with the accounts switch off and the Lead and Chief launch
+with the switch off (both as Main), and a maintenance run (as Main). Left out:
+local-model and model-router sessions (they do not talk to Anthropic, and
+return before the rule), Codex and Grok (no such feature), **Sign in** (the
+account has no login yet) and the short `claude -p` background calls, which
+nobody follows. Split traffic sets a custom model address, for which Claude
+Code starts the session with Remote Control off; the flag stays and the
+session still starts. No running session is changed; `/remote-control` turns
+it on in an open one.
+
+**Sessions started by hand**, on an added account only, have it through Claude
+Code's own setting: `account_setup.fill_defaults` sets
+`remoteControlAtStartup: true` and `agentPushNotifEnabled: true` (Claude may
+send that account's phone a notification) in the folder's `settings.json`,
+each only where the key is **absent**, so a stored value of any kind stays:
+"off" in `/config` stays off, "default" is filled on again at the next start.
+With `remote_control: false` on the account the first is not added (a value an
+earlier fill wrote is not taken back). Nothing is written when the file cannot
+be read, and Main's file, an unmanaged folder and Remove are untouched.
+
+**Turning it off.** For an account whose folder has already been filled, set
+**both** `remote_control: false` on the account and "off" in that account's
+`/config`; with only one of them, some of its sessions stay reachable from the
+Claude app. The `/config` "off" governs only sessions started by hand: Dark
+Army's own launches pass the flag whatever it says, and only
+`remote_control: false` stops that. Main has no off switch in Dark Army.
+
+**The name.** A session appears in the app under the name of its tab, passed
+as `--name` (`dispatch.with_session_name`): the card's title at Start,
+`refine:` / `ask:` / `fix:` / `review:` / `review+merge:` and the title for
+the helpers, the pane's name on a card's hand-off, `Review · <project>`,
+`Merge · <project>` or `Deploy: <project> v<version>` for a review run; a
+batch, the Chief Agent, Lead Agents and maintenance already had one. A
++ Terminal, a hand-off of a session with no card, a local-model or router
+session and Codex and Grok get none. Claude Code reports the name back as the
+session's own, so the launch records it (`_note_launch_plan`'s `launch_name`)
+and `_session_name` and the history title ignore exactly that string: Dark
+Army's rows and tab titles read as before, and a `/rename` still wins. A
+session with `--name` may get no `ai-title` from Claude Code, and then Dark
+Army writes its own title as it does for any session without one.
 
 ## History and the spending figure
 
@@ -237,7 +280,10 @@ cannot vouch for a budget it cannot see.
 `account_setup.py` points the main install's own routines at the folder —
 `hooks.install_claude_hooks`, `statusline.install_statusline`,
 `hooks._set_claude_title_env`, `channel_install.install_in` — after a
-timestamped `settings.json.<stamp>.bak`. **A real file, never a link to the
+timestamped `settings.json.<stamp>.bak`. It also fills two of Claude Code's own
+settings, `remoteControlAtStartup` and `agentPushNotifEnabled`, where the key
+is absent (`fill_defaults`); resync does the same for every managed folder it
+visits, whatever its state. **A real file, never a link to the
 main `settings.json`**: an atomic replace through a link turns it into a
 file, the main file carries the person's `env` block (an API key there
 would bill the main account), and a backup of a link means nothing. A status

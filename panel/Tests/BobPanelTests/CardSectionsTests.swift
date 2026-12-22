@@ -354,6 +354,17 @@ final class CardSectionsTests: XCTestCase {
                        "An assistant is working on it")
         XCTAssertEqual(CardSections.stateWords(for: .running, linked: false),
                        "In progress — nobody working on it yet")
+        // A linked card nobody is working any more says the assistant stopped.
+        XCTAssertEqual(CardSections.stateWords(for: .running, linked: true, working: false),
+                       "The assistant has stopped — not marked done yet")
+        XCTAssertEqual(CardSections.stateWords(for: .running, linked: true, working: true),
+                       "An assistant is working on it")
+        XCTAssertEqual(CardSections.stateWords(for: .running, linked: false, working: false),
+                       "In progress — nobody working on it yet")
+        for stage in CardSections.Stage.allCases where stage != .running {
+            XCTAssertEqual(CardSections.stateWords(for: stage, linked: true, working: false),
+                           CardSections.stateWords(for: stage), "\(stage)")
+        }
         for stage in CardSections.Stage.allCases {
             XCTAssertFalse(CardSections.stateWords(for: stage).isEmpty, "\(stage)")
             XCTAssertEqual(CardSections.stateWords(for: stage),

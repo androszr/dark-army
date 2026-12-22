@@ -2653,7 +2653,8 @@ async def test_dispatching_a_card_with_a_model_puts_the_flag_on_the_argv(
         assert ok, detail
         assert len(seen) == 1
         argv = seen[0]
-        assert argv[:3] == ["/bin/claude", "--model", "opus"]
+        assert argv[:6] == ["/bin/claude", "--remote-control=",
+                            "--name", "with a model", "--model", "opus"]
         # And the prompt is still last, verbatim.
         assert argv[-1] == "go"
     finally:
@@ -2676,7 +2677,8 @@ async def test_a_default_card_dispatches_with_no_model_flag(
         ok, detail = await daemon.dispatch_card(card["id"],
                                                 allow_unplanned=True)
         assert ok, detail
-        assert seen == [["/bin/claude", "go"]]
+        assert seen == [["/bin/claude", "--remote-control=",
+                         "--name", "default", "go"]]
     finally:
         store.close()
 

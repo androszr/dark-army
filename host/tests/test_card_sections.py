@@ -294,16 +294,20 @@ def test_the_stage_reads_run_active_from_both_views():
     stage = _block(rule, "static func stage(")
     assert "runActive: Bool" in stage
     assert "!linkState.isEmpty && !runActive" in stage
-    words = _block(rule, "static func stateWords(for stage: Stage, linked: Bool) -> String {")
+    words = _block(rule, "static func stateWords(for stage: Stage, linked: Bool,")
+    assert "working: Bool = true) -> String {" in words
+    assert '"The assistant has stopped — not marked done yet"' in words
     assert '"In progress — nobody working on it yet"' in words
     assert '"An assistant is working on it"' in words
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
     for text, card in ((panel, "live"), (phone, "card")):
         stage = _block(text, "private var stage: CardSections.Stage {")
-        assert f"runActive: {card}.runActive" in stage, card
+        assert (f"runActive: {card}.runActive || {card}.beingWorked == true"
+                in " ".join(stage.split())), card
         status = _block(text, "private var statusSection: some View {")
         assert f"linked: !{card}.linkState.isEmpty" in status, card
+        assert f"working: {card}.beingWorked != false" in status, card
     for text in (panel, phone[: phone.index(ENUM)]):
         assert '"nobody working on it"' not in text
 

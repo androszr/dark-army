@@ -44,7 +44,7 @@ def test_the_section_decodes_tolerantly_and_is_carried():
 
 def test_the_screen_sends_strings_and_explains_the_unlit_states():
     screen = _read("MagpieScreen.swift")
-    assert 'fields: ["url": url]' in screen
+    assert 'fields: ["url": url, "send_id": sendId]' in screen
     assert 'fields: ["question": q]' in screen
     for line in ("is too old for Magpie", "Magpie is not installed on the Mac",
                  "Magpie is switched off"):
@@ -56,3 +56,41 @@ def test_the_screen_is_in_the_phone_project():
     project = (ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
     assert project.count("/* MagpieScreen.swift in Sources */") == 2
     assert "path = MagpieScreen.swift;" in project
+
+
+def test_a_link_is_queued_and_the_screen_refreshes_on_appear():
+    screen = _read("MagpieScreen.swift")
+    assert "post(action: PhoneActions.magpieAdd" not in screen
+    assert "client.enqueue(action: PhoneActions.magpieAdd" in screen
+    assert "client.magpieRecent" in screen
+    # On appear and on the ten-second loop, beside the ask's own two; never
+    # `refreshNow`, whose spinner belongs to a person's pull.
+    assert screen.count("client.refreshAfterWrite()") == 4
+    assert "refreshNow" not in screen
+    assert "10_000_000_000" in screen
+    assert "Checking with the Mac" in screen
+
+
+def test_the_new_files_are_in_the_phone_project():
+    project = (ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
+    for name in ("MagpieRecent.swift", "MagpieRecentStore.swift",
+                 "MagpieRecentTests.swift"):
+        assert project.count("/* %s in Sources */" % name) == 2, name
+
+
+def test_the_phone_keeps_its_copy_behind_the_face_gate_and_before_each_lock():
+    app = _read("BobPhoneApp.swift")
+    assert app.count("client.flushMagpieRecent()") == 2
+    assert app.count("client.magpieStore.load()") == 1
+    for chunk in app.split("lock.lock()")[:-1]:
+        assert "client.flushMagpieRecent()" in chunk
+    client = _read("Client.swift")
+    assert "magpieStore.adopt(record.token)" in client
+    assert "magpieStore.forget()" in client
+    assert "keepMagpieRecent(token: record.token)" in client
+
+
+def test_discard_in_the_profile_list_goes_through_recent():
+    profile = _read("ProfileView.swift")
+    assert "client.discardPress(receipt.id)" in profile
+    assert "receipts.remove(" not in profile

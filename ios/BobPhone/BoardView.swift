@@ -3249,10 +3249,10 @@ enum PhoneCardLine {
 
     static func verbIcon(_ primary: PhoneCardSwipe.Primary) -> String {
         switch primary {
-        case .start: return "play.fill"
-        case .refine: return "wand.and.stars"
-        case .reviewMerge: return "arrow.triangle.merge"
-        case .fix: return "wrench.and.screwdriver"
+        case .start: return CardActionWeight.icon(.start)
+        case .refine: return CardActionWeight.icon(.refine)
+        case .reviewMerge: return CardActionWeight.icon(.reviewMerge)
+        case .fix: return CardActionWeight.icon(.fix)
         case .finish: return PhoneCardSwipe.finishIcon
         }
     }

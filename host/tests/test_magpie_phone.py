@@ -285,7 +285,8 @@ def test_the_section_carries_no_path(magpie):
     text = json.dumps(d.magpie_snapshot())
     assert "/Users/" not in text and str(magpie.tmp) not in text
     assert set(d.magpie_snapshot()) == {
-        "supported", "enabled", "installed", "sends", "asks", "busy"}
+        "supported", "enabled", "installed", "takes_send_id", "sends",
+        "asks", "busy"}
 
 
 def test_the_snapshot_is_safe_before_any_look():
@@ -525,3 +526,184 @@ def test_the_panel_row_and_its_words():
     assert "Magpie is not installed on this Mac" in rows
     model = (PANEL / "SettingsMenuModel.swift").read_text()
     assert '"set_magpie_enabled",' in model
+
+
+# --- the send id: each link reaches Magpie once --------------------------------
+
+
+SEND = {"url": "https://example.com/a", "send_id": "abc-123"}
+
+
+def enqueues(magpie) -> int:
+    if not magpie.log.exists():
+        return 0
+    return sum(1 for line in magpie.log.read_text().splitlines()
+               if line.startswith("enqueue"))
+
+
+def test_the_same_send_id_twice_runs_magpie_once(magpie):
+    d = Daemon()
+    status, first = run(d, "magpie_add", dict(SEND))
+    again_status, again = run(d, "magpie_add", dict(SEND))
+    assert (status, again_status) == (200, 200)
+    assert again["id"] == first["id"]
+    assert enqueues(magpie) == 1
+    assert len(d.magpie_snapshot()["sends"]) == 1
+    assert [e for e, _ in d.events] == ["magpie_link_sent"]
+    assert len(d._mg()["times"]) == 1
+    section = d.magpie_snapshot()
+    assert section["takes_send_id"] is True
+    assert section["sends"][0]["send_id"] == "abc-123"
+
+
+def test_two_copies_at_once_make_one_run(magpie):
+    d = Daemon()
+    srv = object.__new__(ApiServer)
+    srv._daemon = d
+
+    async def go():
+        out = await asyncio.gather(srv._lan_run("magpie_add", dict(SEND)),
+                                   srv._lan_run("magpie_add", dict(SEND)))
+        await asyncio.gather(*d._mg()["tasks"])
+        return out
+    out = asyncio.run(go())
+    assert [o[0] for o in out] == [200, 200]
+    assert enqueues(magpie) == 1
+    assert len(d.magpie_snapshot()["sends"]) == 1
+
+
+def test_a_failed_send_id_answers_its_failure_without_a_run(magpie):
+    d = Daemon()
+    bad = {"url": "https://example.com/bad", "send_id": "x1"}
+    status, body = run(d, "magpie_add", dict(bad))
+    again_status, again = run(d, "magpie_add", dict(bad))
+    assert (status, again_status) == (502, 502)
+    assert again["detail"] == body["detail"]
+    assert enqueues(magpie) == 1
+
+
+@pytest.mark.parametrize("bad", ["", "a b", "x" * 65, "../x", 7, None, "a_b"])
+def test_a_bad_send_id_is_treated_as_absent(magpie, bad):
+    d = Daemon()
+    for _ in range(2):
+        status, _ = run(d, "magpie_add",
+                        {"url": "https://example.com/a", "send_id": bad})
+        assert status == 200
+    assert enqueues(magpie) == 2
+    assert [s["send_id"] for s in d.magpie_snapshot()["sends"]] == ["", ""]
+
+
+def test_without_a_send_id_behaves_as_before(magpie):
+    d = Daemon()
+    run(d, "magpie_add", {"url": "https://example.com/a"})
+    run(d, "magpie_add", {"url": "https://example.com/a"})
+    assert enqueues(magpie) == 2
+
+
+def test_a_refusal_before_a_row_leaves_none(magpie):
+    d = Daemon()
+    d.magpie_enabled = False
+    status, body = run(d, "magpie_add", dict(SEND))
+    assert (status, body["error"]) == (409, "magpie_off")
+    d.magpie_enabled = True
+    assert d.magpie_snapshot()["sends"] == []
+    assert run(d, "magpie_add", dict(SEND))[0] == 200
+
+
+def reborn() -> "Daemon":
+    d = Daemon()
+
+    async def go():
+        d._magpie_start()
+        await asyncio.gather(*d._mg()["tasks"])
+    asyncio.run(go())
+    return d
+
+
+def test_the_sends_survive_a_new_daemon(magpie):
+    d = Daemon()
+    run(d, "magpie_add", dict(SEND))
+    run(d, "magpie_ask", {"question": "what about retail?"})
+    second = reborn()
+    rows = second.magpie_snapshot()["sends"]
+    assert [(r["send_id"], r["url"]) for r in rows] == [
+        ("abc-123", "https://example.com/a")]
+    assert second.magpie_snapshot()["asks"] == []
+    assert run(second, "magpie_add", dict(SEND))[0] == 200
+    assert enqueues(magpie) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "not json", "[]", '{"version": 99, "sends": []}', '{"sends": 3}', ""])
+def test_a_damaged_or_newer_saved_file_reads_as_empty(magpie, text):
+    from dark_army_daemon import paths
+    paths.MAGPIE_SENDS_PATH.write_text(text)
+    assert reborn().magpie_snapshot()["sends"] == []
+
+
+@pytest.mark.parametrize("since", ["1" + "0" * 400, "NaN", "Infinity", "1e999"])
+def test_a_saved_age_that_is_no_finite_number_reads_as_zero(magpie, since):
+    from dark_army_daemon import paths
+    paths.MAGPIE_SENDS_PATH.write_text(
+        '{"version": 1, "sends": [{"id": "s-1", "url": "https://x.example",'
+        ' "state": "waiting", "since": %s}]}' % since)
+    d = reborn()
+    assert d._mg()["sends"][0]["since"] == 0.0
+    # Age zero is long ago, so the two-minute rule settles the row.
+    assert d.magpie_snapshot()["sends"][0]["state"] == "failed"
+
+
+def reserved_before_restart(magpie) -> None:
+    """A row saved while its command was still out."""
+    d = Daemon()
+
+    async def go():
+        real = d._magpie_run
+
+        async def stop_here(argv, cwd, timeout):
+            raise asyncio.CancelledError
+        d._magpie_run = stop_here
+        with pytest.raises(asyncio.CancelledError):
+            await d.magpie_add("https://example.com/a", send_id="abc-123")
+        d._magpie_run = real
+    asyncio.run(go())
+
+
+def test_a_row_reserved_before_a_restart_ends_filed_when_history_has_it(magpie):
+    reserved_before_restart(magpie)
+    magpie.history.write_text(json.dumps({"jobs": [{
+        "input": "https://example.com/a", "title": "A title",
+        "state": {"type": "succeeded"}}]}))
+    d = reborn()
+    row = d.magpie_snapshot()["sends"][0]
+    assert (row["state"], row["send_id"]) == ("filed", "abc-123")
+
+
+def test_a_row_reserved_before_a_restart_ends_failed_when_history_does_not(
+        magpie, monkeypatch):
+    reserved_before_restart(magpie)
+    monkeypatch.setattr(mb, "SEND_STALE_SECONDS", -1)
+    d = reborn()
+    row = d.magpie_snapshot()["sends"][0]
+    assert (row["state"], row["detail"]) == ("failed", mb.STALE_SEND_DETAIL)
+
+
+def test_the_saved_file_is_private_and_holds_no_path_or_question(magpie):
+    from dark_army_daemon import paths
+    d = Daemon()
+    run(d, "magpie_add", dict(SEND))
+    run(d, "magpie_ask", {"question": "what about retail?"})
+    path = paths.MAGPIE_SENDS_PATH
+    assert path.stat().st_mode & 0o777 == 0o600
+    text = path.read_text()
+    assert str(magpie.tmp) not in text and "retail" not in text
+    assert "sent_mono" not in text
+    assert path.name in paths._PRIVATE_FILES
+
+
+def test_switched_off_hides_the_saved_rows(magpie):
+    d = Daemon()
+    run(d, "magpie_add", dict(SEND))
+    second = reborn()
+    second.magpie_enabled = False
+    assert second.magpie_snapshot()["sends"] == []
