@@ -122,10 +122,12 @@ def test_the_payload_key_set_stays_closed():
     allowed = set(live_activity.FACE_KEYS) | set(live_activity.ACTION_KEYS) | set(
         live_activity.ASK_KEYS)
     assert set(state) == allowed
+    assert not set(state) & set(live_activity.QUEUE_KEYS)
     fleet = live_activity.fleet_state(
         {"attention": 1}, {"cost_usd": 1.234, "tokens_k": 5}, state)
     assert set(fleet) <= set(live_activity.STATE_KEYS) | set(
-        live_activity.ACTION_KEYS) | set(live_activity.ASK_KEYS)
+        live_activity.ACTION_KEYS) | set(live_activity.ASK_KEYS) | set(
+        live_activity.QUEUE_KEYS)
     assert fleet["tool_class"] == "edit"
 
 
@@ -222,7 +224,8 @@ def test_the_connectors_wire_is_a_closed_set_of_short_fields():
         working=1, needs_you=1, standing_by=0, cost_usd=1.5, tokens_k=3,
         input_preview=SECRET_COMMAND, tool_name="Bash", detail="x")))
     allowed = {"tok", "env", "event", *live_activity.STATE_KEYS,
-               *live_activity.ACTION_KEYS, *live_activity.ASK_KEYS}
+               *live_activity.ACTION_KEYS, *live_activity.ASK_KEYS,
+               *live_activity.QUEUE_KEYS}
     assert set(calls[-1]) <= allowed
     for leaked in ("input_preview", "tool_name", "detail"):
         assert leaked not in calls[-1]

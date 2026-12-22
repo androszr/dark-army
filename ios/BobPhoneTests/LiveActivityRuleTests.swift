@@ -387,6 +387,87 @@ final class LiveActivityRuleTests: XCTestCase {
         XCTAssertNil(NeedsYouActivityRule.subject(from: workingOnly))
     }
 
+    // MARK: - the question queue on the card
+
+    private func ask(_ lane: String, _ source: String, _ at: Double, id: String = "a")
+        -> ChiefQueueItem {
+        ChiefQueueItem(id: id, question: "the secret phrase", at: at, lane: lane, source: source)
+    }
+
+    func testQueueFieldsCountEveryItemAndNameTheFirstBlockingOne() {
+        let items = [ask("risky", "chief", 50, id: "a"),
+                     ask("blocking", "card", 2000.9, id: "b"),
+                     ask("blocking", "delegate", 1000, id: "c")]
+        let q = NeedsYouActivityRule.queueFields(items)
+        XCTAssertEqual(q.count, 3)
+        XCTAssertEqual(q.topSource, "card")
+        XCTAssertEqual(q.topSince, 2000)
+    }
+
+    func testQueueFieldsHaveNoTopWithoutABlockingItemOrWithAnUnknownSource() {
+        let none = NeedsYouActivityRule.queueFields([ask("next", "chief", 9)])
+        XCTAssertEqual(none.count, 1)
+        XCTAssertEqual(none.topSource, "")
+        XCTAssertEqual(none.topSince, 0)
+        let odd = NeedsYouActivityRule.queueFields([ask("blocking", "mystery", 9)])
+        XCTAssertEqual(odd.topSource, "")
+        XCTAssertEqual(NeedsYouActivityRule.queueFields([]).count, 0)
+        let unstamped = NeedsYouActivityRule.queueFields([ask("blocking", "delegate", 0)])
+        XCTAssertEqual(unstamped.topSource, "delegate")
+        XCTAssertEqual(unstamped.topSince, 0)
+    }
+
+    func testQueueCountIsClampedAtNinetyNine() {
+        let many = (0..<120).map { ask("next", "chief", 1, id: "i\($0)") }
+        XCTAssertEqual(NeedsYouActivityRule.queueFields(many).count, 99)
+    }
+
+    func testTheFleetCardCarriesTheQueueOnlyWhereTheMacSaysSo() throws {
+        func fleet(_ flag: Bool) throws -> NeedsYouAttributes.ContentState {
+            let snap = try snapshot("""
+            {
+              "agents": {"running": [{"session_id":"r1","nickname":"Vex","project":"P"}]},
+              "counts": {"working": 1, "idle": 0, "attention": 0},
+              "board": {"live_activity_fleet": true, "live_activity_queue": \(flag)},
+              "mission": {"chief_asks": [
+                {"id":"a","lane":"blocking","source":"delegate","at":1700000000.5,
+                 "question":"the secret phrase"}]}
+            }
+            """)
+            return try XCTUnwrap(NeedsYouActivityRule.fleetState(from: snap))
+        }
+        let off = try fleet(false)
+        XCTAssertNil(off.queueCount)
+        XCTAssertEqual(off.queueTopSource, "")
+        XCTAssertEqual(off.queueTopSince, 0)
+        let on = try fleet(true)
+        XCTAssertEqual(on.queueCount, 1)
+        XCTAssertEqual(on.queueTopSource, "delegate")
+        XCTAssertEqual(on.queueTopSince, 1_700_000_000)
+        XCTAssertEqual(on.queueWords, "1 queued \u{00B7} an agent's question")
+        XCTAssertFalse(on.queueWords?.contains("secret") ?? true)
+    }
+
+    func testSameSeesAQueueChange() {
+        let a = NeedsYouAttributes.ContentState(working: 1, queueCount: 1,
+                                                queueTopSource: "delegate", queueTopSince: 10)
+        var b = a
+        XCTAssertTrue(NeedsYouActivityRule.same(a, b))
+        b.queueCount = 2
+        XCTAssertFalse(NeedsYouActivityRule.same(a, b))
+        b = a
+        b.queueTopSource = "card"
+        XCTAssertFalse(NeedsYouActivityRule.same(a, b))
+        b = a
+        b.queueTopSince = 20
+        XCTAssertFalse(NeedsYouActivityRule.same(a, b))
+    }
+
+    func testTheSameStateWithoutQueueKeysIsStillEqual() {
+        let a = NeedsYouAttributes.ContentState(working: 1)
+        XCTAssertTrue(NeedsYouActivityRule.same(a, a))
+    }
+
     func testAWorkingFleetDrawsCountsAndNoFace() throws {
         let snap = try snapshot("""
         {

@@ -59,7 +59,10 @@ measured them. Absent is not zero. The closed set is the contract
 (`docs/transport-contract.md`, *The buzz has a live-card leg*). The ask's
 own words never travel: a permission card adds at most its `request_id`
 (an opaque id) and its `tool_class` (one word of `TOOL_CLASSES`, classed
-from the tool's name alone).
+from the tool's name alone). A shape-2 card may also carry the question
+queue's three closed fields (`QUEUE_KEYS`, from `queue_fields`): a count,
+the asker kind of the first blocking item and its stamp, never the
+question's words.
 
 ``since`` is the row's own ``quiet_since`` — the moment it went quiet,
 stamped once by the daemon when the snapshot was built (`_collect_agent_stubs`)
@@ -132,6 +135,24 @@ TOOL_CLASSES = ("bash", "edit", "write", "web", "mcp", "other")
 #: `relay_client.ACTIVITY_ASK_KEYS` and `push.js` restate it.
 ASK_KEYS = ("tool_class",)
 
+#: The question queue's three closed fields on the fleet card
+#: (`docs/phone-contract.md`, *The waiting agent is a Live Activity*): how
+#: many questions wait, the asker kind of the first `blocking` one and its
+#: stamp in whole seconds. Never the question's words, the asker's name, an
+#: option or an id. Present on a shape-2 state only when the Mac read its
+#: queue; `queue_top_*` only when a blocking item exists. A relay or phone
+#: that predates them drops or ignores them. `relay_client.ACTIVITY_QUEUE_KEYS`
+#: and `push.js` restate it.
+QUEUE_KEYS = ("queue_count", "queue_top_source", "queue_top_since")
+
+#: The asker kinds `queue_top_source` may be: `chief.QUEUE_SOURCES`, restated
+#: here because this file is pure and stdlib-only. `relay_client` and
+#: `push.js` pin the same words.
+QUEUE_SOURCES = ("delegate", "card", "chief")
+
+#: The count is clamped here, at the connector, at `push.js` and on the phone.
+QUEUE_COUNT_MAX = 99
+
 # Tool names, case-folded, by class. A name nobody listed is `other`; an
 # `mcp__<server>__<tool>` name is `mcp` whatever the server.
 _TOOL_NAMES = {
@@ -194,7 +215,38 @@ def empty_face(now: float) -> dict:
     }
 
 
-def fleet_state(counts, figures, face) -> dict:
+def queue_fields(items) -> dict:
+    """The queue's closed summary, from `chief_asks_snapshot()`'s items.
+
+    ``{}`` where `items` is not a list (the queue is unknown, so the keys
+    are absent). Otherwise ``queue_count`` (every dict entry, clamped to
+    `QUEUE_COUNT_MAX`, sent even at 0 so an emptied queue is a change),
+    and, for the **first** entry in list order whose ``lane`` is
+    ``blocking`` (the daemon's order is the contract; nothing is re-sorted),
+    ``queue_top_source`` when its ``source`` is in `QUEUE_SOURCES` and
+    ``queue_top_since`` (the stamp floored to whole seconds) when ``at`` is
+    a finite number above 0. Reads only ``lane``, ``source`` and ``at``.
+    """
+    if not isinstance(items, list):
+        return {}
+    entries = [i for i in items if isinstance(i, dict)]
+    out: dict = {"queue_count": min(len(entries), QUEUE_COUNT_MAX)}
+    top = next((i for i in entries if i.get("lane") == "blocking"), None)
+    if top is None:
+        return out
+    source = top.get("source")
+    if not isinstance(source, str) or source not in QUEUE_SOURCES:
+        return out
+    out["queue_top_source"] = source
+    at = top.get("at")
+    if (not isinstance(at, bool) and isinstance(at, (int, float))
+            and at == at and at not in (float("inf"), float("-inf"))
+            and at > 0):
+        out["queue_top_since"] = int(at)
+    return out
+
+
+def fleet_state(counts, figures, face, queue=None) -> dict:
     """One shape-2 content state: the face, the three counts, the figures.
 
     Exactly `STATE_KEYS`. ``needs_you`` is ``counts["attention"]`` and
@@ -202,7 +254,9 @@ def fleet_state(counts, figures, face) -> dict:
     rounded to the cent **only when it is not None** — the key is absent
     otherwise, never ``0``. ``tokens_k`` likewise, and the two per-hour
     rates ``cost_usd_hour`` / ``tokens_k_hour`` on the same rules. ``face`` is a subject's
-    `content_state`, or `empty_face` when nobody waits.
+    `content_state`, or `empty_face` when nobody waits. ``queue`` is
+    `queue_fields`' dict; only its `QUEUE_KEYS` are joined, after the
+    figures, and a ``None`` queue leaves today's state untouched.
     """
     counts = counts if isinstance(counts, dict) else {}
     figures = figures if isinstance(figures, dict) else {}
@@ -237,6 +291,10 @@ def fleet_state(counts, figures, face) -> dict:
                 pass
         elif isinstance(value, int):
             state[key] = value
+    if isinstance(queue, dict):
+        for key in QUEUE_KEYS:
+            if key in queue:
+                state[key] = queue[key]
     return state
 
 
@@ -724,7 +782,7 @@ def same(a: dict | None, b: dict | None) -> bool:
     """
     if not a or not b:
         return (not a) and (not b)
-    for key in STATE_KEYS + ACTION_KEYS + ASK_KEYS:
+    for key in STATE_KEYS + ACTION_KEYS + ASK_KEYS + QUEUE_KEYS:
         if key == "since":
             continue
         if a.get(key) != b.get(key):
@@ -748,7 +806,7 @@ def figures_only_change(a: dict | None, b: dict | None) -> bool:
     if same(a, b):
         return False
     figures = set(FIGURE_KEYS)
-    for key in STATE_KEYS + ACTION_KEYS + ASK_KEYS:
+    for key in STATE_KEYS + ACTION_KEYS + ASK_KEYS + QUEUE_KEYS:
         if key == "since" or key in figures:
             continue
         if a.get(key) != b.get(key):
@@ -757,7 +815,8 @@ def figures_only_change(a: dict | None, b: dict | None) -> bool:
 
 
 __all__ = ["KINDS", "LIVE_BUCKETS", "FACE_KEYS", "COUNT_KEYS", "FIGURE_KEYS",
-           "STATE_KEYS", "ACTION_KEYS", "ASK_KEYS", "TOOL_CLASSES", "SHAPES", "SINCE_TOLERANCE_SECONDS",
+           "STATE_KEYS", "ACTION_KEYS", "ASK_KEYS", "QUEUE_KEYS", "QUEUE_SOURCES",
+           "QUEUE_COUNT_MAX", "queue_fields", "TOOL_CLASSES", "SHAPES", "SINCE_TOLERANCE_SECONDS",
            "listed_sessions", "shown_sessions", "waiters", "subject", "carded_sessions", "content_state", "same",
            "title_key", "tool_class", "is_up", "empty_face", "fleet_state",
            "figures_only_change"]

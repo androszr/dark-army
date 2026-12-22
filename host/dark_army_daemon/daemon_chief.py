@@ -50,7 +50,7 @@ import secrets
 import threading
 import time
 
-from . import board_queue, chief, identity, mission, paths
+from . import board_queue, chief, identity, live_activity, mission, paths
 
 logger = logging.getLogger("dark-army.chief")
 
@@ -1403,11 +1403,33 @@ class ChiefMixin:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             write()
+            self._queue_live_nudge()
             return
         fut = loop.run_in_executor(None, write)
         saves = self.__dict__.setdefault("_chief_saves", set())
         saves.add(fut)
         fut.add_done_callback(saves.discard)
+        self._queue_live_nudge()
+
+    def _queue_live_nudge(self) -> None:
+        """Tell the phone's Lock Screen card when the queue's closed summary
+        (`live_activity.queue_fields`) changed. A queue change calls
+        `_notify_board`, never an agents push, so the card would otherwise
+        wait for an unrelated session event. Push on a change, no timer.
+        Loop only; never raises. With no agents snapshot yet it schedules
+        the push that builds one."""
+        try:
+            fields = live_activity.queue_fields(self.chief_asks_snapshot())
+            if fields == self.__dict__.get("_queue_live_last"):
+                return
+            self.__dict__["_queue_live_last"] = fields
+            snapshot = getattr(self, "_agents_snapshot_cache", None)
+            if snapshot is None:
+                self._schedule_agents_push()
+            else:
+                self._push_live_activity(snapshot)
+        except Exception:
+            logger.debug("could not nudge the live card", exc_info=True)
 
     def _queue_add(self, state: dict, item: dict) -> None:
         """Put one item in the queue and count it. The same session asking
@@ -1557,11 +1579,15 @@ class ChiefMixin:
             if ident in have or ident in (state.get("answering") or ()):
                 continue
             title = chief._clip(card.get("title"), 80) or "A card"
+            # Stable across passes: the first pass that saw it, so the
+            # Lock Screen's stamp never moves on a Chief tick.
+            seen_at = state.setdefault("card_seen_at", {}).setdefault(
+                ident, now)
             asks.append({
                 "id": ident, "session_id": "", "target": "", "who": title,
                 "question": chief._clip(question, chief.QUOTE_CHARS),
                 "full_question": question, "about": "", "options": [],
-                "at": now, "lane": "blocking", "source": "card",
+                "at": seen_at, "lane": "blocking", "source": "card",
                 "group": "card:" + str(card.get("id") or ""),
                 "group_label": title, "expires_at": 0.0,
                 "card_id": str(card.get("id") or ""), "reminded": False})
@@ -1574,8 +1600,13 @@ class ChiefMixin:
                     logger.debug("could not count a queued card",
                                  exc_info=True)
         state["cards_baselined"] = True
+        seen = state.get("card_seen_at")
+        if isinstance(seen, dict):
+            for ident in [i for i in seen if i not in want]:
+                del seen[ident]
         if changed:
             self._notify_board()
+        self._queue_live_nudge()
 
     def chief_asks_snapshot(self) -> list:
         """The wire form, in the order they are drawn (`chief.queue_order`):
