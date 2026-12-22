@@ -2160,3 +2160,128 @@ async def test_start_links_a_plan_dependency_the_attach_never_linked(
     assert board_mod.parse_ids(got["blocked_by"]) == [fences["id"]]
     assert got["queue_state"] == "queued"
     assert fences["title"] in detail
+
+
+# --- a new score re-places a queued card -----------------------------------
+
+
+def _qc(cid, score, stamp, kind="", rank=None):
+    return {"id": cid, "priority": score, "queued_at": stamp,
+            "queue_rank": rank, "kind": kind}
+
+
+def test_rescore_raise_to_the_front():
+    others = [_qc("a", "40", 10.0), _qc("b", "30", 20.0)]
+    assert board_queue.rescore_before_id(others, _qc("c", "90", 30.0)) == "a"
+
+
+def test_rescore_raise_passes_only_lower_cards():
+    others = [_qc("a", "95", 10.0), _qc("b", "30", 20.0), _qc("d", "10", 25.0)]
+    assert board_queue.rescore_before_id(others, _qc("c", "90", 30.0)) == "b"
+
+
+def test_rescore_equal_scores_keep_their_order():
+    others = [_qc("a", "90", 10.0), _qc("b", "30", 20.0)]
+    # c is already behind an equal card and ahead of nothing it beats: it
+    # passes the lower b, never the equal a.
+    assert board_queue.rescore_before_id(others, _qc("c", "90", 25.0)) == "b"
+    # already ahead of an equal card and behind nothing lower: stays put
+    others = [_qc("a", "90", 20.0), _qc("b", "95", 30.0)]
+    assert board_queue.rescore_before_id(others, _qc("c", "90", 10.0)) is None
+
+
+def test_rescore_lowering_moves_behind_higher_cards():
+    others = [_qc("a", "40", 20.0), _qc("b", "30", 30.0)]
+    assert board_queue.rescore_before_id(others, _qc("c", "35", 10.0)) == "b"
+    assert board_queue.rescore_before_id(others, _qc("c", "5", 10.0)) == ""
+
+
+def test_rescore_already_in_place_is_none():
+    others = [_qc("a", "40", 10.0), _qc("b", "20", 30.0)]
+    assert board_queue.rescore_before_id(others, _qc("c", "30", 20.0)) is None
+
+
+def test_rescore_an_empty_score_reads_as_zero():
+    others = [_qc("a", "", 10.0), _qc("b", "5", 20.0)]
+    assert board_queue.rescore_before_id(others, _qc("c", "1", 30.0)) == "a"
+    assert board_queue._score({"priority": ""}) == 0
+    assert board_queue._score({"priority": "abc"}) == 0
+    assert board_queue._score({"priority": "90"}) == 90
+
+
+def test_rescore_ignores_scouts_and_never_moves_one():
+    others = [_qc("s", "0", 10.0, kind="scout"), _qc("a", "40", 20.0)]
+    assert board_queue.rescore_before_id(others, _qc("c", "90", 30.0)) == "a"
+    assert board_queue.rescore_before_id(
+        others, _qc("x", "90", 30.0, kind="scout")) is None
+
+
+def test_rescore_follows_the_direction_of_the_change():
+    # The queue is not sorted by score: a raise never sends a card back
+    # behind a higher card ahead of it, a lowering never sends it forward.
+    others = [_qc("a", "90", 10.0), _qc("b", "30", 30.0), _qc("d", "5", 40.0)]
+    c = _qc("c", "20", 20.0)
+    assert board_queue.rescore_before_id(others, c) == "d"
+    assert board_queue.rescore_before_id(others, c, previous="10") is None
+    assert board_queue.rescore_before_id(others, c, previous="40") == "d"
+    others = [_qc("a", "10", 10.0), _qc("d", "20", 30.0)]
+    c = _qc("c", "30", 20.0)
+    assert board_queue.rescore_before_id(others, c) == "a"
+    assert board_queue.rescore_before_id(others, c, previous="50") is None
+    assert board_queue.rescore_before_id(others, c, previous="15") == "a"
+
+
+def _queue3(store):
+    ids = []
+    for title, stamp, score in (("a", 10.0, "40"), ("b", 20.0, "30"),
+                                ("c", 30.0, "20")):
+        card = _make(store, title=title, priority=score)
+        store.update(card["id"], {"queue_state": "queued", "queued_at": stamp})
+        ids.append(card["id"])
+    return ids
+
+
+@pytest.mark.asyncio
+async def test_rescore_a_priority_write_on_a_queued_card_replaces_it(daemon):
+    d, store = daemon
+    a, b, c = _queue3(store)
+    got, _ = await d.update_card(c, {"priority": "90"})
+    assert got is not None
+    assert [x["id"] for x in store.queued_cards("bob")] == [c, a, b]
+
+
+@pytest.mark.asyncio
+async def test_rescore_a_save_with_the_same_priority_leaves_the_rank(daemon):
+    d, store = daemon
+    a, b, c = _queue3(store)
+    await d.update_card(c, {"priority": "20", "title": "c2"})
+    assert store.get(c)["queue_rank"] is None
+    assert [x["id"] for x in store.queued_cards("bob")] == [a, b, c]
+
+
+@pytest.mark.asyncio
+async def test_rescore_a_save_without_priority_leaves_the_order(daemon):
+    d, store = daemon
+    a, b, c = _queue3(store)
+    await d.update_card(c, {"title": "c2"})
+    assert store.get(c)["queue_rank"] is None
+
+
+@pytest.mark.asyncio
+async def test_rescore_a_non_queued_card_writes_no_rank(daemon):
+    d, store = daemon
+    card = _make(store, title="idle", priority="10")
+    got, _ = await d.update_card(card["id"], {"priority": "90"})
+    assert got is not None
+    assert store.get(card["id"])["queue_rank"] is None
+
+
+@pytest.mark.asyncio
+async def test_rescore_a_lost_race_still_reports_the_score(daemon, monkeypatch):
+    d, store = daemon
+    a, b, c = _queue3(store)
+    monkeypatch.setattr(store, "move_queued",
+                        lambda *args: (None, "that card moved"))
+    got, _ = await d.update_card(c, {"priority": "90"})
+    assert got is not None and str(got["priority"]) == "90"
+    assert str(store.get(c)["priority"]) == "90"

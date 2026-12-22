@@ -33,7 +33,8 @@ SEEN_BATCHES = 32
 
 #: The phone's screens (`PhoneScreen` raw values, byte for byte).
 PHONE_SCREENS = (
-    "dashboard", "fleet", "board", "comm", "menu", "menu_history",
+    "dashboard", "fleet", "board", "chief", "comm", "menu",
+    "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
     "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
@@ -115,10 +116,14 @@ PHONE_EVENTS: dict = {
     # pressed; the one finding button the phone has (Open the board).
     "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},
     "phone_history_finding_pressed": {"kind": frozenset({"unmerged"})},
+    # A folded line of Dark Army's own opened in a phone chat (21 Dec 2026).
+    "phone_comm_fold_expanded": {"kind": frozenset({
+        "briefing", "handoff", "milestone", "review", "wake", "nudge", "account",
+        "opening"})},
     "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
                               "mode": frozenset({"hold", "tap", "armed"}),
-                              "outcome": frozenset({"sent", "picked", "kept", "empty",
-                                                    "refused"})},
+                              "outcome": frozenset({"sent", "picked", "other", "kept",
+                                                    "empty", "refused"})},
     # The Chief Agent's reply read aloud on the phone after a spoken line.
     "phone_reply_spoken": {"ended": frozenset({"finished", "stopped", "barged", "dismissed",
                                                "replaced", "expired", "cancelled"}),

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The rail's top band: the usage chips (`SidebarUsageBand`), the brand bar
+/// The rail's top band: the usage chips (`UsageRow`), the brand bar
 /// with the ⋯ settings control, and the chip text rules the tests pin.
 ///
 /// The popover-era footer that used to open this file (`SettingsSection`, a
@@ -14,36 +14,6 @@ import SwiftUI
 /// stays on the chip in short form (84% reads very differently ten minutes
 /// before rollover than four hours before); the full title and the long
 /// "Resets …" sentence are on hover.
-
-/// The rail's standing band: the usage chips given the whole width, with the
-/// hairline **below** them.
-///
-/// Full width is not decoration. A digit-width chip at the top of a 680pt
-/// sidebar leaves two thirds of the band empty and every meter three
-/// characters long. Equal flexible columns spend the width on the one thing in
-/// the chip that encodes a quantity — the meter — and a meter you can read at a
-/// glance is the whole point of having it rather than only the digits.
-///
-/// Columns rather than a stack of labelled bars (four windows at 16pt each is a
-/// dashboard, and this band is chrome), and rather than one segmented bar: four
-/// windows are four independent denominators, and segments of a single bar claim
-/// they share one.
-struct SidebarUsageBand: View {
-    @ObservedObject var client: DaemonClient
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // One dial per account (`UsageDialRow`): the 5-hour window
-            // outside, the 7-day window inside, everything else in words.
-            // The Dashboard's limits panel keeps the wide chips.
-            UsageDialRow(client: client)
-                .padding(.horizontal, 14)
-                .padding(.top, 4)
-                .padding(.bottom, 10)
-            Divider()
-        }
-    }
-}
 
 /// The rate-limit windows as one row of equal flexible columns.
 struct UsageRow: View {
@@ -133,8 +103,8 @@ struct UsageRow: View {
 ///   (`BrandBarRules.shown`), never a fixed `~/board`;
 /// - **what the fleet is doing** — the status tally (`BrandBarRules.status`)
 ///   in place of a tagline; a press jumps to Inbox, where Needs you is;
-/// - **actions** — rebuild only when there is something to rebuild
-///   (`BrandBarRules.rebuildOnBar`), `?` for the shortcut legend, and `⋯`.
+/// - **actions** — the usage rings (`UsageTopBarRings`), then rebuild only
+///   when there is something to rebuild (`BrandBarRules.rebuildOnBar`), `?` for the shortcut legend, and `⋯`.
 ///
 /// Identity does not pose — the mark is the mask, still, with a clear ground.
 /// Colour is an exception signal, same house rule as the usage meters: the 2pt
@@ -263,6 +233,13 @@ struct BrandBar: View {
                     PromptLine(path: shown.path, size: 12, closes: false, host: false)
                 }
                 statusTally
+                if let sped = SpeedUpPillRules.shown(snapshotBoard.speedUp) {
+                    // A speed-up is on (`docs/speed-up.md`): the daemon's
+                    // line, verbatim, and a Stop.
+                    SpeedUpPill(client: client, speedUp: sped,
+                                stopWritable: snapshotBoard.speedUpStopWritable)
+                        .layoutPriority(-1)
+                }
                 Spacer(minLength: 8)
                 if snapshotBoard.available, !snapshotBoard.dispatchEnabled {
                     // A short red pill, the full sentence kept for
@@ -276,6 +253,7 @@ struct BrandBar: View {
                             .stroke(Theme.danger.opacity(0.6), lineWidth: 1))
                         .accessibilityLabel("Dark Army is not allowed to start sessions")
                 }
+                UsageTopBarRings(client: client)
                 if showsRebuild {
                     RebuildButton(client: client)
                 }

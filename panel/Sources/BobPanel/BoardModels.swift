@@ -1233,6 +1233,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// band starts from before `runActive` splits it into working and over.
     var isInFlight: Bool { linkState == "live" || linkState == "dispatching" }
     var sessionEnded: Bool { linkState == "ended" }
+    /// No run holds this card: it never had a session, or the one it had
+    /// `ended`. Start is offered on such a card. The daemon decides at the
+    /// press: it refuses when the recorded session is live again or the card
+    /// is a batch member.
+    var runLinkFree: Bool { sessionId.isEmpty || linkState == "ended" }
     /// A refinement is underway (binding or bound). What draws "refining…" and
     /// withholds Refine.
     var isRefining: Bool { refineState == "dispatching" || refineState == "live" }
@@ -2001,6 +2006,13 @@ struct Board: Decodable, Equatable {
     /// paused project, oldest first. Empty from an older daemon. Drawn
     /// verbatim: the panel counts nothing itself.
     var mergeTrips: [MergeTrip] = []
+    /// The live speed-up, composed once by the daemon (`speed_up`,
+    /// `speed_up.py`'s `wire`) and drawn verbatim: its `line` and a Stop.
+    /// Empty from an older daemon and whenever none is on.
+    var speedUp: [SpeedUp] = []
+    /// A version marker: this daemon carries `board_speed_up_stop`. Absent
+    /// from an older one, so Stop is drawn absent rather than inert.
+    var speedUpStopWritable = false
     /// Whether Dark Army will start the head of a project's queue by itself. Drives
     /// a queued card's *wording*, not a button: "Dark Army will start it when the
     /// files are free" against "press Start when the files are free".
@@ -2258,6 +2270,8 @@ struct Board: Decodable, Equatable {
         case openCounts = "open_counts"
         case addableProjects = "addable_projects"
         case mergeTrips = "merge_trips"
+        case speedUp = "speed_up"
+        case speedUpStopWritable = "speed_up_stop_writable"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
         case generatedAt = "generated_at"
@@ -2319,9 +2333,58 @@ struct Board: Decodable, Equatable {
         projects = c.value(.projects, [])
         addableProjects = c.value(.addableProjects, [])
         mergeTrips = c.value(.mergeTrips, [])
+        speedUp = c.value(.speedUp, [])
+        speedUpStopWritable = c.value(.speedUpStopWritable, false)
     }
 
     init() {}
+}
+
+/// One project's speed-up (`docs/speed-up.md`): more agents at once for a
+/// while, on the person's word to the Chief Agent. The daemon composes every
+/// field, `line` included ("Sped up · 4 of 6 running · 1h12 left · budget
+/// Half"); both clients draw it verbatim and count nothing themselves.
+struct SpeedUp: Decodable, Equatable, Identifiable, Hashable {
+    var project = ""
+    var root = ""
+    var running = 0
+    var limit = 0
+    var planning = 0
+    var endsAt: Double = 0
+    var budget = ""
+    var line = ""
+
+    var id: String { root }
+
+    enum CodingKeys: String, CodingKey {
+        case project, root, running, limit, planning, budget, line
+        case endsAt = "ends_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        project = c.value(.project, "")
+        root = c.value(.root, "")
+        running = c.value(.running, 0)
+        limit = c.value(.limit, 0)
+        planning = c.value(.planning, 0)
+        endsAt = c.value(.endsAt, 0)
+        budget = c.value(.budget, "")
+        line = c.value(.line, "")
+    }
+
+    init(project: String = "", root: String = "", running: Int = 0,
+         limit: Int = 0, planning: Int = 0, endsAt: Double = 0,
+         budget: String = "", line: String = "") {
+        self.project = project
+        self.root = root
+        self.running = running
+        self.limit = limit
+        self.planning = planning
+        self.endsAt = endsAt
+        self.budget = budget
+        self.line = line
+    }
 }
 
 /// One project whose automatic starts are paused because three of its last

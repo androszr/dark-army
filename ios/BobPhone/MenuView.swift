@@ -24,6 +24,8 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     case comm
     // Appended after `comm`: the fleet activity map on the phone.
     case map
+    // Appended after `map`: Fleet left the tab bar (21 Dec 2026) and lives here.
+    case fleet
 
     var id: String { rawValue }
 
@@ -54,6 +56,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .magpie: return "Magpie"
         case .comm: return "Comm"
         case .map: return "Map"
+        case .fleet: return "Fleet"
         }
     }
 
@@ -75,6 +78,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .magpie: return "bird"
         case .comm: return "text.bubble"
         case .map: return "map"
+        case .fleet: return "list.bullet"
         }
     }
 
@@ -85,7 +89,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// light through `lit(scoutReports:manualChecks:plans:historyWeek:)`.
     var built: Bool {
         switch self {
-        case .usage, .designSystem, .terminals, .comm: return true
+        case .usage, .designSystem, .terminals, .comm, .fleet: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .files: return false
         case .flags: return false
@@ -441,6 +445,9 @@ struct MenuSectionScreen: View {
                            sentence: "The map opens here once the Mac's Dark Army publishes its fleet activity.")
                     .navigationTitle("map")
             }
+        case .fleet:
+            FleetView(client: client)
+                .navigationTitle("fleet")
         case .magpie:
             // The screen itself says why an unsupported, missing or
             // switched-off Magpie is not usable.

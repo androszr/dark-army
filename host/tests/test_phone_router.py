@@ -38,7 +38,7 @@ def test_new_terminal_offers_the_routers_choices_and_the_note_by_prefix():
 
 
 def test_the_mark_call_sites_ask_for_the_word():
-    assert "LocalMark.word(row.agent)" in _read("DashboardView.swift")
+    # The dashboard's live-fleet rows left on 21 Dec 2026 (the Map replaced them).
     assert "LocalMark.word(agent)" in _read("ProcessTable.swift")
     for name in ("DashboardView.swift", "ProcessTable.swift"):
         assert "LocalMark.word)" not in _read(name)
