@@ -233,7 +233,10 @@ at most that stale. Unlike `_broadcast`, an
 unchanged answer is not deferred — it **is** the answer — so a field
 wrongly in that set costs a permanently stale screen, which is what the
 phone's 60s full-resync floor (`PhoneClient.fullStateFloor`) bounds to
-one minute. The held digest is memory-only and dies with the pairing;
+one minute. A picture whose `generated_at` is older than the one the phone
+applied applies nothing and drops no digest (`PictureOrder`,
+`docs/phone-contract.md`, *The phone keeps the last picture*). The held digest
+is memory-only and dies with the pairing;
 the 4s/8s check-in cadence is untouched. An older phone quotes nothing
 and an older Mac ignores the quote: both get today's full payload.
 

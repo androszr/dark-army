@@ -34,9 +34,36 @@ enum ChiefQueueSend {
     /// The Mac files up to four parts (`chief.MAX_PARTS`).
     static let maxParts = 4
 
+    /// The Mac has the press and the question is still listed.
+    static let waitingLine = "sent \u{2014} waiting for the Mac to confirm"
+    /// A picture made before the one that showed the question gone.
+    static let answeredLine = "answered"
+
     /// One item: its own presses, and a group press that covers it, in play
     /// or failed (what is still listed after a failure was not answered).
-    static func state(itemId: String, receipts: [Receipt]) -> State {
+    /// `pictureStamp` is the Mac's time on the picture being drawn: an answer
+    /// a newer one confirmed stays quiet on it.
+    static func state(itemId: String, receipts: [Receipt],
+                      pictureStamp: Double = .infinity) -> State {
+        let (own, covering) = records(itemId: itemId, receipts: receipts)
+        return state(own: own, covering: covering, pictureStamp: pictureStamp)
+    }
+
+    /// Whether the Chat card may still print what its own press answered:
+    /// after a lost reply those are the transport's words. Only while the
+    /// question is listed (`itemId` nil is not) and its record is neither in
+    /// play nor confirmed.
+    static func showsHeldRefusal(itemId: String?, receipts: [Receipt],
+                                 pictureStamp: Double) -> Bool {
+        guard let itemId,
+              !state(itemId: itemId, receipts: receipts,
+                     pictureStamp: pictureStamp).isSending else { return false }
+        let (own, covering) = records(itemId: itemId, receipts: receipts)
+        return (own + covering).max { $0.createdAt < $1.createdAt }?.state != .done
+    }
+
+    private static func records(itemId: String, receipts: [Receipt])
+        -> (own: [Receipt], covering: [Receipt]) {
         let scope = ReceiptLedger.queueScope(itemId)
         let own = receipts.filter {
             $0.scope == scope && ReceiptLedger.queueVerbs.contains($0.action)
@@ -45,13 +72,15 @@ enum ChiefQueueSend {
             guard case .queueItem(_, _, let members) = $0.effect else { return false }
             return members.contains(itemId)
         }
-        return state(own: own, covering: covering)
+        return (own, covering)
     }
 
     /// A group's answer-all button.
-    static func state(groupKey: String, receipts: [Receipt]) -> State {
+    static func state(groupKey: String, receipts: [Receipt],
+                      pictureStamp: Double = .infinity) -> State {
         let scope = ReceiptLedger.queueGroupScope(groupKey)
-        return state(own: receipts.filter { $0.scope == scope }, covering: [])
+        return state(own: receipts.filter { $0.scope == scope }, covering: [],
+                     pictureStamp: pictureStamp)
     }
 
     static func pick(of receipt: Receipt) -> Pick {
@@ -77,13 +106,19 @@ enum ChiefQueueSend {
         Receipt.unresolved.contains(state) || state == .accepted
     }
 
-    private static func state(own: [Receipt], covering: [Receipt]) -> State {
+    private static func state(own: [Receipt], covering: [Receipt],
+                              pictureStamp: Double) -> State {
         let newest: (Receipt, Receipt) -> Bool = { $0.createdAt < $1.createdAt }
         if let going = (own + covering).filter({ inPlay($0.state) }).max(by: newest) {
             return .sending(word: word(going.state), pick: pick(of: going))
         }
-        guard let last = (own + covering).max(by: newest),
-              last.state == .refused || last.state == .stuck else { return .idle }
+        guard let last = (own + covering).max(by: newest) else { return .idle }
+        // A newer picture that lists it is the Mac really asking again.
+        if last.state == .done, last.action == PhoneActions.chiefQueueAnswer,
+           last.landedStamp > 0, pictureStamp < last.landedStamp {
+            return .sending(word: answeredLine, pick: pick(of: last))
+        }
+        guard last.state == .refused || last.state == .stuck else { return .idle }
         // The phone's own sentences too: `ReceiptLedger.note` hides those.
         return .failed(reason: last.lastError.isEmpty
                            ? ReceiptLedger.stuckLine : last.lastError,
@@ -95,7 +130,7 @@ enum ChiefQueueSend {
         case .queued: return ReceiptLedger.queuedLine
         case .sending: return ReceiptLedger.sendingLine
         case .sent: return ReceiptLedger.sentLine
-        default: return ReceiptLedger.acceptedLine
+        default: return waitingLine
         }
     }
 }

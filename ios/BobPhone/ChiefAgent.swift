@@ -336,7 +336,8 @@ struct ChiefQueueView: View {
         }
         return resolved(ReceiptLedger.queueScope(item.id),
                         ChiefQueueSend.state(itemId: item.id,
-                                             receipts: client.receipts.receipts))
+                                             receipts: client.receipts.receipts,
+                                             pictureStamp: client.snapshot.generatedAt))
     }
 
     /// Disabled while any member is in play: a held-up personal pick must
@@ -345,7 +346,8 @@ struct ChiefQueueView: View {
     private func answerAll(_ group: ChiefQueuePane.Group) -> some View {
         let scope = ReceiptLedger.queueGroupScope(group.key)
         let mine = resolved(scope, ChiefQueueSend.state(
-            groupKey: group.key, receipts: client.receipts.receipts))
+            groupKey: group.key, receipts: client.receipts.receipts,
+            pictureStamp: client.snapshot.generatedAt))
         let busy = mine.isSending
             || group.items.contains { state($0, in: group).isSending }
         DecryptButton(ChiefQueuePane.answerAllLabel) {

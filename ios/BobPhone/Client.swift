@@ -563,6 +563,10 @@ final class PhoneClient: ObservableObject {
     /// it must hold no digest — nothing here goes to `UserDefaults` or the
     /// Keychain.
     private var heldStateDigest = ""
+    /// The newest picture applied, by the Mac's clock (`PictureOrder`). Kept
+    /// over `stop()` and `start()`: the screen keeps the picture too, and an
+    /// answer asked before a restart may still land. Not published.
+    private var heldOrder = PictureOrder.Held()
     /// The Mac's fingerprint of each section of the picture this phone is
     /// holding, quoted back as `sections` so a busy Mac can leave out the
     /// sections that did not move and name them in `sections_unchanged`.
@@ -2733,8 +2737,10 @@ final class PhoneClient: ObservableObject {
     /// The test seam for the state applier, which stays private: a thin
     /// forward, so the pins that anchor on its signature keep their anchor.
     func applyStateForTests(_ body: Data, record: PairingRecord,
-                            route: Via, quotedBoard: String? = nil) -> StateOutcome {
-        applyState(body, record: record, route: route, quotedBoard: quotedBoard)
+                            route: Via, quotedBoard: String? = nil,
+                            asked: PictureOrder.Ask? = nil) -> StateOutcome {
+        applyState(body, record: record, route: route, quotedBoard: quotedBoard,
+                   asked: asked)
     }
 
     /// One whole check-in's synchronous work after the answer lands, in the
@@ -2769,7 +2775,8 @@ final class PhoneClient: ObservableObject {
     /// the fleet, the board and the needs-you count on every quiet poll.
     private func applyState(_ body: Data, record: PairingRecord,
                             route: Via, frame: StateFrame? = nil,
-                            quotedBoard: String? = nil) -> StateOutcome {
+                            quotedBoard: String? = nil,
+                            asked: PictureOrder.Ask? = nil) -> StateOutcome {
         // A picture held past its day goes on the next state, opened or not.
         if imageMemo.count > 0 { imageMemo.prune() }
         // Decoded once and read twice: the `unchanged` marker here, the
@@ -2787,6 +2794,11 @@ final class PhoneClient: ObservableObject {
                 heldStateDigest = ""
                 lastFullState = nil
                 return .unchanged
+            }
+            // A matching answer moves the held time on, unless it is late.
+            if !PictureOrder.isLate(stamp: answer.generatedAt, token: record.token,
+                                    held: heldOrder, ask: asked) {
+                holdStamp(answer.generatedAt, token: record.token)
             }
             // The keep branch. `snapshot`, `leaseExpiresAt` and the digest
             // can only change when the digest changes, so all three stand;
@@ -2811,7 +2823,7 @@ final class PhoneClient: ObservableObject {
             // press's backoff ends so a fresh press behind it on the same
             // scope is not held up to `backoffCap` for trouble that is over.
             receipts.releaseHolds()
-            receipts.settled(against: snapshot)
+            receipts.settled(against: snapshot, askedAt: asked?.at ?? 0)
             pruneAnswerDrafts()
             setIfChanged(\.status, .live)
             setIfChanged(\.lastError, "")
@@ -2834,6 +2846,13 @@ final class PhoneClient: ObservableObject {
         // unreadable, never a second try); absent, it is read here.
         guard var decoded = frame.map({ $0.snapshot }) ?? (try? JSONDecoder().decode(
             Snapshot.self, from: body)) else { return .unreadable }
+        // A picture older than the one on screen applies nothing and drops
+        // nothing: what is held is newer. Before the merges, or a late delta
+        // would read as a mismatch and drop good digests.
+        if PictureOrder.isLate(stamp: decoded.generatedAt, token: record.token,
+                               held: heldOrder, ask: asked) {
+            return .unchanged
+        }
         // A delta answer: the sections the Mac left out are named, never
         // silently absent, and each is taken from `heldWire` — the last
         // answer as it came off the wire, never the screen, whose board has
@@ -2894,6 +2913,8 @@ final class PhoneClient: ObservableObject {
         mergeDoneArchive(into: &freshBoard)
         decoded.board = freshBoard
         snapshot = decoded
+        // Before `settled`, which stamps what this picture confirms.
+        holdStamp(decoded.generatedAt, token: record.token)
         pruneSettling()
         pruneSettlingAnswers()
         pruneSettlingCards()
@@ -2903,7 +2924,7 @@ final class PhoneClient: ObservableObject {
         // The honest half: a press is *done* when something a person can see
         // says so, and `stuck` when nothing ever did. `settlingTimeout`
         // still decides only whether a control stops dimming.
-        receipts.settled(against: snapshot)
+        receipts.settled(against: snapshot, askedAt: asked?.at ?? 0)
         pruneAnswerDrafts()
         setIfChanged(\.status, .live)
         setIfChanged(\.lastError, "")
@@ -2953,6 +2974,16 @@ final class PhoneClient: ObservableObject {
         return .applied
     }
 
+    /// Remember the newest applied picture's time. A time behind the held one
+    /// is the Mac's clock stepping back, which voids the stamps taken on it.
+    private func holdStamp(_ stamp: Double, token: String) {
+        guard stamp > 0 else { return }
+        if token == heldOrder.token, stamp < heldOrder.stamp {
+            receipts.forgetLandedStamps()
+        }
+        heldOrder = PictureOrder.Held(token: token, stamp: stamp)
+    }
+
     /// Draw the held picture, once, on a launch that has decoded nothing
     /// yet. The second permitted assignment of `snapshot`, and deliberately
     /// nothing else: no `status`, no `lastHeard`, no `heldStateDigest` (the
@@ -3000,6 +3031,8 @@ final class PhoneClient: ObservableObject {
             // The board digest this request quotes (see `pollViaRelay`): a
             // home probe while away can race a socket push.
             let quotedBoard = heldSectionDigests["board"] ?? ""
+            let asked = PictureOrder.Ask(at: Date().timeIntervalSince1970,
+                                         held: heldOrder)
             guard let answer = await home.request(
                 kind: "state", body: stateRequestBody(), host: host,
                 port: record.port, timeout: timeout) else { continue }
@@ -3042,7 +3075,8 @@ final class PhoneClient: ObservableObject {
             }
             guard applyState(answer.body, record: record,
                              route: .lan, frame: frame,
-                             quotedBoard: quotedBoard) != .unreadable else {
+                             quotedBoard: quotedBoard,
+                             asked: asked) != .unreadable else {
                 status = .unreachable
                 lastError = "The Mac sent something this app could not read."
                 return true
@@ -3082,6 +3116,8 @@ final class PhoneClient: ObservableObject {
         // The board digest this request quotes: a socket push may replace the
         // held board before the answer comes back (`applyState`'s `base`).
         let quotedBoard = heldSectionDigests["board"] ?? ""
+        let asked = PictureOrder.Ask(at: Date().timeIntervalSince1970,
+                                     held: heldOrder)
         let answer = await channel.request(kind: "state",
                                            body: stateRequestBody(),
                                            timeout: stateLeg)
@@ -3102,7 +3138,8 @@ final class PhoneClient: ObservableObject {
         guard answer.status == 200,
               applyState(answer.body, record: record,
                          route: .relay, frame: frame,
-                         quotedBoard: quotedBoard) != .unreadable else {
+                         quotedBoard: quotedBoard,
+                         asked: asked) != .unreadable else {
             status = .unreachable
             lastError = answer.detail.isEmpty
                 ? "The Mac sent something this app could not read."
@@ -3912,6 +3949,7 @@ final class PhoneClient: ObservableObject {
         heldSectionDigests = [:]
         heldWire = Snapshot()
         lastFullState = nil
+        heldOrder = PictureOrder.Held()
         log = []
         lastLogFetch = .distantPast
         answerDrafts.prune(keeping: [])
