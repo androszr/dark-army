@@ -152,7 +152,7 @@ def test_a_usage_link_opens_the_sheet_not_a_pushed_screen():
     assert "if router.takeUsage(for: tab) { showingUsage = true }" in app
     assert "$0 == .usage ? nil : $0" in app
     assert 'Label("Menu"' in app
-    assert 'Label("Fleet"' in app
+    assert 'Label("Dashboard"' in app
     assert 'Label("Board"' in app
     assert "TabView" in app
 

@@ -298,11 +298,17 @@ So:
   to check by hand: the person's own Done press, every guard included.
   It works only while you carry the Chief Agent's hand-off; a refusal is
   the answer, so say it in one line and do not retry.
+- **"Take it out of the queue", "unqueue it"** (on the Chief Agent's
+  hand-off) — `dark_army_handoff_action`, `action: "unqueue"`, the card's
+  id; only a card waiting in the start queue; a refusal is one line, no
+  retry.
 - **"Remove these cards", "re-rank", "change their priority"** — call
   `dark_army_tidy_cards` with the card ids to remove and a map of card id
   to new score (0 to 100), in one call where the list fits. It touches only
   Prep and Backlog cards with nothing running; a removal is the person's
-  own Delete. Each call raises the permission prompt — wait for it. Relay
+  own Delete, and a card waiting to start (queued) cannot be removed. You
+  may re-score a queued card: a higher score moves it forward in its
+  project's line. Each call raises the permission prompt — wait for it. Relay
   the reply's counts and any refusals in one line each.
 - **Never** push, tag, install or release, and never kill the pty
   broker — those are a person's own verbs unless they asked for exactly

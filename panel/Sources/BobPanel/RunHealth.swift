@@ -14,9 +14,10 @@ import Foundation
 /// colour; `attention` is a second signal, never the only one.
 enum RunHealthLine {
     /// `LARGE · 84t · 2.1M · ctx 65% · asks 3 · refusals 1 · attempt 2 ·
-    /// back 1 · fixes 2 · effort high`. Unknown figures are left out rather
+    /// back 1 · fixes 2 · failed 30, mostly failing commands · effort high`. Unknown figures are left out rather
     /// than drawn as zero; an absent fix count draws `fixes –`, because a run
-    /// nobody counted is not a run with no fix rounds. The effort is the one
+    /// nobody counted is not a run with no fix rounds. The failure
+    /// figure is absent for nil and for 0 (never `failed 0`). The effort is the one
     /// the session itself reported, last, and absent while unknown.
     static func text(_ h: RunHealth) -> String {
         var parts: [String] = []
@@ -33,7 +34,22 @@ enum RunHealthLine {
         } else {
             parts.append("fixes –")
         }
+        if let n = h.failedCalls, n > 0 {
+            parts.append(failureWord(h.failedKind).map { "failed \(n), mostly \($0)" }
+                         ?? "failed \(n)")
+        }
         if !h.effort.isEmpty { parts.append("effort \(h.effort)") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The Map tile's short chip: the size word, then only the counters worth
+    /// a second look (`LARGE · asks 3 · attempt 2`). Every fact is the
+    /// daemon's; no word is added here.
+    static func chip(_ h: RunHealth) -> String {
+        var parts: [String] = [sizeWord(h.sizeClass)]
+        if h.asks > 0 { parts.append("asks \(h.asks)") }
+        if h.attempts > 1 { parts.append("attempt \(h.attempts)") }
+        if h.returns > 0 { parts.append("back \(h.returns)") }
         return parts.joined(separator: " · ")
     }
 
@@ -57,6 +73,11 @@ enum RunHealthLine {
         } else {
             parts.append("fix rounds not counted")
         }
+        if let n = h.failedCalls, n > 0 {
+            let calls = plural(n, "failed tool call")
+            parts.append(failureWord(h.failedKind).map { "\(calls), mostly \($0)" }
+                         ?? calls)
+        }
         if !h.effort.isEmpty { parts.append("effort \(h.effort)") }
         return parts.joined(separator: ", ") + "."
     }
@@ -75,6 +96,22 @@ enum RunHealthLine {
         case "large": return "Large run, \(judged)"
         case "worrying": return "Worrying run, \(judged)"
         default: return "Unsized run"
+        }
+    }
+
+    /// The words for the daemon's closed set of failure kinds
+    /// (`tool_trail.RUN_FAILURE_KINDS`); `nil` for any other string, so a newer
+    /// daemon's kind draws the count alone, never a raw key.
+    static func failureWord(_ kind: String) -> String? {
+        switch kind {
+        case "blocked": return "blocked"
+        case "bad_input": return "bad tool input"
+        case "module_missing": return "missing module"
+        case "not_found": return "command not found"
+        case "shell_exit": return "failing commands"
+        case "tool_server": return "tool-server errors"
+        case "other": return "other errors"
+        default: return nil
         }
     }
 

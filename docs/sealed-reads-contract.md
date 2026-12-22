@@ -185,7 +185,9 @@ under one lock, so they can never disagree about which cards exist.
 `LAN_ACTIONS` nor `REMOTE_ACTIONS` grew, **no lease is checked** and no
 `remote_activity` is written. `since` rides the query string and narrows
 Recently landed alone. The body copies no key, digest, claim, port or
-channel id. Loopback `GET /api/bearings` and `/api/bearings/text`; LAN
+channel id. The additive `tally` key holds four card counts (`running`,
+`queued`, `stuck`, `waiting_on_merge`; never a session bucket) and its line
+opens `text`. Loopback `GET /api/bearings` and `/api/bearings/text`; LAN
 plaintext is 426 in `HOME_UPDATE_REFUSAL`'s words. Composer:
 `docs/context-host.md`.
 

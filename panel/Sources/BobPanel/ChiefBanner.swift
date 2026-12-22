@@ -37,6 +37,21 @@ enum ChiefBannerRules {
         return .coffee
     }
 
+    /// His mood read off a snapshot — the banner's and the Chief column's
+    /// header's one reading.
+    static func mood(in snap: Snapshot) -> Mood {
+        let tab = ProjectRailRules.chiefTab(in: snap.mission)
+        let sid = tab?.sessionId ?? ""
+        let chiefIds = Set(snap.mission.tabs.filter(\.chief).map(\.sessionId)
+            .filter { !$0.isEmpty })
+        let waiting = snap.agents.waiting.contains { chiefIds.contains($0.sessionId) }
+        let runningRow = sid.isEmpty ? nil
+            : snap.agents.running.first { $0.sessionId == sid }
+        return mood(tabAlive: tab != nil, waiting: waiting,
+                    running: runningRow != nil,
+                    currentTool: runningRow?.currentTool ?? "")
+    }
+
     /// The banner is drawn unless his own conversation is the one on show.
     static func visible(chiefShown: Bool) -> Bool { !chiefShown }
 
@@ -82,19 +97,7 @@ struct ChiefBanner: View {
     @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var mood: ChiefBannerRules.Mood {
-        let snap = client.snapshot
-        let tab = ProjectRailRules.chiefTab(in: snap.mission)
-        let sid = tab?.sessionId ?? ""
-        let chiefIds = Set(snap.mission.tabs.filter(\.chief).map(\.sessionId)
-            .filter { !$0.isEmpty })
-        let waiting = snap.agents.waiting.contains { chiefIds.contains($0.sessionId) }
-        let runningRow = sid.isEmpty ? nil
-            : snap.agents.running.first { $0.sessionId == sid }
-        return ChiefBannerRules.mood(tabAlive: tab != nil, waiting: waiting,
-                                     running: runningRow != nil,
-                                     currentTool: runningRow?.currentTool ?? "")
-    }
+    private var mood: ChiefBannerRules.Mood { ChiefBannerRules.mood(in: client.snapshot) }
 
     private var chiefShown: Bool {
         ProjectRailRules.chiefShown(missionShown: missionShown,

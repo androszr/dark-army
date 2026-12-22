@@ -22,35 +22,33 @@ bar's context push (never from disk), GETs `/api/state`, holds `/api/events` (SS
 with a per-agent face from `assets/cast`. Launched and driven over stdin by the
 menu bar (`panel_process.py`), not respawned per click.
 
-**The dashboard covers both halves** (`DashboardView.swift`,
-`DashboardModels.swift`): the top bar's first segment, **dashboard**,
-draws one page over the wide pane *and* the rail — `LivePulse`, machine
-charts (`GET /api/vitals-history` every 15 s while shown), *what is using
-this Mac* (`DashboardProcesses.swift`, `GET /api/processes` every 5 s while
-shown: CPU, memory and GPU meters split Dark Army / other apps, then one row
-per session, Dark Army itself and each app, sortable by each figure and
-opening to its processes; the per-session resources box stands in until it
-answers), tiles, Decide
-now over the live fleet, limits, pipeline, jumps. **It follows the project
-rail**, and its headline carries a picker (All, or one project) that
-writes the rail it covers: Decide now, the fleet, the tiles, the pipeline
-and the resources rows (`DashboardRules.scopedOwners`) keep the
-rail's choice (`DashboardRules.inScope`), "N more waiting in other
-projects" opens Inbox, the prompt reads `~/dashboard/<scope>`; machine,
-limits, spend, Lead Agents and the pulse stay fleet-wide ("all
-projects"). Waits, ages and "last change" ride `DashboardAgeClock` (each second while
-an age is under a minute, then near each minute or hour edge) as leaf
-`TimelineView`s gated on `client.visible`; stages and the session → card map
-are cached per input (`DashboardCardCache`, `DashboardRedrawTests`). It decides nothing itself
-(`DashboardRules`, `MachineChartRules`) and opens nothing its own way:
-every press goes through `PanelView`'s navigation and leaves a ‹ at the
-bar's leading edge back to it (`BrandBarRules.showsBackToDashboard`).
-Wide pane and rail stay mounted beneath (opacity 0, no hits, no
-VoiceOver). Long form: `docs/panel-window-contract.md`. With two Claude
-accounts the limits box and the rail's band draw one run per account
-(`UsageAccountRules`), each opening with its name, the hover naming its
-email off the stdin context (`docs/transport-contract.md`, *Usage bars name
-their account, never its email*).
+**The right side is the Chief column** (`ChiefColumn.swift`; no Inbox / Agents /
+Map / Chief tab strip) on every top view: his face and mood, the counts,
+his question queue, then his chat; no Needs you list (the bar's waiting
+tally opens the top entry, `docs/panel-window-contract.md`). His question shows once, in the
+dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), his team in its slot while he is in the middle (`ChiefTeam.swift`). 400pt by default, dragged 360–640. No
+agents table: agents open from the Map, the waiting tally or a banner tap;
+nothing selects itself on open, arrows walk agents only while one is open,
+⌃Tab walks the board and the tucked pages (`Tab` stays, always `.agents`).
+
+**The dashboard covers the wide pane only** (`DashboardView.swift`,
+`DashboardModels.swift`; the column stays usable): the top bar's first
+segment draws `LivePulse`, the four tiles, the **Map** (`FleetMapPane`, with an
+**expand**; `fleet_map_portrait_pressed` carries `where` = `dashboard` /
+`map_full`), then the machine charts (`GET /api/vitals-history` every 15 s while
+shown), *what is using this Mac* (`DashboardProcesses.swift`,
+`GET /api/processes` every 5 s while shown), limits and the local model. **It follows the project
+rail**: its headline picker (All, or one project) writes the rail's choice, which
+the tiles, the Map and the resources rows keep (`DashboardRules.inScope`); the
+prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
+`client.visible`; stages and the session → card map are cached
+(`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
+navigation and leaves a ‹ at the bar's leading edge
+(`BrandBarRules.showsBackToDashboard`). The wide pane stays mounted beneath
+(opacity 0, no hits, no VoiceOver); long form `docs/panel-window-contract.md`.
+Two Claude accounts draw one limits run each
+(`UsageAccountRules`; `docs/transport-contract.md`, *Usage bars name their
+account, never its email*).
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
 a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
@@ -58,8 +56,8 @@ project rail (`ProjectRail.swift`), a hairline, the wide pane taking every
 point that is left, a hairline, and the fleet rail on the right (360–640pt,
 ⌥⌘0 hides it). The wide pane is `BoardView` **or the selected agent's
 detail** (`AgentDetailPane`), decided by `RailLayout.leftPane(tab:selected:)`
-— the detail only on the Agents tab with a row selected; Inbox always shows
-the board. Three routes bring the board back, and all three
+— the detail whenever a row is selected (the rail's tab is always `.agents`);
+nothing selected shows the board. Three routes bring the board back, and all three
 unselect the row (`deselect()`): a second click on the selected row
 (`RailLayout.selectionAfterTap`), Escape (`TriageIntent.deselect`), and the
 detail header's `‹ Board` button. `showCard(card:)` closes the detail so the
@@ -214,17 +212,17 @@ compares unequal on every snapshot — with times in `HoldStamps`, a reference
 box `@State` cannot invalidate on. Nothing that needs a human is ever held
 *back*.
 
-**Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift`).
-The rail's tabs are **Inbox**, Agents, Map, **History**, **Reports** and **Autopilot**;
-Inbox, Agents and Map are the strip (`Tab.primary`); Reports, Autopilot, History and Scouting
-are segments of the top bar's view switch (`Tab.tucked`), a second press back to Inbox; ⌃Tab still walks all seven.
+**Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift` retired 21 Dec 2026: the Mac counts and opens it, the phone lists it).
+The right side has no tabs now (the Chief column, above); Reports,
+Autopilot, History and Scouting are segments of the top bar's view switch
+(`Tab.tucked`), a second press back to the board; ⌃Tab walks the board and those four.
 No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.
 The view switch, on the bar's left between mask and prompt, decides the left side. Comm is no tab — its door is
 the **Lead Agents** tile at the foot of the project rail (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
-`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Inbox is the first case of `Tab` and the panel's default. Reports is the scout-report list in the board's place
+`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Reports is the scout-report list in the board's place
 (`RailLayout.LeftPane.reports`, `ScoutReportsPane`), the rail its search and
 project rows (`ScoutReportsRail`); Escape closes a report, then the tab
 (`closeReport`, `leaveReports`); `docs/sealed-reads-contract.md` holds
@@ -311,11 +309,10 @@ reason), drawn only where non-empty.
 
 **The inbox routes; it does not answer, on both surfaces.** The whole row
 is one press: a session entry calls `show(_ row:)`, a card entry
-`showCard(card:)`; the phone opens the agent or card sheet. The Mac row
-also draws that press as a `.primary` verb by kind (`InboxLayout.verb`). Every board
+`showCard(card:)`; the phone opens the agent or card sheet. Every board
 verb, the answer box and the Mac's permission verdict live on the destination;
 only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
-one meaning: Dismiss.** A row's Dismiss (a quiet × on the Mac, a swipe on
+one meaning: Dismiss.** A row's Dismiss (a swipe on
 the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
 session subject also drops its card and demotes `confused`/`error` to
@@ -324,7 +321,7 @@ quiet too. `InboxWireKind.dismissable` is every kind but `permission`
 (`inbox_ack.ACK_KINDS` / `NEVER_KINDS`, the same partition; a retired kind
 is refused as unknown). Acknowledge, Clear all and the phone's
 swipe-to-delete are gone; snooze stays absent. **Every entry draws the
-agent's own face** (`inboxFace(for:)`; never a hashed stranger) and **how
+agent's own face** (never a hashed stranger) and **how
 long it has waited** from an absolute `since` stamped once in
 `Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (off its Dashboard tab) is
 the same list as **compact rows** (`InboxRow`; a card entry is undated),
@@ -930,6 +927,6 @@ Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
 Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
-Copy (the run's hover row, a code block's 22 pt header), earlier messages
-loading at the top, day dividers: *Reading and history* there; event
+Copy (hover row, code header), earlier messages at the top, day dividers,
+selecting across messages: *Reading and history* there; event
 `comm_copy_pressed {surface, what}`.

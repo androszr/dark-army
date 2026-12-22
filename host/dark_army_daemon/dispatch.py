@@ -842,10 +842,27 @@ def is_transient(detail: str) -> bool:
     return str(detail or "") in _TRANSIENT_REFUSALS
 
 
+def ended_run_restartable(card: dict, live_session_ids) -> bool:
+    """Whether this card's run has really gone, so a Start may open a new one.
+
+    Pure. True only for an `ended` link whose recorded session is not among
+    `live_session_ids` (an `ended` card flips back to `live` when its session
+    returns) and which is no batch member (a batch member its session moved
+    past is `ended` while that session lives on, on the next card).
+    """
+    card = card or {}
+    if str(card.get("link_state") or "") != "ended":
+        return False
+    if str(card.get("batch_id") or ""):
+        return False
+    return str(card.get("session_id") or "") not in set(live_session_ids or ())
+
+
 def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
           now: float, last_attempt: Optional[float] = None,
           local_tags: Iterable[str] = (),
-          router_models: Iterable[str] = ()) -> tuple:
+          router_models: Iterable[str] = (),
+          live_session_ids: Optional[Iterable[str]] = None) -> tuple:
     """Whether this card may be dispatched right now. `(ok, detail)`.
 
     `local_tags` is the tag list Ollama itself reported on this Mac, last
@@ -857,12 +874,18 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
     Pure, and given the card as the store just returned it — the point of the
     check is that it is made against the database at the moment of dispatch
     rather than against whatever a surface last rendered.
+
+    `live_session_ids`, when given, is the set of sessions alive at this
+    instant; with it an `ended`, unbatched card whose session is not in it may
+    be started again. `None` (a batch, a replay) keeps the id-only refusal.
     """
     if not card:
         return False, "no such card"
     if card.get("column_name") not in _STARTABLE_COLUMNS:
         return False, "only a card in Prep, Backlog or In progress can be started"
-    if card.get("session_id"):
+    if card.get("session_id") and not (
+            live_session_ids is not None
+            and ended_run_restartable(card, live_session_ids)):
         return False, "this card is already being worked on"
     if card.get("link_state") == "dispatching":
         return False, "this card is already starting"
@@ -1127,7 +1150,8 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
 
 def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
                 in_flight: Iterable[dict], tool: str, now: float,
-                last_attempt: Optional[float] = None) -> tuple:
+                last_attempt: Optional[float] = None,
+                lead_tab: bool = False) -> tuple:
     """Whether an assistant may be started in `root` right now. `(ok, detail)`.
 
     `guard`'s sibling for a launch with no card behind it: pure, judged at the
@@ -1141,6 +1165,13 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
     bound. The order is deliberate: the cheap shape checks, then the three
     time-and-place bounds, then the folder — so somebody pressing twice hears
     the cooldown rather than a complaint about a folder that is fine.
+
+    `lead_tab` (set only inside `_spawn_mission_terminal`, never by a payload)
+    skips the machine-wide and per-project bounds: a Lead Agents terminal is
+    spawned with its own minted `--session-id` on a pty handle Dark Army
+    records, so it is never bound by elimination and has nothing to race
+    (`_candidate_matches` refuses to take its row for a card's). The tool
+    checks, the cooldown and the folder tests run unchanged.
     """
     tool = str(tool or "")
     if not tool:
@@ -1152,7 +1183,7 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
 
     if last_attempt is not None and now - last_attempt < DISPATCH_COOLDOWN:
         return False, COOLDOWN_REFUSAL
-    pending = list(in_flight or ())
+    pending = [] if lead_tab else list(in_flight or ())
     if len(pending) >= MAX_CONCURRENT_DISPATCH:
         return False, MACHINE_BUSY_REFUSAL
     if project and any((c.get("project") or "") == project for c in pending):
@@ -1207,6 +1238,29 @@ def partner_applies(card: dict) -> bool:
             and str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL))
 
 
+#: The line a card started in a sped-up project carries (`docs/speed-up.md`).
+#: It is permission, never a demand: the orchestrating session splits only a
+#: plan whose steps partition into parts touching different files.
+SPEED_UP_LINE = (
+    "Speed-up: on. This project is sped up: where the plan's steps split "
+    "into parts that touch different files, you may build those parts in "
+    "parallel (see implement.md, *Splitting a sped-up card*)."
+)
+
+
+def speed_up_applies(card: dict) -> bool:
+    """Whether a Start on `card` carries `SPEED_UP_LINE`: the transient
+    `speed_up` flag the dispatch hands in for a sped-up project, a Claude
+    card with a plan, and not a scout, a goal or a goal's child. Mirrors
+    `partner_applies`; absent flag is today's prompt, byte for byte."""
+    card = card or {}
+    return (bool(card.get("speed_up"))
+            and str(card.get("tool") or "") == "claude"
+            and bool(str(card.get("plan_path") or "").strip())
+            and not str(card.get("goal_id") or "")
+            and str(card.get("kind") or "") not in ("scout", goals.KIND_GOAL))
+
+
 def start_prompt(card: dict) -> str:
     """The prompt a Start session opens with.
 
@@ -1246,6 +1300,8 @@ def start_prompt(card: dict) -> str:
     # The partner line rides the plan branch only, and only on a Claude card
     # whose switch is on; an off card's prompt is byte-for-byte today's.
     partner = "\n\n" + PARTNER_LINE if partner_applies(card) else ""
+    if speed_up_applies(card):
+        partner += "\n\n" + SPEED_UP_LINE
     return preamble + (
         f"Plan: {path}\n\n"
         f"Read that plan first, then run: /buildidea implement {path}\n"
@@ -1623,7 +1679,15 @@ def door_block(rubric: dict) -> str:
 RESUME_BLOCK_HEAD = "\n\nThis card was started before and its folder still holds that run's work"
 
 
-def resume_block(*, branch: str, commits: int, changed: int) -> str:
+#: Appended to the resume note when the earlier run `ended` unclosed.
+RESUME_ENDED_LINE = (
+    "\nThe earlier run ended before it closed this card, so none of that work "
+    "has been verified yet: before building anything more, run the plan's "
+    "acceptance criteria against what is in this folder and fix what fails.")
+
+
+def resume_block(*, branch: str, commits: int, changed: int,
+                 ended: bool = False) -> str:
     """The pick-up-where-it-left-off note for a Start that reopens a card's
     folder holding an earlier run's work, or `""` when there is none.
 
@@ -1645,12 +1709,13 @@ def resume_block(*, branch: str, commits: int, changed: int) -> str:
     if changed:
         held.append(f"{changed} uncommitted "
                     f"file{'s' if changed != 1 else ''}")
-    return (RESUME_BLOCK_HEAD + " (" + " and ".join(held) + ").\n"
+    note = (RESUME_BLOCK_HEAD + " (" + " and ".join(held) + ").\n"
             "Pick up where it left off: first read `git status`, `git log` "
             "and `git diff` in this folder, compare them with the plan, and "
             "continue from there. Keep what is already done and correct; "
             "redo only what is missing or wrong. Never reset, stash, check "
             "out over or delete that work.")
+    return note + RESUME_ENDED_LINE if ended else note
 
 
 def refine_guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],

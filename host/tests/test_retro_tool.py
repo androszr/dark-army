@@ -46,7 +46,7 @@ def test_figures_from_synthetic_inputs():
 def test_a_failed_outcomes_fetch_is_unavailable_never_zero():
     def boom(root, window, env):
         raise OSError("daemon down")
-    rows, summary, runs, ev = retro.collect("/r", WINDOW, {"HOME": "/nonexistent"},
+    rows, summary, runs, ev, _ = retro.collect("/r", WINDOW, {"HOME": "/nonexistent"},
                                             fetch=boom, events=lambda e, w: [])
     assert retro.is_unavailable(summary) and "daemon down" in summary["unavailable"]
     fig = retro.figures([], summary, runs, ev, WINDOW)
@@ -193,7 +193,7 @@ def _reading(**rules):
 
 
 def _procedure_fig(procedures):
-    return retro.figures([], {}, [], [], WINDOW, procedures)["procedure"]
+    return retro.figures([], {}, [], [], WINDOW, procedures=procedures)["procedure"]
 
 
 def test_procedure_figure_is_the_share_that_kept_all_with_missed_counts():
@@ -255,3 +255,55 @@ def test_fetch_procedures_keeps_in_window_readings_only():
         return {"record": records[q["card"]]}
     got = retro.fetch_procedures("/r", WINDOW, {}, get=get)
     assert got == [reading]
+
+
+# --- failed tool calls per run (the frozen run-health readings) ---
+
+def _entry(failed, at=1500, root="/r"):
+    reading = {} if failed is None else {"failed_calls": failed}
+    return {"card_id": "c", "root": root, "at": at, "reading": reading}
+
+
+def _fig_with(readings):
+    return retro.figures([_row()], {}, [], [], WINDOW, readings)
+
+
+def test_failed_calls_median_max_and_n_over_the_window():
+    fig = _fig_with([_entry(0), _entry(5), _entry(30), _entry(None),
+                     _entry(99, at=5)])["failed_calls"]
+    assert fig == {"median": 5, "max": 30, "n": 3}
+
+
+def test_failed_calls_unavailable_never_zero(tmp_path):
+    assert retro.is_unavailable(_fig_with([_entry(None)])["failed_calls"])
+    assert retro.is_unavailable(_fig_with([])["failed_calls"])
+    assert retro.is_unavailable(
+        retro.figures([], {}, [], [], WINDOW)["failed_calls"])
+    *_, readings = retro.collect(
+        "/r", WINDOW, {"HOME": str(tmp_path)},
+        fetch=lambda r, w, e: ({}, []), events=lambda e, w: [])
+    assert retro.is_unavailable(readings)
+    assert "run-health" in readings["unavailable"]
+    assert retro.is_unavailable(_fig_with(readings)["failed_calls"])
+
+
+def test_failed_calls_reads_the_ledger_file_and_filters_by_root(tmp_path):
+    home = tmp_path / ".dark-army"
+    home.mkdir()
+    (home / "run-health.json").write_text(json.dumps({"entries": [
+        _entry(30, root="/elsewhere"), _entry(12, root="/r/.worktrees/card-x"),
+        _entry(7, root="/r")]}))
+    *_, readings = retro.collect(
+        "/r", WINDOW, {"HOME": str(tmp_path)},
+        fetch=lambda r, w, e: ({}, []), events=lambda e, w: [])
+    assert sorted(e["reading"]["failed_calls"] for e in readings) == [7, 12]
+    (home / "run-health.json").write_text("{not json")
+    assert retro.read_run_health({"HOME": str(tmp_path)}) == []
+
+
+def test_failed_calls_a_risen_median_ranks_and_has_a_markdown_row():
+    before = _fig_with([_entry(5), _entry(5), _entry(5)])
+    now = _fig_with([_entry(12), _entry(12), _entry(12)])
+    ranked = retro.trends(now, before)
+    assert [t["metric"] for t in ranked] == ["failed_calls_median"]
+    assert "failed_calls" in retro.markdown(now, before, ranked)

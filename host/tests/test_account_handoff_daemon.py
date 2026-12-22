@@ -903,3 +903,195 @@ async def test_the_hand_off_prompt_is_checked_before_a_mission_spawn(world):
                     from_label="Main", pct=None, opened_at=0.0)
     out = await w.d._handoff_spawn_mission(ep, "n", {"id": "ab12"}, "--model x")
     assert isinstance(out, str) and w.spawned == []
+
+
+# ── a launch refused as busy waits and tries again ───────────────────────
+# (plans/2026-12-21-handoff-retry-busy-launch.md)
+
+COOLDOWN_WORDS = "that card was just started — give it a moment"
+
+
+def _lead_agents(w, tab=False):
+    import dark_army_daemon.daemon_board as db
+    if tab:
+        w.d._mission = {"handle": "h0", "root": str(w.root),
+                        "session_id": "main-sid", "main_name": "Chief",
+                        "extras": [{"id": "t1", "handle": "h1",
+                                    "root": str(w.root), "session_id": "old",
+                                    "name": "Side"}]}
+    else:
+        w.d._mission = {"handle": "h1", "root": str(w.root),
+                        "session_id": "old", "opened_at": 1.0,
+                        "main_name": "Chief", "extras": []}
+    w._session("old", origin.stamp("mission"))
+    w.pty.add(FakeTerm("h1", mission.PTY_NAME, 4242, "old"))
+    w.mp.setattr(db, "_find_own_checkout", lambda: str(w.root))
+    w.mp.setattr(mission, "read_brief", lambda root: ("brief", ""))
+    w.d._active_notifications["old"] = {
+        "hook": "StopFailure", "error_kind": "rate_limit", "message": "x"}
+
+
+async def _refused_on_the_cooldown_then_retried(w, monkeypatch):
+    w.d._mission_attempt = time.time()        # the other move, seconds ago
+    snap = {"waiting": [w.row()]}
+    w.d._decide_account_handoffs(snap)
+    await w.flush()
+    # Refused, not given up: nothing spawned, nothing failed, one slot held.
+    assert w.spawned == [] and w.events == []
+    policy = w.d._handoff_policy()
+    ep = policy.episode("old")
+    assert ep.state == ah.PAUSED and ep.retry_at > time.time()
+    assert policy.owns("old")
+    snap = {"waiting": [w.row()]}
+    w.d._decide_account_handoffs(snap)
+    assert "waiting for another start to finish" in snap["waiting"][0]["handoff_line"]
+    # The cooldown passes and the wait is over.
+    w.d._mission_attempt = time.time() - 60
+    monkeypatch.setattr(ah, "BUSY_RETRY_SECONDS", 0.0)
+    ep.retry_at = 1.0
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert len(w.spawned) == 1
+    assert w.kinds() == ["session_handed_off"]
+    detail = w.events[0][1]["detail"]
+    assert detail["tries"] == 2 and detail["busy_retries"] == 1
+
+
+@pytest.mark.asyncio
+async def test_lead_agents_refused_on_the_cooldown_retries_and_hands_off(
+        world, monkeypatch):
+    w = world
+    _lead_agents(w)
+    await _refused_on_the_cooldown_then_retried(w, monkeypatch)
+    assert w.d._mission["handle"] == "h2" and w.d._mission["session_id"] != "old"
+    assert w.pty.closed == ["h1"]
+
+
+@pytest.mark.asyncio
+async def test_a_lead_agents_tab_refused_on_the_cooldown_retries_and_hands_off(
+        world, monkeypatch):
+    w = world
+    _lead_agents(w, tab=True)
+    await _refused_on_the_cooldown_then_retried(w, monkeypatch)
+    tab = w.d._mission["extras"][0]
+    assert tab["id"] == "t1" and tab["handle"] == "h2"
+    assert tab["session_id"] != "old"
+    assert w.pty.closed == ["h1"]
+
+
+@pytest.mark.asyncio
+async def test_a_card_run_refused_as_busy_gives_up_after_max_tries(
+        world, monkeypatch, caplog):
+    w = world
+    w.run_card()
+    _limit(w)
+    monkeypatch.setattr(ah, "BUSY_RETRY_SECONDS", 0.0)
+    w.d._launch_inflight = lambda cards: [{"project": "proj"}]
+    with caplog.at_level("INFO", logger="dark-army.handoff"):
+        for _ in range(ah.MAX_TRIES + 2):
+            w.d._decide_account_handoffs({"waiting": [w.row()]})
+            await w.flush()
+            ep = w.d._handoff_policy().episode("old")
+            if ep.retry_at:
+                ep.retry_at = 1.0
+    assert w.spawned == []
+    assert w.kinds() == ["session_handoff_failed"]
+    assert w.events[0][1]["detail"] == {
+        "kind": "card", "mode": "rate_limit", "reason": "launch_refused",
+        "tries": 3, "step": "spawn", "busy_retries": 2}
+    assert not w.d._handoff_policy().owns("old")
+    assert "giving up after try 3 of 3" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_permanent_refusal_still_gives_up_at_once(world, caplog):
+    w = world
+    w.run_card()
+    _limit(w)
+    w.mp.setattr(dispatch, "resolve_executable", lambda tool: None)
+    with caplog.at_level("INFO", logger="dark-army.handoff"):
+        w.d._decide_account_handoffs({"waiting": [w.row()]})
+        await w.flush()
+    assert w.kinds() == ["session_handoff_failed"]
+    detail = w.events[0][1]["detail"]
+    assert detail["reason"] == "launch_refused" and detail["tries"] == 1
+    assert "busy_retries" not in detail
+    assert not w.d._handoff_policy().owns("old")
+    assert any(r.getMessage().endswith("not retried") for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_a_busy_refusal_is_logged_with_its_words(world, caplog):
+    w = world
+    _lead_agents(w)
+    w.d._mission_attempt = time.time()
+    with caplog.at_level("INFO", logger="dark-army.handoff"):
+        w.d._decide_account_handoffs({"waiting": [w.row()]})
+        await w.flush()
+    assert (f'refused at spawn: "{COOLDOWN_WORDS}"; retrying in 30s'
+            in caplog.text)
+
+
+@pytest.mark.asyncio
+async def test_a_limited_session_with_no_room_is_logged_once(world, caplog):
+    w = world
+    w.run_card()
+    _limit(w)
+    w.d._account_ledger["ab12"]["reading"] = dict(
+        WORK_READING, five_hour_pct=100.0, seven_day_pct=100.0)
+    with caplog.at_level("INFO", logger="dark-army.handoff"):
+        w.d._decide_account_handoffs({"waiting": [w.row()]})
+        w.d._decide_account_handoffs({"waiting": [w.row()]})
+    lines = [r.getMessage() for r in caplog.records
+             if "not moved" in r.getMessage()]
+    assert len(lines) == 1
+    assert "no account has room" in lines[0]
+    assert "Work" in lines[0] and "100" in lines[0]
+    assert w.d._handoff_policy().episode("old") is None
+
+
+@pytest.mark.asyncio
+async def test_a_local_switch_refused_as_busy_is_not_retried(world, monkeypatch):
+    w = world
+    w.d.account_handoff_enabled = False
+    w.d.launch_accounts_enabled = False
+    w.d._local_reading = {"up": True, "models": [{"name": "qwen3:8b"}]}
+    w.run_card()
+    _limit(w)
+    monkeypatch.setattr(ah, "BUSY_RETRY_SECONDS", 0.0)
+    w.d._launch_inflight = lambda cards: [{"project": "proj"}]
+    ok, _ = await w.d.switch_to_local("old")
+    assert ok
+    await w.flush()
+    ep = w.d._handoff_policy().episode("old")
+    assert ep.state == ah.GAVE_UP and ep.fail_reason == "launch_refused"
+    assert w.kinds() == ["session_switch_local_failed"]
+    assert ep.busy_retries == 0 and ep.retry_at == 0.0
+
+
+@pytest.mark.asyncio
+async def test_a_retry_that_raises_before_its_spawn_is_not_read_as_busy(
+        world, monkeypatch):
+    """The busy test reads this try's refusal only: a retry that raises
+    before it reaches the spawn gives up, never waits again on the last
+    try's sentence."""
+    w = world
+    _lead_agents(w)
+    w.d._mission_attempt = time.time()
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    ep = w.d._handoff_policy().episode("old")
+    assert ep.state == ah.PAUSED and ep.refusal == COOLDOWN_WORDS
+
+    def boom(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(w.d, "_handoff_write_brief", boom)
+    ep.retry_at = 1.0
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    assert w.spawned == []
+    assert w.kinds() == ["session_handoff_failed"]
+    detail = w.events[0][1]["detail"]
+    assert detail["reason"] == "launch_refused" and detail["busy_retries"] == 1
+    assert not w.d._handoff_policy().owns("old")

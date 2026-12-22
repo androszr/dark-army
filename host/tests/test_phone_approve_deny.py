@@ -144,7 +144,7 @@ def test_the_phone_end_confirms_with_an_inline_pair_away_from_the_arming_spot():
 
 
 def test_dismiss_holds_five_seconds_before_it_is_queued():
-    """UI audit B2, the Mac's `InboxView.holdDismiss`: the row leaves at
+    """UI audit B2: the row leaves at
     once, Undo stands five seconds, and the `inbox_ack` is enqueued only
     when the time is up and Undo did not cancel it."""
     needs = _read(PHONE / "NeedsYouView.swift")

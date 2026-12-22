@@ -15,7 +15,8 @@ import SwiftUI
 enum FleetRailLayout {
     static let min: CGFloat = 360
     static let max: CGFloat = 640
-    static let standard: CGFloat = PanelMetrics.width
+    /// The Chief column's default width (400pt; it was the 520pt rail).
+    static let standard: CGFloat = 400
 
     /// The width a drag or a stored value lands on: inside the bounds,
     /// whole points.

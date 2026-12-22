@@ -648,3 +648,33 @@ def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
 
 def test_an_agent_turn_keeps_the_files_it_sent(ran):
     assert ran["sentFiles"] == [["/a.png", "/b.png"]]
+
+
+def test_the_mac_chat_selects_a_message_as_one_run_and_messages_as_a_range():
+    """21 Dec 2026: SwiftUI's `.textSelection` never crosses from one `Text`
+    into the next, so a reply is one `NSTextView` (`ChatProse.swift`) and
+    several messages are a range of whole messages (`CommSelection.swift`)."""
+    pane = (PANEL / "MissionChatPane.swift").read_text()
+    body = pane.split("private func bubbleView(", 1)[1].split("\n    // MARK:", 1)[0]
+    assert "MarkdownText(source: bubble.text" not in pane
+    assert ".textSelection(.enabled)" not in body
+    assert pane.count("ChatProseView(") >= 2
+    assert "CommRangeMark(" in pane and "CommTranscriptSelection()" in pane
+    prose = (PANEL / "ChatProse.swift").read_text()
+    for needle in ("isEditable = false", "isSelectable = true",
+                   "usingTextLayoutManager: false", "func sizeThatFits("):
+        assert needle in prose
+    assert "DispatchQueue.global" not in prose
+    selection = (PANEL / "CommSelection.swift").read_text()
+    assert 'track("comm_selection_copied"' in selection
+    assert "CommChat.plainText(" in selection
+
+
+def test_the_selection_range_never_outlives_its_session():
+    """A pane outlives a session change (`AgentDetailPane`, `PanelView` mount
+    it without `.id(session)`), so the change drops the range and rebinds
+    the source to the new conversation."""
+    pane = (PANEL / "MissionChatPane.swift").read_text()
+    change = pane.split("onChange(of: session)", 1)[1].split("}", 1)[0]
+    assert "selection.reset()" in change and "bindSelection()" in change
+    assert "selection.source = { [session, name]" in pane.split("func bindSelection", 1)[1]

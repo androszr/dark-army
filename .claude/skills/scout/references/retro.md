@@ -6,7 +6,8 @@ person; nothing here starts a card.
 1. Work in `scout/<YYYY-MM-DD>-weekly-retrospective/` at the project root.
    Run `python3 tools/retro.py --out scout/<YYYY-MM-DD>-weekly-retrospective/figures.json --markdown scout/<YYYY-MM-DD>-weekly-retrospective/figures.md`.
    It reads a window of `~/.dark-army/ship-runs.jsonl`, the daemon's own
-   `/api/outcomes` cost and rework figures and the last day of the event log,
+   `/api/outcomes` cost and rework figures, the frozen run-health readings
+   and the last day of the event log,
    and compares them with the previous retrospective's `figures.json`. A
    figure it could not read says `unavailable` with a reason: report it so,
    never as zero. The API-error figure is the last day, machine-wide.

@@ -359,6 +359,11 @@ class Turn:
         }
 
 
+#: The label ahead of an agent's reasoning shown in place of reply text
+#: (byte-equal with `CommAskStub.thinkingLead` in `MissionChatPane.swift`).
+THINKING_LEAD = "*From its thinking (no reply text came with this question):*"
+
+
 @dataclass
 class _Accum:
     turns: list = field(default_factory=list)
@@ -366,6 +371,12 @@ class _Accum:
     folded: int = 0
     key: str = ""
     first_ts: float = 0.0
+    #: The assistant message being folded: Claude Code writes one journal
+    #: record per content block, all sharing `message.id`, so a thinking
+    #: record and the question record after it link through these.
+    msg_id: str = ""
+    msg_spoke: bool = False
+    msg_thought: list = field(default_factory=list)
 
 
 def _finalize(acc: _Accum) -> _Accum:
@@ -388,6 +399,29 @@ def _push(acc: _Accum, kind: str, ts: float, **fields: Any) -> None:
         truncated=truncated,
         **fields,
     ))
+
+
+def _own_words_answer(tur) -> str:
+    """The words of a one-question, pick-one `AskUserQuestion` answered in the
+    person's own words — an answer that is none of the offered labels — else
+    "". Claude Code's `toolUseResult` is `{questions, answers, annotations}`;
+    anything shaped otherwise draws nothing."""
+    if not isinstance(tur, dict):
+        return ""
+    questions, answers = tur.get("questions"), tur.get("answers")
+    if (not isinstance(questions, list) or len(questions) != 1
+            or not isinstance(questions[0], dict)
+            or questions[0].get("multiSelect") is True
+            or not isinstance(answers, dict) or len(answers) != 1):
+        return ""
+    answer = next(iter(answers.values()))
+    if not isinstance(answer, str) or not answer.strip():
+        return ""
+    answer = answer.strip()
+    options = questions[0].get("options")
+    labels = {str(o.get("label")) for o in (options if isinstance(options, list) else [])
+              if isinstance(o, dict)}
+    return "" if answer in labels else answer
 
 
 def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
@@ -441,6 +475,11 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
                     call_id=str(block.get("tool_use_id") or ""),
                     result_bytes=len(raw),
                 )
+            own = _own_words_answer(obj.get("toolUseResult"))
+            if own:
+                # An answer typed into the question's free-text row is the
+                # person's own line; a pick (a label) draws nothing.
+                _push(acc, "user", ts, text=own)
             return
         if obj.get("isSidechain") is True and not sidechain:
             return
@@ -489,6 +528,11 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
         return
     parts = []
     tools = []
+    mid = str(msg.get("id") or "")
+    if not mid or mid != acc.msg_id:
+        acc.msg_id = mid
+        acc.msg_spoke = False
+        acc.msg_thought = []
     if isinstance(content, list):
         for item in content:
             if not isinstance(item, dict):
@@ -497,16 +541,28 @@ def fold_claude(obj: dict, acc: _Accum, *, sidechain: bool = False) -> None:
             if kind == "text":
                 raw = str(item.get("text") or "")
                 parts.append(_strip_markers(raw))
+            elif kind == "thinking":
+                thought = item.get("thinking")
+                if isinstance(thought, str) and thought.strip():
+                    acc.msg_thought.append(thought)
             elif kind == "tool_use":
                 tools.append(item)
     spoken = "\n".join(p for p in parts if p).strip()
     if spoken:
         _push(acc, "agent", ts, text=spoken)
+        acc.msg_spoke = True
     for item in tools:
         tin = item.get("input") if isinstance(item.get("input"), dict) else {}
         if str(item.get("name") or "") in QUESTION_TOOLS:
             asked = question_text(tin)
             if asked:
+                # A question that came with no reply text, only reasoning:
+                # show the reasoning, labelled, so the person is never
+                # asked to decide blind (21 Dec 2026).
+                if not acc.msg_spoke and acc.msg_thought:
+                    body = "\n\n".join(t.strip() for t in acc.msg_thought)
+                    _push(acc, "agent", ts, text=THINKING_LEAD + "\n\n" + body)
+                    acc.msg_spoke = True
                 _push(acc, "agent", ts, text=asked)
         elif str(item.get("name") or "") in FILE_TOOLS:
             words, files = sent_files(tin)

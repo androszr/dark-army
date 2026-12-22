@@ -8,7 +8,7 @@ the gate `dark_army_done_card` already uses), and every action is the very
 verb the person's own press calls — `dispatch_card`, `refine_card`,
 `update_card`, `delete_card`, `run_card_review`, `message_card`,
 `answer_card_decision`, `close_session_terminal(by_person=True)`,
-`ask_start`, `start_deploy`, `request_rebuild`, `enrollment.enroll` /
+`ask_start`, `unqueue_card` (hand-off only, start queue only), `start_deploy`, `request_rebuild`, `enrollment.enroll` /
 `unenroll` — so each re-runs that press's guards at the moment it fires and
 gets nothing the press would not. A Settings row is pressed by the panel
 itself (`setting_asks.press`, `SettingsPressWatcher`), through the row's own
@@ -47,7 +47,8 @@ logger = logging.getLogger(__name__)
 #: Every action, by name. The order is the tool's enum order.
 CARD_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                 "remove", "attach_plan", "attach_report", "review_only",
-                "message", "answer", "pick", "close", "request_start")
+                "message", "answer", "pick", "close", "request_start",
+                "unqueue")
 DEPLOY_ACTIONS = ("deploy", "rebuild")
 PROJECT_ACTIONS = ("enroll", "unenroll")
 SETTING_ACTIONS = ("setting",)
@@ -82,7 +83,8 @@ PICKS_REFUSAL = ("give picks: one list of 1-based option numbers per "
 #: Start press, every guard included.
 DIRECT_ACTIONS = ("start", "start_new_tab")
 #: The card actions that do not make the tab the card's coordinator.
-UNCOORDINATED_ACTIONS = ("remove", "close", "request_start")
+UNCOORDINATED_ACTIONS = ("remove", "close", "request_start", "unqueue")
+UNQUEUE_NOT_QUEUED_REFUSAL = "that card is not in the start queue"
 NO_ROOT_REFUSAL = "name the project's folder in root"
 SETTING_KIND_REFUSAL = (
     "that row has no press: it is a heading of other rows")
@@ -133,6 +135,7 @@ class HandoffVerbsMixin:
                             card_id=str(args.get("card_id") or "")[:64],
                             session_id=session_id, nickname="",
                             detail={"action": action, "ok": bool(ok),
+                                    "handoff": bool(on_handoff),
                                     "persons_word": word})
         except Exception:
             logger.debug("could not log a hand-off action", exc_info=True)
@@ -213,6 +216,12 @@ class HandoffVerbsMixin:
             if not sid:
                 return False, NO_SESSION_REFUSAL, title
             ok, detail = await self.close_session_terminal(sid, by_person=True)
+        elif action == "unqueue":
+            # The board button's own verb, narrowed to the start queue: it
+            # also clears a Review & merge wait, which stays the person's.
+            if str(card.get("queue_state") or "") != "queued":
+                return False, UNQUEUE_NOT_QUEUED_REFUSAL, title
+            ok, detail = await self.unqueue_card(card_id)
         else:  # request_start
             asked, detail = await self.ask_start(
                 self._mission_session_for_ask(), card_id)
