@@ -181,7 +181,9 @@ struct DeployGroupView: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                deployButton(project)
+                if !DeployRules.deployBesideEnd(project) {
+                    deployButton(project)
+                }
             }
             ForEach(project.cards, id: \.sha) { card in
                 Button { onCard(card.id) } label: {
@@ -239,6 +241,12 @@ struct DeployGroupView: View {
                     .foregroundStyle(color(DeployRules.runTone(project.run)))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let url = DeployRules.checkURL(project.run) {
+                Link(DeployRules.checkLinkLabel, destination: url)
+                    .font(Theme.mono(10, weight: .medium))
+                    .foregroundStyle(Theme.phosphor)
+                    .clickable()
+            }
             if !project.heldRun.isEmpty && !project.heldNote.isEmpty {
                 // The held run's own line (an older Mac sends none, and the
                 // reason below says it): why, then End beside it.
@@ -253,7 +261,12 @@ struct DeployGroupView: View {
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !project.heldRun.isEmpty {
+            if DeployRules.deployBesideEnd(project) {
+                HStack(spacing: 12) {
+                    deployButton(project)
+                    endHeldButton(project)
+                }
+            } else if !project.heldRun.isEmpty {
                 endHeldButton(project)
             }
             if !project.branches.isEmpty {

@@ -310,6 +310,35 @@ final class CommChatRedrawTests: XCTestCase {
         #endif
     }
 
+    /// The question queue is one of the chat's own facts (a card's buttons):
+    /// a change redraws the pane once, the same queue again redraws nothing.
+    func testAQueueChangeRedrawsTheChatOnce() throws {
+        let (client, host) = hostedChat(bubbles: 4)
+        settle(host, nil, "the chat never held still after hosting")
+        let ask = try JSONDecoder().decode(ChiefAsk.self, from: Data(
+            #"{"id": "a", "question": "Which?", "options": [{"label": "One"}]}"#.utf8))
+        func push() {
+            frames += 1
+            var snap = Snapshot()
+            snap.generatedAt = Double(frames)
+            snap.agents.running = [agent(session), agent(other)]
+            snap.mission.chiefAsks = [ask]
+            client.apply(snap, normalized: "frame-\(frames)-asks", via: "test")
+        }
+        zero()
+        push()
+        settle(host, nil, "the chat never held still after the queue moved")
+        #if DEBUG
+        XCTAssertEqual(MissionChatPane.bodyEvaluations, 1, reading("queue"))
+        #endif
+        zero()
+        push()
+        settle(host, nil, "the chat never held still after the same queue")
+        #if DEBUG
+        XCTAssertEqual(MissionChatPane.bodyEvaluations, 0, reading("same queue"))
+        #endif
+    }
+
     // MARK: - The window giving up and taking key
 
     /// The caret breathes again when the panel takes key back: the field

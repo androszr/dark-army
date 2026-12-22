@@ -626,6 +626,16 @@ final class BoardState: ObservableObject {
     /// Retire, and Delete on this very card). Armed **only** where the press
     /// would really reach a session: see `BoardCardView.doneClears`.
     @Published var doneArmed: String?
+    /// The card whose window draws Done in its header: a dashboard Done
+    /// press that arms nothing. `dashboardAsks` counts every dashboard press,
+    /// so a window already open drops a Delete armed before it.
+    @Published private(set) var donePinned: String?
+    @Published private(set) var dashboardAsks = 0
+
+    func dashboardOpened(_ cardId: String, pinDone: Bool) {
+        donePinned = pinDone ? cardId : nil
+        dashboardAsks += 1
+    }
     /// The one card whose **MERGE** is armed, and the one whose **Fix** is.
     /// Their own slots for `deleteArmed`'s stated reason: MERGE moves the
     /// project's main line and Fix starts an assistant, different acts, and
@@ -1404,6 +1414,7 @@ final class BoardState: ObservableObject {
         bankComposerDraft()
         stopDraftAutosave()
         disarm()
+        donePinned = nil
         prepareGeneration += 1
         editor.draft = BoardDraft(card)
         editor.seeded = Self.seedFields(editor.draft)

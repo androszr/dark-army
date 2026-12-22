@@ -49,7 +49,11 @@ for p in group.projects {
     }
     print("MTONE \\(DeployRules.mergeRunTone(p.mergeRun))")
     print("HELD " + (p.heldRun.isEmpty ? "-" : p.heldRun))
+    print("VERSION " + DeployRules.versionLine(p))
+    print("LINK " + (DeployRules.checkURL(p.run)?.absoluteString ?? "-"))
+    print("BESIDE \\(DeployRules.deployBesideEnd(p))")
 }
+print("LINKLABEL " + DeployRules.checkLinkLabel)
 print("END " + DeployRules.endHeldLabel(armed: false))
 print("ENDARMED " + DeployRules.endHeldLabel(armed: true))
 print("MERGE " + DeployRules.mergeLabel(armed: false))
@@ -221,3 +225,96 @@ def test_a_held_run_is_named_and_ended_by_words(rules_bin):
     assert got["END"] == ["End that run"]
     assert got["ENDARMED"] == ["Close its terminal?"]
     assert got["SIG"][0].startswith("/p|false|3|2|||false|||4630047b|")
+
+
+CHECK_URL = "https://github.com/me/app/actions/runs/7"
+
+
+def _ci_run(status, state="done", words="the macOS job went red",
+            url=CHECK_URL):
+    return {"id": "r", "state": state, "steps": [
+        {"id": "security", "status": "done"},
+        {"id": "push", "status": "done", "words": "1 commit"},
+        {"id": "ci", "status": status, "words": words, "url": url}]}
+
+
+@pytest.mark.parametrize("run,line,tone", [
+    (_ci_run("failed"),
+     "Pushed, but the GitHub check failed — the macOS job went red", "bad"),
+    (_ci_run("failed", words=""), "Pushed, but the GitHub check failed", "bad"),
+    (_ci_run("failed", state="ended"),
+     "Pushed, but the GitHub check failed — the macOS job went red", "bad"),
+    (_ci_run("started", state="fixing"),
+     "Pushed — following the GitHub checks…", "working"),
+    (_ci_run("done"), "Deployed — 1 commit", "good"),
+])
+def test_the_check_after_the_push(rules_bin, run, line, tone):
+    got = _run(rules_bin, {"available": True, "projects": [_project(run=run)]})
+    assert got["RUN"] == [line] and got["TONE"] == [tone]
+
+
+@pytest.mark.parametrize("run,link", [
+    (_ci_run("failed"), CHECK_URL),
+    (_ci_run("done"), "-"),
+    (_ci_run("failed", url=""), "-"),
+    (_ci_run("failed", url="http://github.com/me/app/actions/runs/7"), "-"),
+    (_ci_run("failed", url="https://github.com.evil.test/a/b"), "-"),
+    (_ci_run("failed", url="https://u@github.com/a/b"), "-"),
+    ({"id": "r", "state": "done", "steps": [
+        {"id": "ci", "status": "failed"}]}, "-"),
+])
+def test_the_link_to_the_failed_check(rules_bin, run, link):
+    got = _run(rules_bin, {"available": True, "projects": [_project(run=run)]})
+    assert got["LINK"] == [link]
+    assert got["LINKLABEL"] == ["Open the failed check"]
+
+
+@pytest.mark.parametrize("kw,beside", [
+    (dict(offered=True, held_run="a", held_stale=True), "true"),
+    (dict(offered=False, held_run="a", held_stale=True), "false"),
+    (dict(offered=True, held_run="a", held_stale=False), "false"),
+    (dict(offered=True, held_run="", held_stale=True), "false"),
+])
+def test_deploy_is_drawn_beside_end_only_for_an_idle_holder(
+        rules_bin, kw, beside):
+    got = _run(rules_bin, {"available": True, "projects": [_project(**kw)]})
+    assert got["BESIDE"] == [beside]
+
+
+def test_both_views_place_the_press_and_the_link_by_the_shared_rule():
+    for path in (ROOT / "panel" / "Sources" / "BobPanel" / "DeployGroupView.swift",
+                 ROOT / "ios" / "BobPhone" / "PhoneDeployGroupView.swift"):
+        text = path.read_text()
+        assert "DeployRules.deployBesideEnd(project)" in text, path.name
+        assert "DeployRules.checkURL(project.run)" in text, path.name
+        assert "DeployRules.checkLinkLabel" in text, path.name
+
+
+def _versioned(state, push, ci="", version="0.4.0"):
+    steps = [{"id": "push", "status": push}] if push else []
+    if ci:
+        steps.append({"id": "ci", "status": ci})
+    return {"id": "r", "state": state, "version": version, "steps": steps}
+
+
+@pytest.mark.parametrize("kw,line", [
+    (dict(run=_versioned("ended", "done", "failed")), "released v0.4.0"),
+    (dict(run=_versioned("ended", "done", "failed"), next_version="0.5.0",
+          ahead=2), "released v0.4.0 · next v0.5.0"),
+    (dict(run=_versioned("ended", "done", "failed"), next_version="0.5.0",
+          ahead=0, changed=0), "released v0.4.0"),
+    (dict(run=_versioned("ended", "done", "failed"), next_version="0.4.0",
+          ahead=2), "released v0.4.0"),
+    (dict(run=_versioned("fixing", "done", "started")), "released v0.4.0"),
+    (dict(run=_versioned("fixing", "")), "releasing v0.4.0"),
+    (dict(run=_versioned("done", "done"), next_version="0.5.0"),
+     "released v0.4.0"),
+    # Finished without pushing: nothing was released.
+    (dict(run=_versioned("done", "skipped"), next_version="0.4.0"),
+     "next v0.4.0"),
+    (dict(run=_versioned("done", "failed")), ""),
+    (dict(run=_versioned("exited", ""), next_version="0.4.0"), "next v0.4.0"),
+])
+def test_the_version_line(rules_bin, kw, line):
+    got = _run(rules_bin, {"available": True, "projects": [_project(**kw)]})
+    assert got["VERSION"] == [line]

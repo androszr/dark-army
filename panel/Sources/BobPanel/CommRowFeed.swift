@@ -21,6 +21,8 @@ struct CommRowFacts: Equatable {
     var visible = true
     /// `DictateButton.available` on the pushed settings.
     var dictation = false
+    /// The person's question queue: a chat card's buttons are its options.
+    var asks: [ChiefAsk] = []
 
     /// A row carrying only what the chat draws: the working folder, the
     /// helpers, the dialog and whether a line may be typed. A field the pane
@@ -46,6 +48,7 @@ struct CommRowFacts: Equatable {
         permissions = snapshot.permissions.filter { $0.sessionId == session }
         self.visible = visible
         self.dictation = dictation
+        asks = snapshot.mission.chiefAsks
     }
 }
 

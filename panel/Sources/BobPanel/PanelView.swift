@@ -762,7 +762,7 @@ struct PanelView: View {
                 ProjectRail(client: client, board: board,
                             // Under the dashboard nothing of Lead Agents
                             // shows, so no tile is lit and every press opens.
-                            missionShown: terminalsOpen && terminalsMission && !dashboardOpen,
+                            missionShown: missionOnScreen,
                             onMission: { pressMission() },
                             onSupport: { pressSupport($0) })
                 GlassReader { glass in
@@ -1566,7 +1566,8 @@ struct PanelView: View {
                                       client: client,
                                       onInputFocus: { setStripEditing($0) },
                                       onTerminalFocus: { keys.terminalFocused = $0 },
-                                      answers: { missionAnswers($0) })
+                                      answers: { missionAnswers($0) },
+                                      covered: dashboardOpen)
                                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -1690,7 +1691,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             chiefQueueList
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
     }
 
     /// The person's question queue (`mission.chief_asks`). A press goes to the
@@ -1728,8 +1729,13 @@ struct PanelView: View {
             onDismiss: { ask in
                 PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
                 Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
+            },
+            cardIds: Set(snapshot.board.cards.map(\.id)),
+            onOpenCard: { id in
+                if let card = snapshot.board.cards.first(where: { $0.id == id }) {
+                    board.openEditor(card, client: client)
+                }
             })
-            .frame(maxHeight: .infinity)
     }
 
     /// The rail tile's press, from the Chief tab, with the composer prefilled
@@ -1944,6 +1950,12 @@ struct PanelView: View {
     /// the way a selected agent's detail does.
     private var workspacePane: RailLayout.LeftPane {
         RailLayout.leftPane(tab: shownTab, selected: selected, terminals: terminalsOpen)
+    }
+
+    /// Lead Agents' terminals are on screen, under no cover.
+    private var missionOnScreen: Bool {
+        ChiefPlacement.missionOnScreen(pane: workspacePane, missionShown: terminalsMission,
+                                       dashboardOpen: dashboardOpen)
     }
 
     /// A tucked page: its controls in a column at the wide pane's left
@@ -2657,7 +2669,9 @@ struct PanelView: View {
         ChiefTeamChoice.shared.needsYou = needsYou
         return ChiefColumn(
             client: client,
-            missionShown: terminalsOpen && terminalsMission,
+            missionShown: missionOnScreen,
+            // Closing the view clears `terminalsMission` (`toggleTerminals`).
+            missionOpen: terminalsMission,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
             counts: {
@@ -3151,7 +3165,8 @@ struct PanelView: View {
                              show(row)
                          }
                          markCameFromDashboard()
-                     })
+                     },
+                     compact: !expanded)
             .frame(maxHeight: .infinity, alignment: .top)
     }
 
@@ -3385,6 +3400,7 @@ struct PanelView: View {
                 if page != target { openPage(target) }
                 markCameFromDashboard()
             },
+            onCardVerb: { card, verb in dashboardCardVerb(card, verb) },
             mapPane: { expanded in
                 AnyView(dashboardMap(expanded: expanded))
             },
@@ -3403,6 +3419,28 @@ struct PanelView: View {
             onScope: { name in
                 if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
             })
+    }
+
+    /// A card verb pressed on the dashboard: the card window opens with the
+    /// verb ready, armed where the board arms it. The confirmation, the
+    /// guards and the write are the card window's own. Arm after open:
+    /// `openEditor` disarms.
+    private func dashboardCardVerb(_ card: BoardCard, _ verb: CardActionWeight.Verb) {
+        guard let live = client.snapshot.board.cards
+            .first(where: { $0.id == card.id && $0.root == card.root }) else {
+            Trace.log("dashboard — card gone \(card.id.prefix(8))")
+            return
+        }
+        board.openEditor(live, client: client)
+        // A composer mid-save keeps the window, so nothing is armed on a card
+        // that did not open.
+        if board.editing == live.id {
+            let arms = CardVerbRoute.arms(verb, card: live)
+            board.dashboardOpened(live.id, pinDone: verb == .done && !arms)
+            if arms, verb == .reviewMerge { board.armReviewMerge(live.id) }
+            if arms, verb == .done { board.armDone(live.id) }
+        }
+        markCameFromDashboard()
     }
 
     /// The bar's **dashboard** segment: open it over everything, or close
@@ -3454,8 +3492,8 @@ struct PanelView: View {
         syncKeyFlags()
     }
 
-    /// The bar's waiting tally, the dashboard's "needs you" tile and the
-    /// palette's "Needs you": open the single most urgent waiting entry
+    /// The bar's waiting tally, the dashboard's needs-you cell with nothing
+    /// in its scope and the palette's "Needs you": open the single most urgent waiting entry
     /// (`BrandBarRules.tallyTarget`), read at the press, never a captured
     /// list. The board comes first so the detail it opens is not closed after.
     private func openTopWaiting() {

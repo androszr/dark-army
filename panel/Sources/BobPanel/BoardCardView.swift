@@ -1872,8 +1872,7 @@ struct BoardCardView: View {
     /// about an act that cannot happen is the inverse of the rule against a
     /// button that is present and inert.
     private var doneClears: Bool {
-        guard card.tool != "codex" else { return false }
-        return card.isDispatching || (card.linkState == "live" && !card.sessionId.isEmpty)
+        CardVerbRoute.doneClears(card)
     }
 
     /// Answer on a card waiting on a decision: the tile's one outlined verb

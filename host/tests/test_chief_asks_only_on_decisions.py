@@ -83,7 +83,8 @@ async def test_a_decision_is_filed_without_stand_by_or_expiry(
     assert [o["label"] for o in item["options"]] == ["Merge it"]
     assert item["expires_at"] == 0
     assert ("queue_item_filed",
-            {"source": "chief", "lane": "blocking", "parts": 1}) in seen
+            {"source": "chief", "lane": "blocking", "parts": 1,
+             "ready": "none"}) in seen
     ok, _ = d.chief_queue_file("bob", "Push it?", [{"label": "Push"}])
     assert ok and len(d.chief_asks_snapshot()) == 2
 
@@ -118,7 +119,7 @@ def test_the_tool_offers_no_next_lane():
     assert "refused" in tool["description"]
     sent: list = []
     server = channel_server.ChannelServer.__new__(channel_server.ChannelServer)
-    server.port = 1
+    server.port, server.secret = 1, "s"
     server.call_daemon = lambda msg: sent.append(msg) or {"ok": True}
     server._tool_result = lambda text, is_error=False: {"text": text,
                                                          "err": is_error}
