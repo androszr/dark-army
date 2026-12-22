@@ -386,7 +386,7 @@ class ReviewVerbsMixin:
             self._note_launch_plan(
                 origin.stamp("review", run_id), slot="review",
                 model=rv_model, effort=rv_effort, fallback=rv_fallback,
-                picked=rv_picked)
+                picked=rv_picked, provider=str(tool))
             # Which Claude account the review runs on; Codex and Grok come
             # back untouched (`docs/launch-accounts.md`).
             argv, _account = await self._account_wrap(str(tool), argv)
