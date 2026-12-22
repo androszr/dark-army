@@ -1031,3 +1031,212 @@ async def test_a_partly_refused_group_says_the_count_then_the_reason(
     assert ok
     assert detail.startswith("answered 1; ") and "no terminal" in detail
     assert [a["id"] for a in state["open_asks"]] == ["2"]
+
+
+# --- card codes become card names (`plans/2026-12-22-queue-names-cards.md`) --
+
+NAMED_ID = "3751d995" + "a" * 24
+NAMED = ("A card agent's question goes to its Lead first, then the Chief "
+         "Agent, then you")
+SUMMARY = ("When an agent working on a card stops with a question, its Lead "
+           "gets it first. Until then it reads with Bravo.")
+ABOUT = (f"{NAMED}: When an agent working on a card stops with a question, "
+         "its Lead gets it first.")
+SEEN = ("The start queue is full at eight, so 3751d995 can't get in. "
+        "What should we do?")
+TAKE = ("Take one waiting card out: tell us which one, and 3751d995 goes in "
+        "now.")
+LEAVE = ("Leave 3751d995 in Backlog until step 1 of the redesign is "
+         "finished.")
+SCREENSHOT = (f"Two of the three are done.\n\n{chief.ASK_MARKER} {SEEN}\n"
+              "1. Wait for a free place (recommended)\n"
+              f"2. {TAKE}\n3. {LEAVE}\n")
+SHOWN = SEEN.replace("3751d995", f'"{NAMED}"')
+
+
+def _named_card(**kw):
+    return {"id": NAMED_ID, "title": NAMED, "summary": SUMMARY,
+            "column_name": "backlog", "project": "p", **kw}
+
+
+async def _screenshot(d, monkeypatch, cards=None):
+    await _asked(d, monkeypatch, l1=SCREENSHOT, l2="quiet")
+    d._board_state = {"cards": [_named_card()] if cards is None else cards}
+    return _by(d, session_id="l1")[0]
+
+
+def _stored_card(store, ident, title, summary=""):
+    made, detail = store.create({"title": title, "root": "/tmp/p",
+                                 "project": "p", "summary": summary})
+    assert made, detail
+    store._conn.execute("UPDATE cards SET id = ? WHERE id = ?",
+                        (ident, made["id"]))
+    store._conn.commit()
+
+
+async def _names_read(d):
+    await asyncio.gather(*list(d.__dict__.get("_queue_name_tasks") or ()))
+
+
+@pytest.mark.asyncio
+async def test_the_screenshots_question_reads_with_the_cards_name(
+        daemon, monkeypatch):
+    d, _store = daemon
+    item = await _screenshot(d, monkeypatch)
+    wire = d.chief_asks_snapshot()[0]
+    assert wire["question"] == SHOWN
+    assert [o["label"] for o in wire["options"]] == [
+        "Wait for a free place (recommended)",
+        TAKE.replace("3751d995", f'"{NAMED}"'),
+        LEAVE.replace("3751d995", f'"{NAMED}"')]
+    assert wire["about"] == ABOUT
+    # The stored item keeps what the agent wrote.
+    assert item["question"] == SEEN and "3751d995" in item["options"][1]["label"]
+    assert item["about"] == "Two of the three are done."
+    awake = d.chief_queue_awake()[0]
+    assert awake["question"] == SHOWN and item["question"] == SEEN
+    saved = paths.CHIEF_QUEUE_PATH.read_text() if \
+        paths.CHIEF_QUEUE_PATH.exists() else json.dumps([item])
+    assert SHOWN not in saved
+
+
+@pytest.mark.asyncio
+async def test_the_small_line_without_a_card_keeps_its_words(
+        daemon, monkeypatch):
+    d, _store = daemon
+    await _screenshot(d, monkeypatch, cards=[])
+    wire = d.chief_asks_snapshot()[0]
+    assert wire["question"] == SEEN
+    assert wire["about"] == "Two of the three are done."
+
+
+@pytest.mark.asyncio
+async def test_the_items_own_card_names_the_small_line(daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    d._board_state = {"cards": [_named_card(summary="")]}
+    ok, detail = d.chief_queue_file("bob", "Merge it?", [], card_id=NAMED_ID)
+    assert ok, detail
+    assert d.chief_asks_snapshot()[0]["about"] == NAMED
+
+
+@pytest.mark.asyncio
+async def test_several_parts_and_a_finished_card_read_from_the_store(
+        daemon, monkeypatch):
+    d, store = daemon
+    _as_bob(d, monkeypatch)
+    _stored_card(store, NAMED_ID, NAMED, SUMMARY)
+    publish = AsyncMock()
+    monkeypatch.setattr(d, "_publish_board", publish)
+    reads: list = []
+    real = store.cards_by_codes
+    monkeypatch.setattr(store, "cards_by_codes",
+                        lambda codes: reads.append(list(codes)) or real(codes))
+    parts = [{"header": "3751d995", "question": "Ship 3751d995?",
+              "options": [{"label": "Ship 3751d995", "detail": "3751d995 goes"},
+                          {"label": "Hold"}]},
+             {"header": "Next", "question": "And then?",
+              "options": [{"label": "Stop"}, {"label": "Go"}]}]
+    ok, ident = d.chief_queue_file("bob", "", questions=parts)
+    assert ok, ident
+    await _names_read(d)
+    publish.assert_awaited_once()
+    wire = d.chief_asks_snapshot()[0]
+    part = wire["questions"][0]
+    assert part["question"] == f'Ship "{NAMED}"?'
+    assert part["header"] == f'"{NAMED}"'
+    assert part["options"][0] == {"label": f'Ship "{NAMED}"',
+                                  "detail": f'"{NAMED}" goes'}
+    assert wire["question"] == f'Ship "{NAMED}"?' and wire["about"] == ABOUT
+    stored = d._chief_state()["open_asks"][0]
+    assert stored["questions"][0]["question"] == "Ship 3751d995?"
+    await d._chief_pass(1000.0)
+    assert len(reads) == 1
+
+    typed: list = []
+
+    async def reply(sid, text):
+        typed.append(text)
+        return True, ""
+
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_queue_answer(
+        ask_id=ident, parts=[(1, ""), (2, "")])
+    assert ok, detail
+    assert "Ship 3751d995" in typed[0] and NAMED not in typed[0]
+
+
+@pytest.mark.parametrize("answer", [{"option": 2}, {"text": "wait"}])
+@pytest.mark.asyncio
+async def test_an_answer_goes_back_in_the_original_words(
+        daemon, monkeypatch, answer):
+    d, _store = daemon
+    item = await _screenshot(d, monkeypatch)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_queue_answer(ask_id=item["id"], **answer)
+    assert ok, detail
+    sid, text = reply.await_args.args
+    assert sid == "l1" and SEEN in text and NAMED not in text
+
+
+@pytest.mark.asyncio
+async def test_a_lead_withdraws_it_in_its_own_words(daemon, monkeypatch):
+    d, _store = daemon
+    await _screenshot(d, monkeypatch)
+    d._agents_snapshot_cache = _rows(
+        l1='Question withdrawn ("The start queue is full"): a place freed.',
+        l2="quiet")
+    await d._chief_pass(1020.0)
+    assert not _by(d, session_id="l1")
+
+
+@pytest.mark.asyncio
+async def test_the_chief_may_quote_the_words_on_screen(daemon, monkeypatch):
+    d, _store = daemon
+    await _screenshot(d, monkeypatch)
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(return_value=(True, "")))
+    ok, detail = await d.chief_delegate(
+        "bob", "mission", "wait", tab="main", answers_question=SHOWN[:60])
+    assert ok, detail
+    assert not _by(d, session_id="l1")
+
+
+@pytest.mark.parametrize("where", ["store", "board"])
+@pytest.mark.asyncio
+async def test_a_code_found_to_be_shared_loses_the_name_it_showed(
+        daemon, monkeypatch, where):
+    d, store = daemon
+    await _screenshot(d, monkeypatch)
+    assert d.chief_asks_snapshot()[0]["question"] == SHOWN
+    twin = "3751d995" + "f" * 24
+    if where == "store":
+        _stored_card(store, NAMED_ID, NAMED, SUMMARY)
+        _stored_card(store, twin, "Another card")
+        monkeypatch.setattr(d, "_publish_board", AsyncMock())
+        d.__dict__.pop("_card_names_read", None)
+        await d._queue_names_read()
+    else:
+        d._board_state = {"cards": [_named_card(),
+                                    _named_card(id=twin, title="Another")]}
+    wire = d.chief_asks_snapshot()[0]
+    assert wire["question"] == SEEN
+    assert wire["about"] == "Two of the three are done."
+    assert d._chat_card_context().names("3751d995") is None
+
+
+@pytest.mark.asyncio
+async def test_a_failed_publish_of_a_name_never_stops_the_pass(
+        daemon, monkeypatch):
+    d, store = daemon
+    await _screenshot(d, monkeypatch, cards=[])
+    _stored_card(store, NAMED_ID, NAMED, SUMMARY)
+    d.__dict__.pop("_card_names_read", None)
+    monkeypatch.setattr(d, "_publish_board",
+                        AsyncMock(side_effect=RuntimeError("locked")))
+    swept = AsyncMock()
+    monkeypatch.setattr(d, "_permission_sweep", swept)
+    await d._chief_pass(1020.0)
+    swept.assert_awaited_once()
+    assert d.chief_asks_snapshot()[0]["question"] == SHOWN

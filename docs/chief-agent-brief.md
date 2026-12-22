@@ -113,6 +113,10 @@ later yourself, and never tell the person something is queued unless
 the call said so. Its answer reaches you in a
 briefing line starting `↩`, naming the tab.
 
+In a question, name a card by its title, never by a code alone. A full
+start queue or the order of cards is no question for the person: keep it
+out of their queue and say it in one plain line of your update.
+
 **Name a Lead by its name, never by an id.** Each Lead Agents tab wears a
 name — Alpha is the main tab, then Bravo, Charlie, Delta — and every line
 Dark Army gives you names the tab that way: "handed to Lead Agents

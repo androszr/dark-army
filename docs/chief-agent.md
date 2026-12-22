@@ -840,6 +840,34 @@ Done) that no Lead Agents tab coordinates (that tab is answering it,
 `_coordination_pass`); derived from the board by `_queue_cards_sweep` every
 pass, whether or not he is open, and never written to the file.
 
+**Card names, never codes** (22 Dec 2026,
+`plans/2026-12-22-queue-names-cards.md`). `chief_asks_snapshot` and
+`chief_queue_awake` hand out copies in which a card's code (`chat_names`:
+exactly 8 or 32 characters of a known card's id) is its title in quotes, in
+the question, every option and every part; where the title already stands
+beside the code, only the code goes. Left alone: an unknown code, one two
+cards share, one after "commit" or "merged as", and one inside a web address, a
+path or a longer word; eight characters need a digit and a letter unless the
+word "card" stands before. `about` becomes `<title>: <first sentence of its
+summary>` (the title alone without a summary) for the item's `card_id`, else
+the first card named in the question, the options, then the old line. A chat's
+question shape and briefing row `ask` get the same swap (`chat_cards`), so
+both apps' `queueMatch` still finds the buttons. Names come from memory on the
+loop (the published board, then `_card_names_read`); a code not yet read is
+read once with `board.cards_by_codes` on the executor, when the item is filed
+and on his pass, and the board is published again. The stored item, digests,
+withdrawals, the answer sent and the lines to him keep the agent's own words;
+`match_question` tries those first, then the words shown.
+**Both surfaces say one name**: an app reads a chat turn once and keeps its
+words, so the chat's read resolves its own unread codes from the store on the
+executor before it answers (then publishes the board), and the first title
+shown for a card is its name for the daemon's run (`_card_titles_shown`); a
+rename reaches these two surfaces at the next start. A code since found to be
+shared goes back to the plain code. Both briefs tell the
+Lead and him to name a card by its title, and never to put a full start queue
+or a card order to the person as a question: the Lead sends him one plain
+line, and he says it in one line of his update.
+
 **Lanes** (`chief.lane_for`, the daemon decides). A card is `blocking`; a
 delegate's question is `risky` when it names spending, deleting or publishing
 (`chief.RISKY_WORDS`, whole words), else `blocking`; his own filing takes the
