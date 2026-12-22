@@ -24,7 +24,8 @@ SHAPED = {
         "mission", "Do it. 1. one 2. two")),
     "milestone": chat_cards.shape_of("user", chief.coordination_text(
         "question", "A card", "abc", ask="Which?")),
-    "question": chat_cards.shape_of("agent", ASK),
+    "question": chat_cards.shape_of("agent", ASK, False, chat_cards.Context(
+        who="Lead Agents (Alpha)")),
     "report": chat_cards.shape_of("agent", "## Work done\n\nmerged as a12a456f"),
 }
 #: A question on the line below its marker, opening with emphasis: the
@@ -67,26 +68,37 @@ typealias E = CommChat.QueueEntry
 let options = [CommChat.ShapeOption(label: "Finish off (recommended)")]
 let mine = E(id: "a", who: "Lead Agents (Alpha)", question: "What next?", options: options)
 let twin = E(id: "b", who: "Lead Agents (Bravo)", question: "What next?", options: options)
-let parts = E(id: "c", who: "x", question: "What next?", options: options, parts: 2)
+let parts = E(id: "c", who: "Lead Agents (Alpha)", question: "What next?", options: options, parts: 2)
 func match(_ q: String, _ who: String, _ prefix: Bool, _ list: [E]) -> String {
     CommChat.queueMatch(question: q, who: who, prefix: prefix, among: list)?.id ?? ""
 }
 out["match"] = [
+    match(question.question, question.who, false, [mine]),
+    match(question.question, question.who, false, [twin]),
+    match(question.question, question.who, false, [mine, twin]),
     match(question.question, "", false, [mine]),
     match(briefing.rows[0].ask, "Lead Agents (Alpha)", true, [mine, twin]),
-    match("What next?", "", false, [mine, twin]),
-    match("What next? Please", "", false, [mine]),
-    match("What next?", "", false, [parts]),
-    match("What next?", "", false, []),
-    match("", "", true, [mine]),
+    match("What next?", mine.who, false, [mine, mine]),
+    match("What next? Please", mine.who, false, [mine]),
+    match("What next?", mine.who, false, [parts]),
+    match("What next?", mine.who, false, []),
+    match("", mine.who, true, [mine]),
 ]
-let bare = E(id: "d", who: "x", question: "What next?", options: [])
+let copy = E(id: "e", who: "Lead Agents (Alpha)", question: "What next?", options: options)
+let bare = E(id: "d", who: "Lead Agents (Alpha)", question: "What next?", options: [])
 func said(_ q: String, _ list: [E]) -> String {
-    CommChat.unmatchedLine(question: q, who: "", prefix: false, among: list)
+    CommChat.unmatchedLine(question: q, who: mine.who, prefix: false, among: list)
+}
+func asked(_ id: Int, _ shape: CommChat.Shape?) -> CommChat.Bubble {
+    CommChat.Bubble(id: id, role: .agent, text: "t", shape: shape, ts: 0, lastSeq: id)
+}
+let chat = [asked(1, question), asked(2, nil), asked(3, briefing), asked(4, nil)]
+out["open"] = [1, 3, 4].map { id in
+    CommChat.openEntries([mine, twin], after: id, in: chat).map(\.id)
 }
 out["unmatched"] = [
     said("What next?", [bare]),
-    said("What next?", [mine, twin]),
+    said("What next?", [mine, copy]),
     said("What next?", [parts]),
     said("What next?", []),
     said("Something else?", [mine]),
@@ -95,7 +107,7 @@ out["written"] = briefing.rows[0].options.map(\.label)
 out["ownLine"] = (root["ownLine"] as! [[String]]).map { pair in
     let item = E(id: "o", who: "Lead Agents (Alpha)", question: pair[1], options: options)
     return [match(pair[0], "Lead Agents (Alpha)", true, [item]),
-            match(pair[1], "", false, [item])]
+            match(pair[1], "Lead Agents (Alpha)", false, [item])]
 }
 out["label"] = CommChat.optionLabel("Finish off (recommended)")
 
@@ -174,8 +186,13 @@ def test_the_briefing_reads(ran):
 
 
 def test_the_queue_match(ran):
-    assert ran["match"] == ["a", "a", "", "", "", "", ""]
+    assert ran["match"] == ["a", "", "a", "", "a", "", "", "", "", ""]
     assert ran["label"] == "Finish off"
+
+
+def test_only_the_latest_card_of_an_asker_has_buttons(ran):
+    """An asker's older card gives its buttons up; another's keep theirs."""
+    assert ran["open"] == [["b"], ["a", "b"], ["a", "b"]]
 
 
 def test_a_waiting_question_without_buttons_says_so(ran):

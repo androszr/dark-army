@@ -330,7 +330,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # `docs/chief-agent.md`): 349 to 352.
     # 2026-12-22 the Deploy row's Open the failed check link
     # (`docs/deploy.md`): 352 to 353.
-    assert 80 <= count <= 353, (
+    # 2026-12-22 the chat cards' one shared button (`ChatCardButton`,
+    # `docs/comm-composer.md`): 353 to 354.
+    assert 80 <= count <= 354, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

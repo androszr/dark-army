@@ -419,8 +419,10 @@ The words an agent receives do not change.
   (`CommChat.updateLine`). With nothing that needs the person the whole
   briefing is one header line.
 - **Question.** The question and one button per option of the matching queue
-  item (`CommChat.queueMatch`: the same words, and for a briefing row the same
-  asker; two matches are none; a several-part item is answered on the queue).
+  item (`CommChat.queueMatch`: the same words and the same asker, for a Lead's own
+  question the name its tab has in the queue, served as the shape's `who`;
+  once the asker asks again, only the later card has buttons
+  (`CommChat.openEntries`); two matches are none; a several-part item is answered on the queue).
   A press is `chief_queue_answer` and nothing else, held three seconds with
   Undo (`CommChat.AnswerHold`, one shared `ChatAnswerHold` per client, so
   hiding the panel or changing tabs cancels nothing; quitting inside the hold

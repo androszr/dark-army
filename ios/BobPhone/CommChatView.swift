@@ -451,7 +451,7 @@ struct CommChatView: View {
                             run: (bubbles: [CommChat.Bubble], at: Int)? = nil) -> some View {
         switch bubble.role {
         case .person where bubble.shape != nil:
-            cardView(bubble, shape: bubble.shape!)
+            cardView(bubble, shape: bubble.shape!, chat: run?.bubbles ?? [])
         case .person where bubble.fold != nil:
             ChatFoldRow(fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
                         open: unfolded.contains(bubble.id)) {
@@ -480,7 +480,7 @@ struct CommChatView: View {
                     if let shape = bubble.shape {
                         // The card keeps the reply's own wrapper; a report's
                         // words are drawn below it as any reply's are.
-                        cardView(bubble, shape: shape, prose: shape.kind == .report
+                        cardView(bubble, shape: shape, chat: run?.bubbles ?? [], prose: shape.kind == .report
                             ? AnyView(agentText(bubble, edged: bubble.id == edgedId)) : nil)
                             .foregroundStyle(Theme.text)
                     } else {
@@ -574,11 +574,11 @@ struct CommChatView: View {
 
     /// A turn the page read as one of the card kinds (`ChatCardPhoneView`).
     private func cardView(_ bubble: CommChat.Bubble, shape: CommChat.Shape,
-                          prose: AnyView? = nil) -> some View {
+                          chat: [CommChat.Bubble], prose: AnyView? = nil) -> some View {
         let nick = row?.0.nickname ?? ""
         return ChatCardPhoneView(
             client: client, session: session, speaker: nick.isEmpty ? name : nick,
-            bubble: bubble, shape: shape, open: unfolded.contains(bubble.id), toggleOpen: {
+            bubble: bubble, shape: shape, chat: chat, open: unfolded.contains(bubble.id), toggleOpen: {
                 if unfolded.contains(bubble.id) {
                     unfolded.remove(bubble.id)
                 } else {
