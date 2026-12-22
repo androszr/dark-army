@@ -267,7 +267,14 @@ COORDINATE_TTL_SECONDS = 48 * 3600
 MAX_COORDINATED = 12
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("question", "decision", "waiting", "planned",
-                      "finished")
+                      "finished", "stopped", "merged", "merge_stopped")
+#: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
+SILENT_COORDINATION_KINDS = ("merged", "merge_stopped")
+#: How long a run reads stopped before its coordinating tab is told.
+STOP_SETTLE_SECONDS = 15
+#: Said with every press that leaves a tab coordinating a card.
+WAKE_NOTE = ("End your turn now; Dark Army wakes this tab when the card asks, "
+             "stops, finishes or is merged. Do not wait for it.")
 #: The longest quote of the hand-off that started the coordination.
 COORDINATION_BRIEF_CHARS = 500
 
@@ -289,6 +296,13 @@ _COORDINATION_WHAT = {
     "finished": ("its agent finished and it moved to Done \u2014 press "
                  "Review & merge (dark_army_review_merge) if the hand-off "
                  "asked for it, else report that it is ready to merge"),
+    "stopped": ("its run stopped without finishing \u2014 read the card and "
+                "its thread, then report what happened; start it again only "
+                "if the hand-off asked for the build and the cause is gone"),
+    "merged": ("its branch is merged \u2014 nothing is left to press; report "
+               "that it landed"),
+    "merge_stopped": ("its Review & merge was turned down ({ask}) \u2014 that "
+                      "is the person's call; name it in your report"),
 }
 
 
@@ -310,8 +324,8 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
             "person asked for, or that neither the plan nor the code can "
             f"settle \u2014 goes up: end your report on \"{ASK_MARKER}\" with "
             "the question and up to three options, your recommendation first. "
-            "End with a one-line report either way.")
-    lead = " The hand-off you took this card on: "
+            "End with a one-line report either way, then end the turn.")
+    lead = _BRIEF_LEAD
     # The quote gives way first: a line over the terminal's cap is refused
     # whole, and the question would never arrive.
     room = DELIVERY_CHARS - len(head) - len(rule) - len(lead) - 2
@@ -321,6 +335,23 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
     return head + rule + tail
 
 
+_BRIEF_LEAD = " The hand-off you took this card on: "
+
+
+def rebrief_milestone(text: str, message: str, brief: str,
+                      at: float) -> str:
+    """A milestone still waiting when a later decision replaced the hand-off
+    it quotes: the quote names the change first (`brief`, else composed from
+    the old quote), and the line stays inside the terminal's cap."""
+    head, _, quoted = str(text).partition(_BRIEF_LEAD)
+    brief = brief or replaced_brief(quoted.strip("\u201c\u201d"), message, at)
+    room = DELIVERY_CHARS - len(head) - len(_BRIEF_LEAD) - 2
+    if room <= 0:
+        return head
+    quote = _one_line(brief, min(COORDINATION_BRIEF_CHARS, room))
+    return f"{head}{_BRIEF_LEAD}\u201c{quote}\u201d"
+
+
 def coordination_line(kind: str, title: str, label: str = "") -> str:
     """Bob's briefing line for a milestone handed to the coordinating tab:
     an ordinary line, never a needs-you one."""
@@ -328,7 +359,8 @@ def coordination_line(kind: str, title: str, label: str = "") -> str:
             "decision": "is answering its parked question",
             "waiting": "is answering it",
             "planned": "is taking it on now its plan is attached",
-            "finished": "is taking it on to Review & merge"}.get(
+            "finished": "is taking it on to Review & merge",
+            "stopped": "is looking into its stopped run"}.get(
                 kind, "has it")
     return (f"\u21e2 {who_of('mission', label)} {what}: "
             f"{_one_line(title, 70)}")
@@ -354,6 +386,77 @@ def question_words(question) -> str:
         multi = " (pick any)" if item.get("multi_select") is True else ""
         parts.append(f"Q{n}: {text}{multi} " + " ".join(opts))
     return " | ".join(parts)
+
+
+# --- a Lead that waits inside its turn (22 Dec 2026) ------------------------
+
+#: How long a call must have run before a wait loop is named.
+LEAD_WAIT_SECONDS = 60
+#: How often a Lead tab's transcript is read for one.
+LEAD_WAIT_CHECK_SECONDS = 10
+#: The most nudges one hand-off gets.
+MAX_LEAD_NUDGES = 3
+#: A longer command is not read: the matching runs on the loop.
+MAX_WAIT_COMMAND_CHARS = 4000
+
+_HEREDOC_RE = re.compile(
+    r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1[^\n]*\n.*?(?:\n\s*\2\b|\Z)", re.S)
+_QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
+_COMMENT_RE = re.compile(r"(?:^|(?<=\s))#[^\n]*")
+#: A word at command position: at the start, after a separator, or after a
+#: shell keyword that opens a command.
+_COMMAND_RE = re.compile(
+    r"(?:^|(?<=[;&|(\n{!])|(?<=\bdo)|(?<=\bthen)|(?<=\belse))[ \t]*"
+    r"(do|done|sleep|gh[ \t]+run[ \t]+watch)(?![\w-])"
+    r"(?:[ \t]+(\d+(?:\.\d+)?)([smhd]?)(?![\w.]))?", re.M)
+_LOOP_RE = re.compile(r"(?:^|[;&|(\n{])[ \t]*(?:for|while|until)\b", re.M)
+_SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def is_wait_loop(command) -> bool:
+    """Whether a shell command is a wait: `sleep` inside a `for` / `while` /
+    `until` loop, sleeps of `LEAD_WAIT_SECONDS` or more in all, or
+    `gh run watch`. A build or a test run is not one, and in doubt the answer
+    is no (quoted text, comments and here-documents are not read)."""
+    text = str(command or "")
+    if len(text) > MAX_WAIT_COMMAND_CHARS:
+        return False
+    text = _HEREDOC_RE.sub("\n", text)
+    text = _QUOTED_RE.sub(" Q ", text)
+    text = _COMMENT_RE.sub("", text)
+    loops = bool(_LOOP_RE.search(text))
+    depth, total = 0, 0.0
+    pos = 0
+    while True:
+        m = _COMMAND_RE.search(text, pos)
+        if m is None:
+            break
+        word = m.group(1)
+        # Resume at the word's end, so the separator before the next command
+        # (and `do` itself, as an opener) is still there to match.
+        pos = m.end(1)
+        if word == "do":
+            depth += 1
+        elif word == "done":
+            depth = max(0, depth - 1)
+        elif word == "sleep":
+            if loops and depth:
+                return True
+            if m.group(2):
+                total += float(m.group(2)) * _SLEEP_UNITS[m.group(3) or ""]
+        else:
+            return True
+    return total >= LEAD_WAIT_SECONDS
+
+
+def lead_wait_nudge(held: int) -> str:
+    """Dark Army's one fixed line to a Lead waiting inside its turn. Its
+    first words fold it in the chat as a card milestone."""
+    return ("From Dark Army, for the card you coordinate or anything else you "
+            f"are waiting for: you are waiting inside your turn, and {held} "
+            "message(s) cannot reach you. End this turn now with one line on "
+            "where things stand. Dark Army wakes you at your card's next "
+            "step. Start no new wait and no scheduled check.")
 
 
 def allowed_tools(root, projects=()) -> tuple:
@@ -395,21 +498,47 @@ def delegation_text(target: str, message: str) -> str:
             "question with up to three options, your recommendation first.")
 
 
-def message_room(target: str) -> int:
+#: Put after the standing head of a hand-off that replaces earlier ones, so
+#: the chat still folds it as a hand-off.
+REPLACES_LINE = ("This replaces my earlier hand-offs to you; where they "
+                 "disagree, this one wins. ")
+REPLACES_NEEDS_TAB = "name the Lead whose hand-offs this replaces"
+
+
+def replacing_text(target: str, message: str) -> str:
+    """`delegation_text` for a hand-off that replaces the earlier ones."""
+    return delegation_text(target, REPLACES_LINE + message.strip())
+
+
+def replaced_brief(brief: str, message: str, at: float) -> str:
+    """A coordinated card's quoted hand-off once a later one replaced it: the
+    change first, so a later milestone does not quote only the old order."""
+    clock = time.strftime("%H:%M", time.localtime(at))
+    text = f"Replaced at {clock} by: {_one_line(message, 300)}"
+    before = held_excerpt(brief, 160)
+    if before:
+        text = f"{text} Before: {before}"
+    return _one_line(text, COORDINATION_BRIEF_CHARS)
+
+
+def message_room(target: str, replaces: bool = False) -> int:
     """How long Bob's own message may be so that the whole typed hand-off
     (`delegation_text`, preamble and footer included) fits the delegate's
     terminal (`DELIVERY_CHARS`). A longer one used to be accepted and then
     refused at the terminal ("Too long — 2000 characters max"), where
     nobody read it (21 Dec 2026); `chief_delegate` now refuses it at once
     with this number."""
-    return max(0, min(MAX_DELEGATION_CHARS,
-                      DELIVERY_CHARS - len(delegation_text(target, ""))))
+    standing = len(delegation_text(target, ""))
+    if replaces:
+        standing += len(REPLACES_LINE)
+    return max(0, min(MAX_DELEGATION_CHARS, DELIVERY_CHARS - standing))
 
 
-def too_long_line(target: str, length: int) -> str:
+def too_long_line(target: str, length: int, replaces: bool = False) -> str:
     """The refusal for a hand-off that would not fit, with the real limit."""
     return (f"too long to hand over: {length} characters, and a hand-off to "
-            f"{who_of(target)} holds {message_room(target)} (Dark Army's own "
+            f"{who_of(target)} holds {message_room(target, replaces)} "
+            "(Dark Army's own "
             f"lines fill the rest of the {DELIVERY_CHARS} its terminal "
             "takes); nothing was sent — split it into parts, or file it as a "
             "card and hand over the card")
@@ -1284,6 +1413,9 @@ def render(lines: list, limit: int = BRIEFING_CHARS) -> str:
 
 #: How many characters of each waiting message a hand-back quotes.
 HELD_EXCERPT_CHARS = 80
+#: What a coordination record keeps across a restart, all but `at` text.
+_COORD_TEXT_KEYS = ("tab", "label", "brief", "column", "q_sig", "d_sig",
+                    "stop_sig", "merge_sig")
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
 #: Questions remembered as told per tab (`told` in `chief-lines.json`), and
@@ -1328,6 +1460,8 @@ def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
     without the standing preamble `delegation_text` put around it."""
     body = " ".join(str(text or "").split())
     body = _DELEGATION_HEAD_RE.sub("", body, count=1)
+    if body.startswith(REPLACES_LINE):
+        body = body[len(REPLACES_LINE):]
     cut = body.find(_DELEGATION_TAIL)
     if cut > 0:
         body = body[:cut]
@@ -1353,9 +1487,16 @@ def held_back_line(target: str, label: str, why: str, excerpts: list) -> str:
             "send again what still applies.")
 
 
+#: What a waiting line is: the Chief's hand-off, the person's answer from the
+#: queue, or a coordinated card's milestone.
+ENTRY_KINDS = ("handoff", "answer", "milestone")
+_MILESTONE_HEAD = "From Dark Army, for the card"
+
+
 def _clean_entry(raw):
     """One waiting hand-off as it is kept: `{text, at, conv, target, label,
-    tied}`, or `None` for anything that is not one. `tied` (absent in an
+    tied, kind, card, now, withdrawn}`, or `None` for anything that is not
+    one. `kind`, `card` and `now` default for an older file. `tied` (absent in an
     older file: true, which was every waiting line then) keeps it in its own
     tab's line; an untied one, which joined the shortest line, may be taken
     by whichever Lead is free first."""
@@ -1368,11 +1509,42 @@ def _clean_entry(raw):
         at = float(raw.get("at") or 0.0)
     except (TypeError, ValueError):
         at = 0.0
-    return {"text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
+    kind = raw.get("kind")
+    if kind not in ENTRY_KINDS:
+        kind = ("milestone" if text.startswith(_MILESTONE_HEAD)
+                else "handoff")
+    try:
+        withdrawn = max(0, int(raw.get("withdrawn") or 0))
+    except (TypeError, ValueError):
+        withdrawn = 0
+    return {"kind": kind, "card": str(raw.get("card") or "")[:64],
+            "now": raw.get("now") is True, "withdrawn": withdrawn,
+            "text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
             "conv": str(raw.get("conv") or "")[:80],
             "target": str(raw.get("target") or "mission")[:16],
             "label": str(raw.get("label") or "")[:40],
             "tied": raw.get("tied") is not False}
+
+
+def _clean_coordinated(raw):
+    """`{card id: record}` as kept in the file, tolerantly: a record with no
+    tab is skipped, the newest are kept up to the in-memory cap."""
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for cid, rec in raw.items():
+        if not isinstance(cid, str) or not isinstance(rec, dict) \
+                or not rec.get("tab"):
+            continue
+        kept = {k: str(rec.get(k) or "")[:2000] for k in _COORD_TEXT_KEYS}
+        kept["unplanned"] = rec.get("unplanned") is True
+        try:
+            kept["at"] = float(rec.get("at") or 0.0)
+        except (TypeError, ValueError):
+            kept["at"] = 0.0
+        out[cid[:64]] = kept
+    newest = sorted(out, key=lambda c: out[c]["at"])
+    return {c: out[c] for c in newest[-MAX_COORDINATED * MAX_LEAD_AGENTS:]}
 
 
 def load_lines(path) -> dict:
@@ -1381,7 +1553,8 @@ def load_lines(path) -> dict:
     bad entry are skipped, and a missing or damaged file reads as empty with
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
-    out = {"queued": {}, "delivered": {}, "told": {}, "fresh": True}
+    out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
+           "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1389,6 +1562,7 @@ def load_lines(path) -> dict:
     if not isinstance(raw, dict):
         return out
     out["fresh"] = False
+    out["coordinating"] = _clean_coordinated(raw.get("coordinating"))
     queued = raw.get("queued")
     if isinstance(queued, dict):
         for tab, items in queued.items():
@@ -1428,7 +1602,8 @@ def save_lines(path, data: dict) -> None:
                    for tab, items in (data.get("queued") or {}).items()
                    if items},
         "delivered": delivered,
-        "told": told})
+        "told": told,
+        "coordinating": _clean_coordinated(data.get("coordinating"))})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------
