@@ -253,5 +253,6 @@ Each row points at the reference section that states the rule in full; that sect
 | A gate is red on an id outside the delta (implement.md, Gates) | Run `gate.sh classify` once: the answer is `PRE-EXISTING`, `IN-FLIGHT` or `YOURS`. |
 | The suite lock times out (exit 75) | It is not an attempt. Run it through `gate.sh run` once the other suite has finished. |
 | The verifier says `FAIL` (implement.md, Phase 6f) | Re-dispatch the implementer with the FAIL list as gaps. After two verify cycles, surface it to the person. |
+| The full run is red after the reviews (Phase 6.10) | `gate.sh classify`; a `YOURS` id is a verify `FAIL`. |
 | A door review returns `BLOCK` | Send it back to the implementer, then rerun the affected verification and the blocking review. |
 | `detect_changes` is partial, truncated, unavailable or `UNKNOWN` | Do not commit. Resolve it, or report the run incomplete. |

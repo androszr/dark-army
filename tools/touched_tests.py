@@ -1,0 +1,458 @@
+#!/usr/bin/env python3
+"""touched_tests.py: the change goes in, the test files to run come out.
+
+    python3 tools/touched_tests.py --root <checkout> --scratch <run scratch> [--guard]
+
+Prints `TOUCHED: <n> files + guard` or `TOUCHED: full — <reason>`, one `why:`
+line a changed path, and the `argv:` to run from `host/`. The change is the
+tree (committed, staged, unstaged and untracked) against the commit in
+`<scratch>/pre-ship-head.txt`. **Whenever it is unsure it answers `full`**: a
+deleted file, a shared test helper, a configuration file, a path no test
+names, an unreadable baseline, or any error at all. A `panel/` or `ios/` file
+also picks the tests that walk that app without naming its files.
+
+Every non-full answer holds the guard set (`host/tests/guard_tier.py`) and the
+files of the ids red in the newest red pytest row of `ship-attempts.json`.
+`--guard` answers with the guard set alone. The rules, with their reasons, are
+`docs/ship-efficiency.md`, *One full run per card*; `gate.sh` is the caller.
+
+Stdlib only and Python 3.9-compatible: it runs under whatever `python3` the
+agent's shell has. It reads and prints; it writes nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import collections
+import importlib
+import json
+import os
+import re
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+SMALL_ARGV = ".venv/bin/pytest -q -n 4 -p no:cacheprovider"
+FULL_ARGV = ".venv/bin/pytest -q -n 8 -p no:cacheprovider"
+#: A module more test files than this import or name is not run by name.
+WIDE = 25
+PACKAGES = ("dark_army_daemon", "dark_army_menubar")
+#: Test registries, and the literals in each whose entries may change alone.
+REGISTRIES = {
+    "host/tests/slow_tier.py": ("SLOW_MODULES", "SLOW_FIXTURES"),
+    "host/tests/guard_tier.py": ("REPO_WIDE", "SAFETY", "NOT_SAFETY"),
+    "host/tests/ui_counts.py": (
+        "HELP_SITES", "CHATTER_CALL_SITES", "PHONE_LINE_LIMIT_CEILING",
+        "PHONE_FIXED_SIZE_FLOOR", "PHONE_NAVIGATION_TITLES", "EXACT_COUNTS"),
+    "host/tests/swift_pin_keep.py": (
+        "INVARIANT_PINS", "NEEDLES", "KEEP_RULES", "KEEP_HELPERS", "KEEP_FILES"),
+}
+TEST_FILE = re.compile(r"host/tests/(test_\w+\.py)\Z")
+#: The apps' trees, and how code says it is looking at one: a path piece or a
+#: constant, not the word in a sentence.
+APP_TREES = {
+    "panel/": re.compile(
+        r"""["'/]panel["'/]|(?<![\w-])(?:panel|PANEL)(?:/|["'_])|BobPanel|PanelTests|\bPANEL\b"""),
+    "ios/": re.compile(
+        r"""["'/]ios["'/]|(?<![\w-])(?:ios|IOS)(?:/|["'_])|BobPhone|BobFleet|\bPHONE(?:_|\b)"""),
+}
+#: The suite's own plumbing: marks, registries and the Swift build cache. A
+#: test reads no app file through them (each walks or globs for itself, and
+#: they would otherwise make a walker of nearly every test that builds Swift).
+PLUMBING = frozenset({"conftest", "guard_tier", "slow_tier", "swift_build",
+                      "swift_pin_keep", "swift_pin_static", "swift_pin_trace"})
+#: What a file imports or loads by path: the helpers it goes through.
+IMPORT_LINE = re.compile(
+    r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+)?import[ \t]+(\([^)]*\)|[^\n(]+)", re.M)
+LOADED = re.compile(r"""(?<![\w-])(\w+)\.py["']""")
+#: A call, or a composed or suffix-only Swift name, that reaches a file nobody
+#: spelled out. `ast.walk` walks syntax, not folders.
+REACHES = re.compile(
+    r"(?<!ast\.)\b(?:glob|iglob|rglob|iterdir|walk|scandir|listdir)\(|ls-files|ls-tree"
+    r"|(?:\}|%s|\*)[\w.-]*\.swift\b|[\"']\.swift[\"']")
+
+
+class Full(Exception):
+    """The reason this change needs the whole suite."""
+
+
+def _git(root: Path, *args: str) -> str:
+    done = subprocess.run(["git", *args], cwd=str(root), capture_output=True,
+                          env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"), timeout=120)
+    if done.returncode != 0:
+        raise Full("git %s failed: %s" % (args[0], done.stderr.decode("utf-8", "replace").strip()[:200]))
+    return done.stdout.decode("utf-8", "surrogateescape")
+
+
+def baseline_head(root: Path, scratch: Path) -> str:
+    try:
+        head = (scratch / "pre-ship-head.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        raise Full("no baseline head (pre-ship-head.txt is missing)")
+    if not head:
+        raise Full("no baseline head (pre-ship-head.txt is empty)")
+    try:
+        _git(root, "cat-file", "-e", head + "^{commit}")
+    except Full:
+        raise Full("the baseline head cannot be read as a commit")
+    return head
+
+
+def changes(root: Path, head: str) -> "list[tuple[str, str]]":
+    """`(status, path)` for every path that differs from `head`; a rename is
+    a delete and an add."""
+    fields = _git(root, "diff", "--name-status", "--no-renames", "-z", head, "--").split("\0")
+    found = {path: status for status, path in zip(fields[0::2], fields[1::2]) if path}
+    for path in _git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+        if path:
+            found.setdefault(path, "A")
+    return sorted((status, path) for path, status in found.items())
+
+
+# --- reading the tests ----------------------------------------------------
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+class Tree:
+    """The checkout's test files and package modules, read once."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.tests = {p.name: _read(p) for p in sorted((root / "host/tests").glob("test_*.py"))}
+        self.modules = {}
+        for package in PACKAGES:
+            for path in sorted((root / "host" / package).glob("*.py")):
+                self.modules[(package, path.stem)] = _read(path)
+        self._imports = {}
+        self._walkers = {}
+        self._used = {}
+
+    def imports(self, key: str, text: str, own: "str | None" = None) -> "set[tuple[str, str]]":
+        """`(package, module)` for everything `text` imports or names by its
+        dotted or slashed path; `own` is the package of a module's relative
+        imports."""
+        if key in self._imports:
+            return self._imports[key]
+        found = set()
+        for package in PACKAGES:
+            found |= {(package, m) for m in re.findall(r"\b%s[./](\w+)" % package, text)}
+        sources = [(p, p) for p in PACKAGES]
+        if own:
+            sources.append((r"\.", own))
+            found |= {(own, m) for m in re.findall(r"^[ \t]*from[ \t]+\.(\w+)[ \t]+import", text, re.M)}
+        for pattern, package in sources:
+            for names in re.findall(
+                    r"^[ \t]*from[ \t]+%s[ \t]+import[ \t]+(\([^)]*\)|[^\n(]+)" % pattern, text, re.M):
+                bare = re.sub(r"#[^\n]*", "", names).strip("() \t")
+                for name in bare.split(","):
+                    words = name.split()
+                    if words:
+                        found.add((package, words[0]))
+        self._imports[key] = found
+        return found
+
+    def test_reaches(self, name: str, package: str, module: str) -> bool:
+        """Does this test file import or name the module?"""
+        text = self.tests[name]
+        return ((package, module) in self.imports("t:" + name, text)
+                or re.search(r"(?<![\w-])%s\.py\b" % re.escape(module), text) is not None)
+
+    def importers(self, package: str, module: str) -> "set[tuple[str, str]]":
+        return {key for key, text in self.modules.items()
+                if key != (package, module)
+                and (package, module) in self.imports("m:%s.%s" % key, text, own=key[0])}
+
+    def naming(self, path: str) -> "set[str]":
+        """Test files that name `path`'s file."""
+        base = path.rsplit("/", 1)[-1]
+        stem, dot, suffix = base.rpartition(".")
+        patterns = [r"(?<![\w.-])%s(?!\w)" % re.escape(base)]
+        if dot and suffix == "swift":
+            patterns.append(r"[\"']%s[\"']" % re.escape(stem))
+        if dot and suffix == "py":
+            patterns.append(r"(?m)^[ \t]*(?:from|import)[ \t]+(?:tools\.)?%s\b" % re.escape(stem))
+        return {name for name, text in self.tests.items()
+                if any(re.search(p, text) for p in patterns)}
+
+    def _uses(self, stem: str, text: str) -> "set[str]":
+        """The module names `text` imports, or names as a `.py` to load."""
+        if stem not in self._used:
+            words = set(LOADED.findall(text))
+            for source, names in IMPORT_LINE.findall(text):
+                words |= set(re.findall(r"\w+", source))
+                words |= set(re.findall(r"\w+", re.sub(r"#[^\n]*", "", names)))
+            # A test another test merely loads by name is not a helper of it.
+            words -= {w for w in set(LOADED.findall(text)) if w.startswith("test_")}
+            self._used[stem] = words
+        return self._used[stem]
+
+    def walkers(self, tree: str) -> "set[str]":
+        """Test files that could reach a file under `tree` without naming it:
+        theirs, or a helper's they go through, mentions the tree, and theirs or
+        a helper's walks folders or composes Swift names."""
+        if tree in self._walkers:
+            return self._walkers[tree]
+        # Helpers are what a test can go through: the shared modules and
+        # tools, and any test another one imports.
+        helpers = {p.stem: _read(p)
+                   for folder in ("tools", "host/tests")
+                   for p in sorted((self.root / folder).glob("*.py"))}
+        found = set()
+        for name in self.tests:
+            seen, todo = set(), [name[:-3]]
+            while todo:
+                stem = todo.pop()
+                if stem not in seen and stem in helpers and stem not in PLUMBING:
+                    seen.add(stem)
+                    todo.extend(self._uses(stem, helpers[stem]))
+            if (any(APP_TREES[tree].search(helpers[s]) for s in seen)
+                    and any(REACHES.search(helpers[s]) for s in seen)):
+                found.add(name)
+        self._walkers[tree] = found
+        return found
+
+    def importing_test(self, filename: str) -> "set[str]":
+        """Test files that import another test file (its fixtures)."""
+        stem = re.escape(filename[:-3])
+        pattern = re.compile(
+            r"^[ \t]*(?:from[ \t]+(?:tests\.|\.)?%s[ \t]+import\b"
+            r"|(?:from[ \t]+tests[ \t]+)?import[ \t]+[^\n]*\b%s\b)" % (stem, stem), re.M)
+        return {name for name, text in self.tests.items() if pattern.search(text)}
+
+
+# --- the registries -------------------------------------------------------
+
+def _literal(node: ast.AST) -> bool:
+    """A value that is data: nothing in it runs code of this project's."""
+    if isinstance(node, (ast.Constant, ast.Name)):
+        return True
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return all(_literal(e) for e in node.elts)
+    if isinstance(node, ast.Dict):
+        return all(k is not None and _literal(k) for k in node.keys) and all(map(_literal, node.values))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _literal(node.left) and _literal(node.right)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+            and node.func.id in ("frozenset", "set", "tuple") and not node.keywords:
+        return all(map(_literal, node.args))
+    return False
+
+
+def _split_registry(source: str, names: "tuple[str, ...]") -> "tuple[str, collections.Counter]":
+    """(the module with the named literals emptied, each `(literal, string)`
+    in them), so a name moved between two lists counts as gone and as new."""
+    tree = ast.parse(source)
+    strings = collections.Counter()
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets = [node.target]
+        else:
+            continue
+        listed = [t.id for t in targets if isinstance(t, ast.Name) and t.id in names]
+        if not listed:
+            continue
+        if not _literal(node.value):
+            continue
+        for inner in ast.walk(node.value):
+            if isinstance(inner, ast.Constant) and isinstance(inner.value, str):
+                strings[(listed[0], inner.value)] += 1
+        node.value = ast.Constant(value=None)
+    return ast.dump(tree), strings
+
+
+def registry_pick(tree: Tree, head: str, path: str) -> "set[str]":
+    """The files a registry's changed entries name; `Full` for anything else
+    that changed in it."""
+    names = REGISTRIES[path]
+    try:
+        before = _git(tree.root, "show", "%s:%s" % (head, path))
+    except Full:
+        raise Full("%s is new" % path)
+    old_code, old = _split_registry(before, names)
+    new_code, new = _split_registry(_read(tree.root / path), names)
+    if old_code != new_code:
+        raise Full("%s changed beyond its list entries" % path)
+    moved = (old - new) + (new - old)
+    picked = {s.split("::", 1)[0].rsplit("/", 1)[-1] for _, s in moved}
+    if path.endswith("ui_counts.py") and _read(tree.root / path) != before:
+        # Its keys name screens, not tests: the files that read the table.
+        picked |= {n for n, text in tree.tests.items() if "ui_counts" in text}
+    return picked & set(tree.tests)
+
+
+# --- the rules, first match wins -------------------------------------------
+
+def _config(path: str) -> bool:
+    return (path in ("host/pytest.ini", "host/conftest.py", "host/setup.py", "host/build.sh")
+            or re.match(r"host/requirements[^/]*\Z", path) is not None
+            or path.rsplit("/", 1)[-1] == "ruff.toml")
+
+
+def module_pick(tree: Tree, package: str, module: str, changed_tests: "set[str]") -> "tuple[set, str]":
+    if module in ("__init__", "__main__"):
+        raise Full("a package entry point changed (%s/%s.py)" % (package, module))
+    named = {n for n in tree.tests
+             if n == "test_%s.py" % module or n.startswith("test_%s_" % module)}
+    direct = {n for n in tree.tests if tree.test_reaches(n, package, module)}
+    if len(direct) <= WIDE:
+        picked = named | direct
+        if not picked:
+            raise Full("no test imports or names %s/%s.py" % (package, module))
+        return picked, "%d test file(s) import or name it" % len(direct)
+    candidates = named | changed_tests
+    through = [(package, module)] + sorted(tree.importers(package, module))
+    if not any(tree.test_reaches(n, p, m) for n in candidates for p, m in through):
+        raise Full("%s/%s.py is read by %d test files and no test of its own or of this "
+                   "change reaches it" % (package, module, len(direct)))
+    return candidates, "read by %d test files: its own and the change's tests" % len(direct)
+
+
+def path_pick(tree: Tree, head: str, status: str, path: str,
+              changed_tests: "set[str]") -> "tuple[set, str]":
+    base = path.rsplit("/", 1)[-1]
+    if status == "D":
+        raise Full("a file was deleted (%s)" % path)
+    if base == "gate.sh" or path == "tools/touched_tests.py":
+        raise Full("the gate or the picker itself changed (%s)" % path)
+    test = TEST_FILE.match(path)
+    if test:
+        name = test.group(1)
+        return {name} | tree.importing_test(name), "a test file"
+    if path in REGISTRIES:
+        return registry_pick(tree, head, path), "a test registry: only its entries changed"
+    if path.startswith("host/tests/"):
+        raise Full("a shared test file changed (%s)" % path)
+    if _config(path):
+        raise Full("a build or test configuration changed (%s)" % path)
+    module = re.match(r"host/(dark_army_daemon|dark_army_menubar)/(\w+)\.py\Z", path)
+    if module:
+        return module_pick(tree, module.group(1), module.group(2), changed_tests)
+    # A file no test names is not a file no test reads: tests compose names
+    # and glob folders. In an app's tree the tests that can do that are
+    # picked beside the naming ones; anywhere else nobody naming it is `full`.
+    naming = tree.naming(path)
+    for folder in APP_TREES:
+        if path.startswith(folder):
+            walkers = tree.walkers(folder)
+            if not walkers:
+                raise Full("no test names %s and none walks %s" % (path, folder))
+            return (naming | walkers,
+                    "%d test file(s) name it, %d walk %s" % (len(naming), len(walkers), folder))
+    if path.startswith("host/dark_army_menubar/agent_pack/"):
+        # The pack's own tests walk the template rather than naming a file.
+        naming |= {n for n in tree.tests if n.startswith("test_agent_pack_")}
+    if not naming:
+        raise Full("no test names %s" % path)
+    return naming, "%d test file(s) name it" % len(naming)
+
+
+def red_files(scratch: Path, tree: Tree) -> "set[str]":
+    """The files of the ids red in the newest red pytest row of the ledger."""
+    found = []
+    try:
+        lines = _read(scratch / "ship-attempts.json").splitlines()
+    except FileNotFoundError:
+        return set()
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or not str(row.get("gate", "")).startswith("pytest"):
+            continue
+        ids = row.get("all_failing_ids") or row.get("failing_ids")
+        if row.get("exit") and ids:
+            found = ids
+    names = {str(i).split("::", 1)[0].rsplit("/", 1)[-1] for i in found}
+    return names & set(tree.tests)
+
+
+def guard_entries(root: Path) -> "list[str]":
+    """`guard_tier.guard_entries()` of the checkout, loaded as a package of
+    its own so no other `tests` package is picked up."""
+    sys.dont_write_bytecode = True
+    name = "_touched_guard"
+    for loaded in [m for m in sys.modules if m == name or m.startswith(name + ".")]:
+        del sys.modules[loaded]
+    package = types.ModuleType(name)
+    package.__path__ = [str(root / "host/tests")]
+    sys.modules[name] = package
+    entries = importlib.import_module(name + ".guard_tier").guard_entries()
+    if not entries:
+        raise Full("the guard set is empty")
+    return list(entries)
+
+
+def _entries(guard: "list[str]", files: "set[str]") -> "list[str]":
+    wanted = set(guard) | {"tests/" + f for f in files}
+    out = sorted(e for e in wanted if "::" not in e or e.split("::", 1)[0] not in wanted)
+    if any(e.split() != [e] for e in out):
+        raise Full("a test path holds a space")
+    return out
+
+
+def pick(root: Path, scratch: Path) -> "tuple[str, list[str], str]":
+    """(first line, why lines, argv)."""
+    why = []
+    try:
+        head = baseline_head(root, scratch)
+        changed = changes(root, head)
+        tree = Tree(root)
+        changed_tests = {m.group(1) for _, p in changed for m in [TEST_FILE.match(p)] if m} & set(tree.tests)
+        files = set()
+        for status, path in changed:
+            picked, reason = path_pick(tree, head, status, path, changed_tests)
+            why.append("why: %s — %s" % (path, reason))
+            files |= picked
+        red = red_files(scratch, tree)
+        if red:
+            why.append("why: red in the newest red pytest run — %s" % " ".join(sorted(red)))
+        files |= red
+        guard = guard_entries(root)
+        entries = _entries(guard, files)
+        run = {e.split("::", 1)[0] for e in entries}
+        if len(run) * 2 > len(tree.tests):
+            raise Full("more than half of all test files are picked (%d of %d)"
+                       % (len(run), len(tree.tests)))
+        extra = [e for e in entries if e not in set(guard)]
+        return ("TOUCHED: %d files + guard" % len(extra), why,
+                SMALL_ARGV + " " + " ".join(entries))
+    except Full as exc:
+        return "TOUCHED: full — %s" % exc, why, FULL_ARGV
+    except Exception as exc:  # unsure runs more, whatever went wrong
+        return ("TOUCHED: full — the picker failed (%s: %s)"
+                % (exc.__class__.__name__, " ".join(str(exc).split())[:200]), why, FULL_ARGV)
+
+
+def guard_only(root: Path) -> "tuple[str, list[str], str]":
+    try:
+        entries = _entries(guard_entries(root), set())
+        return "GUARD: %d entries" % len(entries), [], SMALL_ARGV + " " + " ".join(entries)
+    except Exception as exc:
+        return ("TOUCHED: full — the guard set cannot be read (%s: %s)"
+                % (exc.__class__.__name__, " ".join(str(exc).split())[:200]), [], FULL_ARGV)
+
+
+def main(argv: "list[str] | None" = None) -> int:
+    parser = argparse.ArgumentParser(prog="touched_tests.py",
+                                     description="Which tests does this change touch?")
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--scratch", required=True)
+    parser.add_argument("--guard", action="store_true", help="the guard set alone")
+    args = parser.parse_args(argv)
+    root = Path(args.root).resolve()
+    first, why, run = guard_only(root) if args.guard else pick(root, Path(args.scratch))
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    print("\n".join([first] + why + ["argv: " + run]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
