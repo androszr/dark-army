@@ -85,6 +85,7 @@ from . import maintenance
 from . import mission
 from . import origin
 from . import power_source
+from . import away_outage
 from . import machine_vitals
 from . import fleet_load
 from . import process_census
@@ -2410,6 +2411,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # The socket connector beside it — one live line per paired phone to
         # the socket relay. Built lazily by `_start_relay_socket`.
         self._relay_socket: Optional[relay_ws.RelaySocketConnector] = None
+        # The away link's shown outage ({reason, line, since}) or None, and
+        # whether its one Mac notice is still owed (`_on_relay_tick`). The
+        # dict is rebound whole, never mutated: it is read off the loop.
+        self._away_outage: Optional[dict] = None
+        self._away_notice_pending = False
+        # Monotonic: the last tick that saw this Mac offline, or None.
+        self._away_offline_at: Optional[float] = None
         # Stepped by every `set_remote_access`; the off-apply re-reads it
         # after each await and bails when a later stash has moved it.
         self._remote_access_generation = 0
@@ -16789,11 +16797,101 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         """On the loop. Builds the connector once and starts its tasks."""
         if self._relay_connector is None:
             self._relay_connector = relay_client.RelayConnector(self._api)
+        self._relay_connector.on_tick = self._on_relay_tick
+        self._sweep_orphan_channels()
         self._relay_connector.start()
 
     async def _stop_relay_connector(self) -> None:
         if self._relay_connector is not None:
             await self._relay_connector.stop()
+        self._clear_away_outage()
+
+    def _sweep_orphan_channels(self) -> None:
+        """Drop relay channels that belong to no paired phone."""
+        try:
+            ids = [str(d.get("id") or "") for d in devices.paired()]
+            dropped = relay.drop_orphan_channels(ids)
+            if dropped:
+                logger.info("relay: dropped %d channel(s) with no paired "
+                            "phone", dropped)
+        except Exception:
+            logger.warning("relay orphan sweep failed", exc_info=True)
+
+    def _socket_lane_ok(self) -> bool:
+        socket = self.__dict__.get("_relay_socket")
+        if socket is None or not getattr(self, "relay_ws_enabled", False):
+            return False
+        return socket.health_snapshot().get("state") == "ok"
+
+    def _on_relay_tick(self) -> None:
+        """On the loop, from the relay supervisor: publish the away link's
+        outage on a change only, and send its one Mac notice. No I/O."""
+        if (self.__dict__.get("_vitals") or {}).get("online") is False:
+            # Noted before any outage: one raised just after the Mac is back
+            # waits too.
+            self._away_offline_at = time.monotonic()
+        connector = self._relay_connector
+        health = (connector.health_snapshot()
+                  if connector is not None and self.remote_access_enabled
+                  else {})
+        current = self._away_outage
+        verdict = away_outage.judge(
+            health, time.time(), socket_ok=self._socket_lane_ok(),
+            raised=current is not None)
+        if verdict is None:
+            self._clear_away_outage()
+            return
+        if current is not None:
+            verdict["since"] = current["since"]
+            if verdict != current:
+                self._away_outage = verdict
+                self._api._broadcast()
+            self._send_away_notice()
+            return
+        self._away_outage = verdict
+        self._away_notice_pending = True
+        sent = self._send_away_notice()
+        self._api._broadcast()
+        # `notice`: handed to the menu-bar app, which may still drop it.
+        self.analytics().track("away_outage_raised", {
+            "reason": verdict["reason"], "notice": sent})
+
+    def _send_away_notice(self) -> bool:
+        """The outage's one Mac notice, held while this Mac is offline and for
+        `away_outage.NOTICE_SETTLE_SECONDS` after it is back. Straight
+        to the observers: never `_undelivered` or the phone leg, which go
+        through the link that is down."""
+        outage = self._away_outage
+        if not self._away_notice_pending or outage is None:
+            return False
+        offline_at = self._away_offline_at
+        if (offline_at is not None and time.monotonic() - offline_at
+                < away_outage.NOTICE_SETTLE_SECONDS):
+            return False
+        if not self._observers_implementing("on_alerts"):
+            return False
+        self._away_notice_pending = False
+        self._notify_observers("on_alerts", [{
+            "id": "away-link", "kind": "notice", "session_id": "",
+            "title": "Dark Army", "body": outage["line"]}])
+        return True
+
+    def _clear_away_outage(self) -> None:
+        outage = getattr(self, "_away_outage", None)
+        if outage is None:
+            return
+        self._away_outage = None
+        self._away_notice_pending = False
+        self._api._broadcast()
+        self.analytics().track("away_outage_cleared", {
+            "reason": outage["reason"],
+            "duration_seconds": int(max(0.0, time.time() - outage["since"]))})
+
+    def _on_relay_address_refused(self, lane: str, where: str,
+                                  kept: str) -> None:
+        """`relay.set_refusal_reporter`'s callback: enums only."""
+        self.analytics().track("relay_address_refused", {
+            "lane": lane, "where": where, "kept": kept})
 
     def record_remote_action(self, device_id: str, action: str,
                              ok: bool) -> None:
@@ -17038,6 +17136,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             health = self._relay_connector.health_snapshot()
             if health:
                 out["relay_health"] = health
+        # Shown at the top of the panel once the link has been down for
+        # `away_outage.AWAY_OUTAGE_SECONDS`: an enum, a sentence and a clock.
+        outage = getattr(self, "_away_outage", None)
+        if outage is not None and self.remote_access_enabled:
+            out["away_outage"] = dict(outage)
         # The socket lane beside it, `relay_health`'s rule exactly: the
         # switch, the address (as `relay_url` already is), and the
         # connector's standing only while it exists and both switches are
@@ -17501,6 +17604,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         # The away connector, applied after the binds for the same reason the
         # LAN listener is: a broken relay setup must cost the away path only.
+        relay.set_refusal_reporter(self._on_relay_address_refused)
         if self.remote_access_enabled:
             self._start_relay_connector()
             if self.relay_ws_enabled:

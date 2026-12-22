@@ -582,6 +582,11 @@ def test_poll_echo_fields_live_only_under_devices():
     body = daemon_src.split("    def devices_snapshot(self)", 1)[1]
     body = body.split("\n    def ", 1)[0]
     rest = daemon_src.replace(body, "")
+    # The outage check reads a connector's `state` on the supervisor's tick
+    # and publishes none of the echo fields (`away_outage.py`).
+    for name in ("_socket_lane_ok", "_on_relay_tick"):
+        tick = rest.split(f"    def {name}(self)", 1)[1].split("\n    def ", 1)[0]
+        rest = rest.replace(tick, "")
     for needle in ("health_snapshot()", "relay.last_frame_at(",
                    '"last_frame_at"'):
         assert needle in body

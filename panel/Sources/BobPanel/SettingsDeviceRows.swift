@@ -399,7 +399,7 @@ extension SettingsMenuModel {
                                health: RelayHealth,
                                now: Date = Date()) -> String? {
         guard health.stated else { return nil }
-        // The two standings that are not failures come first: neither is an
+        // The standings that are not failures come first: none of them is an
         // OK, and the failing/OK branches below must never see them.
         if health.state == "no-pass" {
             return "away link off: no push password stored — add it under "
@@ -408,6 +408,10 @@ extension SettingsMenuModel {
         if health.state == "unconfigured" {
             return "away link off: the relay has no push password "
                 + "(PUSH_SECRET) set"
+        }
+        if health.state == "bad-address" {
+            return "away link off: the saved relay address cannot work — fix "
+                + "it under Relay address…"
         }
         if health.isFailing {
             if health.status == 401 {
