@@ -74,6 +74,7 @@ from . import limits
 from . import loops
 from . import maintenance
 from . import manual_check
+from . import merge_cleanup
 from . import merges
 from . import mission
 from . import new_project
@@ -1661,6 +1662,8 @@ class BoardVerbsMixin:
         author = str(out.get("author") or "")
         if author in ("", "user"):
             out["author_name"] = ""
+        elif author == card_source.AUTHOR_DARK_ARMY:
+            out["author_name"] = card_source.AUTHOR_DARK_ARMY_NAME
         else:
             out["author_name"] = self._identities.peek(author)
         closed_by = str(out.get("closed_by") or "")
@@ -18959,7 +18962,8 @@ class BoardVerbsMixin:
         await self._merge_land(card, root, path, branch, trunk,
                                merges.MERGED_NOTE.format(trunk, merge_tip[:8])
                                + "".join(carried),
-                               unchecked=unchecked, branch_tip=branch_tip)
+                               unchecked=unchecked, branch_tip=branch_tip,
+                               merge_tip=merge_tip)
 
     def _merge_recheck_sync(self, card, branch_tip: str) -> str:
         """The refusal words, or `""`: the gate's card-side rungs read afresh
@@ -19121,7 +19125,8 @@ class BoardVerbsMixin:
     async def _merge_land(self, card: dict, root: str, path: str,
                           branch: str, trunk: str, note: str, *,
                           unchecked: bool = False,
-                          branch_tip: str = "") -> None:
+                          branch_tip: str = "",
+                          merge_tip: str = "") -> None:
         """After the trunk holds the branch: remove the folder through the
         release's own gates (no `--force`), delete the branch (guarded by
         the tip merged), clear the card's memory of both, and say so. A
@@ -19162,8 +19167,80 @@ class BoardVerbsMixin:
                                  **merged_extra)
             await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
+        if isinstance(done, dict) \
+                and str(done.get("merge_state") or "") == "merged":
+            self._schedule_cleanup_card(done, branch_tip=branch_tip,
+                                        merge_tip=merge_tip, trunk=trunk)
         # The merge may be what a queued card waits on: start it now.
         await self._drain_queue_now()
+
+    def _schedule_cleanup_card(self, origin: dict, *, branch_tip: str,
+                               merge_tip: str = "", trunk: str = "") -> None:
+        """File the Prep cleanup card a landed merge's review asked for
+        (`merge_cleanup.py`). Scheduled as its own task and wrapped whole:
+        nothing here may raise into `_merge_land`, whose caller would record
+        a false `blocked` stop over a merge that really landed. Loop."""
+        try:
+            fields = merge_cleanup.cleanup_fields(
+                origin, branch_tip, merge_tip=merge_tip, trunk=trunk)
+            if not fields:
+                return
+            mode = "merged" if merge_tip else "already"
+            door = merge_cleanup.door_of(origin)
+            task = asyncio.ensure_future(
+                self._file_cleanup_card(dict(origin), fields, mode, door))
+        except RuntimeError:
+            return
+        except Exception:
+            logger.warning("could not schedule the cleanup card",
+                           exc_info=True)
+            return
+        self._cleanup_card_tasks.add(task)
+        task.add_done_callback(self._cleanup_card_tasks.discard)
+
+    async def _file_cleanup_card(self, origin: dict, fields: dict,
+                                 mode: str, door: str) -> None:
+        """The scheduled filing: under the board write lock (the repo
+        economy's scan-then-create shape), skip when the building run or a
+        waiting card already names it, else create it once by its token.
+        Never raises; a failure is a diary line and a warning."""
+        cid = str(origin.get("id") or "")
+        try:
+            async with self._board_write_lock:
+                cards = await self._board_call("cards") or []
+                why = merge_cleanup.already_waiting(
+                    origin, cards, fields["title"])
+                if why:
+                    self._log_card_event(origin, "card_cleanup_skipped",
+                                         reason=why)
+                    logger.info("card %s: no cleanup card (%s)",
+                                cid[:8], why)
+                    return
+                card, detail = await self.create_card(fields)
+            if card is None:
+                self._log_card_event(origin, "card_cleanup_failed",
+                                     reason="refused")
+                logger.warning("card %s: cleanup card refused: %s",
+                               cid[:8], detail)
+                return
+            if detail == board.ALREADY_CREATED:
+                logger.info("card %s: cleanup card already filed", cid[:8])
+                return
+            self._log_card_event(origin, "card_cleanup_filed",
+                                 mode=mode, door=door)
+            logger.info("card %s: filed cleanup card %s", cid[:8],
+                        str(card.get("id") or "")[:8])
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("card %s: could not file the cleanup card",
+                           cid[:8], exc_info=True)
+            try:
+                self._log_card_event(origin, "card_cleanup_failed",
+                                     reason="error")
+            except Exception:
+                logger.warning("could not log the cleanup failure",
+                               exc_info=True)
 
     # -- Fix and Run review: an assistant in the card's folder --
 

@@ -37,6 +37,7 @@ from typing import Optional
 
 from . import agents_poll
 from . import analytics_review as ar
+from . import card_source
 from . import enrollment
 from . import paths as paths_mod
 from . import repo_facts
@@ -51,7 +52,7 @@ logger = logging.getLogger("dark-army.repo-economy")
 SAVE_DEBOUNCE_SECONDS = 5.0
 #: The author a suggestion card is filed under (not a session id: it reads as
 #: `workflow` in `card_source.source_of`).
-CARD_AUTHOR = "dark-army"
+CARD_AUTHOR = card_source.AUTHOR_DARK_ARMY
 
 
 class _Econ:
