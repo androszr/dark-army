@@ -294,6 +294,86 @@ enum CommChat {
         max(0, count - max(1, shown))
     }
 
+    // MARK: holding the place (22 Dec 2026)
+
+    /// `firstShown` while the reader is scrolled up: drawn from the bubble
+    /// that was first when they left the bottom (`heldFrom`, or the next one
+    /// still there, since folding can merge bubbles), so an arrival never
+    /// drops a row from above them. Without a hold, or with every held
+    /// bubble gone, the newest `shown`.
+    static func firstShown(bubbles: [Bubble], shown: Int, heldFrom: Int?) -> Int {
+        if let held = heldFrom,
+           let index = bubbles.firstIndex(where: { $0.id >= held }) {
+            return index
+        }
+        return firstShown(count: bubbles.count, shown: shown)
+    }
+
+    /// How many bubbles arrived after the one whose last turn was `lastSeq`.
+    static func arrivals(_ bubbles: [Bubble], after lastSeq: Int) -> Int {
+        bubbles.reversed().prefix { $0.id > lastSeq }.count
+    }
+
+    /// The button over a chat scrolled up: what waits below, or the way back.
+    static func newestLabel(unseen: Int, needsOK: Bool) -> String {
+        if needsOK { return "↓ Needs your OK" }
+        return unseen > 0 ? "↓ \(unseen) new" : "↓ Newest"
+    }
+
+    /// The same three states as the closed set the press is counted with.
+    static func newestKind(unseen: Int, needsOK: Bool) -> String {
+        if needsOK { return "needs_ok" }
+        return unseen > 0 ? "new" : "plain"
+    }
+
+    /// What a screen reader says for the button.
+    static func newestSpoken(unseen: Int, needsOK: Bool) -> String {
+        if needsOK { return "Needs your OK, go to it" }
+        if unseen == 1 { return "1 new message, go to it" }
+        return unseen > 1 ? "\(unseen) new messages, go to them" : "Go to the newest messages"
+    }
+
+    /// Within this many points of the end counts as at the bottom.
+    static let bottomSlack: Double = 40
+
+    /// The scroll's geometry: the content's height, how far the reader is
+    /// from its end, and the viewport's height.
+    struct BottomSpot: Equatable {
+        var height: Double
+        var gap: Double
+        var frame: Double = 0
+    }
+
+    enum BottomStep: Equatable {
+        case follow
+        case reader(atBottom: Bool)
+        case stay
+    }
+
+    /// Following the bottom: content that grew (or a viewport that shrank)
+    /// under a reader who was following is followed, unless the gap grew by
+    /// more than that explains, which is the reader leaving in the same
+    /// step. A move with nothing resized is the reader's own and says where
+    /// they now are, except a move *towards* the end that has not reached it,
+    /// which is the follow's own animation under way.
+    static func bottomStep(old: BottomSpot, new: BottomSpot, following: Bool) -> BottomStep {
+        if new.height != old.height || new.frame != old.frame {
+            guard following else {
+                // The end came to a reader who was not following: a card
+                // answered, a working line gone, the box grown. They are at
+                // the bottom again.
+                let closer = new.height < old.height || new.frame > old.frame
+                return closer && new.gap <= bottomSlack ? .reader(atBottom: true) : .stay
+            }
+            let explained = (new.height - old.height) - (new.frame - old.frame)
+            if explained > 0, new.gap - max(old.gap, 0) - explained > 1 { return .reader(atBottom: false) }
+            return .follow
+        }
+        if new.gap <= bottomSlack { return .reader(atBottom: true) }
+        if new.gap > old.gap { return .reader(atBottom: false) }
+        return .stay
+    }
+
     /// The *Show earlier* button's words, empty while nothing is hidden.
     static func earlierLabel(hidden: Int) -> String {
         guard hidden > 0 else { return "" }
