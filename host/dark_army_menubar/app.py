@@ -911,6 +911,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 prefs.get("maintenance_hour", maintenance.DEFAULT_HOUR)),
             "maintenance_docs": bool(prefs.get("maintenance_docs", True)),
             "maintenance_sweep": bool(prefs.get("maintenance_sweep", True)),
+            "maintenance_crew": bool(prefs.get("maintenance_crew", False)),
             # Reply by typing onto the session's own input line in its terminal,
             # so a session need not be started with the channel command to
             # be answered. Off for the MVP; see preferences.DEFAULTS.
@@ -2485,7 +2486,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._daemon.maintenance_hour = maintenance.clean_hour(
             self._settings.get("maintenance_hour", maintenance.DEFAULT_HOUR))
         self._daemon.maintenance_chores = {
-            c.id: bool(self._settings.get(c.pref_key, True))
+            c.id: bool(self._settings.get(c.pref_key, c.default_on))
             for c in maintenance.CHORES}
         # The section's lines and switches ride the board snapshot, so the
         # surfaces are told now rather than at the daemon's next tick: a hop
@@ -4559,6 +4560,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
         "set_maintenance_sweep":      lambda app, v: app._set_maintenance_chore("sweep", bool(v)),
+        "set_maintenance_crew":       lambda app, v: app._set_maintenance_chore("crew", bool(v)),
         "set_maintenance_hour":       lambda app, v: app._set_maintenance_hour(v),
         "set_typed_reply":            lambda app, v: app._set_typed_reply(bool(v)),
         "set_board_dispatch":         lambda app, v: app._set_board_dispatch(bool(v)),

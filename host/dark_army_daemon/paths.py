@@ -131,6 +131,9 @@ EPIC_REGROUP_PATH = STATE_DIR / 'epic-regroup.json'
 # _PRIVATE_FILES; a missing or damaged file reads as no reading at all, which
 # holds a loop's filing (docs/standing-loops.md).
 LOOP_READINGS_PATH = STATE_DIR / "loop-readings.json"
+# Crew check's grades ledger (`crew_check.py`, docs/maintenance-runs.md): card
+# ids, skill and brief digests and repo paths, so the private ring.
+CREW_GRADES_PATH = STATE_DIR / "crew-grades.json"
 # The local model's ledger (local_usage.py): one entry per local session and
 # helper call, the figures the dashboard draws and the last speed test. Model
 # names, token counts and card ids, so it is in _PRIVATE_FILES; a missing or
@@ -413,6 +416,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # A standing loop's daily readings (loops.py): project
                   # roots and counts, the same ring.
                   "loop-readings.json",
+                  # Crew check's grades (crew_check.py): card ids, digests
+                  # and repo paths, the same ring.
+                  "crew-grades.json",
                   # Dark Army's frozen run-health readings (run_health.py): card
                   # ids, project roots and counts, so the same ring.
                   "run-health.json",

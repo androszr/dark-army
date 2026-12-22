@@ -87,6 +87,8 @@ extension DaemonClient {
         var maintenanceHour = 3
         var maintenanceDocs = true
         var maintenanceSweep = true
+        /// Crew check: off even under the master switch (it spends more).
+        var maintenanceCrew = false
         /// Whether Dark Army may start a session from a board card at all. The one
         /// switch here that removes a capability rather than changing what an
         /// existing one does — with it off, Start is absent from every card.
@@ -305,6 +307,7 @@ extension DaemonClient {
             if let v = raw["maintenance_hour"] as? Int { maintenanceHour = v }
             if let v = raw["maintenance_docs"] as? Bool { maintenanceDocs = v }
             if let v = raw["maintenance_sweep"] as? Bool { maintenanceSweep = v }
+            if let v = raw["maintenance_crew"] as? Bool { maintenanceCrew = v }
             if let v = raw["board_dispatch"] as? Bool { boardDispatch = v }
             if let v = raw["board_autostart"] as? Bool { boardAutostart = v }
             if let v = raw["board_epics"] as? Bool { boardEpics = v }

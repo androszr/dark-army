@@ -14,7 +14,10 @@ to build the class), exactly as `daemon_review.py` states.
 State it expects on the instance (set by `BobDaemon.__init__`):
 `maintenance_enabled`, `maintenance_hour`, `maintenance_chores` (a dict,
 replaced whole, never mutated), `_maintenance_runs` (the ledger),
-`_maintenance_reading`, `_maintenance_attempt`, `_maintenance_drift`.
+`_maintenance_reading`, `_maintenance_attempt`, `_maintenance_drift`, and
+`_crew_grades` (Crew check's grades ledger, made on first use from
+`paths.CREW_GRADES_PATH` on the executor; replaced whole, never mutated in
+place from two threads).
 """
 
 from __future__ import annotations
@@ -25,8 +28,10 @@ import secrets
 import time
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 from . import card_prepare
+from . import crew_check
 from . import dispatch
 from . import enrollment
 from . import maintenance
@@ -41,6 +46,8 @@ MAINTENANCE_NOT_ENROLLED_REFUSAL = (
     "Dark Army's own checkout is not enrolled with Dark Army")
 MAINTENANCE_HOST_DOWN_REFUSAL = (
     "the terminal host is not reachable right now")
+MAINTENANCE_PREPARE_REFUSAL = (
+    "Dark Army could not prepare tonight's input for this chore")
 MAINTENANCE_UNKNOWN_REFUSAL = (
     "A maintenance run files only for a chore Dark Army knows")
 MAINTENANCE_PREP_ONLY_REFUSAL = maintenance.MAINTENANCE_PREP_ONLY_REFUSAL
@@ -241,6 +248,26 @@ class MaintenanceVerbsMixin:
                 return await settle(
                     dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"))
 
+            if chore.prepares_input:
+                # The input folder is written before the day mark: a night
+                # with nothing to grade opens no session. Whatever it says,
+                # the night is spent (a lasting line), or every tick in the
+                # window would re-read the board and the transcripts.
+                self._maintenance_runs = maintenance.with_run(
+                    self._maintenance_runs, run)
+                try:
+                    prepared, detail = await self._maintenance_prepare(
+                        chore, canonical, label, day)
+                except Exception:
+                    logger.warning("maintenance input for %s failed",
+                                   chore.id, exc_info=True)
+                    self._crew_count(lambda: self.analytics().track(
+                        "crew_check_prepared", {
+                            "outcome": "failed", "available": 0,
+                            "sampled": 0, "truncated": 0}))
+                    return await settle(MAINTENANCE_PREPARE_REFUSAL)
+                if not prepared:
+                    return await settle(detail)
             # The day mark, BEFORE the spawn: a crash between this write and
             # the spawn costs tonight's run and never causes a second one.
             self._maintenance_runs = maintenance.with_run(
@@ -349,7 +376,105 @@ class MaintenanceVerbsMixin:
             cards[chore_id] = previous
         self._maintenance_runs = {**self._maintenance_runs, "cards": cards}
 
-    async def _maintenance_card_commit(self) -> None:
-        """The card exists: write the day (executor) and wake the surfaces."""
+    async def _maintenance_card_commit(self, chore_id: str = "",
+                                       card_id: str = "") -> None:
+        """The card exists: write the day (executor) and wake the surfaces.
+        A Crew check card is also entered in the grades ledger as `open`, so
+        its fate (merged or deleted) is counted."""
         await self._maintenance_save()
+        if chore_id == "crew" and card_id:
+            try:
+                await self._crew_record_filed(str(card_id))
+            except Exception:
+                logger.warning("could not record the Crew card",
+                               exc_info=True)
         self._maintenance_notify()
+
+    # --- Crew check ---------------------------------------------------------
+
+    def _crew_count(self, send) -> None:
+        """One anonymous count (`send` calls `analytics().track`); never
+        raises (`docs/analytics.md`)."""
+        try:
+            send()
+        except Exception:  # pragma: no cover - a count never breaks a run
+            logger.debug("crew check count failed", exc_info=True)
+
+    async def _crew_ledger(self) -> dict:
+        """The grades ledger, loaded on the executor on first use."""
+        ledger = self.__dict__.get("_crew_grades")
+        if ledger is None:
+            loop = asyncio.get_running_loop()
+            ledger = await loop.run_in_executor(
+                None, crew_check.load_ledger, paths.CREW_GRADES_PATH)
+            self._crew_grades = ledger
+        return ledger
+
+    async def _crew_record_filed(self, card_id: str) -> None:
+        """Enter the card a Crew run just filed (loop), save on the executor."""
+        ledger = await self._crew_ledger()
+        day = maintenance.card_day(self._maintenance_runs, "crew",
+                                   self._maintenance_now(),
+                                   self.maintenance_hour)
+        self._crew_grades = crew_check.record_filed(ledger, card_id, day)
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(
+            None, crew_check.save_ledger, paths.CREW_GRADES_PATH,
+            self._crew_grades)
+
+    async def _maintenance_prepare(self, chore, root: str, label: str,
+                                   day: str) -> tuple:
+        """`(ok, detail)` for a chore that prepares input. Called under
+        `_dispatch_lock` before the day mark; a raise is the caller's to
+        settle."""
+        if chore.id == "crew":
+            return await self._crew_prepare(root, label, day)
+        return True, ""
+
+    async def _crew_prepare(self, root: str, label: str, day: str) -> tuple:
+        """Read the board for yesterday's finished runs, then do everything
+        that blocks in **one** executor hop (`crew_check.prepare_folder`)."""
+        loop = asyncio.get_running_loop()
+        since, until = crew_check.window(day, self.maintenance_hour)
+        rows = await self._board_call(
+            "finished_runs_between", since, until, label)
+        if rows is None:
+            # No board is open: nothing to grade, and nothing to settle
+            # (an unreadable card is never read as a deleted one).
+            return False, maintenance.NO_RUNS_LINE
+        ledger = await self._crew_ledger()
+        cards = await self._board_call("cards") or []
+        open_titles = [str(c.get("title") or "") for c in cards
+                       if str(c.get("title") or "").startswith("Crew:")
+                       and c.get("column_name") != "done"]
+        cards_by_id = {}
+        for entry in ledger.get("filed", []):
+            if entry.get("state") == "open":
+                cid = entry["card_id"]
+                cards_by_id[cid] = await self._board_call("get", cid)
+        home = str(Path.home())
+        ok, detail, counts = await loop.run_in_executor(
+            None, lambda: crew_check.prepare_folder(
+                root, day, rows, self._claude_transcript,
+                paths.CREW_GRADES_PATH, cards_by_id, home, time.time(),
+                open_titles=open_titles))
+        self._crew_grades = await loop.run_in_executor(
+            None, crew_check.load_ledger, paths.CREW_GRADES_PATH)
+        self._crew_count(lambda: self.analytics().track(
+            "crew_check_prepared", {
+                "outcome": "prepared" if ok else "no_runs",
+                "available": int(counts["available"]),
+                "sampled": int(counts["sampled"]),
+                "truncated": int(counts["truncated"])}))
+        for night in counts["ingested"]:
+            self._crew_count(lambda night=night: self.analytics().track(
+                "crew_grades_recorded", {
+                    k: night[k] for k in (
+                        "runs", "pass_efficiency", "pass_tests",
+                        "pass_verbosity", "pass_procedure", "groups",
+                        "dropped", "card_filed")}))
+        for item in counts["settled"]:
+            self._crew_count(lambda item=item: self.analytics().track(
+                "crew_card_settled", {
+                    "state": item["state"], "days": int(item["days"])}))
+        return ok, detail

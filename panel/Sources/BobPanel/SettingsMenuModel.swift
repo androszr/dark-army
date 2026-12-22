@@ -373,6 +373,7 @@ enum SettingsMenuModel {
         "set_maintenance",
         "set_maintenance_docs",
         "set_maintenance_sweep",
+        "set_maintenance_crew",
         "set_board_close_terminal",
         "set_board_compact",
         "set_board_epics",
@@ -1241,6 +1242,7 @@ enum SettingsMenuModel {
         let chores: [(id: String, title: String, action: String, isOn: Bool)] = [
             ("docs", "Docs check", "set_maintenance_docs", s.maintenanceDocs),
             ("sweep", "Leftover folders", "set_maintenance_sweep", s.maintenanceSweep),
+            ("crew", "Crew check", "set_maintenance_crew", s.maintenanceCrew),
         ]
         for chore in chores {
             rows.append(toggle(chore.title, action: chore.action, isOn: chore.isOn))

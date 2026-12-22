@@ -224,6 +224,9 @@ def _isolate_sessions(tmp_path, monkeypatch):
     # pass records them, and no test may write the machine's own.
     monkeypatch.setattr(paths, "LOOP_READINGS_PATH",
                         tmp_path / "loop-readings.json")
+    # Crew check's grades ledger (`crew_check.py`): never the machine's own.
+    monkeypatch.setattr(paths, "CREW_GRADES_PATH",
+                        tmp_path / "crew-grades.json", raising=False)
     # The Chief Agent's waiting hand-offs and delivered questions
     # (`chief.py`'s `load_lines`): a test must never write the machine's own.
     # `raising=False`: the main line carried this redirect before `paths`
