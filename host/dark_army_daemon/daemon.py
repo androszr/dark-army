@@ -86,6 +86,7 @@ from . import mission
 from . import origin
 from . import power_source
 from . import away_outage
+from . import machine_sensors
 from . import machine_vitals
 from . import fleet_load
 from . import process_census
@@ -10980,6 +10981,17 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         except Exception:
             logger.debug("vitals read failed", exc_info=True)
             return cache
+        # The chip's temperature and the fans, in their own `try`: a sensor
+        # fault never costs the other readings.
+        sensors = None
+        try:
+            reader = self.__dict__.get("_sensor_reader")
+            if reader is None:
+                reader = self._sensor_reader = machine_sensors.SensorReader()
+            sensors = reader.read()
+        except Exception:
+            logger.debug("sensor read failed", exc_info=True)
+        BobDaemon._report_sensors(self, sensors)
         self._vitals = dict(reading)
         self._vitals_at = now
         self._vitals_wall = wall
@@ -10993,12 +11005,27 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self.__dict__.setdefault(
             "_vitals_history", machine_vitals.VitalsHistory()).append(
             machine_vitals.history_sample(
-                reading, self.__dict__.get("_power"), wall))
+                reading, self.__dict__.get("_power"), wall, sensors=sensors))
         saved = self.__dict__.setdefault("_dashboard_saved_at", now)
         if (now - saved >= dashboard_memory.SAVE_INTERVAL
                 and self.__dict__.get("_dashboard_memory_path") is not None):
             self._save_dashboard_memory()
         return self._vitals
+
+    def _report_sensors(self, sensors: dict | None) -> None:
+        """`machine_sensors_read`, once per daemon run after the second
+        reading (the first never has a temperature): whether there is one and
+        how many fans, never a figure."""
+        count = self.__dict__.get("_sensor_readings", 0) + 1
+        self._sensor_readings = count
+        analytics = getattr(self, "analytics", None)
+        if count != 2 or analytics is None:
+            return
+        sensors = sensors or {}
+        analytics().track("machine_sensors_read", {
+            "chip": sensors.get("chip_c") is not None,
+            "fans": len(sensors.get("fan_rpm") or []),
+        })
 
     def _restore_dashboard_memory(self) -> None:
         """Give the dashboard's meters back what the last daemon measured
