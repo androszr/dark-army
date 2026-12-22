@@ -184,3 +184,115 @@ def test_module_missing_must_start_a_line():
         "Exit code 1\nprinted: No module named x") == tt.OTHER
     assert tt.failure_class(
         "Exit code 1\nwe saw ModuleNotFoundError once") == tt.OTHER
+
+
+# --- read_calls_between / helper_journals (the procedure check's reader) ----
+
+def _stamped(ident, ts, name="Bash", **given):
+    row = _use(ident, name, **given)
+    if ts is not None:
+        row["timestamp"] = ts
+    return row
+
+
+def test_read_calls_between_keeps_only_the_window(tmp_path):
+    p = tmp_path / "t.jsonl"
+    _write(p, [_stamped("a", "2030-01-01T00:00:00Z", command="one"),
+               _stamped("b", "2030-01-01T00:01:00Z", command="two"),
+               _stamped("c", "2030-01-01T00:02:00Z", command="three")])
+    base = 1893456000.0
+    calls, complete = tt.read_calls_between(str(p), base + 30, base + 90)
+    assert complete is True
+    assert [c["input"]["command"] for c in calls] == ["two"]
+    assert calls[0]["ts"] == base + 60 and calls[0]["name"] == "Bash"
+
+
+def test_read_calls_between_skips_lines_without_a_timestamp(tmp_path):
+    p = tmp_path / "t.jsonl"
+    _write(p, [_stamped("a", None, command="x"),
+               _stamped("b", "garbage", command="y"),
+               _stamped("c", "2030-01-01T00:00:00Z", command="z")])
+    calls, complete = tt.read_calls_between(str(p), 0.0)
+    assert [c["input"]["command"] for c in calls] == ["z"] and complete
+
+
+def test_read_calls_between_is_incomplete_over_budget(tmp_path):
+    p = tmp_path / "t.jsonl"
+    _write(p, [_stamped("a", "2030-01-01T00:00:00Z", command="x")])
+    calls, complete = tt.read_calls_between(str(p), 0.0, budget=10)
+    assert calls == [] and complete is False
+
+
+def test_read_calls_between_refuses_a_fifo_without_blocking(tmp_path):
+    fifo = tmp_path / "t.jsonl"
+    os.mkfifo(fifo)
+    calls, complete = tt.read_calls_between(str(fifo), 0.0)
+    assert calls == [] and complete is False
+
+
+def test_read_calls_between_refuses_nul(tmp_path):
+    p = tmp_path / "t.jsonl"
+    p.write_bytes(b'{"x": "tool_use"}\x00\n')
+    calls, complete = tt.read_calls_between(str(p), 0.0)
+    assert calls == [] and complete is False
+
+
+def test_helper_journals_lists_only_agent_journals(tmp_path):
+    t = tmp_path / "s1.jsonl"
+    t.write_text("")
+    sub = tmp_path / "s1" / "subagents"
+    sub.mkdir(parents=True)
+    (sub / "agent-b.jsonl").write_text("")
+    (sub / "agent-a.jsonl").write_text("")
+    (sub / "agent-a.meta.json").write_text("{}")
+    (sub / "other.jsonl").write_text("")
+    os.mkfifo(sub / "agent-z.jsonl")
+    got = tt.helper_journals(str(t))
+    assert [os.path.basename(g) for g in got] == ["agent-a.jsonl",
+                                                  "agent-b.jsonl"]
+    assert tt.helper_journals("") == []
+
+
+def test_helper_journals_over_the_cap_is_no_list_never_a_cut_one(
+        tmp_path, monkeypatch):
+    t = tmp_path / "s1.jsonl"
+    t.write_text("")
+    sub = tmp_path / "s1" / "subagents"
+    sub.mkdir(parents=True)
+    for i in range(3):
+        (sub / ("agent-%d.jsonl" % i)).write_text("")
+    monkeypatch.setattr(tt, "MAX_HELPER_FILES", 3)
+    assert len(tt.helper_journals(str(t))) == 3
+    (sub / "agent-9.jsonl").write_text("")
+    assert tt.helper_journals(str(t)) is None
+
+
+# --- run_failure_kind: the closed set a run's failures are sorted into ---
+
+@pytest.mark.parametrize("name,text,kind", [
+    ("Bash", "Permission for this action was denied by the user", "blocked"),
+    ("Bash", "<tool_use_error>Blocked: sleep 60 is not allowed", "blocked"),
+    ("Bash", "Permission to use Bash has been denied", "blocked"),
+    ("Bash", "The server-side auto mode classifier refused", "blocked"),
+    ("Read", "<tool_use_error>InputValidationError: bad</tool_use_error>",
+     "bad_input"),
+    ("Bash", "Exit code 1\nModuleNotFoundError: No module named 'x'",
+     "module_missing"),
+    ("Bash", "Exit code 127\nbash: x: command not found", "not_found"),
+    ("Bash", "Exit code 1\nls: nothing: No such file", "shell_exit"),
+    ("mcp__dark-army__x", "only Mission Control can file a card", "tool_server"),
+    ("Read", "something else broke", "other"),
+    ("Read", None, "other"),
+])
+def test_run_failure_kind_one_case_per_kind(name, text, kind):
+    assert tt.run_failure_kind(name, text) == kind
+    assert tt.run_failure_kind(name, text) in tt.RUN_FAILURE_KINDS
+
+
+def test_run_failure_kinds_order_is_pinned_and_failure_class_is_unchanged():
+    assert tt.RUN_FAILURE_KINDS == (
+        "blocked", "bad_input", "module_missing", "not_found", "shell_exit",
+        "tool_server", "other")
+    assert tt.failure_class("Exit code 127\nx") == tt.NOT_FOUND
+    assert tt.failure_class("ModuleNotFoundError: x") == tt.MODULE_MISSING
+    assert tt.failure_class("Exit code 1\nboom") == tt.OTHER

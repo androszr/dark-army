@@ -60,7 +60,7 @@ Three bounds. `STALE_SECONDS` (15 min) is the ceiling on being wrong — over th
 
 **A parked parent is exempt from staleness eviction while it is parked.** Parking leaves the state at `working` and raises no card, so `_waiting_on_human` says False and the 300-second evictor would take it — a session sitting out one silent seven-minute child would go to *Recently finished* with its ask still to come. `_parked_on_async_child` stamps `async_park_at` where the rung actually parked, and the exemption expires on `subagent_watch.STALE_SECONDS`, the same ceiling that releases the park itself. The two constants are coupled and this is where that is written down.
 
-**A session running in a terminal Dark Army hosts is exempt from staleness eviction** (`_hosted_and_running`, 14 Dec 2026). The evictor relied on a forgotten live session coming back through Claude Code's roster, and a `--remote-control` session is never in it: an idle card run was forgotten five minutes after it closed its card, its card read `ended`, and Done, Review & merge and Clear found no terminal to close. While the hosted terminal runs the row stays; once it exits, `_hostless_hosted_ids` and the liveness pass forget it. Read only while the broker link is `connected`.
+**A session running in a terminal Dark Army hosts is exempt from staleness eviction** (`_hosted_and_running`, 14 Dec 2026). The evictor relied on a forgotten live session coming back through Claude Code's roster, and a `--remote-control` session is never in it: an idle card run was forgotten five minutes after it closed its card, its card read `ended`, and Done, Review & merge and Clear found no terminal to close. While the hosted terminal runs the row stays; once it exits, `_hostless_hosted_ids` and the liveness pass forget it. Read only while the broker link is `connected`. The exemption also keeps a finished hosted card run's claim, which the Chief Agent's `⏏` line reports (`docs/chief-agent.md`, *Held run places*).
 
 **The reading is a liveness test, not a latch, and the stamp is what makes it one.** "Has it written past its stop hook" is true for ever once it is true, so a child that worked for two minutes and then finished — with no terminal marker, which 42% of them have — would have gone on holding its parent until `STALE_SECONDS`: the very bug this rung exists to fix, moved to the other end of the run, and failing **closed** where everything else here fails open. So each park stores back the mtime it just observed as the child's next `since` (`running_ids` returns `{id: mtime}` for exactly this), and the next card decision asks for movement past *that*. The cost, stated plainly: a session whose async child is still writing has its genuine ask held back until the next card decision at which the file has not moved. Ids proven finished are dropped as they are read, which is also what bounds the file reading — only the first Stop after a burst of spawns walks more than a handful of names. **What re-asks it is the `idle_prompt` Notification**, not the parent's next Stop: `PARKED_CARD_HOOKS` is `("Stop", "Notification")` and that one fires ~60s into any quiet spell, so a child that finishes releases its parent within about a minute. That cadence is also why the 2s guard is safe rather than merely unlikely to bite — two decisions closer together than `WROTE_AFTER_STOP_SECONDS` would release a genuinely running child, and they are thirty times further apart than that; it is the fail-open direction in any case. Pinned by `test_async_subagent_parking.py`.
 
@@ -275,6 +275,40 @@ read-only layers.
   pushes anything.
 - **Evictions** go through `_forget_session` (`_economy_forget` clears the
   counter, policy, trail offset and used-tool set).
+
+## Failed tool calls
+
+A card's run-health line says how many of the session's tool calls failed
+and what kind was most common (`failed 30, mostly failing commands`).
+
+- **Source.** `session_stats._fold_line` counts every `tool_result` the
+  transcript marks `is_error`, over the whole transcript from byte 0, the
+  same scope as `turns`: it survives a daemon restart and needs no Settings
+  switch. Published on the row's `stats` as `failed_calls` and
+  `failure_kinds`. It is not the stuck-turn watch (`tool_trail.read_since`,
+  one turn, a repeated call) and adds no loop-side counter.
+- **Kinds.** `tool_trail.run_failure_kind(name, text)` returns one of
+  `RUN_FAILURE_KINDS`, in tie-break order: `blocked` (a refusal),
+  `bad_input` (`<tool_use_error>`), `module_missing`, `not_found`,
+  `shell_exit`, `tool_server` (an `mcp__` call), `other`. A closed key; tool
+  output never leaves `tool_trail`. `failure_class` is unchanged (it feeds
+  `signature` and `repo_facts`).
+- **Reading.** `run_health.compose` publishes `failed_calls`, quantised like
+  turns (exact to 20, then floored to 5), and `failed_kind`, the most common
+  kind (`top_failure_kind`). Both are absent where nothing was counted: a
+  Codex or Grok row (`NO_CALL_TRAIL_PROVIDERS`) and a row whose stats carry no
+  count; `failed_kind` is also absent at 0. The clients draw nothing for nil
+  or 0. `attention` turns amber at `FAILED_CALLS_WORRY` (20) failures that are
+  at least a third of the run's turns (raw counts); `class` never moves.
+- **Frozen.** The final reading keeps both under the names `failed_calls` and
+  `failed_kind` in `run-health.json`, which the weekly retrospective
+  (`tools/retro.py`, median and largest per run) and the planned nightly Crew
+  check read. A kind outside the set is dropped on load; a resume's reading
+  with fewer failed calls does not replace the frozen one. The event
+  `run_health_frozen` counts each freeze.
+- **Limits.** The session's own calls only: helpers' transcripts
+  (`<session>/subagents/`) are not read, so an implement run's figure is a
+  floor. A batch card shows the session's figure, as `turns` does.
 
 ## A goal's thread wakes a card by name
 

@@ -716,8 +716,9 @@ async def test_refine_records_the_account(daemon, folder, tmp_path, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_mission_control_stays_on_main(daemon, folder, tmp_path, monkeypatch):
-    """Lead Agents is Dark Army's own desk session: whatever "New
-    sessions use" says — here a pinned, ready account — it opens on Main."""
+    """"New sessions use" does not move Lead Agents: with a pinned, ready
+    account but no reading for either, its main terminal opens on Main (the
+    least-used rule has nothing to weigh)."""
     from pathlib import Path
     from dark_army_daemon import enrollment, paths
     from dark_army_menubar import dev_build
@@ -745,9 +746,8 @@ async def test_mission_control_stays_on_main(daemon, folder, tmp_path, monkeypat
 
 def test_the_background_helpers_stay_on_main():
     """The small `claude -p` helpers bill Main by decision: none of them
-    asks for the account. (Lead Agents' main terminal is pinned by
-    `test_mission_control_stays_on_main`; its extra tabs choose the least
-    used account, below.)"""
+    asks for the account. (Lead Agents' terminals choose the least used
+    account, below.)"""
     import inspect
     for fn in ("_prepare_card_text_locked",):
         body = inspect.getsource(getattr(BobDaemon, fn))
@@ -815,7 +815,7 @@ async def test_open_mission_tab_asks_for_the_least_used_account(
     d, _store = daemon
     seen = []
 
-    async def spawn(*, least_used=False):
+    async def spawn(*, least_used=False, **_kw):
         seen.append(least_used)
         return False, "stop here", None
 
@@ -827,18 +827,20 @@ async def test_open_mission_tab_asks_for_the_least_used_account(
 
 
 @pytest.mark.asyncio
-async def test_the_main_mission_terminal_ignores_the_least_used_rule(
+async def test_the_main_mission_terminal_takes_the_least_used_account(
         daemon, folder, tmp_path, monkeypatch):
+    """The main Lead Agents terminal follows the tabs' rule, and never starts
+    on Main while Main is at its limit (21 Dec 2026)."""
     d, _store = daemon
     _mission_checkout(d, monkeypatch, tmp_path)
     _accounts_on(d, folder)
-    _main_at(d, 80)
-    _account_at(d, folder, 5)
+    _main_at(d, 100)
+    _account_at(d, folder, 62)
     opened = []
     _record_spawns(monkeypatch, opened)
-    ok, detail, _spawned = await d._spawn_mission_terminal()
+    ok, detail = await d.open_mission()
     assert ok, detail
-    assert opened[0]["argv"][0] == "/usr/local/bin/claude"
+    assert opened[0]["argv"][0:2] == _lead(folder)
 
 
 @pytest.mark.asyncio
@@ -885,6 +887,15 @@ def test_least_used_rule():
                          now=now)[0]["id"] == "main"
     assert la.least_used([acc], lopsided, enabled=False,
                          now=now) == (la.main_account(), "off")
+    # An account at its limit is never chosen, Main included.
+    full = {"main": {"five_hour_pct": 100.0, "five_hour_resets_at": later},
+            ACC_ID: {"five_hour_pct": 62.0, "five_hour_resets_at": later}}
+    assert la.least_used([acc], full, enabled=True,
+                         now=now)[0]["id"] == ACC_ID
+    seven = {"main": {"five_hour_pct": 50.0},
+             ACC_ID: {"seven_day_pct": 100.0, "seven_day_resets_at": later}}
+    assert la.least_used([acc], seven, enabled=True,
+                         now=now)[0]["id"] == "main"
     # The lowest of several wins.
     acc2 = _ready(ACC2_ID, "Side")
     three = {"main": {"five_hour_pct": 50.0}, ACC_ID: {"five_hour_pct": 30.0},
@@ -1497,3 +1508,10 @@ def test_save_helper_decision_survives_concurrent_writers(tmp_path):
     data = _json.loads(target.read_text())
     assert data["account"] == data["choice"]
     assert not list(tmp_path.glob(".helper-account.json.*.tmp"))
+
+
+@pytest.mark.asyncio
+async def test_a_refine_of_a_missing_card_refuses_in_words(daemon):
+    d, _store = daemon
+    ok, detail = await d._refine_card_locked("no-such-card")
+    assert not ok and "no such card" in detail

@@ -152,6 +152,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "projects", "skipped", "taste", "pruned",
     "done", "stuck", "budget", "refused", "failed", "turns", "cost_bucket",
     "opted_in", "on_account", "fallbacks", "busy_retries",
+    "procedure", "procedure_missed",
     "woken", "told", "unmatched", "capped", "poster", "running",
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
     "backend", "models", "source", "mirror", "assumed", "restart",
