@@ -1219,6 +1219,10 @@ DELEGATE_TOOL = {
         "shortest line and whichever Lead is free first takes it, and you "
         "get one \u21c4 line naming both. The result ends with each Lead's "
         "state (free, working, waiting lines), so pick the next one on it. "
+        "Set `replaces` (with `tab`) when the person changed their mind: your "
+        "hand-offs still waiting for that tab are taken back and listed to "
+        "you, and this one reaches it at its next step, mid-turn, never over "
+        "a permission prompt or a question. "
         "A message holds at most 1640 characters (Dark Army's own lines "
         "fill the rest of the 2000 a terminal takes): a longer one is "
         "refused whole with the real limit, never cut or dropped, so split "
@@ -1239,6 +1243,10 @@ DELEGATE_TOOL = {
                     "description": "Optional: the tab to continue (its name "
                                    "from a briefing, e.g. 'Bravo', its id, "
                                    "or 'main')."},
+            "replaces": {"type": "boolean",
+                         "description": "Optional: this replaces your earlier "
+                                        "hand-offs to that tab. Needs "
+                                        "`tab`."},
         },
         "required": ["target", "message"],
     },
@@ -3115,6 +3123,7 @@ class ChannelServer:
             "target": target,
             "message": message,
             "tab": str(args.get("tab") or "").strip()[:32],
+            "replaces": args.get("replaces") is True,
         })
         if reply is None:
             return self._tool_result(
