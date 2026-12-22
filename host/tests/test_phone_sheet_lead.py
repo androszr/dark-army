@@ -191,6 +191,7 @@ def rules_binary(tmp_path_factory):
     return swift_build.build([PHONE / "PhoneSheet.swift",
                               PHONE / "ConversationModels.swift", RULES,
                               PHONE / "CommChat.swift",
+                              PHONE / "WorkInHand.swift",
                               folder / "shim.swift"],
                              name="rules", harness=MAIN, missing="skip",
                              into=folder)

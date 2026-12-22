@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import time
 import subprocess
 from pathlib import Path
 from urllib.parse import quote
@@ -1495,3 +1496,159 @@ def test_own_words_malformed_tool_use_result_draws_none(tur):
     else:
         rec["toolUseResult"] = tur
     assert [k for k, _ in _kinds(rec)] == ["result"]
+
+
+# --- the work card on a page ------------------------------------------------
+
+WORK = "<!-- dark-army:work -->"
+
+
+def _claude_line(role, text, ts):
+    return json.dumps({
+        "type": role, "timestamp": ts,
+        "message": {"role": role, "model": "claude-test",
+                    "content": [{"type": "text", "text": text}]}})
+
+
+def _work_stub(tmp_path, monkeypatch, *replies, work=True):
+    from dark_army_daemon import chat_cards
+    from dark_army_daemon.daemon import BobDaemon
+
+    path = tmp_path / "lead.jsonl"
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    path.write_text("".join(
+        _claude_line("assistant", text, stamp) + "\n" for text in replies))
+    d = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    d._board_state = {"cards": [{
+        "id": "b" * 32, "title": "A card being built", "project": "p",
+        "column_name": "in_progress", "work_active": True,
+        "run_active": True, "session_id": "s", "parallel_limit": 4}]}
+    monkeypatch.setattr(d, "conversation_source",
+                        lambda sid: ("claude", str(path), sid))
+    monkeypatch.setattr(d, "_chat_card_context",
+                        lambda sid="": chat_cards.Context(work=work))
+    events = []
+    monkeypatch.setattr(d, "track_event",
+                        lambda event, props=None, **k: events.append(
+                            (event, props)))
+    return d, path, events
+
+
+def _work_page(d, work="", since=0, key=""):
+    return asyncio.run(d.conversation_page("s1", since, key, work=work))
+
+
+def test_a_new_app_gets_the_body_once_and_then_only_the_revision(
+        tmp_path, monkeypatch):
+    d, _, events = _work_stub(tmp_path, monkeypatch, f"Here.\n{WORK}")
+    first = _work_page(d, "0")
+    assert first["work"]["body"]["building"][0]["title"] == "A card being built"
+    assert first["work"]["at"] % 60 == 0
+    again = _work_page(d, first["work"]["rev"], 1, first["key"])
+    assert again["work"]["rev"] == first["work"]["rev"]
+    assert "body" not in again["work"]
+    assert first["turns"][0]["shape"]["kind"] == "work"
+    assert first["turns"][0]["shape"]["above"] == "Here."
+
+
+def test_an_old_app_reads_words_not_an_empty_answer(tmp_path, monkeypatch):
+    d, _, _ = _work_stub(tmp_path, monkeypatch, f"Here.\n{WORK}")
+    page = _work_page(d)
+    assert "work" not in page
+    text = page["turns"][0]["text"]
+    assert text.startswith("Here.")
+    assert "Work in hand, as of " in text and "A card being built" in text
+    assert "dark-army:work" not in text
+    # The old phone's decoder: an unknown card kind draws the words.
+    assert page["turns"][0]["shape"]["kind"] == "work"
+
+
+def test_only_the_newest_mark_is_written_out(tmp_path, monkeypatch):
+    d, _, _ = _work_stub(tmp_path, monkeypatch, WORK, "Thinking.", WORK)
+    turns = _work_page(d)["turns"]
+    assert turns[0]["text"].endswith("The newest is below.")
+    assert "A card being built" not in turns[0]["text"]
+    assert "A card being built" in turns[2]["text"]
+
+
+def test_a_chat_with_no_mark_carries_no_work(tmp_path, monkeypatch):
+    d, _, _ = _work_stub(tmp_path, monkeypatch, "Nothing to say.")
+    assert "work" not in _work_page(d, "0")
+
+
+def test_a_card_session_quoting_the_mark_raises_no_card(tmp_path, monkeypatch):
+    d, _, events = _work_stub(tmp_path, monkeypatch, WORK, work=False)
+    page = _work_page(d, "0")
+    assert "work" not in page and "shape" not in page["turns"][0]
+    assert page["turns"][0]["text"] == WORK
+    assert events == []
+
+
+def test_the_counts_are_noted_once_and_counted(tmp_path, monkeypatch):
+    d, _, events = _work_stub(tmp_path, monkeypatch, WORK)
+    first = _work_page(d, "0")
+    assert first["turns"][0]["shape"]["counts"]["building"] == 1
+    d._board_state = {"cards": []}
+    again = _work_page(d, "0")
+    assert again["turns"][0]["shape"]["counts"]["building"] == 1
+    assert [e for e, _ in events] == ["work_card_placed"]
+    props = events[0][1]
+    assert props["chat"] == "lead" and props["building"] == 1
+    assert set(props) == {"chat", "needs", "building", "merging", "queued",
+                          "ready", "planning"}
+
+
+@pytest.mark.parametrize("value,status", [
+    ("0", 200), ("9af3", 200), ("XYZ", 400), ("0" * 17, 400), ("", 400)])
+def test_the_work_parameter_is_checked(value, status):
+    class Daemon(_Daemon):
+        async def conversation_page(self, session, since, key, work=""):
+            self.calls.append(work)
+            return dict(self._page)
+
+    srv = ApiServer(Daemon(), port=0)
+    got, _ = _body(_run(srv._conversation_report_for(
+        f"session=s1&work={value}")))
+    assert got == status
+    if status == 200:
+        assert srv._daemon.calls == [value]
+
+
+def test_the_work_parameter_must_not_repeat():
+    srv = ApiServer(_Daemon(), port=0)
+    got, _ = _body(_run(srv._conversation_report_for(
+        "session=s1&work=0&work=1")))
+    assert got == 400
+
+
+@pytest.mark.parametrize("state", [{}, {"available": False, "cards": []}])
+def test_a_board_not_read_is_not_an_empty_board(tmp_path, monkeypatch, state):
+    d, _, events = _work_stub(tmp_path, monkeypatch, f"Here.\n{WORK}")
+    d._board_state = state
+    page = _work_page(d, "0")
+    [turn] = page["turns"]
+    assert "cannot read the board" in page["work"]["body"]["unreadable"]
+    assert "cannot read the board" in turn["text"] and WORK not in turn["text"]
+    assert "counts" not in turn["shape"] and events == []
+
+
+def test_a_mark_landing_while_the_card_is_composed_waits_for_the_next_page(
+        tmp_path, monkeypatch):
+    d, path, _ = _work_stub(tmp_path, monkeypatch, f"First.\n{WORK}")
+    compose = d._work_compose
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    def landing(facts):
+        with path.open("a") as out:
+            out.write(_claude_line("assistant", f"Second.\n{WORK}", stamp) + "\n")
+        monkeypatch.setattr(d, "_work_compose", compose)
+        return compose(facts)
+
+    monkeypatch.setattr(d, "_work_compose", landing)
+    page = _work_page(d)
+    [turn] = page["turns"]
+    assert "nothing queued" in turn["text"] or "building" in turn["text"]
+    assert "The newest is below" not in turn["text"]
+    later = _work_page(d, "", page["next_seq"], page["key"])
+    [second] = later["turns"]
+    assert second["text"].startswith("Second.") and WORK not in second["text"]
