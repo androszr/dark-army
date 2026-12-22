@@ -83,6 +83,9 @@ CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
 #: (`CommChat.FoldKind`, pinned by `test_comm_fold.py`).
 COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge",
                    "account", "opening")
+#: The chat cards and what may be pressed on one (`ChatCardView.swift`).
+COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report")
+COMM_CARD_ACTIONS = ("option", "undo", "open_card", "copy_hash", "show_all", "raw")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
@@ -217,6 +220,8 @@ PANEL_EVENTS: dict = {
                           "what": _set(COMM_COPIES)},
     # A folded line of Dark Army's own opened in a chat (21 Dec 2026).
     "comm_fold_expanded": {"surface": _set(("mac",)), "kind": _set(COMM_FOLD_KINDS)},
+    "comm_card_action": {"surface": _set(("mac",)), "kind": _set(COMM_CARD_KINDS),
+                         "action": _set(COMM_CARD_ACTIONS)},
     # Several whole messages copied from a Mac chat: drag across messages,
     # shift-click or Select All, then Copy
     # (`plans/2026-12-21-chat-select-across-lines.md`).

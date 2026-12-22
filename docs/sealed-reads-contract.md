@@ -129,6 +129,9 @@ The body read accepts a **closed set**, re-checked at the moment of the read (`p
 rule: `_conversation_report_for` sits above `action` — neither tuple grew,
 no lease, no record. Query: `session` (required, ≤ 200), `since` (0..10**9,
 default 0), `key` (≤ 64 `[A-Za-z0-9:_-]`). A repeated key is 400 in words.
+A turn may carry an optional `shape` (the chat card it draws as,
+`chat_cards.py`); it holds words from the journals and card ids and titles,
+never a path or a session id, and counts in the page's bytes.
 Page bounded at 150 turns / 200 000 bytes, with `more` / `next_seq` /
 `reset`. Unknown session is 404 in words; missing journal is 200
 `available: false`. No path on the page. A reply typed in Dark Army's

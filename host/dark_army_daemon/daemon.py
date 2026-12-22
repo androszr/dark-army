@@ -35,6 +35,7 @@ from .protocol import (
 )
 from .session_stats import clamp_questions, clip, finished_quietly
 from . import session_stats as ss
+from . import chat_cards
 from . import chief
 from . import work_report
 from .ai_title import first_user_prompt, session_display_name
@@ -12971,11 +12972,47 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return {"available": False, "provider": provider,
                         "reason": conversation.NO_HELPER_REASON}
             path, sidechain = str(helper), True
+        shape = None
+        if not sidechain:
+            shape = functools.partial(chat_cards.shape_of,
+                                      context=self._chat_card_context())
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
             None,
             functools.partial(self._conversations.page, provider, path,
-                              since, key, sidechain=sidechain))
+                              since, key, sidechain=sidechain, shape=shape))
+
+    def _chat_card_context(self) -> chat_cards.Context:
+        """What a briefing card needs beyond the words (`chat_cards`): the
+        board's cards and, per Lead's name, a lookup of its journal. Dict
+        reads on the loop; the lookups and the journal search run on the
+        executor. Best-effort: without it a card draws plainer."""
+        context = chat_cards.Context(reply=self._conversations.reply_containing)
+        try:
+            context.cards = [
+                {"id": c.get("id"), "title": c.get("title"),
+                 "project": c.get("project")} for c in self._board_cards()]
+            for target in chief.DELEGATES:
+                for entry in self._delegate_pool(target):
+                    lookup = self._lead_journal(entry["session_id"])
+                    if lookup is not None:
+                        context.leads[chief.who_of(target, entry["label"])] = lookup
+        except Exception:
+            logger.debug("could not build the chat cards' context", exc_info=True)
+        return context
+
+    def _lead_journal(self, session_id: str):
+        """A call that answers ``(provider, path)`` for a Lead's journal, or
+        None. Claude's path may need a search, so it is found when called,
+        off the loop."""
+        row, _ = self._inbox_session_entry(session_id)
+        if not isinstance(row, dict):
+            return None
+        sid = str(row.get("session_id") or session_id or "")
+        if str(row.get("provider") or "claude") == "claude":
+            return lambda: ("claude", self._claude_transcript(sid))
+        provider, path, _sid = self.conversation_source(session_id)
+        return lambda: (provider, path)
 
     def terminal_frame(self, session_id: str, since: int = -1,
                        cols: Optional[int] = None, rows: Optional[int] = None,
