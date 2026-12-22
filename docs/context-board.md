@@ -359,7 +359,8 @@ person's Resume (`_auto_start_hold`, asked by every automatic start):
 **One press gets a whole project moving.** `board_start_project` →
 `BobDaemon.start_project(root)` takes `_dispatch_lock` once and calls
 `_dispatch_card_locked` on that project's Backlog cards — matched by **root**,
-in the board's own order, at most `START_PROJECT_MAX_CARDS` (12). It is N
+in the board's own order, at most `START_PROJECT_MAX_CARDS` (24: the full
+queue plus four places). It is N
 presses and **not a new capability**: every gate, `dispatch.guard` included,
 runs per card, there is no `skip_plan_gate`, and `board_dispatch` off refuses
 it. It spawns **at most one process** — `PROJECT_BUSY_REFUSAL` is transient, so
@@ -466,7 +467,7 @@ move.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependen
 loop) takes one card per project per pass: transient refusals **hold**,
 every other refusal **dequeues** with its words in `dispatch_error` — except
 the plan gate's two confirmations, which a replay never raises.
-`MAX_QUEUED_PER_PROJECT` (8) is refused at the store.
+`MAX_QUEUED_PER_PROJECT` (20) is refused at the store.
 
 **A queued card is a confirmed card.** The drain's replay
 (`queued_replay=True`) runs `_plan_gate_refusal(card, replay=True)`, which

@@ -156,9 +156,9 @@ through `board_queue.eligible`, dropping the held ones
 the 23 Aug deadlock argument one rung on. Among eligible cards the order is
 `queue_key`, unchanged.
 
-**Limits stand.** `MAX_QUEUED_PER_PROJECT` (8) is refused at the store: the
-ninth press answers "`<project>` already has 8 cards queued" and the card keeps
-no `queue_state`. `start_project` queues a held card and counts it as queued.
+**Limits stand.** `MAX_QUEUED_PER_PROJECT` (20) is refused at the store: a
+press on a full queue answers "`<project>` already has 20 cards queued" and the
+card keeps no `queue_state`. `start_project` queues a held card and counts it as queued.
 
 ## Three sentences, composed once
 
