@@ -140,6 +140,14 @@ PANEL_EVENTS: dict = {
                                             "mission")),
                            "backend": _set(("ollama", "router"))},
     "autopilot_fix_pressed": {"ok": bool},
+    # A page link drawn, its saved copy opened, the accounts' emails copied
+    # (`docs/launch-accounts.md`, *A page opens for every account*).
+    "page_link_shown": {"place": _set(("plan", "instructions", "chat")),
+                        "has_copy": bool},
+    "page_copy_opened": {"place": _set(("plan", "instructions", "chat")),
+                         "ok": bool},
+    "page_emails_copied": {"place": _set(("plan", "instructions", "chat")),
+                           "count": (2, 5)},
     # A row of the dashboard's processes box opened to its processes
     # (`process_census.py`): which kind of row, under which sort.
     "machine_processes_expanded": {
