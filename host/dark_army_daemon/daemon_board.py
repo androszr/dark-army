@@ -495,6 +495,9 @@ START_ASK_TTL_SECONDS = 3600.0
 # branch a queued card waits on is already part of the trunk
 # (`_consider_pending_merges`).
 MERGE_PENDING_RECHECK_SECONDS = 60.0
+#: `claude_accounts_read` is counted at most once in this many seconds
+#: while its `first` stays the same (`claude_accounts_read`).
+CLAUDE_ACCOUNTS_TRACK_SECONDS = 60.0
 #: At most this many asks at once; a ninth is refused, not queued.
 MAX_START_ASKS = 8
 START_ASK_BY = "Lead Agents"
@@ -22435,12 +22438,21 @@ class BoardVerbsMixin:
             "schema": launch_accounts.CALLER_SCHEMA, "enabled": True,
             "accounts": rows}
         try:
-            self.analytics().track("claude_accounts_read", {
-                "first": ("off" if not rows else
-                          "main" if rows[0]["id"] == launch_accounts.MAIN_ID
-                          else "other"),
-                "listed": len(rows),
-                "room": sum(1 for r in rows if r["room"])})
+            first = ("off" if not rows else
+                     "main" if rows[0]["id"] == launch_accounts.MAIN_ID
+                     else "other")
+            # Counted at most once a minute, and at once when `first`
+            # changes: a caller polling this read must not flood the
+            # sender's bounded queue and push other features' events out.
+            tick = time.monotonic()
+            last = getattr(self, "_claude_accounts_tracked", None)
+            if (last is None or last[0] != first
+                    or tick - last[1] >= CLAUDE_ACCOUNTS_TRACK_SECONDS):
+                self._claude_accounts_tracked = (first, tick)
+                self.analytics().track("claude_accounts_read", {
+                    "first": first,
+                    "listed": len(rows),
+                    "room": sum(1 for r in rows if r["room"])})
         except Exception:
             logger.debug("claude accounts analytics failed", exc_info=True)
         return body

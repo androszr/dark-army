@@ -438,3 +438,28 @@ def test_main_first_tracks_main():
     assert props["first"] == "main"
     assert all(isinstance(props[k], int) for k in ("listed", "room"))
     assert not any("/" in str(v) for v in props.values())
+
+
+def test_a_polling_caller_is_counted_once_a_minute(monkeypatch):
+    from dark_army_daemon import daemon_board as db
+    clock = [1000.0]
+    monkeypatch.setattr(db.time, "monotonic", lambda: clock[0])
+    daemon = _daemon()
+    tracker = _tracked(daemon)
+    for _ in range(50):
+        daemon.claude_accounts_read()
+    assert len(tracker.calls) == 1
+    clock[0] += db.CLAUDE_ACCOUNTS_TRACK_SECONDS
+    daemon.claude_accounts_read()
+    assert len(tracker.calls) == 2
+
+
+def test_a_change_of_first_is_counted_at_once(monkeypatch):
+    from dark_army_daemon import daemon_board as db
+    monkeypatch.setattr(db.time, "monotonic", lambda: 1000.0)
+    daemon = _daemon()
+    tracker = _tracked(daemon)
+    daemon.claude_accounts_read()
+    daemon.launch_accounts_enabled = False
+    daemon.claude_accounts_read()
+    assert [c[1]["first"] for c in tracker.calls] == ["main", "off"]

@@ -456,7 +456,9 @@ A pinned account near its limit is still first, with `room` false.
 unset (set explicitly, even to `~/.claude`, it may reach a different sign-in).
 A `claude -p` caller sends no statusline payload, so readings lag: it moves to
 the next entry when an account refuses it. A daemon without the route answers
-404; the caller keeps its default. Each answer counts `claude_accounts_read`.
+404; the caller keeps its default. An answer counts `claude_accounts_read` at
+most once a minute while its first entry's kind (Main, other, off) holds, and
+at once when it changes, so a polling caller cannot flood the analytics queue.
 
 ## Scoped out
 
