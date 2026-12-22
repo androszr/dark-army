@@ -1664,6 +1664,10 @@ struct RunHealth: Decodable, Equatable {
     var attempts = 0
     var returns = 0
     var fixRounds: Int?
+    /// Failed tool calls (quantised) and their most common kind, a closed key
+    /// `RunHealthLine.failureWord` spells; absent where not counted.
+    var failedCalls: Int?
+    var failedKind = ""
     /// The effort the running session itself reported (`stats.effort`), `""`
     /// where unknown or from an older daemon — drawn verbatim, never derived.
     var effort = ""
@@ -1679,6 +1683,8 @@ struct RunHealth: Decodable, Equatable {
         case tokensK = "tokens_k"
         case ctxPct = "ctx_pct"
         case fixRounds = "fix_rounds"
+        case failedCalls = "failed_calls"
+        case failedKind = "failed_kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -1693,6 +1699,8 @@ struct RunHealth: Decodable, Equatable {
         attempts = c.value(.attempts, 0)
         returns = c.value(.returns, 0)
         fixRounds = c.maybe(.fixRounds)
+        failedCalls = c.maybe(.failedCalls)
+        failedKind = c.value(.failedKind, "")
         effort = c.value(.effort, "")
         attention = c.value(.attention, false)
         live = c.value(.live, false)
@@ -1998,6 +2006,13 @@ struct Board: Decodable, Equatable {
     /// paused project, oldest first. Empty from an older daemon. Drawn
     /// verbatim: the panel counts nothing itself.
     var mergeTrips: [MergeTrip] = []
+    /// The live speed-up, composed once by the daemon (`speed_up`,
+    /// `speed_up.py`'s `wire`) and drawn verbatim: its `line` and a Stop.
+    /// Empty from an older daemon and whenever none is on.
+    var speedUp: [SpeedUp] = []
+    /// A version marker: this daemon carries `board_speed_up_stop`. Absent
+    /// from an older one, so Stop is drawn absent rather than inert.
+    var speedUpStopWritable = false
     /// Whether Dark Army will start the head of a project's queue by itself. Drives
     /// a queued card's *wording*, not a button: "Dark Army will start it when the
     /// files are free" against "press Start when the files are free".
@@ -2255,6 +2270,8 @@ struct Board: Decodable, Equatable {
         case openCounts = "open_counts"
         case addableProjects = "addable_projects"
         case mergeTrips = "merge_trips"
+        case speedUp = "speed_up"
+        case speedUpStopWritable = "speed_up_stop_writable"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
         case generatedAt = "generated_at"
@@ -2316,9 +2333,58 @@ struct Board: Decodable, Equatable {
         projects = c.value(.projects, [])
         addableProjects = c.value(.addableProjects, [])
         mergeTrips = c.value(.mergeTrips, [])
+        speedUp = c.value(.speedUp, [])
+        speedUpStopWritable = c.value(.speedUpStopWritable, false)
     }
 
     init() {}
+}
+
+/// One project's speed-up (`docs/speed-up.md`): more agents at once for a
+/// while, on the person's word to the Chief Agent. The daemon composes every
+/// field, `line` included ("Sped up · 4 of 6 running · 1h12 left · budget
+/// Half"); both clients draw it verbatim and count nothing themselves.
+struct SpeedUp: Decodable, Equatable, Identifiable, Hashable {
+    var project = ""
+    var root = ""
+    var running = 0
+    var limit = 0
+    var planning = 0
+    var endsAt: Double = 0
+    var budget = ""
+    var line = ""
+
+    var id: String { root }
+
+    enum CodingKeys: String, CodingKey {
+        case project, root, running, limit, planning, budget, line
+        case endsAt = "ends_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        project = c.value(.project, "")
+        root = c.value(.root, "")
+        running = c.value(.running, 0)
+        limit = c.value(.limit, 0)
+        planning = c.value(.planning, 0)
+        endsAt = c.value(.endsAt, 0)
+        budget = c.value(.budget, "")
+        line = c.value(.line, "")
+    }
+
+    init(project: String = "", root: String = "", running: Int = 0,
+         limit: Int = 0, planning: Int = 0, endsAt: Double = 0,
+         budget: String = "", line: String = "") {
+        self.project = project
+        self.root = root
+        self.running = running
+        self.limit = limit
+        self.planning = planning
+        self.endsAt = endsAt
+        self.budget = budget
+        self.line = line
+    }
 }
 
 /// One project whose automatic starts are paused because three of its last
