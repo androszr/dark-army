@@ -38,6 +38,7 @@ USAGE_EVENTS = (
     "comm_ask_dock_shown", "comm_mic_used", "reply_spoken", "comm_fold_expanded",
     "comm_card_action",
     "chief_team_shown", "chief_team_pressed", "chief_chip_pressed",
+    "page_link_shown", "page_copy_opened", "page_emails_copied",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -113,6 +114,9 @@ VALID = {
     "chief_team_shown": {"middle": "chat", "waiting": True, "under_way": 3},
     "chief_team_pressed": {"target": "card_restart"},
     "dashboard_item_pressed": {"place": "review_cell", "verb": "review_merge"},
+    "page_link_shown": {"place": "plan", "has_copy": True},
+    "page_copy_opened": {"place": "chat", "ok": True},
+    "page_emails_copied": {"place": "instructions", "count": 3},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
