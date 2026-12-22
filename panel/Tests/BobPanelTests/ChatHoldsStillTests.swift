@@ -1,0 +1,631 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import BobPanel
+
+/// The chat holds still under a reader who has scrolled up
+/// (`plans/2026-12-22-chat-holds-still.md`).
+///
+/// The pane is hosted in a real window of this process and scrolled with real
+/// wheel events handed straight to its scroll view, so nothing on the screen
+/// moves. A message is found by the tag its words start with, and its place is
+/// its top measured from the top of the window: what the reader sees. Every
+/// run-loop turn is sampled after the frame is committed, not only the last.
+@MainActor
+final class ChatHoldsStillTests: XCTestCase {
+    private let session = "comm-holds-still"
+    private var suite = ""
+    private var windows: [NSWindow] = []
+    private var frames = 0
+    private var observer: CFRunLoopObserver?
+    private var now: Double = 0
+
+    override func setUp() async throws {
+        try await super.setUp()
+        _ = NSApplication.shared
+        suite = "comm-holds-\(UUID().uuidString)"
+        CommDrafts.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        CommDrafts.reset()
+        now = Date().timeIntervalSince1970
+    }
+
+    override func tearDown() async throws {
+        if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+        observer = nil
+        for window in windows {
+            window.contentView = nil
+            window.orderOut(nil)
+            window.close()
+        }
+        windows = []
+        CommChatFeed.shared.forget(session)
+        CommChatFeed.shared.forget(session + "-other")
+        CommDrafts.defaults.removePersistentDomain(forName: suite)
+        CommDrafts.defaults = .standard
+        CommDrafts.reset()
+        try await super.tearDown()
+    }
+
+    // MARK: - The conversation
+
+    private func words(_ i: Int) -> String {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        return "M\(i). " + Array(repeating: line, count: 1 + (i * 7) % 5).joined(separator: "\n\n")
+    }
+
+    /// `count` bubbles, the person and the agent by turns, of mixed height.
+    private func turns(_ count: Int) -> [CommChat.Turn] {
+        (0..<count).map { i in
+            CommChat.Turn(seq: i, kind: i % 2 == 0 ? "user" : "agent",
+                          ts: now - 4000 + Double(i), text: words(i))
+        }
+    }
+
+    private func adopt(_ turns: [CommChat.Turn]) {
+        CommChatFeed.shared.adopt(turns: turns, session: session)
+    }
+
+    // MARK: - The hosted pane
+
+    /// What a test changes above the pane: a bar or a queued question.
+    private final class Above: ObservableObject {
+        @Published var height: CGFloat = 0
+        /// The height something takes from below.
+        @Published var below: CGFloat = 0
+        /// Another conversation chosen in the same pane.
+        @Published var session: String?
+    }
+
+    private struct Hosted: View {
+        @ObservedObject var above: Above
+        let client: DaemonClient
+        let session: String
+        let chief: Bool
+        private var pane: MissionChatPane {
+            MissionChatPane(session: above.session ?? session, client: client, status: "ready",
+                            name: "Holds", canSend: true, chips: false, chief: chief)
+        }
+        var body: some View {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: above.height)
+                pane
+                Color.clear.frame(height: above.below)
+            }
+        }
+    }
+
+    private struct Chat {
+        let client: DaemonClient
+        let host: NSView
+        let above: Above
+        let scroll: NSScrollView
+        let window: NSWindow
+    }
+
+    private func agent(running: Bool) -> Agent {
+        var a = Agent.stub(sessionId: session)
+        a.nickname = "Holds"
+        a.canTerminalInput = true
+        a.startedAt = now - 5000
+        return a
+    }
+
+    private func feed(_ client: DaemonClient, running: Bool,
+                      questions: [AgentQuestion] = []) {
+        frames += 1
+        var snap = Snapshot()
+        snap.generatedAt = Double(frames)
+        var row = agent(running: running)
+        row.questions = questions
+        if running { snap.agents.running = [row] } else { snap.agents.sleeping = [row] }
+        client.apply(snap, normalized: "holds-\(frames)", via: "test")
+    }
+
+    private func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+        var out: [T] = []
+        if let hit = view as? T { out.append(hit) }
+        for sub in view.subviews { out += all(type, in: sub) }
+        return out
+    }
+
+    private func chatScroll(in view: NSView) -> NSScrollView? {
+        all(NSScrollView.self, in: view).max {
+            ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
+        }
+    }
+
+    private func settle(_ host: NSView, _ turns: Int = 12) {
+        for _ in 0..<turns {
+            host.layoutSubtreeIfNeeded()
+            host.window?.displayIfNeeded()
+            PumpWait.turn(0.02)
+        }
+    }
+
+    private func mount<V: View>(_ view: V, width: CGFloat = 900, height: CGFloat = 640) -> (NSHostingView<V>, NSWindow) {
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.setContentSize(NSSize(width: width, height: height))
+        window.orderFront(nil)
+        windows.append(window)
+        return (host, window)
+    }
+
+    private func open(_ count: Int = 45, running: Bool = false, chief: Bool = false) -> Chat {
+        let client = DaemonClient()
+        feed(client, running: running)
+        adopt(turns(count))
+        let above = Above()
+        let (host, window) = mount(Hosted(above: above, client: client, session: session,
+                                          chief: chief))
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return (self.chatScroll(in: host)?.documentView?.frame.height ?? 0) > 900
+        }, "the hosted chat never drew its conversation")
+        settle(host, 25)
+        return Chat(client: client, host: host, above: above,
+                    scroll: chatScroll(in: host)!, window: window)
+    }
+
+    // MARK: - Reading the screen
+
+    /// Where following rests: the foot row on the lower edge, the column's
+    /// 14 pt of padding below it.
+    private static let resting: CGFloat = 15
+
+    private func gap(_ scroll: NSScrollView) -> CGFloat {
+        (scroll.documentView?.frame.height ?? 0)
+            - (scroll.contentView.bounds.origin.y + scroll.contentView.bounds.height)
+    }
+
+    /// A wheel turn handed to the scroll view itself. Positive reads back.
+    private func wheel(_ chat: Chat, _ dy: CGFloat) {
+        var left = dy
+        while abs(left) > 0.5 {
+            let step = max(-60, min(60, left))
+            left -= step
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                   wheel1: Int32(step), wheel2: 0, wheel3: 0),
+                  let event = NSEvent(cgEvent: cg) else { return XCTFail("no wheel event") }
+            chat.scroll.scrollWheel(with: event)
+            PumpWait.turn(0.005)
+        }
+    }
+
+    private func scrollUp(_ chat: Chat, _ dy: CGFloat = 900) {
+        let before = gap(chat.scroll)
+        wheel(chat, dy)
+        settle(chat.host, 20)
+        XCTAssertGreaterThan(gap(chat.scroll), before + dy / 2, "the wheel did not move the chat")
+    }
+
+    private func texts(_ chat: Chat) -> [NSTextView] {
+        all(NSTextView.self, in: chat.scroll).filter { $0.string.hasPrefix("M") }
+    }
+
+    private func top(of view: NSView, in window: NSWindow) -> CGFloat {
+        window.contentView!.frame.height - view.convert(view.bounds, to: nil).maxY
+    }
+
+    private func scrollTop(_ chat: Chat) -> CGFloat { top(of: chat.scroll, in: chat.window) }
+
+    private func tag(_ text: String) -> String { String(text.prefix(while: { $0 != " " })) }
+
+    /// The first message wholly below the top of the chat: what is being read.
+    private func anchor(_ chat: Chat) -> (tag: String, y: CGFloat) {
+        let ceiling = scrollTop(chat)
+        let rows = texts(chat).map { (tag: tag($0.string), y: top(of: $0, in: chat.window)) }
+            .filter { $0.y >= ceiling }
+            .sorted { $0.y < $1.y }
+        guard let first = rows.first else {
+            XCTFail("no message on screen")
+            return ("", 0)
+        }
+        return first
+    }
+
+    private func place(_ tag: String, _ chat: Chat) -> CGFloat? {
+        texts(chat).first { self.tag($0.string) == tag }.map { top(of: $0, in: chat.window) }
+    }
+
+    /// Run `change` and report the furthest the anchor was ever seen from
+    /// where it stood, over every committed frame and at the end.
+    private func moved(_ chat: Chat, _ change: () -> Void) -> CGFloat {
+        let held = anchor(chat)
+        var worst: CGFloat = 0
+        let sample = { [unowned self] in
+            MainActor.assumeIsolated {
+                let y = self.place(held.tag, chat)
+                worst = max(worst, y.map { abs($0 - held.y) } ?? 10_000)
+            }
+        }
+        let watch = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 3_000_000) { _, _ in sample() }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+        observer = watch
+        change()
+        settle(chat.host, 30)
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
+        observer = nil
+        sample()
+        return worst
+    }
+
+    private func assertHolds(_ chat: Chat, _ what: String, file: StaticString = #filePath,
+                             line: UInt = #line, _ change: () -> Void) {
+        let by = moved(chat, change)
+        print("HOLDS \(what): moved \(by) pt")
+        XCTAssertLessThanOrEqual(by, 1, "\(what): the words moved \(by) pt", file: file, line: line)
+    }
+
+    private func assertFollows(_ chat: Chat, _ what: String, file: StaticString = #filePath,
+                               line: UInt = #line, _ change: () -> Void) {
+        change()
+        settle(chat.host, 40)
+        let left = gap(chat.scroll)
+        XCTAssertLessThanOrEqual(left, Self.resting, "\(what): \(left) pt short of the newest",
+                                 file: file, line: line)
+    }
+
+    // MARK: - The changes
+
+    private func plus(_ turns: [CommChat.Turn], _ count: Int, kind: String = "agent") -> [CommChat.Turn] {
+        var out = turns
+        for _ in 0..<count {
+            let seq = (out.last?.seq ?? -1) + 1
+            out.append(CommChat.Turn(seq: seq, kind: kind, ts: now + Double(seq),
+                                     text: words(seq)))
+        }
+        return out
+    }
+
+    private func grown(_ turns: [CommChat.Turn]) -> [CommChat.Turn] {
+        var out = turns
+        out[out.count - 1].text += "\n\n" + String(repeating: "More of the reply. ", count: 40)
+        return out
+    }
+
+    // MARK: - Holds
+
+    func testANewMessageLeavesTheWordsWhereTheyAre() {
+        let chat = open()
+        scrollUp(chat)
+        assertHolds(chat, "a new message") { adopt(plus(turns(45), 1)) }
+    }
+
+    func testTenMessagesInARowLeaveTheWordsWhereTheyAre() {
+        let chat = open()
+        scrollUp(chat)
+        assertHolds(chat, "ten in a row") {
+            for n in 1...10 {
+                adopt(plus(turns(45), n))
+                settle(chat.host, 3)
+            }
+        }
+    }
+
+    func testAGrowingReplyLeavesTheWordsWhereTheyAre() {
+        let chat = open()
+        scrollUp(chat)
+        var list = turns(45)
+        assertHolds(chat, "a growing reply") {
+            for _ in 0..<5 {
+                list = grown(list)
+                adopt(list)
+                settle(chat.host, 3)
+            }
+        }
+    }
+
+    func testToolStepsAndTheirReceiptLeaveTheWordsWhereTheyAre() {
+        let chat = open(45, running: true)
+        scrollUp(chat)
+        var list = turns(45)
+        assertHolds(chat, "steps and a receipt") {
+            for i in 0..<4 {
+                list.append(CommChat.Turn(seq: 45 + i, kind: "tool", ts: now + Double(i),
+                                          text: "", tool: "Read", brief: "File\(i).swift"))
+                adopt(list)
+                settle(chat.host, 3)
+            }
+            adopt(plus(list, 1))
+            feed(chat.client, running: false)
+        }
+    }
+
+    func testACardLeavesTheWordsWhereTheyAre() throws {
+        let chat = open()
+        scrollUp(chat)
+        let shape = try XCTUnwrap(CommChat.shape(fromJSON: [
+            "kind": "milestone", "title": "Built", "body": "The part is built and checked.",
+        ]))
+        var list = turns(45)
+        list.append(CommChat.Turn(seq: 45, kind: "agent", ts: now, text: words(45), shape: shape))
+        assertHolds(chat, "a card") { adopt(list) }
+    }
+
+    func testTheWorkingLineComingAndGoingLeavesTheWordsWhereTheyAre() {
+        let chat = open()
+        scrollUp(chat)
+        assertHolds(chat, "the working line") {
+            feed(chat.client, running: true)
+            settle(chat.host, 8)
+            feed(chat.client, running: false)
+        }
+    }
+
+    func testAfterShowEarlierANewMessageLeavesTheWordsWhereTheyAre() throws {
+        let chat = open()
+        // To the top: the earlier messages load there.
+        wheel(chat, 30_000)
+        settle(chat.host, 30)
+        XCTAssertNotNil(place("M0.", chat), "the earlier messages were never drawn")
+        wheel(chat, -300)
+        settle(chat.host, 20)
+        assertHolds(chat, "after Show earlier") { adopt(plus(turns(45), 1)) }
+    }
+
+    func testABarAboveTheChatMovesTheInnerScrollNotTheWords() {
+        let chat = open()
+        scrollUp(chat)
+        assertHolds(chat, "a bar above") { chat.above.height = 26 }
+        assertHolds(chat, "the bar going") { chat.above.height = 0 }
+    }
+
+    func testThePhaseBarGoingLeavesTheWordsWhereTheyAre() throws {
+        let chat = open(45, chief: true)
+        scrollUp(chat)
+        let question = try JSONDecoder().decode(AgentQuestion.self, from: Data(
+            #"{"id": "q", "text": "Which one?", "options": ["One", "Two"]}"#.utf8))
+        // His chat drops the phase bar above the conversation while he asks.
+        assertHolds(chat, "a question in his chat") {
+            feed(chat.client, running: false, questions: [question])
+        }
+    }
+
+    func testTheLinkStripComingAndGoingLeavesTheWordsWhereTheyAre() {
+        let chat = open()
+        scrollUp(chat)
+        assertHolds(chat, "the link strip") {
+            CommChatFeed.shared.adoptLink(down: true, session: session)
+        }
+        assertHolds(chat, "the link coming back") {
+            CommChatFeed.shared.adoptLink(down: false, session: session)
+            PumpWait.turn(CommChat.linkBackHold + 0.3)
+        }
+    }
+
+    /// The column on the dashboard: a question joining his queue above the
+    /// chat moves the chat's own scroll, never the column's.
+    func testAQueuedQuestionAboveTheColumnsChatLeavesTheWordsWhereTheyAre() throws {
+        ChiefTeamChoice.shared.chatHere = false
+        MissionTabChoice.shared.selected = "chief"
+        MissionTabChoice.shared.flipped = false
+        defer { MissionTabChoice.shared.selected = "" }
+        let client = DaemonClient()
+        client.context.settings.commChat = true
+        feed(client, running: false)
+        adopt(turns(45))
+        let above = Above()
+        let session = self.session
+        let column = ChiefColumn<AnyView, AnyView, AnyView, AnyView>(
+            client: client, missionShown: false, missionOpen: false,
+            hasOwnQuestion: false, onOpenChief: {},
+            counts: { AnyView(Color.clear.frame(height: 24)) },
+            asks: { AnyView(QueueStandIn(above: above)) },
+            chat: { AnyView(MissionChatPane(session: session, client: client, status: "ready",
+                                            name: "Holds", canSend: true, chips: false)) },
+            team: { AnyView(Color.clear.frame(height: 100)) })
+        above.height = 40
+        let (host, window) = mount(column, width: 400, height: 900)
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return (self.chatScroll(in: host)?.documentView?.frame.height ?? 0) > 900
+        }, "the column never drew the chat")
+        settle(host, 25)
+        let scroll = chatScroll(in: host)!
+        let outer = scroll.enclosingScrollView
+        let outerAt = outer?.contentView.bounds.origin.y
+        let chat = Chat(client: client, host: host, above: above, scroll: scroll, window: window)
+        scrollUp(chat)
+        assertHolds(chat, "a queued question") { above.height = 130 }
+        XCTAssertEqual(outer?.contentView.bounds.origin.y, outerAt,
+                       "the column's own scroll moved")
+    }
+
+    private struct QueueStandIn: View {
+        @ObservedObject var above: Above
+        var body: some View { Color.clear.frame(height: above.height) }
+    }
+
+    // MARK: - The button
+
+    /// SwiftUI builds its accessibility tree only for a client that asked
+    /// (`AnswerBarRedrawTests`' way of asking).
+    private static let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+
+    private func button(_ chat: Chat) -> AnyObject? {
+        if NSApp.accessibilityAttributeValue(Self.enhanced) as? Bool != true {
+            NSApp.accessibilitySetValue(true, forAttribute: Self.enhanced)
+            addTeardownBlock { @MainActor in
+                NSApp.accessibilitySetValue(false, forAttribute: Self.enhanced)
+            }
+            PumpWait.turn(0.5)
+        }
+        var queue: [AnyObject] = [chat.host]
+        var seen = 0
+        while !queue.isEmpty, seen < 20_000 {
+            let element = queue.removeFirst()
+            seen += 1
+            if Self.isNewest(spoken(element)) { return element }
+            queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
+        }
+        return nil
+    }
+
+    private static func isNewest(_ words: String) -> Bool {
+        words.hasSuffix("go to it") || words.hasSuffix("go to them")
+            || words == "Go to the newest messages"
+    }
+
+    /// What an element says. Asked untyped: some elements answer with an
+    /// attributed string where a plain one is declared.
+    private func spoken(_ element: AnyObject) -> String {
+        for name in ["accessibilityLabel", "accessibilityTitle"] {
+            guard let object = element as? NSObject,
+                  object.responds(to: NSSelectorFromString(name)),
+                  let said = object.perform(NSSelectorFromString(name))?.takeUnretainedValue()
+            else { continue }
+            let words = (said as? NSAttributedString)?.string ?? (said as? String) ?? ""
+            if !words.isEmpty { return words }
+        }
+        return ""
+    }
+
+    private func label(_ chat: Chat) -> String {
+        button(chat).map(spoken) ?? ""
+    }
+
+    func testTheButtonCountsTakesNoHeightAndOnePressGoesToTheNewest() {
+        let chat = open()
+        XCTAssertNil(button(chat), "no button at the bottom")
+        let height = chat.scroll.frame.height
+        scrollUp(chat)
+        XCTAssertTrue(PumpWait.until { self.label(chat) == "Go to the newest messages" },
+                      "no plain button: \(label(chat))")
+        XCTAssertEqual(chat.scroll.frame.height, height, "the button took height from the chat")
+        adopt(plus(turns(45), 2))
+        XCTAssertTrue(PumpWait.until { self.label(chat) == "2 new messages, go to them" },
+                      "the count: \(label(chat))")
+        XCTAssertEqual(chat.scroll.frame.height, height)
+        XCTAssertTrue(PumpWait.until { self.button(chat)?.accessibilityPerformPress?() == true })
+        settle(chat.host, 40)
+        XCTAssertLessThanOrEqual(gap(chat.scroll), Self.resting, "one press takes them there")
+        XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "the button clears")
+    }
+
+    // MARK: - The person's own acts
+
+    func testTheirOwnMessageSentWhileScrolledUpGoesToIt() {
+        let chat = open()
+        scrollUp(chat)
+        CommChatFeed.shared.addEcho(CommChat.Echo(id: "own", text: "and one more thing",
+                                                  sentAt: now), session: session)
+        settle(chat.host, 40)
+        XCTAssertLessThanOrEqual(gap(chat.scroll), Self.resting)
+    }
+
+    func testTheWindowTrimsAgainOnceTheyAreBackAtTheBottom() {
+        let chat = open()
+        scrollUp(chat)
+        adopt(plus(turns(45), 5))
+        settle(chat.host, 20)
+        XCTAssertNotNil(place("M15.", chat), "held: the oldest drawn row is kept")
+        wheel(chat, -30_000)
+        settle(chat.host, 20)
+        assertFollows(chat, "after release") { adopt(plus(turns(45), 6)) }
+        XCTAssertNil(place("M15.", chat), "released: the oldest rows are trimmed")
+    }
+
+    // MARK: - Follows
+
+    func testAtTheBottomANewMessageIsFollowed() {
+        let chat = open()
+        assertFollows(chat, "a new message") { adopt(plus(turns(45), 1)) }
+    }
+
+    func testAtTheBottomTenMessagesAreFollowed() {
+        let chat = open()
+        assertFollows(chat, "ten in a row") {
+            for n in 1...10 {
+                adopt(plus(turns(45), n))
+                settle(chat.host, 3)
+            }
+        }
+    }
+
+    func testAtTheBottomAGrowingReplyIsFollowed() {
+        let chat = open()
+        var list = turns(45)
+        assertFollows(chat, "a growing reply") {
+            for _ in 0..<5 {
+                list = grown(list)
+                adopt(list)
+                settle(chat.host, 3)
+            }
+        }
+    }
+
+    func testAtTheBottomTheWorkingLineAndABarAreFollowed() {
+        let chat = open()
+        assertFollows(chat, "the working line") { feed(chat.client, running: true) }
+        assertFollows(chat, "a bar above") { chat.above.height = 26 }
+        assertFollows(chat, "the line going") { feed(chat.client, running: false) }
+    }
+
+    func testAtTheBottomToolStepsAndTheirReceiptAreFollowed() {
+        let chat = open(45, running: true)
+        var list = turns(45)
+        assertFollows(chat, "steps") {
+            for i in 0..<4 {
+                list.append(CommChat.Turn(seq: 45 + i, kind: "tool", ts: now + Double(i),
+                                          text: "", tool: "Read", brief: "File\(i).swift"))
+                adopt(list)
+                settle(chat.host, 3)
+            }
+        }
+        assertFollows(chat, "the receipt") {
+            adopt(plus(list, 1))
+            feed(chat.client, running: false)
+        }
+    }
+
+    func testAtTheBottomACardIsFollowed() throws {
+        let chat = open()
+        let shape = try XCTUnwrap(CommChat.shape(fromJSON: [
+            "kind": "milestone", "title": "Built", "body": "The part is built and checked.",
+        ]))
+        var list = turns(45)
+        list.append(CommChat.Turn(seq: 45, kind: "agent", ts: now, text: words(45), shape: shape))
+        assertFollows(chat, "a card") { adopt(list) }
+    }
+
+    /// Scrolled up less than what folds away above: the raw gap reads as
+    /// the end until the place has been put back.
+    func testAShrinkAboveAReaderLeavesThemScrolledUp() {
+        let chat = open()
+        scrollUp(chat, 150)
+        var list = turns(45)
+        for i in 30..<36 { list[i].text = "M\(i). Folded." }
+        assertHolds(chat, "a fold above") { adopt(list) }
+        XCTAssertNotNil(button(chat), "released: the button went")
+        assertHolds(chat, "the next arrival") { adopt(plus(list, 1)) }
+    }
+
+    /// Room opening below does bring the end to them: released and followed.
+    func testRoomOpeningBelowReleasesThem() {
+        let chat = open()
+        chat.above.below = 200
+        settle(chat.host, 30)
+        scrollUp(chat, 150)
+        XCTAssertNotNil(button(chat))
+        chat.above.below = 0
+        XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "still held at the end")
+        assertFollows(chat, "after release") { adopt(plus(turns(45), 1)) }
+    }
+
+    func testAnotherConversationOpensOnItsNewest() {
+        let chat = open()
+        scrollUp(chat)
+        CommChatFeed.shared.adopt(turns: turns(45), session: session + "-other")
+        chat.above.session = session + "-other"
+        settle(chat.host, 60)
+        let scroll = chatScroll(in: chat.host)!
+        XCTAssertLessThanOrEqual(gap(scroll), Self.resting, "not at its newest")
+        XCTAssertNil(button(chat))
+    }
+}
