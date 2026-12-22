@@ -215,21 +215,31 @@ def empty_face(now: float) -> dict:
     }
 
 
+def _snoozed(item: dict) -> bool:
+    """Whether a queue entry is snoozed: ``snoozed_until`` a number above 0."""
+    until = item.get("snoozed_until")
+    return (not isinstance(until, bool) and isinstance(until, (int, float))
+            and until > 0)
+
+
 def queue_fields(items) -> dict:
     """The queue's closed summary, from `chief_asks_snapshot()`'s items.
 
     ``{}`` where `items` is not a list (the queue is unknown, so the keys
-    are absent). Otherwise ``queue_count`` (every dict entry, clamped to
-    `QUEUE_COUNT_MAX`, sent even at 0 so an emptied queue is a change),
-    and, for the **first** entry in list order whose ``lane`` is
+    are absent). Otherwise ``queue_count`` (every awake dict entry, clamped
+    to `QUEUE_COUNT_MAX`, sent even at 0 so an emptied queue is a change),
+    and, for the **first** awake entry in list order whose ``lane`` is
     ``blocking`` (the daemon's order is the contract; nothing is re-sorted),
     ``queue_top_source`` when its ``source`` is in `QUEUE_SOURCES` and
     ``queue_top_since`` (the stamp floored to whole seconds) when ``at`` is
-    a finite number above 0. Reads only ``lane``, ``source`` and ``at``.
+    a finite number above 0. An entry whose ``snoozed_until`` is a number
+    above 0 is snoozed and left out of both, as the Mac's awake count is
+    (`docs/chief-agent.md`, *Snooze*). Reads only ``lane``, ``source``,
+    ``at`` and ``snoozed_until``.
     """
     if not isinstance(items, list):
         return {}
-    entries = [i for i in items if isinstance(i, dict)]
+    entries = [i for i in items if isinstance(i, dict) and not _snoozed(i)]
     out: dict = {"queue_count": min(len(entries), QUEUE_COUNT_MAX)}
     top = next((i for i in entries if i.get("lane") == "blocking"), None)
     if top is None:
