@@ -1408,23 +1408,33 @@ def answer_words(item: dict, option: int = 0, text: str = "") -> str:
     return f"{label} \u2014 {detail}" if detail else label
 
 
+#: How the person's queued answer opens in each of the four places it is typed
+#: (`agent_wakes` recognises them by these).
+ANSWERED_WORDS = "The person answered your question "
+RELAY_ANSWER_HEAD = "Answer to "
+RELAY_ANSWER_WORDS = "'s question \""
+OWN_ANSWER_HEAD = "My answer to your question "
+OWN_ANSWERS_HEAD = "My answers to your "
+
+
 def queue_answer_text(target: str, question: str, answer: str) -> str:
     """What the asking Lead receives, as its own person's message."""
     return delegation_text(
-        target, f"The person answered your question "
+        target, f"{ANSWERED_WORDS}"
         f"\"{_one_line(question, 300)}\" in Dark Army's question queue: "
         f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
 def relay_answer_text(who: str, question: str, answer: str) -> str:
     """The `chief` route: what the Chief Agent receives, to hand down."""
-    return (f"Answer to {who}'s question \"{_one_line(question, 300)}\": "
+    return (f"{RELAY_ANSWER_HEAD}{who}{RELAY_ANSWER_WORDS}"
+            f"{_one_line(question, 300)}\": "
             f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
 def next_answer_text(question: str, answer: str) -> str:
     """The person's pick on his own Next, typed into his chat."""
-    return (f"My answer to your question \"{_one_line(question, 300)}\": "
+    return (f"{OWN_ANSWER_HEAD}\"{_one_line(question, 300)}\": "
             f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
@@ -1432,7 +1442,7 @@ def multi_reply_text(count: int, answer: str) -> str:
     """The person's answers to his several-part item, typed into his chat as
     one reply. Never clipped: `_queue_answer_item` refuses an answer too long
     to deliver whole, before the item leaves the queue."""
-    return f"My answers to your {int(count)} questions: {answer}"
+    return f"{OWN_ANSWERS_HEAD}{int(count)} questions: {answer}"
 
 
 def queue_answer_line(who: str, question: str, answer: str,
@@ -1709,9 +1719,27 @@ def _rank(line) -> int:
     return len(_RANK_MARKS)
 
 
+class Riding(str):
+    """A briefing line that rides along with the next briefing whatever its
+    mark says: a landing its Lead reports, already told as the merge."""
+
+    def __str__(self) -> str:        # `compose` passes lines through `str`
+        return self
+
+
+def is_merged_milestone(text) -> bool:
+    """Whether a typed line is a coordinated card's `merged` milestone."""
+    text = str(text or "")
+    return (text.startswith(_MILESTONE_HEAD)
+            and f"): {_COORDINATION_WHAT['merged']}."
+            in text.split(_BRIEF_LEAD, 1)[0])
+
+
 def wake_class(line) -> str:
     """`now`, `soon`, `digest` or `ride`: how long a line may wait, by the
     mark it opens with. Anything unknown is `now`. Pure."""
+    if isinstance(line, Riding):
+        return "ride"
     text = str(line)
     mark = text.split(" ", 1)[0]
     if mark == _SOON_MARK:

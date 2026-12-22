@@ -234,6 +234,7 @@ an argument or a skill's text.
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `skill_invoked` | a skill run first seen by the transcript scan within a day of happening | `skill` (a shipped slug or `other`), `origin` (`typed` / `agent`), `new_version` (bool) | Which shipped skills run, typed or chosen, and how often does a skill's text change? | live |
+| `agent_wakes_counted` | once for each local day, role and cause, after a transcript scan, for days not yet sent (at most seven back, never before this build's first run, nothing while older records are still being read) (daemon) | `role` (`chief` / `lead`), `cause` (`briefing` / `handoff` / `milestone` / `queue_answer` / `timer` / `background` / `helper` / `peer` / `person` / `other`), `count` (wake-ups), `calls` (model calls), `read_m` (whole millions of tokens read), `shortened` (number, on the `briefing` and `handoff` rows only) | What wakes the Chief Agent and the Leads, what does each cause cost, and is it falling? Never a cost, a name or a word. | live |
 
 ### Scouting
 

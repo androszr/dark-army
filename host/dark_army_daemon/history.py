@@ -47,11 +47,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from . import agent_wakes
 from .paths import HISTORY_PATH, STATE_DIR, ensure_state_dir
 
 logger = logging.getLogger("dark-army.history")
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # Turn-level and sample-level rows are the bulk and the least interesting once
 # they have been rolled up. State events and compactions age at the same
@@ -76,9 +77,11 @@ _RESCAN_ON_UPGRADE_TO = {2, 3}
 # the upgrade would re-read every Grok session for a column it never fills.
 # v8 stores each skill run (`skill_invocations`), which only Claude transcripts
 # carry; its re-read inserts no turn twice and upserts each run by its id.
+# v9 stores what woke each session (`agent_wakes`), read off Claude transcripts
+# alone; the re-read inserts no turn twice and each wake is unique by its uuid.
 # Forgetting alone backfills nothing — `add_turn` fills the split on the
 # re-read's conflict, which `INSERT OR IGNORE` by itself would not.
-_CLAUDE_RESCAN_ON_UPGRADE_TO = {7, 8}
+_CLAUDE_RESCAN_ON_UPGRADE_TO = {7, 8, 9}
 
 # Schema versions that change how a *digest* is rolled up out of rows already in
 # the database. Digests are keyed on the session's `last_seen` and only rebuild
@@ -341,6 +344,24 @@ CREATE INDEX IF NOT EXISTS idx_skill_invocations_run
 CREATE INDEX IF NOT EXISTS idx_skill_invocations_day ON skill_invocations(day);
 CREATE INDEX IF NOT EXISTS idx_skill_invocations_version
     ON skill_invocations(skill, version);
+
+-- What started each turn (`agent_wakes.parse_wakes`): a cause from a closed
+-- list and the time, never the message's words.
+CREATE TABLE IF NOT EXISTS agent_wakes (
+    uuid       TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    ts         REAL NOT NULL,
+    day        TEXT NOT NULL,
+    cause      TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_wakes_uuid ON agent_wakes(uuid);
+CREATE INDEX IF NOT EXISTS idx_agent_wakes_session ON agent_wakes(session_id, ts);
+CREATE INDEX IF NOT EXISTS idx_agent_wakes_day ON agent_wakes(day);
+
+-- The local days whose counts have been sent (`agent_wakes_counted`).
+CREATE TABLE IF NOT EXISTS agent_wake_days (
+    day TEXT PRIMARY KEY
+);
 """
 
 
@@ -537,8 +558,8 @@ class HistoryStore:
                         " WHERE path NOT LIKE '%/updates.jsonl'").rowcount
                     logger.info(
                         "history.db upgraded from schema %d to %d; forgetting %d "
-                        "Claude transcript scan positions so the cache-write "
-                        "split can be backfilled", found, SCHEMA_VERSION, cleared,
+                        "Claude transcript scan positions so what is new can "
+                        "be backfilled", found, SCHEMA_VERSION, cleared,
                     )
                 else:
                     logger.info(
@@ -827,6 +848,56 @@ class HistoryStore:
             want_rowcount=True,
         )
 
+    def add_agent_wake(self, uuid: str = "", session_id: str = "",
+                       ts: float = 0.0, cause: str = "",
+                       day: Optional[str] = None) -> bool:
+        """Record what started one turn. False if already recorded."""
+        if not (uuid and session_id and ts and cause):
+            return False
+        return self._write(
+            "INSERT OR IGNORE INTO agent_wakes(uuid, session_id, ts, day, cause)"
+            " VALUES(?,?,?,?,?)",
+            (uuid, session_id, ts, day or local_day(ts), cause),
+            want_rowcount=True,
+        )
+
+    def agent_wakes(self, day: str) -> tuple:
+        """`(wakes, turns, compactions)` for `agent_wakes.fold`."""
+        with self._lock:
+            if self._conn is None:
+                return [], [], []
+            try:
+                return agent_wakes.load_day(self._conn, day)
+            except sqlite3.Error:
+                logger.warning("history query failed", exc_info=True)
+                return [], [], []
+
+    def wake_days(self) -> set:
+        return {r["day"] for r in self._query("SELECT day FROM agent_wake_days")}
+
+    def mark_wake_day(self, day: str) -> None:
+        self._write("INSERT OR IGNORE INTO agent_wake_days(day) VALUES(?)",
+                    (day,))
+
+    def wakes_since(self, today: str) -> str:
+        """The first day this build counted on, set to `today` the first
+        time: no earlier day is ever sent."""
+        self._write("INSERT OR IGNORE INTO schema_meta(key, value)"
+                    " VALUES('wakes_since', ?)", (today,))
+        return str(self._scalar(
+            "SELECT value FROM schema_meta WHERE key = 'wakes_since'") or today)
+
+    def set_scan_mark(self, name: str, value: float) -> None:
+        """A fact about the scan kept beside its positions (`mark:` names)."""
+        self.set_scan_position(name, value, 0)
+
+    def scan_mark(self, name: str) -> float:
+        return float(self._scalar(
+            "SELECT mtime FROM scan_state WHERE path = ?", (name,)) or 0.0)
+
+    def clear_scan_mark(self, name: str) -> None:
+        self._write("DELETE FROM scan_state WHERE path = ?", (name,))
+
     def set_estimated_cost(self, session_id: str, cost: Optional[float]) -> bool:
         """Record a computed cost, but never over a measured one.
 
@@ -968,7 +1039,8 @@ class HistoryStore:
           aged (it may be a session that only just registered).
         """
         removed = {"turns": 0, "metric_samples": 0, "state_events": 0,
-                   "compactions": 0, "skill_invocations": 0, "scan_state": 0,
+                   "compactions": 0, "skill_invocations": 0,
+                   "agent_wakes": 0, "scan_state": 0,
                    "sessions": 0,
                    "session_digests": 0, "themes_retired": 0}
         if days <= 0:
@@ -979,7 +1051,8 @@ class HistoryStore:
                 return removed
             try:
                 for table in ("turns", "metric_samples", "state_events",
-                              "compactions", "skill_invocations"):
+                              "compactions", "skill_invocations",
+                              "agent_wakes"):
                     cur = self._conn.execute(
                         f"DELETE FROM {table} WHERE ts < ?", (cutoff,)
                     )
@@ -990,13 +1063,16 @@ class HistoryStore:
                 stale_paths = [
                     row[0]
                     for row in self._conn.execute("SELECT path FROM scan_state")
-                    if not os.path.exists(row[0])
+                    if not row[0].startswith("mark:")
+                    and not os.path.exists(row[0])
                 ]
                 for path in stale_paths:
                     self._conn.execute(
                         "DELETE FROM scan_state WHERE path = ?", (path,)
                     )
                 removed["scan_state"] = len(stale_paths)
+                self._conn.execute("DELETE FROM agent_wake_days WHERE day < ?",
+                                   (local_day(cutoff),))
                 # Sessions (and their digests) whose turns have all aged out and
                 # whose own last activity is past the horizon. Digests were the
                 # surviving description of work whose *turns* had gone; that is

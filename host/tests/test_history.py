@@ -332,7 +332,7 @@ def test_prune_ages_every_ts_table_at_one_horizon(store):
     removed = store.prune(days=90)
     assert removed == {"turns": 1, "metric_samples": 1, "state_events": 1,
                        "compactions": 1, "skill_invocations": 0,
-                       "scan_state": 0, "sessions": 0,
+                       "agent_wakes": 0, "scan_state": 0, "sessions": 0,
                        "session_digests": 0, "themes_retired": 0}
     assert store._scalar("SELECT COUNT(*) FROM turns") == 1
     assert store._scalar("SELECT COUNT(*) FROM state_events") == 1
@@ -388,7 +388,7 @@ def test_prune_disabled_by_zero(store):
     assert store.prune(days=0) == {"turns": 0, "metric_samples": 0,
                                    "state_events": 0, "compactions": 0,
                                    "skill_invocations": 0,
-                                   "scan_state": 0, "sessions": 0,
+                                   "agent_wakes": 0, "scan_state": 0, "sessions": 0,
                                    "session_digests": 0, "themes_retired": 0}
     assert store._scalar("SELECT COUNT(*) FROM turns") == 1
 
@@ -1939,7 +1939,7 @@ def _skill_run(**over):
 
 
 def test_skill_invocations_table_exists_at_schema_8(store):
-    assert SCHEMA_VERSION == 8
+    assert SCHEMA_VERSION >= 8
     assert store._query("SELECT COUNT(*) FROM skill_invocations")[0][0] == 0
 
 
@@ -1994,3 +1994,13 @@ def test_prune_removes_an_old_skill_invocation(store):
     assert removed["skill_invocations"] == 1
     left = store._query("SELECT invocation_id FROM skill_invocations")
     assert [r[0] for r in left] == ["new"]
+
+
+def test_schema_nine_adds_the_wake_tables(tmp_path):
+    store = HistoryStore(tmp_path / "history.db")
+    store.connect()
+    names = {r["name"] for r in store._query(
+        "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"agent_wakes", "agent_wake_days"} <= names
+    assert SCHEMA_VERSION == 9
+    store.close()
