@@ -35,9 +35,11 @@ enum ChiefAgent {
 
 // MARK: the questions waiting on the person
 
-/// One question a delegate put to the Chief Agent that waits on the person
-/// (`mission.chief_asks`). `id` is the daemon's short handle; no session id
-/// rides the wire.
+/// One question waiting on the person in the queue (`mission.chief_asks`,
+/// `plans/2026-12-21-chief-question-queue.md`): the Chief Agent's own Next, a
+/// Lead's closing question or a card waiting on a decision. `id` is the
+/// daemon's short handle; no session id rides the wire. The daemon decides
+/// the order and the lane; the panel never re-derives either.
 struct ChiefAsk: Decodable, Equatable, Identifiable {
     struct Option: Decodable, Equatable {
         var label = ""
@@ -65,17 +67,45 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
     var about = ""
     var options: [Option] = []
     var at: Double = 0
+    /// `blocking`, `risky` or `next`; `blocking` from an older daemon.
+    var lane = "blocking"
+    /// `chief`, `delegate` or `card`; `delegate` from an older daemon.
+    var source = "delegate"
+    /// What the item sits with: the asker, or `card:<id>`; `""` from an
+    /// older daemon (the item then stands alone).
+    var group = ""
+    var groupLabel = ""
+    /// Whether the group may be answered together with the first option.
+    var groupBulk = false
+    /// When a Next lapses (a UTC epoch), `0` for an item that never does.
+    var expiresAt: Double = 0
+    var cardId = ""
 
-    enum CodingKeys: String, CodingKey { case id, who, question, about, options, at }
+    enum CodingKeys: String, CodingKey {
+        case id, who, question, about, options, at, lane, source, group
+        case groupLabel = "group_label"
+        case groupBulk = "group_bulk"
+        case expiresAt = "expires_at"
+        case cardId = "card_id"
+    }
 
     init(id: String, who: String, question: String, about: String = "",
-         options: [Option] = [], at: Double = 0) {
+         options: [Option] = [], at: Double = 0, lane: String = "blocking",
+         source: String = "delegate", group: String = "", groupLabel: String = "",
+         groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "") {
         self.id = id
         self.who = who
         self.question = question
         self.about = about
         self.options = options
         self.at = at
+        self.lane = lane
+        self.source = source
+        self.group = group
+        self.groupLabel = groupLabel
+        self.groupBulk = groupBulk
+        self.expiresAt = expiresAt
+        self.cardId = cardId
     }
 
     /// An entry with no id or no question is no entry: it throws, and the
@@ -87,6 +117,13 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
         question = c.value(.question, "")
         about = c.value(.about, "")
         at = c.value(.at, 0)
+        lane = c.value(.lane, "blocking")
+        source = c.value(.source, "delegate")
+        group = c.value(.group, "")
+        groupLabel = c.value(.groupLabel, "")
+        groupBulk = c.value(.groupBulk, false)
+        expiresAt = c.value(.expiresAt, 0)
+        cardId = c.value(.cardId, "")
         let raw: [ChiefAskOptionLossy] = c.value(.options, [])
         options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
         guard !id.isEmpty, !question.isEmpty else {
@@ -106,11 +143,11 @@ struct ChiefAskOptionLossy: Decodable {
     init(from decoder: Decoder) throws { option = try? ChiefAsk.Option(from: decoder) }
 }
 
-/// The words the Actions tab types, and how it counts (pure, so a test pins
-/// them).
+/// The words **Answer in chat** prefills, and how the queue counts (pure, so
+/// a test pins them).
 enum ChiefAsks {
-    /// The person's answer, typed into the Chief Agent's conversation. The
-    /// brief tells him to hand a message that starts so down at once.
+    /// The words a typed answer takes in his conversation. The brief tells him
+    /// to hand a message that starts so down at once.
     static func answer(_ ask: ChiefAsk, _ label: String) -> String {
         "\(prefix(ask))\(label)"
     }
@@ -124,90 +161,5 @@ enum ChiefAsks {
     /// `AskUserQuestion` card never counted.
     static func count(_ asks: [ChiefAsk]) -> Int { asks.count }
 
-    static let emptyLine = "Nothing is waiting for the Chief Agent."
-    static let openFirstLine = "Open the Chief Agent first (the rail's chief tile); answers go into his conversation."
-}
-
-struct ChiefAsksList: View {
-    let asks: [ChiefAsk]
-    /// False while the Chief Agent's conversation is not open: the option
-    /// buttons are disabled and a line says to open him.
-    let canAnswer: Bool
-    let onOption: (ChiefAsk, String) -> Void
-    let onChat: (ChiefAsk) -> Void
-    let onDismiss: (ChiefAsk) -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if asks.isEmpty {
-                    Text(ChiefAsks.emptyLine)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                } else if !canAnswer {
-                    Text(ChiefAsks.openFirstLine)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(asks) { ask in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(ask.who)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.dim)
-                        if !ask.about.isEmpty {
-                            Text(ask.about)
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Text(ask.question)
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        ForEach(Array(ask.options.enumerated()), id: \.offset) { _, option in
-                            Button { onOption(ask, option.label) } label: {
-                                // Wrapped, never truncated: an option is read
-                                // whole before it is pressed.
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.label).font(Theme.mono(11))
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    if !option.detail.isEmpty {
-                                        Text(option.detail)
-                                            .font(Theme.mono(10))
-                                            .foregroundStyle(Theme.dim)
-                                            .multilineTextAlignment(.leading)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(!canAnswer)
-                            .clickable()
-                        }
-                        HStack(spacing: 12) {
-                            Button("Answer in chat") { onChat(ask) }
-                            Button("Dismiss") { onDismiss(ask) }
-                        }
-                        .buttonStyle(.plain)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.dim)
-                        .clickable()
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.hair.opacity(0.4))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-            }
-            .padding(12)
-            // Fill the pane: without this the scroll view shrinks to its
-            // text and the pane centres a narrow dark strip.
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
-    }
+    static let emptyLine = "Nothing is waiting for you."
 }

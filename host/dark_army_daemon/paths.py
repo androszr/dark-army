@@ -67,6 +67,9 @@ PREFS_PATH = STATE_DIR / "preferences.json"
 # The file as it stood before the last save (docs/backups.md, *The settings
 # file's own copies*). Older builds ignore it.
 PREFS_PREV_PATH = STATE_DIR / "preferences.json.prev"
+# The launch shrink notice's memory: a digest of the settings' last-good copy
+# it already warned about (docs/backups.md). An older build ignores it.
+PREFS_SHRINK_WARNED_PATH = STATE_DIR / "preferences-shrink-warned.json"
 PID_PATH = STATE_DIR / "daemon.pid"
 LOCK_PATH = STATE_DIR / "daemon.lock"
 # The PTY broker that outlives a Dark Army restart. The socket is how the
@@ -221,6 +224,12 @@ MISSION_PATH = STATE_DIR / "mission.json"
 # themselves and digests of questions — so it is in `_PRIVATE_FILES`; a missing
 # or damaged file reads as empty.
 CHIEF_LINES_PATH = STATE_DIR / "chief-lines.json"
+# The person's question queue (`chief.py`'s `load_queue`, `daemon_chief.py`):
+# the Chief Agent's Next and the Leads' closing questions waiting on an answer.
+# It holds question words and session ids, so it is in `_PRIVATE_FILES`; a
+# missing or damaged file reads as empty. A card's item is derived from the
+# board and never written.
+CHIEF_QUEUE_PATH = STATE_DIR / "chief-queue.json"
 # The last successful Rebuild & restart (rebuild_state.py): when it started and
 # when it finished, written by the menu-bar app just before it restarts, so the
 # fresh daemon can say the rebuild landed. It also holds the last phone press's
@@ -441,6 +450,7 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # (`CHIEF_LINES_PATH`): removed from the file the moment a
                   # line is typed or handed back, like `steer_queue`.
                   CHIEF_LINES_PATH.name,
+                  CHIEF_QUEUE_PATH.name,
                   # Review runs' records (review_run.py): project roots and
                   # broker handles, so the same ring.
                   "review-runs.json",
@@ -460,6 +470,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   "card-drafts.json",
                   "preferences.json",
                   PREFS_PREV_PATH.name,  # last-good copy, 0600 like its original
+                  # the launch shrink notice's memory: a digest of the
+                  # settings' last-good copy
+                  PREFS_SHRINK_WARNED_PATH.name,
                   "enrollment.json",
                   AGENT_PACK_PATH.name,
                   # The second accounts' readings and channel marker

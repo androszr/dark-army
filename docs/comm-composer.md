@@ -173,8 +173,10 @@ reads `fetchChief()` (his tab from `ProjectRailRules.chiefTab`, his row's
 `questionList`), opens him once per hold with `chiefOpen()` when he is closed,
 and types into his session. While one of his questions is open nothing is
 typed (`TERMINAL_QUESTION_REFUSAL`): `CommChat.spokenPick` picks a matching
-option through `answer_question` (outcome `picked`), else the hold ends refused
-in `TalkRules.askingLine(.chief)` with **Open Chief Agent**
+option through `answer_question` (outcome `picked`), a line matching none of a
+single pick-one question's options answers it in the person's own words
+(`answerQuestionInOwnWords`, outcome `other`), and an ask voice cannot answer
+ends the hold refused in `TalkRules.askingLine(.chief)` with **Open Chief Agent**
 (`.panelOpenComm` with object `"chief"`, routed by `PanelView` to
 `openChiefFromBanner(surface: "talk")`). Off, everything below is as before.
 
@@ -284,19 +286,42 @@ first line); a status that merely quotes the question draws in full. The Mac cou
 once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 `ChiefTalkTests`. What no test sees: whether the motion feels steady.
 
+**The Chief Agent raises no dialogs** (21 Dec 2026): `AskUserQuestion` is denied
+to him at launch, and his "what next" is filed in the person's question queue
+instead (`docs/chief-agent.md`, *The question queue*), so his dock shows only
+permissions. Lead tabs' docks are unchanged.
+
 ## Talk in the Chief Agent's chat (21 Dec 2026)
 
 A hold-to-talk microphone (`ChiefTalkButton`, `ChiefTalk.swift`) sits in his
 Mac composer, an AppKit mouseDown / mouseUp probe, one `.clickable()`. It owns
 one `TalkListening` (on device, no network); live words go to the draft; on
 release the three-way `ChiefTalkDecision.after` runs: send through `submit()`,
-pick his open single-choice question's option through `answerQuestion`, or keep
-the words in the field with a line saying why. A multi-question or multi-select
+pick his open single-choice question's option through `answerQuestion`, answer
+it in own words (`.other`, below) or keep the words in the field when the ask is
+one voice cannot answer. A multi-question or multi-select
 ask is never answered by voice. `TalkMic.chatBusy` and the global hold refuse
 each other (one microphone); every end path clears it. Event
-`comm_mic_used {outcome: sent | picked | kept | empty | refused}`, never the
+`comm_mic_used {outcome: sent | picked | other | kept | empty | refused}`, never the
 words. The phone's equivalent is in `docs/phone-contract.md`, *Talk to the Chief
 Agent*.
+
+## Answer in your own words (21 Dec 2026)
+
+While one single pick-one question is open (`CommChat.answersInOwnWords`: one
+question, not multi-select, with options), a line typed in the composer, in the
+Chief Agent's chat or Lead Agents', on the Mac (`MissionChatPane.send`) and the
+phone (`CommView.send`), posts `answer_question` with `other_text` instead of
+`terminal_input`; the placeholder reads `CommChat.ownWordsPlaceholder`. The
+echo, the settle and the restore-on-refusal are the typed route's own. A line
+with a pasted picture or staged photos keeps the typed route, which the daemon
+refuses in words. `terminal_input` never changes meaning: its
+`TERMINAL_QUESTION_REFUSAL` stands. The words stay in the chat as the person's
+line because `conversation.fold_claude` turns a free-text
+`toolUseResult.answers` into a `user` turn (a pick, a multi-select and a
+several-question answer draw none). Daemon side and refusals:
+`docs/transport-contract.md`, *An answer may be the person's own words*. Event
+`question_answered_own_words`, never the words.
 
 ## His replies read aloud (21 Dec 2026)
 
@@ -332,3 +357,42 @@ device; a newer reply replaces an older. **Event.** `reply_spoken {surface:
 bubble | chat, ended: finished | stopped | barged | dismissed | replaced |
 expired | cancelled, cut, code, question, duration_seconds}`, never the words.
 What no test sees: sound out of the speakers and how fast it stops.
+
+## The Chief Agent's quick commands (21 Dec 2026)
+
+One scrolling row above his message box, never wrapped: **Status & next**
+first, then **Go**, **Fix it**, **Leads?** and **Lineup**. The row is
+`CommRules.chiefChips` (`(key, label, question)`), byte-pinned across the
+Mac and the phone and restated by the host's `chief.STATUS_LINE` and
+`chief.CHIEF_CHIPS` (`test_comm_rules.py`). Keys: `status`, `go`, `fix`,
+`leads`, `lineup`. Lines: Go "Proceed with your recommendation."; Fix it
+"Find the root cause of what I just showed you, fix it directly from here,
+then commit on main, rebuild and restart."; Leads? "Are any Lead Agents
+stuck or idle? Say which, why, and give idle ones queued work."; Lineup
+"List the queue and what each Lead Agent is working on, in priority
+order." Fix it is the person's own words, but the Chief Agent never writes
+code: his brief reads it as a "just fix it" and hands it to Lead Agents
+through a card. Status & next asks for at most twelve lines, the Bearings Tally
+line first, what needs the person next, and up to three next steps filed in
+the person's question queue (`dark_army_queue_ask`, lane next) rather than
+a pop-up question. The Tally counts cards: an In progress card whose session
+is waiting on the person counts as running and also appears under what needs
+the person, so the two can differ by design.
+
+**The chat draws the label, not the line.** `CommRules.chipLabel(for:)`
+returns a button's label only for an exact match of its line (whitespace
+collapsed), so words the person typed are never relabelled. The person
+bubble and the echo, on the Mac (`MissionChatPane`) and the phone
+(`ChatPersonBubble(label:)`), draw it small; the full line still goes to
+him, and the Mac's bubble's accessibility label reads "You pressed <label>"
+(no tooltip). This is its own rule,
+not a fold kind: a chip press is the person's own words.
+
+**Events.** `chief_status_pressed {surface}` (unchanged) and
+`chief_chip_pressed {surface, chip}`; the phone's press is counted at the
+sealed door by the fixed line (`chief.chip_for`), never by words.
+
+**Left out.** Tidy main (a one-press commit of everything uncommitted would
+sweep other cards' work into a commit) and Speed up (it needs the person's
+quoted word, so it waits for its own card).
+

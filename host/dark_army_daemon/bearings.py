@@ -50,6 +50,7 @@ def compose(*, snapshot, prompts, notified, cards, acks, events,
             diary_available, since=None, now, skip_sessions=()) -> dict:
     """One digest. Equal inputs produce equal dicts and equal ``text``."""
     skip = _skip_set(skip_sessions)
+    tally_counts = tally(snapshot, cards)
     sections = [
         _section("needs_your_call", needs_your_call(
             snapshot, prompts, notified, cards, acks, skip)),
@@ -62,14 +63,20 @@ def compose(*, snapshot, prompts, notified, cards, acks, events,
         "generated_at": now,
         "since": since,
         "diary_available": bool(diary_available),
+        "tally": tally_counts,
         "sections": sections,
-        "text": render(sections),
+        "text": render(sections, tally=tally_counts),
     }
 
 
-def render(sections) -> str:
-    """``## <title>`` then items or the empty sentence, trailing newline."""
+def render(sections, tally=None) -> str:
+    """``## <title>`` then items or the empty sentence, trailing newline.
+
+    Given a ``tally``, its line and a blank line come before the first section.
+    """
     blocks = []
+    if tally is not None:
+        blocks.append(tally_line(tally))
     for section in sections or ():
         title = str(section.get("title") or "")
         items = section.get("items") or []
@@ -205,6 +212,69 @@ def recently_landed(events, since=None) -> list[dict]:
     return out
 
 
+_GONE = "its assistant has gone"
+
+#: The four counts of the digest's first line: cards, never sessions.
+TALLY_KEYS = ("running", "queued", "stuck", "waiting_on_merge")
+
+
+def _card_state(card: dict, rows: dict) -> str:
+    """What an In progress card's assistant is doing, in Underway's words."""
+    sid = str(card.get("session_id") or "")
+    bucket_row = rows.get(sid)
+    bucket = bucket_row[0] if bucket_row else ""
+    link = str(card.get("link_state") or "")
+    if link == "dispatching":
+        return "starting"
+    if card.get("goal_on") and bucket and bucket not in ("running", "waiting"):
+        # A running goal's pilot idles between wakes by design: the goal
+        # is on, whatever its session is doing right now.
+        return "autopilot on, between cards"
+    if bucket in _BUCKET_STATE:
+        return _BUCKET_STATE[bucket]
+    return _GONE
+
+
+def _card_stuck(card: dict, rows: dict) -> bool:
+    health = card.get("run_health") if isinstance(card.get("run_health"), dict) else {}
+    return _card_state(card, rows) == _GONE or bool((health or {}).get("attention"))
+
+
+def tally(snapshot, cards) -> dict:
+    """Cards by state: running, queued, stuck and waiting on merge.
+
+    Counts cards (never sessions, so the strip's buckets are not derived a
+    second way): In progress is stuck when its assistant has gone or its run
+    needs attention, else running; a queued Backlog card is queued; a closed
+    Done card not yet reviewed is waiting on merge.
+    """
+    rows = _row_map(snapshot or {})
+    out = {key: 0 for key in TALLY_KEYS}
+    for card in _card_list(cards):
+        column = str(card.get("column_name") or "")
+        if column == "in_progress":
+            out["stuck" if _card_stuck(card, rows) else "running"] += 1
+        elif column == "backlog" and str(card.get("queue_state") or "") == "queued":
+            out["queued"] += 1
+        elif _awaits_review(card):
+            out["waiting_on_merge"] += 1
+    return out
+
+
+def tally_line(t) -> str:
+    """``Tally: N running · N queued · N stuck · N waiting on merge``."""
+    t = t if isinstance(t, dict) else {}
+
+    def count(key):
+        try:
+            return max(0, int(t.get(key) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    return (f"Tally: {count('running')} running · {count('queued')} queued · "
+            f"{count('stuck')} stuck · {count('waiting_on_merge')} waiting on merge")
+
+
 def underway(snapshot, cards, skip_sessions=()) -> list[dict]:
     """In-progress cards in board order, then unbound running sessions."""
     snapshot = snapshot or {}
@@ -233,17 +303,7 @@ def underway(snapshot, cards, skip_sessions=()) -> list[dict]:
         else:
             bucket, row = "", None
             who = "nobody yet"
-        link = str(card.get("link_state") or "")
-        if link == "dispatching":
-            state = "starting"
-        elif card.get("goal_on") and bucket and bucket not in ("running", "waiting"):
-            # A running goal's pilot idles between wakes by design: the goal
-            # is on, whatever its session is doing right now.
-            state = "autopilot on, between cards"
-        elif bucket in _BUCKET_STATE:
-            state = _BUCKET_STATE[bucket]
-        else:
-            state = "its assistant has gone"
+        state = _card_state(card, rows)
         text = f"{who} is on {title}{_in(project)} — {state}"
         health = card.get("run_health") if isinstance(card.get("run_health"), dict) else {}
         klass = str((health or {}).get("class") or "").strip()
@@ -483,5 +543,5 @@ __all__ = [
     "SECTIONS", "LANDED_KINDS", "CALL_KINDS", "MAX_ITEMS", "MAX_EVENTS",
     "MAX_WORDS", "ITEM_KEYS",
     "compose", "render", "needs_your_call", "recently_landed", "underway",
-    "coming_next",
+    "coming_next", "tally", "tally_line", "TALLY_KEYS",
 ]
