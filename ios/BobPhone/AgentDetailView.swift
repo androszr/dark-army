@@ -999,6 +999,7 @@ struct AgentDetailView: View {
             elsewhereTerminal
         }
         if !agent.originLine.isEmpty || !agent.handoffLine.isEmpty
+            || !agent.modelLine.isEmpty
             || !agent.areaLine.isEmpty || !quote.isEmpty {
             PhoneDetailsSection(title: AgentSheetLead.DetailsSection.origin.title) {
                 originLead
@@ -1139,6 +1140,13 @@ struct AgentDetailView: View {
     /// session the person started themselves. Wraps rather than clipping:
     /// the phone contract forbids clipping prose to a line count.
     @ViewBuilder private var originLead: some View {
+        if !agent.modelLine.isEmpty {
+            Text(agent.modelLine)
+                .font(Theme.mono(11))
+                .foregroundStyle(agent.modelOffPlan ? Theme.amber : Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         if !agent.originLine.isEmpty {
             Text(agent.originLine)
                 .font(Theme.mono(11))

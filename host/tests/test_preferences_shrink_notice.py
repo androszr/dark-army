@@ -162,10 +162,10 @@ def test_damaged_memory_reads_as_not_warned(files, memory):
 
 
 @pytest.mark.parametrize("reason", ["shrank", "unreadable"])
-def test_wording_has_counts_and_path_but_no_key_names(reason):
+def test_wording_has_counts_and_the_row_but_no_key_names(reason):
     f = ShrinkFinding(reason, 1, 28, 27, "ab" * 32, False)
     body = app_mod.settings_shrink_body(f)
-    assert "28" in body and "preferences.json.prev" in body
+    assert "28" in body and "Restore settings from the last-good copy" in body
     if reason == "shrank":
         assert "1 settings" in body
     assert "setting_key_" not in body

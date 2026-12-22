@@ -121,7 +121,8 @@ async def test_the_chief_files_a_decision_and_it_is_in_the_snapshot(
     assert wire[0]["lane"] == "blocking" and wire[0]["source"] == "chief"
     assert [o["label"] for o in wire[0]["options"]] == ["Merge it", "Start Y"]
     assert wire[0]["expires_at"] == 0
-    assert ("queue_item_filed", {"source": "chief", "lane": "blocking"}) in seen
+    assert ("queue_item_filed",
+            {"source": "chief", "lane": "blocking", "parts": 1}) in seen
 
 
 @pytest.mark.asyncio
@@ -263,7 +264,8 @@ async def test_a_card_waiting_on_a_decision_is_queued(daemon, monkeypatch):
     d._board_state["cards"].append(_card("bbbb2222"))
     await d._chief_pass(1030.0)
     assert [e for e in seen if e[0] == "queue_item_filed"] == [
-        ("queue_item_filed", {"source": "card", "lane": "blocking"})]
+        ("queue_item_filed",
+         {"source": "card", "lane": "blocking", "parts": 1})]
     assert len(d.chief_asks_snapshot()) == 2
 
 
@@ -449,7 +451,8 @@ async def test_the_wire_carries_no_session_id(daemon, monkeypatch):
     assert len(wire) == 4
     assert set(wire[0]) == {
         "id", "who", "question", "about", "options", "at", "lane", "source",
-        "group", "group_label", "group_bulk", "expires_at", "card_id"}
+        "group", "group_label", "group_bulk", "expires_at", "card_id",
+        "snoozed_until", "questions"}
     blob = json.dumps(wire)
     assert "session" not in blob and '"l1"' not in blob and "bob" not in blob
 
@@ -486,7 +489,7 @@ async def test_direct_route_reaches_the_lead_and_not_the_chief(
     assert ("queue_item_answered", {
         "surface": "mac", "lane": "blocking", "source": "delegate",
         "recommended": True, "other": False, "bulk": False,
-        "age_minutes": 0}) in [(n, {**p, "age_minutes": 0}) for n, p in seen
+        "age_minutes": 0, "parts": 1, "was_snoozed": False}) in [(n, {**p, "age_minutes": 0}) for n, p in seen
                                if n == "queue_item_answered"]
 
 
@@ -702,11 +705,11 @@ async def test_analytics_carry_only_their_listed_properties(
          "lane": "next", "source": "chief", "options": []})
     d._chief_asks_sweep(d._chief_state(), 2.0, "bob")
     names = {n: set(p) for n, p in seen}
-    assert names["queue_item_filed"] == {"source", "lane"}
+    assert names["queue_item_filed"] == {"source", "lane", "parts"}
     assert names["queue_item_expired"] == {"reason"}
     assert names["queue_item_answered"] == {
         "surface", "lane", "source", "recommended", "other", "bulk",
-        "age_minutes"}
+        "age_minutes", "parts", "was_snoozed"}
     blob = json.dumps(seen, default=str)
     assert "secret" not in blob.lower() and "pick" not in blob.lower()
     answered = [p for n, p in seen if n == "queue_item_answered"][0]

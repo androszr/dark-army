@@ -316,6 +316,12 @@ DEFAULTS = {
     # renamed.**
     "agent_efforts": {},
     "agent_efforts_by_root": {},
+    # Which version of the approved model-per-role table
+    # (`agent_models.ROLE_TABLE_VERSION`) the one-time reset of the machine-wide
+    # Claude row has run for. 0 = never; the menu-bar app drops the stored
+    # Claude cells once, stamps this, and a later Settings press wins as
+    # before. An older build ignores it. **Never renamed.**
+    "agent_models_role_table": 0,
     # The panel's size as a percent of the design (100/125/150/175). **100**,
     # because an upgrade must change nothing on screen. The offered steps live
     # in the panel's `PanelScale`; this file only stores the number. The key

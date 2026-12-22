@@ -24,6 +24,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
@@ -1012,6 +1013,13 @@ def next_answer_text(question: str, answer: str) -> str:
             f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
+def multi_reply_text(count: int, answer: str) -> str:
+    """The person's answers to his several-part item, typed into his chat as
+    one reply. Never clipped: `_queue_answer_item` refuses an answer too long
+    to deliver whole, before the item leaves the queue."""
+    return f"My answers to your {int(count)} questions: {answer}"
+
+
 def queue_answer_line(who: str, question: str, answer: str,
                       via: str = "queue") -> str:
     """Bob's one-line note that the person answered a Lead's or a card's
@@ -1032,7 +1040,7 @@ def queue_remind_line(item: dict) -> str:
 
 _KEEP_KEYS = ("id", "session_id", "target", "who", "question", "about",
               "options", "at", "lane", "source", "group", "group_label",
-              "expires_at", "card_id", "reminded")
+              "expires_at", "card_id", "reminded", "questions")
 
 
 def _clean_queue_item(raw):
@@ -1073,7 +1081,8 @@ def _clean_queue_item(raw):
             "source": source, "group": str(raw.get("group") or "")[:80],
             "group_label": str(raw.get("group_label") or "")[:80],
             "expires_at": expires, "card_id": "",
-            "reminded": raw.get("reminded") is True}
+            "reminded": raw.get("reminded") is True,
+            "questions": parse_parts(raw.get("questions"))}
 
 
 def load_queue(path) -> list:
@@ -1090,22 +1099,138 @@ def load_queue(path) -> list:
     return out[-(MAX_OPEN_ASKS + 4):]
 
 
-def queue_payload(items) -> dict:
+def queue_payload(items, snoozed=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
-    derived from the board again)."""
+    derived from the board again), and the `snoozed` map `{item id: epoch}`
+    when it holds anything. Both keys are additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
-    return {"version": QUEUE_VERSION, "items": kept}
+    out: dict = {"version": QUEUE_VERSION, "items": kept}
+    if snoozed:
+        out["snoozed"] = {str(k): float(v) for k, v in snoozed.items()}
+    return out
 
 
-def dump_queue(items) -> str:
-    """The file's text for `items`."""
-    return json.dumps(queue_payload(items))
+def dump_queue(items, snoozed=None) -> str:
+    """The file's text for `items` (and `snoozed`)."""
+    return json.dumps(queue_payload(items, snoozed))
 
 
-def save_queue(path, items) -> None:
+def save_queue(path, items, snoozed=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
-    paths.atomic_write_json(path, queue_payload(items))
+    paths.atomic_write_json(path, queue_payload(items, snoozed))
+
+
+def load_snoozes(path) -> dict:
+    """`{item id: epoch}` from the queue file's `snoozed` map. A missing or
+    bad file or map reads as `{}`; an entry whose value is not a positive
+    number is dropped."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return {}
+    snoozed = raw.get("snoozed") if isinstance(raw, dict) else None
+    if not isinstance(snoozed, dict):
+        return {}
+    out: dict = {}
+    for key, value in snoozed.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if value > 0 and value == value and value != float("inf"):
+            out[str(key)[:64]] = float(value)
+    return out
+
+
+# --- snooze and several-question items (21 Dec 2026) -----------------------
+
+#: What the person may choose, `(key, words)`, in the order drawn. `wake`
+#: (Bring back now) is a third key the clients draw themselves.
+SNOOZE_CHOICES = (("hour", "For an hour"),
+                  ("morning", "Until tomorrow morning"))
+#: Only these lanes are snoozed: a Next lapses on its own.
+SNOOZE_LANES = ("blocking", "risky")
+SNOOZE_HOUR_SECONDS = 3600
+#: Local hour "tomorrow morning" returns at; before 05:00 it is today's.
+SNOOZE_MORNING_HOUR = 9
+_SNOOZE_NIGHT_HOUR = 5
+
+
+def snooze_until(choice: str, now: float, tz=None) -> float:
+    """The epoch a snooze returns at. `hour` is `now` plus an hour;
+    `morning` is the next 09:00 local wall time (today's when it is before
+    05:00), so a DST change keeps 09:00. Raises `ValueError` for any other
+    choice."""
+    if choice == "hour":
+        return float(now) + SNOOZE_HOUR_SECONDS
+    if choice != "morning":
+        raise ValueError(f"unknown snooze choice: {choice!r}")
+    here = datetime.fromtimestamp(now, tz).astimezone(tz)
+    day = here.date()
+    if here.hour >= _SNOOZE_NIGHT_HOUR:
+        day = day.fromordinal(day.toordinal() + 1)
+    target = datetime(day.year, day.month, day.day, SNOOZE_MORNING_HOUR)
+    if tz is not None:
+        target = target.replace(tzinfo=tz)
+    return target.timestamp()
+
+
+def snooze_line(who: str, question: str, until: float, tz=None) -> str:
+    """The one line the Chief Agent hears about a snooze, so he does not
+    ask again. The mark is deliberately not an at-once one."""
+    when = datetime.fromtimestamp(until, tz).strftime("%H:%M")
+    return (f"\U0001f4a4 The person snoozed {_one_line(who, 60)}'s question "
+            f"until {when}: {_one_line(question, 200)}")
+
+
+#: The most parts one item holds, and the longest heading.
+MAX_PARTS = 4
+HEADER_CHARS = 12
+
+
+def parse_parts(raw) -> list:
+    """The several-question shape: 1 to `MAX_PARTS` parts, each
+    `{question, header, options}` with 2 to `MAX_ASK_OPTIONS` options of
+    `{label, detail}`. Anything malformed gives `[]`, never a half list."""
+    if not isinstance(raw, (list, tuple)) or not 1 <= len(raw) <= MAX_PARTS:
+        return []
+    parts = []
+    for p in raw:
+        if not isinstance(p, dict):
+            return []
+        question = _clip(p.get("question"), QUOTE_CHARS)
+        opts = p.get("options")
+        if not question or not isinstance(opts, (list, tuple)):
+            return []
+        if not 2 <= len(opts) <= MAX_ASK_OPTIONS:
+            return []
+        options = []
+        for o in opts:
+            if not isinstance(o, dict):
+                return []
+            label = _clip(o.get("label"), 80)
+            if not label:
+                return []
+            options.append({"label": label,
+                            "detail": _clip(o.get("detail"), 160)})
+        parts.append({"question": question,
+                      "header": _clip(p.get("header"), HEADER_CHARS),
+                      "options": options})
+    return parts
+
+
+def multi_answer_text(parts, picks) -> str:
+    """One answer for a several-part item: `<header or question>: <label or
+    words>` for each part, joined with `; `. `picks` is one `(option, text)`
+    per part (1-based option, or 0 with the typed words)."""
+    out = []
+    for part, (option, text) in zip(parts, picks):
+        name = part.get("header") or _clip(part.get("question"), 60)
+        if text:
+            said = " ".join(str(text).split())
+        else:
+            said = str(part["options"][int(option) - 1].get("label") or "")
+        out.append(f"{name}: {said}")
+    return "; ".join(out)
 
 
 def _rank(line) -> int:

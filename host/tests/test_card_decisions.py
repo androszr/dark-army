@@ -452,7 +452,9 @@ async def test_the_next_refine_names_the_reopened_question_after_the_objective(
     card = s.get(c["id"])
     want = (dispatch.refine_prompt(card) + dispatch.objective_block(card)
             + dispatch.reopened_block(s.card_decisions(c["id"])))
-    assert spawns[0]["argv"] == ["/bin/claude", want]
+    # The planner session now rides its role's model flags before the prompt.
+    assert spawns[0]["argv"][0] == "/bin/claude"
+    assert spawns[0]["argv"][-1] == want
     assert "q0" in want and "q1" not in want
 
 
