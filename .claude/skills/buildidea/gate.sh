@@ -1342,5 +1342,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) shift; cmd_phone "$@" ;;
     venv) cmd_venv ;;
-    *) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
