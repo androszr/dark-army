@@ -3,10 +3,12 @@ deploy mixin's `_live_note` / `clear_live`."""
 
 import asyncio
 import json
+import os
 import threading
 import time
 import types
 
+from dark_army_daemon import enrollment
 from dark_army_daemon import live_cards
 from dark_army_daemon import paths
 from dark_army_daemon.daemon_deploy import DeployVerbsMixin
@@ -77,6 +79,9 @@ class _Store:
     def __init__(self, cards):
         self.cards = cards
 
+    def get(self, card_id):
+        return next((c for c in self.cards if c["id"] == card_id), None)
+
     def merged_done_since(self, since, limit=200):
         return list(self.cards)
 
@@ -89,8 +94,12 @@ def _daemon(tmp_path, monkeypatch, cards):
     d = types.SimpleNamespace()
     d._board = _Store(cards)
     d._deploy_lock = threading.Lock()
+    d.events = []
+    d.track_event = lambda e, p=None, **kw: d.events.append((e, p))
     for name in ("_live_state", "_live_note", "live_snapshot",
-                 "_deploy_lock_get", "clear_live"):
+                 "_deploy_lock_get", "clear_live", "_live_scope_of",
+                 "_live_card_roots", "_live_backfill_roots",
+                 "_live_shown_scopes", "_track_live_hidden"):
         setattr(d, name, types.MethodType(getattr(DeployVerbsMixin, name), d))
     return d
 
@@ -153,3 +162,85 @@ def test_done_count_among_counts_done_cards_only(tmp_path):
     store._conn.commit()
     assert store.done_count_among([a["id"], b["id"], "nope"]) == 1
     assert store.done_count_among([]) == 0
+
+
+# --- one project -------------------------------------------------------------
+
+
+def _projects(tmp_path, monkeypatch, *names):
+    out = {}
+    for name in names:
+        folder = os.path.realpath(str(tmp_path / "work" / name))
+        os.makedirs(folder, exist_ok=True)
+        out[name] = folder
+    monkeypatch.setattr(enrollment, "enrolled_roots",
+                        lambda: set(out.values()))
+    return out
+
+
+def _publishing(d):
+    async def publish():
+        return None
+    d._publish_board = publish
+    return d
+
+
+def test_a_project_hide_retires_only_that_projects_rows(tmp_path, monkeypatch):
+    roots = _projects(tmp_path, monkeypatch, "a", "b")
+    cards = [dict(_card("x", project="a"), root=roots["a"]),
+             dict(_card("y", project="b"), root=roots["b"])]
+    d = _publishing(_daemon(tmp_path, monkeypatch, cards))
+    state, _ = live_cards.mark(live_cards.empty(), cards, time.time())
+    d._live_cards = state
+    scopes = d.live_snapshot([])["scopes"]
+    assert [(s["project"], s["count"]) for s in scopes] == [("a", 1), ("b", 1)]
+    ok, detail = asyncio.run(d.clear_live(root=roots["a"]))
+    assert ok and detail == \
+        "Hid 1 from Live for a. No card was deleted."
+    assert [r["id"] for r in live_cards.shown(d._live_cards, time.time())] \
+        == ["y"]
+    assert len(d._board.cards) == 2
+    ok, detail = asyncio.run(d.clear_live(root=roots["a"]))
+    assert not ok and detail == live_cards.NOTHING_TO_CLEAR
+
+
+def test_a_folder_that_is_not_a_project_hides_nothing(tmp_path, monkeypatch):
+    roots = _projects(tmp_path, monkeypatch, "a")
+    cards = [dict(_card("x", project="a"), root=roots["a"])]
+    d = _publishing(_daemon(tmp_path, monkeypatch, cards))
+    d._live_cards, _ = live_cards.mark(live_cards.empty(), cards, time.time())
+    ok, _ = asyncio.run(d.clear_live(root=str(tmp_path / "elsewhere")))
+    assert not ok
+    assert not d._live_cards["cards"]["x"]["cleared"]
+
+
+def test_live_note_stamps_the_root_and_backfill_fills_blank_ones(
+        tmp_path, monkeypatch):
+    roots = _projects(tmp_path, monkeypatch, "proj")
+    cards = [_card("a", updated_at=1.0)]
+    d = _daemon(tmp_path, monkeypatch, cards)
+    assert d._live_note([(time.time(), _reading(root=roots["proj"]))])
+    assert d._live_cards["cards"]["a"]["root"] == roots["proj"]
+    d._live_cards["cards"]["a"]["root"] = ""
+    cards[0]["root"] = roots["proj"]
+    d._live_backfill_roots()
+    assert d._live_cards["cards"]["a"]["root"] == roots["proj"]
+    assert live_cards.load(tmp_path / "live.json")["cards"]["a"]["root"] \
+        == roots["proj"]
+
+
+def test_an_old_record_without_a_root_loads_and_an_ambiguous_label_waits(
+        tmp_path, monkeypatch):
+    roots = _projects(tmp_path, monkeypatch, "one/proj", "two/proj", "solo")
+    old = live_cards.parse({"cards": {
+        "amb": {"at": time.time(), "project": "proj"},
+        "lone": {"at": time.time(), "project": "solo"}}})
+    assert old["cards"]["amb"]["root"] == ""
+    d = _publishing(_daemon(tmp_path, monkeypatch, []))
+    d._live_cards = old
+    assert d._live_scope_of(old["cards"]["amb"]) == ""
+    assert d._live_scope_of(old["cards"]["lone"]) == roots["solo"]
+    ok, _ = asyncio.run(d.clear_live(root=roots["one/proj"]))
+    assert not ok
+    ok, detail = asyncio.run(d.clear_live())
+    assert ok and detail == "Cleared 2 from Live."

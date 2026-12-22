@@ -269,6 +269,73 @@ final class OfflineCacheTests: XCTestCase {
             effect, in: snapshot(board: doneBoard(count: 0, token: ""))))
     }
 
+    private func scopedBoard(_ scopes: [(String, Int, String)]) -> Board {
+        var out = Board()
+        out.doneScopes = scopes.map { root, count, token in
+            var scope = DoneScope()
+            scope.root = root
+            scope.count = count
+            scope.token = token
+            return scope
+        }
+        return out
+    }
+
+    /// A project clear is settled by its own project's scope and no other.
+    func testDoneProjectScopeSettlesOnItsOwnProjectOnly() {
+        let a = String(repeating: "a", count: 64)
+        let b = String(repeating: "b", count: 64)
+        let effect = ReceiptEffect.doneProjectScopeChanged(
+            root: "/w/a", count: 2, token: a)
+        XCTAssertFalse(ReceiptLedger.landed(
+            effect, in: snapshot(board: scopedBoard([("/w/a", 2, a),
+                                                     ("/w/b", 9, b)]))))
+        XCTAssertTrue(ReceiptLedger.landed(
+            effect, in: snapshot(board: scopedBoard([("/w/a", 2, b)]))))
+        XCTAssertTrue(ReceiptLedger.landed(
+            effect, in: snapshot(board: scopedBoard([("/w/b", 9, b)]))))
+        XCTAssertFalse(ReceiptLedger.evidenceBeforeSending(
+            effect, in: snapshot(board: scopedBoard([]))))
+    }
+
+    private func doneScope(_ root: String, _ project: String,
+                           _ token: String = String(repeating: "a", count: 64))
+        -> DoneScope {
+        var out = DoneScope()
+        out.root = root
+        out.project = project
+        out.count = 2
+        out.token = token
+        return out
+    }
+
+    /// An older Mac sends no `done_live`, so the sentence is left out rather
+    /// than saying none of them are under Live.
+    func testEveryProjectWordsOmitTheLiveNumberWhenAbsent() {
+        var held = doneBoard(count: 5, token: String(repeating: "a", count: 64))
+        XCTAssertFalse(ClearDoneScope.every(held).warning
+            .contains("shown under Live"))
+        held.doneLive = 4
+        XCTAssertTrue(ClearDoneScope.every(held).warning
+            .contains("4 of them are shown under Live."))
+    }
+
+    func testTwoProjectsOfOneNameAreToldApart() {
+        let scopes = [doneScope("/w/x/alpha", "alpha"),
+                      doneScope("/w/y/alpha", "alpha")]
+        let armed = ClearDoneScope(scopes[1], among: scopes)
+        XCTAssertTrue(armed.warning.contains("alpha — y"), armed.warning)
+        XCTAssertTrue(armed.word.contains("alpha — y"), armed.word)
+        XCTAssertEqual(armed, ClearDoneScope(scopes[1], among: []))
+        let same = [doneScope("/x/a/proj", "proj"),
+                    doneScope("/y/a/proj", "proj")]
+        XCTAssertEqual(
+            DoneScope.name("proj", root: same[0].root, among: same),
+            "proj — /x/a/proj")
+        XCTAssertNotEqual(ClearDoneScope(same[0], among: same).word,
+                          ClearDoneScope(same[1], among: same).word)
+    }
+
     /// The whole point of `stuck`: an accepted press whose effect never
     /// arrives **stays listed**.
     func testAnAcceptedPressPastTheDeadlineGoesStuckAndStaysListed() {

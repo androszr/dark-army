@@ -784,7 +784,18 @@ struct BoardView: View {
                     }
                 }
                 if clearDone {
-                    DecryptButton("Clear done…") {
+                    if board.clearDoneProjectWritable
+                        && !board.doneScopes.isEmpty {
+                        Menu("Clear done in one project") {
+                            ForEach(orderedDoneScopes) { one in
+                                DecryptButton(doneScopeTitle(one)) {
+                                    open()
+                                    armClearDone(one)
+                                }
+                            }
+                        }
+                    }
+                    DecryptButton("Clear done in every project…") {
                         open()
                         armClearDone()
                     }
@@ -2460,16 +2471,17 @@ struct BoardView: View {
                     HStack(spacing: 7) {
                         AgentChatterView(.caret, wait: .clearingDone,
                                          seed: "clear-done",
-                                         spoken: "Clearing all done items")
+                                         spoken: "Clearing done items")
                             .id("clear-done")
-                        Text("Clearing all Done items…")
+                        Text(pendingClear?.root == nil
+                             ? "Clearing all Done items…"
+                             : "Clearing \(pendingClear?.displayName ?? "")'s Done items…")
                             .font(Theme.Text.micro.mono(.medium))
                             .foregroundStyle(Theme.faint)
                     }
-                } else if arm.clearDone == "clear-done", let armed = armedClear {
-                    Text("This includes all \(armed.count) Done items across every "
-                         + "project, including ones not on this page. There is no "
-                         + "undo. Outcome evidence stays in history.")
+                } else if let armed = armedClear,
+                          arm.clearDone == armed.armId {
+                    Text(armed.warning)
                         .font(Theme.Text.micro.mono())
                         .foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2481,16 +2493,12 @@ struct BoardView: View {
                         }
                         .buttonStyle(AlarmOutline(variant: .quiet))
                         .frame(maxWidth: .infinity)
-                        DecryptButton("Clear all \(armed.count)") {
+                        DecryptButton(armed.word) {
                             confirmClearDone()
                         }
                         .buttonStyle(AlarmOutline(variant: .danger))
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel(
-                            "This includes all \(armed.count) Done items across every "
-                            + "project, including ones not on this page. There is no "
-                            + "undo. Outcome evidence stays in history. Clear all "
-                            + "\(armed.count) now.")
+                        .accessibilityLabel("\(armed.warning) \(armed.word).")
                     }
                 }
                 // Idle, the first press is the heading's `⋯` ▸ Clear done….
@@ -2507,37 +2515,67 @@ struct BoardView: View {
         }
     }
 
-    private func armClearDone() {
+    /// The single filtered project first, then by name.
+    private var orderedDoneScopes: [DoneScope] {
+        board.doneScopes.sorted { a, b in
+            let first = a.project == activeProject
+            let second = b.project == activeProject
+            if first != second { return first }
+            let order = a.project.localizedCaseInsensitiveCompare(b.project)
+            if order != .orderedSame { return order == .orderedAscending }
+            return a.root < b.root
+        }
+    }
+
+    /// A name two projects share is said with its folder.
+    private func doneScopeTitle(_ one: DoneScope) -> String {
+        let name = DoneScope.name(one.project, root: one.root,
+                                  among: board.doneScopes)
+        return "\(name) (\(one.count))…"
+    }
+
+    /// The same kind of scope as the board holds it now.
+    private func currentDoneScope(_ scope: ClearDoneScope) -> ClearDoneScope {
+        guard let root = scope.root else { return .every(board) }
+        guard let one = board.doneScopes.first(where: { $0.root == root })
+        else {
+            return ClearDoneScope(count: 0, token: "", root: root,
+                                  project: scope.project)
+        }
+        return ClearDoneScope(one, among: board.doneScopes)
+    }
+
+    private func armClearDone(_ one: DoneScope? = nil) {
         clearDoneRefusal = ""
-        armedClear = ClearDoneScope(count: board.doneCount,
-                                    token: board.doneClearToken)
-        arm.arm(.clearDone, id: "clear-done")
+        let scope = one.map { ClearDoneScope($0, among: board.doneScopes) }
+            ?? .every(board)
+        armedClear = scope
+        arm.arm(.clearDone, id: scope.armId)
     }
 
     private func confirmClearDone() {
         guard let expected = armedClear else { return }
-        guard arm.confirm(.clearDone, id: "clear-done") else { return }
+        guard arm.confirm(.clearDone, id: expected.armId) else { return }
         armedClear = nil
-        let live = ClearDoneScope(count: board.doneCount,
-                                  token: board.doneClearToken)
-        if live != expected {
+        if currentDoneScope(expected) != expected {
             clearDoneRefusal = "Done changed while you were confirming. "
                 + "Nothing was cleared; confirm again against the new set."
             return
         }
         clearDoneRefusal = ""
         pendingClear = expected
+        var fields = [
+            "expected_count": String(expected.count),
+            "expected_done_token": expected.token,
+        ]
+        if let root = expected.root { fields["root"] = root }
         Task { @MainActor in
             let result = await client.post(
                 action: PhoneActions.boardClearDone,
-                fields: [
-                    "expected_count": String(expected.count),
-                    "expected_done_token": expected.token,
-                ],
+                fields: fields,
                 scope: "clear-done")
             if result.ok {
-                if board.doneCount != expected.count
-                    || board.doneClearToken != expected.token {
+                if currentDoneScope(expected) != expected {
                     pendingClear = nil
                 }
                 return
@@ -2551,16 +2589,13 @@ struct BoardView: View {
 
     private func noteClearDoneSnapshot() {
         if let sent = pendingClear {
-            if board.doneCount != sent.count
-                || board.doneClearToken != sent.token {
+            if currentDoneScope(sent) != sent {
                 pendingClear = nil
             }
             return
         }
-        if arm.clearDone == "clear-done", let expected = armedClear {
-            let live = ClearDoneScope(count: board.doneCount,
-                                      token: board.doneClearToken)
-            if live != expected {
+        if let expected = armedClear, arm.clearDone == expected.armId {
+            if currentDoneScope(expected) != expected {
                 arm.disarm()
                 armedClear = nil
                 clearDoneRefusal = "Done changed while you were confirming. "
@@ -2570,10 +2605,73 @@ struct BoardView: View {
     }
 }
 
-/// Count and membership token stashed at arm, re-checked at confirm.
-private struct ClearDoneScope: Equatable {
+/// Count and membership token stashed at arm, re-checked at confirm: every
+/// project (`root` nil) or one.
+struct ClearDoneScope: Equatable {
     var count: Int
     var token: String
+    var root: String? = nil
+    var project = ""
+    /// Words only, never part of the comparison. `displayName` is the
+    /// project told apart from a namesake; `live` is nil where unknown.
+    var displayName = ""
+    var live: Int? = nil
+    var retired = 0
+
+    init(count: Int, token: String, root: String? = nil, project: String = "",
+         live: Int? = nil) {
+        self.count = count
+        self.token = token
+        self.root = root
+        self.project = project
+        self.displayName = project
+        self.live = live
+    }
+
+    static func every(_ board: Board) -> ClearDoneScope {
+        ClearDoneScope(count: board.doneCount, token: board.doneClearToken,
+                       live: board.doneLive)
+    }
+
+    init(_ scope: DoneScope, among scopes: [DoneScope]) {
+        count = scope.count
+        token = scope.token
+        root = scope.root
+        project = scope.project
+        displayName = DoneScope.name(scope.project, root: scope.root,
+                                     among: scopes)
+        live = scope.live
+        retired = scope.retired
+    }
+
+    static func == (a: ClearDoneScope, b: ClearDoneScope) -> Bool {
+        a.root == b.root && a.count == b.count && a.token == b.token
+    }
+
+    var armId: String { root.map { "clear-done:\($0)" } ?? "clear-done" }
+
+    var warning: String {
+        let ending = "There is no undo. Outcome evidence stays in history."
+        guard root != nil else {
+            let shown = live.map {
+                "\($0) of them are shown under Live. "
+            } ?? ""
+            return "This includes all \(count) Done items across every project, "
+                + "including ones not on this page. " + shown + ending
+        }
+        let left = retired > 0 ? ", and \(retired) have already left Live" : ""
+        let shown = live.map {
+            "\($0) of them are shown under Live\(left). "
+        } ?? ""
+        return "This deletes all \(count) finished cards of \(displayName), "
+            + "including ones not on this page. " + shown
+            + "Other projects' cards are not touched. " + ending
+    }
+
+    var word: String {
+        root == nil ? "Clear all \(count) now"
+                    : "Clear \(count) in \(displayName) now"
+    }
 }
 
 /// PhoneSectionHeader's type, minus the 12pt horizontal padding that file

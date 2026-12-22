@@ -3555,6 +3555,18 @@ class ApiServer:
             return out
         return value if all(isinstance(i, str) for i in value) else None
 
+    @staticmethod
+    def _scope_root(payload: dict) -> tuple:
+        """`(present, root, error)` for the clears' optional `root`. A key
+        absent means every project; present but not a usable string is a 400,
+        never every project."""
+        if "root" not in payload:
+            return False, "", ""
+        root = payload.get("root")
+        if not isinstance(root, str) or not root.strip() or len(root) > 1024:
+            return True, "", "root must name one project folder"
+        return True, root, ""
+
     async def _review_run(self, action: str, payload: dict):
         """Start, continue or end a review run. 200 with the daemon's detail,
         409 for a refusal in its own words, 400 for a malformed payload."""
@@ -3604,7 +3616,12 @@ class ApiServer:
         elif action == "live_clear":
             if not hasattr(self._daemon, "clear_live"):
                 return 404, "application/json", b'{"error":"not found"}'
-            ok, detail = await self._daemon.clear_live()
+            present, root, error = self._scope_root(payload)
+            if error:
+                return 400, "application/json", json.dumps(
+                    {"ok": False, "detail": error}).encode()
+            ok, detail = await (self._daemon.clear_live(root=root) if present
+                                else self._daemon.clear_live())
         elif action == "deploy_all":
             if not hasattr(self._daemon, "deploy_all"):
                 return 404, "application/json", b'{"error":"not found"}'
@@ -7899,8 +7916,13 @@ class ApiServer:
                             for ch in expected_token)):
                 return (400, "application/json",
                         b'{"error":"expected_done_token must be a lowercase SHA-256 digest"}')
+            present, root, error = self._scope_root(payload)
+            if error:
+                return (400, "application/json",
+                        json.dumps({"error": error}).encode())
             ok, deleted_count, detail = await self._daemon.clear_done_cards(
-                expected_count, expected_token)
+                expected_count, expected_token,
+                **({"root": root} if present else {}))
             body = json.dumps({"ok": ok, "detail": detail,
                                "deleted_count": deleted_count}).encode()
             return (200 if ok else 409), "application/json", body
@@ -8770,6 +8792,7 @@ class ApiServer:
             return {"available": False, "cards": [], "count": 0,
                     "generated_at": time.time(), "more": False,
                     "done_clear_token": "", "done_view_token": "",
+                    "done_scopes": [],
                     "reason": "the board is not open"}
         return await asyncio.get_running_loop().run_in_executor(None, builder)
 
