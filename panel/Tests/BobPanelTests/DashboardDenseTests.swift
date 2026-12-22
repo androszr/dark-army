@@ -119,7 +119,7 @@ final class DashboardDenseTests: XCTestCase {
         return a
     }
 
-    func testStackAtItsCapsFitsTheMainRow() {
+    func testStackAtItsCapsFitsTheMainRow() throws {
         _ = NSApplication.shared
         var under: [BoardCard] = []
         for i in 0..<9 {
@@ -134,14 +134,15 @@ final class DashboardDenseTests: XCTestCase {
             needs: (0..<9).map { item(.question, "Question number \($0)") },
             underWay: under,
             landed: (0..<9).map { offered("d\($0)") },
-            onOpenItem: { _ in }, onCardVerb: { _, _ in })
+            onOpenItem: { _ in }, onCardVerb: { _, _ in },
+            limits: AnyView(UsageDialRow(client: try client(accounts: 5), place: .dashboard)),
+            limitsTag: "all projects")
         let size = fitting(stack, width: DashboardDense.stackWidth)
         XCTAssertLessThanOrEqual(size.height, DashboardDense.mainRowHeight)
     }
 
-    func testBottomRowPanelsFit() throws {
-        _ = NSApplication.shared
-        let json = ["main", "bob", "work", "spare"].map { account in
+    private func client(accounts: Int) throws -> DaemonClient {
+        let json = ["main", "bob", "work", "spare", "extra"].prefix(accounts).map { account in
             """
             {"kind":"session","provider":"claude","account":"\(account)","account_label":"\(account)","title":"Current session","percent":9},
             {"kind":"weekly_all","provider":"claude","account":"\(account)","account_label":"\(account)","title":"Current week (all models)","percent":14}
@@ -149,19 +150,20 @@ final class DashboardDenseTests: XCTestCase {
         }.joined(separator: ",")
         let client = DaemonClient()
         client.usage = try JSONDecoder().decode([UsageBar].self, from: Data("[\(json)]".utf8))
-        let limits = DashPanel(title: "limits", symbol: "gauge.with.needle", ink: Theme.phosphor,
-                               trailing: nil, onTrailing: nil) {
-            UsageDialRow(client: client, place: .dashboard).padding(12)
-        }
-        XCTAssertLessThanOrEqual(fitting(limits, width: DashboardDense.limitsWidth).height,
-                                 DashboardDense.bottomRowHeight)
-        let third = (Self.contentWidth - DashboardDense.limitsWidth - 2 * DashboardDense.rowGap) / 2
+        XCTAssertEqual(UsageDialRules.dials(UsageRow.collect(client)).count, accounts)
+        return client
+    }
+
+    func testBottomRowPanelsFit() {
+        _ = NSApplication.shared
+        let widths = DashboardDense.thirds(Self.contentWidth)
+        XCTAssertEqual(MachineChartRules.series(Self.history).count, 8)
         let machine = DashPanel(title: "machine · last hour", symbol: "waveform.path.ecg",
-                                ink: Theme.phosphor, trailing: nil, onTrailing: nil) {
+                                ink: Theme.phosphor, tag: "all projects",
+                                trailing: nil, onTrailing: nil) {
             MachineRows(series: MachineChartRules.series(Self.history))
         }
-        XCTAssertEqual(MachineChartRules.series(Self.history).count, 5)
-        XCTAssertLessThanOrEqual(fitting(machine, width: third).height,
+        XCTAssertLessThanOrEqual(fitting(machine, width: widths.machine).height,
                                  DashboardDense.bottomRowHeight)
         let sessions = DashPanel(title: "using this Mac", symbol: "cpu", ink: Theme.phosphor,
                                  trailing: nil, onTrailing: nil) {
@@ -173,8 +175,30 @@ final class DashboardDenseTests: XCTestCase {
             }
             .padding(.vertical, 4)
         }
-        XCTAssertLessThanOrEqual(fitting(sessions, width: third).height,
+        XCTAssertLessThanOrEqual(fitting(sessions, width: widths.third).height,
                                  DashboardDense.bottomRowHeight)
+    }
+
+    func testTheMachineBoxIsTwoThirds() {
+        for width in [Self.contentWidth, 1600 - 2 * DashboardDense.pagePad] {
+            let got = DashboardDense.thirds(width)
+            XCTAssertEqual(got.machine, 2 * got.third + DashboardDense.rowGap, accuracy: 0.001)
+            XCTAssertEqual(got.machine + got.third + DashboardDense.rowGap, width,
+                           accuracy: 0.001)
+        }
+        XCTAssertEqual(DashboardDense.thirds(948).machine, 628)
+        XCTAssertEqual(DashboardDense.thirds(948).third, 308)
+    }
+
+    /// An unspecified width is answered with the least one, so `ViewThatFits`
+    /// drops to one box above the other rather than spilling sideways.
+    func testTheThirdsRowSaysItsLeastWidth() {
+        _ = NSApplication.shared
+        let row = DashThirds {
+            Color.clear.frame(height: 10)
+            Color.clear.frame(height: 10)
+        }
+        XCTAssertEqual(NSHostingView(rootView: row.fixedSize()).fittingSize.width, 732)
     }
 
     private static let history: VitalsHistory = {
@@ -182,18 +206,24 @@ final class DashboardDenseTests: XCTestCase {
         h.intervalS = 15
         h.samples = (0..<10).map {
             VitalsHistory.Sample(ts: Double(1000 + $0 * 15), cpuPct: 99, gpuPct: 99, ramPct: 99,
-                                 pingMs: 1000, online: $0 < 9, percent: 100)
+                                 pingMs: 1000, online: $0 < 9, percent: 100, chipC: 125,
+                                 fanRpm: [7826, 7826])
         }
         return h
     }()
 
     func testMachineRowsAreNotCut() {
         _ = NSApplication.shared
-        let third = (Self.contentWidth - DashboardDense.limitsWidth - 2 * DashboardDense.rowGap) / 2
-        let label = fitting(MachineRows.labelText("net round trip")).width
-        let value = fitting(MachineRows.valueText("offline")).width
-        let line = third - 2 * MachineRows.sidePadding - label - value - 2 * MachineRows.gap
-        XCTAssertGreaterThanOrEqual(line, 60)
+        let series = MachineChartRules.series(Self.history)
+        for reading in series {
+            let label = max(88, fitting(MachineRows.labelText(reading.label)).width)
+            for figure in [reading.now, "offline", "7826 rpm", "1000 ms"] {
+                let value = max(MachineRows.figureWidth,
+                                fitting(MachineRows.valueText(figure)).width)
+                let line = MachineRows.columnWidth - label - value - 2 * MachineRows.gap
+                XCTAssertGreaterThanOrEqual(line, 48, "\(reading.label) \(figure)")
+            }
+        }
     }
 
     func testStripSubtitlesFitTheirCells() {
@@ -285,10 +315,41 @@ final class DashboardDenseTests: XCTestCase {
         // The machine box has room for its readings.
         XCTAssertGreaterThanOrEqual(widths["machine"] ?? 0, DashboardDense.boxMinWidth)
         XCTAssertLessThanOrEqual(widths["machine"] ?? 0, 660)
+        XCTAssertGreaterThanOrEqual(widths["using"] ?? 0, DashboardDense.boxMinWidth)
+        XCTAssertLessThanOrEqual(widths["using"] ?? 0, 660)
         // The longest ordinary working line is drawn whole (8pt each side).
         let words = NSHostingView(rootView: Text("12 sessions · 30 helpers")
             .font(Theme.mono(10)).fixedSize()).fittingSize.width
         XCTAssertGreaterThanOrEqual((widths["cell.working"] ?? 0) - 16, words)
+    }
+
+    func testTheWidePageGivesTheMachineTwoThirds() {
+        _ = NSApplication.shared
+        let client = DaemonClient()
+        client.connected = true
+        var widths: [String: CGFloat] = [:]
+        let view = DashboardView(
+            client: client, inbox: [], live: [], onOpenItem: { _ in }, onOpenAgent: { _ in },
+            onBoard: {}, onInbox: {}, onTerminals: {}, onPage: { _ in },
+            onBoxWidth: { widths[$0] = $1 })
+        let pane = Self.contentWidth + 2 * DashboardDense.pagePad
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000,
+                                                  width: pane, height: 868),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: view.frame(width: pane, height: 868))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        PumpWait.until(timeout: 3) {
+            host.layoutSubtreeIfNeeded()
+            return widths["machine"] != nil && widths["using"] != nil
+        }
+        PumpWait.turn(0.3)
+        XCTAssertEqual(widths["machine"] ?? 0, DashboardDense.thirds(Self.contentWidth).machine,
+                       accuracy: 1)
+        XCTAssertEqual(widths["using"] ?? 0, DashboardDense.thirds(Self.contentWidth).third,
+                       accuracy: 1)
     }
 
     func testTheCompactFeedLineFollowsTheCallsNotAnOldMove() {
