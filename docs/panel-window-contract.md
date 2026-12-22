@@ -826,7 +826,7 @@ landed and the limits, drawn in the lists' own box, with a list's "show all" on
 its title line. The bottom row is three equal parts (`DashThirds`): machine
 takes two, one line per reading in two columns of at least 220pt (cpu, gpu,
 ram, chip (hottest) | net, battery, one per fan; `MachineChartRules.columns`),
-else one; under 732pt it sits above using this Mac. The chip and fan figures
+else one; under 744pt it sits above using this Mac. The chip and fan figures
 come from `machine_sensors.py` through the vitals history alone, never the
 `vitals` section. It fits a
 1440×900 window with the column at 400pt (`DashboardDense.foldBudget`); more

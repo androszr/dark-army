@@ -29,8 +29,11 @@ enum DashboardDense {
     /// readings.
     static let machineMinWidth: CGFloat = 480
 
-    /// The least the bottom row is set out side by side at.
-    static var thirdsMinWidth: CGFloat { machineMinWidth + rowGap + boxMinWidth }
+    /// The least the bottom row is set out side by side at: both the machine
+    /// box's two thirds and the one third left hold their own least width.
+    static var thirdsMinWidth: CGFloat {
+        max((3 * machineMinWidth + rowGap) / 2, 3 * boxMinWidth + 2 * rowGap)
+    }
 
     /// The bottom row in three equal parts: the machine box takes two of
     /// them and the gap between them, using this Mac the third.
