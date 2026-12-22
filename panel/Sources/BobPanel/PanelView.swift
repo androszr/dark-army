@@ -762,7 +762,7 @@ struct PanelView: View {
                 ProjectRail(client: client, board: board,
                             // Under the dashboard nothing of Lead Agents
                             // shows, so no tile is lit and every press opens.
-                            missionShown: terminalsOpen && terminalsMission && !dashboardOpen,
+                            missionShown: missionOnScreen,
                             onMission: { pressMission() },
                             onSupport: { pressSupport($0) })
                 GlassReader { glass in
@@ -1566,7 +1566,8 @@ struct PanelView: View {
                                       client: client,
                                       onInputFocus: { setStripEditing($0) },
                                       onTerminalFocus: { keys.terminalFocused = $0 },
-                                      answers: { missionAnswers($0) })
+                                      answers: { missionAnswers($0) },
+                                      covered: dashboardOpen)
                                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -1690,7 +1691,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             chiefQueueList
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
     }
 
     /// The person's question queue (`mission.chief_asks`). A press goes to the
@@ -1728,8 +1729,13 @@ struct PanelView: View {
             onDismiss: { ask in
                 PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
                 Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
+            },
+            cardIds: Set(snapshot.board.cards.map(\.id)),
+            onOpenCard: { id in
+                if let card = snapshot.board.cards.first(where: { $0.id == id }) {
+                    board.openEditor(card, client: client)
+                }
             })
-            .frame(maxHeight: .infinity)
     }
 
     /// The rail tile's press, from the Chief tab, with the composer prefilled
@@ -1944,6 +1950,12 @@ struct PanelView: View {
     /// the way a selected agent's detail does.
     private var workspacePane: RailLayout.LeftPane {
         RailLayout.leftPane(tab: shownTab, selected: selected, terminals: terminalsOpen)
+    }
+
+    /// Lead Agents' terminals are on screen, under no cover.
+    private var missionOnScreen: Bool {
+        ChiefPlacement.missionOnScreen(pane: workspacePane, missionShown: terminalsMission,
+                                       dashboardOpen: dashboardOpen)
     }
 
     /// A tucked page: its controls in a column at the wide pane's left
@@ -2652,9 +2664,14 @@ struct PanelView: View {
     /// The Chief column — the right side on every top view
     /// (`ChiefColumn.swift`). BrandBar and the board sit outside it.
     private func chiefColumn() -> some View {
-        ChiefColumn(
+        let needsYou = Set((liveRows + missionLiveRows).filter(inAttention)
+            .map(\.agent.sessionId))
+        ChiefTeamChoice.shared.needsYou = needsYou
+        return ChiefColumn(
             client: client,
-            missionShown: terminalsOpen && terminalsMission,
+            missionShown: missionOnScreen,
+            // Closing the view clears `terminalsMission` (`toggleTerminals`).
+            missionOpen: terminalsMission,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
             counts: {
@@ -2675,8 +2692,17 @@ struct PanelView: View {
             team: {
                 ChiefTeamPanel(
                     client: client,
-                    onOpenLead: { tab in pressSupport(tab == "main" ? "" : tab) },
-                    onOpenCard: { card in board.openEditor(card, client: client) },
+                    needsYou: needsYou,
+                    sessionCards: sessionCards,
+                    onPress: { tile in pressFleetTile(tile) },
+                    onShowCard: { sid in showCard(session: sid) },
+                    onJump: { sid in
+                        if let row = fleetRow(sid) {
+                            jumpFromFleet(row)
+                        } else {
+                            Trace.log("fleet jump — gone \(sid.prefix(8))")
+                        }
+                    },
                     onRestartCard: { card in board.startCard(card, client: client) },
                     onBringChatHere: {
                         // His chat to the right, his terminal in the middle.
@@ -2704,6 +2730,58 @@ struct PanelView: View {
                 refusal: adhocRefusal, working: adhocWorking,
                 start: spawnAdhocTerminal)
         }
+    }
+
+    /// A fleet tile's press: a Lead or Support tab, a session or a gone card.
+    private func pressFleetTile(_ tile: FleetTile) {
+        switch FleetTilePress.target(tile) {
+        case .missionTab(let id):
+            pressSupport(id)
+        case .session(let sid):
+            if let row = focusableRow(sid) {
+                openFleetRow(row)
+            } else {
+                Trace.log("fleet press — gone \(sid.prefix(8))")
+            }
+        case .card(let id):
+            if let card = client.snapshot.board.cards.first(where: { $0.id == id }) {
+                board.openEditor(card, client: client)
+            } else {
+                Trace.log("fleet press — card gone \(id.prefix(8))")
+            }
+        }
+    }
+
+    /// Open one agent in the middle. The Terminals view is routed here and
+    /// not left to `onChange(of: selected)`: a second press on the same tile
+    /// changes nothing there.
+    private func openFleetRow(_ row: SectionRow) {
+        if dashboardOpen { leaveDashboardForRail() }
+        show(row)
+        routeTerminals(to: row.agent.id)
+    }
+
+    /// Any row a tile can name, Lead Agents' own included.
+    private func fleetRow(_ sessionId: String) -> SectionRow? {
+        if let row = focusableRow(sessionId) { return row }
+        guard let (agent, bucket) = client.snapshot.agents.row(session: sessionId),
+              let category = Category(rawValue: bucket) else { return nil }
+        return SectionRow(agent: agent, category: category)
+    }
+
+    /// A tile's `↗`: the process table's own jump. A Lead or Support tab
+    /// belongs to no project, so the board's filter stays where it is.
+    private func jumpFromFleet(_ row: SectionRow) {
+        if dashboardOpen { leaveDashboardForRail() }
+        if !isMissionSession(row.agent.sessionId) { followProject(of: row.agent) }
+        actions.jump(row.agent, client: client)
+    }
+
+    private func isMissionSession(_ sessionId: String) -> Bool {
+        let mission = snapshot.mission
+        return !sessionId.isEmpty
+            && (sessionId == mission.sessionId
+                || mission.tabs.contains { $0.sessionId == sessionId })
     }
 
     /// His own question to the person is on the board of the column.
@@ -2826,6 +2904,14 @@ struct PanelView: View {
             if let provider = note.userInfo?["provider"] as? String {
                 showCollaboration(provider: provider, session: sid,
                                   helper: note.userInfo?["helper"] as? String ?? "")
+            } else if note.userInfo?["terminal"] as? Bool == true, isMissionSession(sid) {
+                // A Lead or Support tab's terminal is its own tab, in the
+                // terminal view. Before the row branch: a Lead with helpers
+                // is a live row too, and would open its detail page.
+                MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
+                    preference: client.context.settings.commChat)
+                let tab = snapshot.mission.tabs.first { $0.sessionId == sid }
+                openMissionTab(sid == snapshot.mission.sessionId ? "" : tab?.id ?? "")
             } else if let row = focusableRow(sid) {
                 show(row)
                 if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {

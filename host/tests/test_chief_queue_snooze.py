@@ -259,7 +259,7 @@ async def test_snooze_until_tomorrow_morning_is_nine_and_returns_after_a_restart
 
 
 @pytest.mark.asyncio
-async def test_the_day_reminder_is_held_while_snoozed(daemon, monkeypatch):
+async def test_the_hour_reminder_is_held_while_snoozed(daemon, monkeypatch):
     d, _store = daemon
     await _asked(d, monkeypatch)
     ident = _by(d, session_id="l1")[0]["id"]
@@ -273,6 +273,9 @@ async def test_the_day_reminder_is_held_while_snoozed(daemon, monkeypatch):
     assert pushed.count("Still waiting on the person") == 1   # only the awake one
     assert not _by(d, id=ident)[0].get("reminded")
     await d._chief_pass(max(late, until) + 100)               # it has woken
+    pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
+    assert pushed.count("Still waiting on the person") == 1   # an hour from now
+    await d._chief_pass(max(late, until) + chief.QUEUE_REMIND_SECONDS + 200)
     pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
     assert pushed.count("Still waiting on the person") == 2
 
@@ -325,7 +328,7 @@ async def test_four_parts_are_filed_and_part_one_is_mirrored(daemon, monkeypatch
     assert [o["label"] for o in wire["options"]] == ["A1", "B1"]
     assert wire["about"] == "Part1 \u00b7 Part2 \u00b7 Part3 \u00b7 Part4"
     assert ("queue_item_filed", {"source": "chief", "lane": "blocking",
-                                "parts": 4}) in seen
+                                "parts": 4, "ready": "none"}) in seen
 
 
 @pytest.mark.asyncio
@@ -350,7 +353,7 @@ async def test_bad_part_lists_and_a_next_with_parts_are_refused(
 def test_the_tool_refuses_both_question_and_questions():
     sent: list = []
     server = channel_server.ChannelServer.__new__(channel_server.ChannelServer)
-    server.port = 1234
+    server.port, server.secret = 1234, "s"
     server.call_daemon = lambda msg: sent.append(msg) or {"ok": True}
     server._tool_result = lambda text, is_error=False: {"text": text,
                                                          "err": is_error}
@@ -556,7 +559,7 @@ async def test_snooze_events_carry_only_their_listed_properties(
     names = {n: set(p) for n, p in seen}
     assert names["queue_item_snoozed"] == {"lane", "source", "choice"}
     assert names["queue_item_woke"] == {"reason"}
-    assert names["queue_item_filed"] == {"source", "lane", "parts"}
+    assert names["queue_item_filed"] == {"source", "lane", "parts", "ready"}
     assert names["queue_item_answered"] == {
         "surface", "lane", "source", "recommended", "other", "bulk",
         "age_minutes", "parts", "was_snoozed"}

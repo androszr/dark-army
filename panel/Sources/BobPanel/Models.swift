@@ -755,6 +755,9 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// and from an older daemon. Drawn as a ROUTER mark, never derived here.
     var routerModel = ""
     var idleSeconds: Double = 0
+    /// `idleSeconds` is the session's age, not its silence: a row only the
+    /// reconciler lists. Absent decodes false.
+    var idleIsAge = false
     /// When the session first started — the one number on the row that does not
     /// move. It is what the list is *ordered* by, precisely because everything
     /// else does: sorting by idleness reshuffles the rows several times a minute
@@ -984,6 +987,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case areaLine = "area_line"
         case agentActivity = "agent_activity"
         case idleSeconds = "idle_seconds"
+        case idleIsAge = "idle_is_age"
         case startedAt = "started_at"
         case endReason = "end_reason"
     }
@@ -1020,6 +1024,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         localModel = c.value(.localModel, "")
         routerModel = c.value(.routerModel, "")
         idleSeconds = c.value(.idleSeconds, 0)
+        idleIsAge = c.value(.idleIsAge, false)
         startedAt = c.maybe(.startedAt)
         subagents = c.value(.subagents, 0)
         pid = c.maybe(.pid)

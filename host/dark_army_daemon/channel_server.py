@@ -1226,7 +1226,9 @@ DELEGATE_TOOL = {
         "A message holds at most 1640 characters (Dark Army's own lines "
         "fill the rest of the 2000 a terminal takes): a longer one is "
         "refused whole with the real limit, never cut or dropped, so split "
-        "it or file it as a card. To the person, name a "
+        "it or file it as a card. A queued question stays until the person "
+        "answers it: give answers_question only when this message carries "
+        "their answer. To the person, name a "
         "tab only by its name, never by an id. Only the Chief "
         "Agent may call it."
     ),
@@ -1243,6 +1245,11 @@ DELEGATE_TOOL = {
                     "description": "Optional: the tab to continue (its name "
                                    "from a briefing, e.g. 'Bravo', its id, "
                                    "or 'main')."},
+            "answers_question": {
+                "type": "string", "maxLength": 600,
+                "description": "Only when this message carries the person's "
+                               "answer: the queued question's first words. "
+                               "That one question leaves the queue."},
             "replaces": {"type": "boolean",
                          "description": "Optional: this replaces your earlier "
                                         "hand-offs to that tab. Needs "
@@ -1262,7 +1269,10 @@ QUEUE_ASK_TOOL = {
         "File one question in the person's question queue, only when they "
         "must decide: a STOP, a conflict or failed check, a question a card "
         "or delegate cannot settle, or spending, deleting or publishing "
-        "(lane 'risky'). Your recommendation first. Never file next steps "
+        "(lane 'risky'). Also file, with 'ready', something the person asked "
+        "for that is finished and waits on their pick: a 'design' (with its "
+        "https link), a 'plan' (card_id) or a 'merge' (a Done card_id); each "
+        "is accepted once. Your recommendation first. Never file next steps "
         "or a stand-by offer: put those in your reply; a 'next' filing is "
         "refused. The answer comes back typed into your chat; never ask it "
         "again, and never open a pop-up with AskUserQuestion, which is "
@@ -1321,6 +1331,13 @@ QUEUE_ASK_TOOL = {
                      "description": "Default 'blocking'."},
             "about": {"type": "string", "maxLength": 200,
                       "description": "One sentence of context."},
+            "ready": {"type": "string", "enum": ["design", "plan", "merge"],
+                      "description": "What is finished and waits on their "
+                                     "pick."},
+            "link": {"type": "string", "maxLength": 500,
+                     "description": "An https link the person can open."},
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The card it is about."},
         },
     },
 }
@@ -3123,6 +3140,8 @@ class ChannelServer:
             "target": target,
             "message": message,
             "tab": str(args.get("tab") or "").strip()[:32],
+            "answers_question": " ".join(
+                str(args.get("answers_question") or "").split())[:600],
             "replaces": args.get("replaces") is True,
         })
         if reply is None:
@@ -3162,12 +3181,16 @@ class ChannelServer:
         reply = self.call_daemon({
             "type": "chief_queue_request",
             "port": self.port,
+            "secret": self.secret,
             "pid": os.getppid(),
             "question": question,
             "options": options,
             "lane": lane,
             "about": str(args.get("about") or "")[:200],
             "questions": questions if questions else [],
+            "ready": str(args.get("ready") or "").strip()[:16],
+            "link": str(args.get("link") or "").strip()[:501],
+            "card_id": str(args.get("card_id") or "").strip()[:65],
         })
         if reply is None:
             return self._tool_result(

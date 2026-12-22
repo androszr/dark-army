@@ -123,71 +123,77 @@ struct SectionHeader: View {
     let title: String
     let count: Int
     let collapsed: Bool
-    /// The attention section is pinned open: no chevron, no hover wash, and the
-    /// button is disabled rather than removed — keeping one body means the
-    /// header cannot drift into a second layout that only differs when someone
-    /// looks at the un-collapsible case.
+    /// A section pinned open: no chevron, no hover wash, and no button at all.
+    /// A disabled button dims the whole heading, its red note with it, and
+    /// still reads as a button. Both cases draw the one `strip`, so the
+    /// header cannot drift into a second layout.
     var collapsible: Bool = true
     /// Optional dim run after the count. Empty draws nothing, so Active and
     /// Recently finished stay the heading they already were.
     var note: String = ""
+    var noteTint: Color = Theme.dim
     let toggle: () -> Void
 
     @State private var hover = false
 
     var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: 6) {
-                // Rotated rather than swapped for a second glyph, so the chevron
-                // animates between the two states instead of cutting. Absent
-                // entirely when the section cannot fold: a chevron is a promise.
-                if collapsible {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .rotationEffect(.degrees(collapsed ? -90 : 0))
-                        .foregroundStyle(Theme.subtle)
-                }
-                Text(title.uppercased())
-                    .font(Theme.mono(10, weight: .semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(Theme.phosphor)
-                // The count is what a collapsed section still has to say: it is
-                // the difference between "nothing there" and "not shown".
-                Text("\(count)")
-                    .font(Theme.mono(10).monospacedDigit())
-                    .foregroundStyle(Theme.faint)
-                if !note.isEmpty {
-                    Text(note)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.dim)
-                        .lineLimit(1)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            // Even, not 12-over-5. The band is drawn (a phosphor hairline
-            // under the strip, plus the hover wash), so its padding is visible
-            // as the label's position inside a filled rectangle rather than as
-            // air between two things — and 12 over 5 reads as a label sinking
-            // to the floor of its own band. 7 and 7 also make the drawn height
-            // land on `PanelMetrics.sectionHeader` (27) instead of the ~29 it
-            // has always been: the formula reserves the row, so a header that
-            // draws taller than its constant spends the difference out of the
-            // body below it.
-            .padding(.vertical, 7)
-            // The whole strip is the hit area, not just the text.
-            .contentShape(Rectangle())
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.hair).frame(height: 1)
-            }
+        if collapsible {
+            Button(action: toggle) { strip }
+                .buttonStyle(.plain)
+                .clickable()
+                .onHover { hover = $0 }
+                .background(hover ? Color.primary.opacity(0.06) : .clear)
+        } else {
+            strip
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
         }
-        .buttonStyle(.plain)
-        .disabled(!collapsible)
-        // Same test as the chevron and the wash: a heading that cannot fold
-        // must not offer a pointer that says it can.
-        .clickable(collapsible)
-        .onHover { hover = collapsible && $0 }
-        .background(hover ? Color.primary.opacity(0.06) : .clear)
+    }
+
+    private var strip: some View {
+        HStack(spacing: 6) {
+            // Rotated rather than swapped for a second glyph, so the chevron
+            // animates between the two states instead of cutting. Absent
+            // entirely when the section cannot fold: a chevron is a promise.
+            if collapsible {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .rotationEffect(.degrees(collapsed ? -90 : 0))
+                    .foregroundStyle(Theme.subtle)
+            }
+            Text(title.uppercased())
+                .font(Theme.mono(10, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(Theme.phosphor)
+            // The count is what a collapsed section still has to say: it is
+            // the difference between "nothing there" and "not shown".
+            Text("\(count)")
+                .font(Theme.mono(10).monospacedDigit())
+                .foregroundStyle(Theme.faint)
+            if !note.isEmpty {
+                Text(note)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(noteTint)
+                    .lineLimit(1)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        // Even, not 12-over-5. The band is drawn (a phosphor hairline
+        // under the strip, plus the hover wash), so its padding is visible
+        // as the label's position inside a filled rectangle rather than as
+        // air between two things — and 12 over 5 reads as a label sinking
+        // to the floor of its own band. 7 and 7 also make the drawn height
+        // land on `PanelMetrics.sectionHeader` (27) instead of the ~29 it
+        // has always been: the formula reserves the row, so a header that
+        // draws taller than its constant spends the difference out of the
+        // body below it.
+        .padding(.vertical, 7)
+        // The whole strip is the hit area, not just the text.
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
     }
 }
 

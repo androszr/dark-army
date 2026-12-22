@@ -103,4 +103,81 @@ final class ChiefColumnTests: XCTestCase {
         XCTAssertTrue(names.contains("Chief"))
         for gone in ["Inbox", "Agents", "Map"] { XCTAssertFalse(names.contains(gone)) }
     }
+
+    // MARK: the chat's height under the queue
+
+    func testTheChatFillsWhatTheQueueLeaves() {
+        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 800, queue: 0), 800)
+        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 800, queue: 200), 600)
+    }
+
+    func testALongQueueLeavesTheChatItsMinimum() {
+        XCTAssertEqual(ChiefColumnRules.chatMinHeight, 360)
+        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 800, queue: 700), 360)
+        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 800, queue: 2000), 360)
+    }
+
+    func testAShortViewportGivesTheChatAllOfIt() {
+        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 300, queue: 0), 300)
+        XCTAssertEqual(ChiefColumnRules.chatHeight(viewport: 300, queue: 100), 300)
+    }
+
+    // MARK: his tab on screen, walked through every top view
+
+    private struct Stop {
+        let name: String
+        var tab: PanelView.Tab = .inbox
+        var selected: String? = nil
+        var terminals = false
+        var missionShown = false
+        var dashboard = false
+    }
+
+    func testHisChatIsInExactlyOnePlaceAtEveryStop() {
+        let home = Stop(name: "his tab", terminals: true, missionShown: true)
+        let away = [
+            // The dashboard covers the view and leaves its flags set.
+            Stop(name: "dashboard", terminals: true, missionShown: true, dashboard: true),
+            Stop(name: "board"),
+            Stop(name: "terminals, projects", terminals: true),
+            Stop(name: "reports", tab: .reports),
+            Stop(name: "autopilot", tab: .autopilot),
+            Stop(name: "history", tab: .history),
+            Stop(name: "scouting", tab: .scouting),
+            Stop(name: "an agent's detail", tab: .agents, selected: "s-1"),
+        ]
+        for asTerminal in [false, true] {
+            for stop in [home] + away.flatMap({ [$0, home] }) {
+                let pane = RailLayout.leftPane(tab: stop.tab, selected: stop.selected,
+                                               terminals: stop.terminals)
+                let onScreen = ChiefPlacement.missionOnScreen(
+                    pane: pane, missionShown: stop.missionShown, dashboardOpen: stop.dashboard)
+                let middle = ChiefPlacement.middleShowsChat(
+                    missionShown: onScreen, chiefSelected: true,
+                    preference: true, flipped: asTerminal)
+                let slot = ChiefPlacement.slot(
+                    middleShowsChief: ChiefPlacement.middleShowsChief(
+                        missionShown: onScreen, chiefSelected: true),
+                    middleShowsChat: middle, chatPinnedHere: false)
+                let onHisTab = stop.name == home.name
+                XCTAssertEqual(slot, onHisTab ? .team : .chat, "\(stop.name) \(asTerminal)")
+                // The middle's pane is mounted while the view is open under
+                // a cover; `covered` is what takes his chat out of it.
+                let mounted = pane == .terminals && stop.missionShown
+                let middleMounts = mounted && !asTerminal && !stop.dashboard
+                if !asTerminal {
+                    XCTAssertNotEqual(middleMounts, slot == .chat, stop.name)
+                }
+            }
+        }
+    }
+
+    func testThePanelSpellsTheOnScreenRuleInOnePlace() throws {
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/BobPanel/PanelView.swift"), encoding: .utf8)
+        XCTAssertFalse(source.contains("terminalsOpen && terminalsMission"))
+        XCTAssertEqual(source.components(separatedBy: "ChiefPlacement.missionOnScreen(").count, 2)
+        XCTAssertTrue(source.contains("covered: dashboardOpen"))
+    }
 }
