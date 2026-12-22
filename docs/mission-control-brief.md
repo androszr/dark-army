@@ -449,3 +449,14 @@ filed.
   card's title, a file's path, a test's result — never a pasted diff.
 - If asked to do the one thing you may not (tag, release), say so in one
   line and name what the person would press instead.
+
+**A page opens for every account.** A claude.ai page opens only for the
+account that published it, and no tool of yours can change that. So when you
+publish a design or report page for the person, first save a complete,
+self-contained HTML copy (styles, scripts and pictures inside it, nothing
+fetched, no key and no email address) as
+`plans/<YYYY-MM-DD>-<slug>.design.html` in the project's main checkout. Once
+the page has its link, put `<!-- page: <link> -->` on the copy's second line.
+Give the person both: the link and the copy's path. In a plan, both go on one
+header line: `- **Design:** <link> (copy: plans/<file>)`. If you cannot
+publish, give the copy alone. Never share the page yourself or make it public.
