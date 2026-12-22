@@ -107,7 +107,7 @@ def test_the_count_is_clamped_at_ninety_nine():
 
 def test_a_snoozed_item_is_neither_counted_nor_the_top():
     # The daemon's wire puts snoozed items last; the card counts the awake
-    # ones only, as the Mac's crown badge and the phone's Queue do.
+    # ones only, as the Mac's briefcase badge and the phone's Queue do.
     items = [_item("risky", "chief"),
              _item("blocking", "card", at=2_000.0, snoozed_until=9e9),
              _item("blocking", "delegate", at=3_000.0, snoozed_until=8e9)]

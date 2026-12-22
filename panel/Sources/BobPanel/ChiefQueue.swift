@@ -203,7 +203,7 @@ enum ChiefQueueRules {
         return "\(ask.who) \u{00B7} \(age)"
     }
 
-    /// The crown tile's badge: the sessions waiting on the person (the
+    /// The briefcase tile's badge: the sessions waiting on the person (the
     /// fleet's own count) and the questions in the queue.
     static func tileBadge(sessionsWaiting: Int, queued: Int) -> Int {
         sessionsWaiting + queued
