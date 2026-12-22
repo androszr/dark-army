@@ -15,7 +15,7 @@ import SwiftUI
 /// (21 Dec 2026, after the first build drew it three times): the counts'
 /// tally counts it, never a copy; the transcript keeps a one-line stub (`CommAskStub.line`). His chat is mounted
 /// once: here, unless his conversation fills the middle column, in which case
-/// the slot shows his team instead (`ChiefTeam.swift`) and a link brings his
+/// the slot shows the fleet's tiles instead (`ChiefTeam.swift`) and a link brings his
 /// chat back (`ChiefPlacement.slot`).
 enum ChiefColumnRules {
     /// The height his chat keeps under a long queue; the column scrolls
@@ -102,9 +102,9 @@ enum ChiefPlacement {
         missionShown && chiefSelected
     }
 
-    /// What the column's lower slot holds: his chat or his team. His chat is
-    /// never here while the middle draws it; over his terminal the team shows
-    /// unless the person pinned his chat here.
+    /// What the column's lower slot holds: his chat or the fleet's tiles
+    /// (`team`). His chat is never here while the middle draws it; over his
+    /// terminal the tiles show unless the person pinned his chat here.
     enum Slot: Equatable { case chat, team }
 
     static func slot(middleShowsChief: Bool, middleShowsChat: Bool,
@@ -202,15 +202,21 @@ struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
                             chatPinnedHere: teamChoice.chatHere)
     }
 
-    /// Tell the daemon-side count the team slot turned on, once per turn.
+    /// Tell the daemon-side count the tiles' slot turned on, once per turn.
     private func trackTeamShown() {
         let snapshot = client.snapshot
-        let under = ChiefTeamRules.underWay(chain: snapshot.mission.chiefChain,
-                                            cards: snapshot.board.cards)
+        let sections = FleetTiles.build(
+            agents: snapshot.agents, mission: snapshot.mission,
+            cards: snapshot.board.cards, sessionCards: snapshot.board.cardsBySession(),
+            needsYou: teamChoice.needsYou)
+        func count(_ band: FleetTileBand) -> Int {
+            min(50, sections.first { $0.band == band }?.tiles.count ?? 0)
+        }
         PanelAnalytics.track("chief_team_shown", [
             "middle": middleShowsChat ? "chat" : "terminal",
             "waiting": ChiefTeamRules.anyWaiting(snapshot: snapshot),
-            "under_way": min(50, under.cards.count + under.more)])
+            "needs_you": min(50, sections.flatMap(\.tiles).filter(\.needsYou).count),
+            "on_cards": count(.cards), "others": count(.others), "idle": count(.idle)])
     }
 
     var body: some View {

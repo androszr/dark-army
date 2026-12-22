@@ -295,32 +295,6 @@ final class ColumnTextTests: XCTestCase {
         XCTAssertEqual(picked, 1)
     }
 
-    func testALeadRowTogglesOnlyOnAPlainClick() throws {
-        let client = DaemonClient()
-        var agent = Agent.stub(sessionId: "s-lead-text")
-        agent.name = "Fixing the column"
-        agent.lastSummary = "Said this last"
-        var snap = Snapshot()
-        snap.generatedAt = 1
-        snap.mission = MissionSection(available: true, alive: true, sessionId: "s-lead-text")
-        snap.agents.running = [agent]
-        client.apply(snap, normalized: "column-text", via: "test")
-        let host = mount(ChiefTeamPanel(client: client, onOpenLead: { _ in }, onOpenCard: { _ in },
-                                        onRestartCard: { _ in }, onBringChatHere: {}))
-        let job = ChiefTeamRules.jobWords(agent: agent)
-        let view = try text(job, in: host)
-        func open() -> Bool { texts(in: host).contains { $0.string == "Said this last" } }
-        press(view, dragTo: NSPoint(x: 40, y: 6))
-        wait()
-        settle(host)
-        XCTAssertFalse(open())
-        view.setSelectedRange(NSRange(location: 0, length: 0))
-        press(view)
-        wait()
-        settle(host)
-        XCTAssertTrue(open())
-    }
-
     // MARK: - One press at a time
 
     /// A real click through the window: the text view tracks the queued

@@ -521,31 +521,45 @@ prompt keeps its name.
   - Comm's strip shows only his tab while it is chosen, with no **+**
     (`ProjectRailRules.isChief`, `stripIds`).
 - **Mac team panel (21 Dec 2026).** While Lead Agents › Chief is in the middle
-  (chat or terminal) the Chief column's lower slot shows his **team**
-  (`ChiefTeam.swift`) instead of his chat, so the chat is never in both
-  columns (`ChiefPlacement.slot`); his header, Needs you and the delegates'
-  queue above it are unchanged, and every other view keeps his chat there.
-  One row per Lead (face and the Map's state ring, name, job words, helpers
-  and age; an amber `⧗` line with the start of a hand-off of his still
-  waiting, from `mission.tabs[].message_queue` / `main_message_queue`);
-  a Lead with no row says `starting` only for four minutes after its tab
-  opened (`ChiefTeamRules.restingWords`, the daemon's
-  `chief.DELIVERY_WAIT_SECONDS`, aged against the panel's own clock), then
-  `idle`, and his own state words say
-  `starting` then `idle, not reporting yet`, never `working`;
-  a press opens a preview with its last words and **Open**. **Under way** lists
-  the cards his hand-offs started that are still in progress (at most five)
-  with the run's health and figures and one button, **Open**, or **Restart**
-  (armed, a second press within four seconds confirms; it is
-  `BoardState.startCard`, guards and all) when the card's assistant has gone.
-  **Landed** is the last three of the chain that finished in the past hour.
-  **Show his chat here** pins his chat to the right and puts his terminal in
-  the middle until the person leaves his tab or presses **Show the team
-  here**. Counted as `chief_team_shown` and `chief_team_pressed`. The phone
-  has no right column and shows none of this.
+  (chat or terminal) the Chief column's lower slot shows the **fleet's tiles**
+  (`FleetTiles.swift` the rules, `FleetTileView.swift` the tile, `ChiefTeam.swift`
+  the panel) instead of his chat, so the chat is never in both columns
+  (`ChiefPlacement.slot`); his header, the counts and the delegates' queue
+  above it are unchanged, and every other view keeps his chat there. The queue
+  and the tiles move in the column's one scroll; the panel has none of its own.
+  - **One tile per live or recently finished agent**, never his own and never
+    a cleared Lead tab's predecessor: face, name, the state mark and word
+    (`run` / `wait` / `slp`), age, context, the job, and a third line (a
+    waiting hand-off in amber; else `for <Lead>` or `for` him from the chain,
+    the kind of a review or Support tab, its own words while it needs the
+    person, else the working helper and a run health worth a look). A green
+    edge works, a red one needs you (the panel's `inAttention`, never derived
+    in the tiles).
+  - **Bands**, each with its count and `N need you`: **Leads** (every Lead tab,
+    in tab order, a row or not; with no row it says `starting` for four
+    minutes after the tab opened, `ChiefTeamRules.restingWords`, the daemon's
+    `chief.DELIVERY_WAIT_SECONDS`, aged against the panel's own clock, then
+    `waiting for a message`), **Working on cards**, **Reviews and others**,
+    **Idle** and **Recently finished** (the last two folded until pressed).
+    A live agent is idle once asleep past the daemon's two quiet minutes and
+    not needing the person (a row whose number is its age, `idle_is_age`,
+    never). Order is by start, so a state change never moves a
+    tile. An In progress card whose agent has gone is an amber tile with
+    **Restart** (armed, a second press within four seconds confirms; it is
+    `BoardState.startCard`, guards and all).
+  - **One press opens the agent**: a Lead or Support tab as its mission tab,
+    any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
+    `isJumpable`) is the process table's own jump, and on a Lead or Support
+    tab it lands on that tab's terminal view.
+  - **Show his chat here** pins his chat to the right and puts his terminal in
+    the middle until the person leaves his tab or presses **Show the fleet
+    here**. His own state words say `starting` then `idle, not reporting
+    yet`, never `working`. Counted as `chief_team_shown` and
+    `chief_team_pressed`. The phone has no right column and shows none of this.
   - The chain is `mission.chief_chain` (`chief_chain.py`, read off the diary
     on every snapshot): `{cards: [{card_id, by: "chief"|"lead", tab, at}],
-    landed: [{card_id, title, nickname, at}]}`. A card is in it when he
+    landed: [{card_id, title, nickname, at}]}` (the Mac reads `cards` only). A
+    card is in it when he
     started it (`chief_card_started`) or a Lead did on his hand-off
     (`handoff_action` start / start_new_tab, ok, its diary detail
     `handoff` not false: a start the person typed to the Lead directly is

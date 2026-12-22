@@ -234,8 +234,7 @@ def test_stopbar_and_deletebar_are_drawn_over_the_same_gate():
 
 def test_the_small_chips_and_hide_reach_past_their_drawing():
     table = _code(_read(PROCESS_TABLE))
-    chip = table[table.index("private func chip("):]
-    chip = chip[:chip.index("Color.clear.frame(width: Self.chipSize")]
+    chip = _block(table, "struct RowChip: View {")
     assert ".contentShape(Rectangle().inset(by: -6))" in chip
     hide = table[table.index("if agent.canHide {"):]
     hide = hide[:hide.index(".accessibilityHint(")]
@@ -403,8 +402,7 @@ def test_the_remaining_drawn_verbs_report_focus():
     for name in ("struct WrapUpBar: View {", "struct LowPriorityBar: View {"):
         assert ".reportsKeyboardFocus()" in _block(bars, name), name
     table = _code(_read(PROCESS_TABLE))
-    chip = table[table.index("private func chip("):]
-    chip = chip[:chip.index("Color.clear.frame(width: Self.chipSize")]
+    chip = _block(table, "struct RowChip: View {")
     assert ".reportsKeyboardFocus()" in chip
     hide = table[table.index("if agent.canHide {"):]
     hide = hide[:hide.index(".accessibilityHint(")]

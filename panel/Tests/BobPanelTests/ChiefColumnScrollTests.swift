@@ -131,14 +131,14 @@ final class ChiefColumnScrollTests: XCTestCase {
     private typealias Column = ChiefColumn<AnyView, ChiefQueueList, Probe, AnyView>
 
     private func column(_ client: DaemonClient, missionShown: Bool,
-                        missionOpen: Bool? = nil, team: CGFloat = 700) -> Column {
+                        missionOpen: Bool? = nil, team: AnyView? = nil) -> Column {
         ChiefColumn(client: client, missionShown: missionShown,
                     missionOpen: missionOpen ?? missionShown,
                     hasOwnQuestion: false, onOpenChief: {},
                     counts: { AnyView(Color.clear.frame(height: 24)) },
                     asks: { [unowned client] in self.list(client.snapshot.mission.chiefAsks) },
                     chat: { Probe(name: "chat") },
-                    team: { AnyView(Color.clear.frame(height: team)) })
+                    team: { team ?? AnyView(Color.clear.frame(height: 700)) })
     }
 
     // MARK: - The queue
@@ -174,6 +174,40 @@ final class ChiefColumnScrollTests: XCTestCase {
                 let document = try XCTUnwrap(scrolls.first?.documentView)
                 let queue = height(list(asks), width: width)
                 XCTAssertEqual(document.frame.height, queue + 1 + 700, accuracy: 4,
+                               "at \(width)x\(tall)")
+            }
+        }
+    }
+
+    /// The real tiles in the slot: as tall as they need, under the queue, in
+    /// the column's one scroll.
+    func testTheFleetTilesMoveWithTheQueueInTheOneScroll() throws {
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
+        let asks = (1...5).map { ask($0) }
+        let c = client(asks)
+        var snap = c.snapshot
+        snap.generatedAt += 1
+        snap.agents.running = (0..<12).map { i in
+            var agent = Agent.stub(sessionId: "s-tile-\(i)")
+            agent.nickname = "Agent \(i)"
+            agent.startedAt = Double(i + 1)
+            return agent
+        }
+        c.apply(snap, normalized: "scroll-tiles", via: "test")
+        let tiles = ChiefTeamPanel(client: c, needsYou: [], sessionCards: [:],
+                                   onPress: { _ in }, onShowCard: { _ in }, onJump: { _ in },
+                                   onRestartCard: { _ in }, onBringChatHere: {})
+        for width: CGFloat in [360, 400] {
+            let fleet = height(tiles, width: width)
+            XCTAssertGreaterThan(fleet, 12 * 40, "at \(width)")
+            let queue = height(list(asks), width: width)
+            for tall: CGFloat in [400, 900] {
+                let host = mount(column(c, missionShown: true, team: AnyView(tiles)),
+                                 width: width, height: tall)
+                let scrolls = all(NSScrollView.self, in: host)
+                XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
+                let document = try XCTUnwrap(scrolls.first?.documentView)
+                XCTAssertEqual(document.frame.height, queue + 1 + fleet, accuracy: 4,
                                "at \(width)x\(tall)")
             }
         }
