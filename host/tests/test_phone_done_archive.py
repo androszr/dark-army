@@ -63,7 +63,7 @@ def test_the_splice_runs_before_the_snapshot_is_assigned():
 
     kept = apply_body.split("mergeDoneArchive(into: &keptBoard)", 1)[1]
     assert kept.index("snapshot.board = keptBoard") < kept.index(
-        "receipts.settled(against: snapshot)")
+        "receipts.settled(against: snapshot,")
 
     fresh = apply_body.split("mergeDoneArchive(into: &freshBoard)", 1)[1]
     assert fresh.index("decoded.board = freshBoard") < fresh.index(

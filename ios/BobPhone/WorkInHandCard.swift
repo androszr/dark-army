@@ -15,6 +15,7 @@ struct WorkInHandCard: View {
     let linkDown: Bool
     let entries: [CommChat.QueueEntry]
     let session: String
+    var records = ChatQueueRecords()
     let openCard: (String) -> Void
     let openSession: (String) -> Void
     let openBoard: () -> Void
@@ -308,6 +309,7 @@ struct WorkInHandCard: View {
                     key: "work|\(row.askId)", question: row.title, written: [],
                     entry: Self.entry(for: row.askId, among: entries),
                     note: WorkInHand.answerElsewhere, kind: "work",
+                    records: records,
                     live: live, answer: answer)
             }
         }

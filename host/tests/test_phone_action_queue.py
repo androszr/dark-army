@@ -114,6 +114,7 @@ struct Probe: Decodable {
         case "questionGone": return .questionGone(sessionId: id, questionId: extra)
         case "replyHold": return .replyHold(sessionId: id, questionId: extra)
         case "planApproved": return .planApproved(cardId: id, digest: extra)
+        case "magpieSent": return .magpieSent(sendId: id)
         case "queueItem":
             // `extra` is the wanted end; an `id` with commas is a group's members.
             return id.contains(",")
@@ -199,6 +200,31 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
                                        authorised: false)
                 bind(step, r.id)
             }
+        case "magpiePress":
+            // A link the way the phone queues it: its own scope, and the
+            // effect only where the section takes a send id.
+            let fields = ["url": step["url"] ?? "", "send_id": step["sendId"] ?? ""]
+            let action = PhoneActions.magpieAdd
+            let scope = ReceiptLedger.magpieScope(action: action, fields: fields) ?? "none"
+            var effect = ReceiptLedger.effect(for: action, fields: fields, scope: scope)
+            if let snap = snapshot {
+                effect = ReceiptLedger.magpieBaseline(effect, action: action,
+                                                      fields: fields, in: snap)
+            }
+            let dup = ReceiptLedger.duplicate(action: action, scope: scope,
+                                              fields: fields, in: ledger.receipts)
+            print("DUPPRESS:\(step["as"] ?? "") \(dup)")
+            print("WAYPRESS:\(step["as"] ?? "") \(ReceiptLedger.magpieOnItsWay(fields["url"] ?? "", in: ledger.receipts))")
+            if !dup {
+                let r = ledger.enqueue(action: action, scope: scope, fields: fields,
+                                       effect: effect, pairingToken: "p",
+                                       authorised: false)
+                bind(step, r.id)
+            }
+        case "replays":
+            if let r = ledger.receipts.first(where: { $0.id == id(step) }) {
+                print("NEVER:\(step["ref"] ?? "") \(ReceiptLedger.neverReplays(r))")
+            }
         case "sendNext":
             // The one ordered sender's pick; marked as going out.
             let next = ReceiptLedger.nextSendable(in: ledger.receipts, pairingToken: "p",
@@ -216,7 +242,8 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
             bind(step, r.id)
         case "markSending": ledger.markSending(id(step))
         case "accept":
-            ledger.accept(id(step), revision: step["revision"].flatMap(Int.init))
+            ledger.accept(id(step), revision: step["revision"].flatMap(Int.init),
+                          now: step["now"].flatMap(Double.init) ?? Date().timeIntervalSince1970)
             ledger.answeredInPart(id(step), detail: step["detail"] ?? "")
         case "grewWords":
             print("WORDS4:\(step["attempts"] ?? "") \(ReceiptLedger.groupGrewWords(attempts: Int(step["attempts"] ?? "") ?? 0))")
@@ -232,7 +259,8 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
         case "refuse":
             ledger.refuse(id(step), detail: step["detail"] ?? "",
                           surfaced: step["surfaced"] == "1",
-                          refusal: step["refusal"] ?? "")
+                          refusal: step["refusal"] ?? "",
+                          now: step["now"].flatMap(Double.init) ?? Date().timeIntervalSince1970)
         case "holdOff": ledger.holdOff(id(step))
         case "gaveUp": ledger.gaveUp(id(step), why: step["why"] ?? ReceiptLedger.gaveUpLine)
         case "faceNeeded": ledger.gaveUp(id(step), why: ReceiptLedger.faceNeededLine)
@@ -251,7 +279,13 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
             }
         case "read": ledger.read(id(step))
         case "releaseHolds": ledger.releaseHolds()
-        case "settled": if let snap = snapshot { ledger.settled(against: snap) }
+        case "settled":
+            if let snap = snapshot {
+                ledger.settled(
+                    against: snap,
+                    askedAt: step["askedAt"].flatMap(Double.init) ?? .greatestFiniteMagnitude,
+                    now: step["now"].flatMap(Double.init) ?? Date().timeIntervalSince1970)
+            }
         case "settledOn":
             if let data = step["later"]?.data(using: .utf8),
                let later = try? JSONDecoder().decode(Snapshot.self, from: data) {
@@ -264,7 +298,8 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
             return ["name": name, "state": r.state.rawValue, "authorised": r.authorised,
                     "heldUntil": r.heldUntil, "attempts": r.attempts,
                     "createdAt": r.createdAt, "lastError": r.lastError, "statusWord": r.statusWord,
-                    "scope": r.scope, "subject": r.subject, "effect": "\(r.effect)"]
+                    "scope": r.scope, "subject": r.subject, "effect": "\(r.effect)",
+                    "landedStamp": r.landedStamp]
         }
         let data = try! JSONSerialization.data(withJSONObject: rows)
         print("LEDGER " + String(decoding: data, as: UTF8.self))
@@ -878,7 +913,7 @@ def test_a_reply_on_a_row_that_keeps_waiting_closes_done_after_the_hold(queue_bi
     out = _run(queue_bin, {"receipts": rows, "now": 1000.5 + 10})
     assert out["HOLD"] == "1,1,0"
     receipts = _text("Receipts.swift")
-    settled = _block(receipts, "    func settled(against snapshot: Snapshot)", 900)
+    settled = _block(receipts, "    func settled(against snapshot: Snapshot,", 1100)
     assert "|| Self.holdExpired(receipts[index], now: now)" in settled
     assert "static let replyHold: TimeInterval = 10" in receipts
 
@@ -1035,7 +1070,7 @@ def test_a_successful_poll_releases_the_transport_backoff(queue_bin):
     assert rows["sent"]["state"] == "sent" and rows["sent"]["heldUntil"] == 0
     assert rows["stuck"]["state"] == "stuck" and rows["stuck"]["heldUntil"] > 0
     client = _text("Client.swift")
-    for site in [i for i in range(len(client)) if client.startswith("receipts.settled(against: snapshot)", i)]:
+    for site in [i for i in range(len(client)) if client.startswith("receipts.settled(against: snapshot,", i)]:
         assert "receipts.releaseHolds()" in client[site - 400:site], "released before settled"
 
 
@@ -1432,7 +1467,7 @@ def test_a_new_press_replaces_the_failed_one(queue_bin):
     assert set(rows) == {"o", "b"}
 
 
-@pytest.mark.parametrize("listed,state", [([], "done"), ([{"id": "1"}], "stuck")])
+@pytest.mark.parametrize("listed,state", [([], "done"), ([{"id": "1"}], "accepted")])
 def test_no_longer_waiting_is_done_only_when_the_item_is_gone(
         queue_bin, listed, state):
     _, rows = _queue_run(queue_bin, [
@@ -1441,6 +1476,45 @@ def test_no_longer_waiting_is_done_only_when_the_item_is_gone(
          "detail": "that question is no longer waiting"},
         {"op": "settled"}], _queue_snapshot(*listed))
     assert rows["a"]["state"] == state
+
+
+def test_a_lost_reply_fails_only_on_a_picture_asked_for_afterwards(queue_bin):
+    refused = [_press("a", "1", option="1"), {"op": "markSending", "ref": "a"},
+               {"op": "refuse", "ref": "a", "now": "1000",
+                "detail": "that question is no longer waiting"}]
+    listed = _queue_snapshot({"id": "1"})
+    for asked in ("0", "999"):
+        _, rows = _queue_run(queue_bin, refused + [
+            {"op": "settled", "askedAt": asked, "now": "1100"}], listed)
+        assert rows["a"]["state"] == "accepted", asked
+    _, rows = _queue_run(queue_bin, refused + [
+        {"op": "settled", "askedAt": "1050", "now": "1100"}], listed)
+    assert rows["a"]["state"] == "stuck"
+    assert rows["a"]["lastError"].startswith("The Mac still lists this question")
+    assert rows["a"]["statusWord"] == "STUCK"
+
+
+def test_a_second_option_on_a_lost_reply_is_a_duplicate(queue_bin):
+    out, rows = _queue_run(queue_bin, [
+        _press("a", "1", option="1"), {"op": "markSending", "ref": "a"},
+        {"op": "refuse", "ref": "a",
+         "detail": "that question is no longer waiting"},
+        _press("b", "1", option="2")])
+    assert out["DUPPRESS:b"] == "true" and set(rows) == {"a"}
+
+
+@pytest.mark.parametrize("sends,state", [(1, "stuck"), (2, "accepted")])
+def test_a_group_refusal_waits_only_on_a_resend(queue_bin, sends, state):
+    """On a first send nothing went out, so the press fails at once."""
+    script = [{"op": "queuePress", "as": "g", "group": "G"},
+              {"op": "markSending", "ref": "g"}]
+    if sends == 2:
+        script += [{"op": "holdOff", "ref": "g"},
+                   {"op": "markSending", "ref": "g"}]
+    script.append({"op": "refuse", "ref": "g",
+                   "detail": "nothing in that group can be answered together"})
+    _, rows = _queue_run(queue_bin, script, _group("1", "2"))
+    assert (rows["g"]["attempts"], rows["g"]["state"]) == (sends, state)
 
 
 def test_the_queue_list_names_no_scope_as_a_subject(queue_bin):
@@ -1595,3 +1669,94 @@ def test_a_failed_group_closes_once_none_of_its_questions_is_listed(
         {"op": "accept", "ref": "g", "detail": "answered 1; no terminal"},
         {"op": "settledOn", "later": later}], _group("1", "2"))
     assert rows["g"]["state"] == state
+
+
+# --- a link sent to Magpie ---------------------------------------------------------
+
+
+def _magpie_snapshot(*ids: str, takes: bool = True, enabled: bool = True,
+                     section: bool = True) -> str:
+    if not section:
+        return json.dumps({"generated_at": 5})
+    return json.dumps({"generated_at": 5, "magpie": {
+        "supported": True, "enabled": enabled, "installed": True,
+        "takes_send_id": takes,
+        "sends": [{"id": "s-" + i, "send_id": i, "url": "https://x.example/" + i,
+                   "state": "waiting"} for i in ids]}})
+
+
+def _link(name: str, send_id: str) -> dict:
+    return {"op": "magpiePress", "as": name, "sendId": send_id,
+            "url": "https://x.example/" + send_id}
+
+
+def test_two_links_have_two_scopes_and_go_in_order(queue_bin):
+    out = _run(queue_bin, {"script": [
+        _link("a", "one"), _link("b", "two"),
+        {"op": "sendNext", "as": "first"}, {"op": "sendNext", "as": "second"},
+    ], "snapshot": _magpie_snapshot()})
+    rows = {r["name"]: r for r in json.loads(out["LEDGER"])}
+    assert (rows["a"]["scope"], rows["b"]["scope"]) == ("magpie:one", "magpie:two")
+    assert out["DUPPRESS:a"] == "false" and out["DUPPRESS:b"] == "false"
+    assert out["SENT:first"] == "magpie:one"
+    assert out["SENT:second"] == "magpie:two"
+    assert rows["a"]["subject"] == ""
+
+
+def test_the_same_link_already_on_its_way_is_named(queue_bin):
+    out = _run(queue_bin, {"script": [
+        _link("a", "one"),
+        {"op": "magpiePress", "as": "b", "sendId": "two",
+         "url": "https://x.example/one"},
+    ], "snapshot": _magpie_snapshot()})
+    assert out["WAYPRESS:a"] == "false" and out["WAYPRESS:b"] == "true"
+
+
+@pytest.mark.parametrize("takes,replays_never", [(True, "false"), (False, "true")])
+def test_a_lost_reply_is_resent_only_where_the_mac_knows_the_id(
+        queue_bin, takes, replays_never):
+    out = _run(queue_bin, {"script": [
+        _link("a", "one"), {"op": "markSending", "ref": "a"},
+        {"op": "holdOff", "ref": "a"}, {"op": "replays", "ref": "a"},
+    ], "snapshot": _magpie_snapshot(takes=takes)})
+    assert out["NEVER:a"] == replays_never
+
+
+@pytest.mark.parametrize("kwargs,landed", [
+    ({"ids": ["one"]}, True),
+    ({"ids": ["two"]}, False),
+    ({"ids": [], "section": False}, False),
+    ({"ids": ["one"], "enabled": False}, False),
+])
+def test_a_link_lands_by_its_id(queue_bin, kwargs, landed):
+    ids = kwargs.pop("ids")
+    out = _run(queue_bin, {"probe": {"effect": "magpieSent", "id": "one"},
+                           "snapshot": _magpie_snapshot(*ids, **kwargs)})
+    assert out["LANDED"] == ("true" if landed else "false")
+    assert out["EVIDENCE"] == out["LANDED"]
+
+
+def test_past_the_window_a_link_stops(queue_bin):
+    out = _run(queue_bin, {"script": [
+        _link("a", "one"),
+        {"op": "staleStop", "ref": "a", "now": str(time.time() + 1000)},
+    ], "snapshot": _magpie_snapshot()})
+    assert "Too long ago" in out["STALE:a"]
+
+
+def test_an_accepted_link_never_goes_stuck(queue_bin):
+    """It reached the Mac: drawn as Sent, never as a failure to try again."""
+    out = _ledger(queue_bin, [
+        _link("a", "one"), {"op": "markSending", "ref": "a"},
+        {"op": "accept", "ref": "a"},
+        {"op": "settledOn", "later": _magpie_snapshot("one")},
+    ], snapshot=_magpie_snapshot())
+    assert out["a"]["state"] == "done"
+
+
+def test_a_given_up_link_the_mac_lists_closes_done(queue_bin):
+    out = _ledger(queue_bin, [
+        _link("a", "one"), {"op": "gaveUp", "ref": "a"},
+        {"op": "settledOn", "later": _magpie_snapshot("one")},
+    ], snapshot=_magpie_snapshot())
+    assert out["a"]["state"] == "done"

@@ -182,6 +182,20 @@ class ReviewVerbsMixin:
                 return rec
         return None
 
+    @staticmethod
+    def _review_app_title(rec: dict) -> str:
+        """What the Claude app calls a run's session: the words Needs you
+        and the row use, with the project so a list of them reads apart."""
+        project = str(rec.get("project") or "").strip()
+        mode = str(rec.get("mode") or "")
+        if mode == deploys.MODE:
+            version = str(rec.get("release_version") or "").strip()
+            words = " ".join(w for w in (
+                project, f"v{version}" if version else "") if w)
+            return f"Deploy: {words}" if words else "Deploy"
+        head = "Merge" if mode == branch_merges.MODE else "Review"
+        return f"{head} · {project}" if project else head
+
     def _review_run_name(self, run_id: str) -> str:
         """What an unnamed session a run opened is called: `Deploy: <project>
         v<version>` (the version only when the deploy carries one), `Merge
@@ -389,10 +403,12 @@ class ReviewVerbsMixin:
                 canonical, str(tool), "review")
             argv = dispatch.with_fallback(dispatch.argv_for(
                 str(tool), executable, text, rv_model, rv_effort), rv_fallback)
+            title = self._review_app_title(rec)
             self._note_launch_plan(
                 origin.stamp("review", run_id), slot="review",
                 model=rv_model, effort=rv_effort, fallback=rv_fallback,
-                picked=rv_picked, provider=str(tool))
+                picked=rv_picked, provider=str(tool), launch_name=title)
+            argv = dispatch.with_session_name(str(tool), argv, title)
             # Which Claude account the review runs on; Codex and Grok come
             # back untouched (`docs/launch-accounts.md`).
             argv, _account = await self._account_wrap(str(tool), argv)

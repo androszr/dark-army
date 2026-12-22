@@ -61,10 +61,10 @@ class WorkMixin:
                 [n["session_id"] for n in self._notification_snapshot()],
                 cards, self.inbox_snapshot()["acks"],
                 (mission,) if mission else (), self.chief_queue_awake())
-            coordinating = {
-                str(cid): {"label": str(rec.get("label") or "")}
-                for cid, rec in (self._chief_state().get("coordinating")
-                                 or {}).items()}
+            # The board's own reading of who follows a card (`lead_label`):
+            # a record of a tab that is gone, or past its time, names nobody.
+            coordinating = {cid: {"label": label} for cid, label
+                            in self._compose_card_leads().items()}
             diary = self.__dict__.get("_event_log")
             merged = next(
                 (e.get("ts") for e in diary.recent(limit=bearings.MAX_EVENTS)

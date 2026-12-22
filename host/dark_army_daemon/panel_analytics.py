@@ -75,7 +75,7 @@ REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
 #: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
-#: The Chief Agent's four quick buttons after Status & next
+#: The Chief Agent's four phrases after Status & next, listed on "/"
 #: (`chief.CHIEF_CHIPS`, pinned by `test_comm_rules.py`).
 CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
 
@@ -170,7 +170,9 @@ PANEL_EVENTS: dict = {
                            "verbs": (0, 100)},
     "card_verb_pressed": {"verb": _set(CARD_VERBS), "via": _set(CARD_VIA),
                           "column": _COLUMN,
-                          "card_source": _set(CARD_SOURCES)},
+                          "card_source": _set(CARD_SOURCES),
+                          # With `verb=done`: the card's `being_worked`.
+                          "working": bool},
     "board_filter_changed": {"facet": _set(FILTER_FACETS),
                              "value": _set(FILTER_VALUES), "on": bool,
                              "active": (0, 20)},

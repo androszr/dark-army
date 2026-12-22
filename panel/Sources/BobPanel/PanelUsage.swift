@@ -243,17 +243,20 @@ final class PanelUsage {
     // MARK: verbs and keys
 
     /// A card verb was **sent** (never armed or cancelled).
+    /// `working` is the card's `being_worked`, sent with Done alone.
     func cardVerb(_ verb: CardVerb, via: CardVia, column: String?,
-                  source: String = "") {
+                  source: String = "", working: Bool? = nil) {
         if via == .cardWindow, cardStart != nil { cardVerbs += 1 }
-        track("card_verb_pressed", [
+        var properties: [String: Any] = [
             "verb": verb.rawValue,
             "via": via.rawValue,
             "column": PanelUsageRules.column(column),
             // Who added the card (`BoardFacets.eventSource`): `card_source`,
             // because the wrapper's own `source` property is the surface.
             "card_source": BoardFacets.eventSource(source),
-        ])
+        ]
+        if verb == .done, let working { properties["working"] = working }
+        track("card_verb_pressed", properties)
     }
 
     /// An agent verb was sent. `via` is the key or the palette when one

@@ -1510,7 +1510,7 @@ def test_codex_question_and_marker_bounds_reuse_shared_limits(tmp_path):
     record = _parity_rollout(tmp_path, [
         _parity_message('Output <!-- bob-tldr: ' + 'a' * 500 + ' --> <!-- bob-actions: ' + 'b' * 50 + ' | Yes -->'),
         _parity_call('request_user_input', arguments={'questions': [{
-            'question': 'q' * 2000, 'options': [{'label': 'o' * 500}]}]}),
+            'question': 'q' * 2000, 'options': [{'label': 'o' * 900}]}]}),
     ])
     assert len(record.stats.last_summary) == ss.MAX_SUMMARY_CHARS
     assert record.stats.last_actions == []  # one overlong label refuses the whole offer
