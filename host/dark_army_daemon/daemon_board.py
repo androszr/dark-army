@@ -11024,7 +11024,7 @@ class BoardVerbsMixin:
             # A Lead Agents terminal (main, extra or the Chief Agent's): it
             # is spawned with its own minted id and recorded pty handle and
             # is never a card's or a helper's session. `adhoc_guard`'s
-            # the lead-tab guard lets one start while a launch is binding, so
+            # lead-tab bypass lets one start while a launch is binding, so
             # this is what keeps it from being taken for that launch. The
             # stamp only ever excludes; it grants nothing.
             return "no"
