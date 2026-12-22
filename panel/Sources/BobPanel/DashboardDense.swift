@@ -70,8 +70,10 @@ enum DashboardDense {
         let needs = waiting > 0 ? "› Answer"
             : elsewhere > 0 ? "+\(elsewhere) elsewhere" : "nothing waiting"
         // The figure is one day's (or the live sessions'), never the
-        // sparkline's total.
-        let spendLine = spend.empty ? "not measured yet" : spend.live ? "live only"
+        // sparkline's total. While today's records are unread, or nothing is
+        // composed yet, the tile says so instead.
+        let spendLine = spend.line == "still counting" ? spend.line
+            : spend.empty ? "not measured yet" : spend.live ? "live only"
             : spend.bars.count > 1 ? "today · \(spend.bars.count)d" : "today"
         let working = "\(sessions) session\(sessions == 1 ? "" : "s") · "
             + "\(helpers) helper\(helpers == 1 ? "" : "s")"

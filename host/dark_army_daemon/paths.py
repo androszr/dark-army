@@ -149,6 +149,9 @@ SHUNT_LEDGER_DIR = STATE_DIR / "shunt"
 # state), this only ever grows — and it outlives the Claude Code transcripts it
 # is partly derived from, which are pruned after about a month.
 HISTORY_PATH = STATE_DIR / "history.db"
+# The dashboard's last composed spend figure (spend_today.py), shown for the
+# seconds after a start before the history store is open. Only a cache.
+SPEND_LAST_PATH = STATE_DIR / 'spend-last.json'
 # When each project's cards were last grouped into epics, and what that did
 # (card_epics.RegroupLedger). Names project roots, so it is in _PRIVATE_FILES.
 EPIC_REGROUP_PATH = STATE_DIR / 'epic-regroup.json'
@@ -259,6 +262,9 @@ CHIEF_LINES_PATH = STATE_DIR / "chief-lines.json"
 # missing or damaged file reads as empty. A card's item is derived from the
 # board and never written.
 CHIEF_QUEUE_PATH = STATE_DIR / "chief-queue.json"
+# The last twenty links sent to Magpie (daemon_magpie.py): links, note titles
+# and states, so it is in `_PRIVATE_FILES`; missing or damaged reads empty.
+MAGPIE_SENDS_PATH = STATE_DIR / "magpie-sends.json"
 # The last successful Rebuild & restart (rebuild_state.py): when it started and
 # when it finished, written by the menu-bar app just before it restarts, so the
 # fresh daemon can say the rebuild landed. It also holds the last phone press's
@@ -423,6 +429,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name,
+                  SPEND_LAST_PATH.name,
                   LOCAL_USAGE_PATH.name,
                   ROUTER_SETTINGS_PATH.name,
                   "decisions.db", "decisions.db-wal", "decisions.db-shm",
@@ -483,6 +490,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # line is typed or handed back, like `steer_queue`.
                   CHIEF_LINES_PATH.name,
                   CHIEF_QUEUE_PATH.name,
+                  # The saved Magpie sends (daemon_magpie.py): links a
+                  # person sent from the phone.
+                  "magpie-sends.json",
                   # Review runs' records (review_run.py): project roots and
                   # broker handles, so the same ring.
                   "review-runs.json",

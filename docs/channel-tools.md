@@ -364,7 +364,10 @@ they did not have:
   as `board_propose_request`. Pinned by `host/tests/test_analytics_review.py`.
 
 - `dark_army_queue_ask` and `dark_army_delegate` — the Chief Agent's alone
-  (`docs/chief-agent.md`, *The question queue*). `queue_ask` also takes
+  (`docs/chief-agent.md`, *The question queue*). An option holds 400
+  characters, name and explanation together (`QUEUE_OPTION_CHARS`, pinned to
+  `chief.OPTION_CHARS`); a longer one is refused by number, never cut by the
+  channel. `queue_ask` also takes
   `ready` (`design`, `plan`, `merge`), `link` (https) and `card_id` for
   something finished that waits on the person's pick, accepted once.
   `delegate` also takes `answers_question` (a queued question's first words):

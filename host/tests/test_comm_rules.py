@@ -109,6 +109,10 @@ if input.mode == "line" {
 } else if input.mode == "chip_label" {
     out["label"] = CommRules.chipLabel(for: input.text!) ?? NSNull()
     out["chiefChips"] = CommRules.chiefChips.map { [$0.key, $0.label, $0.question] }
+} else if input.mode == "phrase_query" {
+    out["query"] = CommRules.phraseQuery(in: input.text!) ?? NSNull()
+} else if input.mode == "chief_phrases" {
+    out["labels"] = CommRules.chiefPhrases(matching: input.text!).map { $0.label }
 } else if input.mode == "mission_row" {
     out["isMissionRow"] = CommRules.isMissionRow(
         sessionId: input.sessionId!, originBy: input.originBy!,
@@ -525,16 +529,38 @@ def test_the_chief_chips_are_the_hosts_word_for_word():
     assert "Tidy main" not in region and "Speed up" not in region
 
 
-def test_the_chief_row_fits():
-    region = _shared(PANEL_FILE)
-    labels = re.findall(r'\(key: "[a-z]+", label: "([^"]+)", question:', region)
-    labels.insert(0, "Status & next") if "Status & next" not in labels else None
-    assert len(labels) == 5 and labels[0] == "Status & next"
-    assert sum(len(label) for label in labels) <= 34
+@pytest.mark.parametrize("draft,query", [
+    ("/", ""), ("/le", "le"),
+    ("", None), ("go", None), (" /", None), ("/le ", None), ("/a b", None),
+    ("/\n", None),
+])
+def test_the_phrase_list_opens_only_on_a_lone_slash_word(probe, draft, query):
+    assert probe({"mode": "phrase_query", "text": draft})["query"] == query
+
+
+@pytest.mark.parametrize("query,labels", [
+    ("", ["Status & next", "Go", "Fix it", "Leads?", "Lineup"]),
+    ("l", ["Leads?", "Lineup"]),
+    ("LI", ["Lineup"]),
+    ("n", ["Status & next"]),
+    ("it", ["Fix it"]),
+    ("zz", []),
+])
+def test_typing_narrows_the_phrases_by_the_start_of_a_word(probe, query, labels):
+    assert probe({"mode": "chief_phrases", "text": query})["labels"] == labels
+
+
+def test_no_row_of_phrases_stands_above_either_box():
+    """The row is gone from both apps; both offer the phrases on "/"."""
     mac = (REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift").read_text()
-    assert "var chiefRow" in mac and "ScrollView(.horizontal" in mac.split("var chiefRow", 1)[1][:400]
     phone = COMM_VIEW.read_text()
-    assert "var chiefRow" in phone and "ScrollView(.horizontal" in phone.split("var chiefRow", 1)[1][:400]
+    for text in (mac, phone):
+        assert "chiefRow" not in text
+        assert "CommRules.chiefPhrases(matching:" in text
+        assert "CommRules.phraseQuery(in: draft)" in text
+    # The generic row stays for Lead Agents alone.
+    assert "messageCount: hasMessages ? 1 : 0), chips, !chief {" in mac
+    assert "if !chief, CommRules.showsChips(" in phone
 
 
 def test_chip_label_relabels_only_exact_lines(probe):
@@ -555,19 +581,30 @@ def test_chip_label_relabels_only_exact_lines(probe):
     assert label("Proceed with your recommendation") is None
 
 
-def test_the_status_button_is_drawn_only_in_the_chief_agents_chat():
+def test_the_phrases_are_offered_only_in_the_chief_agents_chat():
     mac_path = REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift"
     mac = mac_path.read_text()
-    assert "if chief { chiefRow }" in mac
+    offer = mac[mac.index("private var chiefPhraseRows"):]
+    offer = offer[:offer.index("\n    }\n")]
+    assert "guard chief, canAsk" in offer
     assert "a.chief == b.chief" in mac and "l.chief == r.chief" in mac
-    assert 'PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])' in mac
-    assert 'PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])' in mac
+    send = mac[mac.index("private func sendPhrase("):]
+    send = send[:send.index("\n    }\n")]
+    assert "canAsk" in send and "CommRules.phraseQuery(in: draft) != nil" in send
+    assert "press(chip.question)" in send and "CommDrafts.set(session, \"\")" in send
+    assert "comm_completion_used" not in send
+    assert 'PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])' in send
+    assert 'PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])' in send
     assert "CommRules.chipLabel(for:" in mac
     rail = (REPO / "panel" / "Sources" / "BobPanel" / "CommRail.swift").read_text()
     assert "chief: extra?.chief == true," in rail
     phone = COMM_VIEW.read_text()
-    assert "if chief {\n                chiefRow" in phone
-    assert "press(chip.question)" in phone
+    listed = phone[phone.index("private var offeredPhrases"):]
+    listed = listed[:listed.index("\n    }\n")]
+    assert "guard chief, CommRules.canAsk(status: status)" in listed
+    pick = phone[phone.index("private func pickPhrase("):]
+    pick = pick[:pick.index("\n    }\n")]
+    assert pick.index('draft = ""') < pick.index("press(question)")
     chat = (REPO / "ios" / "BobPhone" / "CommChatView.swift").read_text()
     assert "CommRules.chipLabel(for:" in chat
 

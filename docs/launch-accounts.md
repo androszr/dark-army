@@ -227,6 +227,15 @@ Army's rows and tab titles read as before, and a `/rename` still wins. A
 session with `--name` may get no `ai-title` from Claude Code, and then Dark
 Army writes its own title as it does for any session without one.
 
+## History and the spending figure
+
+The transcript scan reads every added account's `<config_dir>/projects` beside
+`~/.claude/projects`, so History, the insights, skill costs and the
+dashboard's figure for today count the work done on every account. A turn is
+unique by its `message_id`, so a conversation moved between accounts counts
+once. The figure is kept in `spend-last.json` for the seconds after a start;
+while today's files are unread it is marked still counting.
+
 ## Attribution
 
 A session belongs to the account whose folder its transcript sits under
