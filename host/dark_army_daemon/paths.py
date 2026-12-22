@@ -259,6 +259,9 @@ CHIEF_LINES_PATH = STATE_DIR / "chief-lines.json"
 # missing or damaged file reads as empty. A card's item is derived from the
 # board and never written.
 CHIEF_QUEUE_PATH = STATE_DIR / "chief-queue.json"
+# The last twenty links sent to Magpie (daemon_magpie.py): links, note titles
+# and states, so it is in `_PRIVATE_FILES`; missing or damaged reads empty.
+MAGPIE_SENDS_PATH = STATE_DIR / "magpie-sends.json"
 # The last successful Rebuild & restart (rebuild_state.py): when it started and
 # when it finished, written by the menu-bar app just before it restarts, so the
 # fresh daemon can say the rebuild landed. It also holds the last phone press's
@@ -483,6 +486,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # line is typed or handed back, like `steer_queue`.
                   CHIEF_LINES_PATH.name,
                   CHIEF_QUEUE_PATH.name,
+                  # The saved Magpie sends (daemon_magpie.py): links a
+                  # person sent from the phone.
+                  "magpie-sends.json",
                   # Review runs' records (review_run.py): project roots and
                   # broker handles, so the same ring.
                   "review-runs.json",

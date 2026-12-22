@@ -16,6 +16,7 @@ states and note titles only.
 from __future__ import annotations
 
 import json
+import math
 import os
 import plistlib
 import re
@@ -48,6 +49,9 @@ SEND_STALE_SECONDS = 120
 SKEW_SECONDS = 5
 SEND_WINDOW_SECONDS = 600
 KEEP = 20
+MAX_SEND_ID_CHARS = 64
+SENDS_VERSION = 1
+SENDS_MAX_BYTES = 1_000_000
 
 OFF_DETAIL = "Magpie is switched off in Dark Army's Settings on the Mac."
 MISSING_DETAIL = "Magpie is not installed on this Mac."
@@ -348,3 +352,69 @@ def send_state(link: str, held: bool, jobs: list,
     if mapped is None:
         return "running", title, "Magpie is working on it."
     return mapped[0], title, mapped[1]
+
+
+# --- the send id and the saved sends -----------------------------------------
+
+_SEND_ID = re.compile(r"[A-Za-z0-9-]{1,%d}\Z" % MAX_SEND_ID_CHARS)
+_SAVED_TEXT = ("id", "send_id", "url", "at", "state", "title", "detail",
+               "magpie_id")
+
+
+def validate_send_id(value) -> str:
+    """The id a phone minted for one link, or `""` when it is not one."""
+    if isinstance(value, str) and _SEND_ID.match(value):
+        return value
+    return ""
+
+
+def _finite(value) -> float:
+    """A saved age as a finite number, else 0.0: a huge integer overflows,
+    and NaN or infinity would never age out."""
+    if not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        number = float(value)
+    except OverflowError:
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
+def sends_document(rows: list) -> dict:
+    """What is kept across a restart: named keys only, so the monotonic
+    stamp and the in-flight mark never reach the file."""
+    kept = []
+    for row in rows[:KEEP]:
+        out = {k: row[k] for k in _SAVED_TEXT if isinstance(row.get(k), str)}
+        out["since"] = row.get("since")
+        kept.append(out)
+    return {"version": SENDS_VERSION, "sends": kept}
+
+
+def encode_sends(rows: list) -> str:
+    return json.dumps(sends_document(rows))
+
+
+def decode_sends(text: str) -> list:
+    """The saved rows; a damaged or newer file reads empty, and a row with no
+    id, link or state is dropped."""
+    try:
+        doc = json.loads(text)
+    except (ValueError, RecursionError):
+        return []
+    if not isinstance(doc, dict) or doc.get("version") != SENDS_VERSION:
+        return []
+    rows = doc.get("sends")
+    if not isinstance(rows, list):
+        return []
+    out = []
+    for raw in rows:
+        if not isinstance(raw, dict):
+            continue
+        row = {k: raw[k] if isinstance(raw.get(k), str) else ""
+               for k in _SAVED_TEXT}
+        if not (row["id"] and row["url"] and row["state"]):
+            continue
+        row["since"] = _finite(raw.get("since"))
+        out.append(row)
+    return out[:KEEP]
