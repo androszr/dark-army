@@ -263,8 +263,43 @@ struct DashShowAll: View {
     }
 }
 
+/// The bottom row's two boxes, two thirds and one third
+/// (`DashboardDense.thirds`). Asked for no particular width it answers with
+/// its least one, so `ViewThatFits` drops to one above the other in a narrow
+/// pane instead of spilling sideways.
+struct DashThirds: Layout {
+    private func widths(_ proposal: ProposedViewSize) -> (total: CGFloat, parts: [CGFloat]) {
+        let least = DashboardDense.thirdsMinWidth
+        let asked = proposal.width ?? least
+        let total = asked.isFinite ? max(asked, least) : least
+        let parts = DashboardDense.thirds(total)
+        return (total, [parts.machine, parts.third])
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        let (total, parts) = widths(proposal)
+        let height = zip(subviews, parts).map { view, width in
+            view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }.max() ?? 0
+        return CGSize(width: total, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        var x = bounds.minX
+        for (view, width) in zip(subviews, widths(ProposedViewSize(
+            width: bounds.width, height: nil)).parts) {
+            view.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + DashboardDense.rowGap
+        }
+    }
+}
+
 /// The column beside the Map: what needs the person, what is being worked
-/// on and what just landed. Its natural height, no scroll of its own.
+/// on, what just landed and the usage limits. Its natural height, no scroll
+/// of its own.
 struct DashboardStack: View {
     let needs: [InboxItem]
     let underWay: [BoardCard]
@@ -276,6 +311,10 @@ struct DashboardStack: View {
     let onCardVerb: (BoardCard, CardActionWeight.Verb) -> Void
     /// Whether Dark Army may start sessions; off, no row offers Start.
     var dispatchEnabled = true
+    /// The usage dials, built by the dashboard; nil draws no limits block.
+    var limits: AnyView? = nil
+    /// "all projects" after the limits' title while the page is narrowed.
+    var limitsTag: String? = nil
 
     static let needsCap = 4
     static let underWayCap = 3
@@ -294,12 +333,14 @@ struct DashboardStack: View {
                 ForEach(needs.prefix(waiting.rows)) { item in
                     DashNeedsRow(item: item, face: face(item.sessionId), onOpen: onOpenItem)
                 }
+            } trailing: {
                 DashShowAll(total: needs.count, cap: Self.needsCap, expanded: $needsExpanded)
             }
             section("under way", count: underWay.count, empty: "nothing in progress") {
                 ForEach(underWay.prefix(working.rows)) { card in
                     DashUnderWayRow(card: card, face: face(card.sessionId), onVerb: onCardVerb)
                 }
+            } trailing: {
                 DashShowAll(total: underWay.count, cap: Self.underWayCap,
                             expanded: $underWayExpanded)
             }
@@ -309,16 +350,33 @@ struct DashboardStack: View {
                     DashLandedRow(card: card, dispatchEnabled: dispatchEnabled, onVerb: onCardVerb)
                 }
             }
+            if let limits {
+                box {
+                    header("limits") {
+                        if let limitsTag {
+                            Text(limitsTag).font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                        }
+                    }
+                    limits
+                }
+            }
         }
     }
 
     private func section<Rows: View>(_ title: String, count: Int, empty: String,
                                      @ViewBuilder rows: () -> Rows) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text("> " + title).font(Theme.mono(11, weight: .bold))
-                    .foregroundStyle(Theme.phosphor)
+        section(title, count: count, empty: empty, rows: rows) { EmptyView() }
+    }
+
+    private func section<Rows: View, Trailing: View>(
+        _ title: String, count: Int, empty: String, @ViewBuilder rows: () -> Rows,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        box {
+            header(title) {
                 Text("\(count)").font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                Spacer(minLength: 0)
+                trailing()
             }
             if count == 0 {
                 Text(empty).font(Theme.mono(10)).foregroundStyle(Theme.dim)
@@ -326,9 +384,22 @@ struct DashboardStack: View {
                 rows()
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.rule, lineWidth: 1))
+    }
+
+    private func header<Rest: View>(_ title: String,
+                                    @ViewBuilder rest: () -> Rest) -> some View {
+        HStack(spacing: 6) {
+            Text("> " + title).font(Theme.mono(11, weight: .bold))
+                .foregroundStyle(Theme.phosphor)
+            rest()
+        }
+    }
+
+    private func box<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 2) { content() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.rule, lineWidth: 1))
     }
 }

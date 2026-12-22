@@ -11,19 +11,33 @@ enum DashboardDense {
     static let stripHeight: CGFloat = 56
     static let mapMinWidth: CGFloat = 420
     static let stackWidth: CGFloat = 408
-    /// The least the machine and using-this-Mac boxes are drawn at side by
-    /// side with the limits.
+    /// The least the machine and using-this-Mac boxes are drawn at.
     static let boxMinWidth: CGFloat = 240
     /// The least a strip cell is drawn at before the strip takes two lines.
     static let cellMinWidth: CGFloat = 150
-    static let limitsWidth: CGFloat = 324
     static let rowGap: CGFloat = 12
     static let pagePad: CGFloat = 16
     static let headlineHeight: CGFloat = 28
     /// A budget the tests check, never a frame on the Map or the stack.
-    static let mainRowHeight: CGFloat = 552
-    static let bottomRowHeight: CGFloat = 176
+    static let mainRowHeight: CGFloat = 576
+    static let bottomRowHeight: CGFloat = 156
     static let foldBudget: CGFloat = 868
+
+    // MARK: - the bottom row
+
+    /// The least width of the machine box in two thirds: two columns of
+    /// readings.
+    static let machineMinWidth: CGFloat = 480
+
+    /// The least the bottom row is set out side by side at.
+    static var thirdsMinWidth: CGFloat { machineMinWidth + rowGap + boxMinWidth }
+
+    /// The bottom row in three equal parts: the machine box takes two of
+    /// them and the gap between them, using this Mac the third.
+    static func thirds(_ width: CGFloat) -> (machine: CGFloat, third: CGFloat) {
+        let third = (width - 2 * rowGap) / 3
+        return (2 * third + rowGap, third)
+    }
 
     // MARK: - the strip
 
