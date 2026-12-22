@@ -1383,7 +1383,8 @@ HANDOFF_TOOL_NAME = tool_name("handoff_action")
 HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
                    "message", "answer", "pick", "close", "request_start",
-                   "unqueue", "deploy", "rebuild", "enroll", "unenroll", "setting")
+                   "unqueue", "deploy", "rebuild", "enroll", "unenroll", "setting",
+                   "delete_done", "hide_live")
 
 HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
@@ -1410,8 +1411,12 @@ HANDOFF_TOOL = {
         "the person's words quoted. enroll / unenroll take root. setting "
         "takes row (the id in brackets from GET /api/settings-list) and on "
         "for a switch; rows on the Security and Devices pages need "
-        "persons_word too. Never answers a permission prompt, merges by hand "
-        "or kills the pty broker."
+        "persons_word too. delete_done (deletes one project's finished "
+        "cards for good) and hide_live (only hides that project's rows in "
+        "Live, deleting nothing) both take root and persons_word; "
+        "delete_done also needs expected_count and expected_token, and a "
+        "call without the true ones is refused with them. Never answers a "
+        "permission prompt, merges by hand or kills the pty broker."
     ),
     "inputSchema": {
         "type": "object",
@@ -1433,6 +1438,13 @@ HANDOFF_TOOL = {
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
+            "expected_count": {"type": "integer", "minimum": 1,
+                               "description": "For delete_done: how many "
+                                              "finished cards."},
+            "expected_token": {"type": "string", "minLength": 64,
+                               "maxLength": 64,
+                               "description": "For delete_done: the token "
+                                              "the refusal gave."},
             "persons_word": {"type": "string", "maxLength": 300,
                              "description": "The person's words that asked "
                                             "for this, quoted."},
@@ -3015,7 +3027,8 @@ class ChannelServer:
             return self._tool_result("name one of the hand-off actions",
                                      is_error=True)
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
-                "text", "root", "row", "on", "persons_word")
+                "text", "root", "row", "on", "persons_word",
+                "expected_count", "expected_token")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         picks = args.get("picks")

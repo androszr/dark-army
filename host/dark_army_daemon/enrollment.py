@@ -271,6 +271,28 @@ def root_enrolled(cwd: str) -> str:
     return best
 
 
+def enrolled_owner(path: str) -> str:
+    """The longest enrolled root containing `path`, or "".
+
+    Which project a stored folder belongs to, for scoping a clear. Over
+    `enrolled_roots()` and `_contains`, never `root_enrolled` (tests patch
+    that name to an identity, so scoping built on it would prove nothing).
+    """
+    if not path:
+        return ""
+    try:
+        here = normalise(path)
+    except (OSError, ValueError):
+        return ""
+    if not here:
+        return ""
+    best = ""
+    for root in enrolled_roots():
+        if _contains(root, here) and len(root) > len(best):
+            best = root
+    return best
+
+
 def enrolled_label(cwd: str) -> str:
     """What to *call* the project `cwd` sits in: the basename of the longest
     enrolled root containing it, or "".

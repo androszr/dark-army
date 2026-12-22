@@ -56,6 +56,9 @@ enum ReceiptEffect: Codable, Equatable {
     case preference(key: String, want: String)
     /// The store-wide Done set should shortly differ from this count+token.
     case doneScopeChanged(count: Int, token: String)
+    /// One project's Done set should shortly differ from this count+token,
+    /// or be gone.
+    case doneProjectScopeChanged(root: String, count: Int, token: String)
     /// The prompt should shortly stop being listed for that session.
     case permissionGone(sessionId: String, requestId: String)
     /// The card should shortly carry **this** plan approval. The digest
@@ -241,7 +244,9 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.boardReset: return "Unlink a card"
         case PhoneActions.boardDelete: return "Delete a card"
         case PhoneActions.setBotAccess: return "Change the bot's access"
-        case PhoneActions.boardClearDone: return "Clear all done items"
+        case PhoneActions.boardClearDone:
+            return (fields["root"] ?? "").isEmpty
+                ? "Clear done in every project" : "Clear done in one project"
         case PhoneActions.boardDispatch: return "Start a card"
         case PhoneActions.boardRefine: return "Refine a card"
         case PhoneActions.boardRefineBatch: return "Refine several cards together"
@@ -874,6 +879,9 @@ final class ReceiptLedger: ObservableObject {
         switch effect {
         case .cardRevision, .doneScopeChanged, .replyHold, .none:
             return false
+        case .doneProjectScopeChanged:
+            // `.doneScopeChanged`'s shape, for one project.
+            return false
         case .cardMergeState, .cardReviewRunning:
             // Never dropped unsent: their "landed" reads the card's line and
             // verdict, which move for reasons that are not this press (a
@@ -943,6 +951,10 @@ final class ReceiptLedger: ObservableObject {
         case .doneScopeChanged(let count, let token):
             return snapshot.board.doneCount != count
                 || snapshot.board.doneClearToken != token
+        case .doneProjectScopeChanged(let root, let count, let token):
+            guard let scope = snapshot.board.doneScopes
+                .first(where: { $0.root == root }) else { return true }
+            return scope.count != count || scope.token != token
         case .permissionGone(let sessionId, let requestId):
             return !snapshot.permissions.contains {
                 $0.sessionId == sessionId && $0.requestId == requestId
@@ -1098,6 +1110,10 @@ final class ReceiptLedger: ObservableObject {
             }
             let token = fields["expected_done_token"] ?? ""
             if token.isEmpty { return .none }
+            if let root = fields["root"], !root.isEmpty {
+                return .doneProjectScopeChanged(root: root, count: count,
+                                                token: token)
+            }
             return .doneScopeChanged(count: count, token: token)
         default:
             return .none
