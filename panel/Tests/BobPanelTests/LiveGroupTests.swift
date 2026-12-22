@@ -38,7 +38,26 @@ final class LiveGroupTests: XCTestCase {
         XCTAssertEqual(LiveRules.age(0, now: 3_600), "today")
         XCTAssertEqual(LiveRules.age(0, now: 86_400 * 1.5), "1 day ago")
         XCTAssertEqual(LiveRules.age(0, now: 86_400 * 6), "6 days ago")
-        XCTAssertEqual(LiveRules.clearLabel(count: 3, armed: false), "Clear all (3)")
-        XCTAssertEqual(LiveRules.clearLabel(count: 3, armed: true), "Clear all 3 from Live?")
+        XCTAssertEqual(LiveRules.clearEveryLabel(count: 3, armed: false),
+                       "Clear every project (3)")
+        XCTAssertEqual(LiveRules.clearEveryLabel(count: 3, armed: true),
+                       "Hide all 3 from Live?")
+        XCTAssertEqual(LiveRules.clearProjectLabel("dark-army", count: 2,
+                                                   armed: false),
+                       "Clear dark-army (2)")
+        XCTAssertEqual(LiveRules.clearProjectLabel("dark-army", count: 2,
+                                                   armed: true),
+                       "Hide 2 of dark-army from Live?")
+    }
+
+    func testScopesDecodeAndDropABlankRoot() throws {
+        let b = try board("""
+        {"live": {"available": true, "cards": [],
+          "scopes": [{"root": "/w/a", "project": "a", "count": 2},
+                     {"root": "", "project": "x", "count": 1}]}}
+        """)
+        XCTAssertEqual(b.live.scopes.map(\.project), ["a"])
+        XCTAssertTrue(try board(#"{"live": {"available": true}}"#)
+            .live.scopes.isEmpty)
     }
 }

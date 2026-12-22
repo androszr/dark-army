@@ -371,3 +371,114 @@ async def test_the_desk_key_is_never_pressed_and_advanced_needs_the_word(
     assert not d.handoff_press_snapshot()
     assert (await d.handoff_action("lead-main", "setting", {
         "row": "send:rebuild", "persons_word": "rebuild"}))[0]
+
+
+# --- clearing finished cards for one project -------------------------------
+
+
+def _clearing(d, monkeypatch, root, members=2, token="a" * 64):
+    from dark_army_daemon import dispatch, enrollment
+    events, diary = _lead_on_handoff(d, monkeypatch)
+    norm = dispatch.normalise_root(str(Path(str(root)) / "proj"))
+    monkeypatch.setattr(enrollment, "enrolled_roots", lambda: {norm})
+    reading = {"root": norm, "project": "proj", "count": members,
+               "token": token, "live": 1, "retired": 0}
+    monkeypatch.setattr(d, "_done_project_reading",
+                        AsyncMock(return_value=reading), raising=False)
+    clear = AsyncMock(return_value=(True, members, "deleted"))
+    monkeypatch.setattr(d, "clear_done_cards", clear)
+    hide = AsyncMock(return_value=(True, "Hid 1 from Live for proj."))
+    monkeypatch.setattr(d, "clear_live", hide)
+    return norm, clear, hide, events
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["delete_done", "hide_live"])
+async def test_clearing_needs_a_hand_off_the_word_and_a_root(
+        daemon, monkeypatch, tmp_path, action):
+    d, _store = daemon
+    norm, clear, hide, _ = _clearing(d, monkeypatch, tmp_path)
+    full = {"root": norm, "persons_word": "clear it for dark army",
+            "expected_count": 2, "expected_token": "a" * 64}
+    ok, detail, _ = await d.handoff_action("lead-tab-no-handoff", action, full)
+    assert not ok and detail == hv.HANDOFF_REFUSAL
+    ok, detail, _ = await d.handoff_action(
+        "lead-main", action, {**full, "persons_word": ""})
+    assert not ok and detail == hv.WORD_REFUSAL
+    ok, detail, _ = await d.handoff_action(
+        "lead-main", action, {**full, "root": " "})
+    assert not ok and detail == hv.NO_ROOT_REFUSAL
+    assert clear.await_count == 0 and hide.await_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", ["expected_count", "expected_token"])
+async def test_delete_done_without_a_count_is_told_the_true_one(
+        daemon, monkeypatch, tmp_path, missing):
+    d, _store = daemon
+    norm, clear, _hide, _ = _clearing(d, monkeypatch, tmp_path, members=7,
+                                      token="b" * 64)
+    args = {"root": norm, "persons_word": "clear done for proj",
+            "expected_count": 7, "expected_token": "b" * 64}
+    del args[missing]
+    ok, detail, title = await d.handoff_action("lead-main", "delete_done", args)
+    assert not ok and title == "proj"
+    assert "7" in detail and "b" * 64 in detail and "proj" in detail
+    assert clear.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_delete_done_with_a_stale_count_is_refused(
+        daemon, monkeypatch, tmp_path):
+    d, _store = daemon
+    norm, clear, _hide, _ = _clearing(d, monkeypatch, tmp_path)
+    ok, detail, _ = await d.handoff_action("lead-main", "delete_done", {
+        "root": norm, "persons_word": "clear it",
+        "expected_count": 9, "expected_token": "a" * 64})
+    assert not ok and "a" * 64 in detail
+    assert clear.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_clearing_reaches_the_verb_with_a_root_every_time(
+        daemon, monkeypatch, tmp_path):
+    d, _store = daemon
+    norm, clear, hide, events = _clearing(d, monkeypatch, tmp_path)
+    ok, _, title = await d.handoff_action("lead-main", "delete_done", {
+        "root": norm, "persons_word": "clear done for proj",
+        "expected_count": 2, "expected_token": "a" * 64})
+    assert ok and title == "proj"
+    clear.assert_awaited_once_with(2, "a" * 64, root=norm)
+    ok, _, _ = await d.handoff_action("lead-main", "hide_live", {
+        "root": norm, "persons_word": "clear Live for proj"})
+    assert ok
+    hide.assert_awaited_once_with(root=norm)
+    assert [p["action"] for _, p in events] == ["delete_done", "hide_live"]
+
+
+@pytest.mark.asyncio
+async def test_clearing_a_folder_that_is_not_a_project_is_refused(
+        daemon, monkeypatch, tmp_path):
+    d, _store = daemon
+    _norm, clear, hide, _ = _clearing(d, monkeypatch, tmp_path)
+    for action in ("delete_done", "hide_live"):
+        ok, _detail, _ = await d.handoff_action("lead-main", action, {
+            "root": str(tmp_path / "elsewhere"), "persons_word": "do it",
+            "expected_count": 2, "expected_token": "a" * 64})
+        assert not ok
+    assert clear.await_count == 0 and hide.await_count == 0
+
+
+def test_the_new_arguments_survive_the_channel(monkeypatch):
+    sent = {}
+    server = object.__new__(channel_server.ChannelServer)
+    server.port, server.secret = 1, "s"
+    monkeypatch.setattr(server, "call_daemon",
+                        lambda msg: sent.update(msg) or {"ok": True},
+                        raising=False)
+    server._call_handoff_action({
+        "action": "delete_done", "root": "/r", "persons_word": "w",
+        "expected_count": 3, "expected_token": "c" * 64})
+    assert sent["args"]["expected_count"] == 3
+    assert sent["args"]["expected_token"] == "c" * 64
+    assert hv.needs_word("delete_done") and hv.needs_word("hide_live")

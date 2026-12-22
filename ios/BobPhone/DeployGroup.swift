@@ -554,9 +554,11 @@ struct LiveGroup: Decodable, Equatable {
     /// How many cards in the whole Done column are recorded here: the Done
     /// heading and the dashboard take them off Done's count.
     var doneRecorded = 0
+    /// Per enrolled project, the cards Live draws; empty from an older Mac.
+    var scopes: [LiveScope] = []
 
     enum CodingKeys: String, CodingKey {
-        case available, days, cards
+        case available, days, cards, scopes
         case offDone = "off_done"
         case doneRecorded = "done_recorded"
     }
@@ -570,6 +572,36 @@ struct LiveGroup: Decodable, Equatable {
         cards = c.value(.cards, [])
         offDone = c.value(.offDone, [])
         doneRecorded = max(0, c.value(.doneRecorded, 0))
+        let boxes: [LiveScope.Box] = c.value(.scopes, [])
+        scopes = boxes.compactMap { $0.scope }
+    }
+}
+
+/// One project's rows in Live: what a per-project clear would hide.
+struct LiveScope: Decodable, Equatable, Identifiable {
+    var root = ""
+    var project = ""
+    var count = 0
+    var id: String { root }
+
+    enum CodingKeys: String, CodingKey { case root, project, count }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        project = c.value(.project, "")
+        count = max(0, c.value(.count, 0))
+    }
+
+    /// One bad entry never blanks the board.
+    struct Box: Decodable {
+        var scope: LiveScope?
+        init(from decoder: Decoder) throws {
+            scope = try? LiveScope(from: decoder)
+            if scope?.root.isEmpty == true { scope = nil }
+        }
     }
 }
 
@@ -611,8 +643,14 @@ enum LiveRules {
     static func phoneCaption(days: Int) -> String {
         "on the remote — each card leaves after \(days) days"
     }
-    static func clearLabel(count: Int, armed: Bool) -> String {
-        armed ? "Clear all \(count) from Live?" : "Clear all (\(count))"
+    static func clearProjectLabel(_ project: String, count: Int,
+                                  armed: Bool) -> String {
+        armed ? "Hide \(count) of \(project) from Live?"
+              : "Clear \(project) (\(count))"
+    }
+    static func clearEveryLabel(count: Int, armed: Bool) -> String {
+        armed ? "Hide all \(count) from Live?"
+              : "Clear every project (\(count))"
     }
     /// "today", "1 day ago", "3 days ago" from the moment it was seen live.
     static func age(_ deployedAt: Double, now: Double) -> String {

@@ -5,7 +5,8 @@ merged to main but not yet pushed; once a merged Done card's merge commit is
 no longer in its project's unpushed reading, the card is deployed and lands
 here with the moment Dark Army first saw it so. It is shown for
 `LIVE_SECONDS` (7 days) and then drops out on its own; **Clear** retires every
-card shown at once. A retired card is never shown again and stays off Done's
+card shown at once, or one project's (each record keeps the card's folder,
+`root`, for that). A retired card is never shown again and stays off Done's
 rows; nothing is deleted from the board — it is in the archive like any old
 Done card.
 
@@ -39,6 +40,7 @@ MAX_TITLE_CHARS = 200
 
 CLEARED_NOTE = "Cleared {n} from Live."
 NOTHING_TO_CLEAR = "Nothing in Live to clear."
+CLEARED_PROJECT_NOTE = "Hid {n} from Live for {project}. No card was deleted."
 
 
 def empty() -> dict:
@@ -64,6 +66,7 @@ def parse(raw) -> dict:
             "at": at,
             "title": str(rec.get("title") or "")[:MAX_TITLE_CHARS],
             "project": str(rec.get("project") or ""),
+            "root": str(rec.get("root") or ""),
             "cleared": bool(rec.get("cleared")),
         }
     return out
@@ -101,6 +104,7 @@ def mark(state: dict, cards: Iterable[dict], now: float) -> tuple:
         have[cid] = {"at": float(now),
                      "title": str(card.get("title") or "")[:MAX_TITLE_CHARS],
                      "project": str(card.get("project") or ""),
+                     "root": str(card.get("root") or ""),
                      "cleared": False}
         changed = True
     return {"cards": have}, changed
@@ -116,9 +120,12 @@ def shown(state: dict, now: float) -> list:
              "deployed_at": rec["at"]} for cid, rec in rows[:MAX_SHOWN]]
 
 
-def clear(state: dict, now: float) -> tuple:
-    """Retire every card the group shows. `(state, how_many)`."""
+def clear(state: dict, now: float, only=None) -> tuple:
+    """Retire every card the group shows, or those of them in `only`.
+    `(state, how_many)`."""
     ids = {row["id"] for row in shown(state, now)}
+    if only is not None:
+        ids &= set(only)
     cards = {}
     for cid, rec in (state.get("cards") or {}).items():
         cards[cid] = dict(rec, cleared=True) if cid in ids else rec
@@ -126,18 +133,21 @@ def clear(state: dict, now: float) -> tuple:
 
 
 def section(state: Optional[dict], now: float,
-            board_ids: Iterable[str] = (), done_recorded: int = 0) -> dict:
+            board_ids: Iterable[str] = (), done_recorded: int = 0,
+            scopes: Optional[list] = None) -> dict:
     """The snapshot's `board.live`: the cards shown; `off_done` — the
     snapshot's own cards that are recorded at all (shown or retired), which
     the clients leave off Done's rows, bounded by the snapshot's cards; and
     `done_recorded` — how many cards in the whole Done column are recorded,
-    which the Done heading and the dashboard take off Done's count."""
+    which the Done heading and the dashboard take off Done's count. `scopes`
+    — per enrolled project, `{root, project, count}` of the cards shown."""
     state = state or empty()
     recorded = state.get("cards") or {}
     off = sorted({str(i) for i in board_ids if str(i) in recorded})
     return {"available": True, "days": LIVE_SECONDS // 86400,
             "cards": shown(state, now), "off_done": off,
-            "done_recorded": max(0, int(done_recorded or 0))}
+            "done_recorded": max(0, int(done_recorded or 0)),
+            "scopes": list(scopes or [])}
 
 
 def deployed_candidates(candidates: Iterable[dict], unpushed_ids,

@@ -222,12 +222,15 @@ tag.** Once push reads `done`, the release is recorded once in
 Built 6 Dec 2026 at the person's word (no plan file). **Live** is the road's
 last stage, drawn under Deploy on the Mac's board: a merged Done card whose
 merge reached the remote lands here, stays `LIVE_SECONDS` (7 days) and then
-drops out on its own. **Clear all** (armed, then confirmed) retires every card
-shown at once. Nothing is deleted: the card stays in the Done column of
+drops out on its own. **Clear <project> (n)** retires one project's rows and
+**Clear every project (n)** retires every card shown (each armed, then
+confirmed). Hiding never deletes: the card stays in the Done column of
 `board.db`, in the archive like any old Done card.
 
 **The record.** `paths.LIVE_CARDS_PATH` (`live-cards.json`, private ring):
-`{cards: {id: {at, title, project, cleared}}}`, tolerant on read, pruned at
+`{cards: {id: {at, title, project, root, cleared}}}`, tolerant on read (`root`
+is `""` on a record from an older build; an older build drops the key on its
+next write and the backfill restores it), pruned at
 `KEEP_SECONDS` (60 days) and `MAX_RECORDS` (500). A card is recorded once;
 its first moment stands, and a cleared or expired card is never re-added.
 
@@ -243,15 +246,29 @@ read could be absent from it for that reason alone). So a push by Deploy, by
 hand or by anybody else is noticed the same way, and the first pass after
 this build moves every recent merged card already on the remote.
 
+**One project.** `root` is the card's folder (the reading's where the card
+has none), filled once per run for blank records from the board
+(`_live_backfill_roots`). `_live_scope_of` resolves a record to one enrolled
+project: its own folder, else its card's, else its label when exactly one
+enrolled project carries it, else none (only the every-project clear or the
+seven days remove it). `clear_live(root)` accepts an enrolled root and
+retires the shown rows of that project only; it never writes the board, and
+clearing Done never writes a Live record.
+
 **The wire.** `board.live`: `{available, days, cards [{id, title, project,
-deployed_at}], off_done, done_recorded}`. `off_done` is the snapshot's own
+deployed_at}], off_done, done_recorded, scopes [{root, project, count}]}`.
+`scopes` counts the shown rows per project; both clients draw it rather than
+grouping by name. `off_done` is the snapshot's own
 cards that are recorded at all (shown or retired), which the Mac leaves off
 Done's rows (`BoardVisible.compute`); `done_recorded` is how many cards in
 the whole Done column are recorded (`done_count_among`), which the Done
 heading (`Board.doneShownCount`) and the dashboard pipeline take off Done's
 count. `counts.done` itself is unchanged: it is Clear Done's confirmed scope.
-`live_clear {}` on `/api/action` (`ApiServer.LIVE_ACTIONS`, loopback only, on
-neither phone tuple) calls `clear_live`.
+`live_clear {}` or `{root}` on `/api/action` (`ApiServer.LIVE_ACTIONS`,
+loopback only, on neither phone tuple) calls `clear_live`; a `root` that is
+present but blank, not a string or over 1024 characters is a 400, never every
+project. Lead Agents' `hide_live` hand-off action is the same verb for one
+project.
 
 **The dashboard.** The pipeline reads Prep → Backlog → In progress → Done →
 Deploy (the unpushed cards in `board.deploy`) → Live (`board.live.cards`).
