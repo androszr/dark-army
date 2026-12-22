@@ -105,6 +105,19 @@ def test_the_count_is_clamped_at_ninety_nine():
     assert out["queue_count"] == live_activity.QUEUE_COUNT_MAX == 99
 
 
+def test_a_snoozed_item_is_neither_counted_nor_the_top():
+    # The daemon's wire puts snoozed items last; the card counts the awake
+    # ones only, as the Mac's crown badge and the phone's Queue do.
+    items = [_item("risky", "chief"),
+             _item("blocking", "card", at=2_000.0, snoozed_until=9e9),
+             _item("blocking", "delegate", at=3_000.0, snoozed_until=8e9)]
+    assert live_activity.queue_fields(items) == {"queue_count": 1}
+    awake = [_item("blocking", "delegate", at=4_000.0, snoozed_until=0.0)]
+    assert live_activity.queue_fields(awake + items[1:]) == {
+        "queue_count": 1, "queue_top_source": "delegate",
+        "queue_top_since": 4_000}
+
+
 def test_a_non_dict_entry_is_not_counted():
     assert live_activity.queue_fields([_item(), "x", None])["queue_count"] == 1
 

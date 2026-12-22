@@ -417,6 +417,15 @@ final class LiveActivityRuleTests: XCTestCase {
         XCTAssertEqual(unstamped.topSince, 0)
     }
 
+    func testQueueFieldsLeaveSnoozedItemsOut() {
+        var asleep = ask("blocking", "card", 2000, id: "s")
+        asleep.snoozedUntil = 9_000_000_000
+        let q = NeedsYouActivityRule.queueFields([ask("risky", "chief", 50, id: "a"), asleep])
+        XCTAssertEqual(q.count, 1)
+        XCTAssertEqual(q.topSource, "")
+        XCTAssertEqual(q.topSince, 0)
+    }
+
     func testQueueCountIsClampedAtNinetyNine() {
         let many = (0..<120).map { ask("next", "chief", 1, id: "i\($0)") }
         XCTAssertEqual(NeedsYouActivityRule.queueFields(many).count, 99)

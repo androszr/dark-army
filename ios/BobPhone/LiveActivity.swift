@@ -158,12 +158,15 @@ enum NeedsYouActivityRule {
     /// (clamped to 99, sent even at 0), and for the **first** item in wire
     /// order whose lane is `blocking`, its source only when it is one of
     /// `NeedsYouAttributes.QueueSource.words` and its stamp, floored to
-    /// whole seconds, only when above 0. Reads `lane`, `source` and `at`
-    /// alone; never the question's words, a name or an option.
+    /// whole seconds, only when above 0. A snoozed item (`snoozedUntil > 0`)
+    /// is left out of both, as the Mac's awake count is. Reads `lane`,
+    /// `source`, `at` and `snoozedUntil` alone; never the question's words,
+    /// a name or an option.
     static func queueFields(_ items: [ChiefQueueItem])
         -> (count: Int, topSource: String, topSince: Double) {
-        let count = min(items.count, 99)
-        guard let top = items.first(where: { $0.lane == "blocking" }),
+        let awake = items.filter { !($0.snoozedUntil > 0) }
+        let count = min(awake.count, 99)
+        guard let top = awake.first(where: { $0.lane == "blocking" }),
               NeedsYouAttributes.QueueSource.words.contains(top.source)
         else { return (count, "", 0) }
         let since: Double = top.at.isFinite && top.at > 0 ? Double(Int(top.at)) : 0

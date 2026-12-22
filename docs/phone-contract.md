@@ -2333,8 +2333,9 @@ and the banner's **Open review** button does the same.
 The fleet card's summary header row, beside the brand mark, draws one line
 from three closed optional fields, `queue_count`, `queue_top_source` and
 `queue_top_since` (`ContentState.queueWords`, `QueueLine`): "3 queued · an
-agent's question · 14 min" — the number of items in `chief_asks_snapshot()`
-(clamped to 99), the asker kind of the **first `blocking`** item in the
+agent's question · 14 min" — the number of awake items in `chief_asks_snapshot()`
+(clamped to 99; a snoozed item, `snoozed_until > 0`, is left out of the count
+and of the top), the asker kind of the **first `blocking`** item in the
 daemon's order (`delegate` "an agent's question", `card` "a card's decision",
 `chief` "the Chief Agent's question"; a word off `QueueSource.words` draws no
 kind) and how long ago it was asked. A queue with no blocking item draws the
@@ -2343,7 +2344,7 @@ count alone; a count of 0 or an unknown one draws nothing. The line is one
 stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
 kind. The words of the question, the asker's name, the options and every id
 never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
-`source` and `at` alone). The phone composes the fields for its own start and
+`source`, `at` and `snoozed_until` alone). The phone composes the fields for its own start and
 update only where the board says `live_activity_queue` (absent means false), from
 `mission.chief_asks` by `NeedsYouActivityRule.queueFields`, which restates the
 Mac's rule rule for rule, so the two ends agree. `is_up` is unchanged: the
