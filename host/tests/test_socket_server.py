@@ -14,6 +14,7 @@ import pytest
 import pytest_asyncio
 from dark_army_daemon import socket_server
 from dark_army_daemon.socket_server import HOOK_IPC_HOST, SocketServer
+from dark_army_menubar.hooks import NOTIFY_SCRIPT
 
 
 def _spare_port() -> int:
@@ -469,3 +470,35 @@ async def test_socket_both_doors_failing_still_raises(short_dir):
         await server.stop()
     finally:
         squatter.close()
+
+
+# ── a whole question dialog at its worst ─────────────────────────────────────
+
+def _worst_dialog_wire() -> bytes:
+    """What the installed hook sends for four full questions, every character
+    an emoji (twelve bytes each once JSON escapes it)."""
+    ns = {"__name__": "dark_army_notify_under_test"}
+    exec(compile(NOTIFY_SCRIPT, "dark-army-notify", "exec"), ns)
+    ns["_find_session_pid"] = lambda: (0, "claude")
+    ns["_session_pid_cached"] = lambda session_id, prefer_grok: (0, "claude")
+    full = "\U0001F600" * 600
+    message = ns["hook_to_message"]({
+        "hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/x/proj",
+        "tool_name": "AskUserQuestion", "tool_use_id": "tu_9",
+        "tool_input": {"questions": [
+            {"question": full, "header": full, "options": [
+                {"label": full, "description": full} for _ in range(4)]}
+            for _ in range(4)]},
+    })
+    return ns["_wire"](message)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("way", ["knock", "knock_socket"])
+async def test_a_worst_case_dialog_is_delivered_whole(door, short_dir, way):
+    wire = _worst_dialog_wire()
+    assert 200_000 < len(wire) < socket_server.LINE_LIMIT_BYTES
+    d = await door(path=os.path.join(short_dir, "hook.sock"))
+    await getattr(d, way)(wire.rstrip(b"\n"))
+    await d.settle(1)
+    assert d.delivered == [json.loads(wire)]

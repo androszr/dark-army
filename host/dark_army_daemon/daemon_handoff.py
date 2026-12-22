@@ -911,6 +911,10 @@ class HandoffMixin:
             else:
                 argv = dispatch.adhoc_argv("claude", executable) + [prompt]
         argv = dispatch.handoff_argv(argv, new_sid)
+        # A card's session is named for the Claude app as its tab is
+        # (`hand_plan` is set only for a card on a Claude account).
+        if hand_plan:
+            argv = dispatch.with_session_name("claude", argv, pane_name)
         if router_name:
             argv, _label = await self._account_wrap(
                 "claude", argv, router=router_name)
@@ -941,7 +945,7 @@ class HandoffMixin:
             self._note_launch_plan(
                 stamp, slot=hand_plan["slot"], model=hand_plan["model"],
                 effort=hand_plan["effort"], fallback=hand_plan["fallback"],
-                picked=hand_plan["picked"])
+                picked=hand_plan["picked"], launch_name=pane_name)
         where = {"cwd": cwd} if cwd and cwd != root else {}
         spawned, detail, pid = await dispatch.spawn_local(
             root, argv, pane_name, stamp=stamp, **where)

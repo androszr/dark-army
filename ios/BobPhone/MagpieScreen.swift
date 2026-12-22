@@ -37,8 +37,10 @@ enum MagpieRules {
         case "queued": return "Queued"
         case "running": return "Reading"
         case "filed": return "Filed"
-        case "failed": return "Failed"
+        case "failed", "lost": return "Failed"
         case "refused": return "Refused"
+        case "sending": return "Sending"
+        case "sent": return "Sent"
         default: return state.isEmpty ? "Waiting" : state.capitalized
         }
     }
@@ -77,10 +79,9 @@ struct MagpieScreen: View {
 
     @State private var mode: Mode = .send
     @State private var link = ""
-    @State private var words = ""
-    /// Whether the last send landed: true, false, or nil while sending.
-    @State private var wordsOk: Bool? = nil
-    @State private var sending = false
+    /// Why the last tap queued nothing (a declined Face ID, the same link
+    /// already going). Everything after the tap is the row's to say.
+    @State private var sendNote = ""
     @State private var question = ""
     @State private var asking = false
     @State private var askWords = ""
@@ -88,17 +89,36 @@ struct MagpieScreen: View {
     @FocusState private var linkFocused: Bool
     @FocusState private var questionFocused: Bool
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var section: MagpieSection { client.snapshot.magpie }
+    private var place: PhonePlaceStore { .shared }
+
+    /// Before the first answer of this launch a missing section says nothing
+    /// about the Mac's version.
+    private var unavailableLine: String? {
+        if !client.magpieLive && !section.supported { return nil }
+        return MagpieRules.unavailable(section)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             PromptLine(path: "~/magpie")
                 .padding(.horizontal, 14)
-            if let line = MagpieRules.unavailable(section) {
+            if let line = unavailableLine {
                 unavailableCard(line)
                     .padding(.horizontal, 14)
-                Spacer(minLength: 0)
+                // What was already sent stays listed, with nothing to press.
+                let kept = client.magpieRecent
+                if kept.isEmpty {
+                    Spacer(minLength: 0)
+                } else {
+                    ScrollView {
+                        recentList(kept, retry: false)
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 20)
+                    }
+                }
             } else {
                 modeSwitch
                     .padding(.horizontal, 14)
@@ -120,7 +140,21 @@ struct MagpieScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .decryptSurface("MagpieScreen")
         .tint(Theme.phosphor)
-        .onAppear { pasteboardHasLink = UIPasteboard.general.hasURLs }
+        .onAppear {
+            pasteboardHasLink = UIPasteboard.general.hasURLs
+            if link.isEmpty { link = place.magpieLink }
+            Task { await client.refreshAfterWrite() }
+        }
+        .onChange(of: link) { _, typed in place.magpieLink = typed }
+        .task(id: MagpieRecent.unsettled(client.magpieRecent)) {
+            // While a send has no end yet, look again every ten seconds.
+            guard MagpieRecent.unsettled(client.magpieRecent) else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if Task.isCancelled { break }
+                await client.refreshAfterWrite()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(
             for: UIApplication.didBecomeActiveNotification)) { _ in
             pasteboardHasLink = UIPasteboard.general.hasURLs
@@ -213,22 +247,31 @@ struct MagpieScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 addCard
-                VStack(alignment: .leading, spacing: 8) {
-                    sectionHeader("RECENT", count: section.sends.count)
-                    if section.sends.isEmpty {
-                        Text("Links you send show here, with how far Magpie has got with each.")
-                            .font(Theme.Text.meta.prose())
-                            .foregroundStyle(Theme.faint)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        ForEach(section.sends) { row in sendRow(row) }
-                    }
-                }
+                recentList(client.magpieRecent, retry: true)
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func recentList(_ rows: [MagpieRecentRow], retry: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("RECENT", count: rows.count)
+            if rows.isEmpty {
+                Text(client.magpieLive
+                     ? "Links you send show here, with how far Magpie has got with each."
+                     : "Checking with the Mac…")
+                    .font(Theme.Text.meta.prose())
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(rows) { row in
+                    sendRow(row, retry: retry && MagpieRecent.canRetry(row, in: rows))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The link field, Paste and Send in one raised box.
@@ -284,23 +327,20 @@ struct MagpieScreen: View {
                     .buttonStyle(AlarmOutline(variant: .secondary, size: 13))
                 }
                 DecryptButton(action: send) {
-                    Label(sending ? "Sending…" : "Send to Magpie",
-                          systemImage: "paperplane.fill")
+                    Label("Send to Magpie", systemImage: "paperplane.fill")
                         .font(Theme.Text.meta.prose(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(AlarmOutline(variant: .primary, size: 13))
-                .disabled(sending || !linkReady)
+                .disabled(!linkReady)
             }
-            if !words.isEmpty {
+            if !sendNote.isEmpty {
                 HStack(alignment: .top, spacing: 6) {
-                    if let ok = wordsOk {
-                        Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .foregroundStyle(ok ? Theme.phosphor : Theme.alarm)
-                            .accessibilityHidden(true)
-                    }
-                    Text(words)
-                        .foregroundStyle(wordsOk == false ? Theme.alarm : Theme.dim)
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(Theme.amber)
+                        .accessibilityHidden(true)
+                    Text(sendNote)
+                        .foregroundStyle(Theme.amber)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(Theme.Text.meta.prose())
@@ -321,19 +361,44 @@ struct MagpieScreen: View {
 
     /// One sent link as a card: what it is, where it is from, Magpie's word
     /// on it, and a press that opens the page.
-    private func sendRow(_ row: MagpieSend) -> some View {
+    private func sendRow(_ row: MagpieRecentRow, retry: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            openRow(row)
+            if retry {
+                DecryptButton(action: { tryAgain(row) }) {
+                    Label("Try again", systemImage: "arrow.clockwise")
+                        .font(Theme.Text.meta.prose(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(AlarmOutline(variant: .secondary, size: 13))
+                .padding([.horizontal, .bottom], 12)
+            }
+        }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hair, lineWidth: 1))
+    }
+
+    private func openRow(_ row: MagpieRecentRow) -> some View {
         let host = URL(string: row.url)?.host ?? row.url
         let color = MagpieRules.stateColor(row.state)
+        // At the accessibility sizes the badge goes under the words: beside
+        // them it breaks the state into pieces.
+        let large = typeSize.isAccessibilitySize
+        let layout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
         return DecryptButton(action: {
             if let url = URL(string: row.url), MagpieRules.isWebLink(row.url) { openURL(url) }
         }) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "globe")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.dim)
-                    .frame(width: 22)
-                    .padding(.top, 2)
-                    .accessibilityHidden(true)
+            layout {
+                if !large {
+                    Image(systemName: "globe")
+                        .font(Theme.Text.body.prose())
+                        .foregroundStyle(Theme.dim)
+                        .frame(width: 22)
+                        .padding(.top, 2)
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.title.isEmpty ? host : row.title)
                         .font(Theme.Text.body.prose(.medium))
@@ -367,8 +432,6 @@ struct MagpieScreen: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hair, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
@@ -381,25 +444,36 @@ struct MagpieScreen: View {
         }
     }
 
+    /// The tap writes the press down and returns; the row is what follows it.
     private func send() {
         let url = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard MagpieRules.isWebLink(url), !sending else { return }
-        sending = true
-        wordsOk = nil
-        words = "Sending to Magpie…"
+        guard MagpieRules.isWebLink(url) else { return }
         Task { @MainActor in
-            let result = await client.post(action: PhoneActions.magpieAdd,
-                                           fields: ["url": url])
-            sending = false
-            wordsOk = result.ok
-            if result.ok {
+            guard await queue(url) else { return }
+            if link.trimmingCharacters(in: .whitespacesAndNewlines) == url {
                 link = ""
                 linkFocused = false
-                words = result.detail.isEmpty ? "Sent to Magpie." : result.detail
-            } else {
-                words = result.detail
             }
         }
+    }
+
+    /// A new press under a new id; the failed row's own press goes with it.
+    private func tryAgain(_ row: MagpieRecentRow) {
+        Task { @MainActor in
+            if await queue(row.url) { client.dropMagpie(row) }
+        }
+    }
+
+    private func queue(_ url: String) async -> Bool {
+        if ReceiptLedger.magpieOnItsWay(url, in: client.receipts.receipts) {
+            sendNote = MagpieRecent.alreadyLine
+            return false
+        }
+        let sendId = UUID().uuidString
+        let result = await client.enqueue(action: PhoneActions.magpieAdd,
+                                          fields: ["url": url, "send_id": sendId])
+        sendNote = result.ok ? "" : result.detail
+        return result.ok
     }
 
     // MARK: Ask

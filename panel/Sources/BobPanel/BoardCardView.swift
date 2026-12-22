@@ -409,7 +409,8 @@ struct BoardCardView: View {
                                         reviewMergeOffered: reviewMergeShown,
                                         fixOffered: fixOffered,
                                         answerOffered: card.decisionDue,
-                                        deleteOffered: card.noWorkDue) {
+                                        deleteOffered: card.noWorkDue,
+                                        working: card.beingWorked ?? false) {
         case .delete:
             // A refinement found nothing to plan: the line's one verb is
             // clearing the card, armed then confirmed like the tile's.
@@ -446,7 +447,12 @@ struct BoardCardView: View {
                 pressDone()
             }
         default:
-            if card.mergeFixRunning {
+            if card.column == BoardColumn.inProgress.rawValue
+                && card.beingWorked == true {
+                // Somebody is on it: the words stand in the verb's place.
+                inProgressWords
+                    .font(Theme.mono(10))
+            } else if card.mergeFixRunning {
                 Text("Fixing…")
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
@@ -1826,6 +1832,10 @@ struct BoardCardView: View {
                 // when Answer leads; Back keeps its place beside it and
                 // nothing takes a second line.
                 if card.decisionDue { answerButton }
+                // While somebody is working it, Done is a dim word after
+                // these (`CardActionWeight`), so a card can still be
+                // finished by hand.
+                if card.beingWorked == true && !card.decisionDue { inProgressWords }
                 doneButton
                 small("Back") { move(to: .backlog) }
                 // A card can sit here with nothing progressing it — Dark Army's
@@ -1846,6 +1856,10 @@ struct BoardCardView: View {
             deleteButton
         }
         .font(Theme.mono(10))
+    }
+
+    private var inProgressWords: some View {
+        Text("In progress").foregroundStyle(Theme.dim).lineLimit(1)
     }
 
     /// Whether pressing **Done** would also clear a session. Moving a card into
@@ -2180,7 +2194,8 @@ struct BoardCardView: View {
                                       reviewMergeOffered: reviewMergeShown,
                                       fixOffered: fixOffered,
                                       answerOffered: card.decisionDue,
-                                      deleteOffered: card.noWorkDue) {
+                                      deleteOffered: card.noWorkDue,
+                                      working: card.beingWorked ?? false) {
             button()
                 .buttonStyle(AlarmOutline(filled: true))
                 .disabled(!enabled)
@@ -2305,7 +2320,8 @@ struct BoardCardView: View {
         switch column {
         case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .tile, column: card.column, source: card.source)
         case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .tile, column: card.column, source: card.source)
-        case .done: PanelUsage.shared.cardVerb(.done, via: .tile, column: card.column, source: card.source)
+        case .done: PanelUsage.shared.cardVerb(.done, via: .tile, column: card.column, source: card.source,
+                                               working: card.beingWorked)
         case .prep: break
         }
         state.moveCard(card, to: column, client: client)

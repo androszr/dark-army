@@ -590,4 +590,131 @@ final class DashboardDenseTests: XCTestCase {
             XCTAssertEqual(CardVerbRoute.doneClears(c), want, "\(tool) \(link) \(session)")
         }
     }
+
+    // MARK: - the row icons
+
+    private struct Drawn {
+        let buttons: [NSRect]
+        let rep: NSBitmapImageRep
+        let scale: CGFloat
+
+        func colour(_ x: CGFloat, _ y: CGFloat) -> NSColor {
+            let raw = rep.colorAt(x: Int(x * scale), y: Int(y * scale)) ?? .clear
+            return raw.usingColorSpace(.sRGB) ?? .clear
+        }
+    }
+
+    private static func pointers(in view: NSView) -> [NSView] {
+        if view is CursorTrackingView { return [view] }
+        return view.subviews.flatMap { Self.pointers(in: $0) }
+    }
+
+    /// The row on a card's own ground, and where its pressable squares are.
+    private func draw<V: View>(_ row: V) throws -> Drawn {
+        _ = NSApplication.shared
+        let root = row.frame(width: 388, height: 48).background(Theme.card)
+        let host = NSHostingView(rootView: root)
+        host.frame = NSRect(x: 0, y: 0, width: 388, height: 48)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        PumpWait.turn()
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let buttons = Self.pointers(in: host).map { $0.convert($0.bounds, to: host) }
+        return Drawn(buttons: buttons, rep: rep,
+                     scale: CGFloat(rep.pixelsWide) / host.bounds.width)
+    }
+
+    private func distance(_ a: NSColor, _ b: NSColor) -> CGFloat {
+        abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent)
+            + abs(a.blueComponent - b.blueComponent)
+    }
+
+    private func working(_ id: String, _ worked: Bool?) -> BoardCard {
+        var c = card(id, "in_progress")
+        c.beingWorked = worked
+        return c
+    }
+
+    private func iconRows() throws -> [(String, Drawn, Bool)] {
+        var asked = working("asked", true)
+        asked.decisionDue = true
+        return [
+            ("needs", try draw(DashNeedsRow(item: item(.question, "Q"), face: nil,
+                                            onOpen: { _ in })), true),
+            ("answer", try draw(DashUnderWayRow(card: asked, face: nil,
+                                                onVerb: { _, _ in })), true),
+            ("done", try draw(DashUnderWayRow(card: working("over", false), face: nil,
+                                              onVerb: { _, _ in })), false),
+            ("landed", try draw(DashLandedRow(card: offered("d1"),
+                                              onVerb: { _, _ in })), false),
+        ]
+    }
+
+    func testEveryRowsIconIsOneSizeOnOneEdge() throws {
+        let rows = try iconRows()
+        var edges: [CGFloat] = []
+        for (name, drawn, _) in rows {
+            XCTAssertEqual(drawn.buttons.count, 1, name)
+            let box = try XCTUnwrap(drawn.buttons.first, name)
+            XCTAssertEqual(box.width, DashboardDense.verbBox, accuracy: 0.5, name)
+            XCTAssertEqual(box.height, DashboardDense.verbBox, accuracy: 0.5, name)
+            XCTAssertEqual(box.width, 24, accuracy: 0.5, name)
+            edges.append(box.maxX)
+        }
+        for edge in edges { XCTAssertEqual(edge, edges[0], accuracy: 0.5) }
+    }
+
+    /// A border and no fill: the square's edge differs from the card behind
+    /// it, its inside does not; amber only where the person is needed.
+    func testTheIconIsOutlinedNeverFilled() throws {
+        for (name, drawn, needsPerson) in try iconRows() {
+            let box = try XCTUnwrap(drawn.buttons.first, name)
+            let ground = drawn.colour(box.minX - 4, box.midY)
+            let edge = drawn.colour(box.minX + 0.5, box.midY)
+            let inside = drawn.colour(box.minX + 3, box.midY)
+            XCTAssertGreaterThan(distance(edge, ground), 0.1, name)
+            XCTAssertLessThan(distance(inside, ground), 0.03, name)
+            if needsPerson {
+                XCTAssertGreaterThan(edge.redComponent, edge.greenComponent, name)
+            } else {
+                XCTAssertLessThanOrEqual(edge.redComponent, edge.greenComponent, name)
+            }
+        }
+    }
+
+    func testAWorkedOnCardDrawsNoButton() throws {
+        let busy = try draw(DashUnderWayRow(card: working("busy", true), face: nil,
+                                            onVerb: { _, _ in }))
+        XCTAssertEqual(busy.buttons.count, 0)
+    }
+
+    func testTheRowVerbFollowsTheDaemonsReading() {
+        XCTAssertNil(DashboardDense.verb(for: working("1", true)))
+        XCTAssertEqual(DashboardDense.verb(for: working("2", false)), .done)
+        XCTAssertEqual(DashboardDense.verb(for: working("3", nil)), .done)
+        var asked = working("4", true)
+        asked.decisionDue = true
+        XCTAssertEqual(DashboardDense.verb(for: asked), .answer)
+    }
+
+    func testEveryNeedsIconExists() {
+        for wire in [InboxWireKind.permission, .question, .startAsked, .decision,
+                     .settingProposed, .endedWork, .reviewPicks, .manualCheck,
+                     .waiting, .mergeTrip] {
+            let name = DashboardDense.needsIcon(for: wire)
+            XCTAssertNotNil(NSImage(systemSymbolName: name, accessibilityDescription: nil),
+                            name)
+        }
+        XCTAssertEqual(DashboardDense.needsIcon(for: .question),
+                       CardActionWeight.icon(.answer))
+        XCTAssertEqual(DashboardDense.needsIcon(for: .endedWork), "eye")
+        XCTAssertEqual(DashboardDense.needsIcon(for: .manualCheck), "checklist")
+        XCTAssertEqual(DashboardDense.needsIcon(for: .waiting), "arrow.up.right")
+    }
 }

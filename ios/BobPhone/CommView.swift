@@ -252,6 +252,13 @@ struct CommView: View {
                 if mission.available, !CommRules.showsOpen(status: status),
                    !(chief && chiefTabId.isEmpty) {
                     dock
+                        // The list's bottom edge sits on the dock's top
+                        // edge, over the chat: the dock's height never moves.
+                        .overlay(alignment: .top) {
+                            phraseList
+                                .alignmentGuide(.top) { $0[.bottom] }
+                        }
+                        .zIndex(1)
                 }
             }
         }
@@ -261,10 +268,15 @@ struct CommView: View {
             if chief { chiefPane = .initial(count: ChiefQueuePane.awakeCount(mission.chiefAsks)) }
             if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
             openIfNeeded(force: false)
+            showQueueIfAsked()
             armTalkIfAsked()
         }
         .onChange(of: router.talkSignal) { _, _ in armTalkIfAsked() }
-        .onChange(of: chiefTabId) { _, _ in armTalkIfAsked() }
+        .onChange(of: router.queueSignal) { _, _ in showQueueIfAsked() }
+        .onChange(of: chiefTabId) { _, _ in
+            showQueueIfAsked()
+            armTalkIfAsked()
+        }
         .onChange(of: voice.activeField) { old, new in
             if chief, new == "comm.ask" { preHold = draft }
             guard chief, old == "comm.ask", new == nil else { return }
@@ -285,6 +297,7 @@ struct CommView: View {
                 openedThisVisit = false
                 if chief { chiefPane = .initial(count: ChiefQueuePane.awakeCount(mission.chiefAsks)) }
                 openIfNeeded(force: false)
+                showQueueIfAsked()
                 armTalkIfAsked()
             } else {
                 arm.disarm()
@@ -674,11 +687,7 @@ struct CommView: View {
                 .padding(.horizontal, 14)
             stagedStrip
                 .padding(.horizontal, 14)
-            if chief {
-                chiefRow
-                    .padding(.top, 6)
-            }
-            if CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0) {
+            if !chief, CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0) {
                 chipRow
                     .padding(.top, 6)
             }
@@ -863,33 +872,62 @@ struct CommView: View {
         .padding(.vertical, 6)
     }
 
-    /// The Chief Agent's buttons, one scrolling line: Status & next first,
-    /// then Go, Fix it, Leads? and Lineup (`CommRules.chiefChips`). The
-    /// sealed door counts each press by its line (`chief_status_pressed`,
+    /// The Chief Agent's phrases for the "/" word in his box, none for
+    /// anything else in it.
+    private var offeredPhrases: [(key: String, label: String, question: String)] {
+        guard chief, CommRules.canAsk(status: status),
+              let query = CommRules.phraseQuery(in: draft) else { return [] }
+        return CommRules.chiefPhrases(matching: query)
+    }
+
+    /// The list "/" opens, floating over the chat: one button a phrase. It
+    /// scrolls inside a height cap for large text and small phones. The
+    /// sealed door counts each pick by its line (`chief_status_pressed`,
     /// `chief_chip_pressed`).
-    private var chiefRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(CommRules.chiefChips, id: \.key) { chip in
-                    DecryptButton(action: { press(chip.question) }) {
-                        Text(chip.label)
-                            .font(Theme.Text.meta.mono(.medium))
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                            .background(Capsule().fill(Theme.accent.opacity(0.08)))
-                            .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!CommRules.canAsk(status: status))
-                    .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
-                    .accessibilityLabel(chip.label)
-                    .accessibilityHint(chip.question)
-                }
+    @ViewBuilder
+    private var phraseList: some View {
+        let phrases = offeredPhrases
+        if !phrases.isEmpty {
+            ViewThatFits(in: .vertical) {
+                phraseButtons(phrases)
+                ScrollView { phraseButtons(phrases) }
             }
+            // A set height, not a maximum: an overlay is proposed the
+            // dock's height, which would squeeze the list into it.
+            .frame(height: 240, alignment: .bottom)
             .padding(.horizontal, 12)
+            .padding(.bottom, 4)
         }
+    }
+
+    private func phraseButtons(
+        _ phrases: [(key: String, label: String, question: String)]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(phrases, id: \.key) { chip in
+                DecryptButton(action: { pickPhrase(chip.question) }) {
+                    Text(chip.label)
+                        .font(Theme.Text.body.mono(.medium))
+                        .foregroundStyle(Theme.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(chip.label)
+                .accessibilityHint(chip.question)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.raised))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .stroke(Theme.hair, lineWidth: 1))
+    }
+
+    /// The box empties first, so the line is no typed draft: staged photos
+    /// stay staged.
+    private func pickPhrase(_ question: String) {
+        draft = ""
+        press(question)
     }
 
     /// The suggested questions, one scrolling row above the composer.
@@ -1342,6 +1380,14 @@ struct CommView: View {
     /// A hold's release was decided, so the engine stopping under it is not
     /// also counted as a tap.
     @State private var holdEnded = false
+
+    /// A queue link (`bobphone://chief?pane=queue`) brought his tab
+    /// forward: show the Queue side, also when it was left on Chat. Held
+    /// until he is listed as running, the pane existing only then.
+    private func showQueueIfAsked() {
+        guard chief, selected, !chiefTabId.isEmpty else { return }
+        if router.takeQueue() { chiefPane = .queue }
+    }
 
     /// A talk link (`bobphone://chief?talk=1`) brought the Chief Agent's chat
     /// forward: start the microphone once, only when his chat is showing and

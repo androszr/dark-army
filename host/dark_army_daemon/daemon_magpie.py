@@ -5,11 +5,18 @@ Two phone verbs: `magpie_add` (a link joins Magpie's own queue through
 `magpie enqueue`, exactly as a link pasted into Magpie's popover) and
 `magpie_ask` (one question answered from the knowledge base by `magpie ask`).
 Both run Magpie's own command from the installed app's plist, as an argument
-list and never a shell, and neither names a file. The sends and asks live in
-this object's memory only (the last 20 of each); nothing new is persisted.
+list and never a shell, and neither names a file. The last 20 sends are kept
+in `magpie-sends.json` (`paths.MAGPIE_SENDS_PATH`: links, states and titles,
+no path), so a restart keeps them; the asks live in memory only.
+
+**Each link reaches Magpie once.** A phone mints a `send_id` per tap; the row
+that carries it goes into the list *before* Magpie's command is awaited, and a
+second copy of the same id is answered from that row without running anything.
 
 Threading: the verbs are `async` and run on the daemon loop; the plist and
-history reads hop to the executor and are cached (30 s, 3 s). The ask runs as
+history reads hop to the executor and are cached (30 s, 3 s). The saved sends
+are read once at start-up and written on a one-worker executor, so writes land
+in the order they were made. The ask runs as
 a background task so the phone's request returns at once. This module must not
 import `daemon` (`daemon.py` imports it to build the class).
 
@@ -20,6 +27,7 @@ and the loop only reads.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import datetime
 import logging
 import time
@@ -27,6 +35,7 @@ import uuid
 from typing import Optional
 
 from . import magpie_bridge as bridge
+from . import paths
 from .subprocess_env import clean_env
 
 logger = logging.getLogger("dark-army.magpie")
@@ -62,7 +71,7 @@ class MagpieMixin:
                 "detection": None, "detected_at": 0.0, "sends": [],
                 "asks": [], "tasks": set(), "times": [],
                 "history": [], "history_at": 0.0, "refreshing": False,
-                "digest": None, "loop": None, "ask_times": [],
+                "digest": None, "loop": None, "ask_times": [], "writer": None,
             }
             self.__dict__["_magpie_held"] = held
         return held
@@ -125,11 +134,66 @@ class MagpieMixin:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        writer = self._mg()["writer"]
+        if writer is not None:
+            # Queued writes still finish; nothing here waits for them.
+            writer.shutdown(wait=False)
+            self._mg()["writer"] = None
 
     def _magpie_start(self) -> None:
-        """Daemon start-up, on the loop: remember it and take a first look."""
-        self._mg()["loop"] = asyncio.get_running_loop()
+        """Daemon start-up, on the loop: remember it, read the saved sends
+        and take a first look."""
+        held = self._mg()
+        held["loop"] = asyncio.get_running_loop()
+        if not held["sends"]:
+            held["sends"] = self._magpie_load()
         self._magpie_refresh_soon()
+
+    @staticmethod
+    def _magpie_load() -> list:
+        """At most 20 small rows, read once before the first verb can
+        arrive; anything unreadable is an empty list, never a failed start."""
+        try:
+            path = paths.MAGPIE_SENDS_PATH
+            if path.stat().st_size > bridge.SENDS_MAX_BYTES:
+                return []
+            return bridge.decode_sends(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            return []
+
+    @staticmethod
+    def _magpie_write(path, document: dict) -> None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            paths.atomic_write_json(path, document)
+        except OSError:
+            logger.warning("magpie sends not saved", exc_info=True)
+
+    async def _magpie_save(self) -> None:
+        """Save the sends as they are now. The copy is taken here, on the
+        loop; the one writer thread keeps the writes in that order."""
+        held = self._mg()
+        if held["writer"] is None:
+            held["writer"] = concurrent.futures.ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="magpie-sends")
+        write = asyncio.get_running_loop().run_in_executor(
+            held["writer"], self._magpie_write, paths.MAGPIE_SENDS_PATH,
+            bridge.sends_document(held["sends"]))
+        await asyncio.shield(write)
+
+    def _magpie_repeat(self, send_id: str) -> Optional[tuple]:
+        """The answer for a `send_id` a row already carries: nothing runs,
+        nothing is counted. A failed row answers its failure again."""
+        if not send_id:
+            return None
+        for row in self._mg()["sends"]:
+            if row.get("send_id") != send_id:
+                continue
+            if row["state"] in ("failed", "refused"):
+                return _refusal(502, "enqueue_failed", row.get("detail", ""))
+            return 200, {"ok": True, "id": row["id"],
+                         "detail": row.get("detail", "")}
+        return None
 
     def _magpie_analytics(self):
         """The one sender, or a stand-in that drops the event: a failed
@@ -162,8 +226,13 @@ class MagpieMixin:
 
     # --- the verbs ----------------------------------------------------------
 
-    async def magpie_add(self, url, surface: str = "phone") -> tuple:
+    async def magpie_add(self, url, surface: str = "phone",
+                         send_id=None) -> tuple:
         held = self._mg()
+        send_id = bridge.validate_send_id(send_id)
+        repeat = self._magpie_repeat(send_id)
+        if repeat is not None:
+            return repeat
 
         def refused(code: str, status: int, detail: str) -> tuple:
             self._magpie_analytics().track("magpie_link_sent", {
@@ -172,6 +241,11 @@ class MagpieMixin:
             return _refusal(status, code, detail)
 
         found, no = await self._magpie_gate()
+        # A second copy may have taken its row while this one waited; from
+        # here to the insert there is no await.
+        repeat = self._magpie_repeat(send_id)
+        if repeat is not None:
+            return repeat
         if no is not None:
             return refused(no[1]["error"], no[0], no[1]["detail"])
         ok, link, detail = bridge.validate_link(url)
@@ -183,32 +257,39 @@ class MagpieMixin:
         if len(held["times"]) >= bridge.MAX_SENDS_PER_WINDOW:
             return refused("too_many", 429, bridge.TOO_MANY_DETAIL)
         held["times"].append(now)
-
-        code, out = await self._magpie_run(
-            bridge.enqueue_argv(found.pipeline, link), found.repo,
-            bridge.ENQUEUE_TIMEOUT_SECONDS)
-        result = bridge.parse_enqueue(out, code)
         held["loop"] = asyncio.get_running_loop()
-        row = {"id": "s-" + uuid.uuid4().hex[:10], "url": link,
-               "at": _now_iso(), "title": "", "since": time.time(),
-               "sent_mono": time.monotonic(),
-               "magpie_id": result["id"]}
+        row = {"id": "s-" + uuid.uuid4().hex[:10], "send_id": send_id,
+               "url": link, "at": _now_iso(), "title": "",
+               "since": time.time(), "sent_mono": time.monotonic(),
+               "magpie_id": "", "state": "waiting",
+               "detail": "Waiting for Magpie to pick it up.",
+               "reserved": True}
+        held["sends"].insert(0, row)
+        self._magpie_keep(held["sends"])
+        try:
+            # Saved before the command runs: a restart between the two still
+            # knows this id.
+            await self._magpie_save()
+            code, out = await self._magpie_run(
+                bridge.enqueue_argv(found.pipeline, link), found.repo,
+                bridge.ENQUEUE_TIMEOUT_SECONDS)
+        finally:
+            row.pop("reserved", None)
+        result = bridge.parse_enqueue(out, code)
+        row.update(magpie_id=result["id"], sent_mono=time.monotonic())
         if not result["ok"]:
             reason = result["detail"] if code in (0, 1, 2) else (
                 "Magpie did not answer in time." if code == 124
                 else "Magpie could not be started.")
             row.update(state="refused" if code in (1, 2) else "failed",
                        detail=reason)
-            held["sends"].insert(0, row)
-            self._magpie_keep(held["sends"])
             self._magpie_analytics().track("magpie_link_sent", {
                 "outcome": "failed", "refusal_code": "enqueue_failed",
                 "surface": surface})
             self._magpie_changed()
+            await self._magpie_save()
             return _refusal(502, "enqueue_failed", reason)
         row.update(state="waiting", detail="Waiting for Magpie to pick it up.")
-        held["sends"].insert(0, row)
-        self._magpie_keep(held["sends"])
         # A closed Magpie opens in the background and takes the link up; an
         # open one ignores it. Best effort: the file waits in the inbox.
         self._magpie_background(
@@ -216,6 +297,7 @@ class MagpieMixin:
         self._magpie_analytics().track("magpie_link_sent", {
             "outcome": "ok", "refusal_code": "none", "surface": surface})
         self._magpie_changed()
+        await self._magpie_save()
         return 200, {"ok": True, "id": row["id"], "detail": result["detail"]}
 
     async def magpie_ask(self, question, surface: str = "phone") -> tuple:
@@ -305,8 +387,10 @@ class MagpieMixin:
             "supported": True,
             "enabled": on,
             "installed": bool(found and found.installed),
+            "takes_send_id": True,
             "sends": [{k: s.get(k, "") for k in
-                       ("id", "url", "at", "state", "title", "detail")}
+                       ("id", "send_id", "url", "at", "state", "title",
+                        "detail")}
                       for s in (held["sends"] if on else [])],
             "asks": asks,
             "busy": any(a["state"] == "running" for a in held["asks"]),
@@ -368,24 +452,32 @@ class MagpieMixin:
                 held["detection"] = await loop.run_in_executor(
                     None, bridge.detect)
                 held["detected_at"] = time.monotonic()
+            # A row whose command is still out is left to its own verb.
             open_rows = [s for s in held["sends"]
-                         if s["state"] in _OPEN_STATES]
+                         if s["state"] in _OPEN_STATES
+                         and not s.get("reserved")]
             if open_rows:
                 inbox, jobs = await loop.run_in_executor(
                     None, self._magpie_read_progress, list(open_rows))
                 held["history_at"] = time.monotonic()
+                saved = bridge.encode_sends(held["sends"])
                 for s in open_rows:
                     still_there = inbox.get(s.get("magpie_id"), False)
                     state, title, detail = bridge.send_state(
                         s["url"], still_there, jobs, since=s.get("since"))
+                    # A row read back from the file has no monotonic stamp,
+                    # so its age is the wall clock's.
+                    age = (time.monotonic() - s["sent_mono"]
+                           if "sent_mono" in s
+                           else time.time() - s.get("since", 0.0))
                     if (state == "waiting" and not still_there
-                            and time.monotonic() - s.get(
-                                "sent_mono", time.monotonic())
-                            > bridge.SEND_STALE_SECONDS):
+                            and age > bridge.SEND_STALE_SECONDS):
                         state, detail = "failed", bridge.STALE_SEND_DETAIL
                     s.update(state=state, detail=detail)
                     if title:
                         s["title"] = title
+                if bridge.encode_sends(held["sends"]) != saved:
+                    await self._magpie_save()
             if repr(self._magpie_digest()) != before:
                 self._magpie_changed()
         except Exception:

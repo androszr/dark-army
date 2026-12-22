@@ -1241,9 +1241,12 @@ extension CommChat {
         var commits: [ShapeCommit] = []
         /// An asking row's numbered options, `ask` being the question alone.
         var options: [ShapeOption] = []
+        /// The daemon cut the options short; absent reads false.
+        var optionsCut = false
 
         enum CodingKeys: String, CodingKey {
             case options
+            case optionsCut = "options_cut"
             case mark, needs, text, lead, who, about, ask, quote, full, commits
             case cardId = "card_id"
             case cardTitle = "card_title"
@@ -1269,6 +1272,7 @@ extension CommChat {
             cardTitle = try s(.cardTitle)
             commits = try c.decodeIfPresent([ShapeCommit].self, forKey: .commits) ?? []
             options = try c.decodeIfPresent([ShapeOption].self, forKey: .options) ?? []
+            optionsCut = try c.decodeIfPresent(Bool.self, forKey: .optionsCut) ?? false
         }
     }
 
@@ -1419,13 +1423,23 @@ extension CommChat {
             ? answeredLine : answerInQueueLine
     }
 
-    /// An option's words without the "(recommended)" the first button's own
-    /// mark already says.
+    /// An option's words without the "(recommended)" or leading
+    /// "Recommended:" that its own mark already says. For the option that
+    /// wears the mark alone; the words come back whole when nothing else
+    /// would be left.
     static func optionLabel(_ label: String) -> String {
-        label.replacingOccurrences(of: "\\s*\\(recommended\\)", with: "",
-                                   options: [.regularExpression, .caseInsensitive])
+        let out = label
+            .replacingOccurrences(of: "\\s*\\(recommended\\)", with: "",
+                                  options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "^\\s*recommended\\s*:\\s*", with: "",
+                                  options: [.regularExpression, .caseInsensitive])
             .trimmingCharacters(in: .whitespaces)
+        return out.isEmpty ? label : out
     }
+
+    /// Under a briefing's plain options when its line stopped short.
+    static let optionsCutLine =
+        "Cut short in this briefing. The whole text is in the asker's own chat."
 
     static let answerHold: Double = 3.0
     static let answeredLine = "Not waiting in your question queue."
@@ -1494,6 +1508,11 @@ extension CommChat {
         mutating func settle(_ key: String, refusal: String) {
             guard case .sending(let pick) = states[key] else { return }
             states[key] = refusal.isEmpty ? .sent(pick) : .refused(refusal)
+        }
+
+        /// Free a sent card whose answer turned out not to have landed.
+        mutating func reopen(_ key: String) {
+            if case .sent = states[key] { states[key] = nil }
         }
     }
 
