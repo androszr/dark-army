@@ -481,7 +481,9 @@ in an agent's chat message gets a row beneath it (`PageCopies.swift`):
 
 - **Open copy**, only where a copy was found: the file whose head comment
   names the link's id (the card's own project first, then the newest), else,
-  for a text with one link naming one listed file, that file. Copies are
+  for a text with one link naming one listed file, that file, unless its
+  comment names another page or only several other projects hold the name.
+  Copies are
   `plans/*.html` of the enrolled projects, not nested, never behind a symlink,
   at most 200 per project. The containment check is repeated at the press and
   the file opens in the app that handles `https`. It is never drawn in the

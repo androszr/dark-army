@@ -106,6 +106,21 @@ final class PageCopiesTests: XCTestCase {
                        "2026-12-22-x.design.html")
     }
 
+    func testANamedFileThatIsAnotherPagesCopyIsNotOffered() {
+        let text = "\(link) replaces plans/old.design.html"
+        let found = PageCopyRules.links(in: text)[0]
+        XCTAssertNil(PageCopyRules.copy(for: found, text: text,
+                                        among: [copy("old.design.html", id: "other00001")], preferring: "/a"))
+    }
+
+    func testABareNameInTwoOtherProjectsIsNotGuessed() {
+        let text = "\(link) (copy: plans/x.html)"
+        let found = PageCopyRules.links(in: text)[0]
+        let copies = [copy("x.html", root: "/a", at: 1), copy("x.html", root: "/b", at: 9)]
+        XCTAssertNil(PageCopyRules.copy(for: found, text: text, among: copies, preferring: "/c"))
+        XCTAssertEqual(PageCopyRules.copy(for: found, text: text, among: copies, preferring: "/a")?.root, "/a")
+    }
+
     func testTwoLinksAndOneNameGiveNoFallback() {
         let text = "\(link) https://claude.ai/artifact/second0001 plans/x.html"
         for found in PageCopyRules.links(in: text) {
