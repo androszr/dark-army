@@ -347,8 +347,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     (`spend_today.py`; `daily_report` priced at API rates, composed on the
     executor beside `_vitals_refresh`, memoised 60 s, `{"available":
     false}` before the store) and `GET /api/vitals-history`, the last hour
-    of `_vitals_refresh` readings (`machine_vitals.VitalsHistory`; kept over
-    a restart by `dashboard_memory.py`, with the CPU and burn baselines), and
+    of `_vitals_refresh` readings (`machine_vitals.VitalsHistory`, sensors by
+    `machine_sensors.py`; kept by `dashboard_memory.py`), and
     `GET /api/processes`, what is using the Mac process by process
     (`process_census.py`: one `ps` and one `ioreg -c AGXDeviceUserClient`
     per reading, deltas against the previous one — CPU as percent of one

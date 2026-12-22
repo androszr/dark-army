@@ -1,6 +1,6 @@
 """Source pin for the Mac dashboard's machine panel
-(`plans/2026-12-21-denser-dashboard.md`): it draws one line per reading, one
-under the other, and cuts neither a name nor a figure. Five charts side by side
+(`plans/2026-12-21-denser-dashboard.md`): it draws one line per reading, in at
+most two columns stacked within each, and cuts neither a name nor a figure. Five charts side by side
 in part of a page cut every one to "cpu 5…" / "ne… 5…" (21 Dec 2026)."""
 import re
 from pathlib import Path
@@ -20,12 +20,17 @@ def _struct(name: str) -> str:
     return code[start:start + end.end()]
 
 
-def test_the_readings_are_stacked_never_side_by_side():
+def test_at_most_two_columns_each_stacked():
     rows = _struct("MachineRows")
-    assert "VStack" in rows
-    assert re.search(r"ForEach\(series", rows)
-    before_loop = rows[:rows.index("ForEach(series")]
-    assert "HStack" not in before_loop
+    start = rows.index("func column(")
+    column = rows[start:rows.index("\n    }\n", start)]
+    assert "VStack" in column and "ForEach(rows" in column
+    assert "HStack" not in column
+    assert rows.count("ForEach(") == 1
+    side = rows[rows.index("HStack("):rows.index("column(split.left + split.right)")]
+    assert len(re.findall(r"column\(split\.(left|right)\)", side)) == 2
+    assert rows.count("HStack(") == 1
+    assert "ViewThatFits(in: .horizontal)" in rows
 
 
 def test_neither_the_name_nor_the_figure_is_cut():

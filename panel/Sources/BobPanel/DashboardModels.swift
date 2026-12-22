@@ -236,6 +236,10 @@ struct VitalsHistory: Decodable, Equatable {
         var percent: Int? = nil
         /// `ac` or `battery`; `""` on a desktop.
         var source = ""
+        /// The hottest chip sensor in °C, when it could be read.
+        var chipC: Int? = nil
+        /// Each fan in rpm, 0 for a stopped one; empty without fans.
+        var fanRpm: [Int?] = []
 
         enum CodingKeys: String, CodingKey {
             case ts, online, percent, source
@@ -243,11 +247,13 @@ struct VitalsHistory: Decodable, Equatable {
             case gpuPct = "gpu_pct"
             case ramPct = "ram_pct"
             case pingMs = "ping_ms"
+            case chipC = "chip_c"
+            case fanRpm = "fan_rpm"
         }
 
         init(ts: Double, cpuPct: Int? = nil, gpuPct: Int? = nil, ramPct: Int? = nil,
              pingMs: Int? = nil, online: Bool = true, percent: Int? = nil,
-             source: String = "") {
+             source: String = "", chipC: Int? = nil, fanRpm: [Int?] = []) {
             self.ts = ts
             self.cpuPct = cpuPct
             self.gpuPct = gpuPct
@@ -256,6 +262,8 @@ struct VitalsHistory: Decodable, Equatable {
             self.online = online
             self.percent = percent
             self.source = source
+            self.chipC = chipC
+            self.fanRpm = fanRpm
         }
 
         init(from decoder: Decoder) throws {
@@ -268,6 +276,8 @@ struct VitalsHistory: Decodable, Equatable {
             online = c.value(.online, false)
             percent = c.maybe(.percent)
             source = c.value(.source, "")
+            chipC = c.maybe(.chipC)
+            fanRpm = c.value(.fanRpm, [])
         }
     }
 
@@ -660,7 +670,7 @@ enum DashboardRules {
     }
 }
 
-/// The machine panel's rules ("machine · last hour"): four series out of
+/// The machine panel's rules ("machine · last hour"): the series out of
 /// `VitalsHistory`, their notes, the threshold split and the offline gaps.
 /// Foundation-only, tabled in `DashboardRulesTests`; `MachineChart` draws
 /// them and decides none.
@@ -691,6 +701,19 @@ enum MachineChartRules {
         let threshold: Double?
         /// The offline stretches as x ranges, drawn as gaps.
         let gaps: [ClosedRange<Double>]
+        /// What VoiceOver calls it, where the label alone is not enough.
+        var spokenName: String? = nil
+        var spoken: String { spokenName ?? label }
+    }
+
+    static let chipLabel = "chip (hottest)"
+
+    /// The two columns: the chip's side and the rest. Fixed, so a row never
+    /// changes sides.
+    static func columns(_ series: [Series]) -> (left: [Series], right: [Series]) {
+        let chipSide: Set<String> = ["cpu", "gpu", "ram", chipLabel]
+        return (series.filter { chipSide.contains($0.label) },
+                series.filter { !chipSide.contains($0.label) })
     }
 
     /// Fewer than two samples: the panel says it is collecting instead.
@@ -698,8 +721,8 @@ enum MachineChartRules {
         history.samples.count < 2
     }
 
-    /// CPU, GPU, memory, the internet round trip and the battery, in that
-    /// order.
+    /// CPU, GPU, memory, the internet round trip, the battery, the hottest
+    /// chip sensor and then one per fan, in that order.
     static func series(_ history: VitalsHistory) -> [Series] {
         let samples = history.samples
         guard let last = samples.last?.ts else { return [] }
@@ -721,7 +744,7 @@ enum MachineChartRules {
             netNote += " · offline \(max(1, offlineMinutes))m"
         }
         let newest = samples[samples.count - 1]
-        return [
+        var out = [
             Series(label: "cpu", now: percent(newest.cpuPct), note: peakNote(cpu, unit: "%"),
                    runs: runs(cpu, ts: ts, x: x, breakAfter: breakAfter), top: 100,
                    threshold: threshold, gaps: []),
@@ -742,6 +765,26 @@ enum MachineChartRules {
                    runs: runs(bat, ts: ts, x: x, breakAfter: breakAfter), top: 100,
                    threshold: nil, gaps: []),
         ]
+        let chip = samples.map { $0.chipC.map(Double.init) }
+        out.append(Series(
+            label: chipLabel, now: newest.chipC.map { "\($0) °C" } ?? "—",
+            note: peakNote(chip, unit: " °C"),
+            runs: runs(chip, ts: ts, x: x, breakAfter: breakAfter), top: 110,
+            threshold: nil, gaps: [], spokenName: "hottest chip sensor"))
+        // As many rows as the most fans any sample reported, so a missed
+        // reading is a dash and a Mac without fans has no row.
+        for fan in 0..<(samples.map(\.fanRpm.count).max() ?? 0) {
+            let speeds = samples.map { sample in
+                fan < sample.fanRpm.count ? sample.fanRpm[fan].map(Double.init) : nil
+            }
+            let peak = speeds.compactMap { $0 }.max() ?? 0
+            let now = speeds[speeds.count - 1].map { $0 == 0 ? "off" : "\(Int($0)) rpm" } ?? "—"
+            out.append(Series(
+                label: "fan \(fan + 1)", now: now, note: peakNote(speeds, unit: " rpm"),
+                runs: runs(speeds, ts: ts, x: x, breakAfter: breakAfter),
+                top: max(1000, peak * 1.1), threshold: nil, gaps: []))
+        }
+        return out
     }
 
     private static func percent(_ value: Int?) -> String {
