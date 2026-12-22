@@ -1381,7 +1381,11 @@ class ChiefMixin:
         where = chief.who_of(target, label)
         if reason in (TERMINAL_PROMPT_REFUSAL, TERMINAL_QUESTION_REFUSAL,
                       PROMPT_BLOCKED_REFUSAL):
-            if line and line[0].get("now"):
+            # Only a newer hand-off replaces a hand-off: a cancel's notice
+            # beside one is neither replaced by it nor replaces it.
+            if item.get("kind", "handoff") == "handoff" and any(
+                    e.get("now") and e.get("kind", "handoff") == "handoff"
+                    for e in line):
                 self._chief_note(
                     f"\u26a0 {where} did not get an earlier replacing "
                     "hand-off; the newer one replaces it: "
@@ -2650,6 +2654,14 @@ class ChiefMixin:
                 if not done:
                     continue
             if self._chief_ask_settle(ask_id=ask.get("id", "")):
+                self._queue_count_withdrawn("settled")
+
+    def _queue_drop_ready(self, card_id: str) -> None:
+        """A cancelled card's ready items leave the queue: the person has
+        just said they do not want it."""
+        for ask in list(self._chief_state().get("open_asks") or []):
+            if (ask.get("ready") and ask.get("card_id") == card_id
+                    and self._chief_ask_settle(ask_id=ask.get("id", ""))):
                 self._queue_count_withdrawn("settled")
 
     def _queue_due_at(self, item: dict) -> float:

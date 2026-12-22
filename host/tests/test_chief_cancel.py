@@ -764,3 +764,44 @@ def test_the_shared_process_readers_survive_an_unreadable_process(
     monkeypatch.setattr(daemon_mod.psutil, "Process", _Unreadable)
     assert real_pid_is_session_now(4242, "claude") is False
     assert daemon_mod._still_our_process(4242, "claude") is True
+
+
+# --- beside the question queue and a replacing hand-off -----------------------
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_takes_the_cards_ready_items_out_of_the_queue(world):
+    d, store = world
+    card = _card(store, column_name="backlog")
+    other = _card(store, column_name="backlog")
+    d._board_state = {"cards": [{**c, "plan_path": "plans/x.md"}
+                                for c in (card, other)]}
+    for c in (card, other):
+        ok, detail = d.chief_queue_file("bob", "Start it?", ready="plan",
+                                        card_id=c["id"])
+        assert ok, detail
+    got, detail = await _cancel(d, card)
+    assert got, detail
+    asks = d._chief_state()["open_asks"]
+    assert [a["card_id"] for a in asks] == [other["id"]]
+    assert ("queue_item_withdrawn", {"reason": "settled"}) in d.events
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("typed,waiting,kept", [
+    ("milestone", "handoff", ["typed", "waiting"]),
+    ("handoff", "milestone", ["typed", "waiting"]),
+    ("handoff", "handoff", ["waiting"]),
+])
+async def test_a_refused_notice_and_a_hand_off_never_replace_each_other(
+        world, monkeypatch, typed, waiting, kept):
+    from dark_army_daemon.daemon import TERMINAL_PROMPT_REFUSAL
+    d, _store = world
+    monkeypatch.setattr(d, "_delegate_send", AsyncMock(
+        return_value=(False, TERMINAL_PROMPT_REFUSAL)))
+    line = [{"kind": kind, "card": "", "text": text, "at": 1.0,
+             "conv": "lead-1", "target": "mission", "label": "tab main",
+             "tied": True, "now": True, "withdrawn": 0}
+            for kind, text in ((typed, "typed"), (waiting, "waiting"))]
+    await d._delegate_mid_turn("bob", "lead-1", "mission", "tab main", line)
+    assert [e["text"] for e in line] == kept
