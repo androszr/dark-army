@@ -264,6 +264,27 @@ def test_the_launch_plan_is_claimed_by_the_session_and_survives_a_restart(tmp_pa
     assert d._session_states["s1"]["origin"] == stamp
 
 
+@pytest.mark.parametrize("provider,model,observed", [
+    ("codex", "gpt-6-sol", "gpt-6-sol"),
+    ("grok", "", "grok-4.6"),
+])
+def test_a_codex_or_grok_run_is_never_judged_against_the_claude_table(
+        tmp_path, provider, model, observed):
+    d = _daemon(tmp_path)
+    stamp = origin.stamp("card-start", "c9", "")
+    d._note_launch_plan(stamp, slot="main", model=model, effort="",
+                        fallback="", picked="table", provider=provider)
+    plan = d._launch_plans[stamp]
+    assert "preferred" not in plan
+    d._session_states["s9"] = {"launch_plan": plan}
+    entry: dict = {}
+    d._compose_model_note("s9", entry, {}, SimpleNamespace(
+        model=observed, effort=""), "card-start")
+    assert "model_off_plan" not in entry
+    assert "Sonnet" not in entry.get("model_line", "")
+    assert d._outcome_plan_kwargs("s9")["planned_model"] == model
+
+
 def test_launch_plans_are_bounded(tmp_path):
     d = _daemon(tmp_path)
     for n in range(100):

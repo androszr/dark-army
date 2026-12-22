@@ -6361,7 +6361,8 @@ class BoardVerbsMixin:
         self._note_launch_plan(
             origin.stamp("card-start", card["id"], next_stage), slot="main",
             model=launch_model, effort=launch_effort,
-            fallback=launch_fallback, picked=launch_picked)
+            fallback=launch_fallback, picked=launch_picked,
+            provider=card["tool"])
         try:
             spawned, spawn_detail, shell_pid = await spawner(
                 card["root"], argv, name,
@@ -7407,7 +7408,7 @@ class BoardVerbsMixin:
         self._note_launch_plan(
             origin.stamp("card-refine", card["id"], "bc-planner"),
             slot="refine", model=r_model, effort=r_effort,
-            fallback=r_fallback, picked=r_picked)
+            fallback=r_fallback, picked=r_picked, provider=tool)
         name = ("refine: " + (card.get("title") or "card"))[:40]
         # The account the planning session runs on (`docs/launch-accounts.md`).
         argv, run_account = await self._account_wrap(tool, argv)
@@ -7619,7 +7620,7 @@ class BoardVerbsMixin:
         self._note_launch_plan(
             origin.stamp("card-refine", cards[0]["id"], "bc-planner"),
             slot="refine", model=b_model, effort=b_effort,
-            fallback=b_fallback, picked=b_picked)
+            fallback=b_fallback, picked=b_picked, provider=tool)
         n = len(cards)
         shown = getattr(self, "_nicknames_shown", {}) or {}
         agent = self._role_nickname(
@@ -19450,7 +19451,7 @@ class BoardVerbsMixin:
             self._note_launch_plan(
                 origin.stamp("card-merge-fix", cid), slot="main",
                 model=f_model, effort=f_effort, fallback=f_fallback,
-                picked=f_picked)
+                picked=f_picked, provider=tool)
             name = ("fix: " + (card.get("title") or "card"))[:40]
             argv, _account = await self._account_wrap(tool, argv)
             spawner = dispatch.spawner(self._launcher_for(cid, None))
@@ -23049,11 +23050,14 @@ class BoardVerbsMixin:
         return model, effort, fallback, picked
 
     def _note_launch_plan(self, stamp: str, *, slot: str, model: str,
-                          effort: str, fallback: str, picked: str) -> None:
+                          effort: str, fallback: str, picked: str,
+                          provider: str = "claude") -> None:
         """Remember what this launch meant to run on, under its origin stamp,
         for the session that carries the stamp to claim
         (`_after_state_step`). In memory, on the loop, bounded to 64 entries;
-        an entry older than the bind window is dropped."""
+        an entry older than the bind window is dropped. `ROLE_TABLE` is
+        Claude's, so only a Claude launch remembers its pin as `preferred`:
+        a Codex or Grok run is judged against its own model alone."""
         if not stamp:
             return
         plans = self.__dict__.setdefault("_launch_plans", {})
@@ -23063,7 +23067,8 @@ class BoardVerbsMixin:
             plans.pop(key, None)
         entry = {"slot": slot, "model": model, "effort": effort,
                  "fallback": fallback, "picked": picked, "at": now}
-        pin = agent_models.ROLE_TABLE.get(slot, ("", ""))[0]
+        pin = (agent_models.ROLE_TABLE.get(slot, ("", ""))[0]
+               if str(provider or "") == "claude" else "")
         if picked == "table" and pin and model != pin:
             entry["preferred"] = pin
         plans[stamp] = entry
