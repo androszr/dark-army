@@ -347,6 +347,13 @@ BATCH_EMPTY_REFUSAL = "No cards were chosen to merge."
 #: A branch with nothing ahead of the trunk: not offered, not merged again.
 NOTHING_TO_MERGE_REFUSAL = ("Main already has everything on this branch, so "
                             "there is nothing to merge.")
+#: A branch with nothing ahead of the trunk whose folder still holds
+#: uncommitted work: the work was never committed, so the card is not
+#: recorded merged (that mark would refuse every later press).
+UNCOMMITTED_WORK_REFUSAL = ("This card's folder has work that was never "
+                            "committed, so its branch has nothing to merge "
+                            "yet. Commit it on the card's branch, then press "
+                            "again.")
 #: The Worktrees screen's DELETE (`remove_worktree`), each one sentence.
 REMOVE_NOT_FOUND_REFUSAL = "Dark Army found no such folder to delete."
 REMOVE_OUTSIDE_REFUSAL = ("That folder is not one of Dark Army's own card "

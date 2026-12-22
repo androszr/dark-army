@@ -251,3 +251,34 @@ def test_helper_journals_lists_only_agent_journals(tmp_path):
     assert [os.path.basename(g) for g in got] == ["agent-a.jsonl",
                                                   "agent-b.jsonl"]
     assert tt.helper_journals("") == []
+
+
+# --- run_failure_kind: the closed set a run's failures are sorted into ---
+
+@pytest.mark.parametrize("name,text,kind", [
+    ("Bash", "Permission for this action was denied by the user", "blocked"),
+    ("Bash", "<tool_use_error>Blocked: sleep 60 is not allowed", "blocked"),
+    ("Bash", "Permission to use Bash has been denied", "blocked"),
+    ("Bash", "The server-side auto mode classifier refused", "blocked"),
+    ("Read", "<tool_use_error>InputValidationError: bad</tool_use_error>",
+     "bad_input"),
+    ("Bash", "Exit code 1\nModuleNotFoundError: No module named 'x'",
+     "module_missing"),
+    ("Bash", "Exit code 127\nbash: x: command not found", "not_found"),
+    ("Bash", "Exit code 1\nls: nothing: No such file", "shell_exit"),
+    ("mcp__dark-army__x", "only Mission Control can file a card", "tool_server"),
+    ("Read", "something else broke", "other"),
+    ("Read", None, "other"),
+])
+def test_run_failure_kind_one_case_per_kind(name, text, kind):
+    assert tt.run_failure_kind(name, text) == kind
+    assert tt.run_failure_kind(name, text) in tt.RUN_FAILURE_KINDS
+
+
+def test_run_failure_kinds_order_is_pinned_and_failure_class_is_unchanged():
+    assert tt.RUN_FAILURE_KINDS == (
+        "blocked", "bad_input", "module_missing", "not_found", "shell_exit",
+        "tool_server", "other")
+    assert tt.failure_class("Exit code 127\nx") == tt.NOT_FOUND
+    assert tt.failure_class("ModuleNotFoundError: x") == tt.MODULE_MISSING
+    assert tt.failure_class("Exit code 1\nboom") == tt.OTHER

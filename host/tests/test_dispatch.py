@@ -3377,3 +3377,74 @@ def test_partner_off_card_prompt_is_byte_identical_and_other_cards_get_no_line()
     assert "Partner:" not in dispatch.start_prompt(_planned(with_partner="1", kind="goal"))
     assert dispatch.start_prompt(
         {"prompt": "go", "tool": "claude", "with_partner": "1"}) == "go"
+
+
+# --- a card whose run ended can be started again ----------------------------
+
+
+def _ended_card(**kw):
+    base = dict(column_name="in_progress", session_id="s-old",
+                link_state="ended")
+    base.update(kw)
+    return _card(**base)
+
+
+def _guard_live(card, live, **kw):
+    return dispatch.guard(card, roots=("/tmp",), in_flight=kw.pop("in_flight", ()),
+                          now=1000.0, last_attempt=kw.pop("last_attempt", None),
+                          live_session_ids=live)
+
+
+def test_an_ended_card_whose_session_is_gone_may_start_again():
+    ok, detail = _guard_live(_ended_card(), set())
+    assert ok, detail
+
+
+def test_an_ended_card_whose_session_is_live_is_refused():
+    ok, detail = _guard_live(_ended_card(), {"s-old"})
+    assert not ok and "already being worked on" in detail
+
+
+@pytest.mark.parametrize("card", [
+    {"link_state": "live"},
+    {"link_state": "dispatching"},
+    {"batch_id": "tok"},
+])
+def test_only_an_unbatched_ended_link_passes_the_session_rung(card):
+    ok, _detail = _guard_live(_ended_card(**card), set())
+    assert not ok
+
+
+def test_without_the_live_set_an_ended_card_is_still_refused():
+    ok, detail = _guard(_ended_card())
+    assert not ok and "already being worked on" in detail
+
+
+def test_the_other_guard_rungs_still_refuse_an_ended_card():
+    ok, _ = _guard_live(_ended_card(column_name="done"), set())
+    assert not ok
+    ok, _ = _guard_live(_ended_card(), set(), last_attempt=999.0)
+    assert not ok
+    ok, _ = _guard_live(_ended_card(), set(), in_flight=[
+        _card(id="other", project="bob")])
+    assert not ok
+
+
+def test_ended_run_restartable_truth_table():
+    f = dispatch.ended_run_restartable
+    assert f(_ended_card(), set())
+    assert f(_ended_card(), None)
+    assert not f(_ended_card(), {"s-old"})
+    assert not f(_ended_card(link_state="live"), set())
+    assert not f(_ended_card(batch_id="x"), set())
+    assert not f(_card(), set())
+
+
+def test_resume_block_adds_the_ended_line_only_with_work_and_the_flag():
+    plain = dispatch.resume_block(branch="b", commits=1, changed=2)
+    ended = dispatch.resume_block(branch="b", commits=1, changed=2, ended=True)
+    assert ended == plain + dispatch.RESUME_ENDED_LINE
+    assert dispatch.resume_block(branch="b", commits=0, changed=0,
+                                 ended=True) == ""
+    assert dispatch.resume_block(branch="b", commits=1, changed=2,
+                                 ended=False) == plain

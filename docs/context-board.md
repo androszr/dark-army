@@ -344,6 +344,9 @@ card, in `queue_key` order, when a place is free. The count comes from
 when the work does**), the predicate the snapshot publishes as
 `work_active`, never a second walk over `link_state`; a fresh press joins the
 back of the line, and a queued replay is held only by cards queued *before* it.
+A person's (or their Lead's) change of a queued card's score re-places it
+through `move_queued`, by `board_queue.rescore_before_id`, in
+`update_card`; Dark Army's own score suggestion never does.
 
 **A project whose merges keep stopping starts nothing by itself** until a
 person's Resume (`_auto_start_hold`, asked by every automatic start):
@@ -441,7 +444,10 @@ three releases: **`ended` holds nothing**; **a card in `done` holds nothing**;
 dispatched session that finishes and goes quiet is evicted from the hook
 stream after the staleness window and comes *back* as a roster stub in
 `running` while its terminal stays open, so `link_state` never reached
-`ended` (`CLAIMING_LINK_STATES`' own argument one rung on).
+`ended` (`CLAIMING_LINK_STATES`' own argument one rung on). That holds for runs
+outside a terminal Dark Army hosts: one inside is not evicted while the
+terminal runs (`_hosted_and_running`), so it keeps its place until its card
+moves on or the terminal closes (`docs/chief-agent.md`, *Held run places*).
 `_claiming_session_ids()` is **pipeline main agents only** — the hook stream
 minus any stray Grok child a parent already claims, plus the Grok roster
 whole and Codex roots only; background agents are *out entirely*, and
@@ -709,8 +715,9 @@ real columns and to what the prompt builders send.
   sort (`CAST('' AS INTEGER)` is 0). Scores are **absolute**: the helper
   sees one card, never the board. The number is the board's first ordering
   term inside every column, so a drag only rearranges cards that share
-  one; the queue, the plan gate, `dispatch.guard` and `start_project` are
-  untouched. `dark_army_add_card` gains **no** priority argument.
+  one; a person's change of a queued card's score also re-places it in the
+  queue (stated under the queue paragraph), and the plan gate,
+  `dispatch.guard` and `start_project` are untouched. `dark_army_add_card` gains **no** priority argument.
   `priority_supported` on `_pipeline_writable()` is the version marker, so
   an older Mac draws the number box **absent** rather than 400ing.
 
@@ -866,8 +873,9 @@ real columns and to what the prompt builders send.
   figure and no clock depends on the frame's stamp. `run_figures_supported` on
   `_pipeline_writable()` is the phone's marker; the wording rule is
   `RunFigures.swift`, byte-pinned Mac/phone from `enum RunFigures {` down
-  (`test_run_figures.py`), drawn on the card face, in the card window and
-  on the phone's card screen — never on the process table or the strip.
+  (`test_run_figures.py`), drawn on the card face, in the card window, on
+  the phone's card screen and on the Map's card tiles — never on the
+  process table or the strip.
 
   **Estimated progress** (`run_estimate.py`): a live In-progress card
   carries `run_estimate`, weighted against the newest 400 Done cards'
@@ -881,7 +889,8 @@ real columns and to what the prompt builders send.
   (`typical` / `large` / `worrying`, or `""` where the run cannot be
   sized), `basis` (`project` / `default`), `turns`, `tokens_k`, `ctx_pct`,
   `asks`, `refusals`, `attempts`, `returns`, `fix_rounds`, `attention`,
-  `live` — composed at decorate time by `run_health.compose` off the
+  `live`, `effort`, `stuck`, and `failed_calls` with `failed_kind` (*Failed
+  tool calls*, `docs/session-state-contract.md`) — composed at decorate time by `run_health.compose` off the
   cached agents snapshot row for the card's session (`_snapshot_row_in`;
   the rows the rail draws are the one source of `stats`, `metrics` and the
   counters) plus one `BoardStore.run_health_counts` read and one memoised
@@ -944,8 +953,9 @@ real columns and to what the prompt builders send.
   `_pipeline_writable()` is the phone's marker; the panel decodes no
   markers and draws the line whenever the card carries one. The wording
   rule is `RunHealthLine` (`RunHealth.swift`, byte-pinned Mac/phone),
-  drawn on the card face, in the card window's status section and on the
-  phone's card screen — never on the process table or the strip. **The
+  drawn on the card face, in the card window's status section, on the
+  phone's card screen and, as the short `RunHealthLine.chip`, on the Map's
+  card tiles — never on the process table or the strip. **The
   Inbox gets no new kind for a worrying run** (13 Sep 2026): the Inbox is
   everything waiting on a person, and a worrying run waits on nobody —
   there is no verb to press except Stop, `inbox_ack` hides session
@@ -1023,8 +1033,8 @@ real columns and to what the prompt builders send.
   **Which Claude account a launch uses** is chosen at the launch, on the
   loop, by `_account_wrap` at every Claude seam: an argv lead
   `/usr/bin/env CLAUDE_CONFIG_DIR=<folder>` (`dispatch.account_argv`), off
-  by default and byte-equal when off; Lead Agents and the `claude -p`
-  helpers stay on Main. The card records `run_account`
+  by default and byte-equal when off; the `claude -p` helpers stay on
+  Main; Lead Agents takes the least-used account not at its limit. The card records `run_account`
   (`docs/launch-accounts.md`).
 
   Above the guard sits the **plan gate** (`daemon._plan_gate_refusal`,
@@ -1097,7 +1107,9 @@ real columns and to what the prompt builders send.
   (120s) the card returns to the column its own state names — `backlog`
   with a `plan_path`, `prep` without — with a `dispatch_error` saying
   which, and the terminal is left alone. Recovery from a dead link is
-  `board_reset`: `session_id` and `link_state` are absent from
+  a Start when the link is `ended`, the session is not live at the press and
+  the card is no batch member (`dispatch.ended_run_restartable`; the folder
+  is reused, `docs/card-worktrees.md`), otherwise `board_reset`: `session_id` and `link_state` are absent from
   `ApiServer._BOARD_FIELDS`.
 
   **A Codex or Grok card that times out names the likely cause**

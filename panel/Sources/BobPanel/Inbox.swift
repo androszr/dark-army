@@ -475,7 +475,7 @@ enum Inbox {
     /// `projectNameOrder` rather than a second comparator is what keeps the
     /// two lists reading in the same sequence, with the nameless one last.
     /// A heading is drawn only where there is more than one group
-    /// (`InboxView`); the grouping itself is the same either way.
+    /// (the phone's twin); the grouping itself is the same either way.
     static func groups(_ items: [InboxItem]) -> [InboxGroup] {
         var byProject: [String: [InboxItem]] = [:]
         for item in items { byProject[item.project, default: []].append(item) }

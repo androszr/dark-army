@@ -205,3 +205,108 @@ def test_the_tool_is_on_the_channel_and_names_its_limits():
     assert "`handoff_action_used`" in catalogue
     for action in hv.ACTIONS:
         assert f"`{action}`" in catalogue
+
+
+def test_unqueue_is_on_the_tool_schema():
+    props = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
+    assert "unqueue" in props["action"]["enum"]
+    assert "unqueue" in channel_server.HANDOFF_TOOL["description"]
+    assert "unqueue" in hv.UNCOORDINATED_ACTIONS
+    assert "unqueue" not in hv.DIRECT_ACTIONS
+
+
+def _real_handoff(d, monkeypatch):
+    """A Lead tab on a hand-off with the real store (no `_board_call` stub)."""
+    monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
+    monkeypatch.setattr(d, "mission_snapshot", lambda: {
+        "session_id": "lead-main", "alive": True, "tabs": []})
+    events: list = []
+    monkeypatch.setattr(d, "track_event",
+                        lambda e, p=None, **kw: events.append((e, p)))
+    d._chief_state()["delegations"]["lead-main"] = {"target": "mission"}
+    return events
+
+
+def _queued(store):
+    card, detail = store.create({"title": "Q", "project": "bob", "prompt": "go",
+                                 "tool": "claude", "column_name": "backlog"})
+    assert card is not None, detail
+    store.update(card["id"], {"queue_state": "queued", "queued_at": 1.0})
+    return card["id"]
+
+
+@pytest.mark.asyncio
+async def test_unqueue_takes_a_queued_card_out_through_the_buttons_verb(
+        daemon, monkeypatch):
+    d, store = daemon
+    events = _real_handoff(d, monkeypatch)
+    cid = _queued(store)
+    real = d.unqueue_card
+    spy = AsyncMock(side_effect=real)
+    monkeypatch.setattr(d, "unqueue_card", spy)
+    ok, detail, _ = await d.handoff_action("lead-main", "unqueue", {"card_id": cid})
+    assert ok, detail
+    spy.assert_awaited_with(cid)
+    card = store.get(cid)
+    assert card["queue_state"] == "" and card["queued_at"] is None
+    assert card["column_name"] == "backlog"
+    assert events[-1] == ("handoff_action_used",
+                          {"action": "unqueue", "outcome": "done"})
+    assert cid not in d._chief_state().get("coordinating", {})
+
+
+@pytest.mark.asyncio
+async def test_unqueue_refuses_a_card_that_is_not_queued(daemon, monkeypatch):
+    d, _store = daemon
+    events, _ = _lead_on_handoff(d, monkeypatch, card={
+        "id": "c1", "title": "T", "column_name": "done", "queue_state": ""})
+    unqueue = AsyncMock(return_value=(True, "ok"))
+    monkeypatch.setattr(d, "unqueue_card", unqueue)
+    monkeypatch.setattr(d, "_card_press_waiting",
+                        {"c1": {"verb": "review_merge"}}, raising=False)
+    ok, detail, _ = await d.handoff_action("lead-main", "unqueue", {"card_id": "c1"})
+    assert not ok and detail == hv.UNQUEUE_NOT_QUEUED_REFUSAL
+    assert unqueue.await_count == 0
+    assert events[-1] == ("handoff_action_used",
+                          {"action": "unqueue", "outcome": "refused"})
+
+
+@pytest.mark.asyncio
+async def test_unqueue_refuses_without_a_live_hand_off(daemon, monkeypatch):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    cid = _queued(store)
+    unqueue = AsyncMock(return_value=(True, "ok"))
+    monkeypatch.setattr(d, "unqueue_card", unqueue)
+    for sid in ("lead-tab-without-handoff", "bob"):
+        ok, detail, _ = await d.handoff_action(sid, "unqueue", {"card_id": cid})
+        assert not ok and detail == hv.HANDOFF_REFUSAL
+    d._chief_state()["delegations"].pop("lead-main")
+    ok, detail, _ = await d.handoff_action("lead-main", "unqueue", {"card_id": cid})
+    assert not ok and detail == hv.HANDOFF_REFUSAL
+    assert unqueue.await_count == 0
+    assert store.get(cid)["queue_state"] == "queued"
+
+
+@pytest.mark.asyncio
+async def test_unqueue_refuses_an_unknown_card(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_board_call", AsyncMock(return_value=None))
+    ok, detail, _ = await d.handoff_action("lead-main", "unqueue", {"card_id": "zz"})
+    assert not ok and detail == hv.NO_CARD_REFUSAL
+
+
+@pytest.mark.asyncio
+async def test_the_diary_line_says_whether_a_start_was_a_hand_off(daemon, monkeypatch):
+    d, _store = daemon
+    _events, diary = _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "dispatch_card", AsyncMock(return_value=(True, "starting")))
+    assert (await d.handoff_action("lead-main", "start", {"card_id": "c1"}))[0]
+    assert diary[-1][0] == "handoff_action"
+    assert diary[-1][1]["detail"]["handoff"] is True
+    # The person typed to this Lead directly: no hand-off behind the start.
+    monkeypatch.setattr(d, "_carries_chief_handoff", lambda sid: False)
+    monkeypatch.setattr(d, "_may_start_directly", lambda sid: True)
+    assert (await d.handoff_action("lead-main", "start", {"card_id": "c2"}))[0]
+    assert diary[-1][1]["detail"]["handoff"] is False

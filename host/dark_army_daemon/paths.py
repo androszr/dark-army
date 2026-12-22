@@ -16,12 +16,30 @@ within reach of any other account on it.
 import json
 import logging
 import os
+import pwd
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 logger = logging.getLogger("dark-army")
+
+
+def running_under_pytest() -> bool:
+    """True inside a test run: ``pytest`` imported or ``PYTEST_CURRENT_TEST`` set."""
+    return "pytest" in sys.modules or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+def real_state_dirs() -> tuple:
+    """The real account's state folders, whatever ``$HOME`` says.
+
+    Taken from the password database, so a test that monkeypatches ``HOME``
+    cannot hide them. Resolved: ``~/.bob-companion`` is a link to
+    ``~/.dark-army`` on a migrated Mac.
+    """
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    return tuple((home / name).resolve()
+                 for name in (".dark-army", ".bob-companion"))
 
 
 def _home() -> Path:
@@ -37,7 +55,7 @@ def _home() -> Path:
     ``pytest`` is only ever importable inside a test run — the frozen py2app
     bundle does not ship it — so production always takes the home branch.
     """
-    if "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"):
+    if running_under_pytest():
         return Path(tempfile.gettempdir()) / f"dark-army-tests-{os.getpid()}"
     return Path.home()
 
@@ -46,6 +64,12 @@ STATE_DIR = _home() / ".dark-army"
 
 SESSIONS_PATH = STATE_DIR / "sessions.json"
 PREFS_PATH = STATE_DIR / "preferences.json"
+# The file as it stood before the last save (docs/backups.md, *The settings
+# file's own copies*). Older builds ignore it.
+PREFS_PREV_PATH = STATE_DIR / "preferences.json.prev"
+# The launch shrink notice's memory: a digest of the settings' last-good copy
+# it already warned about (docs/backups.md). An older build ignores it.
+PREFS_SHRINK_WARNED_PATH = STATE_DIR / "preferences-shrink-warned.json"
 PID_PATH = STATE_DIR / "daemon.pid"
 LOCK_PATH = STATE_DIR / "daemon.lock"
 # The PTY broker that outlives a Dark Army restart. The socket is how the
@@ -194,6 +218,18 @@ RELEASES_PATH = STATE_DIR / 'releases.json'
 # the ring below; read by an older daemon never, by a newer one with a
 # default for every key.
 MISSION_PATH = STATE_DIR / "mission.json"
+# The Chief Agent's waiting hand-offs and the questions he has already been
+# told of (`chief.py`'s `load_lines`, `daemon_chief.py`). It holds the Chief's
+# own words for as long as they wait — session ids, tab ids, the messages
+# themselves and digests of questions — so it is in `_PRIVATE_FILES`; a missing
+# or damaged file reads as empty.
+CHIEF_LINES_PATH = STATE_DIR / "chief-lines.json"
+# The person's question queue (`chief.py`'s `load_queue`, `daemon_chief.py`):
+# the Chief Agent's Next and the Leads' closing questions waiting on an answer.
+# It holds question words and session ids, so it is in `_PRIVATE_FILES`; a
+# missing or damaged file reads as empty. A card's item is derived from the
+# board and never written.
+CHIEF_QUEUE_PATH = STATE_DIR / "chief-queue.json"
 # The last successful Rebuild & restart (rebuild_state.py): when it started and
 # when it finished, written by the menu-bar app just before it restarts, so the
 # fresh daemon can say the rebuild landed. It also holds the last phone press's
@@ -409,6 +445,12 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # Lead Agents' record (mission.py): a broker handle
                   # and a project root, so the same ring.
                   "mission.json",
+                  # The Chief Agent's waiting hand-offs, in his own words,
+                  # and digests of the questions already carried to him
+                  # (`CHIEF_LINES_PATH`): removed from the file the moment a
+                  # line is typed or handed back, like `steer_queue`.
+                  CHIEF_LINES_PATH.name,
+                  CHIEF_QUEUE_PATH.name,
                   # Review runs' records (review_run.py): project roots and
                   # broker handles, so the same ring.
                   "review-runs.json",
@@ -427,6 +469,10 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # an interrupted or older panel.
                   "card-drafts.json",
                   "preferences.json",
+                  PREFS_PREV_PATH.name,  # last-good copy, 0600 like its original
+                  # the launch shrink notice's memory: a digest of the
+                  # settings' last-good copy
+                  PREFS_SHRINK_WARNED_PATH.name,
                   "enrollment.json",
                   AGENT_PACK_PATH.name,
                   # The second accounts' readings and channel marker

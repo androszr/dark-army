@@ -1,0 +1,836 @@
+"""The person's question queue (`plans/2026-12-21-chief-question-queue.md`,
+`docs/chief-agent.md`, *The question queue*): the Chief Agent files his "what
+next" there instead of opening a pop-up, a Lead's question and a card waiting
+on a decision sit beside it, and an answer goes straight to whoever asked."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from dark_army_daemon import channel_server, chief, paths
+from dark_army_daemon.api_server import ApiServer
+from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
+from tests.test_mission_control import (  # noqa: F401 — fixtures
+    _close_all, _enrol, _real_spawn, checkout, daemon)
+from tests.test_mission_local import _ready
+
+REPO = Path(__file__).resolve().parents[2]
+ASK = ("Done. Question for the Chief Agent: Which folder?\n"
+       "1. Docs \u2014 the docs folder\n2. Tests\n3. Stand by")
+RISKY_ASK = ("Done. Question for the Chief Agent: Push this?\n"
+             "1. Push now\n2. Hold")
+
+
+def _events(d, monkeypatch):
+    seen: list = []
+    monkeypatch.setattr(d, "track_event",
+                        lambda name, props=None: seen.append((name, props)))
+    return seen
+
+
+def _as_bob(d, monkeypatch, tabs=None, cats=None):
+    """The Chief Agent is `bob`; Lead tabs `tabs` ({tab: sid}) all asleep."""
+    tabs = tabs if tabs is not None else {"main": "l1", "t2": "l2"}
+    _pool(d, monkeypatch, tabs, cats or {s: "sleeping" for s in tabs.values()})
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    monkeypatch.setattr(d, "push_channel_event", AsyncMock(return_value=True))
+    d._board_state = {"cards": []}
+
+
+def _rows(**words):
+    return {"sleeping": [{"session_id": sid, "last_text": text, "name": "x"}
+                         for sid, text in words.items()]}
+
+
+async def _asked(d, monkeypatch, l1=ASK, l2=ASK + " "):
+    """Two Leads that closed their turn on a question, after a baseline."""
+    _as_bob(d, monkeypatch)
+    d._agents_snapshot_cache = _rows(l1="quiet", l2="quiet")
+    await d._chief_pass(1000.0)
+    d._agents_snapshot_cache = _rows(l1=l1, l2=l2)
+    await d._chief_pass(1010.0)
+
+
+def _by(d, **match):
+    return [a for a in d._chief_state()["open_asks"]
+            if all(a.get(k) == v for k, v in match.items())]
+
+
+# --- his words and the tool he is denied ------------------------------------
+
+
+def test_his_words_name_the_queue_and_never_the_pop_up():
+    assert chief.DISALLOWED_TOOLS == ("AskUserQuestion",)
+    for words in (chief.NEXT_QUESTION, chief.STATUS_LINE,
+                  chief.render(["\u2713 Done: x"]), chief.OPENING_PROMPT):
+        assert "dark_army_queue_ask" in words, words
+        assert chief.STAND_BY in words
+        assert "AskUserQuestion" in words
+    for words in (chief.NEXT_QUESTION, chief.STATUS_LINE):
+        assert "never" in words.lower()
+    assert '"' not in chief.STATUS_LINE and len(chief.STATUS_LINE) < 2000
+    assert "already in the person's queue" in chief.ABOUT_RULE
+    brief = (REPO / "docs" / "chief-agent-brief.md").read_text()
+    assert "dark_army_queue_ask" in brief
+    assert "with one `AskUserQuestion`" not in brief
+
+
+@pytest.mark.slow       # a real pty child, as `test_chief_agent.py`'s tab test
+@pytest.mark.asyncio
+async def test_his_spawn_denies_the_pop_up_and_a_lead_tabs_does_not(
+        daemon, chief_checkout, monkeypatch):
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, chief_checkout)
+    _real_spawn(monkeypatch, d, opened)
+    try:
+        await d.open_mission()
+        lead_argv = opened[-1]["argv"]
+        assert "--disallowed-tools" not in lead_argv
+        _ready(d)
+        ok, tab = await d.open_mission_tab(chief=True)
+        assert ok, tab
+        argv = opened[-1]["argv"]
+        assert argv[argv.index("--disallowed-tools") + 1] == "AskUserQuestion"
+        assert argv.index("--disallowed-tools") < argv.index("--agent")
+        assert argv[-1] == chief.OPENING_PROMPT
+    finally:
+        await _close_all(d)
+
+
+# --- filing ------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_chief_files_a_next_and_it_is_in_the_snapshot(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    seen = _events(d, monkeypatch)
+    ok, ident = d.chief_queue_file(
+        "bob", "What next?",
+        [{"label": "Merge it", "detail": "reviewed"}, {"label": "Start Y"},
+         {"label": chief.STAND_BY}], lane="next", about="A status.")
+    assert ok, ident
+    wire = d.mission_snapshot()["chief_asks"]
+    assert [w["id"] for w in wire] == [ident]
+    assert wire[0]["lane"] == "next" and wire[0]["source"] == "chief"
+    assert [o["label"] for o in wire[0]["options"]] == [
+        "Merge it", "Start Y", chief.STAND_BY]
+    assert wire[0]["expires_at"] > wire[0]["at"]
+    assert wire[0]["expires_at"] - wire[0]["at"] == pytest.approx(
+        chief.NEXT_EXPIRY_SECONDS, abs=5)
+    assert ("queue_item_filed", {"source": "chief", "lane": "next"}) in seen
+
+
+@pytest.mark.asyncio
+async def test_a_next_without_stand_by_gets_it_last_and_four_at_most(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    ok, _ = d.chief_queue_file(
+        "bob", "q?", [{"label": f"o{i}"} for i in range(6)])
+    assert ok
+    labels = [o["label"] for o in d.chief_asks_snapshot()[0]["options"]]
+    assert labels == ["o0", "o1", "o2", chief.STAND_BY]
+
+
+@pytest.mark.asyncio
+async def test_only_the_chief_may_file(daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    ok, detail = d.chief_queue_file("l1", "What next?", [])
+    assert not ok and "Chief Agent" in detail
+    ok, detail = d.chief_queue_file("bob", "   ", [])
+    assert not ok
+    assert d.chief_asks_snapshot() == []
+
+
+@pytest.mark.asyncio
+async def test_a_second_next_replaces_the_first(daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    seen = _events(d, monkeypatch)
+    d.chief_queue_file("bob", "First?", [{"label": "a"}])
+    ok, ident = d.chief_queue_file("bob", "Second?", [{"label": "b"}])
+    assert ok
+    assert [w["question"] for w in d.chief_asks_snapshot()] == ["Second?"]
+    assert ("queue_item_expired", {"reason": "replaced"}) in seen
+
+
+@pytest.mark.asyncio
+async def test_the_channel_request_resolves_the_caller_from_the_port(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    sessions = {7: "bob", 8: "l1"}
+
+    async def resolve(port):
+        return sessions.get(port, "")
+
+    monkeypatch.setattr(d, "_board_request_session_fresh", resolve)
+    reply = await d._handle_chief_queue_request(
+        {"type": "chief_queue_request", "port": 7, "question": "Next?",
+         "options": [{"label": "Go"}], "lane": "next"})
+    assert reply["ok"] and len(d.chief_asks_snapshot()) == 1
+    reply = await d._handle_chief_queue_request(
+        {"type": "chief_queue_request", "port": 8, "question": "Hi?"})
+    assert not reply["ok"]
+    reply = await d._handle_chief_queue_request(
+        {"type": "chief_queue_request", "port": 0, "question": "Hi?"})
+    assert not reply["ok"] and "which session" in reply["detail"]
+
+
+def test_the_channel_tool_is_listed_and_posts_the_request():
+    names = [t["name"] for t in channel_server.tools_for_host(
+        channel_server.HOST_CLAUDE)]
+    assert "dark_army_queue_ask" in names
+    assert names.index("dark_army_queue_ask") == names.index(
+        "dark_army_delegate") + 1
+    assert "dark_army_queue_ask" not in [
+        t["name"] for t in channel_server.tools_for_host(
+            channel_server.HOST_CODEX)]
+    sent: list = []
+    server = channel_server.ChannelServer.__new__(channel_server.ChannelServer)
+    server.port = 1234
+    server.call_daemon = lambda msg: sent.append(msg) or {"ok": True}
+    server._tool_result = lambda text, is_error=False: {"text": text,
+                                                         "err": is_error}
+    got = server._call_queue_ask(
+        {"question": " What  next? ", "lane": "weird",
+         "options": [{"label": "a", "detail": "b"}, "junk"]})
+    assert not got["err"]
+    msg = sent[0]
+    assert msg["type"] == "chief_queue_request" and msg["lane"] == "next"
+    assert msg["question"] == "What next?"
+    assert msg["options"] == [{"label": "a", "detail": "b"}]
+    assert server._call_queue_ask({"question": ""})["err"]
+
+
+# --- lanes, order, groups -----------------------------------------------------
+
+
+def test_lane_for_reads_the_source_and_the_words():
+    assert chief.lane_for("card", "anything") == "blocking"
+    assert chief.lane_for("delegate", "Push this to main?") == "risky"
+    assert chief.lane_for("delegate", "Delete the old folder?") == "risky"
+    assert chief.lane_for("delegate", "Which folder?") == "blocking"
+    assert chief.lane_for("delegate", "Use the payload field?") == "blocking"
+    assert chief.lane_for("chief", "q", "blocking") == "blocking"
+    assert chief.lane_for("chief", "q", "weird") == "next"
+    assert chief.lane_for("chief", "q") == "next"
+
+
+def test_queue_order_and_the_bulk_flag():
+    def item(i, lane, group, at, options=1):
+        return {"id": i, "lane": lane, "group": group, "at": at,
+                "options": [{"label": "x"}] * options}
+    items = [item("n1", "next", "chief", 5), item("b2", "blocking", "B", 30),
+             item("r1", "risky", "R", 10), item("b1", "blocking", "A", 20),
+             item("b3", "blocking", "A", 40), item("b4", "blocking", "B", 50),
+             item("r2", "risky", "R", 11), item("c1", "blocking", "C", 1, 0),
+             item("c2", "blocking", "C", 2)]
+    order = [i["id"] for i in chief.queue_order(items)]
+    # blocking first, its groups by their oldest item (C at 1, A at 20, B at 30)
+    assert order == ["c1", "c2", "b1", "b3", "b2", "b4", "r1", "r2", "n1"]
+    bulk = chief.group_bulk_ids(items)
+    assert bulk == {"b1", "b3", "b2", "b4"}      # risky never; C has a bare one
+    assert chief.group_bulk_ids([item("x", "next", "chief", 1)]) == set()
+
+
+# --- the card sweep ----------------------------------------------------------
+
+
+def _card(cid, **kw):
+    return {"id": cid, "title": f"Card {cid}", "column_name": "in_progress",
+            "decision_question": "Ship it?", "decision_answer": "", **kw}
+
+
+@pytest.mark.asyncio
+async def test_a_card_waiting_on_a_decision_is_queued(daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    seen = _events(d, monkeypatch)
+    d._board_state = {"cards": [_card("aaaa1111")]}
+    d._agents_snapshot_cache = {}
+    await d._chief_pass(1000.0)                    # the first look after a start
+    wire = d.chief_asks_snapshot()
+    assert [(w["source"], w["lane"], w["who"], w["card_id"], w["options"])
+            for w in wire] == [("card", "blocking", "Card aaaa1111",
+                                "aaaa1111", [])]
+    assert wire[0]["question"] == "Ship it?"
+    assert wire[0]["group"] == "card:aaaa1111"
+    assert not [e for e in seen if e[0] == "queue_item_filed"]
+    d._board_state["cards"].append(_card("bbbb2222"))
+    await d._chief_pass(1030.0)
+    assert [e for e in seen if e[0] == "queue_item_filed"] == [
+        ("queue_item_filed", {"source": "card", "lane": "blocking"})]
+    assert len(d.chief_asks_snapshot()) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_coordinated_or_answered_or_done_card_is_not_queued(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    d._agents_snapshot_cache = {}
+    d._chief_state()["coordinating"] = {"c1": {"tab": "main", "at": 1000.0}}
+    d._board_state = {"cards": [
+        _card("c1"), _card("c2", decision_answer="yes"),
+        _card("c3", column_name="done"), _card("c4", decision_question=""),
+        _card("c5")]}
+    await d._chief_pass(1000.0)
+    assert [w["card_id"] for w in d.chief_asks_snapshot()] == ["c5"]
+    d._board_state["cards"][-1]["decision_answer"] = "ok"   # answered
+    await d._chief_pass(1030.0)
+    assert d.chief_asks_snapshot() == []
+
+
+@pytest.mark.asyncio
+async def test_card_items_are_queued_while_he_is_absent(daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
+    d._agents_snapshot_cache = {}
+    d._board_state = {"cards": [_card("c1")]}
+    await d._chief_pass(1000.0)
+    assert len(d.chief_asks_snapshot()) == 1
+
+
+# --- expiry, the day's reminder ----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_next_lapses_after_four_hours_and_nothing_is_done(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    seen = _events(d, monkeypatch)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    d._agents_snapshot_cache = {}
+    ok, _ = d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    at = d.chief_asks_snapshot()[0]["at"]
+    await d._chief_pass(at + 60)
+    assert len(d.chief_asks_snapshot()) == 1
+    await d._chief_pass(at + chief.NEXT_EXPIRY_SECONDS + 5)
+    assert d.chief_asks_snapshot() == []
+    assert ("queue_item_expired", {"reason": "timeout"}) in seen
+    reply.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_only_next_items_lapse_while_he_is_absent(daemon, monkeypatch):
+    d, _store = daemon
+    seen = _events(d, monkeypatch)
+    await _asked(d, monkeypatch)
+    d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    assert len(d.chief_asks_snapshot()) == 3
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
+    await d._chief_pass(1100.0)
+    assert [w["source"] for w in d.chief_asks_snapshot()] == [
+        "delegate", "delegate"]
+    assert ("queue_item_expired", {"reason": "chief_gone"}) in seen
+
+
+@pytest.mark.asyncio
+async def test_a_blocking_item_never_answers_itself_and_is_reminded_once(
+        daemon, monkeypatch):
+    d, _store = daemon
+    await _asked(d, monkeypatch)
+    late = 1010.0 + chief.QUEUE_REMIND_SECONDS + 100
+    d._agents_snapshot_cache = _rows(l1=ASK, l2=ASK + " ")
+    d.push_channel_event.reset_mock()
+    await d._chief_pass(late)
+    assert len(d.chief_asks_snapshot()) == 2           # age settles nothing
+    pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
+    assert pushed.count("\u23f3 Still waiting on the person") == 2
+    d.push_channel_event.reset_mock()
+    await d._chief_pass(late + 60)
+    pushed = " ".join(c.args[1] for c in d.push_channel_event.await_args_list)
+    assert "Still waiting" not in pushed
+
+
+@pytest.mark.asyncio
+async def test_a_lead_that_runs_again_settles_its_question(daemon, monkeypatch):
+    d, _store = daemon
+    await _asked(d, monkeypatch)
+    d._agents_snapshot_cache = {"running": [{"session_id": "l1"}],
+                                "sleeping": [{"session_id": "l2",
+                                              "last_text": ASK + " "}]}
+    await d._chief_pass(1020.0)
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l2"]
+
+
+@pytest.mark.asyncio
+async def test_a_delegate_question_is_blocking_or_risky(daemon, monkeypatch):
+    d, _store = daemon
+    await _asked(d, monkeypatch, l1=RISKY_ASK, l2=ASK)
+    lanes = {a["session_id"]: a["lane"] for a in d._chief_state()["open_asks"]}
+    assert lanes == {"l1": "risky", "l2": "blocking"}
+
+
+# --- the file ----------------------------------------------------------------
+
+
+def test_the_queue_file_round_trips_and_leaves_cards_out(tmp_path):
+    path = tmp_path / "q.json"
+    items = [
+        {"id": "a1", "session_id": "s1", "target": "mission", "who": "Lead",
+         "question": "Q?", "about": "ab", "options": [{"label": "x",
+                                                        "detail": "y"}],
+         "at": 5.0, "lane": "risky", "source": "delegate", "group": "Lead",
+         "group_label": "Lead", "expires_at": 0.0, "card_id": "",
+         "reminded": True},
+        {"id": "c1", "source": "card", "question": "Card?", "at": 1.0,
+         "lane": "blocking"}]
+    chief.save_queue(path, items)
+    got = chief.load_queue(path)
+    assert [g["id"] for g in got] == ["a1"]
+    assert got[0]["reminded"] is True and got[0]["lane"] == "risky"
+    assert json.loads(chief.dump_queue(items))["version"] == 1
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+
+
+def test_a_damaged_or_odd_file_reads_empty_and_defaults_fill_in(tmp_path):
+    path = tmp_path / "q.json"
+    assert chief.load_queue(path) == []
+    path.write_text("{not json")
+    assert chief.load_queue(path) == []
+    path.write_text(json.dumps(["a list"]))
+    assert chief.load_queue(path) == []
+    path.write_text(json.dumps({"version": 9, "items": "no"}))
+    assert chief.load_queue(path) == []
+    path.write_text(json.dumps({"items": [
+        {"id": "z", "question": "Only these?", "future_key": 1},
+        {"id": "", "question": "no id"}, "junk",
+        {"id": "y", "question": "Bad lane", "lane": "weird",
+         "source": "weird", "expires_at": "x"}]}))
+    got = chief.load_queue(path)
+    assert [g["id"] for g in got] == ["z", "y"]
+    assert got[0]["lane"] == "blocking" and got[0]["source"] == "delegate"
+    assert got[0]["expires_at"] == 0.0 and got[0]["reminded"] is False
+    assert "future_key" not in got[0]
+    assert got[1]["lane"] == "blocking" and got[1]["expires_at"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_the_queue_survives_a_restart_until_the_first_snapshot(
+        daemon, monkeypatch, tmp_path):
+    d, _store = daemon
+    await _asked(d, monkeypatch)
+    d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    await d._chief_saves_done()
+    assert paths.CHIEF_QUEUE_PATH.exists()
+    written = json.loads(paths.CHIEF_QUEUE_PATH.read_text())
+    assert len(written["items"]) == 3
+    assert "l1" in json.dumps(written)       # a file in the state folder only
+    # A fresh daemon on the same file, with no agents snapshot yet.
+    from dark_army_daemon.daemon import BobDaemon
+    d2 = BobDaemon(sessions_path=tmp_path / "sessions2.json")
+    _as_bob(d2, monkeypatch)
+    d2._agents_snapshot_cache = None
+    assert len(d2._chief_state()["open_asks"]) == 3
+    await d2._chief_pass(2000.0)
+    assert len(d2._chief_state()["open_asks"]) == 3
+    # The first published roster has neither Lead's row: now they are gone.
+    d2._agents_snapshot_cache = {}
+    await d2._chief_pass(2030.0)
+    assert [a["source"] for a in d2._chief_state()["open_asks"]] == ["chief"]
+
+
+# --- the wire ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_wire_carries_no_session_id(daemon, monkeypatch):
+    d, _store = daemon
+    await _asked(d, monkeypatch)
+    d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    d._board_state = {"cards": [_card("c9")]}
+    await d._chief_pass(1040.0)
+    wire = d.mission_snapshot()["chief_asks"]
+    assert len(wire) == 4
+    assert set(wire[0]) == {
+        "id", "who", "question", "about", "options", "at", "lane", "source",
+        "group", "group_label", "group_bulk", "expires_at", "card_id"}
+    blob = json.dumps(wire)
+    assert "session" not in blob and '"l1"' not in blob and "bob" not in blob
+
+
+# --- answering ---------------------------------------------------------------
+
+
+def _id_of(d, **match):
+    return _by(d, **match)[0]["id"]
+
+
+@pytest.mark.asyncio
+async def test_direct_route_reaches_the_lead_and_not_the_chief(
+        daemon, monkeypatch):
+    d, _store = daemon
+    seen = _events(d, monkeypatch)
+    await _asked(d, monkeypatch)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ask = _by(d, session_id="l1")[0]
+    d._chief_state()["lines"] = []
+    ok, detail = await d.chief_queue_answer(ask_id=ask["id"], option=1)
+    assert ok, detail
+    assert reply.await_count == 1
+    sid, text = reply.await_args.args
+    assert sid == "l1"
+    assert "The person answered your question" in text
+    assert "Which folder?" in text and "Docs" in text
+    assert chief.ASK_MARKER in text            # the delegate's own rules
+    assert d._chief_state()["delegations"]["l1"]        # its reply returns
+    notes = [ln for ln in d._chief_state()["lines"] if ln.startswith("\u21a9")]
+    assert len(notes) == 1 and "already delivered" in notes[0]
+    assert not _by(d, session_id="l1")
+    assert ("queue_item_answered", {
+        "surface": "mac", "lane": "blocking", "source": "delegate",
+        "recommended": True, "other": False, "bulk": False,
+        "age_minutes": 0}) in [(n, {**p, "age_minutes": 0}) for n, p in seen
+                               if n == "queue_item_answered"]
+
+
+@pytest.mark.asyncio
+async def test_direct_route_to_a_busy_lead_waits_in_its_line(
+        daemon, monkeypatch):
+    d, _store = daemon
+    await _asked(d, monkeypatch)
+    ask = _by(d, session_id="l1")[0]
+    monkeypatch.setattr(d, "_delegate_free", lambda entry, **kw: False)
+    queued = []
+    monkeypatch.setattr(d, "_delegate_queue", lambda *a, **kw: (
+        queued.append(a) or (True, "busy; queued")))
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_queue_answer(ask_id=ask["id"], text="  my own  ")
+    assert ok, detail
+    reply.assert_not_awaited()
+    assert queued and queued[0][1] == "mission" and queued[0][2] == "main"
+    assert "my own" in queued[0][3]
+
+
+@pytest.mark.asyncio
+async def test_direct_route_to_a_closed_tab_is_refused_and_settled(
+        daemon, monkeypatch):
+    d, _store = daemon
+    await _asked(d, monkeypatch)
+    ask = _by(d, session_id="l1")[0]
+    monkeypatch.setattr(d, "_delegate_pool", lambda target: [])
+    ok, detail = await d.chief_queue_answer(ask_id=ask["id"], option=1)
+    assert not ok and "closed" in detail
+    assert not _by(d, session_id="l1")
+
+
+@pytest.mark.asyncio
+async def test_the_chief_route_types_the_relay_to_him(daemon, monkeypatch):
+    d, _store = daemon
+    monkeypatch.setattr(chief, "DELEGATE_ANSWER_ROUTE", "chief")
+    await _asked(d, monkeypatch)
+    ask = _by(d, session_id="l1")[0]
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    ok, detail = await d.chief_queue_answer(ask_id=ask["id"], option=2)
+    assert ok, detail
+    sid, text = reply.await_args.args
+    assert sid == "bob" and text.startswith("Answer to ")
+    assert "Which folder?" in text and "Tests" in text
+
+
+@pytest.mark.asyncio
+async def test_a_card_answer_goes_through_the_cards_own_answer_box(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    d._agents_snapshot_cache = {}
+    d._board_state = {"cards": [_card("c1")]}
+    await d._chief_pass(1000.0)
+    answer = AsyncMock(return_value=(True, "answered"))
+    monkeypatch.setattr(d, "answer_card_decision", answer)
+    ask = d.chief_asks_snapshot()[0]
+    d._chief_state()["lines"] = []
+    ok, detail = await d.chief_queue_answer(ask_id=ask["id"], text="Yes ship")
+    assert ok, detail
+    answer.assert_awaited_once_with("c1", "Yes ship", "Ship it?")
+    assert any(ln.startswith("\u21a9") for ln in d._chief_state()["lines"])
+    # Refused by the card: the item is back.
+    answer.return_value = (False, "that question changed")
+    ok, detail = await d.chief_queue_answer(ask_id=ask["id"], text="Again")
+    assert ok is False
+    d._board_state = {"cards": [_card("c1")]}
+
+
+@pytest.mark.asyncio
+async def test_a_next_answer_is_typed_to_him_and_stand_by_types_nothing(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    d.chief_queue_file("bob", "What next?", [{"label": "Merge it"}])
+    ok, detail = await d.chief_queue_answer(
+        ask_id=d.chief_asks_snapshot()[0]["id"], option=1)
+    assert ok, detail
+    sid, text = reply.await_args.args
+    assert sid == "bob" and "What next?" in text and "Merge it" in text
+    assert d.chief_asks_snapshot() == []
+    d.chief_queue_file("bob", "What next?", [{"label": "Merge it"}])
+    reply.reset_mock()
+    ok, detail = await d.chief_queue_answer(
+        ask_id=d.chief_asks_snapshot()[0]["id"], option=2)   # Stand by
+    assert ok
+    reply.assert_not_awaited()
+    assert d.chief_asks_snapshot() == []
+
+
+@pytest.mark.asyncio
+async def test_a_route_that_raises_or_refuses_leaves_the_item_in_the_file(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    d.chief_queue_file("bob", "What next?", [{"label": "Merge it"}])
+    ident = d.chief_asks_snapshot()[0]["id"]
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(side_effect=RuntimeError("boom")))
+    ok, detail = await d.chief_queue_answer(ask_id=ident, option=1)
+    assert not ok
+    await d._chief_saves_done()
+    on_disk = json.loads(paths.CHIEF_QUEUE_PATH.read_text())["items"]
+    assert [i["id"] for i in on_disk] == [ident]
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(return_value=(False, "no terminal")))
+    ok, detail = await d.chief_queue_answer(ask_id=ident, option=1)
+    assert not ok and detail == "no terminal"
+    assert [w["id"] for w in d.chief_asks_snapshot()] == [ident]
+
+
+@pytest.mark.asyncio
+async def test_an_answer_is_saved_before_it_is_routed(daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    d.chief_queue_file("bob", "What next?", [{"label": "Merge it"}])
+    await d._chief_saves_done()
+    ident = d.chief_asks_snapshot()[0]["id"]
+    on_disk_during: list = []
+
+    async def route(bob, text):
+        await d._chief_saves_done()
+        on_disk_during.append(
+            json.loads(paths.CHIEF_QUEUE_PATH.read_text())["items"])
+        return True, ""
+
+    monkeypatch.setattr(d, "reply_to_session", route)
+    ok, _ = await d.chief_queue_answer(ask_id=ident, option=1)
+    assert ok and on_disk_during == [[]]
+
+
+@pytest.mark.asyncio
+async def test_answers_are_validated(daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    reply = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    d.chief_queue_file("bob", "What next?", [{"label": "Merge it"}])
+    ident = d.chief_asks_snapshot()[0]["id"]
+    for kw in ({"option": 1, "text": "both"}, {}, {"option": 9},
+               {"option": 0, "text": "line\nbreak"},
+               {"text": "x" * 1001}, {"text": "bell\x07"}):
+        ok, _ = await d.chief_queue_answer(ask_id=ident, **kw)
+        assert not ok, kw
+    ok, _ = await d.chief_queue_answer(ask_id="nope", option=1)
+    assert not ok
+    ok, _ = await d.chief_queue_answer(option=1)
+    assert not ok
+    reply.assert_not_awaited()
+    assert len(d.chief_asks_snapshot()) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_group_answers_only_its_bulk_items_with_option_one(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    state = d._chief_state()
+
+    def item(i, lane, options):
+        return {"id": i, "session_id": f"l{i}", "target": "mission",
+                "who": "Lead", "question": f"Q{i}?", "about": "",
+                "options": options, "at": 1.0, "lane": lane,
+                "source": "delegate", "group": "G", "group_label": "G",
+                "expires_at": 0.0, "card_id": "", "reminded": False}
+    one = [{"label": "Yes", "detail": ""}]
+    state["open_asks"] = [item("1", "blocking", one), item("2", "blocking", one),
+                          item("3", "risky", one)]
+    d._chief_state()["open_asks"][2]["group"] = "R"
+    monkeypatch.setattr(d, "_delegate_pool", lambda target: [
+        {"tab": f"t{i}", "session_id": f"l{i}", "label": f"tab t{i}"}
+        for i in "123"])
+    sent: list = []
+
+    async def send(bob, sid, target, text, label):
+        sent.append((sid, text))
+        return True, ""
+
+    monkeypatch.setattr(d, "_delegate_free", lambda entry, **kw: True)
+    monkeypatch.setattr(d, "_delegate_send", send)
+    ok, detail = await d.chief_queue_answer(group="G", surface="phone")
+    assert ok, detail
+    assert sorted(s for s, _ in sent) == ["l1", "l2"]
+    assert [a["id"] for a in state["open_asks"]] == ["3"]
+    ok, _ = await d.chief_queue_answer(group="R")        # risky: never bulk
+    assert not ok
+    ok, _ = await d.chief_queue_answer(group="G", ask_id="3")
+    assert not ok
+
+
+@pytest.mark.asyncio
+async def test_analytics_carry_only_their_listed_properties(
+        daemon, monkeypatch):
+    d, _store = daemon
+    seen = _events(d, monkeypatch)
+    _as_bob(d, monkeypatch)
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(return_value=(True, "")))
+    d.chief_queue_file("bob", "A secret question?", [{"label": "Secret pick"}])
+    d.chief_queue_file("bob", "A second?", [{"label": "Other pick"}])
+    await d.chief_queue_answer(ask_id=d.chief_asks_snapshot()[0]["id"],
+                               text="my secret words", surface="phone")
+    names = {n: set(p) for n, p in seen}
+    assert names["queue_item_filed"] == {"source", "lane"}
+    assert names["queue_item_expired"] == {"reason"}
+    assert names["queue_item_answered"] == {
+        "surface", "lane", "source", "recommended", "other", "bulk",
+        "age_minutes"}
+    blob = json.dumps(seen, default=str)
+    assert "secret" not in blob.lower() and "pick" not in blob.lower()
+    answered = [p for n, p in seen if n == "queue_item_answered"][0]
+    assert answered["surface"] == "phone" and answered["other"] is True
+    assert answered["recommended"] is False
+
+
+# --- the doors ---------------------------------------------------------------
+
+
+def test_the_answer_is_on_the_mac_and_both_phone_doors_and_the_bots_never_list():
+    assert "chief_queue_answer" in ApiServer.MISSION_ACTIONS
+    assert "chief_queue_answer" in ApiServer.LAN_ACTIONS
+    assert "chief_queue_answer" in ApiServer.REMOTE_ACTIONS
+    assert "chief_queue_answer" in ApiServer.BOT_NEVER_ACTIONS
+    assert set(ApiServer.REMOTE_ACTIONS) <= set(ApiServer.LAN_ACTIONS)
+    for door in (ApiServer.LAN_ACTIONS, ApiServer.REMOTE_ACTIONS):
+        assert "chief_ask_dismiss" not in door
+
+
+@pytest.mark.asyncio
+async def test_each_door_passes_its_own_surface_and_shape(monkeypatch):
+    calls: list = []
+
+    class FakeDaemon:
+        async def chief_queue_answer(self, **kw):
+            calls.append(kw)
+            return True, "answered"
+
+    api = ApiServer.__new__(ApiServer)
+    api._daemon = FakeDaemon()
+    status, _ctype, body = await api._lan_run(
+        "chief_queue_answer", {"id": "ab12", "option": "2"})
+    assert status == 200 and json.loads(body)["ok"] is True
+    assert calls[-1] == {"ask_id": "ab12", "option": 2, "text": "",
+                         "group": "", "surface": "phone"}
+    status, _c, _b = await api._chief_queue_answer_run(
+        {"group": "G"}, "mac")
+    assert status == 200 and calls[-1]["surface"] == "mac"
+    assert calls[-1]["group"] == "G"
+    n = len(calls)
+    for bad in ({"id": 5}, {"id": "x" * 65}, {"option": "5"},
+                {"option": "abc"}, {"text": "x" * 1001}, {"group": "g" * 65},
+                {"option": True}):
+        status, _c, _b = await api._lan_run("chief_queue_answer", bad)
+        assert status == 400, bad
+    assert len(calls) == n
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_is_a_409_in_the_daemons_words():
+    class FakeDaemon:
+        async def chief_queue_answer(self, **kw):
+            return False, "that question is no longer waiting"
+
+    api = ApiServer.__new__(ApiServer)
+    api._daemon = FakeDaemon()
+    status, _c, body = await api._lan_run("chief_queue_answer", {"id": "a"})
+    assert status == 409
+    assert "no longer waiting" in json.loads(body)["detail"]
+
+
+# --- repair round 1 ----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_restart_never_drops_a_persisted_next_before_the_roster_is_read(
+        daemon, monkeypatch):
+    d, _store = daemon
+    seen = _events(d, monkeypatch)
+    _as_bob(d, monkeypatch)
+    d.chief_queue_file("bob", "Next?", [{"label": "a"}])
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
+    d._agents_snapshot_cache = None                # nothing published yet
+    d._chief_asks_sweep(d._chief_state(), 1000.0, "")
+    assert len(d.chief_asks_snapshot()) == 1
+    assert not [e for e in seen if e[0] == "queue_item_expired"]
+    d._agents_snapshot_cache = {}                  # published, he is still absent
+    d._chief_asks_sweep(d._chief_state(), 1001.0, "")
+    assert d.chief_asks_snapshot() == []
+    assert ("queue_item_expired", {"reason": "chief_gone"}) in seen
+
+
+@pytest.mark.asyncio
+async def test_a_sweep_during_an_in_flight_card_answer_does_not_re_add_it(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    seen = _events(d, monkeypatch)
+    d._agents_snapshot_cache = {}
+    d._board_state = {"cards": [_card("c1")]}
+    await d._chief_pass(1000.0)
+    ident = d.chief_asks_snapshot()[0]["id"]
+    during: list = []
+
+    async def answer(*_a):
+        d._queue_cards_sweep(d._chief_state(), 1010.0)   # board not yet updated
+        during.append(len(d.chief_asks_snapshot()))
+        return True, "answered"
+
+    monkeypatch.setattr(d, "answer_card_decision", answer)
+    ok, _ = await d.chief_queue_answer(ask_id=ident, text="Yes")
+    assert ok and during == [0]
+    assert d.chief_asks_snapshot() == []
+    assert not [e for e in seen if e[0] == "queue_item_filed"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_card_answer_leaves_exactly_one_item_with_its_id(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    d._agents_snapshot_cache = {}
+    d._board_state = {"cards": [_card("c1")]}
+    await d._chief_pass(1000.0)
+    ident = d.chief_asks_snapshot()[0]["id"]
+
+    async def refuse(*_a):
+        d._queue_cards_sweep(d._chief_state(), 1010.0)
+        return False, "that question changed"
+
+    monkeypatch.setattr(d, "answer_card_decision", refuse)
+    ok, _ = await d.chief_queue_answer(ask_id=ident, text="Yes")
+    assert ok is False
+    assert [a["id"] for a in d._chief_state()["open_asks"]] == [ident]

@@ -3,15 +3,29 @@
 
 Removed keys still on disk are kept by ``save_preferences`` and ignored by
 every reader.
+
+``save_preferences`` never replaces a file it cannot read: a damaged,
+unreadable or non-object file is copied aside as ``preferences.json.corrupt-
+<stamp>``, left where it is, and the change is refused (returns ``False``).
+Each save first keeps the file's previous bytes as ``preferences.json.prev``,
+unless the file shrank by more than ``SHRINK_WARN_KEYS`` keys against it, in
+which case the good copy is kept and a warning is logged
+(``docs/backups.md``, *The settings file's own copies*). Each launch compares
+the file with that copy by the same rule (``check_shrink_at_launch``).
 """
 
+import hashlib
 import json
 import logging
 import os
 import tempfile
+import time
 from pathlib import Path
+from typing import NamedTuple, Optional
 
-from dark_army_daemon.paths import PREFS_PATH, STATE_DIR, ensure_state_dir
+from dark_army_daemon import paths
+from dark_army_daemon.paths import (PREFS_PATH, PREFS_SHRINK_WARNED_PATH,
+                                    STATE_DIR, ensure_state_dir)
 
 logger = logging.getLogger("dark-army.menubar")
 
@@ -456,19 +470,149 @@ def load_preferences(path: Path = PREFS_PATH) -> dict:
     return result
 
 
-def save_preferences(path: Path = PREFS_PATH, updates: dict = None) -> None:
-    """Read-modify-write: load existing, merge updates, save back."""
+SHRINK_WARN_KEYS = 3
+
+_guard_reporter = None
+# Incidents already reported this run, so one damaged file or one wipe is
+# counted once, not again on every later save that meets the same state.
+_reported = set()
+
+
+def set_guard_reporter(fn) -> None:
+    """Register ``fn(guard, keys_dropped)``, called once per incident a run."""
+    global _guard_reporter
+    _guard_reporter = fn
+    _reported.clear()
+
+
+def _report(guard: str, keys_dropped: int, path: Path, evidence: bytes) -> None:
+    fn = _guard_reporter
+    if fn is None:
+        return
+    incident = (str(path), guard, hashlib.sha256(evidence).hexdigest())
+    if incident in _reported:
+        return
+    _reported.add(incident)
+    try:
+        fn(guard, keys_dropped)
+    except Exception:  # a reporter must never break a save
+        logger.debug("preferences guard reporter failed", exc_info=True)
+
+
+def _read_existing(path: Path):
+    """Classify the file: (kind, stored dict or None, raw bytes or None)."""
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return "missing", {}, None
+    except OSError:
+        return "unreadable", None, None
+    try:
+        stored = json.loads(raw.decode("utf-8"))
+    except ValueError:  # JSONDecodeError and UnicodeDecodeError
+        return "damaged", None, raw
+    if not isinstance(stored, dict):
+        return "not_an_object", None, raw
+    return "ok", stored, raw
+
+
+def _write_private_copy(dest: Path, data: bytes) -> None:
+    """Atomic 0600 write of ``data`` to ``dest`` (mkstemp sibling, fsync, replace)."""
+    fd, tmp_name = tempfile.mkstemp(dir=str(dest.parent),
+                                    prefix=dest.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, dest)
+    except OSError:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _copy_aside(path: Path, raw: bytes):
+    """Keep a dated byte copy of a damaged file; the original stays put.
+
+    Returns the copy's name, or None when it could not be made. An existing
+    ``.corrupt-*`` sibling with identical bytes is reused.
+    """
+    try:
+        for sibling in path.parent.glob(path.name + ".corrupt-*"):
+            try:
+                if sibling.read_bytes() == raw:
+                    return sibling.name
+            except OSError:
+                continue
+        dest = path.with_name(
+            f"{path.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}")
+        _write_private_copy(dest, raw)
+        return dest.name
+    except OSError:
+        logger.warning("preferences: could not copy %s aside", path.name,
+                       exc_info=True)
+        return None
+
+
+def save_preferences(path: Path = PREFS_PATH, updates: dict = None) -> bool:
+    """Read-modify-write: load existing, merge updates, save back.
+
+    Returns True when the file was written, False when the change was refused
+    because the existing file could not be read as an object.
+    """
     if updates is None:
         updates = {}
+    path = Path(path)
+    if paths.running_under_pytest():
+        resolved = path.resolve()
+        for real in paths.real_state_dirs():
+            if resolved == real or real in resolved.parents:
+                raise RuntimeError(
+                    "save_preferences refused a write into the real state "
+                    "folder under pytest")
     if path.parent == STATE_DIR:
         ensure_state_dir()
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
-    existing = {}
+    kind, existing, raw = _read_existing(path)
+    if existing is None:
+        copied = _copy_aside(path, raw) if raw is not None else None
+        logger.warning(
+            "preferences: refused to save %s (%s); the file was left as it "
+            "is%s", sorted(updates), kind,
+            f"; a copy is {copied}" if copied else "")
+        _report("refused_" + kind, 0, path, raw or b"")
+        return False
+    prev = path.with_name(path.name + ".prev")
+    prev_keys = None
+    prev_raw = b""
     try:
-        existing = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        prev_raw = prev.read_bytes()
+        parsed = json.loads(prev_raw.decode("utf-8"))
+        if isinstance(parsed, dict):
+            prev_keys = set(parsed)
+    except (OSError, ValueError):
         pass
+    keep_prev = False
+    if prev_keys is not None:
+        dropped = len(prev_keys - set(existing))
+        if dropped > SHRINK_WARN_KEYS:
+            keep_prev = True
+            logger.warning(
+                "preferences: %s holds %d keys where its last-good copy "
+                "holds %d; the copy is kept", path.name, len(existing),
+                len(prev_keys))
+            _report("shrank", dropped, path, prev_raw)
+    if raw is not None and not keep_prev:
+        try:
+            _write_private_copy(prev, raw)
+        except OSError:
+            logger.warning("preferences: could not write %s", prev.name,
+                           exc_info=True)
     existing.update(updates)
     # Write-then-rename. A truncating write that dies partway leaves an
     # unparseable file, and the loader above treats that exactly like a missing
@@ -481,6 +625,8 @@ def save_preferences(path: Path = PREFS_PATH, updates: dict = None) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(existing, indent=2) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp_name, path)
     except OSError:
         try:
@@ -488,3 +634,90 @@ def save_preferences(path: Path = PREFS_PATH, updates: dict = None) -> None:
         except OSError:
             pass
         raise
+    return True
+
+
+class ShrinkFinding(NamedTuple):
+    """What a launch found when it compared the settings with their last-good copy."""
+    reason: str          # "shrank" | "unreadable"
+    live_keys: int
+    prev_keys: int
+    dropped: int
+    prev_sha256: str
+    already_warned: bool
+
+
+def check_shrink_at_launch(path: Path = PREFS_PATH, prev_path: Path = None,
+                           warned_path: Path = PREFS_SHRINK_WARNED_PATH
+                           ) -> Optional[ShrinkFinding]:
+    """Compare the settings file with ``.prev``; a finding when it has shrunk
+    by more than ``SHRINK_WARN_KEYS`` keys, or cannot be read. Never raises."""
+    try:
+        if prev_path is None:
+            prev_path = path.with_name(path.name + ".prev")
+        try:
+            prev_bytes = prev_path.read_bytes()
+            prev = json.loads(prev_bytes.decode("utf-8"))
+        except (OSError, ValueError):
+            logger.debug("preferences: no last-good copy to compare with")
+            return None
+        if not isinstance(prev, dict):
+            logger.debug("preferences: last-good copy is not an object")
+            return None
+        kind, live, _raw = _read_existing(path)
+        if kind == "ok":
+            reason, live_keys = "shrank", len(live)
+            dropped = len(set(prev) - set(live))
+            tripped = dropped > SHRINK_WARN_KEYS
+        elif kind == "missing":
+            reason, live_keys, dropped = "shrank", 0, len(prev)
+            tripped = dropped > SHRINK_WARN_KEYS
+        else:
+            reason, live_keys, dropped = "unreadable", 0, len(prev)
+            tripped = len(prev) >= 1
+        if not tripped:
+            try:
+                warned_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("preferences: could not forget %s",
+                               warned_path.name, exc_info=True)
+            return None
+        digest = hashlib.sha256(prev_bytes).hexdigest()
+        already = False
+        try:
+            memory = json.loads(warned_path.read_text(encoding="utf-8"))
+            already = isinstance(memory, dict) and memory.get(
+                "prev_sha256") == digest
+        except (OSError, ValueError):
+            pass
+        return ShrinkFinding(reason, live_keys, len(prev), dropped, digest,
+                             already)
+    except Exception:
+        logger.warning("preferences: the launch check failed", exc_info=True)
+        return None
+
+
+def remember_shrink_warned(finding: ShrinkFinding,
+                           warned_path: Path = None) -> None:
+    """Remember which last-good copy was warned about. Never raises."""
+    if warned_path is None:
+        warned_path = PREFS_SHRINK_WARNED_PATH
+    try:
+        paths.atomic_write_json(
+            warned_path, {"prev_sha256": finding.prev_sha256,
+                          "reason": finding.reason,
+                          "warned_at": int(time.time())}, mode=0o600)
+    except OSError:
+        logger.warning("preferences: could not write %s", warned_path.name,
+                       exc_info=True)
+
+
+def keys_dropped_bucket(n: int) -> str:
+    """A rough size of the loss, for the anonymous count."""
+    if n >= 20:
+        return "20_plus"
+    if n >= 10:
+        return "10_19"
+    if n >= 4:
+        return "4_9"
+    return "under_4"

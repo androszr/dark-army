@@ -75,10 +75,18 @@ REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
 #: The kind of refusal (`refusals.CODES`), plus `none` for a non-409.
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 COMM_SURFACES = ("mac", "phone")
+#: The Chief Agent's four quick buttons after Status & next
+#: (`chief.CHIEF_CHIPS`, pinned by `test_comm_rules.py`).
+CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
+
+#: The kinds of line Dark Army types itself that a chat folds
+#: (`CommChat.FoldKind`, pinned by `test_comm_fold.py`).
+COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge",
+                   "account", "opening")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
-TALK_OUTCOMES = ("sent", "picked", "empty", "refused")
+TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
@@ -177,14 +185,29 @@ PANEL_EVENTS: dict = {
                           "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
-    "chief_opened": {"surface": _set(("rail", "banner", "chief_tab", "talk"))},
-    # A portrait on the Map tab's org chart pressed
-    # (`plans/2026-12-20-map-factory-org-chart.md`).
+    "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
+    # A portrait on the org chart pressed
+    # (`plans/2026-12-20-map-factory-org-chart.md`); `where` tells the
+    # dashboard's Map from its expanded one
+    # (`plans/2026-12-21-chief-column-dashboard-map.md`).
     "fleet_map_portrait_pressed": {
-        "tier": _set(("chief", "lead", "support", "agent"))},
+        "tier": _set(("chief", "lead", "support", "agent")),
+        "ring": _set(("working", "waiting", "failing", "asleep")),
+        "where": _set(("dashboard", "map_full")),
+        "tab": _set(("main", "extra", "none"))},
+    # The team panel in the right column while his conversation is in the
+    # middle (`plans/2026-12-21-right-column-team-panel.md`): once each time
+    # the slot turns to the team, and every press inside it.
+    "chief_team_shown": {"middle": _set(("chat", "terminal")), "waiting": bool,
+                         "under_way": (0, 50)},
+    "chief_team_pressed": {"target": _set((
+        "lead_preview", "lead_open", "card_open", "card_restart",
+        "chat_here", "team_here"))},
     # The Chief Agent's one-press status check-in
     # (`plans/2026-12-20-chief-status-button.md`).
     "chief_status_pressed": {"surface": _set(COMM_SURFACES)},
+    "chief_chip_pressed": {"surface": _set(COMM_SURFACES),
+                           "chip": _set(CHIEF_CHIP_KEYS)},
     # A question waiting on the person, answered from the Chief Agent's
     # Actions tab (`plans/2026-12-20-chief-asks-queue.md`).
     "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
@@ -192,6 +215,14 @@ PANEL_EVENTS: dict = {
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
                           "what": _set(COMM_COPIES)},
+    # A folded line of Dark Army's own opened in a chat (21 Dec 2026).
+    "comm_fold_expanded": {"surface": _set(("mac",)), "kind": _set(COMM_FOLD_KINDS)},
+    # Several whole messages copied from a Mac chat: drag across messages,
+    # shift-click or Select All, then Copy
+    # (`plans/2026-12-21-chat-select-across-lines.md`).
+    "comm_selection_copied": {"surface": _set(("mac",)),
+                              "messages": (1, 400),
+                              "via": _set(("drag", "shift", "all"))},
     # An agent banner's monitor opened from the chat, with what the chat knew
     # of its helper: running, done, or unknown where nobody said.
     "comm_banner_opened": {"surface": _set(COMM_SURFACES),
@@ -208,9 +239,10 @@ PANEL_EVENTS: dict = {
     # The Chief Agent's question dock: once per question or permission shown
     # (`plans/2026-12-21-chief-voice-chat-push-to-talk.md`).
     "comm_ask_dock_shown": {"surface": _set(("mac",)),
-                            "kind": _set(("question", "permission")), "chief": bool},
+                            "kind": _set(("question", "permission")), "chief": bool,
+                            "lead": _set(("text", "thinking", "none"))},
     # One hold of the Chief Agent's chat mic on the Mac.
-    "comm_mic_used": {"outcome": _set(("sent", "picked", "kept", "empty", "refused"))},
+    "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
     # The Chief Agent's reply read aloud after a spoken line, one per armed
     # line when it ends (`plans/2026-12-21-chief-replies-read-aloud.md`).
     "reply_spoken": {"surface": _set(("bubble", "chat")),
@@ -218,11 +250,13 @@ PANEL_EVENTS: dict = {
                                     "replaced", "expired", "cancelled")),
                      "cut": bool, "code": bool, "question": bool,
                      "duration_seconds": (0, 600)},
-    # The right column's usage dials: which account's details were opened,
-    # by hover or a pinning click, and how full its rings were.
+    # The dashboard's usage dials and the top bar's rings: which account's
+    # details were opened, where, by hover or a pinning click, and how full
+    # its rings were.
     "usage_dial_opened": {"provider": _set(("claude", "codex", "grok", "other")),
                           "pinned": bool,
-                          "worst": _set(("calm", "tight", "critical", "unknown"))},
+                          "worst": _set(("calm", "tight", "critical", "unknown")),
+                          "where": _set(("dashboard", "top_bar"))},
     # A file opened in a Done card's CHANGES list: whether it is a test, its
     # listing index (tests sit lowest) and how many tests the page listed.
     "card_change_opened": {"is_test": bool, "position": (0, 200),

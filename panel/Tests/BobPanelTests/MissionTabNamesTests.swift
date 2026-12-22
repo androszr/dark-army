@@ -66,6 +66,16 @@ final class MissionTabNamesTests: XCTestCase {
                        MissionTabNames.maxLength)
     }
 
+    func testTopicKeepsTheLeadName() {
+        XCTAssertEqual(MissionTabRules.topic("LA Alpha: x"), "LA Alpha: x")
+        XCTAssertEqual(MissionTabRules.topic("LA Alpha"), "LA Alpha")
+        XCTAssertEqual(MissionTabRules.topic("  LA Bravo  "), "LA Bravo")
+        XCTAssertEqual(MissionTabRules.topic("[Lead]: x"), "x")
+        XCTAssertEqual(MissionTabRules.topic("Lead Agents - Ready"), "")
+        XCTAssertEqual(MissionTabRules.label("", tabs: [], titles: ["": "LA Alpha: fix the map"]),
+                       "LA Alpha: fix the map")
+    }
+
     func testLocalNamesFromTheFirstBuildRoundTripAndClear() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)

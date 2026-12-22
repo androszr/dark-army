@@ -56,9 +56,11 @@ Three bounds. `STALE_SECONDS` (15 min) is the ceiling on being wrong — over th
 
 `background_watch` reads two files. **The session's own transcript tail** (512 KiB, once per Stop, only when the first three rungs found nothing) says what is pending: every `tool_result` block whose text *begins* with the launch sentence — a session that quotes another's launch in a grep or a pasted log announces nothing — minus every later record carrying that task's `<task-id>`, because the notification *is* the resumption. **The task's output file** says whether it has come back: the harness appends `[exited with code N]` on exit, and every finished Bash output on this machine carried it. The file is opened only at the one name the harness writes — absolute, `…/tasks/<task id>.output` with the id the launch announced, no traversal — with the same `O_NONBLOCK` regular-descriptor test as the child transcripts, because the transcript is not Dark Army's file. **Nothing is stored between looks**: the transcript is the record of what was launched, the file the record of what finished, so a task that exits releases its session at the next card decision with no latch to expire. `PARK_MAX_SECONDS` (60 min) is the ceiling on being wrong — over a TestFlight archive, under the overnight outlier — and failure means *not running* in every form: no timestamp on the launch, an odd name, a missing or non-regular file. Grok and Codex end no turn on pending work (their journals carry neither sentence) and never park on this rung; a state with no `transcript_path` is untouched. The rung stamps `async_park_at` for the same reason its sibling does. Pinned by `test_background_task_parking.py`.
 
+**A parked turn is over for the Chief Agent's briefing and for a message addressed to the tab** (21 Dec 2026). `_step_add` stamps `turn_parked_at` on a parked Stop/Notification, leaving the state and bucket alone; a prompt, the session's own tool call, a non-parked stop or a new `session_start` removes it. Only `BobDaemon._turn_over` reads it (never `categorize`, the strip, cards, alerts or eviction); an older build ignores the key. A cleared Lead Agents tab's tombstone is dropped when its successor starts in the same process.
+
 **A parked parent is exempt from staleness eviction while it is parked.** Parking leaves the state at `working` and raises no card, so `_waiting_on_human` says False and the 300-second evictor would take it — a session sitting out one silent seven-minute child would go to *Recently finished* with its ask still to come. `_parked_on_async_child` stamps `async_park_at` where the rung actually parked, and the exemption expires on `subagent_watch.STALE_SECONDS`, the same ceiling that releases the park itself. The two constants are coupled and this is where that is written down.
 
-**A session running in a terminal Dark Army hosts is exempt from staleness eviction** (`_hosted_and_running`, 14 Dec 2026). The evictor relied on a forgotten live session coming back through Claude Code's roster, and a `--remote-control` session is never in it: an idle card run was forgotten five minutes after it closed its card, its card read `ended`, and Done, Review & merge and Clear found no terminal to close. While the hosted terminal runs the row stays; once it exits, `_hostless_hosted_ids` and the liveness pass forget it. Read only while the broker link is `connected`.
+**A session running in a terminal Dark Army hosts is exempt from staleness eviction** (`_hosted_and_running`, 14 Dec 2026). The evictor relied on a forgotten live session coming back through Claude Code's roster, and a `--remote-control` session is never in it: an idle card run was forgotten five minutes after it closed its card, its card read `ended`, and Done, Review & merge and Clear found no terminal to close. While the hosted terminal runs the row stays; once it exits, `_hostless_hosted_ids` and the liveness pass forget it. Read only while the broker link is `connected`. The exemption also keeps a finished hosted card run's claim, which the Chief Agent's `⏏` line reports (`docs/chief-agent.md`, *Held run places*).
 
 **The reading is a liveness test, not a latch, and the stamp is what makes it one.** "Has it written past its stop hook" is true for ever once it is true, so a child that worked for two minutes and then finished — with no terminal marker, which 42% of them have — would have gone on holding its parent until `STALE_SECONDS`: the very bug this rung exists to fix, moved to the other end of the run, and failing **closed** where everything else here fails open. So each park stores back the mtime it just observed as the child's next `since` (`running_ids` returns `{id: mtime}` for exactly this), and the next card decision asks for movement past *that*. The cost, stated plainly: a session whose async child is still writing has its genuine ask held back until the next card decision at which the file has not moved. Ids proven finished are dropped as they are read, which is also what bounds the file reading — only the first Stop after a burst of spawns walks more than a handful of names. **What re-asks it is the `idle_prompt` Notification**, not the parent's next Stop: `PARKED_CARD_HOOKS` is `("Stop", "Notification")` and that one fires ~60s into any quiet spell, so a child that finishes releases its parent within about a minute. That cadence is also why the 2s guard is safe rather than merely unlikely to bite — two decisions closer together than `WROTE_AFTER_STOP_SECONDS` would release a genuinely running child, and they are thirty times further apart than that; it is the fail-open direction in any case. Pinned by `test_async_subagent_parking.py`.
 
@@ -215,6 +217,21 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
 - **Why a fourth place** (since then the stuck-turn nudge made five). It types (the ask) and opens and closes terminals,
   which only the first three did, so it is named. It starts no card, moves no
   column and never finishes one.
+- **A busy launch waits and tries again.** A spawn refused by a sentence
+  `dispatch.is_transient` names (the cooldown after another start, the machine
+  or the project busy, a card's worktree still being prepared) moves the episode `launching` to `paused` on a timer,
+  `retry_at`, `BUSY_RETRY_SECONDS` (30 s, never under
+  `dispatch.DISPATCH_COOLDOWN`), through `HandoffPolicy.retry_later`. It keeps
+  its brief and the consent baseline, so nothing is asked twice, holds the one
+  slot and `owns`, relaunches (`LAUNCH`, or `COMPOSE` with no brief) and counts
+  against `MAX_TRIES`; after the last it ends `launch_refused`. A person typing
+  during the wait turns it into the quiet pause. Every other refusal, and a
+  switch to the local model, gives up at once. The row reads *waiting for
+  another start to finish*. The log says why: one INFO line per refused spawn
+  (the refusal's words and whether it retries) and one per (session, reason)
+  when a session stopped on its usage limit is not moved (no account has room,
+  with each candidate's usage, or the launch guard's word). The diary's two
+  events carry `busy_retries` when above 0.
 - **Crash scenario.** Journal action `account_handoff` with steps `ask`,
   `spawn`, `close`, all `NEVER`: a restart in the middle logs
   `action_interrupted` and recovery never repeats a step; the person may see
@@ -258,6 +275,40 @@ read-only layers.
   pushes anything.
 - **Evictions** go through `_forget_session` (`_economy_forget` clears the
   counter, policy, trail offset and used-tool set).
+
+## Failed tool calls
+
+A card's run-health line says how many of the session's tool calls failed
+and what kind was most common (`failed 30, mostly failing commands`).
+
+- **Source.** `session_stats._fold_line` counts every `tool_result` the
+  transcript marks `is_error`, over the whole transcript from byte 0, the
+  same scope as `turns`: it survives a daemon restart and needs no Settings
+  switch. Published on the row's `stats` as `failed_calls` and
+  `failure_kinds`. It is not the stuck-turn watch (`tool_trail.read_since`,
+  one turn, a repeated call) and adds no loop-side counter.
+- **Kinds.** `tool_trail.run_failure_kind(name, text)` returns one of
+  `RUN_FAILURE_KINDS`, in tie-break order: `blocked` (a refusal),
+  `bad_input` (`<tool_use_error>`), `module_missing`, `not_found`,
+  `shell_exit`, `tool_server` (an `mcp__` call), `other`. A closed key; tool
+  output never leaves `tool_trail`. `failure_class` is unchanged (it feeds
+  `signature` and `repo_facts`).
+- **Reading.** `run_health.compose` publishes `failed_calls`, quantised like
+  turns (exact to 20, then floored to 5), and `failed_kind`, the most common
+  kind (`top_failure_kind`). Both are absent where nothing was counted: a
+  Codex or Grok row (`NO_CALL_TRAIL_PROVIDERS`) and a row whose stats carry no
+  count; `failed_kind` is also absent at 0. The clients draw nothing for nil
+  or 0. `attention` turns amber at `FAILED_CALLS_WORRY` (20) failures that are
+  at least a third of the run's turns (raw counts); `class` never moves.
+- **Frozen.** The final reading keeps both under the names `failed_calls` and
+  `failed_kind` in `run-health.json`, which the weekly retrospective
+  (`tools/retro.py`, median and largest per run) and the planned nightly Crew
+  check read. A kind outside the set is dropped on load; a resume's reading
+  with fewer failed calls does not replace the frozen one. The event
+  `run_health_frozen` counts each freeze.
+- **Limits.** The session's own calls only: helpers' transcripts
+  (`<session>/subagents/`) are not read, so an implement run's figure is a
+  floor. A batch card shows the session's figure, as `turns` does.
 
 ## A goal's thread wakes a card by name
 

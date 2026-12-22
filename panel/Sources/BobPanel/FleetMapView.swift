@@ -1,6 +1,7 @@
 import SwiftUI
 
-// The rail's Map tab: the software factory as an org chart read top to bottom
+// The dashboard's Map, with no scroll of its own (it draws at its natural
+// height inside the page's one scroll): the software factory as an org chart read top to bottom
 // (you, the Chief Agent, Lead and Support Agents, the board's four columns,
 // the card agents grouped under their cards, and the six stations along the
 // bottom), every tool call flying down to its station in that agent's colour
@@ -29,6 +30,9 @@ private struct FleetChartPlan {
     var laneCounts: [String: Int]
     var hasChief: Bool
     var leadIds: [String]
+    /// Each lane's second line (`FleetMap.inProgressNote` / `backlogNote`).
+    var laneNotes: [String]
+    var laneNoteFull: Bool
 }
 
 /// The map and the feed beneath it. `agents` are the tab's live rows in
@@ -101,24 +105,24 @@ struct FleetMapPane: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                if !activity.available || stations.isEmpty {
-                    Text("No activity yet")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .frame(maxWidth: .infinity, minHeight: 80)
-                } else {
-                    mapBody
-                }
-                FleetFeed(rows: FleetMap.feedRows(sessions: callsBySession,
-                                                  names: nameMap, in: ids),
-                          labels: Dictionary(stations.map { ($0.id, $0.label) },
-                                             uniquingKeysWith: { first, _ in first }),
-                          moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }))
+        VStack(spacing: 12) {
+            if !activity.available || stations.isEmpty {
+                Text("No activity yet")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                FleetRingLegend(font: 9)
+                    .padding(.horizontal, 4)
+                mapBody
             }
-            .padding(.vertical, 6)
+            FleetFeed(rows: FleetMap.feedRows(sessions: callsBySession,
+                                              names: nameMap, in: ids),
+                      labels: Dictionary(stations.map { ($0.id, $0.label) },
+                                         uniquingKeysWith: { first, _ in first }),
+                      moves: FleetMap.moveLines(moves.map { ($0.move, $0.title) }))
         }
+        .padding(.vertical, 6)
         .onAppear {
             watchingSince = now()
             previousColumns = columnsNow
@@ -251,7 +255,46 @@ struct FleetMapPane: View {
             failed: FleetMap.failedCounts(sessions: activity.sessions, in: ids),
             laneCounts: FleetMap.laneCounts(columnsNow),
             hasChief: chief != nil,
-            leadIds: leads.map(\.agent.sessionId))
+            leadIds: leads.map(\.agent.sessionId),
+            laneNotes: laneNotes(width: Double(layout.lanes.first?.width ?? 0)),
+            laneNoteFull: laneNoteFull)
+    }
+
+    /// The parallel limit's reading for the scope: one project's own, or the
+    /// sums with no single denominator when several are in view. Every figure
+    /// is the board's own rule (`running(in:)`, `queued(in:)`,
+    /// `BoardProjectControls.resolvedLimit`); nothing is counted here.
+    private var flow: (running: Int, queued: Int, limit: Int?) {
+        let projects: [String] = project.map { [$0] }
+            ?? Array(Set(board.cards.map(\.project).filter { !$0.isEmpty })).sorted()
+        let running = projects.reduce(0) { $0 + board.running(in: $1).count }
+        let queued = projects.reduce(0) { $0 + board.queued(in: $1).count }
+        guard projects.count == 1, let only = projects.first else {
+            return (running, queued, nil)
+        }
+        let limit = BoardProjectControls.resolvedLimit(
+            cards: board.cards.filter { $0.project == only },
+            fallback: board.parallelLimit)
+        return (running, queued, limit)
+    }
+
+    private var laneNoteFull: Bool {
+        let f = flow
+        guard let limit = f.limit else { return false }
+        return f.running >= max(1, limit)
+    }
+
+    private func laneNotes(width: Double) -> [String] {
+        let f = flow
+        return FleetMap.lanes.map { key in
+            switch key {
+            case "in_progress":
+                return FleetMap.inProgressNote(running: f.running, limit: f.limit,
+                                               wide: width >= 120)
+            case "backlog": return FleetMap.backlogNote(queued: f.queued)
+            default: return ""
+            }
+        }
     }
 
     private var mapBody: some View {
@@ -309,32 +352,36 @@ struct FleetMapPane: View {
             }
             ForEach(Array(layout.lanes.enumerated()), id: \.offset) { i, lane in
                 let key = FleetMap.lanes[i]
-                Text("\(FleetMap.laneWords[key] ?? key) \(plan.laneCounts[key] ?? 0)")
-                    .font(Theme.mono(9))
-                    .foregroundStyle(Theme.dim)
-                    .lineLimit(1)
-                    .frame(width: lane.width - 4)
-                    .position(x: lane.midX, y: lane.midY)
+                let note = i < plan.laneNotes.count ? plan.laneNotes[i] : ""
+                VStack(spacing: 1) {
+                    Text("\(FleetMap.laneWords[key] ?? key) \(plan.laneCounts[key] ?? 0)")
+                        .font(Theme.mono(9))
+                        .foregroundStyle(Theme.dim)
+                        .lineLimit(1)
+                    Text(note.isEmpty ? " " : note)
+                        .font(Theme.mono(8))
+                        .foregroundStyle(key == "in_progress" && plan.laneNoteFull
+                                         ? Theme.attention : Theme.subtle)
+                        .lineLimit(1)
+                }
+                .frame(width: lane.width - 4)
+                .position(x: lane.midX, y: lane.midY)
             }
             ForEach(Array(zip(plan.groups, layout.groups).enumerated()), id: \.offset) { _, pair in
-                Text(pair.0.title)
-                    .font(Theme.mono(9))
-                    .foregroundStyle(Theme.dim)
-                    .lineLimit(1)
-                    .frame(width: max(10, pair.1.rect.width - 8))
-                    .position(x: pair.1.rect.midX, y: pair.1.rect.minY + 8)
+                tileHeader(pair.0, width: pair.1.rect.width - 10)
+                    .position(x: pair.1.rect.midX,
+                              y: pair.1.rect.minY + FleetMap.tileHeader / 2 + 2)
             }
             ForEach(Array(plan.positions.keys.sorted()), id: \.self) { sid in
                 if let row = rowsById[sid], let at = plan.positions[sid] {
                     let kind = plan.roles[sid] ?? .agent
                     let edge = kind == .chief ? FleetMap.chiefFace
                         : (kind == .agent ? layout.portrait : layout.leadPortrait)
-                    let noted = kind != .agent
                     portrait(row, size: edge, role: kind,
                              labelWidth: kind == .agent ? layout.portrait + 16 : 68,
-                             note: noted ? (runningStation(sid) ?? "") : nil)
+                             note: kind == .agent ? agentNote(sid) : (runningStation(sid) ?? ""))
                         .position(x: at.x,
-                                  y: at.y + FleetMap.portraitDrop(face: edge, note: noted))
+                                  y: at.y + FleetMap.portraitDrop(face: edge, note: true))
                 }
             }
         }
@@ -362,6 +409,55 @@ struct FleetMapPane: View {
                 .frame(width: FleetMap.youFace + 3, height: FleetMap.youFace + 3)
         }
         .accessibilityLabel("You")
+    }
+
+    /// A card tile's header: the whole title on up to two lines, the short
+    /// id, the daemon's figures and its run-health chip, each verbatim.
+    @ViewBuilder
+    private func tileHeader(_ group: FleetGroup, width: Double) -> some View {
+        let card = group.key.isEmpty ? nil : board.cards.first { $0.id == group.key }
+        VStack(alignment: .leading, spacing: 1) {
+            Text(group.title)
+                .font(Theme.mono(9))
+                .foregroundStyle(Theme.dim)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if let card {
+                Text(FleetMap.cardTag(card.id))
+                    .font(Theme.mono(8))
+                    .foregroundStyle(Theme.subtle)
+                    .lineLimit(1)
+                if let figures = RunFigures.line(card.runFigures) {
+                    Text(figures)
+                        .font(Theme.mono(8))
+                        .foregroundStyle(Theme.dim)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                if let health = card.runHealth {
+                    Text(RunHealthLine.chip(health))
+                        .font(Theme.mono(8))
+                        .foregroundStyle(health.attention ? Theme.attention : Theme.dim)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .accessibilityLabel(RunHealthLine.spoken(health))
+                }
+            }
+        }
+        .frame(width: width, height: FleetMap.tileHeader, alignment: .topLeading)
+    }
+
+    /// The line under a card agent's face: its station and the tool running.
+    private func agentNote(_ sid: String) -> String {
+        guard let call = activity.sessions[sid]?.calls.last(where: { $0.end == .running })
+        else { return "" }
+        return FleetMap.agentNote(stationLabel: runningStation(sid) ?? "", tool: call.tool)
+    }
+
+    /// The ring state of a row, from the bucket and the standing error count.
+    private func ringState(_ row: SectionRow) -> FleetRingState {
+        FleetMap.ringState(category: row.category,
+                           errors: activity.sessions[row.agent.sessionId]?.errors ?? 0)
     }
 
     /// The station label of a running call, for the tiers that draw no paths.
@@ -436,9 +532,7 @@ struct FleetMapPane: View {
         // lit one is never painted over.
         let byId = Dictionary(agents.map { ($0.agent.sessionId, $0) },
                               uniquingKeysWith: { first, _ in first })
-        let busTop = CGPoint(x: layout.chief.x,
-                             y: layout.chief.y + FleetMap.chiefFace / 2 + 2
-                                + FleetMap.labelBlock + 2)
+        let busTop = CGPoint(x: layout.chief.x, y: layout.leadBus - 10)
         func elbow(_ at: CGPoint) -> [CGPoint] {
             [busTop, CGPoint(x: busTop.x, y: layout.leadBus),
              CGPoint(x: at.x, y: layout.leadBus),
@@ -478,6 +572,15 @@ struct FleetMapPane: View {
             gc.stroke(rect, with: .color(n > 0 ? Theme.phosphor.opacity(0.5) : Theme.hair),
                       lineWidth: 1)
         }
+        // The flow: an arrow in each gap between two lanes.
+        for (a, b) in zip(layout.lanes, layout.lanes.dropFirst()) {
+            let x = (a.maxX + b.minX) / 2
+            var arrow = Path()
+            arrow.move(to: CGPoint(x: x - 3, y: a.midY - 4))
+            arrow.addLine(to: CGPoint(x: x + 3, y: a.midY))
+            arrow.addLine(to: CGPoint(x: x - 3, y: a.midY + 4))
+            gc.stroke(arrow, with: .color(Theme.subtle), lineWidth: 1)
+        }
         if layout.lanes.count == 4 {
             let inProgress = layout.lanes[2]
             for (group, frame) in zip(plan.groups, layout.groups) where group.column == "in_progress" {
@@ -507,11 +610,18 @@ struct FleetMapPane: View {
             }
         }
 
-        // Group boxes.
-        for frame in layout.groups {
-            gc.stroke(Path(roundedRect: frame.rect, cornerRadius: 4),
-                      with: .color(Theme.hair),
-                      style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        // Group boxes (card tiles): the border turns amber when a member
+        // waits on you and coral when one is failing.
+        for (group, frame) in zip(plan.groups, layout.groups) {
+            let states = group.sessionIds.compactMap { byId[$0] }.map { ringState($0) }
+            if let tint = FleetMap.tileTint(states) {
+                gc.stroke(Path(roundedRect: frame.rect, cornerRadius: 4),
+                          with: .color(FleetRing.colour(tint)), lineWidth: 1)
+            } else {
+                gc.stroke(Path(roundedRect: frame.rect, cornerRadius: 4),
+                          with: .color(Theme.hair),
+                          style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
         }
 
         // Paths, pulses, parked waiters.
@@ -523,15 +633,13 @@ struct FleetMapPane: View {
             let size = kind == .chief ? FleetMap.chiefFace
                 : (kind == .agent ? layout.portrait : layout.leadPortrait)
             let activitySession = activity.sessions[sid]
-            // Helpers circle their parent as small still dots.
-            let helpers = min(8, row.agent.subagentRows.count)
-            for h in 0..<helpers {
-                let a = 2 * Double.pi * Double(h) / Double(max(1, helpers))
-                let r = size / 2 + 9
-                gc.fill(Path(ellipseIn: CGRect(x: from.x + r * cos(a) - 2.5,
-                                               y: from.y + r * sin(a) - 2.5,
+            // Helpers sit on an arc above their parent as small still dots.
+            let satelliteR = size / 2 + 3 + FleetRing.lineWidth + 4
+            for a in FleetMap.satelliteAngles(count: row.agent.subagentRows.count) {
+                gc.fill(Path(ellipseIn: CGRect(x: from.x + satelliteR * cos(a) - 2.5,
+                                               y: from.y + satelliteR * sin(a) - 2.5,
                                                width: 5, height: 5)),
-                        with: .color(ink.opacity(0.8)))
+                        with: .color(Theme.dim))
             }
             if FleetMap.waitingLine(category: row.category) {
                 var park = Path()
@@ -625,31 +733,25 @@ struct FleetMapPane: View {
     private func portrait(_ row: SectionRow, size: Double, role: FleetRole,
                           labelWidth: Double, note: String?) -> some View {
         let agent = row.agent
-        let state = Cast.state(for: agent, category: row.category)
-        let pct = max(0, min(100, agent.metrics.ctxUsedPct ?? 0))
-        let name = agent.nickname.isEmpty ? String(agent.sessionId.prefix(6)) : agent.nickname
+        let ring = ringState(row)
+        let name = FleetMap.nodeName(nickname: agent.nickname,
+                                     sessionId: agent.sessionId, role: role)
         let ctx = agent.metrics.ctxUsedPct.map { "context \(Int($0.rounded()))%" }
             ?? "context not reported"
         let isWaiting = row.category == .waiting
+        let helpers = agent.subagentRows.count
+        let helperText = FleetMap.helperLabel(count: helpers, portrait: size)
         return Button { onSelect(row) } label: {
             VStack(spacing: 2) {
                 ZStack {
-                    Circle()
-                        .stroke(Theme.hair, lineWidth: 2)
-                        .frame(width: size + 4, height: size + 4)
-                    if agent.metrics.ctxUsedPct != nil {
-                        Circle()
-                            .trim(from: 0, to: pct / 100)
-                            .stroke(ProcessRow.ctxColor(agent.metrics),
-                                    style: StrokeStyle(lineWidth: 2, lineCap: .butt))
-                            .rotationEffect(.degrees(-90))
-                            .frame(width: size + 4, height: size + 4)
-                    }
+                    FleetRing(state: ring,
+                              fill: FleetMap.ringFill(state: ring,
+                                                      ctxPercent: agent.metrics.ctxUsedPct),
+                              size: size + 6)
                     portraitFace(agent, size: size)
                 }
-                StateRule(state: state, width: size * 0.7)
                 // The shared state mark beside the name (live categories
-                // only), where the amber ring on a waiting agent used to be.
+                // only); the ring says the state, the mark spells it.
                 HStack(spacing: 2) {
                     StateMarkView(mark: AgentStateMark(bucket: row.category.rawValue), size: 9)
                     Text(name)
@@ -659,6 +761,7 @@ struct FleetMapPane: View {
                 }
                 .frame(maxWidth: labelWidth)
                 .frame(height: 12)
+                .padding(.top, 4)
                 if let note {
                     Text(note.isEmpty ? " " : "→ \(note)")
                         .font(Theme.mono(8))
@@ -667,13 +770,20 @@ struct FleetMapPane: View {
                         .frame(maxWidth: labelWidth)
                         .frame(height: 10)
                 }
+                Text(helperText.isEmpty ? " " : helperText)
+                    .font(Theme.mono(8))
+                    .foregroundStyle(Theme.subtle)
+                    .lineLimit(1)
+                    .frame(maxWidth: labelWidth)
+                    .frame(height: 10)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .clickable()
-        .accessibilityLabel("\(Self.rolePrefix(role))\(name), \(stateWord(row.category))"
-                            + (isWaiting ? ", needs you" : ""))
+        .accessibilityLabel("\(Self.rolePrefix(role))\(name), \(FleetMap.ringWord(ring))"
+                            + (isWaiting ? ", needs you" : "")
+                            + (helpers > 0 ? ", \(helpers) helpers" : ""))
         .accessibilityValue(ctx)
     }
 
@@ -703,16 +813,6 @@ struct FleetMapPane: View {
                 .foregroundStyle(Theme.faint)
                 .frame(width: size, height: size)
                 .background(Circle().fill(Theme.bg))
-        }
-    }
-
-    private func stateWord(_ category: Category) -> String {
-        switch category {
-        case .waiting: return "waiting"
-        case .running: return "running"
-        case .sleeping: return "sleeping"
-        case .finished: return "finished"
-        case .abandoned: return "abandoned"
         }
     }
 }
