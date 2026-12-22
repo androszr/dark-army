@@ -1,8 +1,7 @@
-"""Source pin for the Mac dashboard's machine panel: its five charts
-("machine · last hour") take the page's full width. In a half-width column
-beside the limits every chart's name, reading and peak were cut to
-"cpu 5…" / "ne… 5…" / "…wer" (21 Dec 2026), so the panel is a direct child
-of the page's own column, never inside a row shared with another box."""
+"""Source pin for the Mac dashboard's machine panel
+(`plans/2026-12-21-denser-dashboard.md`): it draws one line per reading, one
+under the other, and cuts neither a name nor a figure. Five charts side by side
+in part of a page cut every one to "cpu 5…" / "ne… 5…" (21 Dec 2026)."""
 import re
 from pathlib import Path
 
@@ -10,34 +9,28 @@ ROOT = Path(__file__).resolve().parents[2]
 DASHBOARD = ROOT / "panel" / "Sources" / "BobPanel" / "DashboardView.swift"
 
 
-def _body() -> list[str]:
-    """The dashboard's `body`, comments stripped, one line per entry."""
-    text = DASHBOARD.read_text()
-    start = text.index("    var body: some View {")
-    end = text.index(".padding(16)", start)
-    lines = [re.sub(r"//.*", "", line).rstrip() for line in text[start:end].splitlines()]
-    return [line for line in lines if line.strip()]
+def _code() -> str:
+    return re.sub(r"//.*", "", DASHBOARD.read_text())
 
 
-def _indent(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
+def _struct(name: str) -> str:
+    code = _code()
+    start = code.index(f"struct {name}")
+    end = re.search(r"\n\}\n", code[start:])
+    return code[start:start + end.end()]
 
 
-def test_the_machine_panel_is_a_sibling_of_the_tiles_and_the_map():
-    body = _body()
-    tiles = next(line for line in body if line.strip() == "tiles(f)")
-    machine = [line for line in body if line.strip() == "machine(f)"]
-    assert len(machine) == 1, machine
-    assert _indent(machine[0]) == _indent(tiles), (
-        "machine(f) must sit in the page's own column, at the tiles' depth")
+def test_the_readings_are_stacked_never_side_by_side():
+    rows = _struct("MachineRows")
+    assert "VStack" in rows
+    assert re.search(r"ForEach\(series", rows)
+    before_loop = rows[:rows.index("ForEach(series")]
+    assert "HStack" not in before_loop
 
 
-def test_the_machine_panel_shares_no_row():
-    body = _body()
-    i = next(n for n, line in enumerate(body) if line.strip() == "machine(f)")
-    depth = _indent(body[i])
-    # Walk outwards: no enclosing HStack between machine(f) and the page.
-    for line in reversed(body[:i]):
-        if _indent(line) < depth and line.strip().endswith("{"):
-            assert "HStack" not in line, line
-            depth = _indent(line)
+def test_neither_the_name_nor_the_figure_is_cut():
+    rows = _struct("MachineRows")
+    for helper in ("labelText", "valueText"):
+        start = rows.index(f"static func {helper}")
+        assert ".fixedSize()" in rows[start:start + 300], helper
+    assert ".truncationMode(" not in rows
