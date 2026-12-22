@@ -277,6 +277,8 @@ The idle-Lead line, the question-queue card sweep and a speed-up's planning
 leave those cards alone until a card leaves Prep, is refined or is deleted: a
 press by anybody takes it up again. A goal's card keeps its `goal_id`; its
 pilot may move it back, and the thread note says why it should not.
+A `ready` item naming the card (a plan to start, a merge, a design) leaves the
+person's question queue with the cancel.
 
 **The Lead following it is told at once**: the coordination record and the
 card's waiting milestones are dropped, and one `cancelled` milestone goes first

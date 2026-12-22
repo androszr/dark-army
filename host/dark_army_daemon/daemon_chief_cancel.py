@@ -353,6 +353,7 @@ class ChiefCancelMixin:
         cancelled[cid] = time.time()
         state["cancelled"] = chief.clean_cancelled(cancelled)
         self._chief_save_lines()
+        self._queue_drop_ready(cid)
         # The card as put down keeps the branch a start gave it in between.
         branch = str(card.get("worktree_branch") or "")
         before = facts["card"] or {}

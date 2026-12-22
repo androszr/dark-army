@@ -140,9 +140,8 @@ gesture: a schedule the person switched on opens card-less read-only chores at
 night, once a day each, under the Light share, one Prep card a day per chore.
 
 **The Chief Agent can cancel a card** at the person's word
-(`dark_army_cancel_card`, `daemon_chief_cancel.py`): out of the queue or its run
-stopped, back in Prep, nothing merged (`docs/chief-agent.md`, *Cancelling a
-card*).
+(`daemon_chief_cancel.py`): back in Prep, nothing merged
+(`docs/chief-agent.md`, *Cancelling a card*).
 
 **A Chief Agent hand-off lends the person's presses**
 (`dark_army_handoff_action`): each is the press's own method with every guard,
