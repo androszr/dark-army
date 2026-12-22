@@ -374,6 +374,20 @@ final class DecodeToleranceTests: XCTestCase {
         XCTAssertEqual(RunHealthLine.text(health),
                        "LARGE · 84t · 2.1M · ctx 65% · asks 3 · refusals 1 · attempt 2 · back 1 · fixes 2")
 
+        XCTAssertNil(health.failedCalls)
+        XCTAssertEqual(health.failedKind, "")
+
+        let failed = try decode(BoardCard.self, """
+            {"id":"c","run_health":{"class":"large","turns":84,
+             "failed_calls":30,"failed_kind":"shell_exit"}}
+            """)
+        let struggled = try XCTUnwrap(failed.runHealth)
+        XCTAssertEqual(struggled.failedCalls, 30)
+        XCTAssertTrue(RunHealthLine.text(struggled).hasSuffix("failed 30, mostly failing commands"))
+        let wrongTyped = try decode(BoardCard.self,
+            #"{"id":"c","run_health":{"class":"large","failed_calls":"x"}}"#)
+        XCTAssertNil(try XCTUnwrap(wrongTyped.runHealth).failedCalls)
+
         let without = try decode(BoardCard.self, #"{"id":"c"}"#)
         XCTAssertNil(without.runHealth)
 

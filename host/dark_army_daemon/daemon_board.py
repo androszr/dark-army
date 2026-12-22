@@ -2071,7 +2071,17 @@ class BoardVerbsMixin:
                                              self._card_shares_session(card)))
             if reading is None:
                 return
-            ledger.freeze(cid, root, reading, run_at)
+            if ledger.freeze(cid, root, reading, run_at):
+                counted = isinstance(reading.get("failed_calls"), int)
+                props = {
+                    "size": str(reading.get("class") or "") or "unsized",
+                    "attention": bool(reading.get("attention")),
+                    "failed_kind": str(reading.get("failed_kind") or "none"),
+                    "counted": counted,
+                }
+                if counted:
+                    props["failed_calls"] = reading["failed_calls"]
+                self.analytics().track("run_health_frozen", props)
         except Exception:
             logger.warning("could not freeze run health for %s", cid,
                            exc_info=True)
