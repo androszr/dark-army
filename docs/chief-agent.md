@@ -489,20 +489,16 @@ only of `↩` lines for answers from the queue needs no new Next.
 - `run_slot_held_noted` (`reason`, `minutes`, `queued`, `coordinated`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
 - `talk_used` (`target`, `outcome`), `comm_mic_used`, `comm_ask_dock_shown` and
-<<<<<<< HEAD
   the phone's `phone_chief_talk_used`; the outcome `other` is a spoken line that
   answered his question in own words, and the daemon's
   `question_answered_own_words` (`door`, `outcome`, `chars_bucket`) counts every
   own-words answer, never the words.
-=======
-  the phone's `phone_chief_talk_used`.
 - `queue_item_filed` (`source`, `lane`), `queue_item_answered` (`surface`,
   `lane`, `source`, `recommended`, `other`, `bulk`, `age_minutes`) and
   `queue_item_expired` (`reason`); the panel's `chief_ask_answered` keeps
   `chat` and `dismiss`.
 - `reply_spoken` and the phone's `phone_reply_spoken` (`ended`, `cut`, `code`,
   `question`, `duration_seconds`).
->>>>>>> main
 
 All are in `analytics/events.md`.
 
