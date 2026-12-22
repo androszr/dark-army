@@ -1,13 +1,10 @@
 # Panel context — the Mac window, the rail, the inbox and the API layer
 
-Relocated verbatim from `CLAUDE.md` on 20 Sep 2026 (`docs/ship-efficiency.md`
-holds the paragraph map). This is the subject document for **everything the
-Mac panel draws and how it reads the daemon**: the workspace pane and the
-rail, the process table, the detail tabs and the hosted terminal, the inbox,
-the window contract, the board's drawing, the card window and composer,
-drafts, markdown, areas, chatter and the three rules of the API layer.
-Loaded when the work touches `panel/` or `ios/` — and always on the
-conservative fallback (`docs/agent-context.json`). The board's *rules* are in
+This is the subject document for **everything the Mac panel draws and how it
+reads the daemon**: the workspace pane and the rail, the process table, the
+detail tabs and the hosted terminal, the inbox, the window contract, the
+board's drawing, the card window and composer, drafts, markdown, areas,
+chatter and the three rules of the API layer. The board's *rules* are in
 `docs/context-board.md`.
 
 Flags: `docs/feature-flags.md`. `FlagRules` (`FlagsModels.swift`) is
@@ -878,6 +875,8 @@ carries a 2 px `CommChatLook.cyber` left edge for 2 s that then fades over
 0.5 s (`CommChat.edgeOpacity`, a pure function of the arrival time). Reduced
 motion cuts instead of fading. `CommChat.swift` stays byte-equal with the
 phone's (`test_comm_chat.py`).
+
+**The chat holds still under a reader:** `docs/panel-window-contract.md`.
 
 **The connection strip.** Two reads of `/api/conversation` in a row that fail
 (`CommChat.missesBeforeLost`) set `CommChatLog.linkDown` and lift the loading

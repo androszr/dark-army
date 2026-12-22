@@ -22,6 +22,29 @@ WEB = ROOT / "design-system/workshop"
 PACK = ROOT / "host/dark_army_menubar/agent_pack/profiles"
 KIT_SWIFT = PACK / "ios-swift-testflight/design/apple/SignalTokens.swift"
 KIT_CSS = PACK / "web-next-vercel/design/web/signal.css"
+#: The phone's new look (`docs/design-system.md`, *The phone's new look*): a
+#: second source with four colour sets. It reaches the phone app alone; no
+#: Mac, workshop or agent-pack output reads it.
+PHONE_LOOK = ROOT / "design-system/phone-look.json"
+PHONE_LOOK_OUTPUT = ROOT / "ios/BobPhone/PhoneLook.generated.swift"
+LOOK_SETS = ("dark", "light", "darkContrast", "lightContrast")
+LOOK_CONTRAST_SETS = ("darkContrast", "lightContrast")
+LOOK_COLORS = (
+    "canvas", "glow", "card", "raised", "bar", "text", "muted", "subtle",
+    "accent", "accentInk", "needsYou", "needsFill", "needsFillInk", "warning",
+    "danger",
+)
+LOOK_FILLS = ("line", "glassFill", "glassSmoke", "accentSoft", "needsSoft",
+              "warningSoft")
+LOOK_NUMBERS = {
+    "sizes": ("edge", "gap", "main", "target", "round", "row", "tag"),
+    "radii": ("card", "option", "bar", "sheet", "icon"),
+    "type": ("headline", "lead", "strong", "body", "detail", "fine"),
+}
+LOOK_SWIFT_SECTIONS = {"sizes": "Size", "radii": "Radius", "type": "TypeSize"}
+#: The dark values that must stay Signal's, so the two looks cannot drift
+#: apart while both exist.
+LOOK_SHARED = (("accent", "accent"), ("warning", "attention"), ("danger", "danger"))
 COLORS = (
     "canvas", "surface", "raised", "well", "text", "muted", "subtle", "accent",
     "accentInk", "line", "control", "attention", "danger", "needsYou",
@@ -189,6 +212,126 @@ def swift(value: dict, header: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def _is_hex(value: object) -> bool:
+    return isinstance(value, str) and bool(re.fullmatch(r"#[0-9A-Fa-f]{6}", value))
+
+
+def _over(top: str, percent: int, under: str) -> str:
+    """The colour `top` at `percent` opacity laid over `under`, as drawn."""
+    alpha = percent / 100
+    mixed = [round(int(top[i:i + 2], 16) * alpha + int(under[i:i + 2], 16) * (1 - alpha))
+             for i in (1, 3, 5)]
+    return "#%02X%02X%02X" % tuple(mixed)
+
+
+def _look_floor(ratio: float, floor: float, what: str) -> None:
+    if ratio < floor:
+        raise ValueError(f"insufficient contrast: {what} is {ratio:.2f}:1")
+
+
+def validate_phone_look(value: object) -> dict:
+    """Refuse a phone look with a missing or unknown key, a bad value or any
+    colour pair too faint to read, in all four sets."""
+    if not isinstance(value, dict) or set(value) != {
+            "name", "version", "colors", "fills", *LOOK_NUMBERS}:
+        raise ValueError("unexpected phone look sections")
+    if value["name"] != "Look" or value["version"] != 1:
+        raise ValueError("unsupported phone look version")
+    colors, fills = value["colors"], value["fills"]
+    if not isinstance(colors, dict) or set(colors) != set(LOOK_COLORS):
+        raise ValueError("unexpected phone look colors")
+    if not isinstance(fills, dict) or set(fills) != set(LOOK_FILLS):
+        raise ValueError("unexpected phone look fills")
+    for name in LOOK_COLORS:
+        sets = colors[name]
+        if not isinstance(sets, dict) or set(sets) != set(LOOK_SETS) \
+                or not all(_is_hex(sets[k]) for k in LOOK_SETS):
+            raise ValueError(f"{name} needs a six-digit hex in each set")
+    for name in LOOK_FILLS:
+        sets = fills[name]
+        if not isinstance(sets, dict) or set(sets) != set(LOOK_SETS):
+            raise ValueError(f"{name} needs each set")
+        for pair in sets.values():
+            if not (isinstance(pair, list) and len(pair) == 2 and _is_hex(pair[0])
+                    and type(pair[1]) is int and 1 <= pair[1] <= 100):
+                raise ValueError(f"{name} needs a colour and a percent from 1 to 100")
+    for mode in LOOK_SETS:
+        c = {name: colors[name][mode] for name in LOOK_COLORS}
+        f = {name: fills[name][mode] for name in LOOK_FILLS}
+        for ink in ("text", "muted", "subtle", "accent", "needsYou", "warning", "danger"):
+            for ground in ("canvas", "card", "raised"):
+                _look_floor(contrast(c[ink], c[ground]), 4.5, f"{mode} {ink} on {ground}")
+        for ink, soft in (("accent", "accentSoft"), ("needsYou", "needsSoft"),
+                          ("warning", "warningSoft")):
+            for ground in ("card", "raised"):
+                _look_floor(contrast(c[ink], _over(*f[soft], c[ground])), 4.5,
+                            f"{mode} {ink} on {soft} over {ground}")
+        for ink, ground in (("accentInk", "accent"), ("needsFillInk", "needsFill")):
+            _look_floor(contrast(c[ink], c[ground]), 4.5, f"{mode} {ink} on {ground}")
+        for behind in ("accent", "needsFill", "text"):
+            smoked = _over(*f["glassSmoke"], c[behind])
+            _look_floor(contrast(c["text"], smoked), 4.5,
+                        f"{mode} text on glassSmoke over {behind}")
+            _look_floor(contrast(c["text"], _over(*f["glassFill"], smoked)), 4.5,
+                        f"{mode} text on glassFill over {behind}")
+        if mode in LOOK_CONTRAST_SETS:
+            for ground in ("canvas", "card"):
+                _look_floor(contrast(_over(*f["line"], c[ground]), c[ground]), 3.0,
+                            f"{mode} line on {ground}")
+    for section, names in LOOK_NUMBERS.items():
+        items = value[section]
+        if not isinstance(items, dict) or set(items) != set(names):
+            raise ValueError(f"unexpected phone look {section}")
+        if any(type(items[k]) is not int or not 0 < items[k] <= 80 for k in names):
+            raise ValueError(f"invalid phone look {section}")
+    if any(value["sizes"][k] < 44 for k in ("main", "target", "round")):
+        raise ValueError("phone controls need at least 44 points")
+    if any(size < 13 for size in value["type"].values()):
+        raise ValueError("phone type needs at least 13 points")
+    signal = json.loads(SOURCE.read_text())["colors"]
+    for look, shared in LOOK_SHARED:
+        if colors[look]["dark"].upper() != signal[shared].upper():
+            raise ValueError(f"dark {look} must equal Signal's {shared}")
+    return value
+
+
+def phone_look_swift(value: dict) -> str:
+    def rgba(code: str, percent: int = 100) -> str:
+        tail = "" if percent == 100 else f", {percent}"
+        return f"LookRGBA(0x{code.lstrip('#').upper()}{tail})"
+
+    def token(name: str, sets: list[str]) -> list[str]:
+        head = f"    static let {name} = LookColor("
+        pad = " " * len(head)
+        return [f"{head}dark: {sets[0]}, light: {sets[1]},",
+                f"{pad}darkContrast: {sets[2]}, lightContrast: {sets[3]})"]
+
+    lines = [
+        "// Generated by tools/design_system_tokens.py from design-system/phone-look.json. Do not edit.",
+        "import SwiftUI", "", "enum Look {",
+    ]
+    for name in LOOK_COLORS:
+        lines += token(name, [rgba(value["colors"][name][k]) for k in LOOK_SETS])
+    lines.append("")
+    for name in LOOK_FILLS:
+        lines += token(name, [rgba(*value["fills"][name][k]) for k in LOOK_SETS])
+    lines += ["", "    /// Every colour and fill by name, for the New look page.",
+              "    static let swatches: [(name: String, color: LookColor)] = ["]
+    lines += [f'        ("{name}", {name}),' for name in (*LOOK_COLORS, *LOOK_FILLS)]
+    lines.append("    ]")
+    for section, names in LOOK_NUMBERS.items():
+        lines += ["", f"    enum {LOOK_SWIFT_SECTIONS[section]} {{"]
+        lines += [f"        static let {name}: CGFloat = {value[section][name]}" for name in names]
+        lines.append("    }")
+    lines += ["}", ""]
+    return "\n".join(lines)
+
+
+def phone_look_generated(value: dict | None = None) -> dict[Path, str]:
+    value = value or validate_phone_look(json.loads(PHONE_LOOK.read_text()))
+    return {PHONE_LOOK_OUTPUT: phone_look_swift(value)}
+
+
 def generated(value: dict) -> dict[Path, str]:
     canonical = json.dumps(value, indent=2, ensure_ascii=False) + "\n"
     css = ["/* Generated by tools/design_system_tokens.py. Do not edit. */", ":root {"]
@@ -220,7 +363,9 @@ def main() -> int:
     args = parser.parse_args()
     source = validate(json.loads(SOURCE.read_text()))
     stale = []
-    for path, content in generated(source).items():
+    outputs = generated(source)
+    outputs.update(phone_look_generated())
+    for path, content in outputs.items():
         if args.check:
             if not path.exists() or path.read_text() != content:
                 stale.append(str(path.relative_to(ROOT)))

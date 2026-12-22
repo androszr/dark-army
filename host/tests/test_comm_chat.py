@@ -177,6 +177,41 @@ out["firstShown"] = [CommChat.firstShown(count: 100, shown: 30),
                      CommChat.firstShown(count: 10, shown: 30),
                      CommChat.firstShown(count: 100, shown: 0),
                      CommChat.firstShown(count: 0, shown: 30)]
+// The window held under a reader scrolled up (22 Dec 2026): ids 0..<40.
+let long = (0..<40).map { CommChat.Bubble(id: $0 * 2, role: .agent, text: "x", ts: 0,
+                                          lastSeq: $0 * 2) }
+out["held"] = [CommChat.firstShown(bubbles: long, shown: 30, heldFrom: nil),
+               CommChat.firstShown(bubbles: long, shown: 30, heldFrom: 8),
+               // 9 is gone (folding merged it): the next one still there.
+               CommChat.firstShown(bubbles: long, shown: 30, heldFrom: 9),
+               CommChat.firstShown(bubbles: long, shown: 30, heldFrom: 500),
+               CommChat.firstShown(bubbles: [], shown: 30, heldFrom: 4)]
+out["arrivals"] = [CommChat.arrivals(long, after: 74), CommChat.arrivals(long, after: 78),
+                   CommChat.arrivals(long, after: -1)]
+out["newest"] = [[0, 0], [1, 0], [2, 0], [2, 1], [0, 1]].map { pair -> [String] in
+    [CommChat.newestLabel(unseen: pair[0], needsOK: pair[1] == 1),
+     CommChat.newestKind(unseen: pair[0], needsOK: pair[1] == 1),
+     CommChat.newestSpoken(unseen: pair[0], needsOK: pair[1] == 1)]
+}
+let rest = CommChat.BottomSpot(height: 1000, gap: 14, frame: 600)
+func step(_ old: CommChat.BottomSpot, _ height: Double, _ gap: Double, _ frame: Double,
+          _ following: Bool) -> String {
+    let new = CommChat.BottomSpot(height: height, gap: gap, frame: frame)
+    return "\(CommChat.bottomStep(old: old, new: new, following: following))"
+}
+let up = CommChat.BottomSpot(height: 1000, gap: 120, frame: 600)
+let bounced = CommChat.BottomSpot(height: 1000, gap: -60, frame: 600)
+out["bottomStep"] = [
+    // Not following: the end came to them, or it did not.
+    step(up, 890, 10, 600, false),
+    step(up, 1000, 20, 700, false),
+    step(up, 920, 40, 600, false),
+    step(up, 960, 80, 600, false),
+    step(up, 1100, 220, 600, false),
+    // A rubber band's bounce while a reply grows is not the reader leaving.
+    step(bounced, 1010, 10, 600, true),
+    step(rest, 1080, 134, 600, true),
+]
 out["earlier"] = [CommChat.earlierLabel(hidden: 0), CommChat.earlierLabel(hidden: 1),
                   CommChat.earlierLabel(hidden: 12), CommChat.earlierLabel(hidden: 500)]
 // person, steps, agent, note, steps: a window opening on the agent bubble
@@ -424,11 +459,32 @@ def test_a_long_chat_draws_only_its_newest_bubbles(ran):
     assert ran["opensWindow"] == [True, False, False, True]
 
 
+def test_the_window_is_held_while_the_reader_is_scrolled_up(ran):
+    assert ran["held"] == [10, 4, 5, 10, 0]
+    assert ran["arrivals"] == [2, 0, 40]
+
+
+def test_the_end_coming_to_a_reader_releases_them(ran):
+    released, held = "reader(atBottom: true)", "stay"
+    assert ran["bottomStep"] == [released, released, released, held, held,
+                                 "follow", "reader(atBottom: false)"]
+
+
+def test_the_button_says_what_waits_below(ran):
+    assert ran["newest"] == [
+        ["↓ Newest", "plain", "Go to the newest messages"],
+        ["↓ 1 new", "new", "1 new message, go to it"],
+        ["↓ 2 new", "new", "2 new messages, go to them"],
+        ["↓ Needs your OK", "needs_ok", "Needs your OK, go to it"],
+        ["↓ Needs your OK", "needs_ok", "Needs your OK, go to it"],
+    ]
+
+
 def test_both_chats_window_and_open_on_the_newest():
     mac = (PANEL / "MissionChatPane.swift").read_text()
     phone = (PHONE / "CommChatView.swift").read_text()
     for source in (mac, phone):
-        assert "CommChat.firstShown(count:" in source
+        assert "CommChat.firstShown(bubbles:" in source
         assert "CommChat.earlierLabel(hidden:" in source
         assert "shown = CommChat.shownAtFirst" in source
         assert "firstShown: start" in source
@@ -441,7 +497,7 @@ def test_both_chats_window_and_open_on_the_newest():
     assert "loading the conversation…" in mac
     assert ".onChange(of: log.loaded)" in mac
     # The phone jumps, unanimated, while it is still catching up.
-    assert "if baseline < 0 || old == nil {" in phone
+    assert "if old == nil || (baseline < 0 && atBottom) {" in phone
     assert ".onChange(of: baseline)" in phone
 
 

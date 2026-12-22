@@ -547,8 +547,8 @@ async def test_attach_rung_three_a_chief_handoff_reaches_the_named_card(
     card = _make(store, root=str(root), author="other-lead")
     _make(store, title="bystander", root=str(root), author="other-lead")
     plan = _handoff_plan(root, card["id"])
-    monkeypatch.setattr(d, "_carries_chief_handoff",
-                        lambda sid: sid == "lead-b", raising=False)
+    monkeypatch.setattr(d, "_lead_may",
+                        lambda sid, card: (sid == "lead-b", "handed"))
     got, detail = await d.attach_plan_by_session("lead-b", str(plan))
     assert got is not None, detail
     assert got["id"] == card["id"]
@@ -562,8 +562,8 @@ async def test_attach_rung_three_needs_the_handoff(daemon, tmp_path,
     root, _ = _project(tmp_path)
     card = _make(store, root=str(root), author="other-lead")
     plan = _handoff_plan(root, card["id"])
-    monkeypatch.setattr(d, "_carries_chief_handoff", lambda sid: False,
-                        raising=False)
+    monkeypatch.setattr(d, "_lead_may",
+                        lambda sid, card: (False, "not_handed"))
     got, detail = await d.attach_plan_by_session("lead-b", str(plan))
     assert got is None
     assert "no Prep card" in detail
@@ -575,8 +575,8 @@ async def test_attach_rung_three_refuses_a_headerless_or_refining_card(
     d, store = daemon
     root, plan = _project(tmp_path)  # no Card header
     card = _make(store, root=str(root), author="other-lead")
-    monkeypatch.setattr(d, "_carries_chief_handoff", lambda sid: True,
-                        raising=False)
+    monkeypatch.setattr(d, "_lead_may",
+                        lambda sid, card: (True, "handed"))
     got, detail = await d.attach_plan_by_session("lead-b", str(plan))
     assert got is None and "no Prep card" in detail
     store.update(card["id"], {"refine_session_id": "planner-1",

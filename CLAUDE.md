@@ -41,9 +41,7 @@ line on the panel, the phone and the widget names the host `darkarmy` (one
 word: a hostname holds no space), and the surface-string test catches a
 bare lowercase `bob` too.
 
-Dark Army monitors Claude Code sessions: a Python daemon reads hooks,
-tracks live sessions and drives an animated vector menu-bar strip and a
-native panel with still-photo agent portraits.
+Dark Army monitors Claude Code sessions.
 
 Two active components: **host** (Python daemon, Claude Code hook handler,
 macOS menu bar app) and **panel** (SwiftUI/AppKit, reading the daemon's local
@@ -68,8 +66,8 @@ decision. Dependencies: `afplay`, `rumps`/PyObjC, `py2app`.
 ## Build and test
 
 Requires Xcode for the panel and Python **3.11+** for the host (`host/.venv`;
-system Python 3.9 cannot install `pyobjc-core`). The reasoning behind the
-strict build, the flags, the phone job and the asset pipelines is
+system Python 3.9 cannot install `pyobjc-core`). Why: the strict build,
+flags, phone job and asset pipelines in
 `docs/context-development.md`.
 
 ```bash
@@ -84,8 +82,7 @@ and the app icon are **generated** (`tools/pixelgrid_ingest.py`,
 `tools/menubar_cast_icons.py`, `tools/portrait_ingest.py`,
 `tools/app_icon_bake.py`); never hand-edit a PNG under `assets/`.
 
-`ruff check .` (error-class rules) and both test suites run in CI on every
-push.
+CI runs `ruff check .` (error-class rules) and both suites on every push.
 
 ## Architecture
 
@@ -117,8 +114,7 @@ context and attempts from the two retained ledgers, `run_figures.py`); both
 clients draw them verbatim and never age them. In full:
 `docs/context-board.md`, under `board.py` and *Cost and time on the card*.
 
-**Where each subject's contract lives.** The table is the map; the documents
-are the territory, kept current there.
+**Where each subject's contract lives**, kept current there.
 
 | Subject | Document | Long-form contracts it points at |
 |---|---|---|
@@ -129,7 +125,7 @@ are the territory, kept current there.
 
 ## Universal invariants
 
-The rules every change must keep, whichever subject it touches. Each is
+Rules every change keeps. Each is
 stated in full, with its reasons, in the subject document named. Standing no's: `docs/decisions/`.
 
 - **macOS only.** No `sys.platform` branches in `host/` without an explicit
@@ -194,7 +190,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel and
   speed-up are the person's own presses, guards and all; only Lead
-  Agents shares one (Review & merge), plus, on his live hand-off,
+  Agents shares one (Review & merge), plus, on cards he handed,
   `dark_army_done_card` and `dark_army_handoff_action` (its Start also on
   the person's word typed into a Lead tab). None pushes, merges
   by hand, answers a permission prompt or kills the pty broker

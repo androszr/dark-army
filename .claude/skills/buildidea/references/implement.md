@@ -330,8 +330,10 @@ packet*).
 
 ### Phase 6.10: the one full run
 
-When the lane said `fast`, or every reviewer of the panel is clean, the whole
-host suite runs once, on the finished code:
+When the lane said `fast`, or the whole panel is clean, the
+host suite runs once, on the finished code. If `gate.sh phone --final`
+says `run`, first `reuse phone`, else `run phone` (*Gates*); red there is red
+here.
 
 1. `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh reuse pytest-full`.
 2. On `RERUN`, this session runs `SCRATCH="$SCRATCH" bash
@@ -359,7 +361,7 @@ Run gates reached by the final delta:
 - Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
-- Phone, only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta), once, at the end: `xcrun simctl bootstatus '<an available iPhone>' -b` first (boot it and leave it booted: `xcodebuild` shuts down a simulator it booted itself, and a cut-short cold boot crashes SpringBoard on the person's screen — `docs/machine-load.md`), then `cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination 'platform=iOS Simulator,name=<the same iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`; otherwise CI's phone job
+- Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: boot first (`xcrun simctl bootstatus '<iPhone>' -b`; leave it booted), then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` (`name=` only, never `id=`). `later` waits for 6.10
 
 `gate.sh run` runs every gate at low priority through
 `.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
@@ -371,7 +373,7 @@ panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
 
 Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`),
-which `gate.sh run` applies to `pytest-full` and `swift`; a lock timeout
+which `gate.sh run` applies to `pytest-full` and `swift` (and `phone`); a lock timeout
 (exit 75) is not an attempt.
 
 Every run goes through `gate.sh run`; the implementer's order, budgets and
@@ -519,7 +521,8 @@ Reviewed, and nobody has to drag it across on trust.
 - `gate.sh reuse pytest-full` still answers `REUSE` as the last command before
   the close. Where it cannot (`RERUN the gate helper itself changed`, or a red
   run whose ids are all `PRE-EXISTING` / `IN-FLIGHT`), `gate.sh fingerprint
-  pytest-full` equals the closing run's. Otherwise Phase 6.10 again
+  pytest-full` equals the closing run's. Otherwise Phase 6.10 again; for
+  `ios/`, `phone` too
 
 A finding marked `In scope: no` — filed or listed — never blocks the close; an
 `ESCALATE` row awaiting the person's answer does, because the run ended on that

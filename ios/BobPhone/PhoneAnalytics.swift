@@ -576,6 +576,11 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// The button over a chat scrolled up: `plain`, `new` or `needs_ok`.
+    func newestPressed(kind: String) {
+        track("comm_newest_pressed", ["surface": .word("phone"), "kind": .word(kind)])
+    }
+
     /// A folded line of Dark Army's own was opened in a chat. `kind` is
     /// `CommChat.FoldKind`'s raw value. Never the line's words.
     func chatFoldExpanded(kind: String) {

@@ -611,7 +611,7 @@ def _queue_daemon():
         if target == "mission" else [])
     daemon._delegate_free = lambda entry, addressed=False: True
 
-    async def send(bob, session, target, text, label):
+    async def send(bob, session, target, text, label, **kw):
         typed.append((session, text))
         return True, "sent"
 
