@@ -11780,7 +11780,8 @@ class BoardVerbsMixin:
                 self._maintenance_card_release(maintenance_chore, reserved)
             return {"ok": False, "detail": detail}
         if maintenance_chore:
-            await self._maintenance_card_commit()
+            await self._maintenance_card_commit(
+                maintenance_chore, card["id"])
         logger.info("session %s added board card %s", session_id[:12],
                     card["id"][:8])
         plan_detail = ""

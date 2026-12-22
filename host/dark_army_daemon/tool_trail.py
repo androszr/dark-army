@@ -177,6 +177,23 @@ def _blocks(row, calls: list, results: list) -> None:
                                 "text": _text_of(block.get("content"))})
 
 
+def blocks_of(row) -> tuple:
+    """`(calls, results)` for one parsed transcript row, in fresh lists.
+
+    The public seam for `crew_check`'s condenser, so a second reader never
+    reaches into `_blocks`. Result text is clipped to `CLASS_LOOK_BYTES` and
+    stays in memory."""
+    calls: list = []
+    results: list = []
+    _blocks(row, calls, results)
+    return calls, results
+
+
+#: The public name of `_open_regular` for the same reader: `(fd, size)` for a
+#: regular file, `(None, 0)` otherwise.
+open_regular = _open_regular
+
+
 def result_text(content) -> str:
     """The text of a `tool_result` block's `content`, clipped to
     `CLASS_LOOK_BYTES`. Memory only."""

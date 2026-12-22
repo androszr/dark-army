@@ -111,16 +111,20 @@ DEFAULTS = {
     # with the channel.
     "stuck_nudge_enabled": False,
     # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md): a
-    # nightly docs check and a read-only survey of leftover work folders.
+    # nightly docs check, a read-only survey of leftover work folders and
+    # Crew check (it grades yesterday's card runs against the crew's briefs).
     # **Off until the person turns it on** and deliberately not in
     # FIRST_RUN_PREFERENCES: a schedule they switched on is the standing
     # gesture that lets these chores start themselves. The per-chore keys
-    # are on, under that master switch; the hour is the night window's
-    # start, local time (00 to 06).
+    # are on, under that master switch, except `maintenance_crew`, which is
+    # **off even under it**: it spends more of the allowance, and an upgrade
+    # must not start it where maintenance is already on. The hour is the
+    # night window's start, local time (00 to 06).
     "maintenance_enabled": False,
     "maintenance_hour": 3,
     "maintenance_docs": True,
     "maintenance_sweep": True,
+    "maintenance_crew": False,
     # Whether Dark Army may *start* a session from the Kanban board (dispatch.py).
     # On by default, and the argument for that is the arm-then-confirm: a card
     # only ever launches because somebody pressed Start twice on a card they
