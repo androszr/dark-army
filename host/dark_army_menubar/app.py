@@ -32,7 +32,7 @@ from dark_army_daemon.daemon import BobDaemon, DaemonObserver
 from . import (
     channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
     launch_report, menu_format, notifier, pack_install,
-    pack_ledger, pack_render, self_restart, statusline,
+    pack_ledger, pack_render, self_restart, settings_restore, statusline,
 )
 from .logsetup import log_file_path
 from . import preferences
@@ -514,13 +514,12 @@ ANNOUNCE_WAIT_PASSES = 10
 SETTINGS_SHRINK_IDENT = "dark-army.settings-shrink"
 SETTINGS_SHRINK_TITLE = "Dark Army's settings look much smaller than before"
 _SETTINGS_SHRINK_RESTORE = (
-    "To put it back, quit Dark Army and copy "
-    "~/.dark-army/preferences.json.prev over preferences.json.")
+    f"To put it back, open {settings_restore.ROW_WORDS} and press it twice.")
 
 
 def settings_shrink_body(finding) -> str:
     """The launch notice's words, numbers only. The one place that names how
-    to put the copy back, so a one-press restore changes this function alone."""
+    to put the copy back: the Settings row that restores it in one press."""
     if finding.reason == "unreadable":
         return ("Dark Army could not read its settings file and started with "
                 f"the defaults. Its last good copy holds {finding.prev_keys} "
@@ -1017,6 +1016,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 dict(prefs.get("agent_efforts_by_root") or {})
                 if isinstance(prefs.get("agent_efforts_by_root"), dict)
                 else {}),
+            # The version of the model-per-role table the one-time reset ran
+            # for (`_reset_role_table`).
+            "agent_models_role_table": int(
+                prefs.get("agent_models_role_table", 0) or 0),
             # The panel's size as a percent of the design. 100 is the default
             # because an upgrade must change nothing on screen; the offered
             # steps live in the panel's PanelScale; the key is never renamed;
@@ -1271,6 +1274,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # Which model each agent runs on: the stored tables, through the
         # daemon's own cleaning setters so a hand-edited name is dropped
         # here and never reaches an argv.
+        self._reset_role_table()
         self._daemon.set_agent_models(
             self._settings.get("agent_models", {}))
         self._daemon.set_agent_model_overrides(
@@ -1710,7 +1714,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         except Exception:
             pack_self_roots = list(getattr(self, "_pack_self_roots", []) or [])
             pack_self_roots_mtime = getattr(self, "_pack_self_roots_mtime", None)
+        try:
+            restore_facts = settings_restore.facts()
+        except Exception:
+            restore_facts = {"available": False}
         return {
+            "settings_restore": restore_facts,
             "build_info": info,
             "accessibility_trusted": ax_trusted,
             "macwhisper_installed": whisper,
@@ -3224,6 +3233,29 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
 
+    def _reset_role_table(self) -> None:
+        """The once-ever reset of the machine-wide Claude row
+        (`agent_models.reset_claude_row`): the person approved the
+        model-per-role table, and their stored Claude cells (planner Default,
+        implementer `sonnet`, ...) would otherwise hide it. Per-project
+        overrides, Codex and Grok are untouched, a later Settings press wins
+        as before, and one log line names every dropped cell. Runs on the
+        AppKit thread before the daemon's setters are fed."""
+        migrated, dropped = agent_models.reset_claude_row(self._settings)
+        if migrated.get("agent_models_role_table") == self._settings.get(
+                "agent_models_role_table"):
+            return
+        updates = {key: migrated.get(key, {}) for key in
+                   ("agent_models", "agent_efforts")}
+        updates["agent_models_role_table"] = migrated[
+            "agent_models_role_table"]
+        self._settings.update(updates)
+        save_preferences(updates=updates)
+        logger.info("model-per-role table v%d applied; dropped the "
+                    "machine-wide Claude cells: %s",
+                    agent_models.ROLE_TABLE_VERSION,
+                    ", ".join(dropped) or "none")
+
     def _set_agent_model(self, value) -> None:
         """One chip on the Agent models page: `{provider, slot, model, root?}`.
 
@@ -4601,6 +4633,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_account_thresholds":     lambda app, v: app._set_account_thresholds(v),
         "set_account_handoff_enabled": lambda app, v: app._set_account_handoff_enabled(v),
         "account_handoff_now":        lambda app, _v: app._account_handoff_now(),
+        # Settings ▸ Advanced ▸ the last-good copy, put back. Local-only by
+        # construction: the panel's stdout pipe, on no ApiServer action list.
+        "restore_preferences":        lambda app, v: app._restore_preferences(v),
     }
 
     def _on_panel_action(self, name: str, value=None) -> None:
@@ -4666,10 +4701,52 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # pushes with `respawn=False` — a second push here would race a
             # panel that quit between sending the line and its delivery.
             if name not in ("dictate_down", "dictate_up", "quit_app", "restart",
-                            "kill_all", "refresh_notification_status"):
+                            "kill_all", "refresh_notification_status",
+                            "restore_preferences"):
                 self._push_panel_context()
 
         callAfter(run)
+
+    def _restore_preferences(self, value) -> None:
+        """Put the last-good copy of the settings back, then restart. Main
+        thread, the one writer of the settings file. `value` is
+        `{"stamp": …}`, the copy's stamp the row was drawn from; the restore
+        re-checks it at the moment it fires."""
+        stamp = value.get("stamp") if isinstance(value, dict) else ""
+        if self.__dict__.get("_restarting", False):
+            outcome = settings_restore.Outcome(
+                "refused_busy", 0, 0, "", "Dark Army is already restarting.")
+        else:
+            try:
+                outcome = settings_restore.restore(stamp=str(stamp or ""))
+            except RuntimeError:
+                raise
+            except Exception:
+                logger.exception("Settings restore failed")
+                outcome = settings_restore.Outcome(
+                    "failed", 0, 0, "",
+                    "Nothing was changed: the restore failed.")
+        daemon = self.__dict__.get("_daemon")
+        if daemon is not None:
+            try:
+                daemon.analytics().track("settings_restore_pressed", {
+                    "outcome": outcome.outcome,
+                    "keys_restored": outcome.keys_restored,
+                    "consent_returned": outcome.consent_returned,
+                })
+            except Exception:
+                logger.debug("Could not track the settings restore",
+                             exc_info=True)
+        if outcome.outcome == "restored":
+            self._settings_restore_note = ""
+            self._on_restart(None)
+            return
+        self._settings_restore_note = outcome.words
+        if self.__dict__.get("_panel_probes") is not None:
+            probes = dict(self._panel_probes)
+            probes["settings_restore"] = settings_restore.facts()
+            self._panel_probes = probes
+        self._push_panel_context(respawn=False)
 
     def _desk_token(self) -> str:
         """The daemon's desk token for the context push, or `""` before the
@@ -4748,6 +4825,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             grok_resets_at=float(resets) if isinstance(resets, (int, float)) else None,
             settings={
                 **self._settings,
+                "settings_restore": {
+                    **(probes.get("settings_restore") or {"available": False}),
+                    "note": str(self.__dict__.get(
+                        "_settings_restore_note", "") or ""),
+                },
                 # Whether a client key file exists; never the key itself.
                 "model_router_key_set": _router_key_present(),
                 # Two in-flight jobs, not preferences: the panel greys and

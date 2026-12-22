@@ -74,12 +74,15 @@ from . import limits
 from . import loops
 from . import maintenance
 from . import manual_check
+from . import merge_cleanup
 from . import merges
 from . import mission
 from . import new_project
 from . import origin
 from . import paths
 from . import plan_index
+from . import procedure_check
+from . import tool_trail
 from . import readiness
 from . import run_estimate
 from . import run_figures as run_figures_mod
@@ -374,6 +377,9 @@ def _mission_folder_is_stale(root: str) -> bool:
 
 
 #: The same logger object `daemon.py` writes to — one stream, one name.
+#: How long a noted launch plan waits for its session to claim it (seconds).
+_LAUNCH_PLAN_TTL = 600.0
+
 logger = logging.getLogger("dark-army")
 
 
@@ -1533,6 +1539,12 @@ class BoardVerbsMixin:
             # sends no key, which decodes false, so the phone keeps the
             # face-only card and the two ends agree on when it is up.
             "live_activity_fleet": True,
+            # And once more: the fleet card also carries the question
+            # queue's three closed fields (count, the first blocking item's
+            # asker kind and stamp). An older Mac sends no key, which decodes
+            # false, so the phone composes no queue fields and the two ends
+            # agree.
+            "live_activity_queue": True,
             # The four-section briefing Lead Agents reads, and that a
             # paired phone may fetch through its sealed door. An older Mac
             # sends no key — which decodes false — so the phone draws
@@ -1659,6 +1671,8 @@ class BoardVerbsMixin:
         author = str(out.get("author") or "")
         if author in ("", "user"):
             out["author_name"] = ""
+        elif author == card_source.AUTHOR_DARK_ARMY:
+            out["author_name"] = card_source.AUTHOR_DARK_ARMY_NAME
         else:
             out["author_name"] = self._identities.peek(author)
         closed_by = str(out.get("closed_by") or "")
@@ -6255,17 +6269,12 @@ class BoardVerbsMixin:
         # main-session model chosen for this assistant in this project
         # (`_agent_model_for`, the one resolution seam), which is `""` —
         # no flag, today's argv byte for byte — until somebody picks one.
-        launch_model = (str(card.get("model") or "")
-                        or self._agent_model_for(card.get("root"), card["tool"],
-                                                 "main"))
-        card_effort = str(card.get("effort") or "")
-        argv = dispatch.argv_for(
+        launch_model, launch_effort, launch_fallback, launch_picked = (
+            self._role_launch(card.get("root"), card["tool"], "main",
+                              card=card))
+        argv = dispatch.with_fallback(dispatch.argv_for(
             card["tool"], executable, prompt,
-            model=launch_model,
-            effort=(card_effort
-                    or self._agent_effort_for(
-                        card.get("root"), card["tool"], "main",
-                        model=launch_model)))
+            model=launch_model, effort=launch_effort), launch_fallback)
         name = (card.get("title") or "agent")[:40]
         if batch is not None:
             # Named for the lead the head card will be bound as, so the
@@ -6355,6 +6364,11 @@ class BoardVerbsMixin:
                 "pre_start_column": ("backlog" if card.get("plan_path")
                                      else "prep"),
                 "batch": batch is not None})
+        self._note_launch_plan(
+            origin.stamp("card-start", card["id"], next_stage), slot="main",
+            model=launch_model, effort=launch_effort,
+            fallback=launch_fallback, picked=launch_picked,
+            provider=card["tool"])
         try:
             spawned, spawn_detail, shell_pid = await spawner(
                 card["root"], argv, name,
@@ -7392,10 +7406,15 @@ class BoardVerbsMixin:
         # for every other card, so its argv is byte-identical to before.
         prompt += dispatch.reopened_block(
             await self._board_call("reopened_decisions", card["id"]))
-        argv = dispatch.argv_for(
-            tool, executable, prompt,
-            model=self._agent_model_for(card.get("root"), tool, "main"),
-            effort=self._agent_effort_for(card.get("root"), tool, "main"))
+        r_model, r_effort, r_fallback, r_picked = self._role_launch(
+            card.get("root"), tool, "refine")
+        argv = dispatch.with_fallback(dispatch.argv_for(
+            tool, executable, prompt, model=r_model, effort=r_effort),
+            r_fallback)
+        self._note_launch_plan(
+            origin.stamp("card-refine", card["id"], "bc-planner"),
+            slot="refine", model=r_model, effort=r_effort,
+            fallback=r_fallback, picked=r_picked, provider=tool)
         name = ("refine: " + (card.get("title") or "card"))[:40]
         # The account the planning session runs on (`docs/launch-accounts.md`).
         argv, run_account = await self._account_wrap(tool, argv)
@@ -7599,10 +7618,15 @@ class BoardVerbsMixin:
         if not executable:
             return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
         root = str(cards[0].get("root") or "")
-        argv = dispatch.argv_for(
-            tool, executable, prompt,
-            model=self._agent_model_for(root, tool, "main"),
-            effort=self._agent_effort_for(root, tool, "main"))
+        b_model, b_effort, b_fallback, b_picked = self._role_launch(
+            root, tool, "refine")
+        argv = dispatch.with_fallback(dispatch.argv_for(
+            tool, executable, prompt, model=b_model, effort=b_effort),
+            b_fallback)
+        self._note_launch_plan(
+            origin.stamp("card-refine", cards[0]["id"], "bc-planner"),
+            slot="refine", model=b_model, effort=b_effort,
+            fallback=b_fallback, picked=b_picked, provider=tool)
         n = len(cards)
         shown = getattr(self, "_nicknames_shown", {}) or {}
         agent = self._role_nickname(
@@ -8170,10 +8194,14 @@ class BoardVerbsMixin:
         brief = dispatch.consult_brief(card, text)
         # A consult is always claude, so it takes claude's main-session slot
         # for this project — the same seam as Start and Refine.
-        argv = dispatch.argv_for(
-            "claude", executable, brief,
-            model=self._agent_model_for(card.get("root"), "claude", "main"),
-            effort=self._agent_effort_for(card.get("root"), "claude", "main"))
+        c_model, c_effort, c_fallback, c_picked = self._role_launch(
+            card.get("root"), "claude", "main")
+        argv = dispatch.with_fallback(dispatch.argv_for(
+            "claude", executable, brief, model=c_model, effort=c_effort),
+            c_fallback)
+        self._note_launch_plan(
+            origin.stamp("card-consult", cid), slot="main", model=c_model,
+            effort=c_effort, fallback=c_fallback, picked=c_picked)
         name = ("ask: " + (card.get("title") or "card"))[:40]
         # Which Claude account the consult runs on (`docs/launch-accounts.md`).
         argv, _account = await self._account_wrap("claude", argv)
@@ -9099,6 +9127,15 @@ class BoardVerbsMixin:
         if not executable:
             return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"), None
         session_id = str(uuid.uuid4())
+        # The role's model, thinking level and fallback (`ROLE_TABLE`). A
+        # router or local tab brings its own `--model`, so the role adds none.
+        role_slot = "chief" if chief else "lead"
+        if router or local:
+            role_model = role_effort = role_fallback = ""
+            role_picked = "table"
+        else:
+            role_model, role_effort, role_fallback, role_picked = (
+                self._role_launch(canonical, "claude", role_slot))
         if chief:
             argv = dispatch.mission_argv(
                 executable,
@@ -9108,7 +9145,8 @@ class BoardVerbsMixin:
                 chief_mod.AGENT_NAME,
                 prompt if prompt is not None else chief_mod.OPENING_PROMPT,
                 display_name=chief_mod.DISPLAY_NAME, session_id=session_id,
-                disallowed_tools=chief_mod.DISALLOWED_TOOLS)
+                disallowed_tools=chief_mod.DISALLOWED_TOOLS,
+                model=role_model, effort=role_effort, fallback=role_fallback)
         else:
             argv = dispatch.mission_argv(
                 executable,
@@ -9116,7 +9154,8 @@ class BoardVerbsMixin:
                     mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
                 mission.allowed_tools(canonical, sorted(roots)), mission.AGENT_NAME,
                 prompt if prompt is not None else mission.OPENING_PROMPT,
-                display_name=mission.NAME, session_id=session_id)
+                display_name=mission.NAME, session_id=session_id,
+                model=role_model, effort=role_effort, fallback=role_fallback)
         if router:
             # A model router name (already re-checked by `open_mission_tab`):
             # `_account_wrap`'s router branch — no account, `--settings` when
@@ -9154,6 +9193,13 @@ class BoardVerbsMixin:
                 argv = self._split_wrap(argv)
         else:
             argv = self._split_wrap(argv)
+        if role_model:
+            # Keyed on the session id the argv names (`--session-id`), so a
+            # Chief and a Lead opened back to back each claim their own plan.
+            self._note_launch_plan(
+                "sid:" + session_id, slot=role_slot, model=role_model,
+                effort=role_effort, fallback=role_fallback,
+                picked=role_picked)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
             canonical, argv, mission.PTY_NAME,
             stamp=origin.stamp("mission"))
@@ -9549,6 +9595,11 @@ class BoardVerbsMixin:
             # Questions waiting on the person, oldest first: the Chief
             # Agent's Actions tab (`docs/chief-agent.md`). No session id.
             "chief_asks": self.chief_asks_snapshot(),
+            # What a Snooze may be: the daemon owns the choices and their
+            # words, the clients only draw them.
+            "chief_queue_snooze_choices": [
+                {"key": k, "label": label}
+                for k, label in chief_mod.SNOOZE_CHOICES],
             # The cards his hand-offs started and the last that finished
             # (`chief_chain.py`); read off the diary, no session id.
             "chief_chain": self._chief_chain_snapshot(tabs, session_id),
@@ -15600,6 +15651,62 @@ class BoardVerbsMixin:
         return change_risk.classify([r.get("path") for r in files], rules,
                                     complete=complete)
 
+    def _procedure_reading(self, card: dict, session_id: str,
+                           run_at: float) -> Optional[dict]:
+        """Which of the three CLAUDE.md procedure rules the run kept
+        (`procedure_check.check`), read off the run's own journals: the
+        session transcript and its helpers' (`<stem>/subagents/`), inside the
+        card's window. On the executor (it touches the filesystem). `None`
+        - never "missed" - for a Codex or Grok run, a missing transcript, a
+        shared card with no start yet, or any journal that could not be read
+        in full. Never raises."""
+        try:
+            sid = str(session_id or "")
+            if self._session_provider(sid) in ("codex", "grok"):
+                return None
+            main_root = dispatch.normalise_root(str(card.get("root") or ""))
+            if not main_root:
+                return None
+            code_index = os.path.isdir(os.path.join(main_root, ".gitnexus"))
+            pack = os.path.isfile(os.path.join(
+                main_root, ".claude", "skills", "buildidea", "close-out.sh"))
+            shared = bool(self._card_shares_session(card))
+            window = _card_window(card, shared)
+            if window == ():
+                return None
+            if not code_index and not pack:
+                # No rule can apply, whatever the run did: no trail is read,
+                # and no transcript search runs (it can walk every account's
+                # projects folder, and a worktree release waits on this).
+                return procedure_check.check(
+                    [], code_index=False, pack=False, shared=shared)
+            path = self._claude_transcript(sid)
+            if not path:
+                return None
+            since, until = window if window else (float(run_at), None)
+            since = float(since if since is not None else run_at)
+            helpers = tool_trail.helper_journals(path)
+            if helpers is None:
+                return None
+            calls: list = []
+            budget = tool_trail.MAX_TRAIL_BYTES
+            for journal in [path] + helpers:
+                try:
+                    size = os.stat(journal).st_size
+                except OSError:
+                    return None
+                got, complete = tool_trail.read_calls_between(
+                    journal, since, until, budget)
+                if not complete:
+                    return None
+                budget -= size
+                calls.extend(got)
+            return procedure_check.check(
+                calls, code_index=code_index, pack=pack, shared=shared)
+        except Exception:
+            logger.debug("procedure reading failed", exc_info=True)
+            return None
+
     async def _collect_work_record(self, card_id: str, session_id: str,
                                    root: str, run_at: float, verdict: str,
                                    report: str, summary: str) -> None:
@@ -15700,13 +15807,23 @@ class BoardVerbsMixin:
                 logger.warning("change risk for card %s failed", card_id[:8],
                                exc_info=True)
                 label = ""
+        # Did the run keep the procedure (`procedure_check.py`): read off the
+        # run's own journals on the executor, information only. A failure is
+        # no reading, never a skipped record.
+        try:
+            procedure = await loop.run_in_executor(
+                None, self._procedure_reading, card or {}, session_id, run_at)
+        except Exception:
+            logger.debug("procedure reading for card %s failed",
+                         card_id[:8], exc_info=True)
+            procedure = None
         # Judged by the predicate Start's prompt used: an unplanned card, or
         # one whose Start carried no `Partner: on`, is not recorded as opted in.
         opted_in = dispatch.partner_applies(card or {})
         record, detail = await self._board_call(
             "close_run", card_id, float(run_at), session_id, verdict,
             report, summary, files, available, reason, total,
-            change_risk=label,
+            change_risk=label, procedure=procedure,
             shunt_delegations=delegations, shunt_lines_kept_out=kept_out,
             shunt_worker_cost_usd=worker_cost,
             partner={"on": opted_in,
@@ -15731,7 +15848,8 @@ class BoardVerbsMixin:
             added=int(record.get("lines_added") or 0),
             removed=int(record.get("lines_removed") or 0),
             delegations=int(record.get("shunt_delegations") or 0),
-            research=int(research), risk=label or "none")
+            research=int(research), risk=label or "none",
+            **procedure_check.analytics_props(procedure))
         if partner_read["handoffs"] or opted_in:
             # Counts, a turn total and a cost *bucket* - never an amount, a
             # path or a word anybody typed (`docs/analytics.md`).
@@ -18890,7 +19008,8 @@ class BoardVerbsMixin:
         await self._merge_land(card, root, path, branch, trunk,
                                merges.MERGED_NOTE.format(trunk, merge_tip[:8])
                                + "".join(carried),
-                               unchecked=unchecked, branch_tip=branch_tip)
+                               unchecked=unchecked, branch_tip=branch_tip,
+                               merge_tip=merge_tip)
 
     def _merge_recheck_sync(self, card, branch_tip: str) -> str:
         """The refusal words, or `""`: the gate's card-side rungs read afresh
@@ -19052,7 +19171,8 @@ class BoardVerbsMixin:
     async def _merge_land(self, card: dict, root: str, path: str,
                           branch: str, trunk: str, note: str, *,
                           unchecked: bool = False,
-                          branch_tip: str = "") -> None:
+                          branch_tip: str = "",
+                          merge_tip: str = "") -> None:
         """After the trunk holds the branch: remove the folder through the
         release's own gates (no `--force`), delete the branch (guarded by
         the tip merged), clear the card's memory of both, and say so. A
@@ -19093,8 +19213,80 @@ class BoardVerbsMixin:
                                  **merged_extra)
             await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
+        if isinstance(done, dict) \
+                and str(done.get("merge_state") or "") == "merged":
+            self._schedule_cleanup_card(done, branch_tip=branch_tip,
+                                        merge_tip=merge_tip, trunk=trunk)
         # The merge may be what a queued card waits on: start it now.
         await self._drain_queue_now()
+
+    def _schedule_cleanup_card(self, origin: dict, *, branch_tip: str,
+                               merge_tip: str = "", trunk: str = "") -> None:
+        """File the Prep cleanup card a landed merge's review asked for
+        (`merge_cleanup.py`). Scheduled as its own task and wrapped whole:
+        nothing here may raise into `_merge_land`, whose caller would record
+        a false `blocked` stop over a merge that really landed. Loop."""
+        try:
+            fields = merge_cleanup.cleanup_fields(
+                origin, branch_tip, merge_tip=merge_tip, trunk=trunk)
+            if not fields:
+                return
+            mode = "merged" if merge_tip else "already"
+            door = merge_cleanup.door_of(origin)
+            task = asyncio.ensure_future(
+                self._file_cleanup_card(dict(origin), fields, mode, door))
+        except RuntimeError:
+            return
+        except Exception:
+            logger.warning("could not schedule the cleanup card",
+                           exc_info=True)
+            return
+        self._cleanup_card_tasks.add(task)
+        task.add_done_callback(self._cleanup_card_tasks.discard)
+
+    async def _file_cleanup_card(self, origin: dict, fields: dict,
+                                 mode: str, door: str) -> None:
+        """The scheduled filing: under the board write lock (the repo
+        economy's scan-then-create shape), skip when the building run or a
+        waiting card already names it, else create it once by its token.
+        Never raises; a failure is a diary line and a warning."""
+        cid = str(origin.get("id") or "")
+        try:
+            async with self._board_write_lock:
+                cards = await self._board_call("cards") or []
+                why = merge_cleanup.already_waiting(
+                    origin, cards, fields["title"])
+                if why:
+                    self._log_card_event(origin, "card_cleanup_skipped",
+                                         reason=why)
+                    logger.info("card %s: no cleanup card (%s)",
+                                cid[:8], why)
+                    return
+                card, detail = await self.create_card(fields)
+            if card is None:
+                self._log_card_event(origin, "card_cleanup_failed",
+                                     reason="refused")
+                logger.warning("card %s: cleanup card refused: %s",
+                               cid[:8], detail)
+                return
+            if detail == board.ALREADY_CREATED:
+                logger.info("card %s: cleanup card already filed", cid[:8])
+                return
+            self._log_card_event(origin, "card_cleanup_filed",
+                                 mode=mode, door=door)
+            logger.info("card %s: filed cleanup card %s", cid[:8],
+                        str(card.get("id") or "")[:8])
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("card %s: could not file the cleanup card",
+                           cid[:8], exc_info=True)
+            try:
+                self._log_card_event(origin, "card_cleanup_failed",
+                                     reason="error")
+            except Exception:
+                logger.warning("could not log the cleanup failure",
+                               exc_info=True)
 
     # -- Fix and Run review: an assistant in the card's folder --
 
@@ -19262,10 +19454,15 @@ class BoardVerbsMixin:
                 None, dispatch.resolve_executable, tool)
             if not executable:
                 return False, merges.HELPER_TOOL_MISSING_REFUSAL.format(tool)
-            argv = dispatch.argv_for(
-                tool, executable, prompt,
-                model=self._agent_model_for(root, tool, "main"),
-                effort=self._agent_effort_for(root, tool, "main"))
+            f_model, f_effort, f_fallback, f_picked = self._role_launch(
+                root, tool, "main")
+            argv = dispatch.with_fallback(dispatch.argv_for(
+                tool, executable, prompt, model=f_model, effort=f_effort),
+                f_fallback)
+            self._note_launch_plan(
+                origin.stamp("card-merge-fix", cid), slot="main",
+                model=f_model, effort=f_effort, fallback=f_fallback,
+                picked=f_picked, provider=tool)
             name = ("fix: " + (card.get("title") or "card"))[:40]
             argv, _account = await self._account_wrap(tool, argv)
             spawner = dispatch.spawner(self._launcher_for(cid, None))
@@ -19337,10 +19534,15 @@ class BoardVerbsMixin:
             if not executable:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(
                     tool="claude")
-            argv = dispatch.argv_for(
-                "claude", executable, prompt,
-                model=self._agent_model_for(root, "claude", "main"),
-                effort=self._agent_effort_for(root, "claude", "main"))
+            v_model, v_effort, v_fallback, v_picked = self._role_launch(
+                root, "claude", "review")
+            argv = dispatch.with_fallback(dispatch.argv_for(
+                "claude", executable, prompt, model=v_model, effort=v_effort),
+                v_fallback)
+            self._note_launch_plan(
+                origin.stamp("card-review", cid), slot="review",
+                model=v_model, effort=v_effort, fallback=v_fallback,
+                picked=v_picked)
             name = ("review: " + (card.get("title") or "card"))[:40]
             argv, _account = await self._account_wrap("claude", argv)
             baseline = self._live_session_ids()
@@ -19932,10 +20134,15 @@ class BoardVerbsMixin:
             if not executable:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(
                     tool="claude")
-            argv = dispatch.argv_for(
-                "claude", executable, prompt,
-                model=self._agent_model_for(root, "claude", "main"),
-                effort=self._agent_effort_for(root, "claude", "main"))
+            m_model, m_effort, m_fallback, m_picked = self._role_launch(
+                root, "claude", "review")
+            argv = dispatch.with_fallback(dispatch.argv_for(
+                "claude", executable, prompt, model=m_model, effort=m_effort),
+                m_fallback)
+            self._note_launch_plan(
+                origin.stamp("card-review-merge", cid), slot="review",
+                model=m_model, effort=m_effort, fallback=m_fallback,
+                picked=m_picked)
             name = ("review+merge: " + (card.get("title") or "card"))[:40]
             argv, _account = await self._account_wrap("claude", argv)
             baseline = self._live_session_ids()
@@ -22824,10 +23031,78 @@ class BoardVerbsMixin:
         return chosen if agent_models.validate_effort(
             provider, slot, chosen, model=model) else ""
 
+    def _role_launch(self, root, provider: str, slot: str, *,
+                     card=None) -> tuple:
+        """`(model, effort, fallback, picked)` for one launch of `slot`.
+
+        A card's own `model` / `effort` win (`picked` is `card`), then a
+        per-project override (`project`), then the table (`table`,
+        `agent_models.ROLE_TABLE` through `_agent_model_for`). `fallback` is
+        the family alias `--fallback-model` is told, only for Claude and only
+        for a pinned id: an alias, a local or router choice and Default carry
+        none, so their argv is untouched."""
+        card = card or {}
+        provider = str(provider or "")
+        picked = "table"
+        model = str(card.get("model") or "")
+        if model:
+            picked = "card"
+        else:
+            model = self._agent_model_for(root, provider, slot)
+            key = dispatch.normalise_root(str(root or ""))
+            row = ((self.agent_model_overrides.get(key) or {}).get(provider)
+                   or {}) if key else {}
+            if slot in row:
+                picked = "project"
+        effort = (str(card.get("effort") or "")
+                  or self._agent_effort_for(root, provider, slot, model=model))
+        fallback = (agent_models.fallback_for(model)
+                    if provider == "claude" else "")
+        return model, effort, fallback, picked
+
+    def _note_launch_plan(self, stamp: str, *, slot: str, model: str,
+                          effort: str, fallback: str, picked: str,
+                          provider: str = "claude") -> None:
+        """Remember what this launch meant to run on, under its origin stamp,
+        for the session that carries the stamp to claim
+        (`_after_state_step`). In memory, on the loop, bounded to 64 entries;
+        an entry older than the bind window is dropped. `ROLE_TABLE` is
+        Claude's, so only a Claude launch remembers its pin as `preferred`:
+        a Codex or Grok run is judged against its own model alone."""
+        if not stamp:
+            return
+        plans = self.__dict__.setdefault("_launch_plans", {})
+        now = time.time()
+        for key in [k for k, v in plans.items()
+                    if now - float(v.get("at") or 0) > _LAUNCH_PLAN_TTL]:
+            plans.pop(key, None)
+        entry = {"slot": slot, "model": model, "effort": effort,
+                 "fallback": fallback, "picked": picked, "at": now}
+        pin = (agent_models.ROLE_TABLE.get(slot, ("", ""))[0]
+               if str(provider or "") == "claude" else "")
+        if picked == "table" and pin and model != pin:
+            entry["preferred"] = pin
+        plans[stamp] = entry
+        while len(plans) > 64:
+            plans.pop(next(iter(plans)))
+
+
+    def _outcome_plan_kwargs(self, sid) -> dict:
+        """The run ledger's `role` / `planned_model` / `planned_effort` for a
+        session whose launch had a plan; empty (the columns default) else."""
+        plan = (self._session_states.get(sid) or {}).get("launch_plan")
+        if not isinstance(plan, dict) or not plan:
+            return {}
+        return {"role": str(plan.get("slot") or ""),
+                "planned_model": str(plan.get("preferred")
+                                     or plan.get("model") or ""),
+                "planned_effort": str(plan.get("effort") or "")}
 
     def _record_outcome_binding(self, card, sid, phase, *, late=False):
         try:
-            self._board.record_outcome_run(card["id"], card.get("tool"), sid, phase, late=late)
+            self._board.record_outcome_run(
+                card["id"], card.get("tool"), sid, phase, late=late,
+                **self._outcome_plan_kwargs(sid))
         except Exception:
             self._outcomes_unavailable = True
             logger.warning("outcome run observation unavailable", exc_info=True)
@@ -22843,8 +23118,13 @@ class BoardVerbsMixin:
             sid = card.get(field)
             if not sid:
                 continue
-            self._board.record_outcome_run(card["id"], card.get("tool"), sid, phase, late=True)
+            self._board.record_outcome_run(
+                card["id"], card.get("tool"), sid, phase, late=True,
+                **self._outcome_plan_kwargs(sid))
             row = rows.get(sid)
+            seen = ((row or {}).get("stats") or {}).get("model") if row else ""
+            if seen:
+                self._board.note_outcome_run_model(card.get("tool"), sid, seen)
             if field == "session_id":
                 impl_row = row
             if row:

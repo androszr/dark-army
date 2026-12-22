@@ -135,6 +135,8 @@ struct NeedsYouLockScreenView: View {
     @ViewBuilder private var summary: some View {
         HStack(spacing: 6) {
             WidgetBrandMark(size: 12)
+            QueueLine(state: state, stale: stale)
+                .layoutPriority(-1)
             Spacer(minLength: 8)
             FleetFreshness(updated: state.updatedDate, stale: stale)
         }
@@ -156,6 +158,36 @@ struct NeedsYouLockScreenView: View {
         FleetCountsRow(state: state, stale: stale, inline: true)
         FleetRule()
         FleetFiguresLine(state: state, stale: stale)
+    }
+}
+
+/// The question queue's line in the summary's header row, beside the mark:
+/// "3 queued · an agent's question · 14 min". The count, the asker kind and
+/// the wait only; never the question's words, which never leave the Mac.
+/// One line, truncating, at a lower layout priority than the freshness text,
+/// so the card keeps its height at every width. Alarm ink while a blocking
+/// question waits, muted when the card is stale. Draws nothing when the
+/// count is unknown or zero (an older Mac, or an empty queue).
+struct QueueLine: View {
+    let state: NeedsYouAttributes.ContentState
+    let stale: Bool
+
+    var body: some View {
+        if let words = state.queueWords {
+            let blocking = NeedsYouAttributes.QueueSource.phrase(state.queueTopSource) != nil
+            Group {
+                if state.queueTopSince > 0 {
+                    Text(words + " · ")
+                        + Text(Date(timeIntervalSince1970: state.queueTopSince), style: .relative)
+                } else {
+                    Text(words)
+                }
+            }
+            .font(.system(size: 11))
+            .lineLimit(1)
+            .foregroundStyle(blocking && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
+            .accessibilityHidden(true)
+        }
     }
 }
 
@@ -458,6 +490,13 @@ enum NeedsYouSpoken {
             parts.append("\(rate.replacingOccurrences(of: "/h", with: "")) an hour")
         }
         parts.append(state.costWord)
+        if let count = state.queueCount, count > 0 {
+            var queued = count == 1 ? "1 question queued" : "\(count) questions queued"
+            if let top = NeedsYouAttributes.QueueSource.phrase(state.queueTopSource) {
+                queued += ", the oldest blocking one is \(top)"
+            }
+            parts.append(queued)
+        }
         if stale { parts.append("last heard a while ago") }
         return parts.joined(separator: ", ")
     }

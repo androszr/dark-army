@@ -248,6 +248,10 @@ extension DaemonClient {
         /// older menu bar omits the block and every field stays `pending`,
         /// which draws as "checking…", never as a claim.
         var launch = LaunchReport()
+        /// The last-good copy of the settings file: whether it exists, reads,
+        /// its key count against the current file's. An older menu bar omits
+        /// the block and the restore row is absent.
+        var settingsRestore = SettingsRestore()
         /// macOS's own answer about banners for this app, in
         /// `notifier.STATUSES`' words. `unknown` until the menu bar has read
         /// it; only an explicit `denied` draws the warning.
@@ -366,6 +370,9 @@ extension DaemonClient {
             if let block = raw["launch"] as? [String: Any] {
                 launch = LaunchReport(block, base: launch)
             }
+            if let block = raw["settings_restore"] as? [String: Any] {
+                settingsRestore = SettingsRestore(block, base: settingsRestore)
+            }
             if let v = raw["notification_status"] as? String {
                 notificationStatus = v
             }
@@ -483,6 +490,34 @@ extension DaemonClient {
                 status = Self.statuses.contains(v) ? v : "unknown"
             }
             if let v = raw["detail"] as? String { detail = v }
+        }
+    }
+
+    /// The settings file's last-good copy (`settings_restore.facts()`), decoded
+    /// per key with `as?`: a ragged block keeps the default for that key only.
+    struct SettingsRestore: Equatable {
+        var available = false
+        var readable = false
+        var same = false
+        var prevKeys = 0
+        /// -1 when the current file cannot be read.
+        var currentKeys = -1
+        var stamp = ""
+        var consentBack: [String] = []
+        var note = ""
+
+        init() {}
+
+        init(_ raw: [String: Any], base: SettingsRestore) {
+            self = base
+            if let v = raw["available"] as? Bool { available = v }
+            if let v = raw["readable"] as? Bool { readable = v }
+            if let v = raw["same"] as? Bool { same = v }
+            if let v = raw["prev_keys"] as? Int { prevKeys = v }
+            if let v = raw["current_keys"] as? Int { currentKeys = v }
+            if let v = raw["stamp"] as? String { stamp = v }
+            if let v = raw["consent_back"] as? [String] { consentBack = v }
+            if let v = raw["note"] as? String { note = v }
         }
     }
 

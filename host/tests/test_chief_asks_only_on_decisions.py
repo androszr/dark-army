@@ -82,7 +82,8 @@ async def test_a_decision_is_filed_without_stand_by_or_expiry(
     assert item["lane"] == "blocking"
     assert [o["label"] for o in item["options"]] == ["Merge it"]
     assert item["expires_at"] == 0
-    assert ("queue_item_filed", {"source": "chief", "lane": "blocking"}) in seen
+    assert ("queue_item_filed",
+            {"source": "chief", "lane": "blocking", "parts": 1}) in seen
     ok, _ = d.chief_queue_file("bob", "Push it?", [{"label": "Push"}])
     assert ok and len(d.chief_asks_snapshot()) == 2
 

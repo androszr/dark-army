@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from dark_army_daemon import account_handoff as ah
+from dark_army_daemon import agent_models
 from dark_army_daemon import dispatch, enrollment, mission, origin, paths
 from dark_army_daemon import session_io, trust_marks
 from dark_army_daemon.board import BoardStore
@@ -874,7 +875,12 @@ async def test_an_unknown_card_model_falls_back_to_default(world):
     _limit(w)
     w.d._decide_account_handoffs({"waiting": [w.row()]})
     await w.flush()
-    assert "--model" not in w.spawned[0]["argv"]
+    argv = w.spawned[0]["argv"]
+    # The unknown name never reaches the argv; the card runs on its role's
+    # table model, the builder session's (`agent_models.ROLE_TABLE`).
+    assert "not-a-model" not in argv
+    assert argv[argv.index("--model") + 1] == (
+        agent_models.SHIPPED["claude"]["main"])
 
 
 def test_the_brief_file_is_never_written_through_a_link_or_over_a_file(world, tmp_path):

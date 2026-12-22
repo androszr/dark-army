@@ -324,7 +324,30 @@ def test_sonnet_5_5_has_its_own_row_above_sonnet_5():
     rate = resolve_rate("claude-sonnet-5-5")
     assert (rate.input, rate.output) == (2.00, 10.00)
     assert resolve_rate("claude-sonnet-5-5[1m]") is rate
-    assert cost_usd("claude-sonnet-5-5", cache_read=1_000_000) == pytest.approx(0.20)
+    assert cost_usd("claude-sonnet-5-5", cache_read=1_000_000) == pytest.approx(0.10)
+
+
+
+def _check_5_6(mid, older, base, rates, reads, w5, w1):
+    keys = list(pricing.RATES)
+    assert keys.index(mid) < keys.index(older) < keys.index(base)
+    rate = resolve_rate(mid)
+    assert (rate.input, rate.output) == rates
+    assert resolve_rate(mid + "-20261201") is rate
+    assert resolve_rate(mid + "[1m]") is rate
+    assert cost_usd(mid, cache_read=1_000_000) == pytest.approx(reads)
+    assert cost_usd(mid, cache_write_5m=1_000_000) == pytest.approx(w5)
+    assert cost_usd(mid, cache_write_1h=1_000_000) == pytest.approx(w1)
+
+
+def test_opus_5_6_has_its_own_row_above_opus_5_5():
+    _check_5_6("claude-opus-5-6", "claude-opus-5-5", "claude-opus-5",
+               (4.00, 20.00), 0.20, 5.00, 8.00)
+
+
+def test_sonnet_5_6_has_its_own_row_above_sonnet_5_5():
+    _check_5_6("claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5",
+               (2.00, 10.00), 0.10, 2.50, 4.00)
 
 
 def test_haiku_5_5_has_its_own_row_above_haiku_4_5():

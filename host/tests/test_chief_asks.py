@@ -144,7 +144,8 @@ async def test_the_wire_carries_no_session_id(daemon, monkeypatch):
     assert len(wire) == 2
     assert set(wire[0]) == {
         "id", "who", "question", "about", "options", "at", "lane", "source",
-        "group", "group_label", "group_bulk", "expires_at", "card_id"}
+        "group", "group_label", "group_bulk", "expires_at", "card_id",
+        "snoozed_until", "questions"}
     assert wire[0]["about"] == "Done."
     assert "l1" not in json.dumps(wire) and "session" not in json.dumps(wire)
 

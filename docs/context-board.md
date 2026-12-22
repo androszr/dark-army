@@ -547,7 +547,7 @@ never from the prior conversation.
 | `beneficiary` | required, not a stub; `dark_army_add_card` cannot write it | Prepare's `BENEFICIARY:`, a person, a plan header | yes (`dispatch.objective_block`) | yes (`dispatch.objective_block`) |
 | `intended_benefit` | required, not a stub; `dark_army_add_card` cannot write it | Prepare's `BENEFIT:`, a person, a plan header | yes (`dispatch.objective_block`) | yes (`dispatch.objective_block`) |
 | `success_criterion` | required, not a stub; `dark_army_add_card` cannot write it | Prepare's `CRITERION:`, a person, a plan header | yes (`dispatch.objective_block`) | yes (`dispatch.objective_block`) |
-| `create_token` | create-only: required of a client's create call, not a completeness test of a stored card (`dark_army_add_card` and every card from before the token never carry one) | the composers alone (`BoardClient.swift`, the phone's `ComposerView.swift`), at `create` | no | no |
+| `create_token` | create-only: required of a client's create call, not a completeness test of a stored card (`dark_army_add_card` and every card from before the token never carry one) | the composers (`BoardClient.swift`, the phone's `ComposerView.swift`) and a merge's cleanup card (`merge_cleanup.py`), at `create` | no | no |
 
 **Stub text is one definition.** A field whose words are empty after
 trimming, one of `board_workflow._OBJECTIVE_NONE`'s words (`none`, `n/a`,
@@ -821,6 +821,9 @@ real columns and to what the prompt builders send.
 
   **How much a finished card's change can hurt** (`change_risk`, Done only,
   absent with no map): `docs/card-worktrees.md`.
+
+  **Did the run keep the procedure** (`card_runs.procedure`, read back from the
+  run's own tool trail, information only): `docs/card-worktrees.md`.
 
   **Cost and time on the card.** Every card that has had a run carries
   `run_figures` on the snapshot — `cost_usd`, `cost_coverage`
@@ -1130,7 +1133,7 @@ real columns and to what the prompt builders send.
   **A Done card can be reviewed and merged** (v31, `merges.py`): MERGE
   builds the merge commit in the card's folder, runs the checks, then
   fast-forwards local main — never a push: `docs/card-worktrees.md`,
-  *Review and merge*, whose review rubric (v37) the merge commit carries; several at once from the phone, one after another
+  *Review and merge*, whose review rubric (v37) the merge commit carries, and a landed `Cleanup: needed` files one Prep card unless one waits (*Review and merge*); several at once from the phone, one after another
   through the same engine, in *Several finished cards merge one after another*.
   Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
 
@@ -1173,10 +1176,10 @@ real columns and to what the prompt builders send.
   `agent_models_by_root` (the per-project override), both written by
   `_set_agent_model`. **`_agent_model_for(root, provider, slot)` is
   the one seam** — override → machine-wide → `agent_models.SHIPPED`,
-  re-validated on the way out so a hand-edited name is `""` — at four
-  sites: `_dispatch_card_locked` (the card's own `model` first),
-  `_refine_card_locked`, the consult and `_prepare_card_text_locked`
-  (`card-preparer`). The pack render writes the role's value as `model:`
+  re-validated on the way out so a hand-edited name is `""` — at every
+  launch site, through `_role_launch` (`docs/agents.md`, *Which model each one
+  runs on*; the approved table is `agent_models.ROLE_TABLE`) and
+  `_prepare_card_text_locked` (`card-preparer`). The pack render writes the role's value as `model:`
   into each brief and its two shims. The allowlist is `dispatch.MODELS`
   plus `card_prepare.HELPER_MODELS` for the preparer slot alone; the
   settings window draws only slots the pack can write
