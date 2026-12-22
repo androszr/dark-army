@@ -546,7 +546,8 @@ stays gathered for the next tick.
 One report takes a class its mark does not say: a Lead's answer to a merged
 card's `merged` milestone (`chief.Riding`, noted `landed` on the hand-off
 record) is `ride`, since the merge was told already. One that holds a closing
-question is untouched, and every other milestone comes at once.
+question is untouched, so is the report of a Lead that still owed an answer to
+something else when the notice came, and every other milestone comes at once.
 
 A line with no stamp is due at once. Old progress is folded as the briefing is
 composed (`fold_progress`): of one card's `⋯ 🔍 ✔ ⤴` only the last stays, and

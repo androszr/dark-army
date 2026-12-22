@@ -370,7 +370,8 @@ async def _landing(daemon, monkeypatch, text, words):
     d._prompt_submits["l1"] = 3
     d._agents_snapshot_cache = _rows(l1="quiet", l2="quiet")
     await d._chief_pass(1000.0)
-    await d._delegate_send("bob", "l1", "mission", text, "tab main")
+    await d._delegate_send("bob", "l1", "mission", text, "tab main",
+                           kind="milestone", card="c1")
     state = d._chief_state()
     d._prompt_submits["l1"] = 4
     d._agents_snapshot_cache = _rows(l1=words, l2="quiet")
@@ -395,4 +396,23 @@ async def test_a_landing_is_not_assumed_for_a_stopped_milestone(
         daemon, monkeypatch):
     text = chief.coordination_text("stopped", "A card", "c1")
     lines = await _landing(daemon, monkeypatch, text, "It stopped.")
+    assert [chief.wake_class(x) for x in lines] == ["soon"]
+
+
+@pytest.mark.asyncio
+async def test_a_landing_during_another_hand_off_does_not_hold_its_report(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _two_asking(d, monkeypatch)
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(return_value=(True, "")))
+    d._agents_snapshot_cache = _rows(l1="quiet", l2="quiet")
+    await d._chief_pass(1000.0)
+    await d._delegate_send("bob", "l1", "mission", "Fix the other card",
+                           "tab main", kind="handoff")
+    await d._delegate_send("bob", "l1", "mission", _merged(), "tab main",
+                           kind="milestone", card="c1")
+    state = d._chief_state()
+    d._agents_snapshot_cache = _rows(l1="The other card failed.", l2="quiet")
+    lines = d._chief_answers(state, state["delegations"]["l1"]["at"] + 5)
     assert [chief.wake_class(x) for x in lines] == ["soon"]
