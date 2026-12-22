@@ -21,11 +21,17 @@ final class ChatCardTests: XCTestCase {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
+    /// Waits for the hold to get there, however slow the machine; the
+    /// assertion after it says what is wrong when it never does.
+    private func until(_ reached: () -> Bool) async {
+        for _ in 0..<500 where !reached() { await wait(0.02) }
+    }
+
     func testAPressSendsNothingBeforeTheHoldEnds() async {
         let holds = ChatAnswerHold(delay: 0.2)
         press(holds)
         XCTAssertTrue(sends.isEmpty)
-        await wait()
+        await until { if case .sent = holds.state("k") { return true } else { return false } }
         XCTAssertEqual(sends, ["a:2"])
         guard case .sent = holds.state("k") else { return XCTFail("not sent") }
     }
@@ -43,7 +49,7 @@ final class ChatCardTests: XCTestCase {
         let holds = ChatAnswerHold(delay: 0.1)
         press(holds)
         live = []
-        await wait()
+        await until { holds.state("k") == nil }
         XCTAssertTrue(sends.isEmpty)
         XCTAssertNil(holds.state("k"))
     }
@@ -51,7 +57,8 @@ final class ChatCardTests: XCTestCase {
     func testARefusalIsShown() async {
         let holds = ChatAnswerHold(delay: 0.05)
         press(holds, refusal: "that question is no longer waiting")
-        await wait()
+        let refused = CommChat.AnswerHold.State.refused("that question is no longer waiting")
+        await until { holds.state("k") == refused }
         XCTAssertEqual(holds.state("k"), .refused("that question is no longer waiting"))
     }
 
