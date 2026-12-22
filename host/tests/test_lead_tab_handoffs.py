@@ -204,7 +204,10 @@ async def test_after_a_restart_an_undelivered_question_is_carried_once(
     d._chief_load_lines()
     await d._chief_pass(3000.0)
     await d._chief_pass(3100.0)
-    assert pushed == [] and d._chief_state()["open_asks"] == []
+    # Not told to him again, but still waiting on the person: the queue is
+    # persisted, so the question is still there after a restart.
+    assert pushed == []
+    assert [a["session_id"] for a in d._chief_state()["open_asks"]] == ["l1"]
 
 
 @pytest.mark.asyncio

@@ -24,7 +24,7 @@ menu bar (`panel_process.py`), not respawned per click.
 
 **The right side is the Chief column** (`ChiefColumn.swift`; no Inbox / Agents /
 Map / Chief tab strip) on every top view: his face and mood, the counts,
-his delegates' questions, then his chat; no Needs you list (the bar's waiting
+his question queue, then his chat; no Needs you list (the bar's waiting
 tally opens the top entry, `docs/panel-window-contract.md`). His question shows once, in the
 dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), his team in its slot while he is in the middle (`ChiefTeam.swift`). 400pt by default, dragged 360–640. No
 agents table: agents open from the Map, the waiting tally or a banner tap;
@@ -927,6 +927,6 @@ Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
 Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
-Copy (the run's hover row, a code block's 22 pt header), earlier messages
-loading at the top, day dividers: *Reading and history* there; event
+Copy (hover row, code header), earlier messages at the top, day dividers,
+selecting across messages: *Reading and history* there; event
 `comm_copy_pressed {surface, what}`.

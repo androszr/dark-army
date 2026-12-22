@@ -36,6 +36,28 @@ final class ChiefAsksTests: XCTestCase {
                        ["Put an icon in the Chief Agent banner.", ""])
     }
 
+    func testTheQueueKeysDecodeAndAbsentKeysGiveDefaults() throws {
+        let s = try section(#"""
+            {"available": true, "chief_asks": [
+              {"id": "a1", "who": "Chief Agent", "question": "What next?",
+               "lane": "next", "source": "chief", "group": "chief",
+               "group_label": "Chief Agent", "group_bulk": false,
+               "expires_at": 99.5, "card_id": ""},
+              {"id": "c1", "who": "Card", "question": "Ship it?",
+               "source": "card", "card_id": "card-9", "group_bulk": true},
+              {"id": "b2", "who": "Lead", "question": "Which?"}]}
+            """#)
+        XCTAssertEqual(s.chiefAsks.map(\.lane), ["next", "blocking", "blocking"])
+        XCTAssertEqual(s.chiefAsks.map(\.source), ["chief", "card", "delegate"])
+        XCTAssertEqual(s.chiefAsks[0].groupLabel, "Chief Agent")
+        XCTAssertEqual(s.chiefAsks[0].expiresAt, 99.5)
+        XCTAssertEqual(s.chiefAsks[1].cardId, "card-9")
+        XCTAssertTrue(s.chiefAsks[1].groupBulk)
+        XCTAssertEqual(s.chiefAsks[2].group, "")
+        XCTAssertFalse(s.chiefAsks[2].groupBulk)
+        XCTAssertEqual(s.chiefAsks[2].expiresAt, 0)
+    }
+
     func testTheWordsTypedForTheChief() {
         let ask = ChiefAsk(id: "a1", who: "Lead Agents (main tab)", question: "Ship it?")
         XCTAssertEqual(ChiefAsks.answer(ask, "Yes"),

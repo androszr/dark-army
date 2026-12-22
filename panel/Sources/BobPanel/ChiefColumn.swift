@@ -3,7 +3,7 @@ import SwiftUI
 /// **The Chief Agent's column** (`plans/2026-12-21-chief-column-dashboard-map.md`):
 /// the window's right side on every top view, in place of the Inbox / Agents /
 /// Map / Chief tab strip. From the top: his face and mood, a one-line count of
-/// the team, the questions his delegates queued for him, then his chat with
+/// the team, the person's question queue, then his chat with
 /// its fixed question dock and the composer with hold-to-talk filling the rest.
 /// The column draws no Needs you list (`plans/2026-12-21-remove-chief-column-needs-you.md`):
 /// the top bar's waiting tally opens the top waiting entry instead.
@@ -16,8 +16,8 @@ import SwiftUI
 /// the slot shows his team instead (`ChiefTeam.swift`) and a link brings his
 /// chat back (`ChiefPlacement.slot`).
 enum ChiefColumnRules {
-    /// The delegates' queue's cap, so the chat keeps the room.
-    static let asksMaxHeight: CGFloat = 150
+    /// The question queue's cap, so the chat keeps the room: three lanes fit.
+    static let asksMaxHeight: CGFloat = 220
     /// The corner-office scene, at the header's right beside his name: a
     /// low header (21 Dec 2026), the scene's own 96 × 28 shape.
     static let officeHeight: CGFloat = 48
