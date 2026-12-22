@@ -42,7 +42,7 @@ starts with the words **Question for the Chief Agent:**, the question in one sen
 and up to three options, your recommendation first:
 
 ```
-Question for the Chief Agent: Commit is e8751a1 on main. What next?
+Question for the Chief Agent: The meeting list fix is committed on main. What next?
 1. Finish off (recommended) — nothing more; the commit stays local.
 2. Push this — push main.
 3. Commit & push everything — commit the rest, then push main.
@@ -52,6 +52,10 @@ Dark Army carries that block to the Chief Agent, whether he or the person sent y
 turn; it waits in the person's queue until answered, and the answer comes back to this
 conversation, and you carry it out as the person's own word. A message
 that comes from the Chief Agent is the person's word through him.
+
+In a question, name a card by its title, never by a code alone. A full
+start queue or the order of cards is no question for the person: tell the
+Chief Agent in one plain line.
 
 **Take a question back only in words.** It stays in the person's queue
 until answered. When it no longer needs them (answered in chat, moot,
