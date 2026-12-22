@@ -694,6 +694,42 @@ def _fold_grok_line(line: str, acc: _Accum) -> None:
     _fold_line(fold_grok, line, acc)
 
 
+#: The least a quote with its head cut must hold to be searched for.
+_HEAD_CUT_CHARS = 200
+
+
+def _strip_comments(text: str) -> str:
+    """``text`` without its HTML comments, which are no part of what was said.
+    One pass that stops at the first unclosed ``<!--``: a pattern search is
+    quadratic on many of them, and this runs under the reader's lock."""
+    if "-->" not in text:
+        return text
+    out, pos = [], 0
+    while True:
+        start = text.find("<!--", pos)
+        end = text.find("-->", start + 4) if start >= 0 else -1
+        if end < 0:
+            break
+        out.append(text[pos:start])
+        pos = end + 3
+    out.append(text[pos:])
+    return " ".join(out)
+
+
+def _fit_shape(turn: dict, envelope: int) -> None:
+    """A page always carries one turn, so a first turn whose shape takes it
+    past ``PAGE_BYTES`` loses its rows' whole messages, and then the shape."""
+    def over() -> bool:
+        return envelope + len(json.dumps(turn)) + 2 > PAGE_BYTES
+
+    if not over():
+        return
+    for row in turn["shape"].get("rows") or []:
+        row["full"] = ""
+    if over():
+        del turn["shape"]
+
+
 class ConversationReader:
     """Paged turns from a journal, one ``DeltaCache`` per provider.
 
@@ -712,12 +748,59 @@ class ConversationReader:
             SIDECHAIN: DeltaCache(_Accum, _fold_claude_sidechain_line,
                                   _finalize, CACHE_FILES),
         }
-        self._lock = threading.Lock()
+        # Re-entrant: a page's shape reader searches another journal through
+        # `reply_containing` while the page holds it.
+        self._lock = threading.RLock()
+
+    def reply_containing(self, provider: str, path: str, quote: str) -> str:
+        """The newest agent message in ``path`` that ``quote`` is, verbatim,
+        else ``""``. The quote is one folded line (`chief.answer_line`): an
+        ellipsis at its end says it was clipped, so it must open the message;
+        one at its start says the head was cut (`_tail_prose`), so it must
+        close it; with neither it must be the whole message. A quote with
+        its head cut must also be long enough not to match by chance. In
+        doubt the answer is ``""`` and the quote stands alone."""
+        said = " ".join(_strip_comments(str(quote or "")).split())
+        # Cut inside a comment: what is left must be the whole message.
+        said, opened, _ = said.partition("<!--")
+        said = said.strip()
+        head = said.startswith("\u2026")
+        tail = not opened and said.endswith("\u2026")
+        core = said.strip("\u2026").strip()
+        if not core or not path or (head and len(core) < _HEAD_CUT_CHARS):
+            return ""
+        try:
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                return ""
+        except OSError:
+            return ""
+        cache = self._caches.get(provider) or self._caches["claude"]
+        with self._lock:
+            acc = cache.get(path)
+            for turn in reversed(acc.turns):
+                if turn.kind != "agent":
+                    continue
+                words = " ".join(_strip_comments(turn.text).split())
+                if head and tail:
+                    hit = core in words
+                elif tail:
+                    hit = words.startswith(core)
+                elif head:
+                    hit = words.endswith(core)
+                else:
+                    hit = words == core
+                if hit:
+                    return turn.text
+        return ""
 
     def page(self, provider: str, path: str, since: int, key: str,
-             *, sidechain: bool = False) -> dict:
+             *, sidechain: bool = False, shape: Callable | None = None) -> dict:
         """``sidechain`` reads a Claude Code helper's own journal; the page
-        still says ``provider: "claude"``."""
+        still says ``provider: "claude"``.
+
+        ``shape(kind, text, truncated)`` (`chat_cards.shape_of`) is applied to
+        each turn before its JSON is measured; a result is the turn's
+        ``shape`` and None adds no key. A helper's journal gets none."""
         provider = provider or "claude"
         if not path:
             return {
@@ -758,7 +841,13 @@ class ConversationReader:
                 allow_nan=False))
             keep = 0
             total = envelope
-            for turn in window:
+            for index, turn in enumerate(window):
+                if shape is not None and not sidechain:
+                    got = shape(turn["kind"], turn["text"], turn["truncated"])
+                    if got:
+                        turn["shape"] = got
+                        if index == 0:
+                            _fit_shape(turn, total)
                 # `json.dumps` joins list items with ", ": two bytes each.
                 total += len(json.dumps(turn, allow_nan=False)) + (2 if keep else 0)
                 if total > PAGE_BYTES:

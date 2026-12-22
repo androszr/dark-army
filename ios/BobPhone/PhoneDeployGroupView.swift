@@ -229,6 +229,16 @@ struct PhoneDeployGroupView: View {
                     .foregroundStyle(color(DeployRules.runTone(project.run)))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let url = DeployRules.checkURL(project.run) {
+                Link(destination: url) {
+                    Text(DeployRules.checkLinkLabel)
+                        .font(Theme.mono(13, weight: .semibold))
+                        .foregroundStyle(Theme.phosphor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
             if !project.heldRun.isEmpty && !project.heldNote.isEmpty {
                 Text(project.heldNote)
                     .font(Theme.mono(12))
@@ -240,6 +250,11 @@ struct PhoneDeployGroupView: View {
                     .font(Theme.mono(12))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            // Deploy first where an idle terminal is held: the press
+            // closes it, and the line above says so.
+            if DeployRules.deployBesideEnd(project) {
+                deployPress(project)
             }
             if board.deployWritable && !project.heldRun.isEmpty {
                 let endKey = "end:" + project.root
@@ -257,20 +272,8 @@ struct PhoneDeployGroupView: View {
                 .buttonStyle(.plain)
                 .disabled(sending)
             }
-            if board.deployWritable && project.offered {
-                let isArmed = armed == project.root
-                DecryptButton {
-                    press(project.root)
-                } label: {
-                    Text(DeployRules.label(armed: isArmed))
-                        .font(Theme.mono(13, weight: .semibold))
-                        .foregroundStyle(isArmed ? Theme.alarm : Theme.phosphor)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(sending)
+            if !DeployRules.deployBesideEnd(project) {
+                deployPress(project)
             }
             if let refusal = refusals[project.root], !refusal.isEmpty {
                 Text(refusal)
@@ -282,6 +285,25 @@ struct PhoneDeployGroupView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.card))
+    }
+
+    @ViewBuilder
+    private func deployPress(_ project: DeployProject) -> some View {
+        if board.deployWritable && project.offered {
+            let isArmed = armed == project.root
+            DecryptButton {
+                press(project.root)
+            } label: {
+                Text(DeployRules.label(armed: isArmed))
+                    .font(Theme.mono(13, weight: .semibold))
+                    .foregroundStyle(isArmed ? Theme.alarm : Theme.phosphor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(sending)
+        }
     }
 
     private func color(_ tone: DeployRules.Tone) -> Color {

@@ -433,3 +433,31 @@ def test_a_call_open_past_the_ceiling_no_longer_holds(tmp_path):
         _state(tp), last_event_monotonic=time.monotonic() - 400)
     d._evict_stale_sessions()
     assert "s" not in d._session_states
+
+
+# --- a helper's own commands (`own_work`) ------------------------------------
+
+def test_own_work_names_a_running_task_and_its_output_time(tmp_path):
+    out = _output(tmp_path, "bg1", b"working\n")
+    tp = _transcript(tmp_path, _launch("bg1", out), _stop())
+    running, saw_any, newest = background_watch.own_work(tp)
+    assert running == ["bg1"] and saw_any
+    assert newest == pytest.approx(os.stat(out).st_mtime)
+
+
+def test_own_work_keeps_seeing_an_exited_or_expired_launch(tmp_path):
+    out = _output(tmp_path, "bg1", exited=True)
+    tp = _transcript(tmp_path, _launch("bg1", out), _stop())
+    assert background_watch.own_work(tp)[:2] == ([], True)
+    live = _output(tmp_path, "bg2", b"working\n")
+    old = time.time() - background_watch.PARK_MAX_SECONDS - 60
+    tp = _transcript(tmp_path, _launch("bg2", live, at=old), _stop())
+    assert background_watch.own_work(tp)[:2] == ([], True)
+
+
+def test_own_work_with_no_launch_or_an_invalid_path(tmp_path):
+    tp = _transcript(tmp_path, _stop())
+    assert background_watch.own_work(tp) == ([], False, None)
+    assert background_watch.own_work("") == ([], False, None)
+    tp = _transcript(tmp_path, _launch("bg1", "/etc/passwd"), _stop())
+    assert background_watch.own_work(tp) == ([], True, None)

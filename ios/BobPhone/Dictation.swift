@@ -237,9 +237,6 @@ final class DictationEngine: ObservableObject {
     }
 
     func start(field: String, text: Binding<String>) async {
-        // His voice stops before any microphone listens, whatever the field,
-        // so the recogniser never transcribes him.
-        ReplySpeaker.shared.stop(.barged)
         stop()
         clearNote()
 
@@ -520,101 +517,5 @@ extension EnvironmentValues {
     var micHoldEnd: ((String) -> Void)? {
         get { self[MicHoldEndKey.self] }
         set { self[MicHoldEndKey.self] = newValue }
-    }
-}
-
-// MARK: - Reading replies aloud (21 Dec 2026)
-
-/// Why a reading ended; the raw value is `phone_reply_spoken`'s `ended`.
-enum SpokenEnd: String {
-    case finished, stopped, barged, dismissed, replaced, expired, cancelled
-}
-
-/// The phone's one voice for the Chief Agent's replies: the system's
-/// on-device synthesiser in its default voice, no network. It sets its own
-/// audio session on every reading (`.playback` / `.spokenAudio`, ducking other
-/// audio, through the silent switch) and gives it back with
-/// `.notifyOthersOnDeactivation` at its end. `DictationEngine.start` stops it
-/// first, so the two never own the session together. A newer reply replaces an
-/// older one; an utterance's identity guards a late delegate callback.
-@MainActor
-final class ReplySpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    static let shared = ReplySpeaker()
-
-    @Published private(set) var speaking = false
-
-    private let synthesizer = AVSpeechSynthesizer()
-    private var current: ObjectIdentifier?
-    private var script: CommChat.SpeechScript?
-    private var startedAt = Date()
-
-    private override init() {
-        super.init()
-        synthesizer.delegate = self
-        let center = NotificationCenter.default
-        center.addObserver(forName: UIApplication.willResignActiveNotification,
-                           object: nil, queue: nil) { [weak self] _ in
-            Task { @MainActor in self?.stop(.dismissed) }
-        }
-        center.addObserver(forName: AVAudioSession.interruptionNotification,
-                           object: nil, queue: nil) { [weak self] _ in
-            Task { @MainActor in self?.stop(.stopped) }
-        }
-    }
-
-    func speak(_ script: CommChat.SpeechScript) {
-        if speaking { stop(.replaced) }
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true)
-        } catch {
-            noteEnded(.stopped, said: script, seconds: 0)
-            return
-        }
-        self.script = script
-        startedAt = Date()
-        let utterance = AVSpeechUtterance(string: script.text)
-        utterance.voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
-        current = ObjectIdentifier(utterance)
-        speaking = true
-        synthesizer.speak(utterance)
-    }
-
-    func stop(_ why: SpokenEnd) {
-        guard speaking else { return }
-        synthesizer.stopSpeaking(at: .immediate)
-        finish(why)
-    }
-
-    /// An armed line ended with nothing said (`expired`, `cancelled`).
-    func noteUnspoken(_ why: SpokenEnd) {
-        PhoneAnalytics.shared.replySpoken(ended: why.rawValue, cut: false, code: false,
-                                          question: false, seconds: 0)
-    }
-
-    private func finish(_ why: SpokenEnd) {
-        guard speaking else { return }
-        current = nil
-        speaking = false
-        let said = script
-        script = nil
-        let seconds = Int(Date().timeIntervalSince(startedAt))
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        noteEnded(why, said: said, seconds: seconds)
-    }
-
-    private func noteEnded(_ why: SpokenEnd, said: CommChat.SpeechScript?, seconds: Int) {
-        PhoneAnalytics.shared.replySpoken(ended: why.rawValue, cut: said?.cut ?? false,
-                                          code: said?.code ?? false,
-                                          question: said?.question ?? false, seconds: seconds)
-    }
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
-                                       didFinish utterance: AVSpeechUtterance) {
-        let id = ObjectIdentifier(utterance)
-        Task { @MainActor in
-            if self.current == id { self.finish(.finished) }
-        }
     }
 }

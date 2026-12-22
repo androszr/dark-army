@@ -129,6 +129,7 @@
 		C0FFEEA10000000000000002 /* VoiceIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEA10000000000000001 /* VoiceIntents.swift */; };
 		C0FFEEA10000000000000004 /* VoiceAskRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEA10000000000000003 /* VoiceAskRules.swift */; };
 		C0FFEE0C0000000000000008 /* CommChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000007 /* CommChatView.swift */; };
+		C0FFEE0C00000000000CA2D2 /* ChatCardPhoneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C00000000000CA2D1 /* ChatCardPhoneView.swift */; };
 		C0FFEE0C000000000000000A /* CyberField.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C0000000000000009 /* CyberField.swift */; };
 		C0FFEE0C000000000000000C /* CyberComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0C000000000000000B /* CyberComposer.swift */; };
 		C0FFEE5B0000000000000002 /* RebuildRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE5B0000000000000001 /* RebuildRules.swift */; };
@@ -414,6 +415,7 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		C0FFEEA10000000000000001 /* VoiceIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceIntents.swift; sourceTree = "<group>"; };
 		C0FFEEA10000000000000003 /* VoiceAskRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceAskRules.swift; sourceTree = "<group>"; };
 		C0FFEE0C0000000000000007 /* CommChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommChatView.swift; sourceTree = "<group>"; };
+		C0FFEE0C00000000000CA2D1 /* ChatCardPhoneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCardPhoneView.swift; sourceTree = "<group>"; };
 		C0FFEE0C0000000000000009 /* CyberField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CyberField.swift; sourceTree = "<group>"; };
 		C0FFEE0C000000000000000B /* CyberComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CyberComposer.swift; sourceTree = "<group>"; };
 		C0FFEE5B0000000000000001 /* RebuildRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RebuildRules.swift; sourceTree = "<group>"; };
@@ -669,6 +671,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				C0FFEEA10000000000000001 /* VoiceIntents.swift */,
 				C0FFEEA10000000000000003 /* VoiceAskRules.swift */,
 				C0FFEE0C0000000000000007 /* CommChatView.swift */,
+				C0FFEE0C00000000000CA2D1 /* ChatCardPhoneView.swift */,
 				C0FFEE0C0000000000000009 /* CyberField.swift */,
 				C0FFEE0C000000000000000B /* CyberComposer.swift */,
 				C0FFEE5B0000000000000001 /* RebuildRules.swift */,
@@ -1082,6 +1085,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				C0FFEEA10000000000000002 /* VoiceIntents.swift in Sources */,
 				C0FFEEA10000000000000004 /* VoiceAskRules.swift in Sources */,
 				C0FFEE0C0000000000000008 /* CommChatView.swift in Sources */,
+				C0FFEE0C00000000000CA2D2 /* ChatCardPhoneView.swift in Sources */,
 				C0FFEE0C000000000000000A /* CyberField.swift in Sources */,
 				C0FFEE0C000000000000000C /* CyberComposer.swift in Sources */,
 				C0FFEE5B0000000000000002 /* RebuildRules.swift in Sources */,

@@ -38,7 +38,7 @@ def test_the_mac_and_the_phone_share_one_file():
 
 def test_the_phone_project_compiles_the_new_files():
     project = PROJECT.read_text()
-    for name in ("CommChat.swift", "CommChatView.swift"):
+    for name in ("CommChat.swift", "CommChatView.swift", "ChatCardPhoneView.swift"):
         assert project.count(name) >= 4, name
         assert f"{name} in Sources" in project, name
 
