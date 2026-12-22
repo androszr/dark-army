@@ -444,6 +444,10 @@ def test_done_scope_changed_is_the_clear_done_effect():
     tests = (IOS / "BobPhoneTests" / "OfflineCacheTests.swift").read_text()
     assert "doneScopeChanged" in receipts
     assert "doneScopeChanged" in tests
+    assert "doneProjectScopeChanged" in receipts
+    assert "doneProjectScopeChanged" in tests
+    assert "Clear done in every project" in receipts
+    assert "Clear done in one project" in receipts
 
 
 # --- the phone target actually parses (2026-09-06 delta audit) ----------------

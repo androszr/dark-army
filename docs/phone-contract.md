@@ -2178,7 +2178,8 @@ before; a refusal the person read stays listed for `refusedShown` (600 s).
 because the screen reads their reply body: the guarded card Save
 (`expected_revision`, whose 409 carries the Mac's copy), card creation
 (`OutboxStore`, its own queue), Clear done (count and token off the
-reply) and START PROJECT (`board_start_project`, whose 200 `detail` is the
+reply; every project, or one project through `root` where the Mac publishes
+`clear_done_project_writable`) and START PROJECT (`board_start_project`, whose 200 `detail` is the
 Mac's report of what started and what was left alone, drawn verbatim)
 and START n TOGETHER (`board_start_batch`, whose 200 `detail` is the
 Mac's report of what started, what waits and what was skipped; a batch

@@ -806,6 +806,22 @@ struct BoardView: View {
         BulkClearDoneScope(board: board)
     }
 
+    /// The scope the open confirmation was armed with: every project or one.
+    private var armedDoneScope: BulkClearDoneScope? {
+        switch state.clearDoneGate {
+        case .firstConfirmation(let scope), .finalConfirmation(let scope),
+             .requesting(let scope), .awaitingSnapshot(let scope):
+            return scope
+        case .idle:
+            return nil
+        }
+    }
+
+    private func armDone(_ scope: BulkClearDoneScope) {
+        state.armClearDone(scope: scope)
+        if state.rowFolded(.done) { state.toggleRowFold(.done) }
+    }
+
     /// One vertical scroll over the four rows — Prep, Backlog, In progress,
     /// Done, top to bottom — each a `Section` whose pinned header is its
     /// heading, so a heading stays above the row it names while the row
@@ -1007,7 +1023,7 @@ struct BoardView: View {
             }
             if column == .done && !folded && doneCount > 0
                 && board.hasSafeDoneClearToken {
-                clearDoneControl(scope: doneScope)
+                clearDoneControl(scope: armedDoneScope ?? doneScope)
             }
             // Also when a narrowed heading reads "…" over a failed fetch:
             // the heading waits on the finished list, so the Retry that
@@ -1085,7 +1101,7 @@ struct BoardView: View {
     }
 
     /// The heading's `⋯` (UI audit B6): Select…, Review & merge all and
-    /// Clear done…, each only where it can act; the menu is absent when
+    /// Clear done (one project's, or every project's), each only where it can act; the menu is absent when
     /// none can. Each item is the first press of its control, which draws
     /// its own confirmation under the heading.
     @ViewBuilder
@@ -1108,12 +1124,7 @@ struct BoardView: View {
                         if state.rowFolded(column) { state.toggleRowFold(column) }
                     }
                 }
-                if clearDone {
-                    Button("Clear done…") {
-                        state.armClearDone(scope: doneScope)
-                        if state.rowFolded(column) { state.toggleRowFold(column) }
-                    }
-                }
+                if clearDone { clearDoneMenuItems }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 12, weight: .semibold))
@@ -1125,6 +1136,26 @@ struct BoardView: View {
             .clickable()
             .accessibilityLabel("\(column.title) actions")
         }
+    }
+
+    /// Done's two clears: one project's, listed by name with its number,
+    /// and every project's. Menu rows, so the hand is inert on them.
+    @ViewBuilder
+    private var clearDoneMenuItems: some View {
+        if !board.doneScopes.isEmpty {
+            Menu("Clear done in one project") {
+                ForEach(DoneScopeMenu.ordered(
+                    board.doneScopes, filter: state.projectFilter)) { one in
+                    Button(DoneScopeMenu.title(one, among: board.doneScopes)) {
+                        armDone(BulkClearDoneScope(
+                            one, among: board.doneScopes))
+                    }
+                    .clickable()
+                }
+            }
+        }
+        Button("Clear done in every project…") { armDone(doneScope) }
+            .clickable()
     }
 
     /// The row's select mode — Select…, then Refine n together / Cancel — for
@@ -1757,9 +1788,10 @@ struct BoardView: View {
             if state.clearingDone {
                 HStack(spacing: 7) {
                     AgentChatterView(.caret, wait: .clearingDone, seed: "clear-done",
-                                     spoken: "Clearing all done items")
+                                     spoken: "Clearing done items")
                         .id("clear-done")
-                    Text("Clearing all Done items…")
+                    Text(scope.root == nil ? "Clearing all Done items…"
+                         : "Clearing \(scope.displayName)'s Done items…")
                         .font(Theme.mono(11, weight: .medium))
                         .foregroundStyle(Theme.faint)
                 }
@@ -1770,9 +1802,7 @@ struct BoardView: View {
                     EmptyView()
 
                 case .firstConfirmation:
-                    Text("This includes all \(scope.count) Done items across "
-                         + "projects, outside this search, and outside the "
-                         + "recent-card window.")
+                    Text(scope.warning)
                         .font(Theme.mono(10))
                         .foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1780,18 +1810,16 @@ struct BoardView: View {
                         Button("Keep done items") { state.cancelClearDone() }
                             .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
                             .clickable()
-                        Button("Confirm clear all") {
-                            state.advanceClearDone(currentScope: scope)
+                        Button(scope.confirmWord) {
+                            state.advanceClearDone(
+                                currentScope: scope.current(in: board))
                         }
                         .buttonStyle(AlarmOutline(color: Theme.danger))
                         .clickable()
                     }
 
                 case .finalConfirmation:
-                    Text("Final confirmation: permanently clear all "
-                         + "\(scope.count) Done items across projects, outside "
-                         + "this search, and outside the recent-card window. "
-                         + "There is no undo. Outcome evidence and measurements remain in history.")
+                    Text(scope.finalWarning)
                         .font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.alarm)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1802,8 +1830,8 @@ struct BoardView: View {
                             .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
                             .clickable()
                         Spacer().frame(width: 24)
-                        Button("Clear all \(scope.count) now") {
-                            clearAllDone(currentScope: scope)
+                        Button(scope.finalWord) {
+                            clearAllDone(currentScope: scope.current(in: board))
                         }
                         .buttonStyle(AlarmOutline(color: Theme.danger))
                         .clickable()
@@ -1833,7 +1861,8 @@ struct BoardView: View {
         PanelUsage.shared.cardVerb(.clearDone, via: .row, column: BoardColumn.done.rawValue)
         Task { @MainActor in
             let result = await client.boardClearDone(
-                expectedCount: expected.count, doneToken: expected.token)
+                expectedCount: expected.count, doneToken: expected.token,
+                root: expected.root)
             state.finishClearDone(result, currentBoard: client.snapshot.board)
             await client.refresh()
             state.reconcile(with: client.snapshot.board)
