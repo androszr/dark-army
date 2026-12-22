@@ -1018,15 +1018,20 @@ def _fold(text) -> str:
     return " ".join(text.split()).strip(" \"'.\u2026?").casefold()
 
 
-def match_question(items, quote: str = ""):
+def match_question(items, quote: str = "", shown=None):
     """The one of `items` whose question starts with `quote`; with no quote,
-    the only one there is. `None` for no match or more than one."""
+    the only one there is. `None` for no match or more than one. The stored
+    words are tried first; when none of them match and `shown` (words -> the
+    words on screen) is given, those."""
     items = [i for i in items if isinstance(i, dict)]
     want = _fold(quote)
     if not want:
         return items[0] if not str(quote or "").strip() and len(items) == 1 \
             else None
     hits = [i for i in items if _fold(i.get("question")).startswith(want)]
+    if not hits and shown is not None:
+        hits = [i for i in items
+                if _fold(shown(i.get("question"))).startswith(want)]
     return hits[0] if len(hits) == 1 else None
 
 

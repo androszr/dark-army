@@ -185,3 +185,18 @@ async def test_a_line_noted_while_a_briefing_is_typed_stays_for_the_next(
     assert d._chief_state()["lines"] == ["late line"]
     await d._chief_pass(9000.0)
     assert "late line" in sent[1] and "early line" not in sent[1]
+
+
+def test_match_question_tries_the_stored_words_then_the_words_shown():
+    stored = {"question": "So 3751d995 can't get in?"}
+    plain = {"question": "Push this?"}
+
+    def shown(words):
+        return words.replace("3751d995", '"Queue card"')
+
+    for quote in ("So 3751d995", 'So "Queue card" can\'t',
+                  "So \u201cQueue card\u201d"):
+        assert chief.match_question([stored, plain], quote, shown) is stored
+    assert chief.match_question([stored, plain], "So \"Queue card\"") is None
+    assert chief.match_question([stored, dict(stored)], "So 3751", shown) is None
+    assert chief.match_question([stored, dict(stored)], 'So "Queue', shown) is None
