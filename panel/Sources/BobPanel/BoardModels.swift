@@ -1884,6 +1884,48 @@ struct EpicRegroupStatus: Decodable, Equatable {
     }
 }
 
+/// One project's finished cards (`board.done_scopes`): what a per-project
+/// Clear Done confirms against. `live` and `retired` are how many of them
+/// Live draws or has retired.
+struct DoneScope: Decodable, Equatable, Identifiable {
+    var root = ""
+    var project = ""
+    var count = 0
+    var token = ""
+    var live = 0
+    var retired = 0
+    var id: String { root }
+
+    enum CodingKeys: String, CodingKey {
+        case root, project, count, token, live, retired
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        project = c.value(.project, "")
+        count = max(0, c.value(.count, 0))
+        token = c.value(.token, "")
+        live = max(0, c.value(.live, 0))
+        retired = max(0, c.value(.retired, 0))
+    }
+
+    /// A blank root or a token that is not a digest is dropped, so the clear
+    /// is absent rather than count-only.
+    struct Box: Decodable {
+        var scope: DoneScope?
+        init(from decoder: Decoder) throws {
+            scope = try? DoneScope(from: decoder)
+            if let s = scope, s.root.isEmpty || s.token.count != 64
+                || !s.token.allSatisfy({ "0123456789abcdef".contains($0) }) {
+                scope = nil
+            }
+        }
+    }
+}
+
 struct Board: Decodable, Equatable {
     var generatedAt: Double = 0
     var cards: [BoardCard] = []
@@ -1921,6 +1963,12 @@ struct Board: Decodable, Equatable {
     /// would refuse every Clear Done after any finished card was edited.
     /// Empty from an older daemon, which simply never asks for a refetch.
     var doneViewToken = ""
+    /// Per enrolled project; empty from an older daemon, which keeps the
+    /// per-project clear hidden.
+    var doneScopes: [DoneScope] = []
+    /// How many of all Done cards Live draws, scoped or not. Nil from an
+    /// older daemon, and the confirmation then says nothing about Live.
+    var doneLive: Int? = nil
     /// Whether Start may be drawn *at all*. Absent rather than disabled when
     /// this is false — the rule the wrap-up button already follows: a
     /// button that is present and inert is a promise the app cannot keep.
@@ -2280,6 +2328,8 @@ struct Board: Decodable, Equatable {
         case speedUpStopWritable = "speed_up_stop_writable"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
+        case doneScopes = "done_scopes"
+        case doneLive = "done_live"
         case generatedAt = "generated_at"
         case dispatchEnabled = "dispatch_enabled"
         case ownTerminalEnabled = "own_terminal_enabled"
@@ -2314,6 +2364,9 @@ struct Board: Decodable, Equatable {
         openCounts = c.maybe(.openCounts)
         doneClearToken = c.value(.doneClearToken, "")
         doneViewToken = c.value(.doneViewToken, "")
+        let scopeBoxes: [DoneScope.Box] = c.value(.doneScopes, [])
+        doneScopes = scopeBoxes.compactMap { $0.scope }
+        doneLive = c.maybe(.doneLive)
         dispatchEnabled = c.value(.dispatchEnabled, false)
         ownTerminalEnabled = c.value(.ownTerminalEnabled, false)
         launcher = c.value(.launcher, "")

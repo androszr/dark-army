@@ -94,12 +94,9 @@ swiftc -parse` over `ios/`, ~4s). Locally **only for an `ios/` change** (`gate.s
 machine kind.** `test_ci_workflows_parse.py` parses every
 `.github/workflows/*.yml` with anchors (Ruby's Psych; skipped without Ruby)
 and refuses a `needs:` naming no job, a `needs.X.outputs.Y` that `X` does not
-declare or does not need, and a `steps.ID` that is no step. TestFlight's
-`upload` asks for `xcode-27`; `upload_fallback` runs the same `*upload_steps`
-on `macos-26` only when no machine picked `upload` up (its first step writes
-`started=true`); `shipped` turns the run red unless one of them uploaded,
-which is why `upload` carries `continue-on-error`. GitHub drops a job no
-machine takes after 15 minutes, and its Macs run short one label at a time.
+declare or does not need, and a `steps.ID` that is no step. TestFlight's two
+machine kinds, its verdict, the re-run of a dropped run and the phone's release
+build before a push are `docs/deploy.md`, *When GitHub goes red*.
 
 **The phone does not clip prose** — no `.lineLimit(` on a line that wraps, and
 a `.navigationTitle` is always a literal (`test_phone_text_in_full.py`,

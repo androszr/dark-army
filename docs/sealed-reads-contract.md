@@ -175,7 +175,9 @@ here turns any part of that answer into an omission.
 **Two tokens ride the board, and they are not interchangeable.**
 `done_clear_token` is exact membership over the Done ids and is the **only**
 thing `clear_done` ever compares — a content-sensitive token there would
-refuse a Clear Done because somebody retitled a finished card.
+refuse a Clear Done because somebody retitled a finished card. Each
+`done_scopes` entry's `token` is a membership token of the same kind, for one
+project.
 `done_view_token` is what a *held* copy can go stale against: membership,
 any revised column, a review and merge work (`_done_view_now`). `BoardStore.done_tokens()` reads both
 under one lock, so they can never disagree about which cards exist.

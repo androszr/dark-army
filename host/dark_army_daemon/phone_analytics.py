@@ -82,8 +82,7 @@ _REASONS = frozenset({"refused", "conflict", "too_large", "rate", "server",
 # inclusive integer range `(low, high)` the value is clamped into.
 PHONE_EVENTS: dict = {
     "phone_app_opened": {"entry": frozenset(ENTRIES), "cold": bool,
-                         "ui_look": frozenset({"glass", "classic"}),
-                         "speak_replies": bool},
+                         "ui_look": frozenset({"glass", "classic"})},
     "phone_screen_viewed": {"screen": _SCREENS, "previous": _SCREENS,
                             "via": _VIA, "duration_seconds": (0, 3600)},
     "phone_card_opened": {
@@ -130,11 +129,6 @@ PHONE_EVENTS: dict = {
                               "mode": frozenset({"hold", "tap", "armed"}),
                               "outcome": frozenset({"sent", "picked", "other", "kept",
                                                     "empty", "refused"})},
-    # The Chief Agent's reply read aloud on the phone after a spoken line.
-    "phone_reply_spoken": {"ended": frozenset({"finished", "stopped", "barged", "dismissed",
-                                               "replaced", "expired", "cancelled"}),
-                           "cut": bool, "code": bool, "question": bool,
-                           "duration_seconds": (0, 600)},
     "phone_voice_asked": {"kind": frozenset({"needs", "ask"}),
                           "outcome": frozenset(VOICE_OUTCOMES),
                           "duration_seconds": (0, 60)},

@@ -258,21 +258,22 @@ async def test_a_tool_failure_raises_no_card():
 
 # --- The staleness sweep -----------------------------------------------------
 
-@pytest.mark.parametrize("entry, timeout, kept", [
-    (_silent("idle"), 1, False),
-    (_silent("waiting"), 1, True),
-    (_silent("error"), 1, True),
+@pytest.mark.parametrize("make_entry, timeout, kept", [
+    (lambda: _silent("idle"), 1, False),
+    (lambda: _silent("waiting"), 1, True),
+    (lambda: _silent("error"), 1, True),
     # Children only keep a parent alive through the parent's own clock.
-    (_silent("idle", subagents={"kid-1"}), 1, False),
-    (_silent("idle", subagents={"orphan-1", "orphan-2"}), 1, False),
-    (_silent("idle", 0.0, subagents={"kid-1"}), 600, True),
+    (lambda: _silent("idle", subagents={"kid-1"}), 1, False),
+    (lambda: _silent("idle", subagents={"orphan-1", "orphan-2"}), 1, False),
+    (lambda: _silent("idle", 0.0, subagents={"kid-1"}), 600, True),
     # The monotonic clock decides: sleep moves the wall clock, not this one.
-    (_silent("idle", 0.0, wall=ANCIENT), 600, True),
-    (_silent("idle", ANCIENT, wall=0.0), 1, False),
+    (lambda: _silent("idle", 0.0, wall=ANCIENT), 600, True),
+    (lambda: _silent("idle", ANCIENT, wall=0.0), 1, False),
 ], ids=["quiet-idle", "waiting", "api-error", "stale-children", "orphaned-children",
         "fresh-with-children", "old-wall-fresh-monotonic", "fresh-wall-old-monotonic"])
-def test_the_staleness_sweep(entry, timeout, kept):
-    d = _daemon(one=entry)
+def test_the_staleness_sweep(make_entry, timeout, kept):
+    # Stamped here, not at collection: a full run can outlast the timeout.
+    d = _daemon(one=make_entry())
     d._session_staleness_timeout = timeout
     d._evict_stale_sessions()
     assert ("one" in d._session_states) is kept

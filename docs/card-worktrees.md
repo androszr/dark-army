@@ -613,6 +613,31 @@ Delete is the only way to cancel it, so it still goes through. Reset is the
 escape hatch for a stale `live` link and is never refused. Pinned by
 `host/tests/test_board_delete_live_run.py`.
 
+**Clearing one project's Done.** A project is its enrolled root, never a
+name: a stored card `root` belongs to `enrollment.enrolled_owner(
+worktrees.checkout_root(root))`, so nested projects resolve to the inner one
+and two projects with one name stay apart. `board.done_scopes` publishes per
+project `{root, project, count, token, live, retired}` (`live` and `retired`:
+how many of them Live draws or has retired); a card with no folder or an
+unenrolled one is in no scope, only in the every-project set. The project
+token is the store-wide digest with `project:<root>` first, so neither can
+satisfy the other and an older daemon refuses a project request.
+`BoardStore.clear_done_project(root, raw_roots, count, token)` re-reads the
+rows in one `BEGIN IMMEDIATE`, refuses a moved count or token, refuses a live
+run in **those rows only**, and deletes them by id. The daemon accepts only a
+root that is itself enrolled, and releases bookkeeping, worktrees and
+attachments for the ids the store says it deleted and no others. `root` on
+`board_clear_done` is optional on the loopback and both phone doors: absent
+means every project; present but blank, not a string or over 1024 characters
+is a 400. Lead Agents' `delete_done` is the same verb (`docs/chief-agent.md`).
+The
+every-project confirmation's "shown under Live" number is `board.done_live`
+(all Done ids Live draws, scoped or not; null when unread, and the sentence is
+then left out). Both clients name a project by folder, or whole root, when
+another shares its name. A Done column that cannot be read is refused to Lead
+Agents in those words, never reported as empty.
+Pinned by `host/tests/test_clear_done_project.py`.
+
 `git worktree remove <folder>` runs **without `--force`**, ever. Git refuses a
 tree with modified tracked files or untracked files (ignored ones — `.venv`,
 `node_modules` — do not count), and that refusal is the design: the folder is

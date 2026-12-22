@@ -106,11 +106,19 @@ def test_the_upload_tries_two_machine_kinds():
     assert first["environment"] == fallback["environment"] == "testflight"
 
 
-def test_the_fallback_runs_only_when_no_machine_took_the_first():
+def test_the_fallback_runs_when_no_machine_came_or_the_archive_failed():
     jobs = _testflight()
-    gate = jobs["upload_fallback"]["if"]
+    gate = " ".join(jobs["upload_fallback"]["if"].split())
     assert "always()" in gate
-    assert "needs.upload.outputs.started != 'true'" in gate
+    assert ("(needs.upload.outputs.started != 'true' "
+            "|| needs.upload.outputs.archive == 'failure')") in gate
+    # An export or upload failure may have used the build number already.
+    assert "outputs.shipped" not in gate and "upload.result" not in gate
+    for name in ("upload", "upload_fallback"):
+        assert jobs[name]["outputs"]["archive"] == \
+            "${{ steps.archive.outcome }}", name
+    assert any(s.get("id") == "archive" and s.get("name") == "Archive"
+               for s in jobs["upload"]["steps"])
     assert "needs.phone.result == 'success'" in gate
     assert "github.repository == 'androszr/dark-army'" in gate
 
@@ -125,3 +133,71 @@ def test_a_real_failure_still_turns_the_run_red():
     assert "always()" in verdict["if"]
     run = verdict["steps"][-1]["run"]
     assert "exit 1" in run and "exit 0" in run
+
+
+def _verdict(**env):
+    run = _testflight()["shipped"]["steps"][-1]["run"]
+    full = {"PATH": "/usr/bin:/bin", "FIRST": "", "FALLBACK": "",
+            "STARTED": "", "ARCHIVE": "", "FALLBACK_ARCHIVE": ""}
+    full.update(env)
+    return subprocess.run(["/bin/bash", "-e", "-c", run], env=full,
+                          capture_output=True, text=True)
+
+
+def test_the_verdict_reads_what_both_upload_jobs_said():
+    env = _testflight()["shipped"]["steps"][-1]["env"]
+    assert env["ARCHIVE"] == "${{ needs.upload.outputs.archive }}"
+    assert env["FALLBACK_ARCHIVE"] == \
+        "${{ needs.upload_fallback.outputs.archive }}"
+
+
+@pytest.mark.parametrize("first", ["", "true"])
+@pytest.mark.parametrize("fallback", ["", "true"])
+@pytest.mark.parametrize("started", ["", "true"])
+@pytest.mark.parametrize("archive", ["", "success", "failure"])
+@pytest.mark.parametrize("second", ["", "failure"])
+def test_the_verdict_is_green_only_when_a_build_went_up(first, fallback, started,
+                                                        archive, second):
+    done = _verdict(FIRST=first, FALLBACK=fallback, STARTED=started,
+                    ARCHIVE=archive, FALLBACK_ARCHIVE=second)
+    shipped = "true" in (first, fallback)
+    assert done.returncode == (0 if shipped else 1), done.stdout
+    warned = "::warning::" in done.stdout
+    assert warned == (fallback == "true" and not first and archive == "failure")
+    if not shipped:
+        both = "failed on both machine kinds" in done.stdout
+        assert both == (archive == "failure" and second == "failure")
+
+
+def _rerunner() -> dict:
+    return _load(REPO_ROOT / ".github" / "workflows" / "rerun-dropped.yml")
+
+
+def test_the_rerun_workflow_asks_for_these_three_permissions_only():
+    data = _rerunner()
+    assert data["permissions"] == {"actions": "write", "checks": "read",
+                                   "contents": "read"}
+    assert data["on"]["workflow_run"] == {"workflows": ["Tests", "TestFlight"],
+                                          "types": ["completed"]}
+    assert list(data["jobs"]) == ["rerun"]
+    job = data["jobs"]["rerun"]
+    assert "permissions" not in job and "environment" not in job
+    assert job["runs-on"] == "ubuntu-latest" and job["timeout-minutes"] == 5
+    gate = " ".join(job["if"].split())
+    assert "github.repository == 'androszr/dark-army'" in gate
+    assert "github.event.workflow_run.run_attempt == 1" in gate
+    assert "github.event.workflow_run.conclusion != 'success'" in gate
+
+
+def test_the_rerun_workflow_never_runs_the_finished_runs_code_or_text():
+    steps = _rerunner()["jobs"]["rerun"]["steps"]
+    checkout = steps[0]
+    assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
+    assert checkout["with"]["ref"] == \
+        "${{ github.event.repository.default_branch }}"
+    for step in steps:
+        assert "${{" not in step.get("run", "")
+    text = "\n".join(_strings(_rerunner()))
+    assert "secrets." not in text
+    for field in ("head_branch", "head_sha", "head_commit", "display_title"):
+        assert field not in text

@@ -198,6 +198,14 @@ PANEL_EVENTS: dict = {
         "ring": _set(("working", "waiting", "failing", "asleep")),
         "where": _set(("dashboard", "map_full")),
         "tab": _set(("main", "extra", "none"))},
+    # A press on the dashboard's strip, its ▾ lists or its three lists
+    # (`plans/2026-12-21-denser-dashboard.md`); enums only.
+    "dashboard_item_pressed": {
+        "place": _set(("needs_you_cell", "working_cell", "review_cell",
+                       "spend_cell", "machine_cell", "needs_you_row",
+                       "under_way_row", "landed_row", "list_row")),
+        "verb": _set(("open", "list", "scroll", "answer", "review_merge",
+                      "done", "start"))},
     # The team panel in the right column while his conversation is in the
     # middle (`plans/2026-12-21-right-column-team-panel.md`): once each time
     # the slot turns to the team, and every press inside it.

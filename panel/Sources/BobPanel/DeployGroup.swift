@@ -256,8 +256,11 @@ struct DeployStep: Decodable, Equatable, Identifiable {
     var label = ""
     var status = ""
     var words = ""
+    /// The GitHub run this step's words linked to; empty from an older Mac
+    /// or an older record.
+    var url = ""
 
-    enum CodingKeys: String, CodingKey { case id, label, status, words }
+    enum CodingKeys: String, CodingKey { case id, label, status, words, url }
 
     init() {}
 
@@ -267,6 +270,7 @@ struct DeployStep: Decodable, Equatable, Identifiable {
         label = c.value(.label, "")
         status = c.value(.status, "")
         words = c.value(.words, "")
+        url = c.value(.url, "")
     }
 }
 
@@ -279,14 +283,25 @@ enum DeployRules {
         version.isEmpty ? "" : "v" + version
     }
 
-    /// The project row's version words: `next v0.4.0`, or the running
-    /// deploy's own `releasing v0.4.0`; empty with no version known.
+    /// The project row's version words: `next v0.4.0`, the running
+    /// deploy's own `releasing v0.4.0`, or `released v0.4.0` once it pushed;
+    /// empty with no version known. A failed check holds its run on the row
+    /// for days, so what is new since is named beside it.
     static func versionLine(_ project: DeployProject) -> String {
-        if !project.run.version.isEmpty, !project.run.id.isEmpty {
-            return (project.run.state == "done" ? "released " : "releasing ")
-                + versionTag(project.run.version)
+        let run = project.run
+        let next = project.nextVersion.isEmpty ? "" : "next " + versionTag(project.nextVersion)
+        guard !run.version.isEmpty, !run.id.isEmpty else { return next }
+        let pushed = step(run, "push")?.status == "done"
+        if pushed {
+            var line = "released " + versionTag(run.version)
+            if !running(run), step(run, "ci")?.status == "failed",
+               project.ahead > 0 || project.changed > 0,
+               !next.isEmpty, project.nextVersion != run.version {
+                line += " · " + next
+            }
+            return line
         }
-        return project.nextVersion.isEmpty ? "" : "next " + versionTag(project.nextVersion)
+        return running(run) ? "releasing " + versionTag(run.version) : next
     }
 
     /// One release's heading: `v0.4.0 · dark-army · 2h ago`.
@@ -412,6 +427,14 @@ enum DeployRules {
                 + (security?.words.isEmpty == false ? security!.words : "nothing was pushed")
         }
         if push?.status == "done" {
+            let ci = step(run, "ci")
+            if ci?.status == "failed" {
+                return "Pushed, but the GitHub check failed"
+                    + (ci?.words.isEmpty == false ? " — \(ci!.words)" : "")
+            }
+            if ci?.status == "started" && running(run) {
+                return "Pushed — following the GitHub checks…"
+            }
             return "Deployed" + (push?.words.isEmpty == false ? " — \(push!.words)" : "")
         }
         if push?.status == "failed" || push?.status == "skipped" {
@@ -441,12 +464,35 @@ enum DeployRules {
     static func runTone(_ run: DeployRun) -> Tone {
         guard !run.id.isEmpty else { return .quiet }
         if step(run, "security")?.status == "failed" { return .bad }
-        if step(run, "push")?.status == "done" { return .good }
+        if step(run, "push")?.status == "done" {
+            let ci = step(run, "ci")?.status
+            if ci == "failed" { return .bad }
+            if ci == "started" && running(run) { return .working }
+            return .good
+        }
         switch run.state {
         case "reviewing", "fixing": return .working
         case "done", "exited": return .bad
         default: return .quiet
         }
+    }
+
+    static let checkLinkLabel = "Open the failed check"
+
+    /// The link to a failed check: an `https` page on `github.com` and
+    /// nothing else, since the words it came from were written by an agent.
+    static func checkURL(_ run: DeployRun) -> URL? {
+        guard let ci = step(run, "ci"), ci.status == "failed",
+              let url = URL(string: ci.url), url.scheme == "https",
+              url.host == "github.com", url.user == nil, url.password == nil
+        else { return nil }
+        return url
+    }
+
+    /// Whether Deploy is drawn beside "End that run", not in the heading:
+    /// an idle terminal is held and the press closes it first.
+    static func deployBesideEnd(_ project: DeployProject) -> Bool {
+        project.heldStale && project.offered && !project.heldRun.isEmpty
     }
 
     /// Whether the newest run is still at work.
@@ -554,9 +600,11 @@ struct LiveGroup: Decodable, Equatable {
     /// How many cards in the whole Done column are recorded here: the Done
     /// heading and the dashboard take them off Done's count.
     var doneRecorded = 0
+    /// Per enrolled project, the cards Live draws; empty from an older Mac.
+    var scopes: [LiveScope] = []
 
     enum CodingKeys: String, CodingKey {
-        case available, days, cards
+        case available, days, cards, scopes
         case offDone = "off_done"
         case doneRecorded = "done_recorded"
     }
@@ -570,6 +618,36 @@ struct LiveGroup: Decodable, Equatable {
         cards = c.value(.cards, [])
         offDone = c.value(.offDone, [])
         doneRecorded = max(0, c.value(.doneRecorded, 0))
+        let boxes: [LiveScope.Box] = c.value(.scopes, [])
+        scopes = boxes.compactMap { $0.scope }
+    }
+}
+
+/// One project's rows in Live: what a per-project clear would hide.
+struct LiveScope: Decodable, Equatable, Identifiable {
+    var root = ""
+    var project = ""
+    var count = 0
+    var id: String { root }
+
+    enum CodingKeys: String, CodingKey { case root, project, count }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        project = c.value(.project, "")
+        count = max(0, c.value(.count, 0))
+    }
+
+    /// One bad entry never blanks the board.
+    struct Box: Decodable {
+        var scope: LiveScope?
+        init(from decoder: Decoder) throws {
+            scope = try? LiveScope(from: decoder)
+            if scope?.root.isEmpty == true { scope = nil }
+        }
     }
 }
 
@@ -611,8 +689,14 @@ enum LiveRules {
     static func phoneCaption(days: Int) -> String {
         "on the remote — each card leaves after \(days) days"
     }
-    static func clearLabel(count: Int, armed: Bool) -> String {
-        armed ? "Clear all \(count) from Live?" : "Clear all (\(count))"
+    static func clearProjectLabel(_ project: String, count: Int,
+                                  armed: Bool) -> String {
+        armed ? "Hide \(count) of \(project) from Live?"
+              : "Clear \(project) (\(count))"
+    }
+    static func clearEveryLabel(count: Int, armed: Bool) -> String {
+        armed ? "Hide all \(count) from Live?"
+              : "Clear every project (\(count))"
     }
     /// "today", "1 day ago", "3 days ago" from the moment it was seen live.
     static func age(_ deployedAt: Double, now: Double) -> String {
