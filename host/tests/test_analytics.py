@@ -292,6 +292,28 @@ def test_the_chief_status_press_is_counted_at_the_sealed_door():
     assert pressed == [("chief_status_pressed", {"surface": "phone"})]
 
 
+def test_each_chief_chip_is_counted_at_the_sealed_door():
+    from dark_army_daemon import chief
+    daemon = _Daemon()
+    daemon.mission_snapshot = lambda: {"session_id": "mc"}
+    server = _server(daemon)
+    for key, _label, line in chief.CHIEF_CHIPS:
+        server._track_phone_action("terminal_input", 200, ApiServer.LAN_ACTIONS,
+                                   {"session_id": "bob", "text": line})
+    server._track_phone_action("terminal_input", 200, ApiServer.LAN_ACTIONS,
+                               {"session_id": "bob", "text": chief.STATUS_LINE})
+    server._track_phone_action("terminal_input", 200, ApiServer.LAN_ACTIONS,
+                               {"session_id": "bob", "text": "Go"})
+    server._track_phone_action("terminal_input", 200, ApiServer.LAN_ACTIONS,
+                               {"session_id": "bob",
+                                "text": chief.CHIEF_CHIPS[0][2] + " please"})
+    chips = [(c[0], c[1]) for c in daemon.calls if c[0] == "chief_chip_pressed"]
+    assert chips == [("chief_chip_pressed", {"surface": "phone", "chip": key})
+                     for key, _l, _q in chief.CHIEF_CHIPS]
+    status = [c for c in daemon.calls if c[0] == "chief_status_pressed"]
+    assert len(status) == 1
+
+
 def test_handoff_busy_retries_is_sent():
     for kind in ("session_handoff_failed", "session_handed_off"):
         _event, props = analytics.event_from_diary(kind, {
