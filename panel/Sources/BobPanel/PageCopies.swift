@@ -67,7 +67,9 @@ enum PageCopyRules {
 
     /// The copy for a link: one whose head names the page, else, when the
     /// text holds exactly this one link and names exactly one listed file,
-    /// that file. The card's own project wins, then the newest.
+    /// that file, unless its head names another page. The card's own project
+    /// wins, then the newest; a bare name held only by several other
+    /// projects is nobody's.
     static func copy(for link: Link, text: String, among copies: [Copy],
                      preferring root: String) -> Copy? {
         func best(_ list: [Copy]) -> Copy? {
@@ -80,7 +82,11 @@ enum PageCopyRules {
         guard links(in: text).count == 1 else { return nil }
         let names = Set(named(in: text)).intersection(copies.map(\.name))
         guard names.count == 1, let name = names.first else { return nil }
-        return best(copies.filter { $0.name == name })
+        let held = copies.filter { $0.name == name }
+        let own = held.filter { $0.root == root }
+        guard let file = own.first ?? (held.count == 1 ? held.first : nil),
+              file.pageId == nil else { return nil }
+        return file
     }
 
     /// A plan's lines above its first `## ` heading.
