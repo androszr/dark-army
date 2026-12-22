@@ -446,26 +446,26 @@ async def test_the_briefing_pushes_only_into_his_session(daemon, monkeypatch):
     bob["sid"] = "bob"
     await d._chief_pass(1020.0)
     assert pushed == []
-    # A session waits on the person: urgent, pushed after the minute.
+    # A session waits on the person: pushed on the pass that sees it.
     d._agents_snapshot_cache = {"waiting": [
         {"session_id": "s1", "name": "fixer", "project": "p"}]}
     await d._chief_pass(1030.0)
-    assert pushed == []
-    await d._chief_pass(1020.0 + chief.URGENT_SECONDS)
     assert len(pushed) == 1
     sid, text, meta = pushed[0]
     assert sid == "bob" and meta == {"kind": "fleet"}
     assert text.startswith(chief.BRIEFING_HEAD) and "NEEDS YOU" in text
-    sent = 1020.0 + chief.URGENT_SECONDS
+    sent = 1030.0
     # Nothing new: nothing more.
     await d._chief_pass(sent + 10)
     assert len(pushed) == 1
-    # A new card: a digest, held for ten minutes after the last briefing.
+    # A finished card: held for ten minutes after the last briefing.
+    d._board_state = {"cards": [_card("a", "done"), _card("b", "backlog")]}
+    d._chief_state()["cards"] = chief.card_marks(d._board_state["cards"])
     d._board_state = {"cards": [_card("a", "done"), _card("b", "done")]}
     await d._chief_pass(sent + 20)
     assert len(pushed) == 1
     await d._chief_pass(sent + chief.DIGEST_SECONDS)
-    assert len(pushed) == 2 and "New card" in pushed[1][1]
+    assert len(pushed) == 2 and "Done: " in pushed[1][1]
 
 
 @pytest.mark.asyncio
@@ -492,10 +492,10 @@ async def test_the_briefing_is_typed_when_his_tab_has_no_channel(daemon, monkeyp
     await d._chief_pass(1000.0)
     d._agents_snapshot_cache = {"waiting": [
         {"session_id": "s1", "name": "fixer", "project": "p"}]}
-    await d._chief_pass(1000.0 + chief.URGENT_SECONDS)
+    await d._chief_pass(1060.0)
     assert len(typed) == 1 and d._chief_state()["lines"]
     answer["reply"] = (True, "")
-    await d._chief_pass(1010.0 + chief.URGENT_SECONDS)
+    await d._chief_pass(1070.0)
     assert len(typed) == 2 and typed[1][0] == "bob"
     assert "NEEDS YOU" in typed[1][1] and d._chief_state()["lines"] == []
 

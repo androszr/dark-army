@@ -35,9 +35,10 @@ the acts (`plans/2026-12-20-chief-agent.md`, `docs/chief-agent.md`):
   to Bob as an urgent line, whether Bob or the person started the turn.
 * **The briefing** (`_chief_briefer`) — every `chief.TICK_SECONDS` it looks
   at the board and the fleet; what changed is gathered and pushed into
-  Bob's session as one `kind="fleet"` channel event, at once when a session
-  waits on the person or a run turns worrying, else every
-  `chief.DIGEST_SECONDS`. Nothing is pushed while Bob is not alive, and the
+  Bob's session as one `kind="fleet"` channel event, paced by each line's
+  mark (`chief.wake_class`, `chief.due_at`): what needs somebody at once, a
+  Lead's answer and landed work after a short gap, progress only along with
+  the next briefing. Nothing is pushed while Bob is not alive, and the
   first look after he appears is only a baseline.
 """
 
@@ -98,6 +99,11 @@ READY_MERGE_REFUSAL = (
     "with no Review & merge under way")
 #: Lines for him kept while he is away, newest.
 MAX_HELD_NOTES = 10
+#: The classes of a briefing line, most pressing first, and what the diary
+#: calls a briefing each one made due.
+_CLASS_ORDER = ("now", "soon", "digest", "ride")
+_BRIEFING_KINDS = {"now": "decision", "soon": "answer", "digest": "landed",
+                   "ride": "progress"}
 
 
 class ChiefMixin:
@@ -143,6 +149,10 @@ class ChiefMixin:
         if state is None:
             state = {"sid": "", "cards": None, "wait": None, "lines": [],
                      "urgent": False, "first_at": 0.0, "sent_at": 0.0,
+                     # Memory only: when each class of gathered line was
+                     # first gathered (`chief.due_at`), and when the full
+                     # rules were last said to his session.
+                     "line_at": {}, "ruled": {},
                      "delegations": {}, "pending": {}, "asked": {},
                      "open_asks": chief.load_queue(paths.CHIEF_QUEUE_PATH),
                      # `{item id: epoch}`: what the person put off, kept in
@@ -703,12 +713,51 @@ class ChiefMixin:
                                    or name == chief.READY_NAME)
 
     def _chief_note(self, line: str) -> None:
-        """One urgent line of Dark Army's own for Bob's next briefing."""
-        state = self._chief_state()
+        """One line of Dark Army's own for Bob's next briefing, paced by its
+        mark (`chief.wake_class`)."""
+        self._chief_gather(self._chief_state(), [line], time.time())
+
+    def _chief_gather(self, state: dict, lines: list, now: float) -> None:
+        """Keep lines for the next briefing and stamp when each class was
+        first gathered."""
+        if not lines:
+            return
         if not state["lines"]:
-            state["first_at"] = time.time()
-        state["lines"].append(line)
-        state["urgent"] = True
+            state["first_at"] = now
+            state["line_at"] = {}
+        at = state.setdefault("line_at", {})
+        for line in lines:
+            cls = chief.wake_class(line)
+            at.setdefault(cls, now)
+            state["urgent"] = state["urgent"] or cls in ("now", "soon")
+        state["lines"].extend(lines)
+
+    @staticmethod
+    def _undelivered_answers(state: dict) -> list:
+        """The Leads' answers gathered but not yet delivered. An answer may
+        be held `chief.SOON_SECONDS`, its hand-off is closed and it counts as
+        `reported`, so nothing makes it again: it outlives his `/clear` or a
+        closed tab. (A question is carried again by the baseline.)"""
+        return [line for line in state["lines"]
+                if chief.wake_class(line) == "soon"]
+
+    def _chief_due(self, state: dict, now: float) -> tuple:
+        """`(due, kind)`: when what is gathered goes out, and the class that
+        makes it due. A `now` line, or one with no stamp, is due at once
+        whatever the clock said when it was noted."""
+        at = state.setdefault("line_at", {})
+        classes = {chief.wake_class(line) for line in state["lines"]}
+        held = {cls: at[cls] for cls in classes if cls in at}
+        if "now" in classes:
+            return now, "now"
+        if classes - held.keys():
+            return now, min(classes - held.keys(), key=_CLASS_ORDER.index)
+        sent_at = float(state["sent_at"] or 0)
+        due = chief.due_at(held, sent_at)
+        kind = next((c for c in _CLASS_ORDER if c in held
+                     and chief.due_at({c: held[c]}, sent_at) <= max(due, now)),
+                    "ride")
+        return due, kind
 
     async def _delegate_send(self, session_id: str, sid: str, target: str,
                              text: str, label: str, *,
@@ -3497,23 +3546,27 @@ class ChiefMixin:
             # sweep above).
             # What was gathered and not delivered is not told: the next
             # baseline, with him back, carries it again.
+            state["held_notes"] = (
+                (state.get("held_notes") or [])
+                + self._undelivered_answers(state))[-MAX_HELD_NOTES:]
             state.setdefault("carrying", {}).clear()
             state.update(sid="", cards=cards, wait=wait, lines=[], urgent=False,
-                         first_at=0.0, idle_leads={}, held_slots={})
+                         first_at=0.0, line_at={}, idle_leads={},
+                         held_slots={})
             return
         # A waiting hand-off restored from `chief-lines.json` is resumed now
         # that he is alive, and not before.
         self._chief_resume_lines(bob)
         if state["sid"] != bob or state["cards"] is None:
+            answers = self._undelivered_answers(state)
             state.update(sid=bob, cards=cards, wait=wait, lines=[], urgent=False,
-                         first_at=0.0, sent_at=now, idle_leads={},
+                         first_at=0.0, line_at={}, sent_at=now, idle_leads={},
                          held_slots={}, held_told={})
             state.setdefault("carrying", {}).clear()
             carried = self._chief_asks(state, baseline=True, now=now)
-            carried += state.pop("held_notes", [])
+            carried += state.pop("held_notes", []) + answers
             state["held_notes"] = []
-            if carried:
-                state.update(lines=list(carried), urgent=True, first_at=now)
+            self._chief_gather(state, carried, now)
             if state.get("seed_pending", True):
                 state["seed_pending"] = False
                 self._chief_save_lines()
@@ -3527,54 +3580,54 @@ class ChiefMixin:
             cid = str(card.get("id") or "")
             if card.get("queue_kept") and cid in cards:
                 before.setdefault(cid, cards[cid])
-        lines, urgent = chief.diff(before, cards,
-                                   {**state["wait"], **routed}, wait)
+        lines, _ = chief.diff(before, cards,
+                              {**state["wait"], **routed}, wait)
         # Two lines that only inform him (an idle Lead, a run place held with
         # no work): nothing is typed into any session because of them.
         held_lines = self._held_slot_pass(state, now, bob)
         idle_lines = self._idle_lead_pass(state, wait, now)
         waiting_lines = self._held_lines_pass(state, now)
-        urgent = urgent or bool(waiting_lines)
         lines = coord_lines + waiting_lines + held_lines + idle_lines + lines
         lines = self._chief_answers(state, now) + self._chief_asks(state, now=now) + lines
         notes, state["held_notes"] = state.get("held_notes") or [], []
         lines += notes
         state["cards"], state["wait"] = cards, wait
-        if lines:
-            if not state["lines"]:
-                state["first_at"] = now
-            state["lines"].extend(lines)
-            state["urgent"] = state["urgent"] or urgent or bool(notes) or any(
-                line.startswith(("\u21a9", "\u2753")) for line in lines)
+        self._chief_gather(state, lines, now)
         if not state["lines"]:
             return
-        since = now - float(state["sent_at"] or 0)
-        # A delegate's answer or question goes out on the pass that sees it:
-        # Bob is waiting on it, and the minute's hold was pure lag.
-        due = any(str(line).startswith(chief.AT_ONCE_MARKS)
-                  for line in state["lines"]) or since >= (
-            chief.URGENT_SECONDS if state["urgent"] else chief.DIGEST_SECONDS)
-        if not due:
+        due, made_due = self._chief_due(state, now)
+        if due > now:
             return
-        sent = len(state["lines"])
-        text = chief.render(state["lines"])
+        batch = list(state["lines"])
+        ruled = state.setdefault("ruled", {}).get(bob)
+        rules = ruled is None or now - ruled >= chief.RULE_REPEAT_SECONDS
+        text, left = chief.compose(batch, rules=rules)
         delivered = await self._chief_deliver(bob, text)
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
+        if rules:
+            state["ruled"] = {bob: now}
         try:
-            self._log_event("chief_briefing_sent", project="", title="",
-                            card_id="", session_id=bob, nickname="",
-                            detail={"state": "urgent" if state["urgent"] else "digest",
-                                    "count": sent})
+            self._log_event(
+                "chief_briefing_sent", project="", title="", card_id="",
+                session_id=bob, nickname="",
+                detail={"state": "urgent" if any(
+                            chief.wake_class(x) in ("now", "soon")
+                            for x in batch) else "digest",
+                        "kind": _BRIEFING_KINDS[made_due],
+                        "count": len(batch) - len(left)})
         except Exception:
             logger.debug("could not log a briefing", exc_info=True)
-        # A line noted while the briefing was being typed was not in it: it
-        # stays for the next one.
-        late = state["lines"][sent:]
-        state.update(lines=late, urgent=bool(late),
-                     first_at=now if late else 0.0, sent_at=now)
-        self._chief_mark_delivered(state)
+        # What had no room, and a line noted while the briefing was being
+        # typed, stay for the next one.
+        late = state["lines"][len(batch):]
+        state.update(lines=[], urgent=False, first_at=0.0, line_at={},
+                     sent_at=now)
+        self._chief_gather(state, left + late, now)
+        # A question left for the next briefing is not told yet.
+        if not any(str(line).startswith("\u2753") for line in left):
+            self._chief_mark_delivered(state)
 
     async def _chief_deliver(self, bob: str, text: str) -> bool:
         """Put one briefing in front of Bob: the channel when his session has
@@ -3609,14 +3662,8 @@ class ChiefMixin:
         state = self._chief_state()
         waits = []
         if state["lines"]:
-            if any(str(line).startswith(chief.AT_ONCE_MARKS)
-                   for line in state["lines"]):
-                left = 0.0
-            else:
-                hold = (chief.URGENT_SECONDS if state["urgent"]
-                        else chief.DIGEST_SECONDS)
-                left = float(state["sent_at"] or 0) + hold - now
-            waits.append(max(chief.TICK_SECONDS, left))
+            due, _ = self._chief_due(state, now)
+            waits.append(max(chief.TICK_SECONDS, due - now))
         if state.get("sid"):
             told = state.get("held_told") or {}
             for tab, items in (state.get("queued") or {}).items():

@@ -330,3 +330,21 @@ def test_root_cause_pin(daemon, monkeypatch, hosted):
     assert ("card-s" in d._session_states) is hosted
     assert ("card-s" in active) is hosted
     assert board_queue.holds(card, active) is hosted
+
+
+@pytest.mark.asyncio
+async def test_a_held_place_goes_out_whole_right_after_a_briefing(
+        daemon, monkeypatch):
+    d, _ = daemon
+    _, _, pushed, _ = _wire(d, monkeypatch, [_card()] + _queued(8))
+    await _at(d, 1000.0, 0)
+    await _at(d, 1030.0, 0)
+    d._chief_note("\u26a0 something else")
+    await _at(d, 1620.0, 300)          # the spell began at 1030
+    assert len(pushed) == 1 and not _held_lines(pushed)
+    await _at(d, 1630.0, 610)          # ten seconds after that briefing
+    assert len(pushed) == 2
+    lines = _held_lines(pushed[1:])
+    assert len(lines) == 1 and not lines[0].endswith("\u2026")
+    assert CARD_ID in lines[0] and "8 cards wait" in lines[0]
+    assert d._chief_state()["lines"] == []
