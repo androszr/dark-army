@@ -4520,6 +4520,7 @@ class BoardVerbsMixin:
         # these cards to this session, so choosing among them spends nothing
         # the ladder did not already grant.
         from_refine = bool(candidates)
+        handed_over = False
         if not candidates:
             prep = await self._board_call("cards", ["prep"]) or []
             cutoff = time.time() - _D.ATTACH_AUTHOR_WINDOW_SECONDS
@@ -4530,6 +4531,7 @@ class BoardVerbsMixin:
             if not candidates:
                 candidates = await self._handoff_attach_candidates(
                     session_id, path, prep)
+                handed_over = bool(candidates)
         if not candidates:
             return None, ("no Prep card on Dark Army's board names this session — "
                           "file one with dark_army_add_card (bob_add_card "
@@ -4588,6 +4590,13 @@ class BoardVerbsMixin:
                     _D.codex_rollouts._journal_identity(close_capture[1].path)
                     if close_capture else None)
         project_root, journal = await loop.run_in_executor(None, close_facts)
+        row = card
+        if handed_over:
+            row = await self._board_call("get", card["id"]) or card
+        # Asked again after the last await: a take-back may have landed.
+        if handed_over and not self._lead_may(session_id, row)[0]:
+            return None, ("that card is no longer yours to plan — the Chief "
+                          "Agent has taken it back, or it is finished")
         if _author_guard is not None and not _author_guard():
             return None, "Dark Army could not tell which session asked"
         attached, detail = await self._board_call(
@@ -4613,19 +4622,19 @@ class BoardVerbsMixin:
     async def _handoff_attach_candidates(self, session_id: str, path: str,
                                          prep: list) -> list:
         """The third rung of `attach_plan_by_session`: a Lead Agents
-        conversation carrying the Chief Agent's hand-off
-        (`_carries_chief_handoff`) may attach a plan to the Prep card the
-        plan file's own `- **Card:**` header names — the case where one tab
-        filed a follow-up card and the Chief Agent handed its planning to
-        another tab, whose session neither refines nor authored it.
+        conversation that may press the Prep card the plan file's own
+        `- **Card:**` header names (`_lead_may`) may attach that plan — the
+        case where one tab filed a follow-up card and the Chief Agent handed
+        its planning to another tab, whose session neither refines nor
+        authored it.
 
         Narrow on purpose: the card must be in Prep, carry no plan, be bound
         to no refinement run, and the plan file must lie inside that card's
         own root (`_plan_path_refusal`). The call still names no card; the
         header names exactly one or nothing. Any miss returns `[]`, so the
         caller's usual refusal stands."""
-        carries = getattr(self, "_carries_chief_handoff", None)
-        if carries is None or not carries(session_id):
+        may = getattr(self, "_lead_may", None)
+        if may is None:
             return []
         open_cards = [c for c in prep or []
                       if str(c.get("column_name") or "prep") == "prep"
@@ -4654,7 +4663,9 @@ class BoardVerbsMixin:
             return []
 
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, pick)
+        found = await loop.run_in_executor(None, pick)
+        # Asked after the read, on the loop.
+        return [c for c in found if may(session_id, c)[0]]
 
     @staticmethod
     def _pick_batch_member(candidates: list, card_id: str):
@@ -9100,6 +9111,7 @@ class BoardVerbsMixin:
             loop = asyncio.get_running_loop()
             if not self._pty.connected:
                 return False, MISSION_HOST_RECONNECTING_REFUSAL
+            replaced = ""
             term = self._mission_terminal()
             if term is not None and not term.exited:
                 # Alive — but on which brief? The brief rides `--agents`
@@ -9132,6 +9144,7 @@ class BoardVerbsMixin:
                     return True, MISSION_ALREADY_RUNNING
                 logger.info("closed Lead Agents running on %s (%s); "
                             "spawning again", why, term.handle)
+                replaced = term.handle
             adopted = self._adopt_named_mission_terminal()
             if adopted is not None and await loop.run_in_executor(
                     None, _mission_folder_is_stale, adopted.root):
@@ -9186,6 +9199,9 @@ class BoardVerbsMixin:
                 "main_name": mission.clean_tab_name(
                     (self._mission or {}).get("main_name")),
             }
+            # What the replaced tab held follows the new terminal, before
+            # anything can look between the two.
+            self._permission_move("main", replaced, handle, pinned)
             await loop.run_in_executor(None, self._save_mission)
             self._adhoc_launches[secrets.token_hex(4)] = {
                 "project": label,
@@ -12001,6 +12017,9 @@ class BoardVerbsMixin:
                 maintenance_chore, card["id"])
         logger.info("session %s added board card %s", session_id[:12],
                     card["id"][:8])
+        # A Lead filing a card for the work it was handed holds it.
+        if self._channel_proved(msg):
+            self._permission_filed(session_id, str(card["id"]))
         plan_detail = ""
         if resolved_plan:
             # To this card by id — the one just created, never a lookup — so

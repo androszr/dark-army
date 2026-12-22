@@ -97,8 +97,9 @@ async def test_card_actions_are_the_persons_own_verbs(daemon, monkeypatch):
     assert (await d.handoff_action("lead-main", "request_start", base))[0]
     verbs["ask_start"].assert_awaited_with("lead-main", "c1")
     assert all(e == "handoff_action_used" for e, _ in events)
-    assert events[0][1] == {"action": "start", "outcome": "done"}
-    assert all(set(p) == {"action", "outcome"} for _, p in events)
+    assert events[0][1] == {"action": "start", "outcome": "done",
+                            "via": "turn"}
+    assert all(set(p) == {"action", "outcome", "via"} for _, p in events)
     assert diary[0][0] == "handoff_action"
 
 
@@ -122,7 +123,8 @@ async def test_a_guard_refusal_comes_back_in_its_own_words(daemon, monkeypatch):
         return_value=(False, "the parallel limit is reached")))
     ok, detail, _ = await d.handoff_action("lead-main", "start", {"card_id": "c1"})
     assert not ok and detail == "the parallel limit is reached"
-    assert events[-1][1] == {"action": "start", "outcome": "refused"}
+    assert events[-1][1] == {"action": "start", "outcome": "refused",
+                             "via": "turn"}
 
 
 @pytest.mark.asyncio
@@ -251,7 +253,8 @@ async def test_unqueue_takes_a_queued_card_out_through_the_buttons_verb(
     assert card["queue_state"] == "" and card["queued_at"] is None
     assert card["column_name"] == "backlog"
     assert events[-1] == ("handoff_action_used",
-                          {"action": "unqueue", "outcome": "done"})
+                          {"action": "unqueue", "outcome": "done",
+                           "via": "turn"})
     assert cid not in d._chief_state().get("coordinating", {})
 
 
@@ -268,7 +271,8 @@ async def test_unqueue_refuses_a_card_that_is_not_queued(daemon, monkeypatch):
     assert not ok and detail == hv.UNQUEUE_NOT_QUEUED_REFUSAL
     assert unqueue.await_count == 0
     assert events[-1] == ("handoff_action_used",
-                          {"action": "unqueue", "outcome": "refused"})
+                          {"action": "unqueue", "outcome": "refused",
+                           "via": "turn"})
 
 
 @pytest.mark.asyncio
@@ -283,7 +287,7 @@ async def test_unqueue_refuses_without_a_live_hand_off(daemon, monkeypatch):
         assert not ok and detail == hv.HANDOFF_REFUSAL
     d._chief_state()["delegations"].pop("lead-main")
     ok, detail, _ = await d.handoff_action("lead-main", "unqueue", {"card_id": cid})
-    assert not ok and detail == hv.HANDOFF_REFUSAL
+    assert not ok and "you do not hold" in detail
     assert unqueue.await_count == 0
     assert store.get(cid)["queue_state"] == "queued"
 
@@ -307,6 +311,8 @@ async def test_the_diary_line_says_whether_a_start_was_a_hand_off(daemon, monkey
     assert diary[-1][1]["detail"]["handoff"] is True
     # The person typed to this Lead directly: no hand-off behind the start.
     monkeypatch.setattr(d, "_carries_chief_handoff", lambda sid: False)
+    monkeypatch.setattr(d, "_lead_may",
+                        lambda sid, card: (False, "not_handed"))
     monkeypatch.setattr(d, "_may_start_directly", lambda sid: True)
     assert (await d.handoff_action("lead-main", "start", {"card_id": "c2"}))[0]
     assert diary[-1][1]["detail"]["handoff"] is False

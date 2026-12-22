@@ -31,10 +31,18 @@ struct CommChatView: View {
     var takenMark: String = CommChat.takenMark
     /// The keyboard is up over this chat: it scrolls to the foot.
     var typing: Bool = false
+    /// Tests: stands in for the client's "checking with the Mac" state.
+    var checking: Bool? = nil
 
     private var isMission: Bool { name == CommChat.title }
 
     @State private var baseline = -1
+    /// The session whose catch-up has returned in this appearance: until
+    /// then nothing held is called history.
+    @State private var fetched = ""
+    /// Stepped each time the reader looks away, so a catch-up begun before
+    /// that cannot call this appearance's history.
+    @State private var looks = 0
     @State private var arrived: [Int: Date] = [:]
     /// A send or the tab's focus read the page every second for
     /// `CommChat.burstWindow` seconds even when nothing runs.
@@ -47,6 +55,10 @@ struct CommChatView: View {
     @State private var unfolded: Set<Int> = []
     @State private var atBottom = true
     @State private var unseen = 0
+    /// The held window and the held place while scrolled up: plain
+    /// references, so setting them redraws nothing.
+    @State private var held = ChatHold()
+    @State private var keeper = ChatPlaceKeeper()
     @State private var jump = 0
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
@@ -134,20 +146,18 @@ struct CommChatView: View {
     private var page: some View {
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
+            refreshLine
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if client.refreshing {
-                        AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                         spoken: "Checking with the Mac")
-                            .id("refresh")
-                    }
                     if bubbles.isEmpty, echoes.isEmpty {
                         if settled { empty } else { loadingRow }
                     }
                     // Only the newest bubbles are drawn: a long chat held
                     // whole made the phone slow and hungry.
                     let all = bubbles
-                    let start = CommChat.firstShown(count: all.count, shown: shown)
+                    let start = CommChat.firstShown(bubbles: all, shown: shown,
+                                                    heldFrom: held.from)
+                    let _ = held.drew(from: all.indices.contains(start) ? all[start].id : nil)
                     let edgedId = CommChat.edged(all, baseline: baseline)
                     let shownReceipts = receipts
                     if start > 0 {
@@ -182,6 +192,7 @@ struct CommChatView: View {
                                    edgedId: edgedId,
                                    run: (all, start + offset))
                             .id(bubble.id)
+                            .background(ChatPlaceMark(id: bubble.id, keeper: keeper))
                         if bubble.role == .agent, let receipt = shownReceipts[bubble.id] {
                             ChatReceiptLine(text: receipt)
                         }
@@ -200,15 +211,23 @@ struct CommChatView: View {
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
                     Color.clear.frame(height: 1).id(Self.foot)
-                        .onAppear { atBottom = true; unseen = 0 }
-                        .onDisappear { atBottom = false }
+                        .onAppear {
+                            // Before iOS 18 the foot row is the only signal.
+                            if #unavailable(iOS 18) { setAtBottom(true) }
+                        }
+                        .onDisappear {
+                            if #unavailable(iOS 18) { setAtBottom(false) }
+                        }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .background(ChatPlaceProbe(keeper: keeper))
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
+            .modifier(ChatFollowsBottom(atBottom: atBottom, keeper: keeper,
+                                        changed: setAtBottom) { keepAtEnd() })
             .refreshable {
                 PhoneAnalytics.shared.pulled()
                 await client.refreshNow()
@@ -222,41 +241,54 @@ struct CommChatView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if !atBottom, unseen > 0 { newPill }
+                if !atBottom { newPill }
             }
-            .onAppear { proxy.scrollTo(Self.foot, anchor: .bottom) }
+            .onAppear {
+                keeper.reading = { [held] in held.reading }
+                snapToFoot(proxy)
+            }
             .onChange(of: bubbles.last?.lastSeq) { old, new in
                 guard new != old else { return }
                 // Still catching up with what was said elsewhere: jump to
                 // the newest at once, never an animated scroll per page.
-                if baseline < 0 || old == nil {
-                    proxy.scrollTo(Self.foot, anchor: .bottom)
-                } else if atBottom { scrollDown(proxy) } else { unseen += 1 }
+                if old == nil || (baseline < 0 && atBottom) {
+                    toBottom()
+                    snapToFoot(proxy)
+                } else if atBottom {
+                    if !keeper.moving { scrollDown(proxy) }
+                } else if baseline >= 0 {
+                    unseen += CommChat.arrivals(bubbles, after: old ?? 0)
+                }
             }
             .onChange(of: baseline) { old, new in
-                if old < 0, new >= 0 { proxy.scrollTo(Self.foot, anchor: .bottom) }
+                // The scroll view's own offset: a `scrollTo` asked here can
+                // stay pending and yank a reader who has since scrolled up.
+                if old < 0, new >= 0, atBottom { keepAtEnd() }
             }
             .onChange(of: echoes.count) { old, new in
                 if new > old {
                     startBurst()
+                    // Their own message: go to it, wherever they were.
+                    toBottom()
                     scrollDown(proxy)
                 }
             }
             .onChange(of: running) { _, _ in
                 if atBottom { scrollDown(proxy) }
             }
-            // A permission waiting on the reader is drawn last in the scroll;
-            // one scrolled up must still see it arrive, so it scrolls. A
-            // question is not in the scroll: it sits in the dock below.
+            // A permission waiting on the reader is drawn last in the scroll.
+            // A reader at the foot follows it; one scrolled up is left where
+            // they are and the button says so. A question is not in the
+            // scroll: it sits in the dock below.
             .onChange(of: client.snapshot.permissions.filter { $0.sessionId == session }.count) { old, new in
-                if new > old { scrollDown(proxy) }
+                if new > old, atBottom { scrollDown(proxy) }
             }
             .onChange(of: jump) { _, _ in
-                unseen = 0
+                toBottom()
                 scrollDown(proxy)
             }
             .onChange(of: typing) { _, up in
-                guard up else { return }
+                guard up, atBottom else { return }
                 scrollDown(proxy)
             }
             askDock {
@@ -273,12 +305,15 @@ struct CommChatView: View {
         }
         .background(Theme.bg)
         .onAppear { take() }
+        .onChange(of: fetched) { _, _ in noteArrivals() }
         .onDisappear {
+            forgetFetched()
             setFollow(false)
             client.watchConversation(nil, ifWatching: session)
         }
         .onChange(of: selected) { _, isSelected in
             if isSelected { take() } else {
+                forgetFetched()
                 setFollow(false)
                 client.watchConversation(nil, ifWatching: session)
             }
@@ -290,9 +325,10 @@ struct CommChatView: View {
             take()
         }
         .onChange(of: session) { _, _ in
-            baseline = -1
+            forgetFetched()
             arrived = [:]
             shown = CommChat.shownAtFirst
+            toBottom()
             take()
         }
         .task(id: "\(session)|\(settled)") {
@@ -345,7 +381,18 @@ struct CommChatView: View {
         // that let go after this one took over could not switch it off.
         setFollow(following)
         let own = session
-        Task { await client.catchUpConversation(own) }
+        let look = looks
+        Task {
+            await client.catchUpConversation(own)
+            if look == looks { fetched = own }
+        }
+    }
+
+    /// Looked away: what is said from here is history by the next look.
+    private func forgetFetched() {
+        looks += 1
+        fetched = ""
+        baseline = -1
     }
 
     /// The first time the page is caught up, everything held is history;
@@ -353,7 +400,7 @@ struct CommChatView: View {
     private func noteArrivals() {
         let top = turns.map(\.seq).max() ?? -1
         if baseline < 0 {
-            if caughtUp { baseline = max(0, top) }
+            if caughtUp, fetched == session { baseline = max(0, top) }
             return
         }
         let now = Date()
@@ -363,10 +410,64 @@ struct CommChatView: View {
         }
     }
 
+    /// Where the reader is. Leaving the bottom holds the first drawn bubble;
+    /// reaching it lets go.
+    private func setAtBottom(_ value: Bool) {
+        if value, unseen != 0 { unseen = 0 }
+        guard value != atBottom else { return }
+        held.settle(atBottom: value)
+        atBottom = value
+    }
+
+    /// About to scroll to the newest on purpose: let the place go.
+    private func toBottom() {
+        keeper.release()
+        setAtBottom(true)
+    }
+
+    private func snapToFoot(_ proxy: ScrollViewProxy) {
+        withTransaction(Transaction(animation: nil)) {
+            proxy.scrollTo(Self.foot, anchor: .bottom)
+        }
+    }
+
+    /// The end itself, on the scroll view: a lazy stack's `scrollTo` lands on
+    /// estimated heights, short of it, and can stay pending until the next
+    /// redraw. A beat later, so it is never inside a layout pass.
+    private func keepAtEnd() {
+        DispatchQueue.main.async { [held, keeper] in
+            guard !held.reading, !keeper.moving else { return }
+            keeper.toEnd()
+        }
+    }
+
     private func scrollDown(_ proxy: ScrollViewProxy) {
         Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
             proxy.scrollTo(Self.foot, anchor: .bottom)
         }
+        // The animation aims at estimated row heights and can rest short of
+        // the end: land there once it is over, unless they have left.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { keepAtEnd() }
+    }
+
+    /// "Checking with the Mac", in room of its own above the chat that is
+    /// there whether the line is or not: it covers no words and nothing
+    /// moves when it comes or goes.
+    private var refreshLine: some View {
+        Text(" ")
+            .font(Theme.mono(11))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 2)
+            .accessibilityHidden(true)
+            .overlay(alignment: .leading) {
+                if checking ?? client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                        .padding(.horizontal, 12)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 
     // MARK: the rows
@@ -538,10 +639,14 @@ struct CommChatView: View {
     /// reader's place: the bubble that was on top stays on top, the earlier
     /// ones above it.
     private func showEarlier(_ all: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
-        let start = CommChat.firstShown(count: all.count, shown: shown)
+        let start = CommChat.firstShown(bubbles: all, shown: shown, heldFrom: held.from)
         guard start > 0 else { loadingEarlier = false; return }
         let keep = all[start].id
         shown = all.count - start + CommChat.shownPerPress
+        // The hold moves back with it, and the lazy stack is scrolled to the
+        // place: rows it has not built cannot be held.
+        held.showEarlier(from: all[max(0, start - CommChat.shownPerPress)].id)
+        keeper.release()
         DispatchQueue.main.async {
             proxy.scrollTo(keep, anchor: .top)
             // After the scroll has landed, one more beat for its layout.
@@ -741,9 +846,15 @@ struct CommChatView: View {
     }
 
     private var newPill: some View {
-        DecryptButton(action: { jump += 1 }) {
+        let needsOK = client.snapshot.permissions.contains { $0.sessionId == session }
+        let press = {
+            PhoneAnalytics.shared.newestPressed(
+                kind: CommChat.newestKind(unseen: unseen, needsOK: needsOK))
+            jump += 1
+        }
+        return DecryptButton(action: press) {
             GlassReader { glass in
-                Text("↓ \(unseen) new")
+                Text(CommChat.newestLabel(unseen: unseen, needsOK: needsOK))
                     .font(Theme.Text.micro.mono(.semibold))
                     .foregroundStyle(glass ? Theme.accent : Theme.accentInk)
                     .padding(.horizontal, 14)
@@ -754,9 +865,424 @@ struct CommChatView: View {
         }
         .buttonStyle(.plain)
         .padding(.bottom, 8)
-        .accessibilityLabel(unseen == 1 ? "1 new message, go to it"
-                                        : "\(unseen) new messages, go to them")
+        .accessibilityLabel(CommChat.newestSpoken(unseen: unseen, needsOK: needsOK))
+        .background(ChatPillMark(spoken: CommChat.newestSpoken(unseen: unseen, needsOK: needsOK),
+                                 press: press))
     }
+}
+
+// MARK: where the reader is
+
+/// The bubble the drawn window is held at, the first one last drawn, and
+/// whether the reader is scrolled up. A reference, so setting it redraws
+/// nothing.
+@MainActor
+final class ChatHold {
+    private(set) var from: Int?
+    private(set) var reading = false
+    private var drawnFirst: Int?
+
+    func drew(from id: Int?) { drawnFirst = id }
+
+    func settle(atBottom: Bool) {
+        reading = !atBottom
+        from = atBottom ? nil : drawnFirst
+    }
+
+    func showEarlier(from id: Int) {
+        if reading { from = id }
+    }
+}
+
+/// The bottom rule, shared by the chat and a helper's pane: on iOS 18 the
+/// scroll's geometry and `CommChat.bottomStep`; before it the rows' own
+/// appearing stays the signal.
+struct ChatFollowsBottom: ViewModifier {
+    let atBottom: Bool
+    let keeper: ChatPlaceKeeper
+    let changed: (Bool) -> Void
+    let follow: () -> Void
+
+    /// The geometry says they are at the end. One who was not is believed
+    /// only once the place has been put back.
+    private func arrived() {
+        guard !atBottom else { return changed(true) }
+        keeper.whenSettled { changed(true) }
+    }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: CommChat.BottomSpot.self) { g in
+                // `visibleRect` is what is really on screen; offset plus
+                // container counts a top safe area twice.
+                CommChat.BottomSpot(
+                    height: Double(g.contentSize.height),
+                    gap: Double(g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY),
+                    frame: Double(g.visibleRect.height))
+            } action: { old, new in
+                let resized = new.height != old.height || new.frame != old.frame
+                let now = ProcessInfo.processInfo.systemUptime
+                if resized { keeper.resizedAt = now }
+                // While the person is moving the chat, where they are is what
+                // the geometry says, and nothing follows under their finger.
+                if keeper.moving {
+                    if new.gap > CommChat.bottomSlack
+                        || (new.gap > 1 && new.height > old.height) {
+                        changed(false)
+                    } else if new.gap <= CommChat.bottomSlack {
+                        arrived()
+                    }
+                    return
+                }
+                switch CommChat.bottomStep(old: old, new: new, following: atBottom) {
+                case .follow: follow()
+                case .reader(let bottom):
+                    // A move in a quiet moment is the person's, touch or
+                    // not (Switch Control, Voice Control, a keyboard). A
+                    // lazy stack moves the offset by itself while it
+                    // measures, with and just after a resize: that one is
+                    // followed again, unless it is a whole screen away.
+                    let quiet = now - keeper.resizedAt > ChatPlaceKeeper.measuring
+                    if bottom {
+                        arrived()
+                    } else if quiet || UIAccessibility.isVoiceOverRunning
+                        || new.gap > new.frame {
+                        changed(false)
+                    } else if atBottom {
+                        follow()
+                    }
+                case .stay: break
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Keeps the words a scrolled-up reader is reading where they are on screen,
+/// whatever changes above them or around the chat. The topmost visible
+/// message is held at its height on the page; a layout change is undone just
+/// before the frame is committed, with no animation. While a finger or a
+/// fling is moving the chat, only what the content itself shifted by is made
+/// up, so the reader's scroll is never fought. A finer correction than the
+/// held window alone: on iOS 17 it works from the same geometry, with the
+/// bottom read from the rows.
+@MainActor
+final class ChatPlaceKeeper {
+    /// Whether the reader is scrolled up: only then is the place held.
+    var reading: () -> Bool = { false }
+
+    private struct Held {
+        let id: Int
+        var y: CGFloat
+    }
+
+    /// What tells a layout change from a scroll.
+    private struct Shape: Equatable {
+        var content: CGFloat = 0
+        var frame: CGFloat = 0
+        var top: CGFloat = 0
+        var anchor: CGFloat = 0
+    }
+
+    private let marks = NSHashTable<ChatPlaceMarkView>.weakObjects()
+    private weak var scroll: UIScrollView?
+    private var held: [Held] = []
+    private var shape = Shape()
+    private var offset: CGFloat = 0
+    /// When the content or the viewport last changed size, and how long a
+    /// lazy stack may still be moving the offset after it.
+    var resizedAt: TimeInterval = 0
+    static let measuring: TimeInterval = 0.5
+    /// Tests: a finger is on the chat, which a hosted test cannot put there.
+    var touchedInTest = false
+    private var correcting = false
+    /// A reader the geometry says has reached the end, to be asked again
+    /// once the place is put back (`whenSettled`).
+    private var arrival: (() -> Void)?
+    /// What the last capture saw: at the bottom an idle turn with nothing
+    /// moved does no work.
+    private var seen: [CGFloat] = []
+    private var offsetWatch: NSKeyValueObservation?
+    private var commitWatch: CFRunLoopObserver?
+
+    func add(_ mark: ChatPlaceMarkView) { marks.add(mark) }
+
+    func attach(_ scroll: UIScrollView) {
+        guard self.scroll !== scroll else { return }
+        detach()
+        self.scroll = scroll
+        offsetWatch = scroll.observe(\.contentOffset) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.scrolled() }
+        }
+        // Just before Core Animation commits (its observer is 2000000).
+        let watch = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_000) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.settle() }
+            }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+        commitWatch = watch
+    }
+
+    func detach() {
+        offsetWatch?.invalidate()
+        offsetWatch = nil
+        if let commitWatch { CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitWatch, .commonModes) }
+        commitWatch = nil
+        scroll = nil
+        held = []
+    }
+
+    /// Forget the place: the chat is about to scroll on purpose.
+    func release() {
+        held = []
+        arrival = nil
+    }
+
+    /// The geometry says a reader who was not following has reached the
+    /// end. It is read before the place is put back, so content folding
+    /// above them reads the same: `arrived` runs after the next settle, and
+    /// only if the end is still within reach.
+    func whenSettled(_ arrived: @escaping () -> Void) {
+        arrival = arrived
+        // A turn of the run loop, in case this one has already settled.
+        DispatchQueue.main.async {}
+    }
+
+    /// Put the newest on the lower edge.
+    func toEnd() {
+        guard let scroll else { return }
+        // Again while the rows it lands on grow the content under it.
+        for _ in 0..<4 {
+            let height = scroll.contentSize.height
+            move(to: height)
+            scroll.layoutIfNeeded()
+            if scroll.contentSize.height == height { break }
+        }
+    }
+
+    /// Whether the person is moving the chat: a finger or its fling.
+    var moving: Bool {
+        if touchedInTest { return true }
+        guard let scroll else { return false }
+        return scroll.isTracking || scroll.isDragging || scroll.isDecelerating
+    }
+
+    private func scrolled() {
+        guard !correcting, measure() == shape else { return }
+        capture()
+    }
+
+    private func confirmArrival() {
+        guard let arrived = arrival, let scroll else { return }
+        arrival = nil
+        let gap = scroll.contentSize.height + scroll.adjustedContentInset.bottom
+            - (scroll.contentOffset.y + scroll.bounds.height)
+        guard gap <= CommChat.bottomSlack else { return }
+        DispatchQueue.main.async { arrived() }
+    }
+
+    private func settle() {
+        guard let scroll, scroll.window != nil else { return }
+        defer { confirmArrival() }
+        guard reading(), !held.isEmpty else {
+            let now = [scroll.contentSize.height, scroll.bounds.height,
+                       scroll.contentOffset.y, top(of: scroll)]
+            if held.isEmpty || now != seen {
+                capture()
+                seen = now
+            }
+            return
+        }
+        scroll.layoutIfNeeded()
+        if moving {
+            let now = measure()
+            let shifted = (now.anchor - shape.anchor) + (now.top - shape.top)
+            if now != shape, abs(shifted) > 0.25 { move(to: scroll.contentOffset.y + shifted) }
+            capture()
+            return
+        }
+        // A lazy stack may rebuild rows as the offset moves: try again until
+        // the held message stands where it stood.
+        for _ in 0..<4 {
+            guard let kept = anchorMark() else {
+                // Its row was dropped by a jump: go back to where we were.
+                move(to: offset)
+                scroll.layoutIfNeeded()
+                if anchorMark() == nil { break }
+                continue
+            }
+            let moved = top(of: kept.mark) - kept.y
+            guard abs(moved) > 0.25 else { break }
+            let wanted = scroll.contentOffset.y + moved
+            let got = move(to: wanted)
+            scroll.layoutIfNeeded()
+            // No room to correct near an end: hold what was possible.
+            if abs(got - wanted) > 0.25 {
+                capture()
+                return
+            }
+        }
+        if anchorMark() == nil {
+            capture()
+            return
+        }
+        shape = measure()
+        offset = scroll.contentOffset.y
+    }
+
+    @discardableResult
+    private func move(to y: CGFloat) -> CGFloat {
+        guard let scroll else { return y }
+        let start = -scroll.adjustedContentInset.top
+        let end = max(start, scroll.contentSize.height + scroll.adjustedContentInset.bottom
+                      - scroll.bounds.height)
+        let to = min(end, max(start, y))
+        correcting = true
+        scroll.contentOffset = CGPoint(x: scroll.contentOffset.x, y: to)
+        correcting = false
+        return to
+    }
+
+    private func live() -> [ChatPlaceMarkView] {
+        guard let scroll else { return [] }
+        return marks.allObjects.filter { $0.window != nil && $0.isDescendant(of: scroll) }
+    }
+
+    private func anchorMark() -> (mark: ChatPlaceMarkView, y: CGFloat)? {
+        let marks = live()
+        for kept in held {
+            if let mark = marks.first(where: { $0.id == kept.id }) { return (mark, kept.y) }
+        }
+        return nil
+    }
+
+    /// Hold what is on screen now: the messages from the top of the chat
+    /// down, then the one the top cuts through.
+    private func capture() {
+        guard let scroll else { return }
+        let ceiling = top(of: scroll)
+        let floor = ceiling + scroll.bounds.height
+        let visible = live()
+            .map { (id: $0.id, y: top(of: $0), height: $0.bounds.height) }
+            .filter { $0.y < floor && $0.y + $0.height > ceiling }
+            .sorted { $0.y < $1.y }
+        let ordered = visible.filter { $0.y >= ceiling - 0.5 } + visible.filter { $0.y < ceiling - 0.5 }
+        held = ordered.map { Held(id: $0.id, y: $0.y) }
+        shape = measure()
+        offset = scroll.contentOffset.y
+    }
+
+    private func measure() -> Shape {
+        guard let scroll else { return Shape() }
+        var out = Shape(content: scroll.contentSize.height, frame: scroll.bounds.height,
+                        top: top(of: scroll))
+        if let kept = anchorMark() {
+            out.anchor = kept.mark.convert(kept.mark.bounds, to: scroll).minY
+        }
+        return out
+    }
+
+    /// A view's top on the page: in the outermost view a controller owns, so
+    /// a sheet being dragged moves the whole page and is never fought.
+    private func top(of view: UIView) -> CGFloat {
+        var page: UIView?
+        var next: UIView? = scroll
+        while let at = next {
+            if at.next is UIViewController { page = at }
+            next = at.superview
+        }
+        // The scroll view's own bounds move with its offset: ask its parent.
+        if view === scroll, let parent = view.superview {
+            return parent.convert(view.frame, to: page).minY
+        }
+        return view.convert(view.bounds, to: page).minY
+    }
+}
+
+/// Behind the button over a scrolled-up chat: what it says and what it does,
+/// for the hosted tests, which have no accessibility tree to ask.
+final class ChatPillMarkView: UIView {
+    var spoken = ""
+    var press: () -> Void = {}
+}
+
+struct ChatPillMark: UIViewRepresentable {
+    let spoken: String
+    let press: () -> Void
+
+    func makeUIView(context: Context) -> ChatPillMarkView {
+        let view = ChatPillMarkView()
+        view.isUserInteractionEnabled = false
+        updateUIView(view, context: context)
+        return view
+    }
+
+    func updateUIView(_ view: ChatPillMarkView, context: Context) {
+        view.spoken = spoken
+        view.press = press
+    }
+}
+
+/// Behind one message: where it is on screen. Takes no press.
+final class ChatPlaceMarkView: UIView {
+    var id = 0
+}
+
+struct ChatPlaceMark: UIViewRepresentable {
+    let id: Int
+    let keeper: ChatPlaceKeeper
+
+    func makeUIView(context: Context) -> ChatPlaceMarkView {
+        let view = ChatPlaceMarkView()
+        view.isUserInteractionEnabled = false
+        view.id = id
+        keeper.add(view)
+        return view
+    }
+
+    func updateUIView(_ view: ChatPlaceMarkView, context: Context) {
+        view.id = id
+        keeper.add(view)
+    }
+}
+
+/// Inside the chat's scroll content: hands the keeper its scroll view.
+struct ChatPlaceProbe: UIViewRepresentable {
+    let keeper: ChatPlaceKeeper
+
+    final class View: UIView {
+        var keeper: ChatPlaceKeeper?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { keeper?.detach() } else { join() }
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            join()
+        }
+        private func join() {
+            guard window != nil else { return }
+            var next = superview
+            while let at = next {
+                if let scroll = at as? UIScrollView {
+                    keeper?.attach(scroll)
+                    return
+                }
+                next = at.superview
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> View {
+        let view = View()
+        view.isUserInteractionEnabled = false
+        view.keeper = keeper
+        return view
+    }
+
+    func updateUIView(_ view: View, context: Context) { view.setNeedsLayout() }
 }
 
 /// The chat's colours: the cyber cursor's green (`CyberLook.cursorHex` on

@@ -158,6 +158,13 @@ final class CommChatFeed: ObservableObject {
         store(log, session)
     }
 
+    /// Tests: the link to the Mac, as two failed reads or a good one set it.
+    func adoptLink(down: Bool, session: String) {
+        var log = self.log(session)
+        log.linkDown = down
+        store(log, session)
+    }
+
     /// Tests: forget a session's journal, its echoes and its adoption.
     func forget(_ session: String) {
         adopted.remove(session)
@@ -588,6 +595,8 @@ struct MissionChatPane: View {
     /// observed — a scroll that leaves or reaches the bottom redraws the
     /// pill (`CommNewPill`), never the conversation.
     @State private var reader = CommReader()
+    /// Holds what a scrolled-up reader sees where it is (`CommPlaceKeeper`).
+    @State private var keeper = CommPlaceKeeper()
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
     @State private var shown = CommChat.shownAtFirst
@@ -704,6 +713,9 @@ struct MissionChatPane: View {
                 Task { @MainActor in await feed.pull(sid, client: client) }
             }
             messages(bubbles, echoes)
+                // Over the chat's lower edge, taking no height, and above the
+                // dock, never on it.
+                .overlay(alignment: .bottom) { CommNewPill(reader: reader) }
                 .background {
                     // The empty chat: a quiet matrix rain behind the welcome.
                     if log.loaded, bubbles.isEmpty, echoes.isEmpty {
@@ -712,7 +724,6 @@ struct MissionChatPane: View {
                 }
                 // No veil (13 Dec 2026): a conversation already held shows at
                 // once at its newest message; a cold read is one quiet row.
-            CommNewPill(reader: reader)
             if let answers, permissions.isEmpty, questions.isEmpty {
                 answerBars(answers)
             }
@@ -900,7 +911,9 @@ struct MissionChatPane: View {
                     // Only the newest bubbles are drawn, and none until the
                     // first read has landed: the chat opens on its newest
                     // message instead of scrolling down through each page.
-                    let start = CommChat.firstShown(count: bubbles.count, shown: shown)
+                    let start = CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                                    heldFrom: reader.heldFrom)
+                    let _ = reader.drew(from: bubbles.indices.contains(start) ? bubbles[start].id : nil)
                     let edgedId = CommChat.edged(bubbles, baseline: log.baseline)
                     if log.loaded, start > 0 {
                         earlierButton(hidden: start) { showEarlier(bubbles, proxy) }
@@ -942,6 +955,7 @@ struct MissionChatPane: View {
                             .background(bubble.role == .person || bubble.role == .agent
                                 ? AnyView(CommRangeMark(id: bubble.id, selection: selection))
                                 : AnyView(EmptyView()))
+                            .background(CommPlaceMark(keeper: keeper))
                             .id(bubble.id)
                             if bubble.role == .agent, let receipt = receipts[bubble.id],
                                !(open && bubble.id > lastAskId) {
@@ -982,12 +996,14 @@ struct MissionChatPane: View {
                 .padding(.vertical, 14)
                 .frame(maxWidth: 860)
                 .frame(maxWidth: .infinity)
+                .background(CommPlaceProbe(keeper: keeper))
             }
             .defaultScrollAnchor(.bottom)
             // Scrolling up to the top loads the earlier messages (macOS 15
             // and later); *Show earlier* stays the way before that.
             .modifier(CommLoadsAtTop(hidden: log.loaded
-                                         && CommChat.firstShown(count: bubbles.count, shown: shown) > 0) {
+                                         && CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                                                heldFrom: reader.heldFrom) > 0) {
                 showEarlier(bubbles, proxy)
             })
             // Content growing under a reader at the bottom — an answer
@@ -995,13 +1011,14 @@ struct MissionChatPane: View {
             // an eased scroll restarted every 83 ms never finished and fought
             // the reveal. A new message still glides (`bubbles.last` below).
             .modifier(CommFollowsBottom(atBottom: reader.atBottomBinding,
-                                        unseen: reader.unseenBinding) {
+                                        unseen: reader.unseenBinding, keeper: keeper) {
                 withTransaction(Transaction(animation: nil)) {
                     proxy.scrollTo(Self.foot, anchor: .bottom)
                 }
             })
             .onAppear {
                 bindSelection()
+                keeper.reading = { [reader] in !reader.atBottom }
                 proxy.scrollTo(Self.foot, anchor: .bottom)
                 reader.snapToFoot = {
                     withTransaction(Transaction(animation: nil)) {
@@ -1010,6 +1027,8 @@ struct MissionChatPane: View {
                 }
                 // The pill's press: to the newest message, gliding.
                 reader.jump = {
+                    keeper.release()
+                    reader.reached()
                     Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
                         proxy.scrollTo(Self.foot, anchor: .bottom)
                     }
@@ -1026,6 +1045,8 @@ struct MissionChatPane: View {
                 selection.reset()
                 bindSelection()
                 shown = CommChat.shownAtFirst
+                keeper.release()
+                reader.reached()
                 proxy.scrollTo(Self.foot, anchor: .bottom)
             }
             .onChange(of: bubbles.last?.lastSeq) { old, new in
@@ -1037,11 +1058,14 @@ struct MissionChatPane: View {
                         proxy.scrollTo(Self.foot, anchor: .bottom)
                     }
                 } else {
-                    reader.unseen += 1
+                    reader.unseen += CommChat.arrivals(bubbles, after: old ?? 0)
                 }
             }
             .onChange(of: echoes.count) { old, new in
                 guard new > old else { return }
+                // Their own message: go to it, wherever they were.
+                keeper.release()
+                reader.reached()
                 Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
                     proxy.scrollTo(Self.foot, anchor: .bottom)
                 }
@@ -1337,11 +1361,18 @@ struct MissionChatPane: View {
     /// reader's place: the bubble that was on top stays on top, the earlier
     /// ones above it. The button's press and the scroll to the top share it.
     private func showEarlier(_ bubbles: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
-        let start = CommChat.firstShown(count: bubbles.count, shown: shown)
+        let start = CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                        heldFrom: reader.heldFrom)
         guard start > 0 else { return }
         let keep = bubbles[start].id
         shown = bubbles.count - start + CommChat.shownPerPress
-        DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
+        // The hold moves back with it.
+        reader.showEarlier(from: bubbles[max(0, start - CommChat.shownPerPress)].id)
+        // macOS 15 draws every row, so the keeper holds the place exactly;
+        // the lazy column before it has to be scrolled there.
+        if #unavailable(macOS 15) {
+            DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
+        }
     }
 
     /// The id of the last bubble of the agent run `index` belongs to, and
@@ -1728,8 +1759,24 @@ private struct CommAskDock<Content: View>: View {
 /// `CommNewPill` watches it.
 @MainActor
 final class CommReader: ObservableObject {
-    @Published var atBottom = true
+    @Published var atBottom = true {
+        didSet {
+            // Leaving the bottom holds the first drawn bubble; reaching it
+            // lets go, and the next redraw trims above a reader at the foot.
+            if atBottom != oldValue { heldFrom = atBottom ? nil : drawnFirst }
+        }
+    }
     @Published var unseen = 0
+    /// The bubble the drawn window is held at, and the first one last drawn:
+    /// plain fields, so setting them redraws nothing.
+    private(set) var heldFrom: Int?
+    private var drawnFirst: Int?
+
+    func drew(from id: Int?) { drawnFirst = id }
+
+    func showEarlier(from id: Int) {
+        if !atBottom { heldFrom = id }
+    }
     /// Scroll to the newest message (set by the pane's scroll reader).
     var jump: (() -> Void)?
     /// Scroll to the newest message without animation (the dock's height moved).
@@ -1753,18 +1800,23 @@ final class CommReader: ObservableObject {
     }
 }
 
-/// "↓ n new" under a reader scrolled up while messages arrived; nothing
-/// otherwise. Its own view so the reader's place redraws it alone.
+/// The button over the lower edge of a chat scrolled up: "↓ Newest", or
+/// "↓ n new" once messages arrived; nothing at the bottom. Its own view so the
+/// reader's place redraws it alone.
 private struct CommNewPill: View {
     @ObservedObject var reader: CommReader
 
     var body: some View {
-        if !reader.atBottom, reader.unseen > 0 {
+        if !reader.atBottom {
             Button {
+                PanelAnalytics.track("comm_newest_pressed", [
+                    "surface": "mac",
+                    "kind": CommChat.newestKind(unseen: reader.unseen, needsOK: false),
+                ])
                 reader.unseen = 0
                 reader.jump?()
             } label: {
-                Text("↓ \(reader.unseen) new")
+                Text(CommChat.newestLabel(unseen: reader.unseen, needsOK: false))
                     .font(Theme.mono(10, weight: .semibold))
                     .foregroundStyle(Theme.accentInk)
                     .padding(.horizontal, 10)
@@ -1773,8 +1825,8 @@ private struct CommNewPill: View {
             }
             .buttonStyle(.plain)
             .clickable()
-            .padding(.vertical, 4)
-            .accessibilityLabel("Go to the newest messages")
+            .padding(.vertical, 6)
+            .accessibilityLabel(CommChat.newestSpoken(unseen: reader.unseen, needsOK: false))
         }
     }
 }

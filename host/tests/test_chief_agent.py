@@ -152,7 +152,8 @@ async def test_only_lead_agents_on_a_chief_hand_off_may_press_done(
     # No hand-off, the wrong delegate, the Chief Agent himself, a stranger: refused.
     for sid in ("lead-tab", "support-tab", "bob", "someone-else", ""):
         card, detail = await d.chief_done_card(sid, "c1", "done")
-        assert card is None and "hand-off" in detail
+        assert card is None and ("hand-off" in detail
+                                 or "has not handed it" in detail)
     assert press.await_count == 0
     card, detail = await d.chief_done_card("lead-main", "c1", "   ")
     assert card is None and "why" in detail

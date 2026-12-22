@@ -1,0 +1,405 @@
+import SwiftUI
+
+// The new look's two bars. Each keeps a short list of states instead of a new
+// design on every screen. Only the bars' parts are glass; a title is plain
+// words over a fade of the canvas.
+
+/// What stands at the top bar's leading edge.
+enum LookTopLead {
+    case menu(() -> Void)
+    case back(() -> Void)
+    case close(() -> Void)
+}
+
+/// The one thing the top bar says about the fleet.
+struct LookPill {
+    enum Kind: Equatable {
+        case needsYou(Int), clear, notSent(Int), away, notAnswering(String)
+    }
+
+    var kind: Kind
+    let action: () -> Void
+
+    init(kind: Kind, action: @escaping () -> Void) {
+        self.kind = kind
+        self.action = action
+    }
+
+    var words: String {
+        switch kind {
+        case .needsYou(let count):
+            if count <= 0 { return "All clear" }
+            return count == 1 ? "1 needs you" : "\(count) need you"
+        case .clear: return "All clear"
+        case .notSent(let count): return "\(count) not sent"
+        case .away: return "Away, connected"
+        case .notAnswering(let since): return since
+        }
+    }
+
+    var symbol: String {
+        switch kind {
+        case .needsYou(let count): return count > 0 ? "hand.raised.fill" : "checkmark.circle.fill"
+        case .clear: return "checkmark.circle.fill"
+        case .notSent: return "paperplane.fill"
+        case .away: return "antenna.radiowaves.left.and.right"
+        case .notAnswering: return "wifi.slash"
+        }
+    }
+
+    /// Coral only while somebody is waiting.
+    var tint: LookGlassTint {
+        if case .needsYou(let count) = kind, count > 0 { return .needsYou }
+        return .clear
+    }
+
+    var symbolInk: LookColor {
+        switch kind {
+        case .needsYou(let count): return count > 0 ? Look.needsFillInk : Look.accent
+        case .clear, .away: return Look.accent
+        case .notSent, .notAnswering: return Look.warning
+        }
+    }
+}
+
+struct LookPillView: View {
+    let pill: LookPill
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Size.round / 2, style: .continuous)
+        DecryptButton(action: pill.action) {
+            HStack(spacing: 8) {
+                Image(systemName: pill.symbol)
+                    .foregroundStyle(pill.symbolInk)
+                    .accessibilityHidden(true)
+                Text(pill.words)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(pill.tint == .needsYou ? Look.needsFillInk : Look.text)
+            }
+            .lookFont(.detail, .semibold)
+            .padding(.horizontal, 17)
+            .padding(.vertical, 4)
+            .frame(minWidth: Look.Size.target, minHeight: Look.Size.round)
+            .contentShape(shape)
+            .lookGlass(in: shape, tint: pill.tint, interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(pill.words)
+    }
+}
+
+/// A round glass button's description.
+struct LookBarButton: Identifiable {
+    let id: String
+    var symbol: String
+    var label: String
+    let action: () -> Void
+
+    init(id: String, symbol: String, label: String, action: @escaping () -> Void) {
+        self.id = id
+        self.symbol = symbol
+        self.label = label
+        self.action = action
+    }
+}
+
+/// The face of a round bar button: a glyph, or Dark Army's mark.
+struct LookRoundFace: View {
+    /// Nil draws the mark.
+    let symbol: String?
+
+    var body: some View {
+        Group {
+            if let symbol {
+                Image(systemName: symbol)
+                    .lookFont(.strong)
+                    .foregroundStyle(Look.text)
+                    .accessibilityHidden(true)
+            } else {
+                BrandMark(size: 30)
+            }
+        }
+        .padding(6)
+        .frame(minWidth: Look.Size.round, minHeight: Look.Size.round)
+        .contentShape(Circle())
+        .lookGlass(in: Circle(), interactive: true)
+    }
+}
+
+struct LookRoundButton: View {
+    let symbol: String?
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        DecryptButton(action: action) {
+            LookRoundFace(symbol: symbol)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The canvas behind a bar, so words scrolling under it do not fight the
+/// bar's own. Under the top bar it is opaque to the bar's bottom edge and
+/// fades outside it; under the bottom bar it is a soft fade, for the glass to
+/// lie over.
+private struct LookFade: View {
+    static let tail: CGFloat = 24
+
+    let fromTop: Bool
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        let canvas = Look.canvas.color(in: environment)
+        Group {
+            if fromTop {
+                Rectangle()
+                    .fill(canvas)
+                    .ignoresSafeArea()
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(colors: [canvas, canvas.opacity(0)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.tail)
+                            .offset(y: Self.tail)
+                    }
+            } else {
+                LinearGradient(stops: [.init(color: canvas, location: 0),
+                                       .init(color: canvas.opacity(0.95), location: 0.8),
+                                       .init(color: canvas.opacity(0), location: 1)],
+                               startPoint: .bottom, endPoint: .top)
+                    .ignoresSafeArea()
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct LookTopBar: View {
+    static let verticalPadding: CGFloat = 4
+
+    private let lead: LookTopLead
+    private let title: String?
+    private let detail: String?
+    private let pill: LookPill?
+    private let buttons: [LookBarButton]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(lead: LookTopLead, title: String? = nil, detail: String? = nil,
+         pill: LookPill? = nil, buttons: [LookBarButton] = []) {
+        self.lead = lead
+        self.title = title
+        self.detail = detail
+        self.pill = pill
+        self.buttons = buttons
+    }
+
+    private var stacked: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    var body: some View {
+        LookGlassGroup(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    leadButton
+                    heading
+                    Spacer(minLength: 0)
+                    if !stacked, let pill { LookPillView(pill: pill) }
+                    ForEach(buttons) { button in
+                        LookRoundButton(symbol: button.symbol, label: button.label,
+                                        action: button.action)
+                    }
+                }
+                if stacked, let pill { LookPillView(pill: pill) }
+            }
+        }
+        .padding(.horizontal, Look.Size.edge)
+        .padding(.vertical, Self.verticalPadding)
+    }
+
+    private var leadButton: some View {
+        switch lead {
+        case .menu(let action):
+            return LookRoundButton(symbol: nil, label: "Menu", action: action)
+        case .back(let action):
+            return LookRoundButton(symbol: "chevron.left", label: "Back", action: action)
+        case .close(let action):
+            return LookRoundButton(symbol: "xmark", label: "Close", action: action)
+        }
+    }
+
+    @ViewBuilder
+    private var heading: some View {
+        if title != nil || detail != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                if let title {
+                    Text(title)
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                if let detail {
+                    Text(detail)
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+/// What the action bar holds.
+enum LookBarState {
+    case verbs(main: LookVerb?, second: LookVerb? = nil, more: [LookVerb] = [])
+    case holding(words: String, since: Date, undo: () -> Void)
+    case waiting(words: String, symbol: String? = nil)
+    case refused(words: String, retry: LookVerb? = nil)
+    case answers([LookOption], chosen: String?, pick: (LookOption) -> Void)
+
+    /// Which state this is, for the fade between two of them.
+    var kind: String {
+        switch self {
+        case .verbs: return "verbs"
+        case .holding: return "holding"
+        case .waiting: return "waiting"
+        case .refused: return "refused"
+        case .answers: return "answers"
+        }
+    }
+}
+
+/// The floating glass shell the action bar, and later the message field,
+/// stand in. It keeps its place whatever it holds.
+struct LookBarShell<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity)
+            .padding(9)
+            .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.bar, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 4)
+    }
+}
+
+struct LookActionBar: View {
+    private let state: LookBarState
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(state: LookBarState) {
+        self.state = state
+    }
+
+    var body: some View {
+        LookBarShell {
+            content
+                .transition(.opacity)
+                .animation(Motion.animation(.easeInOut(duration: 0.2), reduced: reduceMotion),
+                           value: state.kind)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch state {
+        case .verbs(let main, let second, let more):
+            verbs(main: main, second: second, more: more)
+        case .holding(let words, let since, let undo):
+            LookUndoBar(words: words, since: since, undo: undo)
+        case .waiting(let words, let symbol):
+            line(words: words, symbol: symbol, ink: Look.text)
+                .frame(minHeight: Look.Size.main)
+        case .refused(let words, let retry):
+            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize || retry == nil) {
+                line(words: words, symbol: "exclamationmark.triangle.fill", ink: Look.warning)
+                    .frame(minHeight: Look.Size.main)
+                if let retry { LookVerbButton(verb: retry) }
+            }
+        case .answers(let options, let chosen, let pick):
+            VStack(spacing: 8) {
+                ForEach(options) { option in
+                    LookOptionButton(option: option,
+                                     look: LookOptionButton.look(of: option, in: options,
+                                                                 chosen: chosen),
+                                     checked: chosen == option.id) { pick(option) }
+                }
+            }
+        }
+    }
+
+    private func line(words: String, symbol: String?, ink: LookColor) -> some View {
+        HStack(spacing: 8) {
+            // At the largest sizes the glyph would take the words' width.
+            if let symbol, !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: symbol)
+                    .accessibilityHidden(true)
+            }
+            Text(words)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .lookFont(.strong)
+        .foregroundStyle(ink)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The main verb fills the width; a second one sits beside it, and under
+    /// it at the largest text sizes; the rest wait behind one round button.
+    private func verbs(main: LookVerb?, second: LookVerb?, more: [LookVerb]) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize) {
+                if let main { LookVerbButton(verb: main, wide: true) }
+                if let second { LookVerbButton(verb: second, wide: main == nil) }
+            }
+            .frame(maxWidth: .infinity)
+            if !more.isEmpty { moreMenu(more) }
+        }
+    }
+
+    private func moreMenu(_ more: [LookVerb]) -> some View {
+        Menu {
+            ForEach(more) { verb in
+                DecryptButton(role: verb.role == .destructive ? .destructive : nil,
+                              action: verb.action) {
+                    Label(verb.title, systemImage: verb.symbol ?? "circle")
+                }
+                .accessibilityLabel(verb.spoken ?? verb.title)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .accessibilityHidden(true)
+                .lookFont(.strong)
+                .foregroundStyle(Look.text)
+                .frame(minWidth: Look.Size.main, minHeight: Look.Size.main)
+                .background(Circle().fill(Look.glassFill))
+                .lookContrastEdge(Circle())
+                .contentShape(Circle())
+        }
+        .accessibilityLabel("More")
+    }
+}
+
+extension View {
+    /// The page's two bars, as safe-area insets over its scrolling content.
+    func lookBars<Top: View, Bottom: View>(@ViewBuilder top: () -> Top,
+                                           @ViewBuilder bottom: () -> Bottom) -> some View {
+        let topBar = top()
+        let bottomBar = bottom()
+        return safeAreaInset(edge: .top, spacing: 0) {
+            topBar.background(LookFade(fromTop: true))
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomBar.background(LookFade(fromTop: false))
+        }
+    }
+}
