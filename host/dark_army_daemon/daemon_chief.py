@@ -373,6 +373,22 @@ class ChiefMixin:
             pool.append({"tab": tab, "session_id": sid,
                          "label": self._delegate_name(
                              sid, str(t.get("name") or ""), f"tab {tab}")})
+        # No two tabs answer to one name. A face a row is wearing now
+        # (`_nicknames_shown`) claims first; a duplicate after it (a stored
+        # face on a tab Dark Army cannot see) takes the person's name for
+        # the tab, else its id.
+        custom = {str(t.get("id") or ""): str(t.get("name") or "").strip()
+                  for t in snap.get("tabs") or []}
+        custom["main"] = str(snap.get("main_name") or "").strip()
+        shown = self.__dict__.get("_nicknames_shown") or {}
+        seen: set = set()
+        for p in sorted(pool, key=lambda p: not shown.get(p["session_id"])):
+            if p["label"].lower() in seen:
+                own = custom.get(p["tab"], "")
+                p["label"] = (own if own and own.lower() not in seen
+                              else "main tab" if p["tab"] == "main"
+                              else f"tab {p['tab']}")
+            seen.add(p["label"].lower())
         return pool
 
     def _delegate_name(self, sid: str, custom: str, fallback: str) -> str:
@@ -545,6 +561,14 @@ class ChiefMixin:
             words = "waiting on a permission prompt"
         elif sid and self._delegate_limit_stopped(sid):
             words = "stopped on its usage limit"
+        elif (sid not in self._session_states
+              and sid not in self._reconciled_categories()):
+            # No row to read: opening, or open and saying nothing. Never
+            # "working", and not free until its row is back.
+            opened = self._delegate_opened_at(entry["tab"])
+            words = ("starting"
+                     if time.time() - opened < chief.DELIVERY_WAIT_SECONDS
+                     else "idle, not reporting yet")
         elif self._delegate_ready(sid):
             words = "free"
         elif self._delegate_parked(sid):
@@ -556,6 +580,17 @@ class ChiefMixin:
         if waiting:
             words += f", {waiting} waiting"
         return words
+
+    def _delegate_opened_at(self, tab: str) -> float:
+        """When tab `tab`'s terminal was opened, off the record; 0 unknown."""
+        record = self.__dict__.get("_mission") or {}
+        if tab != "main":
+            record = next((e for e in self._mission_extras()
+                           if str(e.get("id") or "") == tab), {})
+        try:
+            return float(record.get("opened_at") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
 
     def _delegate_states(self, target: str) -> str:
         """`chief.lead_states_line` for every tab `target` names."""

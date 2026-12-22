@@ -563,8 +563,8 @@ snapshot as `done_clear_token` beside `counts["done"]`, from **one** store
 read. `api_server` validates the digest's shape (64 lowercase hex) before the
 daemon sees it. Panel side: `BulkClearDoneTests.swift`. The phone is a second
 surface of the same `board_clear_done` / count+token pair, armed once then
-confirmed (not the panel's two confirmations), drawn absent against a Mac that
-does not publish `clear_done_writable`.
+confirmed, drawn absent against a Mac that
+does not publish `clear_done_writable`. One project: `docs/card-worktrees.md`.
 
 **Prepare writes a card's fields from plain words** (`card_prepare.py`),
 `session_title.py`'s pattern with two departures: its **cwd is an empty folder

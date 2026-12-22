@@ -3,7 +3,7 @@ import SwiftUI
 /// The board's **Live** group (`board.live`, docs/deploy.md *Live*): the last
 /// stage of a card's road. A merged Done card whose merge reached the remote
 /// lands here for `days` days, then drops out on its own; **Clear** retires
-/// every card shown at once. The daemon decides membership; this draws it.
+/// one project's rows, or every project's, and deletes no card. The daemon decides membership; this draws it.
 /// The model and its words are in `DeployGroup.swift`, shared with the phone.
 struct LiveGroupView: View {
     let client: DaemonClient
@@ -12,13 +12,18 @@ struct LiveGroupView: View {
     var onCard: (String) -> Void = { _ in }
 
     @State private var folded = false
-    @State private var armed = false
+    /// The armed button: a project's root, or `every`.
+    @State private var armed: String?
+    private static let every = "*every*"
     @State private var sending = false
     @State private var report = ""
 
     private var live: LiveGroup { feed.board.live }
     private var shown: [LiveCard] {
         live.cards.filter { state.showsProject($0.project) }
+    }
+    private var scopes: [LiveScope] {
+        live.scopes.filter { state.showsProject($0.project) }
     }
 
     var body: some View {
@@ -36,7 +41,8 @@ struct LiveGroupView: View {
             }
             .padding(.bottom, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .onChange(of: shown.map(\.id)) { _, _ in armed = false }
+            .onChange(of: live.cards.map(\.id)) { _, _ in armed = nil }
+            .onChange(of: scopes) { _, _ in armed = nil }
         }
     }
 
@@ -66,17 +72,26 @@ struct LiveGroupView: View {
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if !folded {
-                HStack(spacing: 8) {
-                    Button(LiveRules.clearLabel(count: shown.count, armed: armed)) {
-                        if armed { clearAll() } else { armed = true }
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(scopes) { scope in
+                        clearRow(scope.root, root: scope.root,
+                                 label: LiveRules.clearProjectLabel(
+                                    DoneScopeMenu.name(
+                                        scope.project, root: scope.root,
+                                        among: live.scopes.map {
+                                            ($0.project, $0.root)
+                                        }),
+                                    count: scope.count,
+                                    armed: armed == scope.root))
                     }
-                    .buttonStyle(AlarmOutline(color: Theme.accent))
-                    .clickable()
-                    .disabled(sending)
-                    if armed {
-                        Button("Cancel") { armed = false }
-                            .buttonStyle(AlarmOutline(variant: .quiet))
-                            .clickable()
+                    clearRow(Self.every, root: nil,
+                             label: LiveRules.clearEveryLabel(
+                                count: live.cards.count,
+                                armed: armed == Self.every))
+                    if armed != nil {
+                        Text("No card is deleted.")
+                            .font(Theme.prose(10))
+                            .foregroundStyle(Theme.muted)
                     }
                 }
                 .padding(.top, 10)
@@ -96,6 +111,24 @@ struct LiveGroupView: View {
         .background(Theme.bar)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+    }
+
+    /// One armed-then-confirmed clear.
+    private func clearRow(_ id: String, root: String?,
+                          label: String) -> some View {
+        HStack(spacing: 8) {
+            Button(label) {
+                if armed == id { clear(root: root) } else { armed = id }
+            }
+            .buttonStyle(AlarmOutline(color: Theme.accent))
+            .clickable()
+            .disabled(sending)
+            if armed == id {
+                Button("Cancel") { armed = nil }
+                    .buttonStyle(AlarmOutline(variant: .quiet))
+                    .clickable()
+            }
         }
     }
 
@@ -126,12 +159,12 @@ struct LiveGroupView: View {
         .accessibilityLabel("\(card.title), live, \(card.project)")
     }
 
-    private func clearAll() {
-        armed = false
+    private func clear(root: String?) {
+        armed = nil
         sending = true
         report = ""
         Task { @MainActor in
-            let result = await client.clearLive()
+            let result = await client.clearLive(root: root)
             sending = false
             report = result.detail
             await client.refresh()

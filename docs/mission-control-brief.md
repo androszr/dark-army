@@ -302,6 +302,13 @@ So:
   hand-off) — `dark_army_handoff_action`, `action: "unqueue"`, the card's
   id; only a card waiting in the start queue; a refusal is one line, no
   retry.
+- **"Clear done for X", "clear Live for X"** (on the Chief Agent's
+  hand-off) — `dark_army_handoff_action` with the project's folder in
+  `root` and the person's words quoted in `persons_word`: "clear done for X"
+  is `delete_done` (deletes for good; call it once, then again with the
+  `expected_count` and `expected_token` the refusal gives), "clear Live for
+  X" is `hide_live` (only hides). Never guess which of the two was meant:
+  ask.
 - **"Remove these cards", "re-rank", "change their priority"** — call
   `dark_army_tidy_cards` with the card ids to remove and a map of card id
   to new score (0 to 100), in one call where the list fits. It touches only
