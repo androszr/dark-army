@@ -53,7 +53,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import (background_watch, bearings, board_queue, chief, identity,
+from . import (background_watch, bearings, board_queue, chat_names, chief, identity,
                limit_resume, live_activity, mission, paths, session_io)
 from .board import LIVE_RUN_STATES
 
@@ -99,6 +99,8 @@ READY_MERGE_REFUSAL = (
     "with no Review & merge under way")
 #: Lines for him kept while he is away, newest.
 MAX_HELD_NOTES = 10
+#: Card names read for the queue's words that are kept in memory.
+MAX_CARD_NAMES = 500
 #: The classes of a briefing line, most pressing first, and what the diary
 #: calls a briefing each one made due.
 _CLASS_ORDER = ("now", "soon", "digest", "ride")
@@ -1806,17 +1808,19 @@ class ChiefMixin:
             asks = [a for a in self._chief_state().get("open_asks") or []
                     if a.get("source") == "delegate"
                     and str(a.get("target") or "mission") == target]
+            shown = self._queue_shown()
             if named is not None:
                 # The named tab's own question, else one whose asker is gone.
                 own = [a for a in asks
                        if a.get("session_id") == named["session_id"]]
-                answered = chief.match_question(own, quote)
+                answered = chief.match_question(own, quote, shown)
                 if answered is None:
                     answered = chief.match_question(
                         [a for a in asks if a.get("gone")
-                         or a.get("session_id") not in here], quote)
+                         or a.get("session_id") not in here], quote,
+                        shown)
             else:
-                answered = chief.match_question(asks, quote)
+                answered = chief.match_question(asks, quote, shown)
             if answered is None:
                 return False, CHIEF_NO_QUESTION_REFUSAL
             if not tab:
@@ -2459,6 +2463,7 @@ class ChiefMixin:
             self._queue_count_withdrawn("overflow")
         self._queue_save()
         self._notify_board()
+        self._queue_names_due()
         if replaced:
             return
         try:
@@ -2611,12 +2616,13 @@ class ChiefMixin:
             if not said or not live:
                 continue
             who = live[0].get("who", "")
+            shown = self._queue_shown()
             for quote, why in said:
                 if not why:
                     self._chief_tell(chief.not_withdrawn_line(
                         who, "it gave no reason"))
                     continue
-                hit = chief.match_question(live, quote)
+                hit = chief.match_question(live, quote, shown)
                 if hit is None:
                     self._chief_tell(chief.not_withdrawn_line(
                         who, "several are open and it did not say which"
@@ -2927,6 +2933,197 @@ class ChiefMixin:
         return True, datetime.fromtimestamp(until).astimezone().isoformat(
             timespec="minutes")
 
+    # --- card names in the queue's words (`chat_names`) --------------------
+
+    def _card_names_read_map(self) -> dict:
+        """`{code: card | False (two share it) | None (no card)}`, the cards
+        read from the store. Read with `get` from the loop and the executor;
+        written only by `_card_names_keep`."""
+        return self.__dict__.setdefault("_card_names_read", {})
+
+    def _card_names_keep(self, wanted: list, found) -> None:
+        """Remember one store read. Either thread."""
+        found = found if isinstance(found, dict) else {}
+        with self.__dict__.setdefault("_card_names_lock", threading.Lock()):
+            read = self._card_names_read_map()
+            for code in wanted:
+                read[code] = (found[code] or False) if code in found else None
+            while len(read) > MAX_CARD_NAMES:
+                del read[next(iter(read))]
+
+    def _card_finder(self):
+        """`code -> {"id", "title", "summary"}`, `False` for a code two cards
+        share or None for an unknown one, from memory only: the published
+        board, then the cards read earlier. Built on the loop (the
+        board is copied), so the chat's shape may call it on the executor."""
+        board = {str(c.get("id") or ""): c for c in self._board_cards()}
+        starts: dict = {}
+        for cid, card in board.items():
+            starts.setdefault(cid[:8], []).append(card)
+        read = self._card_names_read_map()
+
+        def find(code):
+            known = read.get(code)
+            if known is False:                  # two cards share it
+                return False
+            if code in board:
+                return board[code]
+            hits = starts.get(code) if len(code) == 8 else None
+            if hits:
+                return hits[0] if len(hits) == 1 else False
+            return known
+
+        return find
+
+    def _card_titles(self, find=None):
+        """`code -> title` or None, the lookup `chat_names` takes. The first
+        title shown for a card is its name for this run: the apps read a chat
+        turn once and keep its words, and find its buttons by comparing them
+        with the queue's, so a rename must not move one of the two. A code
+        known to be shared is never named, whatever it showed before."""
+        find = find or self._card_finder()
+        shown = self.__dict__.setdefault("_card_titles_shown", {})
+
+        def title_of(code):
+            card = find(code)
+            if card is False:
+                return None
+            held = shown.get(code)
+            if held:
+                return held
+            card = card or {}
+            title = chat_names.plain_title(card.get("title"))
+            if not title:
+                return None
+            title = shown.setdefault(str(card.get("id") or code), title)
+            return shown.setdefault(code, title)
+
+        return title_of
+
+    def _chat_card_names(self, fresh: list):
+        """The chat shape's lookup, built on the loop and **called on the
+        executor**: a code not yet read is read from the store before it is
+        answered, so the first words a chat hands out are final. Each card
+        found is appended to `fresh`, for the board to be published."""
+        title_of = self._card_titles()
+        store = self._board
+        read = self._card_names_read_map()
+
+        def chat_title(code):
+            if store is not None and code not in read:
+                try:
+                    found = store.cards_by_codes([code])
+                except Exception:
+                    logger.warning("could not read a chat's card name",
+                                   exc_info=True)
+                else:
+                    self._card_names_keep([code], found)
+                    if code in found:       # a name, or that two share it
+                        fresh.append(code)
+            return title_of(code)
+
+        return chat_title
+
+    def _queue_shown(self):
+        """A stored question's words as they read on screen."""
+        title_of = self._card_titles()
+        return lambda words: chat_names.card_names(words, title_of)
+
+    @staticmethod
+    def _queue_item_texts(item: dict) -> tuple:
+        """`(question words, option words, other words)` of one item."""
+        parts = item.get("questions") or []
+        asked = [item.get("question")] + [p.get("question") for p in parts]
+        options = [o.get(k) for p in [item, *parts]
+                   for o in p.get("options") or [] for k in ("label", "detail")]
+        return asked, options, [item.get("about")] + [
+            p.get("header") for p in parts]
+
+    def _queue_codes_unread(self) -> list:
+        read = self.__dict__.get("_card_names_read") or {}
+        wanted: dict = {}
+        for item in self._chief_state().get("open_asks") or []:
+            asked, options, other = self._queue_item_texts(item)
+            codes = chat_names.codes_in(*asked, *options, *other)
+            if item.get("card_id"):
+                codes.append(str(item["card_id"]))
+            # A card on the board names its code already; the store is still
+            # asked, for it alone knows of a second card off the board.
+            wanted.update((c, True) for c in codes if c not in read)
+        return list(wanted)
+
+    def _queue_names_due(self) -> None:
+        """Read the cards a new item names, off the loop. Without a loop the
+        Chief Agent's next pass does it."""
+        if self._board is None or not self._queue_codes_unread():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(self._queue_names_read())
+        tasks = self.__dict__.setdefault("_queue_name_tasks", set())
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    async def _queue_names_read(self) -> None:
+        """Each code once, from the store on the executor; a name the board
+        did not have publishes the board again."""
+        if self._board is None:
+            return
+        wanted = self._queue_codes_unread()
+        if not wanted:
+            return
+        find = self._card_finder()
+        before = {c: (find(c) or {}).get("title") for c in wanted}
+        try:
+            found = await self._board_call("cards_by_codes", wanted)
+        except Exception:
+            logger.warning("could not read the queue's card names",
+                           exc_info=True)
+            return
+        self._card_names_keep(wanted, found)
+        find = self._card_finder()
+        if any((find(c) or {}).get("title") != before[c] for c in wanted):
+            await self._publish_board()
+
+    def _queue_named(self, item: dict, find) -> dict:
+        """A copy of `item` as it reads on screen: card codes as names, and
+        `about` as the card's name and what it is about. The stored item is
+        never changed."""
+        title_of = self._card_titles(find)
+
+        def said(words):
+            return chat_names.card_names(words, title_of)
+
+        def choices(options):
+            return [{**o, **{k: said(o[k]) for k in ("label", "detail")
+                             if k in o}} for o in options or []]
+
+        asked, options, other = self._queue_item_texts(item)
+        codes = chat_names.codes_in(*asked, *options, *other)
+        if item.get("card_id"):
+            codes.insert(0, str(item["card_id"]))
+        about = said(item.get("about"))
+        for code in codes:
+            title = title_of(code)
+            if not title:
+                continue
+            card = find(code) or {}
+            summary = chat_names.plain_title(
+                str(card.get("summary") or "")
+                .replace("**", "").replace("`", ""))
+            sentence = chief._SENTENCE_END_RE.split(summary, 1)[0]
+            about = f"{title}: {said(sentence)}" if sentence else title
+            break
+        return {**item, "question": said(item.get("question")),
+                "about": about, "options": choices(item.get("options")),
+                "questions": [
+                    {**p, "question": said(p.get("question")),
+                     "header": said(p.get("header")),
+                     "options": choices(p.get("options"))}
+                    for p in item.get("questions") or []]}
+
     def chief_asks_snapshot(self) -> list:
         """The wire form, in the order they are drawn (`chief.queue_order`):
         `{id, who, question, about, options, at, lane, source, group,
@@ -2945,7 +3142,9 @@ class ChiefMixin:
                         key=lambda a: (float(snoozed[a.get("id")]),
                                        float(a.get("at") or 0.0)))
         out = []
-        for a in awake + asleep:
+        find = self._card_finder()
+        for stored in awake + asleep:
+            a = self._queue_named(stored, find)
             out.append({"id": str(a.get("id") or ""),
                         "who": str(a.get("who") or ""),
                         "question": str(a.get("question") or ""),
@@ -2974,8 +3173,10 @@ class ChiefMixin:
         Bearings digest."""
         state = self._chief_state()
         snoozed = state.get("snoozed") or {}
-        return chief.queue_order([dict(a) for a in state.get("open_asks") or []
-                                  if a.get("id") not in snoozed])
+        find = self._card_finder()
+        return chief.queue_order(
+            [self._queue_named(a, find) for a in state.get("open_asks") or []
+             if a.get("id") not in snoozed])
 
     def chief_ask_dismiss(self, ask_id: str) -> tuple:
         """The panel's Dismiss, or an answer it typed itself. `(ok, detail)`."""
@@ -3557,6 +3758,7 @@ class ChiefMixin:
         self._queue_cards_sweep(state, now)
         await self._queue_ready_sweep(state)
         self._queue_snooze_sweep(state, now)
+        await self._queue_names_read()
         skip = self._mission_session_ids() | ({bob} if bob else set())
         wait = chief.waiting_marks(
             getattr(self, "_agents_snapshot_cache", None) or {}, skip=skip)

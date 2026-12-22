@@ -13202,15 +13202,23 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return {"available": False, "provider": provider,
                         "reason": conversation.NO_HELPER_REASON}
             path, sidechain = str(helper), True
-        shape = None
+        shape = context = None
         if not sidechain:
-            shape = functools.partial(chat_cards.shape_of,
-                                      context=self._chat_card_context(sid))
+            context = self._chat_card_context(sid)
+            shape = functools.partial(chat_cards.shape_of, context=context)
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
+        page = await loop.run_in_executor(
             None,
             functools.partial(self._conversations.page, provider, path,
                               since, key, sidechain=sidechain, shape=shape))
+        if getattr(context, "fresh", None):
+            # A card the chat had to read: the queue shows its name too.
+            try:
+                await self._publish_board()
+            except Exception:
+                logger.warning("could not publish a chat's card names",
+                               exc_info=True)
+        return page
 
     def _chat_card_context(self, sid: str = "") -> chat_cards.Context:
         """What a card needs beyond the words (`chat_cards`): the board's
@@ -13220,6 +13228,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         executor. Best-effort: without it a card draws plainer."""
         context = chat_cards.Context(reply=self._conversations.reply_containing)
         try:
+            context.names = self._chat_card_names(context.fresh)
             context.cards = [
                 {"id": c.get("id"), "title": c.get("title"),
                  "project": c.get("project")} for c in self._board_cards()]
