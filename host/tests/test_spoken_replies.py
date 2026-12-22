@@ -4,7 +4,9 @@
 `plans/2026-12-21-chief-replies-read-aloud.md`. The pure rules in
 `CommChat.swift` (what is made speakable, what is said, when it is due) run
 under `swiftc` in `test_chief_voice.py`'s idiom; the rest is structure, read as
-source, and the analytics rows.
+source, and the analytics rows. Only the Mac reads aloud: the phone's part was
+removed because Swift 6.4.2 crashes compiling it, and a check here keeps it
+out (`plans/2026-12-22-phone-read-aloud-off.md`).
 """
 
 import json
@@ -250,13 +252,6 @@ def test_due_a_fresh_question_alone_speaks(probe):
 
 # barge-in and structure -------------------------------------------------------
 
-def test_barge_the_phone_stops_the_voice_before_the_microphone_session():
-    src = (PHONE / "Dictation.swift").read_text(encoding="utf-8")
-    start = src.split("func start(field:", 1)[1]
-    assert "ReplySpeaker.shared.stop(" in start
-    assert start.index("ReplySpeaker.shared.stop(") < start.index("setCategory(.record")
-
-
 def test_barge_the_mac_stops_the_voice_before_listening():
     controller = (PANEL / "TalkController.swift").read_text(encoding="utf-8")
     pressed = controller.split("func pressed()", 1)[1].split("func capped()", 1)[0]
@@ -266,24 +261,31 @@ def test_barge_the_mac_stops_the_voice_before_listening():
     assert begin.index("speaker?.stop(.barged)") < begin.index("listener.start(")
 
 
-def test_the_phone_speaker_ducks_and_plays_spoken_audio_and_uses_no_network():
-    src = (PHONE / "Dictation.swift").read_text(encoding="utf-8")
-    region = src.split("// MARK: - Reading replies aloud", 1)[1]
-    for word in (".playback", ".spokenAudio", ".duckOthers", "notifyOthersOnDeactivation"):
-        assert word in region
-    assert "URLSession" not in region
-
-
 def test_the_mac_speaker_is_on_device_only():
     src = (PANEL / "ReplySpeaker.swift").read_text(encoding="utf-8")
     assert "AVSpeechSynthesizer" in src and "URLSession" not in src
 
 
-def test_the_phone_switch_defaults_off_and_there_is_no_background_audio():
-    menu = (PHONE / "MenuView.swift").read_text(encoding="utf-8")
-    assert re.search(r'@AppStorage\("voice\.speakReplies"\) private var \w+ = false', menu)
-    comm = (PHONE / "CommView.swift").read_text(encoding="utf-8")
-    assert '@AppStorage("voice.speakReplies")' in comm
+READING_ALOUD = re.compile(
+    "SpeakArm|speakArm|speakDue|speakStep|speakLoop|armReading|stopReading|speakingRow|"
+    "ReplySpeaker|SpokenEnd|SpeechScript|AVSpeech|speakReplies|speak_replies|speakTitle|"
+    "speakHint|replySpoken|reply_spoken")
+
+
+def test_the_phone_compiles_no_reading_aloud():
+    """Nothing under `ios/` but the shared rule file may name the reading code:
+    that file keeps the Mac's rules and is byte-pinned to the panel's copy."""
+    ios = REPO / "ios"
+    shared = PHONE / "CommChat.swift"
+    files = [path for path in ios.rglob("*.swift")
+             if path != shared and not any(part.startswith(".") or part == "build"
+                                           for part in path.relative_to(ios).parts)]
+    assert PHONE / "CommView.swift" in files
+    found = [f"{path.relative_to(REPO)}:{number}: {line.strip()}"
+             for path in files
+             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+             if READING_ALOUD.search(line)]
+    assert not found, "\n".join(found)
     plist = (PHONE / "Info.plist").read_text(encoding="utf-8")
     modes = plist.split("UIBackgroundModes", 1)[1].split("</array>", 1)[0]
     assert "audio" not in modes
@@ -301,26 +303,18 @@ def test_the_analytics_rows_admit_closed_words_and_drop_a_word():
     assert panel_analytics.admit("reply_spoken", props) == props
     spoken = panel_analytics.admit("reply_spoken", {**props, "ended": "what is going on"})
     assert "ended" not in spoken
-    row = phone_analytics.PHONE_EVENTS["phone_reply_spoken"]
-    assert set(row) == {"ended", "cut", "code", "question", "duration_seconds"}
-    assert "speak_replies" in phone_analytics.PHONE_EVENTS["phone_app_opened"]
+    assert "phone_reply_spoken" not in phone_analytics.PHONE_EVENTS
+    assert "speak_replies" not in phone_analytics.PHONE_EVENTS["phone_app_opened"]
 
 
 # the audit's repairs ----------------------------------------------------------
 
-def test_the_loops_wait_on_the_open_microphone_and_honour_the_switch():
-    view = (PHONE / "CommView.swift").read_text(encoding="utf-8")
-    assert "micOpen: DictationEngine.shared.activeField != nil" in view
-    loop = view.split("private func speakLoop()", 1)[1].split("/// Leaving the tab", 1)[0]
-    assert loop.index("guard speakReplies") < loop.index("ReplySpeaker.shared.speak(")
+def test_the_mac_loop_waits_on_the_open_microphone():
     pane = (PANEL / "MissionChatPane.swift").read_text(encoding="utf-8")
     assert "micOpen: TalkMic.chatBusy" in pane
 
 
-def test_the_phone_baseline_is_the_journals_next_turn_and_a_refused_send_never_arms():
-    view = (PHONE / "CommView.swift").read_text(encoding="utf-8")
-    assert "max(client.conversationCache.nextSeq(activeSessionId)" in view
-    assert "if send(draft) {" in view
+def test_the_mac_never_arms_on_a_refused_send():
     pane = (PANEL / "MissionChatPane.swift").read_text(encoding="utf-8")
     assert "if !picked, !lastSendWent { return }" in pane
     assert "disarmSpeech(.cancelled)" in pane.split("private func spoken(", 1)[1]
