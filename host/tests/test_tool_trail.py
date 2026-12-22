@@ -253,6 +253,20 @@ def test_helper_journals_lists_only_agent_journals(tmp_path):
     assert tt.helper_journals("") == []
 
 
+def test_helper_journals_over_the_cap_is_no_list_never_a_cut_one(
+        tmp_path, monkeypatch):
+    t = tmp_path / "s1.jsonl"
+    t.write_text("")
+    sub = tmp_path / "s1" / "subagents"
+    sub.mkdir(parents=True)
+    for i in range(3):
+        (sub / ("agent-%d.jsonl" % i)).write_text("")
+    monkeypatch.setattr(tt, "MAX_HELPER_FILES", 3)
+    assert len(tt.helper_journals(str(t))) == 3
+    (sub / "agent-9.jsonl").write_text("")
+    assert tt.helper_journals(str(t)) is None
+
+
 # --- run_failure_kind: the closed set a run's failures are sorted into ---
 
 @pytest.mark.parametrize("name,text,kind", [

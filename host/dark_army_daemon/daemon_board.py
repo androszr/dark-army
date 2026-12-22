@@ -15636,9 +15636,12 @@ class BoardVerbsMixin:
                 return None
             since, until = window if window else (float(run_at), None)
             since = float(since if since is not None else run_at)
+            helpers = tool_trail.helper_journals(path)
+            if helpers is None:
+                return None
             calls: list = []
             budget = tool_trail.MAX_TRAIL_BYTES
-            for journal in [path] + tool_trail.helper_journals(path):
+            for journal in [path] + helpers:
                 try:
                     size = os.stat(journal).st_size
                 except OSError:

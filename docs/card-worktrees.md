@@ -1362,7 +1362,8 @@ raises no notification). Each rule answers `kept`, `missed` or
   account's projects folder, and the card's worktree release waits on the
   record.
 - **Not checked.** A Codex or Grok run, a missing transcript, an over-budget,
-  non-regular or NUL-carrying journal, or a shared card with no start yet
+  non-regular or NUL-carrying journal, more than 200 helper journals
+  (`tool_trail.MAX_HELPER_FILES`), or a shared card with no start yet
   stores `''` and shows nothing: a partial trail never says "missed". Records
   from before this shipped read the same.
 - **The stored shape** (`card_runs.procedure`, a DEFAULT column, no version
