@@ -2047,6 +2047,39 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     out.setdefault(key, card)
         return out
 
+    def cards_by_codes(self, codes) -> dict:
+        """`{code: card}` for the codes that name exactly one card, by its
+        whole id or, for an 8-character code, the start of it. A code two
+        cards share answers `None`; one that names no card is absent. Only
+        `id`, `title` and `summary` are read; the question queue's lookup
+        (`chat_names`)."""
+        wanted = []
+        for value in codes or ():
+            text = str(value or "").strip()
+            if 0 < len(text) <= 64 and text.isascii() and text.isalnum() \
+                    and text not in wanted:
+                wanted.append(text)
+        rows: list = []
+        with self._lock:
+            for start in range(0, len(wanted), 400):
+                chunk = wanted[start:start + 400]
+                marks = ",".join("?" * len(chunk))
+                rows += self._conn.execute(
+                    "SELECT id, title, summary FROM cards WHERE id IN (%s)"
+                    " OR substr(id, 1, 8) IN (%s)" % (marks, marks),
+                    tuple(chunk) * 2).fetchall()
+        cards = {r[0]: {"id": r[0], "title": r[1], "summary": r[2]}
+                 for r in rows}
+        out: dict = {}
+        for code in wanted:
+            if code in cards:
+                out[code] = cards[code]
+            elif len(code) == 8:
+                hits = [c for i, c in cards.items() if i.startswith(code)]
+                if hits:
+                    out[code] = hits[0] if len(hits) == 1 else None
+        return out
+
     def _card_by_create_token_locked(self, token: str):
         """The card that already holds this create token, or None.
 

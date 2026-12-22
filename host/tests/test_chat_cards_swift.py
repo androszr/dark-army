@@ -2,13 +2,16 @@
 match, the updates line and the answer hold behave, and both views answer
 through the question queue alone."""
 
+import asyncio
 import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import chat_cards, chief
+from dark_army_daemon import chat_cards, chat_names, chief, paths
+from dark_army_daemon.board import BoardStore
+from dark_army_daemon.daemon import BobDaemon
 from tests import swift_build
 
 REPO = Path(__file__).resolve().parents[2]
@@ -39,6 +42,70 @@ def _own_line(question):
     row = chat_cards.shape_of("user", chief.render(
         [chief.ask_line("mission", words, "Alpha")]))["rows"][0]
     return [row["ask"], chief.parse_ask(words)["question"]]
+
+
+#: A question naming a card by its code: the chat's shape and the queue's item
+#: go through the same rule, so the buttons stay (`chat_names`).
+NAMED_ASK = (f"Done.\n\n{chief.ASK_MARKER} Ship 3751d995 now?\n"
+             "1. Yes\n2. No\n")
+
+
+def _names(code):
+    return {"3751d995": "Queue names"}.get(code)
+
+
+def _named():
+    context = chat_cards.Context(names=_names, who="Lead Agents (Alpha)")
+    question = chat_cards.shape_of("agent", NAMED_ASK, False, context)
+    row = chat_cards.shape_of("user", chief.render(
+        [chief.ask_line("mission", NAMED_ASK, "Alpha")]), False,
+        context)["rows"][0]
+    wire = chat_names.card_names(
+        chief.parse_ask(NAMED_ASK)["question"], _names)
+    return [question["question"], row["ask"], wire]
+
+
+def _orders(folder, monkeypatch):
+    """The daemon's own two surfaces for a card off the board that is renamed
+    while its question is open: the chat read first, then the queue read first.
+    `[chat question, briefing row ask, queue question]` for each."""
+    monkeypatch.setattr(paths, "CHIEF_QUEUE_PATH", folder / "chief-queue.json")
+    ident = "3751d995" + "a" * 24
+    out = []
+    for chat_first in (True, False):
+        store = BoardStore(folder / f"board-{int(chat_first)}.db")
+        store.connect()
+        made, detail = store.create({"title": "Queue names", "root": "/tmp/p",
+                                     "project": "p"})
+        assert made, detail
+        store._conn.execute("UPDATE cards SET id = ? WHERE id = ?",
+                            (ident, made["id"]))
+        store._conn.commit()
+        d = BobDaemon(sessions_path=folder / "sessions.json")
+        d._board, d._board_state = store, {"cards": []}
+        d._chief_state()["open_asks"] = [{
+            "id": "n", "question": chief.parse_ask(NAMED_ASK)["question"],
+            "source": "delegate", "lane": "blocking", "at": 1.0}]
+
+        def chat():
+            context = d._chat_card_context()
+            question = chat_cards.shape_of("agent", NAMED_ASK, False, context)
+            row = chat_cards.shape_of("user", chief.render(
+                [chief.ask_line("mission", NAMED_ASK, "Alpha")]), False,
+                context)["rows"][0]
+            return [question["question"], row["ask"]]
+
+        def queue():
+            asyncio.run(d._queue_names_read())
+            return d.chief_asks_snapshot()[0]["question"]
+
+        first = chat() if chat_first else queue()
+        d._board_state = {"cards": [{"id": ident, "title": "Renamed"}]}
+        second = queue() if chat_first else chat()
+        chats, wire = (first, second) if chat_first else (second, first)
+        out.append([*chats, wire])
+        store.close()
+    return out
 
 
 BAD = [None, 3, "question", {}, {"kind": "poster"}, {"kind": "question", "options": 4},
@@ -109,6 +176,16 @@ out["ownLine"] = (root["ownLine"] as! [[String]]).map { pair in
     return [match(pair[0], "Lead Agents (Alpha)", true, [item]),
             match(pair[1], "Lead Agents (Alpha)", false, [item])]
 }
+out["named"] = (root["named"] as! [String]).enumerated().dropLast().map { at, words in
+    let wire = (root["named"] as! [String])[2]
+    let item = E(id: "n", who: "Lead Agents (Alpha)", question: wire, options: options)
+    return match(words, "Lead Agents (Alpha)", at == 1, [item])
+}
+out["orders"] = (root["orders"] as! [[String]]).map { words in
+    let item = E(id: "n", who: "Lead Agents (Alpha)", question: words[2], options: options)
+    return [match(words[0], "Lead Agents (Alpha)", false, [item]),
+            match(words[1], "Lead Agents (Alpha)", true, [item])]
+}
 out["label"] = CommChat.optionLabel("Finish off (recommended)")
 
 func row(_ mark: String, needs: Bool = false) -> CommChat.ShapeRow {
@@ -156,8 +233,11 @@ print(String(data: data, encoding: .utf8)!)
 @pytest.fixture(scope="module")
 def ran(tmp_path_factory):
     folder = tmp_path_factory.mktemp("chat-cards")
+    with pytest.MonkeyPatch.context() as patch:
+        orders = _orders(folder, patch)
     payload = json.dumps({"good": SHAPED, "bad": BAD,
-                          "ownLine": [_own_line(q) for q in OWN_LINE]},
+                          "ownLine": [_own_line(q) for q in OWN_LINE],
+                          "named": _named(), "orders": orders},
                          ensure_ascii=False)
     source = (PHONE / "CommChat.swift").read_text(encoding="utf-8")
     exe = swift_build.build(
@@ -203,6 +283,15 @@ def test_a_waiting_question_without_buttons_says_so(ran):
 
 def test_an_emphasised_question_below_its_marker_still_matches(ran):
     assert ran["ownLine"] == [["o", "o"]] * len(OWN_LINE)
+
+
+def test_a_renamed_question_still_finds_its_buttons(ran):
+    assert _named()[0] == 'Ship "Queue names" now?'
+    assert ran["named"] == ["n", "n"]
+
+
+def test_either_surface_first_and_a_rename_keep_the_buttons(ran):
+    assert ran["orders"] == [["n", "n"], ["n", "n"]]
 
 
 def test_the_updates_line(ran):

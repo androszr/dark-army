@@ -1247,6 +1247,10 @@ DELEGATE_TOOL = {
         "shortest line and whichever Lead is free first takes it, and you "
         "get one \u21c4 line naming both. The result ends with each Lead's "
         "state (free, working, waiting lines), so pick the next one on it. "
+        "`cards` names every card you hand over (ids from the board; [] for "
+        "none): the Lead may press those, and cards it files for the work, "
+        "until each is merged, removed or taken back, and no other. "
+        "`takes_back` takes cards back (ids, or [\"all\"] with `tab`). "
         "Set `replaces` (with `tab`) when the person changed their mind: your "
         "hand-offs still waiting for that tab are taken back and listed to "
         "you, and this one reaches it at its next step, mid-turn, never over "
@@ -1278,12 +1282,20 @@ DELEGATE_TOOL = {
                 "description": "Only when this message carries the person's "
                                "answer: the queued question's first words. "
                                "That one question leaves the queue."},
+            "cards": {"type": "array", "maxItems": 12,
+                      "items": {"type": "string", "maxLength": 64},
+                      "description": "The cards handed over: full ids, or "
+                                     "at least 8 characters. [] for none."},
+            "takes_back": {"type": "array", "maxItems": 12,
+                           "items": {"type": "string", "maxLength": 64},
+                           "description": "Cards taken back: ids, or "
+                                          "[\"all\"] with tab."},
             "replaces": {"type": "boolean",
                          "description": "Optional: this replaces your earlier "
                                         "hand-offs to that tab. Needs "
                                         "`tab`."},
         },
-        "required": ["target", "message"],
+        "required": ["target", "message", "cards"],
     },
 }
 
@@ -1408,7 +1420,8 @@ DONE_CARD_TOOL = {
         "Move one named Dark Army board card to Done, as the person's own "
         "Done press would, and leave a note on it. Only Lead Agents may call "
         "it, and only while working on a hand-off from the Chief Agent that "
-        "asked for it; every guard of the person's press still applies. Give "
+        "asked for it, or for a card you were handed; every guard of the "
+        "person's press still applies. Give "
         "the card's id, a one-sentence note, and manual_check when something "
         "is still left for the person to check by hand."
     ),
@@ -1443,8 +1456,10 @@ HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
-        "the Chief Agent. Only Lead Agents may call it, and only while "
-        "working on such a hand-off — except start and start_new_tab, which "
+        "the Chief Agent. Only Lead Agents may call it: a card action on a "
+        "card you were handed (until it is merged, removed or taken back), "
+        "any other action only while working on a hand-off — except start "
+        "and start_new_tab, which "
         "a Lead Agents tab may also press when the person typed the request "
         "into it: press Start yourself on the person's behalf, never tell "
         "them Start is theirs. Every guard of the person's press is "
@@ -3195,7 +3210,20 @@ class ChannelServer:
         if not message:
             return self._tool_result("say what the delegate should do",
                                      is_error=True)
+        lists = {}
+        for key in ("cards", "takes_back"):
+            if args.get(key) is None:
+                if key == "cards" and target == "mission":
+                    return self._tool_result(
+                        "cards is required: the ids of the cards you hand "
+                        "over, or [] for none", is_error=True)
+                continue          # missing stays missing: not an empty list
+            if not isinstance(args[key], list):
+                return self._tool_result(f"{key} is a list of card ids",
+                                         is_error=True)
+            lists[key] = [str(c)[:64] for c in args[key][:50]]
         reply = self.call_daemon({
+            **lists,
             "type": "chief_delegate_request",
             "port": self.port,
             "secret": self.secret,

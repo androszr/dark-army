@@ -2,9 +2,11 @@
 *What a hand-off may do*; `plans/2026-12-20-handoff-verbs.md`).
 
 `dark_army_handoff_action` names one action and its target. The daemon
-answers only a Lead Agents conversation on Claude that carries a live
-hand-off of the Chief Agent's right now (`ChiefMixin._carries_chief_handoff`,
-the gate `dark_army_done_card` already uses), and every action is the very
+answers only a Lead Agents conversation on Claude. A card action asks
+whether the tab may press **that card** (`LeadPermissionMixin._lead_may`: the
+cards it was handed, until each is finished or taken back); an action naming
+no card needs a hand-off being worked on now
+(`ChiefMixin._carries_chief_handoff`). Every action is the very
 verb the person's own press calls — `dispatch_card`, `refine_card`,
 `update_card`, `delete_card`, `run_card_review`, `message_card`,
 `answer_card_decision`, `close_session_terminal(by_person=True)`,
@@ -48,7 +50,8 @@ import logging
 import os
 import time
 
-from . import board, dispatch, enrollment, scout_report, setting_asks
+from . import (board, dispatch, enrollment, lead_permission, scout_report,
+               setting_asks)
 
 logger = logging.getLogger(__name__)
 
@@ -127,18 +130,33 @@ class HandoffVerbsMixin:
         if action not in ACTIONS:
             return False, UNKNOWN_ACTION_REFUSAL, ""
         on_handoff = self._carries_chief_handoff(session_id)
-        if not on_handoff and not (action in DIRECT_ACTIONS
-                                   and self._may_start_directly(session_id)):
-            return False, HANDOFF_REFUSAL, ""
+        lead = self._lead_of(session_id)
+        if action in CARD_ACTIONS:
+            if lead is None and not (action in DIRECT_ACTIONS
+                                     and self._may_start_directly(session_id)):
+                return False, HANDOFF_REFUSAL, ""
+        elif not on_handoff:
+            if lead is None:
+                return False, HANDOFF_REFUSAL, ""
+            self._permission_refused(session_id)
+            self._track_handoff(action, "not_held", "none")
+            return False, lead_permission.NO_LIVE_HANDOFF_WORDS, ""
+        via = "live"
         args = dict(args or {})
         word = str(args.get("persons_word") or "").strip()[:MAX_WORD_CHARS]
         if action in CARD_ACTIONS:
             # Read before the press: only machine wakes since the last line
             # Dark Army typed here keep this start the hand-off's.
             woken = not on_handoff and self._woken_by_dark_army(session_id)
-            ok, detail, title = await self._handoff_card(action, args)
+            ok, detail, title, via, refused = await self._handoff_card(
+                action, args, session_id)
+            if refused:
+                self._track_handoff(action, "not_held", "none")
+                return False, detail, title
             card_id = str(args.get("card_id") or "").strip()
-            follow = ((on_handoff or (woken and action in DIRECT_ACTIONS))
+            held = via in ("handed", "turn", "milestone")
+            follow = ((held or (via == "direct" and action in DIRECT_ACTIONS
+                                and (on_handoff or woken)))
                       and action not in UNCOORDINATED_ACTIONS)
             if follow and not ok and action in DIRECT_ACTIONS:
                 # A queued start refuses, and is still to be followed.
@@ -147,6 +165,8 @@ class HandoffVerbsMixin:
                 follow = False
             if follow:
                 self._chief_coordinate(session_id, card_id)
+                if via == "turn":
+                    self._permission_pressed(session_id, card_id)
             if action in ("start", "start_new_tab", "refine") and follow:
                 note = self._wake_note(session_id, card_id)
                 if note:
@@ -168,13 +188,34 @@ class HandoffVerbsMixin:
                             card_id=str(args.get("card_id") or "")[:64],
                             session_id=session_id, nickname="",
                             detail={"action": action, "ok": bool(ok),
-                                    "handoff": bool(on_handoff),
+                                    "handoff": via in (
+                                        "handed", "turn", "milestone",
+                                        "live"),
                                     "persons_word": word})
         except Exception:
             logger.debug("could not log a hand-off action", exc_info=True)
-        self.track_event("handoff_action_used", {
-            "action": action, "outcome": outcome_for(ok)})
+        self._track_handoff(action, outcome_for(ok), via)
         return ok, detail, title
+
+    def _track_handoff(self, action: str, outcome: str, via: str) -> None:
+        self.track_event("handoff_action_used", {
+            "action": action, "outcome": outcome, "via": via})
+
+    def _permission_pressed(self, session_id: str, card_id: str) -> None:
+        """A followed press in a hand-off that listed no cards (an older tool
+        list): the card is held from now. An answer's or a milestone's turn
+        gives nothing."""
+        live = self._live_record(session_id)
+        lead = self._lead_of(session_id)
+        if (not live or live.get("kind", "handoff") != "handoff" or lead is None
+                or not lead[1] or not card_id):
+            return
+        grant = self._grants().get(card_id)
+        if grant and grant["state"] == lead_permission.TAKEN_BACK \
+                and grant["tab"] == lead[0]:
+            return
+        self._permission_give(card_id, lead[0], lead[1], lead[2], "pressed")
+        self._chief_save_lines()
 
     def _woken_by_dark_army(self, session_id: str) -> bool:
         """Whether nothing the person typed has reached this Lead tab since
@@ -218,16 +259,41 @@ class HandoffVerbsMixin:
 
     # --- cards -------------------------------------------------------------
 
-    async def _handoff_card(self, action: str, args: dict) -> tuple:
+    async def _handoff_card(self, action: str, args: dict,
+                            session_id: str) -> tuple:
+        """`(ok, detail, title, via, refused)`: `refused` when the tab may not
+        press this card; `via` says how it may (`lead_permission.decide`, or
+        `direct` for the person's own word in the tab)."""
+        def plain(ok, detail, title, via="none"):
+            return ok, detail, title, via, False
+
         if self._board is None:
-            return False, "the board is not open", ""
+            return plain(False, "the board is not open", "")
         card_id = str(args.get("card_id") or "").strip()
         if not card_id or len(card_id) > 64:
-            return False, "name the card by its id", ""
+            return plain(False, "name the card by its id", "")
         card = await self._board_call("get", card_id)
         if not card:
-            return False, NO_CARD_REFUSAL, ""
+            return plain(False, NO_CARD_REFUSAL, "")
         title = str(card.get("title") or "")
+        # After the last read before the press: a take-back cannot slip in.
+        may, via = self._lead_may(session_id, card)
+        if not may:
+            if (action in DIRECT_ACTIONS
+                    and self._may_start_directly(session_id)
+                    and not self._permission_stopped_direct(session_id,
+                                                            card_id)):
+                via = "direct"
+            else:
+                return (False, self._permission_refusal(
+                    session_id, action, card, via), title, "none", True)
+
+        def still() -> str:
+            """The refusal, if the permission ended while the file was read."""
+            now_may, reason = self._lead_may(session_id, card)
+            return "" if now_may else self._permission_refusal(
+                session_id, action, card, reason)
+
         text = str(args.get("text") or "").strip()[:MAX_TEXT_CHARS]
         if action == "start":
             ok, detail = await self.dispatch_card(card_id)
@@ -238,19 +304,24 @@ class HandoffVerbsMixin:
         elif action in ("edit", "priority"):
             fields = self._handoff_fields(action, args)
             if not fields:
-                return False, ("name what to change: title, summary or notes"
-                               if action == "edit"
-                               else "give a priority from 0 to 100"), title
+                return plain(False, (
+                    "name what to change: title, summary or notes"
+                    if action == "edit"
+                    else "give a priority from 0 to 100"), title, via)
             moved, detail = await self.update_card(card_id, fields)
             ok = moved is not None
         elif action == "remove":
             if str(card.get("column_name") or "") not in REMOVABLE_COLUMNS:
-                return False, REMOVE_COLUMN_REFUSAL, title
+                return plain(False, REMOVE_COLUMN_REFUSAL, title, via)
             ok, detail = await self.delete_card(card_id)
+            if ok:
+                self._permission_end(card_id, "removed")
         elif action == "attach_plan":
-            ok, detail = await self._handoff_attach(card, args, report=False)
+            ok, detail = await self._handoff_attach(
+                card, args, report=False, still=still)
         elif action == "attach_report":
-            ok, detail = await self._handoff_attach(card, args, report=True)
+            ok, detail = await self._handoff_attach(
+                card, args, report=True, still=still)
         elif action == "review_only":
             ok, detail = await self.run_card_review(card_id)
         elif action == "message":
@@ -263,19 +334,20 @@ class HandoffVerbsMixin:
         elif action == "close":
             sid = str(card.get("session_id") or "")
             if not sid:
-                return False, NO_SESSION_REFUSAL, title
+                return plain(False, NO_SESSION_REFUSAL, title, via)
             ok, detail = await self.close_session_terminal(sid, by_person=True)
         elif action == "unqueue":
             # The board button's own verb, narrowed to the start queue: it
             # also clears a Review & merge wait, which stays the person's.
             if str(card.get("queue_state") or "") != "queued":
-                return False, UNQUEUE_NOT_QUEUED_REFUSAL, title
+                return plain(False, UNQUEUE_NOT_QUEUED_REFUSAL, title, via)
             ok, detail = await self.unqueue_card(card_id)
         else:  # request_start
             asked, detail = await self.ask_start(
                 self._mission_session_for_ask(), card_id)
             ok = asked is not None
-        return bool(ok), str(detail or ("done" if ok else "refused")), title
+        return plain(bool(ok), str(detail or ("done" if ok else "refused")),
+                     title, via)
 
     async def _handoff_pick(self, card: dict, picks) -> tuple:
         """Pick the options of the question dialog the card's session is
@@ -334,7 +406,7 @@ class HandoffVerbsMixin:
         return out
 
     async def _handoff_attach(self, card: dict, args: dict, *,
-                              report: bool) -> tuple:
+                              report: bool, still) -> tuple:
         """Attach a plan or a report to a named card: the session verbs'
         checks (`_plan_path_refusal`, and for a report the scout kind and
         `_report_shape_refusal`) and the same store writes."""
@@ -356,6 +428,9 @@ class HandoffVerbsMixin:
                 return False, refusal
             header = await loop.run_in_executor(
                 None, scout_report.read_header, resolved)
+            ended = still()
+            if ended:
+                return False, ended
             attached, detail = await self._board_call(
                 # The store binds a report to the scout's own session.
                 "attach_report", card["id"], resolved,
@@ -365,6 +440,9 @@ class HandoffVerbsMixin:
             if attached is not None:
                 await self._publish_board()
             return attached is not None, str(detail or "report attached")
+        ended = still()
+        if ended:
+            return False, ended
         attached, detail = await self._board_call(
             "attach_plan", card["id"], resolved, "")
         if attached is None:

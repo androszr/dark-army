@@ -23,6 +23,7 @@ RULE_FILES = {
     "CardSheetSwipe.swift": (),
     "AgentSheetSwipe.swift": (),
     "MissionPages.swift": (),
+    "LookRules.swift": (),
     "AgentSheetLead.swift": ("PresentationDetent",),
 }
 
