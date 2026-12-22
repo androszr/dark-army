@@ -54,6 +54,13 @@ that happens below him. He never writes code.
   cleared session's tombstone is dropped, so one row carries the tab's name
   (21 Dec 2026: two rows once read Delta). Live tabs choose faces before any
   tombstone; no other session wears one. Captcha is ordinary cast again.
+  No two tabs share a name. An open tab with no row
+  (`_open_lead_tabs`) claims a free face after the visible ones; a fifth
+  visible Lead, the four faces taken, wears an ordinary cast name no row
+  wears, and a fifth hidden one gets no face. In `_delegate_pool` a label
+  another tab already has becomes the person's name for the tab, else
+  `tab <id>` (`main tab` for the main one); a face a row is wearing now
+  claims first, so a tab Dark Army cannot see never renames a visible one.
 - **A Lead Agents row is named `LA <face>`** (`mission.row_name`): `LA Alpha:
   <five words>`, or `LA Alpha` while nothing is asked (`mission.is_ready_name`,
   read by `_delegate_has_history`). The tab strip (`MissionTabRules.topic`),
@@ -221,9 +228,12 @@ moment it fires and it gets nothing the press would not:
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
 | `rebuild` | Rebuild & restart: `request_rebuild` (refused mid-merge; installs and restarts) |
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
+| `delete_done` | Clear done in one project: `clear_done_cards(count, token, root)`. Deletes for good; needs `root`, `persons_word`, `expected_count` and `expected_token`, and a call without the true ones is refused with the project, the count, the number under Live and the current token. No every-project form |
+| `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
 | `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, a removal) arms on the first press and fires on a second; a submenu heading and the desk key are refused |
 
-`deploy`, `rebuild` and every row on the Security, Devices and Advanced pages also need
+`deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
+Devices and Advanced pages also need
 `persons_word`, the person's words quoted, written to the diary
 (`handoff_action`) and never sent anywhere: `event_log.PRIVATE_DETAIL_KEYS`
 keeps it in the file and out of every entry a reader gets. His diary kinds
@@ -459,6 +469,11 @@ prompt keeps its name.
   One row per Lead (face and the Map's state ring, name, job words, helpers
   and age; an amber `⧗` line with the start of a hand-off of his still
   waiting, from `mission.tabs[].message_queue` / `main_message_queue`);
+  a Lead with no row says `starting` only for four minutes after its tab
+  opened (`ChiefTeamRules.restingWords`, the daemon's
+  `chief.DELIVERY_WAIT_SECONDS`, aged against the panel's own clock), then
+  `idle`, and his own state words say
+  `starting` then `idle, not reporting yet`, never `working`;
   a press opens a preview with its last words and **Open**. **Under way** lists
   the cards his hand-offs started that are still in progress (at most five)
   with the run's health and figures and one button, **Open**, or **Restart**

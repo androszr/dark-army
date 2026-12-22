@@ -9,7 +9,7 @@ verb the person's own press calls — `dispatch_card`, `refine_card`,
 `update_card`, `delete_card`, `run_card_review`, `message_card`,
 `answer_card_decision`, `close_session_terminal(by_person=True)`,
 `ask_start`, `unqueue_card` (hand-off only, start queue only), `start_deploy`, `request_rebuild`, `enrollment.enroll` /
-`unenroll` — so each re-runs that press's guards at the moment it fires and
+`unenroll`, `clear_done_cards`, `clear_live` — so each re-runs that press's guards at the moment it fires and
 gets nothing the press would not. A Settings row is pressed by the panel
 itself (`setting_asks.press`, `SettingsPressWatcher`), through the row's own
 code, so its arm-then-confirm verbs still take two presses.
@@ -19,6 +19,12 @@ rebuild, install and restart through Rebuild & restart) and the Settings
 rows on the Security and Devices pages also need `persons_word`: the
 person's words, quoted, that asked for exactly that. It is written to the
 diary beside the act, never sent anywhere.
+
+Two actions clear finished cards for **one** enrolled project, both needing
+`root` and `persons_word`: `delete_done` deletes its Done cards for good and
+is refused without the true `expected_count` and `expected_token` (the refusal
+gives them); `hide_live` only hides its Live rows. There is no every-project
+form.
 
 Still the person's, and on no action here: answering a permission prompt,
 merging by hand and killing the pty broker.
@@ -40,7 +46,7 @@ import logging
 import os
 import time
 
-from . import board, enrollment, scout_report, setting_asks
+from . import board, dispatch, enrollment, scout_report, setting_asks
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +58,9 @@ CARD_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
 DEPLOY_ACTIONS = ("deploy", "rebuild")
 PROJECT_ACTIONS = ("enroll", "unenroll")
 SETTING_ACTIONS = ("setting",)
-ACTIONS = CARD_ACTIONS + DEPLOY_ACTIONS + PROJECT_ACTIONS + SETTING_ACTIONS
+CLEAR_ACTIONS = ("delete_done", "hide_live")
+ACTIONS = (CARD_ACTIONS + DEPLOY_ACTIONS + PROJECT_ACTIONS + SETTING_ACTIONS
+           + CLEAR_ACTIONS)
 
 #: The card fields `edit` may write: what the card sheet's Save writes.
 EDIT_FIELDS = ("title", "summary", "prompt")
@@ -89,6 +97,8 @@ DIRECT_ACTIONS = ("start", "start_new_tab")
 UNCOORDINATED_ACTIONS = ("remove", "close", "request_start", "unqueue")
 UNQUEUE_NOT_QUEUED_REFUSAL = "that card is not in the start queue"
 NO_ROOT_REFUSAL = "name the project's folder in root"
+NOT_PROJECT_REFUSAL = "that folder is not an enrolled project"
+DONE_UNREAD_REFUSAL = "Dark Army could not read Done; nothing was cleared"
 SETTING_KIND_REFUSAL = (
     "that row has no press: it is a heading of other rows")
 
@@ -96,7 +106,7 @@ SETTING_KIND_REFUSAL = (
 def needs_word(action: str, section: str = "") -> bool:
     """Whether `action` (on a Settings row in `section`) needs the
     person's quoted word."""
-    if action in DEPLOY_ACTIONS:
+    if action in DEPLOY_ACTIONS or action in CLEAR_ACTIONS:
         return True
     return action == "setting" and section in GUARDED_SETTING_SECTIONS
 
@@ -131,6 +141,10 @@ class HandoffVerbsMixin:
             ok, detail, title = await self._handoff_deploy(action, args)
         elif action in PROJECT_ACTIONS:
             ok, detail, title = await self._handoff_project(action, args)
+        elif action in CLEAR_ACTIONS:
+            if not word:
+                return False, WORD_REFUSAL, ""
+            ok, detail, title = await self._handoff_clear(action, args)
         else:
             ok, detail, title = await self._handoff_setting(args, word)
         try:
@@ -341,6 +355,57 @@ class HandoffVerbsMixin:
             return False, NO_ROOT_REFUSAL, ""
         ok, detail = await self.start_deploy(root)
         return bool(ok), str(detail or ""), os.path.basename(root)
+
+    # --- finished cards, one project ---------------------------------------
+
+    async def _handoff_clear(self, action: str, args: dict) -> tuple:
+        """`delete_done` (deletes one project's Done cards, on the exact set)
+        or `hide_live` (only hides its Live rows)."""
+        root = str(args.get("root") or "").strip()
+        if not root:
+            return False, NO_ROOT_REFUSAL, ""
+        loop = asyncio.get_running_loop()
+
+        def resolve():
+            try:
+                norm = dispatch.normalise_root(root)
+            except (OSError, ValueError):
+                norm = ""
+            return norm, enrollment.enrolled_roots()
+
+        norm, enrolled = await loop.run_in_executor(None, resolve)
+        if not norm or norm not in enrolled:
+            return False, NOT_PROJECT_REFUSAL, ""
+        title = os.path.basename(norm.rstrip("/")) or norm
+        if action == "hide_live":
+            ok, detail = await self.clear_live(root=norm)
+            return bool(ok), str(detail or ""), title
+        try:
+            reading = await self._done_project_reading(norm)
+        except Exception:
+            logger.warning("could not read Done for a hand-off clear",
+                           exc_info=True)
+            return False, DONE_UNREAD_REFUSAL, title
+        # The folder too: two projects can share a name.
+        named = f"{title} ({norm})"
+        if not reading:
+            return False, (f"{named} has no finished cards; nothing was "
+                           "cleared"), title
+        count = args.get("expected_count")
+        token = str(args.get("expected_token") or "")
+        if (isinstance(count, bool) or not isinstance(count, int)
+                or count != reading["count"] or token != reading["token"]):
+            return False, (
+                f"nothing was cleared. {named} has {reading['count']} "
+                f"finished cards, {reading['live']} of them shown under Live. "
+                "To delete them for good, send delete_done again with "
+                f"expected_count {reading['count']} and expected_token "
+                f"{reading['token']}."), title
+        ok, deleted, detail = await self.clear_done_cards(
+            count, token, root=norm)
+        if ok:
+            detail = f"deleted {deleted} finished cards of {title}"
+        return bool(ok), str(detail or ""), title
 
     # --- projects ----------------------------------------------------------
 

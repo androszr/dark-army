@@ -363,6 +363,13 @@ they did not have:
   `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple
   as `board_propose_request`. Pinned by `host/tests/test_analytics_review.py`.
 
+- `dark_army_handoff_action` — Lead Agents' presses on a Chief Agent
+  hand-off (`docs/chief-agent.md`, *What a hand-off may do*). Two of its
+  actions clear finished cards for **one** enrolled project: `delete_done`
+  (deletes for good) and `hide_live` (only hides in Live), each taking `root`
+  and `persons_word`; `delete_done` also takes `expected_count` (integer, at
+  least 1) and `expected_token` (64 characters), both forwarded by the
+  channel. Without the true pair the refusal states them.
 - `dark_army_propose_setting` — **Lead Agents proposes one Settings
   switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`). Claude
   only. The schema is `{setting: string ≤ 64, on: boolean}`, both required,

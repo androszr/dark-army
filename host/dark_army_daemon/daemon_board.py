@@ -71,6 +71,7 @@ from . import identity
 from . import inbox_ack
 from . import launch_accounts
 from . import limits
+from . import live_cards
 from . import loops
 from . import maintenance
 from . import manual_check
@@ -104,6 +105,9 @@ from . import project_git
 from . import workspace
 from . import worktrees
 
+#: A project clear asked for a folder that is not an enrolled project.
+NOT_A_PROJECT_REFUSAL = (
+    "that folder is not an enrolled project; nothing was cleared")
 #: How long one `depends_on` reference (a card id or an exact title) may be
 #: before it is clamped: `board.MAX_TITLE_CHARS`, so any stored title can be
 #: named exactly, and `channel_server.ADD_TOOL`'s `maxLength`, which clamps
@@ -958,12 +962,14 @@ class BoardVerbsMixin:
                     "router_note": router_models.ROUTER_CAVEAT,
                     "done_clear_token": "",
                     "done_view_token": "",
+                    "done_scopes": [], "done_live": None,
                     "epics": [], "epic_regroup": self._epic_regroup_status(),
                     **self._pipeline_writable()}
         try:
             done_count, done_clear_token, done_view_token = \
                 self._board.done_tokens()
             done_view_token = self._done_view_now(done_view_token)
+            done_scopes, done_live = self._done_scopes_now()
             cards = [c for c in self._board.cards() if c.get("column_name") != "done"]
             # A close nobody has acknowledged must never age out of the live
             # board: `done_since` is windowed at 24 h, and a card an assistant
@@ -1132,6 +1138,8 @@ class BoardVerbsMixin:
                                                "efforts": {},
                                                "done_clear_token": "",
                                                "done_view_token": "",
+                                               "done_scopes": [],
+                                               "done_live": None,
                                                "epics": [],
                                                "epic_regroup": self._epic_regroup_status(),
                                                **self._pipeline_writable()}
@@ -1150,6 +1158,12 @@ class BoardVerbsMixin:
             # membership token would refuse a Clear Done because somebody
             # retitled a finished card.
             "done_view_token": done_view_token,
+            # One project's clear: its Done count and project token, and how
+            # many of those Live draws or has retired (`docs/card-worktrees.md`).
+            "done_scopes": done_scopes,
+            # Every Done card Live draws, scoped or not: the every-project
+            # clear's number. Null where unread, never a false 0.
+            "done_live": done_live,
             # Whether Start may appear at all. In the payload rather than left to
             # the panel's copy of the preference, so the button is *absent* when
             # Dark Army may not launch — never present and inert.
@@ -1265,6 +1279,9 @@ class BoardVerbsMixin:
         """
         return {
             "queue_writable": True,
+            # This daemon takes `root` on `board_clear_done` (one project's
+            # clear); absent from an older one, which decodes false.
+            "clear_done_project_writable": True,
             # A third, at v15, on `queue_writable`'s own argument: this daemon
             # carries `board_approve_plan` on the phone's tuples and an older
             # one simply sends no key, which decodes false — so the Approve
@@ -5164,18 +5181,46 @@ class BoardVerbsMixin:
         return True
 
     async def clear_done_cards(self, expected_count: int,
-                               expected_token: str) -> tuple:
-        """Clear the confirmed store-wide Done set as one board operation."""
+                               expected_token: str,
+                               root: Optional[str] = None) -> tuple:
+        """Clear the confirmed Done set as one board operation: every
+        project's (`root` None, the store-wide count and token) or one
+        enrolled project's (its own count and project token)."""
         if self._board is None:
             return False, 0, "the board is not open"
+        scope = "all" if root is None else "project"
+        loop = asyncio.get_running_loop()
         doomed_cards = await self._board_call("cards", ["done"]) or []
-        doomed_ids = [str(c.get("id") or "") for c in doomed_cards if c.get("id")]
-        doomed = attachments.referenced_folders(doomed_cards)
-        result = await self._board_call(
-            "clear_done", expected_count, expected_token)
+        if root is None:
+            targets = {str(c.get("id") or "") for c in doomed_cards}
+            shown_live = self._shown_live_among(targets)
+            result = await self._board_call(
+                "clear_done", expected_count, expected_token)
+        else:
+            norm, raw_roots, members, refusal = await loop.run_in_executor(
+                None, self._done_project_members, root)
+            if refusal:
+                self._track_done_cleared(scope, False, 0, 0)
+                return False, 0, refusal
+            shown_live = self._shown_live_among(set(members))
+            result = await self._board_call(
+                "clear_done_project", norm, raw_roots,
+                expected_count, expected_token)
         if result is None:
             return False, 0, "the board is not open"
-        ok, deleted_count, detail = result
+        if root is None:
+            ok, deleted_count, detail = result
+        else:
+            ok, deleted_ids, detail = result
+            deleted_count = len(deleted_ids)
+            # Bookkeeping, folders and attachments are released for the ids
+            # the store says it deleted, never for another project's cards.
+            gone_ids = {str(i) for i in deleted_ids}
+            doomed_cards = [c for c in doomed_cards
+                            if str(c.get("id") or "") in gone_ids]
+        self._track_done_cleared(scope, ok, deleted_count, shown_live)
+        doomed_ids = [str(c.get("id") or "") for c in doomed_cards if c.get("id")]
+        doomed = attachments.referenced_folders(doomed_cards)
         if ok:
             for cid in doomed_ids:
                 self._consults.pop(cid, None)
@@ -5192,10 +5237,99 @@ class BoardVerbsMixin:
             if doomed:
                 remaining = await self._board_call("cards") or []
                 keep = attachments.referenced_folders(remaining)
-                loop = asyncio.get_running_loop()
                 await loop.run_in_executor(
                     None, attachments.remove_unreferenced, doomed, keep)
         return ok, deleted_count, detail
+
+    def _track_done_cleared(self, scope: str, ok: bool, count: int,
+                            shown_live: int) -> None:
+        self.track_event("done_cards_cleared", {
+            "scope": scope, "outcome": "done" if ok else "refused",
+            "count": int(count or 0), "shown_live": int(shown_live or 0)})
+
+    def _shown_live_among(self, ids: set) -> int:
+        """How many of `ids` the Live group draws now. Never raises."""
+        try:
+            return sum(1 for row in live_cards.shown(
+                self._live_state(), time.time()) if row["id"] in ids)
+        except Exception:
+            logger.debug("could not count Live cards", exc_info=True)
+            return 0
+
+    @staticmethod
+    def _done_owner_map(members) -> dict:
+        """`{raw root: enrolled project root or ""}`, each distinct raw root
+        resolved once. **Blocking** (filesystem)."""
+        return {raw: enrollment.enrolled_owner(worktrees.checkout_root(raw))
+                for raw in {raw for _cid, raw in members}}
+
+    def _done_scopes(self, members, shown_ids, recorded_ids) -> list:
+        """One entry per enrolled project with finished cards: `{root,
+        project, count, token, live, retired}`. A card with no folder or an
+        unenrolled one is in no scope (only the every-project clear)."""
+        owners = self._done_owner_map(members)
+        grouped: dict = {}
+        for card_id, raw in members:
+            owner = owners.get(raw)
+            if owner:
+                grouped.setdefault(owner, []).append(card_id)
+        out = []
+        for root, ids in grouped.items():
+            ids.sort()
+            out.append({
+                "root": root,
+                "project": os.path.basename(root.rstrip("/")) or root,
+                "count": len(ids),
+                "token": board.BoardStore._done_project_token(root, ids),
+                "live": sum(1 for i in ids if i in shown_ids),
+                "retired": sum(1 for i in ids
+                               if i in recorded_ids and i not in shown_ids)})
+        out.sort(key=lambda s: (s["project"].lower(), s["root"]))
+        return out
+
+    def _done_reading_now(self) -> tuple:
+        """`(scopes, done_live)` over the store and the Live records now:
+        `_done_scopes`, and how many of all Done cards Live draws. Blocking;
+        raises when unread."""
+        state = self._live_state() if hasattr(self, "_live_state") \
+            else live_cards.empty()
+        shown = {r["id"] for r in live_cards.shown(state, time.time())}
+        members = self._board.done_members()
+        return (self._done_scopes(members, shown,
+                                  set((state.get("cards") or {}).keys())),
+                sum(1 for card_id, _root in members if card_id in shown))
+
+    def _done_scopes_now(self) -> tuple:
+        """`_done_reading_now` for a board build; `([], None)` when unread."""
+        try:
+            return self._done_reading_now()
+        except Exception:
+            logger.warning("could not read the per-project Done scopes",
+                           exc_info=True)
+            return [], None
+
+    def _done_project_members(self, root: str) -> tuple:
+        """`(normalised root, raw card roots, Done card ids, refusal)` for one
+        enrolled project. **Blocking** — executor only."""
+        try:
+            norm = dispatch.normalise_root(str(root or "").strip())
+        except (OSError, ValueError):
+            norm = ""
+        if not norm or norm not in enrollment.enrolled_roots():
+            return "", [], [], NOT_A_PROJECT_REFUSAL
+        members = self._board.done_members()
+        owners = self._done_owner_map(members)
+        mine = [(cid, raw) for cid, raw in members if owners.get(raw) == norm]
+        return (norm, sorted({raw for _cid, raw in mine}),
+                [cid for cid, _raw in mine], "")
+
+    async def _done_project_reading(self, root: str):
+        """One project's `done_scopes` entry now, or None when it has no
+        finished cards. `root` is already normalised. Raises when Done cannot
+        be read, which is not the same as empty."""
+        loop = asyncio.get_running_loop()
+        scopes, _live = await loop.run_in_executor(None, self._done_reading_now)
+        return next((s for s in scopes if s["root"] == root), None)
 
     async def reorder_card(self, card_id: str, column: str, before_id: str,
                            allow_unplanned: bool = False,
@@ -9227,6 +9361,28 @@ class BoardVerbsMixin:
             return []
         return [dict(e) for e in raw
                 if isinstance(e, dict) and str(e.get("id") or "")]
+
+    def _open_lead_tabs(self) -> list:
+        """`(tab, entry, term, session_id)` for the main Lead Agents record
+        and every extra whose terminal is held and has not exited; `tab` is
+        `main` or the extra's id, and the id the terminal's own name, else the
+        record's. Reads memory only and never unbinds, so the executor may
+        call it, unlike `_mission_tabs_snapshot`."""
+        pty = getattr(self, "_pty", None)
+        record = getattr(self, "_mission", None) or {}
+        if pty is None:
+            return []
+        out = []
+        entries = [("main", record)] + [
+            (str(e.get("id") or ""), e) for e in self._mission_extras()]
+        for tab, entry in entries:
+            handle = str(entry.get("handle") or "")
+            term = pty.get(handle) if handle else None
+            if term is None or term.exited:
+                continue
+            out.append((tab, entry, term,
+                        str(term.session_id or entry.get("session_id") or "")))
+        return out
 
     def _set_mission_extras(self, extras: list) -> None:
         self._mission = {**dict(self._mission or {}),
