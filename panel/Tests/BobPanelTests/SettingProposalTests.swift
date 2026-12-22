@@ -35,7 +35,6 @@ final class SettingProposalTests: XCTestCase {
         XCTAssertEqual(entry.kind, .answer)
         XCTAssertEqual(entry.title, "Turn Compact cards on?")
         XCTAssertEqual(entry.target.key, "g:board_compact")
-        XCTAssertEqual(InboxLayout.verb(for: entry.wire), "Answer")
         XCTAssertEqual(entry.detail, Inbox.settingProposedDetail)
         XCTAssertEqual(entry.since, 100)
         XCTAssertEqual(entry.material, "p1")

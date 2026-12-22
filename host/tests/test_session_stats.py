@@ -1161,3 +1161,66 @@ def test_a_shell_mode_command_is_not_a_prompt(tmp_path):
     assert s.last_summary == "Tidied the strip ladder."
     assert s.last_actions == ["Accept", "Iterate"]
     assert s.prompt_at == _epoch("2026-09-22T10:00:00.000Z")
+
+
+# --- failed tool calls: counted over the whole transcript ---
+
+def _call(ident, name="Bash"):
+    return {"type": "assistant", "timestamp": "2026-07-25T10:00:00.000Z",
+            "message": {"model": "claude-opus-4-8", "usage": {},
+                        "content": [{"type": "tool_use", "id": ident,
+                                     "name": name, "input": {}}]}}
+
+
+def _res(ident, text, error=True):
+    block = {"type": "tool_result", "tool_use_id": ident, "content": text}
+    if error is not None:
+        block["is_error"] = error
+    return {"type": "user", "message": {"content": [block]}}
+
+
+def test_failed_calls_are_counted_with_their_kinds(tmp_path):
+    path = _write(tmp_path, [
+        _call("a"), _res("a", "Exit code 1\nls: x"),
+        _call("b"), _res("b", "Exit code 2\nboom"),
+        _call("c", "mcp__dark-army__x"), _res("c", "refused"),
+        _call("d"), _res("d", "fine", error=False),
+        _call("e"), _res("e", "ok", error=None),
+    ])
+    s = parse_transcript(path)
+    assert s.failed_calls == 3
+    assert s.failure_kinds == {"shell_exit": 2, "tool_server": 1}
+
+
+def test_a_result_in_a_later_append_still_finds_its_call(tmp_path):
+    import dark_army_daemon.session_stats as ss
+
+    path = tmp_path / "t.jsonl"
+    path.write_text(json.dumps(_call("a", "mcp__x__y")) + "\n", encoding="utf-8")
+    cache = ss.StatsCache()
+    assert cache.get(str(path)).failed_calls == 0
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(_res("a", "plain text")) + "\n")
+    stats = cache.get(str(path))
+    assert stats.failed_calls == 1
+    assert stats.failure_kinds == {"tool_server": 1}
+
+
+def test_stats_to_dict_carries_the_failure_figures(tmp_path):
+    import dark_army_daemon.session_stats as ss
+
+    empty = ss.stats_to_dict(parse_transcript(_write(tmp_path, [])))
+    assert empty["failed_calls"] == 0 and empty["failure_kinds"] == {}
+    s = parse_transcript(_write(tmp_path, [_call("a"), _res("a", "Exit code 1\nx")]))
+    d = ss.stats_to_dict(s)
+    assert d["failed_calls"] == 1 and d["failure_kinds"] == {"shell_exit": 1}
+
+
+def test_the_call_name_memory_is_bounded(tmp_path):
+    import dark_army_daemon.session_stats as ss
+    from dark_army_daemon import tool_trail
+
+    acc = ss._Accum()
+    for i in range(tool_trail.MAX_PENDING_CALLS + 50):
+        ss._fold_line(json.dumps(_call("id%d" % i)), acc)
+    assert len(acc.call_names) == tool_trail.MAX_PENDING_CALLS

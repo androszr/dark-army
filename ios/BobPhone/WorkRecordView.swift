@@ -101,6 +101,13 @@ struct PhoneWorkRecordSection: View {
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // The Mac's procedure sentence verbatim; absent when not checked.
+            if !record.procedureWords.isEmpty {
+                Text(record.procedureWords)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(Array(record.files.enumerated()), id: \.offset) { pair in
                 DecryptButton(action: { sheets.show(.workFile(card.id, pair.offset, pair.element)) }) {
                     HStack(spacing: 8) {

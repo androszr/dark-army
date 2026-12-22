@@ -147,6 +147,14 @@ To put either back by hand, quit Dark Army and copy it over
 `preferences.json`. There is no automatic restore. An older build ignores both
 files.
 
+Each launch also compares the file with `.prev` by the same more-than-three
+rule as a save (and treats an unreadable file as a trip). A trip writes one
+warning line to the log and shows one Dark Army notice naming the copy, once
+per `.prev`: the digest of the copy it warned about is remembered in
+`preferences-shrink-warned.json` (0600), and a healthy launch forgets it, so a
+later wipe is reported afresh. Nothing is restored automatically. An older
+build ignores the file.
+
 ### Putting the last-good copy back from Settings
 
 Settings ▸ Advanced holds a row, **Restore settings from the last-good
@@ -182,5 +190,7 @@ To undo it, quit Dark Army, copy the `before-restore` file over
   `wal_checkpoint(TRUNCATE)` is added.
 - The copy needs free disk of twice the board's size while it is made, and
   is skipped (with a log line) when that is not there.
-- A restore from the settings window, and a "last backup" line on the panel
-  or the phone, are not built; the log line and `list` are the record.
+- A restore of the board from the settings window, and a "last backup" line
+  on the panel or the phone, are not built; the log line and `list` are the
+  record. Settings ▸ Advanced restores only `preferences.json` from `.prev`
+  (above).
