@@ -3196,7 +3196,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             diary_available = True
         mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
         skip = (mission_sid,) if mission_sid else ()
+        awake = getattr(self, "chief_queue_awake", None)
         return bearings.compose(
+            queue=awake() if awake else (),
             snapshot=snapshot,
             prompts=prompts,
             notified=notified,
