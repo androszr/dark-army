@@ -147,6 +147,32 @@ To put either back by hand, quit Dark Army and copy it over
 `preferences.json`. There is no automatic restore. An older build ignores both
 files.
 
+### Putting the last-good copy back from Settings
+
+Settings ▸ Advanced holds a row, **Restore settings from the last-good
+copy**, drawn only while `preferences.json.prev` exists. Its first press
+arms it: the title then reads "Press again: put back N settings (the file now
+holds M) and restart", with N the copy's top-level key count and M the
+current file's. The second press, at the Mac only (a panel verb on the
+panel's pipe; no phone or relay route, and the Chief Agent's Settings hand-off
+press refuses this row), does this in order:
+re-check the copy against the stamp the row was drawn from (a changed copy
+refuses, nothing replaced), keep the current file beside it as
+`preferences.json.before-restore-<date>-<time>` (0600, never overwritten,
+never pruned), swap the copy in atomically and restart Dark Army so every
+setting is read fresh. A copy that cannot be read, or that already matches
+the file, greys the row with the reason. `.prev` and every `.corrupt-*` copy
+are left as they are.
+
+The consent rule differs from `restore --preferences` on purpose: that
+command keeps every live consent switch because the person's current answer
+outranks a day-old one. After a wipe the live file states no answer, so a
+consent switch the current file still states keeps its value, and one it has
+lost comes back from the copy; the armed row names those in its tooltip.
+
+To undo it, quit Dark Army, copy the `before-restore` file over
+`preferences.json` and open Dark Army. An older build ignores these files.
+
 ## Risks kept in view
 
 - The copy connection is read-only, so the board's `journal_size_limit`
