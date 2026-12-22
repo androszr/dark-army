@@ -637,7 +637,7 @@ def test_status_words_tell_a_refusal_from_a_phone_side_stop(queue_bin):
 
 def test_enqueue_takes_no_lock_and_awaits_no_transport():
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3200)
+    body = _block(client, "    func enqueue(action: String", 3600)
     assert "writesInFlight" not in body
     assert "refreshAfterWrite" not in body
     assert "channel.request" not in body and "home.request" not in body
@@ -826,7 +826,7 @@ def test_a_reply_on_a_waiting_row_takes_the_answer_hold(queue_bin):
     the row left `waiting` before the sender took it, because the old
     `.questionGone` read as goal-achieved in `evidenceBeforeSending`."""
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3200)
+    body = _block(client, "    func enqueue(action: String", 3600)
     assert "action == PhoneActions.reply, effect == .none" in body
     assert "snapshot.agents.waiting.first(" in body
     assert "effect = .replyHold(sessionId: scopeKey," in body
@@ -933,7 +933,7 @@ def test_delete_on_an_abandoned_row_is_judged_against_every_list(queue_bin):
                            "probe": {"effect": "rowGoneAnywhere", "id": "s1"}})
     assert out["LANDED"] == "true"
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3200)
+    body = _block(client, "    func enqueue(action: String", 3600)
     assert "if case .rowGone(let sid) = effect {" in body
     assert "effect = .rowGoneAnywhere(sessionId: sid)" in body
 
@@ -974,7 +974,7 @@ def test_duplicate_reads_the_payload_so_a_different_press_queues(queue_bin):
                                "receipts": rows})
         assert out["DUP"] == "false", (action, "another dialog")
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3200)
+    body = _block(client, "    func enqueue(action: String", 3600)
     assert "fields: fields, in: receipts.receipts" in body
     # The queue controls surface the queue's answer rather than dropping it.
     view = _text("PipelineView.swift")
@@ -1049,7 +1049,7 @@ def test_the_card_delete_label_wears_the_mark_while_queued():
 def test_the_scope_is_resolved_in_one_place_for_both_routes():
     client = _text("Client.swift")
     assert len(re.findall(r"\bfunc scopeKey\(", client)) == 1
-    assert "Self.scopeKey(" in _block(client, "    func enqueue(action: String", 3200)
+    assert "Self.scopeKey(" in _block(client, "    func enqueue(action: String", 3600)
     assert "Self.scopeKey(" in client[client.index("func post(action: String"):client.index("func quietPost(")]
 
 
@@ -1554,7 +1554,7 @@ def test_the_sender_and_the_direct_press_hold_those_rules():
 
 
 def test_a_group_names_its_questions_before_face_id_is_asked():
-    body = _block(_text("Client.swift"), "    func enqueue(action: String", 3200)
+    body = _block(_text("Client.swift"), "    func enqueue(action: String", 3600)
     assert body.index("let atTap = snapshot") \
         < body.index("RemoteAuth.shared.authorize()") \
         < body.index("ReceiptLedger.queueBaseline(")
