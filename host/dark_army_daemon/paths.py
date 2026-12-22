@@ -42,6 +42,32 @@ def real_state_dirs() -> tuple:
                  for name in (".dark-army", ".bob-companion"))
 
 
+#: Set to ``"1"`` for a test run's child processes and a measuring tool: they
+#: may not write into the real state folder even without pytest imported.
+STATE_FENCE_ENV = "DARK_ARMY_STATE_FENCE"
+
+
+def state_fenced() -> bool:
+    """True when this process must not write the real state folder. Never in
+    the installed app, whatever environment it inherited."""
+    if getattr(sys, "frozen", False):
+        return False
+    return running_under_pytest() or os.environ.get(STATE_FENCE_ENV) == "1"
+
+
+def refuse_real_state(path) -> None:
+    """Raise ``RuntimeError`` when a fenced process would write at or under one
+    of `real_state_dirs`."""
+    if not state_fenced():
+        return
+    resolved = Path(path).resolve()
+    for real in real_state_dirs():
+        if resolved == real or real in resolved.parents:
+            raise RuntimeError(
+                "refused a write into the real state folder from a test or "
+                f"tool run: {resolved}")
+
+
 def _home() -> Path:
     """Where state lives — the user's home, except under pytest.
 
@@ -575,6 +601,7 @@ def atomic_write_json(path, obj, mode: int = 0o600, indent=None) -> None:
     the temp file never survives, success or not.
     """
     path = Path(path)
+    refuse_real_state(path)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
     try:
         os.fchmod(fd, mode)
@@ -608,6 +635,7 @@ def ensure_state_dir() -> Path:
     ``mkdir(exist_ok=True)``. Safe to call from any process, on every state
     read/write. Returns ``STATE_DIR``.
     """
+    refuse_real_state(STATE_DIR)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     global _restricted_at
     now = time.monotonic()

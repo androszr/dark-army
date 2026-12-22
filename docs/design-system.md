@@ -90,3 +90,31 @@ clipboard when WebKit allows it and selects the same text for manual copy
 otherwise. To promote an export, replace `design-system/tokens.json` with
 that JSON, run the generator, run `--check`, then rebuild and distribute the
 native clients. No workshop edit changes a running native client.
+
+## The phone's new look
+
+The iPhone redesign has a second source, `design-system/phone-look.json`
+(`name: Look`, `version: 1`). It reaches the phone app alone: the generator
+writes `ios/BobPhone/PhoneLook.generated.swift` (`enum Look`) and nothing for
+the Mac, the workshop or the agent pack, and `--check` covers it. Signal and
+`tokens.json` stay as they are while screens move over one step at a time.
+
+It holds `colors` and `fills` in four sets — `dark`, `light`, `darkContrast`,
+`lightContrast`, a fill being a colour and a percent — and `sizes`, `radii`
+and `type`. The generator refuses, in every set:
+
+- `text`, `muted`, `subtle`, `accent`, `needsYou`, `warning` or `danger` under
+  4.5:1 on `canvas`, `card` or `raised`;
+- `accent`, `needsYou` or `warning` under 4.5:1 on its own soft fill over
+  `card` and `raised`; `accentInk` on `accent` or `needsFillInk` on
+  `needsFill` under 4.5:1;
+- `text` under 4.5:1 on `glassSmoke`, or on `glassFill` over it, when
+  `accent`, `needsFill` or `text` lies behind the glass;
+- a `line` under 3:1 on `canvas` or `card` in the two contrast sets;
+- a missing or unknown key, a bad hex, a percent outside 1 to 100, `main`,
+  `target` or `round` under 44, or type under 13;
+- a dark `accent`, `warning` or `danger` that differs from Signal's `accent`,
+  `attention` or `danger`.
+
+Four light values are darker than the drawings so they reach 4.5:1: `subtle`,
+`accent`, `needsYou` and `warning`.

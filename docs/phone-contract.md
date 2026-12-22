@@ -2623,10 +2623,31 @@ queue (`docs/chief-agent.md`, *The question queue*): `MissionSection.chiefAsks`
 `ChiefQueueView` in the Mac's order, in the same three lanes (BLOCKING, RISKY,
 NEXT), with each question's options as buttons (the recommended one first,
 filled and marked), **Other…** (one typed line) and, for a group of related
-questions, **Answer all with the recommended choice**. A press is
-`PhoneActions.chiefQueueAnswer` through `client.post`, the receipt token and
-the sealed door, at home and away; a refusal in the Mac's words shows under the
-item. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
+questions, **Answer all with the recommended choice**.
+**One question never holds another** (22 Dec 2026): every answer, snooze,
+bring back and answer-all is **queued, not awaited** (`client.enqueue`, *A
+press is queued, not awaited*), at home and away. A question is its own scope
+(`ReceiptLedger.queueScope`, `queue:<id>`; a group `queue-group:<key>`), which
+`scopeKey` gives the two queue verbs and a Chat question card passes too.
+Each card reads its own state off the records (`ChiefQueueSend`): while its
+press is in play only its options, Other, Send and Snooze are dimmed, the
+pressed pick stays marked and one line says the ledger's word; a refused or
+stuck one is live again with the reason under it (the phone's own sentences
+too) and the pick and typed words read back from the record. Answer all is
+disabled while any member is in play, and its members while it is. A second,
+different answer to one question is a duplicate, `.accepted` included. The
+effect (`.queueItem`) is judged against `mission.chief_asks`: answered when
+the item is gone, snoozed when gone or put off, awake when gone or back, a
+group when no member is listed; a picture without the mission section proves
+nothing. A queue press is never dropped unsent on that evidence. A group is
+sent only on a picture read at that moment and only if its bulk questions are
+all ones it named at the tap (the wire carries the group alone; a question
+joining while the request is in flight is not covered). A group the Mac
+answered in part closes failed with the Mac's reason, on the questions still
+listed. A Chat card's press is refused while an answer to that question is in
+play. Both verbs stop at `replayWindow` on `tooOldLine`; a "no longer
+waiting" refusal of an item no longer listed closes done; a new press on a
+question removes its failed record, so RETRY cannot send the old pick. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
 start: Queue when anything waits, else Chat. Dismiss stays on the Mac.
 Since 21 Dec 2026 a Blocking or Risky item has a **Snooze** menu made from the
 daemon's choices (`MissionSection.chiefQueueSnoozeChoices`, `[]` from an older
@@ -3177,3 +3198,64 @@ agents; no action tuple grew.
   open, no words.
 - **Doors.** The same `card` read on both sealed doors; a bot with a Read grant
   reads it as it reads `conversation`.
+
+## The new look's shared parts
+
+Step 1 of the iPhone redesign (22 Dec 2026). The parts every later step is
+built from, and one page that shows them working: Profile → ABOUT → **new
+look**. No other screen uses them yet. Colours, sizes and type come from
+`design-system/phone-look.json` through `enum Look`
+(`docs/design-system.md`, *The phone's new look*); a part names no hex value
+and no `Theme` colour (`host/tests/test_phone_look.py`). The page takes no
+client and no pairing, its data are made up, its switches (Light, Solid bars,
+More contrast) are not saved, and its presses keep their own `LookPresses`.
+It is counted as the screen `new_look`; a Mac older than this value counts
+nothing for it.
+
+| Part | File | States and rules |
+|---|---|---|
+| `LookColor`, `LookOptions`, `LookType`, `lookFont` | `Look.swift` | dark, light and two contrast sets; six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
+| `lookGlass`, `LookGlassGroup`, `lookSheet` | `Look.swift` | glass or solid by `LookRules.solid` |
+| `.look(.main / .plain / .destructive)`, `LookVerb`, `LookSegments`, `LookTag`, `LookFace` | `LookControls.swift` | 50 or 44 points tall; segments stack at accessibility sizes; a face speaks its name and state |
+| `LookTopBar`, `LookPill` | `LookBars.swift` | lead: menu, back or close; pill: needs you, all clear, not sent, away, not answering; zero waiting reads *All clear* and is not coral |
+| `LookActionBar`, `LookBarShell`, `lookBars` | `LookBars.swift` | verbs (main, second, a menu of more), holding (Undo), waiting, refused, answers; the shell keeps its place |
+| `LookCard`, `LookRow`, `LookOption`, `LookQuestionCard`, `LookEmptyPage` | `LookCards.swift` | solid content; the first recommended option is filled; a chosen one wears a check and the others step back; *Something else* is hidden without `writeOwn` |
+| `LookPresses`, `LookUndoBar`, `lookAsk` | `LookPress.swift` | below |
+
+**Glass.** Only bars, sheets and menus are glass, with at most two bars and one
+sheet on a screen, grouped in `LookGlassGroup`; content is solid and glass is
+never drawn on glass. Real glass needs iOS 26. On iOS 17 and 18, under Reduce
+Transparency, under Classic look and with *Solid bars* the same shape is filled
+`bar` (or `needsFill`) with a 1pt `line` edge; under Increase Contrast it is
+solid with a 1.5pt edge, and cards, options and every button but the filled one
+take that edge too. Inside another glass part a flat `glassFill` is drawn.
+Coral is for Needs you alone, and coral glass lies on `needsFill` rather than
+`glassSmoke` (light's white smoke washed it pale under white words). A
+destructive button sits on opaque `raised`. A
+sheet is glass at half height and solid `canvas` at full height, with a
+grabber. The new parts move nothing: a change of state is a fade, and none
+under Reduce Motion.
+
+**One filled button per screen.** `.main` is the one filled green button, and a
+recommended option counts as it. Which verb that is stays `CardActionWeight`'s
+decision. The page's gallery of buttons and bar states is the one place that
+draws several.
+
+**Taking a press back.** A press that can be taken back waits
+`PhoneUndo.seconds` (five) with Undo, on `VerdictHold` in an instance of its
+own (`.shared`'s screens drop every held id they do not know). A press that
+expires within ten seconds is sent at once; a different press sends the first
+at once, while the same one pressed again replaces it unsent; leaving the
+foreground sends what is held (`LookPresses.shared.flush()` in `BobPhoneApp`). A press that cannot be taken back asks once in a
+half-height sheet (`lookAsk`) with the destructive button and a filled button
+that keeps things; swiping the sheet away keeps. Nothing real uses
+`LookPresses.shared` before step 3. Allow, Deny and the existing dialogs are
+unchanged.
+
+**Still to come:** the tab bar and search (step 2), the message field in a
+`LookBarShell` (step 7), the widgets and Lock Screen (step 11) and light across
+the whole app (step 12).
+
+**Pictures.** `tools/phone_look_pictures.py` draws the page on a shut-down
+simulator in glass, solid, stronger contrast and the largest text, dark and
+light, and writes each beside its drawing.

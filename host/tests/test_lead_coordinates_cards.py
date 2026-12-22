@@ -206,7 +206,7 @@ async def test_a_parked_question_goes_to_the_lead_as_answer(daemon, monkeypatch)
 @pytest.mark.asyncio
 async def test_a_gone_tab_leaves_the_question_with_bob(daemon, monkeypatch):
     d, _ = daemon
-    _, _, queued = _lead(d, monkeypatch, [
+    _, pushed, queued = _lead(d, monkeypatch, [
         _card(column="in_progress", session_id="s-card")])
     await d._chief_pass(1000.0)
     d._chief_coordinate("lead-main", "c1")
@@ -214,7 +214,7 @@ async def test_a_gone_tab_leaves_the_question_with_bob(daemon, monkeypatch):
     d._agents_snapshot_cache = _waiting("s-card")
     await d._chief_pass(1010.0)
     assert queued == []
-    assert any("NEEDS YOU" in line for line in d._chief_state()["lines"])
+    assert any("NEEDS YOU" in p[1] for p in pushed)
 
 
 # --- the words ------------------------------------------------------------------
@@ -240,3 +240,7 @@ def test_the_contract_names_every_kind():
         assert f"| `{kind}` |" in doc
     events = (REPO / "analytics" / "events.md").read_text()
     assert "`lead_coordination_routed`" in events
+    row, = [line for line in events.splitlines()
+            if line.startswith("| `lead_coordination_routed`")]
+    for kind in chief.COORDINATION_KINDS:
+        assert f"`{kind}`" in row

@@ -1,0 +1,404 @@
+"""`tools/touched_tests.py`: the change goes in, the test files to run come out,
+or `full` with a reason. When the helper is unsure it must say `full`.
+
+Every case runs on a throwaway repository laid out like this one.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests import guard_tier
+
+REPO = Path(__file__).resolve().parents[2]
+PICKER = REPO / "tools/touched_tests.py"
+CANON_FULL = ".venv/bin/pytest -q -n 8 -p no:cacheprovider"
+SMALL = [".venv/bin/pytest", "-q", "-n", "4", "-p", "no:cacheprovider"]
+
+STUB_GUARD = '''\
+REPO_WIDE = frozenset({"test_wide.py"})
+SAFETY = frozenset({"test_door.py", "test_part.py::test_keep"})
+NOT_SAFETY = {}
+
+
+def guard_entries():
+    return sorted("tests/" + n for n in REPO_WIDE | SAFETY)
+'''
+GUARD = ["tests/test_door.py", "tests/test_part.py::test_keep", "tests/test_wide.py"]
+PANEL_WALKERS = {"tests/test_globs_panel.py", "tests/test_composes_panel.py",
+                 "tests/test_helped_panel.py"}
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def _write(repo: Path, rel: str, text: str = "x = 1\n") -> None:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _tree() -> dict[str, str]:
+    files = {
+        "host/tests/__init__.py": "",
+        "host/tests/conftest.py": "",
+        "host/tests/helpers.py": "x = 1\n",
+        "host/tests/fixtures/data.json": "{}\n",
+        "host/tests/guard_tier.py": STUB_GUARD,
+        "host/tests/slow_tier.py":
+            'SLOW_MODULES = frozenset({\n    "test_slow_one.py",\n})\nLIMIT = 1\n',
+        "host/pytest.ini": "[pytest]\n",
+        "host/requirements-dev.txt": "pytest\n",
+        "host/dark_army_daemon/__init__.py": "",
+        "host/dark_army_daemon/small.py": "x = 1\n",
+        "host/dark_army_daemon/broad.py": "x = 1\n",
+        "host/dark_army_daemon/mixin.py": "x = 1\n",
+        "host/dark_army_daemon/daemon.py": "from . import mixin\n",
+        "host/dark_army_daemon/lonely.py": "x = 1\n",
+        "host/dark_army_menubar/hooks.py": "x = 1\n",
+        "panel/Sources/BoardView.swift": "// view\n",
+        "docs/note.md": "# note\n",
+        "README.md": "# readme\n",
+        "tools/thing.py": "x = 1\n",
+        "tools/unnamed.py": "x = 1\n",
+        ".claude/skills/buildidea/gate.sh": "#!/bin/sh\n",
+        "tools/touched_tests.py": "x = 1\n",
+        "ruff.toml": "",
+        "other/blob.bin": "1\n",
+    }
+    for name in ("wide", "door", "part", "slow_one", "slow_two"):
+        files[f"host/tests/test_{name}.py"] = "def test_keep():\n    pass\n"
+    files["host/tests/test_small.py"] = "from dark_army_daemon import small\n"
+    files["host/tests/test_small_more.py"] = "def test_x():\n    pass\n"
+    files["host/tests/test_uses_small.py"] = "import dark_army_daemon.small\n"
+    files["host/tests/test_names_small.py"] = 'PATH = "dark_army_daemon/small.py"\n'
+    files["host/tests/test_hooks_text.py"] = "from dark_army_menubar.hooks import X\n"
+    files["host/tests/test_view.py"] = 'NAME = "BoardView.swift"\n'
+    files["host/tests/test_note.py"] = 'NAME = "note.md"\n'
+    files["host/tests/test_thing_tool.py"] = 'NAME = "thing.py"\n'
+    files["host/tests/test_blob.py"] = 'NAME = "blob.bin"\n'
+    files["host/tests/test_broad.py"] = "def test_x():\n    pass\n"
+    files["host/tests/test_daemon_route.py"] = "from dark_army_daemon import daemon\n"
+    # Twenty-six files import `broad` and `mixin`: too many to run by name.
+    for n in range(26):
+        files[f"host/tests/test_user{n:02}.py"] = (
+            "from dark_army_daemon import (\n    broad,\n    mixin as m,\n)\n")
+    # Tests that reach a file in an app's tree without naming it.
+    files["host/tests/walk_helper.py"] = (
+        'def views(root):\n    return (root / "panel").rglob("*.swift")\n')
+    files["host/tests/test_globs_panel.py"] = 'SEEN = (ROOT / "panel").rglob("*.swift")\n'
+    files["host/tests/test_composes_panel.py"] = (
+        'def source(name):\n    return f"panel/Sources/{name}.swift"\n')
+    files["host/tests/test_helped_panel.py"] = "from tests.walk_helper import views\n"
+    files["host/tests/test_globs_ios.py"] = 'SEEN = sorted((ROOT / "ios").iterdir())\n'
+    # Neither of these can reach one: a tree walk over syntax is no file walk,
+    # and a glob of another folder never mentions an app.
+    files["host/tests/test_parses_panel.py"] = 'import ast\nast.walk(ast.parse("panel"))\n'
+    files["host/tests/test_globs_docs.py"] = 'SEEN = (ROOT / "docs").glob("*.md")\n'
+    # Filler, so a pick is under half of all test files.
+    for n in range(80):
+        files[f"host/tests/test_filler{n:02}.py"] = "def test_x():\n    pass\n"
+    return files
+
+
+@pytest.fixture(scope="module")
+def _template(tmp_path_factory) -> Path:
+    repo = tmp_path_factory.mktemp("touched-template") / "repo"
+    repo.mkdir()
+    for rel, text in _tree().items():
+        _write(repo, rel, text)
+    _git(repo, "init", "-q", ".")
+    _git(repo, "config", "core.trustctime", "false")
+    _git(repo, "config", "core.checkStat", "minimal")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "init")
+    return repo
+
+
+@pytest.fixture
+def tree(tmp_path: Path, _template: Path):
+    repo = tmp_path / "repo"
+    shutil.copytree(_template, repo, symlinks=True)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    return repo, scratch
+
+
+def _pick(repo: Path, scratch: Path, *args: str) -> list[str]:
+    done = subprocess.run(
+        [sys.executable, str(PICKER), "--root", str(repo), "--scratch", str(scratch), *args],
+        capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr + done.stdout
+    return done.stdout.splitlines()
+
+
+def _argv(lines: list[str]) -> list[str]:
+    (line,) = [l for l in lines if l.startswith("argv: ")]
+    return line[len("argv: "):].split()
+
+
+def _small(lines: list[str]) -> list[str]:
+    """The entries of a non-full answer."""
+    assert lines[0].startswith("TOUCHED: ") and lines[0].endswith(" files + guard"), lines
+    argv = _argv(lines)
+    assert argv[:len(SMALL)] == SMALL
+    entries = argv[len(SMALL):]
+    assert entries == sorted(set(entries))
+    return entries
+
+
+def _picked(lines: list[str]) -> set[str]:
+    return set(_small(lines)) - set(GUARD)
+
+
+def _full(lines: list[str]) -> str:
+    assert lines[0].startswith("TOUCHED: full — "), lines
+    assert " ".join(_argv(lines)) == CANON_FULL
+    return lines[0]
+
+
+def _edit(repo: Path, rel: str, text: str = "x = 2\n") -> None:
+    _write(repo, rel, text)
+
+
+def test_no_change_is_the_guard_set_alone(tree):
+    assert _small(_pick(*tree)) == GUARD
+
+
+@pytest.mark.parametrize("change", [
+    pytest.param(lambda r: (r / "host/dark_army_daemon/small.py").unlink(), id="deleted-file"),
+    pytest.param(lambda r: (r / "docs/note.md").rename(r / "docs/note2.md"), id="rename"),
+    pytest.param(lambda r: _edit(r, ".claude/skills/buildidea/gate.sh"), id="the-gate-helper"),
+    pytest.param(lambda r: _edit(r, "tools/touched_tests.py"), id="the-picker"),
+    pytest.param(lambda r: _edit(r, "host/tests/conftest.py"), id="conftest"),
+    pytest.param(lambda r: _edit(r, "host/tests/fixtures/data.json"), id="fixture"),
+    pytest.param(lambda r: _edit(r, "host/tests/helpers.py"), id="shared-helper"),
+    pytest.param(lambda r: _edit(r, "host/tests/new_helper.py"), id="new-shared-helper"),
+    pytest.param(lambda r: _edit(r, "host/pytest.ini"), id="pytest-ini"),
+    pytest.param(lambda r: _edit(r, "host/conftest.py"), id="root-conftest"),
+    pytest.param(lambda r: _edit(r, "host/requirements-dev.txt"), id="requirements"),
+    pytest.param(lambda r: _edit(r, "host/setup.py"), id="setup-py"),
+    pytest.param(lambda r: _edit(r, "host/build.sh"), id="build-sh"),
+    pytest.param(lambda r: _edit(r, "ruff.toml"), id="ruff-toml"),
+    pytest.param(lambda r: _edit(r, "tools/unnamed.py"), id="unmapped-path"),
+    pytest.param(lambda r: _edit(r, "other/new_thing.dat"), id="unknown-new-path"),
+    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/lonely.py"), id="module-no-test-names"),
+    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/__init__.py"), id="package-init"),
+    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/mixin.py"), id="wide-module-own-no-test"),
+    pytest.param(lambda r: _edit(r, "host/tests/slow_tier.py",
+                                 'SLOW_MODULES = frozenset({\n    "test_slow_one.py",\n})\nLIMIT = 2\n'),
+                 id="registry-code-changed"),
+    pytest.param(lambda r: _edit(r, "host/tests/swift_pin_keep.py", "INVARIANT_PINS = {}\n"),
+                 id="new-registry"),
+    pytest.param(lambda r: _edit(r, "host/tests/guard_tier.py", "raise RuntimeError('broken')\n"),
+                 id="broken-registry-import"),
+])
+def test_an_unsure_change_answers_full(tree, change):
+    repo, scratch = tree
+    change(repo)
+    _full(_pick(repo, scratch))
+
+
+@pytest.mark.parametrize("rel", [
+    ".claude/rubrics/tests.md", ".claude/leads/universal.md", ".codex/agents/new.toml",
+    ".agents/skills/x/SKILL.md", ".grok/agents/new.md", "docs/new.md", "README.md",
+    "NEW.md", "relay/new.js",
+    "relay-ws/new.js", "analytics/new.md",
+])
+def test_a_file_no_test_names_answers_full(tree, rel):
+    """A test may compose the name or glob the folder, so nobody naming a file
+    is not evidence that nobody reads it."""
+    repo, scratch = tree
+    _edit(repo, rel, "changed\n")
+    assert "no test names" in _full(_pick(repo, scratch))
+
+
+@pytest.mark.parametrize("rel", ["panel/Sources/New.swift", "ios/BobPhone/New.swift"])
+def test_an_app_tree_nothing_walks_answers_full(tree, rel):
+    repo, scratch = tree
+    for name in ("globs_panel", "composes_panel", "helped_panel", "globs_ios"):
+        (repo / f"host/tests/test_{name}.py").unlink()
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "no walkers")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    _edit(repo, rel, "// new\n")
+    assert "no test names" in _full(_pick(repo, scratch))
+
+
+def test_a_name_moved_between_two_lists_picks_its_file(tree):
+    """`SAFETY` to `NOT_SAFETY` takes the file out of the guard set, so the
+    change that does it has to run it."""
+    repo, scratch = tree
+    _write(repo, "host/tests/guard_tier.py", STUB_GUARD.replace(
+        '"test_door.py", ', "").replace("NOT_SAFETY = {}", 'NOT_SAFETY = {"test_door.py": "why"}'))
+    assert "tests/test_door.py" in _small(_pick(repo, scratch))
+
+
+@pytest.mark.parametrize("head", [None, "", "0" * 40], ids=["missing", "empty", "unreadable"])
+def test_a_missing_baseline_head_answers_full(tree, head):
+    repo, scratch = tree
+    path = scratch / "pre-ship-head.txt"
+    if head is None:
+        path.unlink()
+    else:
+        path.write_text(head, encoding="utf-8")
+    assert "baseline" in _full(_pick(repo, scratch))
+
+
+def test_a_picker_error_answers_full(tree):
+    """A registry that will not import is an error inside the picker."""
+    repo, scratch = tree
+    _write(repo, "host/tests/guard_tier.py", "import no_such_module_anywhere\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "broken")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    assert "no_such_module_anywhere" in _full(_pick(repo, scratch))
+
+
+def test_more_than_half_of_the_suite_picked_answers_full(tree):
+    repo, scratch = tree
+    for n in range(80):
+        _edit(repo, f"host/tests/test_filler{n:02}.py", "def test_y():\n    pass\n")
+    assert "half" in _full(_pick(repo, scratch))
+
+
+@pytest.mark.parametrize("rel, expected", [
+    pytest.param("host/tests/test_slow_two.py", {"tests/test_slow_two.py"}, id="a-test-picks-itself"),
+    pytest.param("host/tests/test_brand_new.py", {"tests/test_brand_new.py"}, id="a-new-test"),
+    pytest.param("host/dark_army_daemon/small.py",
+                 {"tests/test_small.py", "tests/test_small_more.py",
+                  "tests/test_uses_small.py", "tests/test_names_small.py"}, id="a-module"),
+    pytest.param("host/dark_army_menubar/hooks.py", {"tests/test_hooks_text.py"}, id="menubar-module"),
+    pytest.param("panel/Sources/BoardView.swift", {"tests/test_view.py"} | PANEL_WALKERS,
+                 id="a-named-panel-file-and-its-walkers"),
+    pytest.param("panel/Sources/New.swift", PANEL_WALKERS, id="an-unnamed-swift-file"),
+    pytest.param("panel/Package.resolved", PANEL_WALKERS, id="an-unnamed-panel-file"),
+    pytest.param("ios/BobPhone/New.swift", {"tests/test_globs_ios.py"}, id="an-unnamed-phone-file"),
+    pytest.param("docs/note.md", {"tests/test_note.py"}, id="docs-file"),
+    pytest.param("tools/thing.py", {"tests/test_thing_tool.py"}, id="named-elsewhere"),
+    pytest.param("other/blob.bin", {"tests/test_blob.py"}, id="anything-else-named"),
+])
+def test_the_pick_for_one_changed_path(tree, rel, expected):
+    repo, scratch = tree
+    _edit(repo, rel, "y = 2\n")
+    lines = _pick(repo, scratch)
+    assert _picked(lines) == expected, lines
+    assert set(GUARD) <= set(_small(lines)), "guard entries are in every small run"
+    assert any(l.startswith("why: ") and rel in l for l in lines), lines
+
+
+def test_a_module_read_by_more_than_25_files_runs_its_own_test(tree):
+    repo, scratch = tree
+    _edit(repo, "host/dark_army_daemon/broad.py")
+    # `test_broad.py` does not reach `broad` at all, so nothing proves it.
+    _full(_pick(repo, scratch))
+    _write(repo, "host/tests/test_broad.py", "from dark_army_daemon import broad\n")
+    _git(repo, "add", "host/tests/test_broad.py")
+    _git(repo, "commit", "-qm", "broad test")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    _edit(repo, "host/dark_army_daemon/broad.py", "x = 3\n")
+    assert _picked(_pick(repo, scratch)) == {"tests/test_broad.py"}
+
+
+def test_a_wide_module_is_reached_through_one_importing_module(tree):
+    """`mixin` has no test of its own; the change's test imports `daemon`,
+    which imports it."""
+    repo, scratch = tree
+    _edit(repo, "host/dark_army_daemon/mixin.py")
+    _edit(repo, "host/tests/test_daemon_route.py",
+          "from dark_army_daemon import daemon\n\nx = 2\n")
+    assert _picked(_pick(repo, scratch)) == {"tests/test_daemon_route.py"}
+
+
+def test_a_test_another_test_imports_brings_its_importer(tree):
+    repo, scratch = tree
+    _write(repo, "host/tests/test_slow_two.py", "from tests.test_slow_one import test_keep\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "importer")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    _edit(repo, "host/tests/test_slow_one.py", "def test_keep():\n    assert 1\n")
+    assert _picked(_pick(repo, scratch)) == {"tests/test_slow_one.py", "tests/test_slow_two.py"}
+
+
+def test_a_registry_whose_entries_alone_changed_picks_the_named_files(tree):
+    repo, scratch = tree
+    _write(repo, "host/tests/slow_tier.py",
+           'SLOW_MODULES = frozenset({\n    "test_slow_two.py",  # a new comment\n})\nLIMIT = 1\n')
+    assert _picked(_pick(repo, scratch)) == {"tests/test_slow_one.py", "tests/test_slow_two.py"}
+
+
+def test_the_ids_red_in_the_newest_red_pytest_row_are_picked_again(tree):
+    repo, scratch = tree
+    rows = [
+        {"gate": "pytest-targeted", "attempt": 0, "exit": 1,
+         "failing_ids": ["tests/test_filler00.py::test_x"]},
+        {"gate": "pytest-touched", "attempt": 0, "exit": 1, "failing_ids": [],
+         "all_failing_ids": ["tests/test_filler01.py::test_x[a b]",
+                             "tests/test_gone.py::test_x"]},
+        {"gate": "swift", "attempt": 0, "exit": 1, "failing_ids": ["error: boom"]},
+        {"gate": "pytest-targeted", "attempt": 1, "exit": 0, "failing_ids": []},
+    ]
+    (scratch / "ship-attempts.json").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert _picked(_pick(repo, scratch)) == {"tests/test_filler01.py"}
+
+
+def test_the_same_tree_gives_the_same_argv_twice(tree):
+    repo, scratch = tree
+    _edit(repo, "host/dark_army_daemon/small.py")
+    _edit(repo, "docs/note.md", "# more\n")
+    assert _argv(_pick(repo, scratch)) == _argv(_pick(repo, scratch))
+
+
+def test_the_guard_answer_is_the_guard_entries_alone(tree):
+    repo, scratch = tree
+    _edit(repo, "host/dark_army_daemon/small.py")
+    lines = _pick(repo, scratch, "--guard")
+    assert lines[0].startswith("GUARD: ")
+    assert _argv(lines) == SMALL + GUARD
+
+
+def test_every_non_full_pick_holds_every_safety_entry(tree):
+    """The real registry, not the stub: whatever changed, every safety test
+    this project lists is in the small run."""
+    repo, scratch = tree
+    for name in ("guard_tier.py", "swift_pin_keep.py"):
+        shutil.copy(REPO / "host/tests" / name, repo / "host/tests" / name)
+    for entry in guard_tier.guard_entries():
+        _write(repo, "host/" + entry.split("::")[0], "def test_x():\n    pass\n")
+    for n in range(500):
+        _write(repo, f"host/tests/test_more{n:03}.py", "def test_x():\n    pass\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "real registry")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    for rel in (None, "host/dark_army_daemon/small.py", "docs/note.md"):
+        if rel:
+            _edit(repo, rel, "y = 3\n")
+        entries = set(_small(_pick(repo, scratch)))
+        for name in guard_tier.SAFETY:
+            path = "tests/" + name
+            assert path in entries or path.split("::")[0] in entries, name
+
+
+def test_the_picker_is_stdlib_only_and_parses_as_python_39():
+    import ast
+    tree = ast.parse(PICKER.read_text(encoding="utf-8"), feature_version=(3, 9))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names = [node.module]
+        else:
+            continue
+        for name in names:
+            assert name.split(".")[0] in sys.stdlib_module_names, name

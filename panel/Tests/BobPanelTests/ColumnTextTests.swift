@@ -111,6 +111,23 @@ final class ColumnTextTests: XCTestCase {
         XCTAssertFalse(plain(link: true))
     }
 
+    // MARK: - The letters
+
+    func testTheProseFaceIsProportionalAndTheDefaultMonospaced() throws {
+        for (face, fixed) in [(ColumnText.Face.mono, true), (.prose, false)] {
+            let host = mount(ColumnText(text: "iiii wwww", size: 12, color: .white, face: face),
+                             height: 60)
+            let view = try text("iiii wwww", in: host)
+            let font = try XCTUnwrap(view.textStorage?.attribute(
+                .font, at: 0, effectiveRange: nil) as? NSFont)
+            XCTAssertEqual(font.isFixedPitch, fixed, "\(face)")
+        }
+        let plain = mount(ColumnText(text: "as before", size: 12, color: .white), height: 60)
+        let font = try XCTUnwrap(try text("as before", in: plain).textStorage?.attribute(
+            .font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertTrue(font.isFixedPitch)
+    }
+
     // MARK: - Hosted
 
     private func mount<V: View>(_ view: V, width: CGFloat = 400,

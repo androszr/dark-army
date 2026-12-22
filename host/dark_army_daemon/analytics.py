@@ -107,6 +107,7 @@ DIARY_EVENTS = {
     "chief_card_started": "chief_card_started",
     "chief_card_reviewed": "chief_card_reviewed",
     "chief_card_done": "chief_card_done",
+    "chief_card_cancelled": "chief_card_cancelled",
     "chief_delegated": "chief_delegated",
     "chief_briefing_sent": "chief_briefing_sent",
     # A Lead Agents hand-off press: the verb sends this itself, with its
@@ -206,7 +207,7 @@ def clean_props(props: Optional[dict]) -> dict:
 
 #: Diary kinds whose event their own verb sends, with properties the diary
 #: line does not carry; mapped above for the catalogue, never sent from here.
-SENT_AT_SOURCE = frozenset({"handoff_action"})
+SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled"})
 
 
 def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:

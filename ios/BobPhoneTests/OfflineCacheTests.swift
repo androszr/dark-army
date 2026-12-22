@@ -1389,4 +1389,77 @@ final class OfflineCacheTests: XCTestCase {
         XCTAssertNotNil(cache.card("a"))
         XCTAssertEqual(cache.card("a")?.pairingToken, "mac-a")
     }
+
+    // MARK: - the question queue
+
+    private func queueSnapshot(_ ids: [(String, Double)]) -> Snapshot {
+        let asks = ids.map { #"{"id": "\#($0.0)", "question": "q", "snoozed_until": \#($0.1)}"# }
+        let json = #"{"mission": {"available": true, "chief_asks": ["#
+            + asks.joined(separator: ",") + "]}}"
+        return try! JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+    }
+
+    private func queuePress(_ ledger: ReceiptLedger, _ ask: String,
+                            option: String = "1") -> Receipt {
+        let fields = ["id": ask, "option": option]
+        let scope = ReceiptLedger.queueScope(ask)
+        return ledger.enqueue(
+            action: PhoneActions.chiefQueueAnswer, scope: scope, fields: fields,
+            effect: ReceiptLedger.effect(for: PhoneActions.chiefQueueAnswer,
+                                         fields: fields, scope: scope),
+            pairingToken: "p", authorised: false)
+    }
+
+    func testASecondOptionOnOneQuestionIsADuplicateASecondQuestionIsNot() {
+        let ledger = ReceiptLedger()
+        ledger.forget()
+        _ = queuePress(ledger, "a")
+        XCTAssertTrue(ReceiptLedger.duplicate(
+            action: PhoneActions.chiefQueueAnswer, scope: ReceiptLedger.queueScope("a"),
+            fields: ["id": "a", "option": "2"], in: ledger.receipts))
+        XCTAssertFalse(ReceiptLedger.duplicate(
+            action: PhoneActions.chiefQueueAnswer, scope: ReceiptLedger.queueScope("b"),
+            fields: ["id": "b", "option": "2"], in: ledger.receipts))
+        ledger.forget()
+    }
+
+    func testAQueuePressLandsAgainstTheList() {
+        let answered = ReceiptEffect.queueItem(itemId: "a", end: "answered", memberIds: [])
+        let snoozed = ReceiptEffect.queueItem(itemId: "a", end: "snoozed", memberIds: [])
+        let awake = ReceiptEffect.queueItem(itemId: "a", end: "awake", memberIds: [])
+        let group = ReceiptEffect.queueItem(itemId: "", end: "answered",
+                                            memberIds: ["a", "b"])
+        XCTAssertTrue(ReceiptLedger.landed(answered, in: queueSnapshot([])))
+        XCTAssertFalse(ReceiptLedger.landed(answered, in: queueSnapshot([("a", 0)])))
+        XCTAssertTrue(ReceiptLedger.landed(snoozed, in: queueSnapshot([("a", 9)])))
+        XCTAssertFalse(ReceiptLedger.landed(snoozed, in: queueSnapshot([("a", 0)])))
+        XCTAssertTrue(ReceiptLedger.landed(awake, in: queueSnapshot([("a", 0)])))
+        XCTAssertFalse(ReceiptLedger.landed(awake, in: queueSnapshot([("a", 9)])))
+        XCTAssertTrue(ReceiptLedger.landed(group, in: queueSnapshot([("c", 0)])))
+        XCTAssertFalse(ReceiptLedger.landed(group, in: queueSnapshot([("b", 0)])))
+        XCTAssertFalse(ReceiptLedger.landed(answered, in: Snapshot()))
+        XCTAssertFalse(ReceiptLedger.evidenceBeforeSending(answered, in: Snapshot()))
+    }
+
+    func testAQueuePressPastTheWindowStops() {
+        let ledger = ReceiptLedger()
+        ledger.forget()
+        let press = queuePress(ledger, "a")
+        XCTAssertEqual(
+            ReceiptLedger.staleStop(for: press,
+                                    now: press.createdAt + ReceiptLedger.replayWindow + 1),
+            ReceiptLedger.tooOldLine)
+        ledger.forget()
+    }
+
+    func testARefusalOnOneLeavesTheOthersAlone() {
+        let ledger = ReceiptLedger()
+        ledger.forget()
+        let presses = (1...5).map { queuePress(ledger, "\($0)") }
+        ledger.refuse(presses[2].id, detail: "no terminal")
+        for (index, press) in ledger.receipts.enumerated() {
+            XCTAssertEqual(press.state, index == 2 ? .stuck : .queued)
+        }
+        ledger.forget()
+    }
 }

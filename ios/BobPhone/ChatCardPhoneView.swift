@@ -337,8 +337,10 @@ struct ChatCardPhoneView: View {
                 key, itemId: entry.id, option: index + 1, label: option.label,
                 live: { client.snapshot.mission.chiefAsks.map(\.id) },
                 send: { id, number in
+                    // The queue's own scope: one question, one subject.
                     let result = await client.post(action: PhoneActions.chiefQueueAnswer,
-                                                   fields: ["id": id, "option": String(number)])
+                                                   fields: ["id": id, "option": String(number)],
+                                                   scope: ReceiptLedger.queueScope(id))
                     return result.ok ? "" : result.detail
                 },
                 sent: { PhoneAnalytics.shared.chatCardAction(kind: "question", action: "option") })

@@ -207,6 +207,13 @@ def _check_local_workflow(provider, text):
     bug = _section(text, 'Phase 6.7: bug scan')
     assert '`bc-bug-auditor`' in bug
     assert 'Max 3 iterations' in bug and 'at most three audit/repair rounds' in bug
+    full = _section(text, 'Phase 6.10: the one full run')
+    for obligation in (
+        'gate.sh reuse pytest-full', 'gate.sh run pytest-full', 'pass: closing',
+        'AT THE FULL RUN', 'gate.sh classify', '`PRE-EXISTING` or `IN-FLIGHT`',
+        'two verify cycles', 'the bug auditor in delta mode', 'door reviewer',
+    ):
+        assert obligation in full, f'full run: {obligation}'
     budget = _section(text, 'Phase 6.5: the run budget and the question')
     assert 'six implementer dispatches' in budget, 'the run cap must sit inside the stage the checker opens'
     assert 'ship-attempts.json' in budget
@@ -242,6 +249,8 @@ def _check_local_workflow(provider, text):
     close = _section(text, 'Phase 7b: close the card once every check ran or is written down as a check file')
     assert 'no integration or security reviewer returned `BLOCK`' in close
     assert 'no required capability or review remains incomplete' in close
+    assert 'gate.sh reuse pytest-full` still answers `REUSE`' in close
+    assert 'last command before the close' in close
     packet = _section(text, 'The handoff packet')
     assert 'omits the implementer\'s report' in packet
     assert 'Never fork this conversation into the verifier' in packet

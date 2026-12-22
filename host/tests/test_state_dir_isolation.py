@@ -24,7 +24,7 @@ def test_every_derived_path_follows_the_state_dir():
     homes = [str((Path.home() / name).resolve())
              for name in (".dark-army", ".bob-companion")]
     for value in (paths.SESSIONS_PATH, paths.PREFS_PATH, paths.BOARD_PATH,
-                  paths.HISTORY_PATH, paths.DEVICES_PATH, paths.TITLES_PATH,
+                  paths.HISTORY_PATH, paths.DEVICES_PATH, paths.RELAY_PATH, paths.TITLES_PATH,
                   paths.ENROLLMENT_PATH, paths.ATTACHMENTS_DIR,
                   paths.HOOK_PID_CACHE_DIR,
                   paths.USAGE_HOLD_PATH, paths.PID_PATH):
