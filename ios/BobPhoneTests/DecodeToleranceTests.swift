@@ -799,6 +799,25 @@ extension DecodeToleranceTests {
         XCTAssertEqual(GoalThreadRule.verb, "posted")
     }
 
+    // MARK: - the model line
+
+    func testTheModelLineKeysDecodeTolerantly() throws {
+        let bare = try decode(Agent.self, #"{"session_id": "s"}"#)
+        XCTAssertEqual(bare.modelLine, "")
+        XCTAssertFalse(bare.modelOffPlan)
+        XCTAssertEqual(bare.modelRole, "")
+        let full = try decode(
+            Agent.self,
+            #"{"session_id": "s", "model_line": "Lead Agents · planned Opus 5.6, running Sonnet 5.6", "model_off_plan": true, "model_role": "lead"}"#)
+        XCTAssertEqual(full.modelLine,
+                       "Lead Agents · planned Opus 5.6, running Sonnet 5.6")
+        XCTAssertTrue(full.modelOffPlan)
+        XCTAssertEqual(full.modelRole, "lead")
+        let one = try decode(Agent.self, #"{"session_id": "s", "model_role": "main"}"#)
+        XCTAssertEqual(one.modelRole, "main")
+        XCTAssertEqual(one.modelLine, "")
+    }
+
     func testANicknameWearsTheFaceOfItsStem() {
         XCTAssertEqual(Cast.character(forNickname: "Cipher-ab12"), "cipher")
     }

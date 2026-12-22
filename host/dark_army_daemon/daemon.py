@@ -45,6 +45,7 @@ from . import image_preview
 from . import comm_complete
 from . import alerts as alerting
 from . import backups
+from . import agent_models
 from . import analytics as analytics_mod
 from . import cpu_watch
 from . import account_handoff
@@ -1687,6 +1688,17 @@ TRANSCRIPT_SCAN_INTERVAL = 900.0
 # utilisation is skipped and retried on the next tick.
 THEME_LIMIT_SKIP_PCT = 90.0
 
+def _model_family(model) -> str:
+    """`opus` / `sonnet` / `haiku` / `other` / `none`, the analytics enum."""
+    text = str(model or "").lower()
+    if not text:
+        return "none"
+    for family in ("opus", "sonnet", "haiku"):
+        if family in text:
+            return family
+    return "other"
+
+
 def _origin_raw(raw, stub: dict, own_root: str) -> str:
     """The row's origin stamp: the recorded one, else `mission` for an
     unstamped Claude session Dark Army launched as Lead Agents.
@@ -2759,7 +2771,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # Which model each agent and helper runs on: the machine-wide table
         # (`agent_models`, `{provider: {slot: model}}`) and the per-project
         # override map (`agent_models_by_root`, keyed on the canonical root),
-        # resolved by `_agent_model_for` at the four launch sites. Both are
+        # resolved by `_agent_model_for` (through `_role_launch`) at every launch site. Both are
         # fed by the menu-bar app from `preferences.json` and, like the
         # parallel overrides above, **replaced, never mutated**: written from
         # the AppKit thread, read on the loop.
@@ -2769,6 +2781,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # same way and read by `_agent_effort_for` beside the model.
         self.agent_efforts: dict = {}
         self.agent_effort_overrides: dict = {}
+        # What each launch meant to run on, `{origin stamp: {slot, model,
+        # effort, fallback, picked, at}}` (`_note_launch_plan`, bounded). The
+        # session that carries the stamp takes its entry as `launch_plan`
+        # (`_after_state_step`); sessions already announced to analytics.
+        self._launch_plans: dict = {}
+        self._model_checked: set = set()
         # Which Claude account a launch runs on (`launch_accounts.py`,
         # `docs/launch-accounts.md`): the switch, the person's registered
         # accounts (`[{id, label, config_dir, managed, status}]`) and the
@@ -7524,6 +7542,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # stores and publishes exactly what it did before origins existed.
         if origin_stamp and not entry.get("origin"):
             entry["origin"] = origin_stamp[:origin.MAX_STAMP_CHARS]
+        # The plan its launch site noted for that stamp: absent for every
+        # session Dark Army did not open with a role.
+        if entry.get("origin") and not entry.get("launch_plan"):
+            plans = self.__dict__.get("_launch_plans", {})
+            plan = (plans.pop("sid:" + session_id, None)
+                    or plans.pop(entry["origin"], None))
+            if plan:
+                entry["launch_plan"] = plan
         return entry
 
     def _touch_session(self, session_id: str, now: float) -> None:
@@ -7542,6 +7568,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         kept = (self._session_states.get(session_id) or {}).get("origin")
         if kept:
             fresh["origin"] = kept
+        kept_plan = (self._session_states.get(session_id) or {}).get(
+            "launch_plan")
+        if kept_plan:
+            fresh["launch_plan"] = kept_plan
         self._session_states[session_id] = fresh
 
     def _step_tool_use(self, session_id: str, step) -> None:
@@ -10891,6 +10921,46 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 extra.append(Path(folder) / "projects")
         return ss.resolve_transcript(sid, extra_dirs=extra)
 
+    def _compose_model_note(self, sid, entry, stub, stats, by) -> None:
+        """Publish `model_role`, `model_line` and `model_off_plan` on a row
+        whose launch had a plan (`agent_models.model_note`); the keys stay
+        absent for an unattributed row, so its snapshot is byte-identical.
+        The first time the note leaves `unknown` the session is counted once
+        (`session_model_checked`)."""
+        plan = ((self._session_states.get(sid) or {}).get("launch_plan")
+                or stub.get("launch_plan"))
+        if not isinstance(plan, dict) or not plan:
+            slot = agent_models.role_for_origin(
+                by, self._is_chief_session(sid)) if by else ""
+            if slot:
+                entry["model_role"] = slot
+            return
+        observed = str(getattr(stats, "model", "") or "")
+        state, words = agent_models.model_note(
+            plan, observed, str(getattr(stats, "effort", "") or ""))
+        slot = str(plan.get("slot") or "")
+        if slot:
+            entry["model_role"] = slot
+        if words:
+            entry["model_line"] = words
+        if state in ("fallback", "differs"):
+            entry["model_off_plan"] = True
+        checked = self.__dict__.get("_model_checked")
+        if (state != "unknown" and checked is not None and sid not in checked
+                and plan.get("model") is not None):
+            checked.add(sid)
+            try:
+                self.analytics().track("session_model_checked", {
+                    "role": slot or "none",
+                    "planned_family": _model_family(
+                        plan.get("preferred") or plan.get("model")),
+                    "observed_family": _model_family(observed),
+                    "state": state,
+                    "picked": str(plan.get("picked") or "table"),
+                })
+            except Exception:  # noqa: BLE001 - analytics never blocks a snapshot
+                logger.debug("session_model_checked not sent", exc_info=True)
+
     def _enrich_agent_stubs(self, stubs: list[dict]) -> dict:
         """Resolve + parse each stub's transcript and group by category. Blocking
         file I/O — run off the event loop (executor). Only one enrichment runs at
@@ -11052,7 +11122,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
                      if k not in ("_category", "_codex_stats",
-                                  "_codex_metrics", "origin")}
+                                  "_codex_metrics", "origin", "launch_plan")}
             entry["name"] = name
             # The identity, as opposed to the description above. Held separately
             # rather than folded into `name` so a surface can show both — the
@@ -11097,6 +11167,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 entry["origin_card"] = stamped["card_id"]
                 entry["origin_line"] = origin.sentence(
                     stamped["by"], origin_title, stamped["stage"])
+            self._compose_model_note(
+                sid, entry, stub, stats, stamped.get("by", "") if stamped else "")
             if stamped and stamped["by"] == "card-start":
                 slug = card_area_by_id.get(stamped["card_id"], "")
                 if slug:
@@ -16106,6 +16178,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # in `_enrich_agent_stubs`: the raw stamp is a key, not a caption.
         if state.get("origin"):
             stub["origin"] = state["origin"]
+        if state.get("launch_plan"):
+            stub["launch_plan"] = state["launch_plan"]
         # Same reason as origin: `_forget_session` pops the state, and the
         # finished row still has to say the tab was gone.
         if state.get("tab_gone"):
