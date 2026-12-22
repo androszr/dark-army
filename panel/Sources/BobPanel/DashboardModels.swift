@@ -194,9 +194,11 @@ struct SpendSection: Decodable, Equatable {
     var todayTurns = 0
     var days: [Day] = []
     var priced = ""
+    /// Today's records are still being read: the figure can still rise.
+    var counting = false
 
     enum CodingKeys: String, CodingKey {
-        case available, days, priced
+        case available, days, priced, counting
         case todayUsd = "today_usd"
         case todayTurns = "today_turns"
     }
@@ -217,6 +219,7 @@ struct SpendSection: Decodable, Equatable {
         todayUsd = c.maybe(.todayUsd)
         todayTurns = c.value(.todayTurns, 0)
         days = c.value(.days, [])
+        counting = c.value(.counting, false)
         priced = c.value(.priced, "")
     }
 }
@@ -611,7 +614,7 @@ enum DashboardRules {
         let line: String
         /// The last five local days, oldest first; empty draws no sparkline.
         let bars: [Double]
-        /// The live sessions' own figure, not today's spend.
+        /// Not today's figure: nothing has been composed for today.
         var live = false
         /// Nothing measured: the tile is drawn as empty.
         var empty: Bool { value == "—" }
@@ -627,26 +630,22 @@ enum DashboardRules {
         n >= 1000 ? String(format: "%.1fk turns", Double(n) / 1000) : "\(n) turns"
     }
 
-    /// Today's spend at API prices when the daemon has it (`spend`), with
-    /// the five-day sparkline; otherwise the live fleet's figures
-    /// (`fleet_figures`), whose line never says "not measured yet" under a
-    /// real figure.
-    static func spend(_ figures: FleetFigures, section: SpendSection = SpendSection()) -> Spend {
-        if section.available, let today = section.todayUsd {
-            return Spend(value: money(today),
-                         line: "API-priced · " + turns(section.todayTurns),
-                         bars: section.days.map(\.costUsd))
+    /// Today's spend at API prices (`spend`), with the five-day sparkline.
+    /// Never the live fleet's running total (`fleet_figures`): that is a
+    /// different figure, and larger, so without today's the tile is a dash.
+    static func spend(_: FleetFigures, section: SpendSection = SpendSection()) -> Spend {
+        guard section.available else {
+            return Spend(value: "—", line: "still counting", bars: [], live: true)
         }
-        let value = figures.costUsd.map { String(format: "$%.2f", $0) } ?? "—"
-        var line = figures.costUsd == nil ? "not measured yet" : "live sessions only"
-        if let rate = figures.costUsdHour {
-            line = String(format: "$%.0f/h now", rate)
-            if let k = figures.tokensK {
-                line += k >= 1000 ? String(format: " · %.1fM tokens", Double(k) / 1000)
-                                  : " · \(k)k tokens"
-            }
+        let bars = section.days.map(\.costUsd)
+        guard let today = section.todayUsd else {
+            let line = section.counting ? "still counting"
+                : "not priced · " + turns(section.todayTurns)
+            return Spend(value: "—", line: line, bars: bars)
         }
-        return Spend(value: value, line: line, bars: [], live: true)
+        let line = section.counting ? "still counting"
+            : "API-priced · " + turns(section.todayTurns)
+        return Spend(value: money(today), line: line, bars: bars)
     }
 
     /// The live pulse's state: green and beating while the daemon answers

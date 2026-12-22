@@ -90,6 +90,7 @@ from . import machine_vitals
 from . import fleet_load
 from . import process_census
 from . import spend_today
+from . import agent_wakes
 from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
@@ -1696,6 +1697,9 @@ HISTORY_PRUNE_INTERVAL = 3600.0
 # one stat each, so this is cheap; the first pass on a large backlog is not, which
 # is why it runs in the background rather than blocking startup.
 TRANSCRIPT_SCAN_INTERVAL = 900.0
+#: While the other accounts' older records are still being read, the next pass
+#: comes this soon, so the first read takes minutes rather than hours.
+TRANSCRIPT_CATCH_UP_INTERVAL = 30.0
 
 
 # Synthesis rides the user's own Claude Code subscription, and this app is the
@@ -11098,20 +11102,45 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # One day past the window, so the oldest day is whole whatever
             # the hour; `compose` keeps only the days it names.
             daily = store.daily_report(spend_today.SPEND_DAYS + 1)
+            # Today's records on the other accounts not all read yet.
+            counting = bool(getattr(self, "launch_accounts", None)) and (
+                store.scan_mark(agent_wakes.MARK_TODAY)
+                != agent_wakes.local_midnight(today))
         except Exception:
             logger.debug("spend report failed", exc_info=True)
             return cache if cache is not None else spend_today.unavailable()
-        self._spend = spend_today.compose(daily, today)
+        self._spend = spend_today.compose(daily, today, counting=counting)
+        self._spend_written = spend_today.remember(
+            paths_mod.SPEND_LAST_PATH, self._spend,
+            self.__dict__.get("_spend_written"))
         self._spend_at = now
         self._spend_day = today
         return self._spend
 
     def spend_snapshot(self) -> dict:
         """The `spend` section of `/api/state` (Mac panel only). On the
-        loop; a copy of the executor's memo, `{"available": False}` before
-        the store is ready or the first composition."""
-        return dict(self.__dict__.get("_spend")
-                    or spend_today.unavailable())
+        loop; a copy of the executor's memo. Before the first composition it
+        is the last figure known for today (read once, only while the store
+        is not open), marked `counting`, else `{"available": False}`."""
+        section = self.__dict__.get("_spend")
+        if section and section.get("available"):
+            return dict(section)
+        if ("_spend_remembered" not in self.__dict__
+                and self.__dict__.get("_history") is None):
+            self._spend_remembered = spend_today.remembered(
+                paths_mod.SPEND_LAST_PATH)
+        return spend_today.for_today(
+            self.__dict__.get("_spend_remembered"), datetime.date.today())
+
+    def _account_dirs(self, leaf: str) -> list:
+        """Every added Claude account's `<config_dir>/<leaf>` (`projects` or
+        `sessions`)."""
+        out = []
+        for acc in getattr(self, "launch_accounts", None) or []:
+            folder = str(acc.get("config_dir") or "") if isinstance(acc, dict) else ""
+            if folder:
+                out.append(Path(folder) / leaf)
+        return out
 
     def _registry_cached(self) -> dict:
         """`session_registry.read_registry()`, reused for up to
@@ -11122,13 +11151,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         now = time.monotonic()
         if memo is not None and now - memo[0] < self.FULL_PUSH_INTERVAL_SECONDS:
             return memo[1]
-        extra = []
-        for acc in getattr(self, "launch_accounts", None) or []:
-            folder = str(acc.get("config_dir") or "") if isinstance(acc, dict) else ""
-            if folder:
-                extra.append(Path(folder) / "sessions")
         registry = session_registry.read_registry(
-            session_registry.SESSIONS_DIR, extra_dirs=extra)
+            session_registry.SESSIONS_DIR,
+            extra_dirs=BobDaemon._account_dirs(self, "sessions"))
         self._registry_memo = (now, registry)
         return registry
 
@@ -11143,12 +11168,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         claimed = str(state.get("transcript_path") or "")
         if claimed and claimed.endswith(".jsonl") and os.path.isfile(claimed):
             return claimed
-        extra = []
-        for acc in getattr(self, "launch_accounts", None) or []:
-            folder = str(acc.get("config_dir") or "") if isinstance(acc, dict) else ""
-            if folder:
-                extra.append(Path(folder) / "projects")
-        return ss.resolve_transcript(sid, extra_dirs=extra)
+        return ss.resolve_transcript(
+            sid, extra_dirs=BobDaemon._account_dirs(self, "projects"))
 
     def _compose_model_note(self, sid, entry, stub, stats, by) -> None:
         """Publish `model_role`, `model_line` and `model_off_plan` on a row
@@ -15853,12 +15874,20 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         first pass over a long history is seconds of blocking file I/O, and the
         API must be answering before it finishes rather than after."""
         while self._running:
+            pending = 0
             if self._history is not None:
                 try:
                     loop = asyncio.get_running_loop()
+                    # The day before the scan: one that crosses midnight
+                    # must not finish a day whose last records it missed.
+                    day = datetime.date.today()
                     summary = await loop.run_in_executor(
-                        None, transcript_scan.scan, self._history
+                        None, functools.partial(
+                            transcript_scan.scan, self._history,
+                            extra_dirs=BobDaemon._account_dirs(
+                                self, "projects"))
                     )
+                    pending = summary.get("extra_pending") or 0
                     # Skill runs the scan stored from the last day (a backfill
                     # sends none): `track` only enqueues, so it is safe here on
                     # the loop. Shipped slug or "other", never a cost.
@@ -15871,6 +15900,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         })
                     if summary.get("turns_added"):
                         logger.info("Transcript backfill: %s", summary)
+                    try:
+                        await self._count_agent_wakes(day)
+                    except Exception:
+                        logger.warning("could not count the wake-ups",
+                                       exc_info=True)
                     grok = await loop.run_in_executor(
                         None, grok_scan.scan, self._history
                     )
@@ -15887,7 +15921,32 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     self._codex_history_partial = bool(codex.get("partial"))
                 except Exception:
                     logger.warning("transcript scan failed", exc_info=True)
-            await asyncio.sleep(TRANSCRIPT_SCAN_INTERVAL)
+            await asyncio.sleep(
+                min(TRANSCRIPT_CATCH_UP_INTERVAL, TRANSCRIPT_SCAN_INTERVAL)
+                if pending else TRANSCRIPT_SCAN_INTERVAL)
+
+    async def _count_agent_wakes(self, today) -> None:
+        """`agent_wakes_counted`, once for each local day before `today` not
+        yet sent: at most seven back, never before this build's first run and
+        nothing while older records are still being read."""
+        store = self._history
+        loop = asyncio.get_running_loop()
+
+        def due() -> list:
+            since = store.wakes_since(today.isoformat())
+            if not store.scan_mark(agent_wakes.MARK_CAUGHT_UP):
+                return []
+            sent = store.wake_days()
+            days = [(today - datetime.timedelta(days=n)).isoformat()
+                    for n in range(7, 0, -1)]
+            return [(day, agent_wakes.events(agent_wakes.fold(
+                        *store.agent_wakes(day), day=day)))
+                    for day in days if day >= since and day not in sent]
+
+        for day, rows in await loop.run_in_executor(None, due):
+            for props in rows:
+                self.track_event("agent_wakes_counted", props)
+            await loop.run_in_executor(None, store.mark_wake_day, day)
 
     async def _history_pruner(self) -> None:
         """Age out turn and sample rows on a slow timer. Sessions and state events
@@ -17481,8 +17540,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # History is opened here, not in __init__: constructing a BobDaemon must
         # not create a database as a side effect (the tests do it constantly).
         try:
-            self._history = history.HistoryStore()
-            self._history.connect()
+            # Read the last spend figure while the store is still shut.
+            self.spend_snapshot()
+            # Assigned once open: a snapshot on the executor must not read a
+            # half-open store as a day with nothing spent.
+            store = history.HistoryStore()
+            store.connect()
+            self._history = store
             self._prune_task = asyncio.create_task(self._history_pruner())
             self._scan_task = asyncio.create_task(self._transcript_scanner())
         except Exception:
