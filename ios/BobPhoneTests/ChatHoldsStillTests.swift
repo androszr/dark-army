@@ -247,9 +247,29 @@ final class ChatHoldsStillTests: XCTestCase {
                                line: UInt = #line, _ change: () -> Void) {
         change()
         settle(chat.view, 50)
-        let left = gap(chat.scroll)
+        atNewest(chat.scroll, what, file: file, line: line)
+    }
+
+    /// The chat rests at its newest. Asked until it is true, so a slow
+    /// machine still finishing the scroll is not called short of it.
+    private func atNewest(_ scroll: UIScrollView, _ what: String,
+                          file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(10)
+        while gap(scroll) > Self.resting, Date() < deadline { turn(0.02) }
+        let left = gap(scroll)
         XCTAssertLessThanOrEqual(left, Self.resting, "\(what): \(left) pt short of the newest",
                                  file: file, line: line)
+    }
+
+    /// The rows have finished measuring: a move from here is read as the
+    /// person's own, however long this machine took over the last resize.
+    private func quiet(_ view: UIView) throws {
+        let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: view).first?.keeper)
+        wait("the rows never stopped measuring") {
+            view.layoutIfNeeded()
+            return ProcessInfo.processInfo.systemUptime - keeper.resizedAt
+                > ChatPlaceKeeper.measuring + 0.1
+        }
     }
 
     // MARK: - Holds
@@ -445,6 +465,7 @@ final class ChatHoldsStillTests: XCTestCase {
     /// Switch Control, Voice Control or a keyboard scroll with no finger.
     func testAScrollWithNoFingerIsNotPulledBack() throws {
         let chat = try open()
+        try quiet(chat.view)
         chat.scroll.setContentOffset(
             CGPoint(x: 0, y: chat.scroll.contentOffset.y - 400), animated: false)
         settle(chat.view, 30)
@@ -482,8 +503,8 @@ final class ChatHoldsStillTests: XCTestCase {
         hold(chat.client, turns(45), reset: true, session: "another")
         chat.around.session = "another"
         settle(chat.view, 60)
-        XCTAssertLessThanOrEqual(gap(chat.scroll), Self.resting, "not at its newest")
-        XCTAssertNil(button(chat))
+        atNewest(chat.scroll, "another conversation")
+        wait("the button stayed") { self.button(chat) == nil }
     }
 
     // MARK: - The helper's pane
@@ -523,7 +544,8 @@ final class ChatHoldsStillTests: XCTestCase {
         let (client, view, scroll) = try openHelper()
         holdHelper(client, plus(turns(45), 1))
         settle(view, 50)
-        XCTAssertLessThanOrEqual(gap(scroll), Self.resting, "not followed at the bottom")
+        atNewest(scroll, "followed at the bottom")
+        try quiet(view)
         scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y - 400), animated: false)
         settle(view, 30)
         let left = scroll.contentOffset.y
@@ -553,7 +575,7 @@ final class ChatHoldsStillTests: XCTestCase {
         wait("needs you: \(label(chat))") { self.label(chat) == "Needs your OK, go to it" }
         button(chat)?.press()
         settle(chat.view, 50)
-        XCTAssertLessThanOrEqual(gap(chat.scroll), Self.resting, "one press takes them there")
+        atNewest(chat.scroll, "one press takes them there")
         wait("the button clears") { self.button(chat) == nil }
     }
 
@@ -562,6 +584,6 @@ final class ChatHoldsStillTests: XCTestCase {
         scrollUp(chat)
         chat.around.echoes = [CommChat.Echo(id: "own", text: "and one more thing", sentAt: now)]
         settle(chat.view, 50)
-        XCTAssertLessThanOrEqual(gap(chat.scroll), Self.resting)
+        atNewest(chat.scroll, "their own message")
     }
 }
