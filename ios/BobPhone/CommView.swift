@@ -227,7 +227,8 @@ struct CommView: View {
                 tabStrip(tabs)
             }
             if chief, chiefPane == .queue, !chiefTabId.isEmpty {
-                ChiefQueueView(client: client, items: mission.chiefAsks)
+                ChiefQueueView(client: client, items: mission.chiefAsks,
+                                snoozeChoices: mission.chiefQueueSnoozeChoices)
             } else if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
                 HelperConversationPane(
                     client: client,
@@ -264,7 +265,7 @@ struct CommView: View {
         .background(Theme.bg)
         .onAppear {
             openedThisVisit = false
-            if chief { chiefPane = .initial(count: mission.chiefAsks.count) }
+            if chief { chiefPane = .initial(count: ChiefQueuePane.awakeCount(mission.chiefAsks)) }
             if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
             openIfNeeded(force: false)
             armTalkIfAsked()
@@ -289,7 +290,7 @@ struct CommView: View {
         .onChange(of: selected) { _, isSelected in
             if isSelected {
                 openedThisVisit = false
-                if chief { chiefPane = .initial(count: mission.chiefAsks.count) }
+                if chief { chiefPane = .initial(count: ChiefQueuePane.awakeCount(mission.chiefAsks)) }
                 openIfNeeded(force: false)
                 armTalkIfAsked()
             } else {
@@ -892,7 +893,9 @@ struct CommView: View {
     /// The Chief Agent tab's **Queue and Chat** switch, under his header.
     private var chiefPaneSwitch: some View {
         Picker("", selection: $chiefPane) {
-            Text(ChiefQueuePane.queueLabel(count: mission.chiefAsks.count))
+            Text(ChiefQueuePane.queueLabel(
+                awake: ChiefQueuePane.awakeCount(mission.chiefAsks),
+                snoozed: ChiefQueuePane.snoozedCount(mission.chiefAsks)))
                 .tag(ChiefQueuePane.queue)
             Text(ChiefQueuePane.chatLabel).tag(ChiefQueuePane.chat)
         }

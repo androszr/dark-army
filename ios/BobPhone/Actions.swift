@@ -152,6 +152,10 @@ enum PhoneActions {
     /// (`id` plus `option` or `text`) or a whole group (`group`). A person's
     /// decision, answer-only: Dismiss stays on the Mac. No session id.
     static let chiefQueueAnswer = "chief_queue_answer"
+    /// Route: `BobDaemon.chief_queue_snooze` — put one queued question off
+    /// (`id` plus `choice`: `hour`, `morning`) or bring it back (`wake`). A
+    /// person's decision. No session id.
+    static let chiefQueueSnooze = "chief_queue_snooze"
     /// Route: `BoardVerbsMixin.end_mission` — close Lead Agents'
     /// terminal, the one thing that ends it. Armed then confirmed; rides
     /// `post`; not in `settlingActions`.

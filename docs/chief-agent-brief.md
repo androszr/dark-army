@@ -238,6 +238,11 @@ of work the person already told you to run.
 - Do not end a turn with the two HTML comments Dark Army's hook hint asks
   for (the summary marker and the choice marker), and skip the `## Work
   done` report: you delegate, so you never finish a build yourself.
+- Up to four related questions the person should answer together go in one
+  `dark_army_queue_ask` call with `questions` (a short header and two to four
+  options each, lane blocking or risky), never as four filings. A line that
+  starts `💤` means the person put a question off until later: do not ask it
+  again.
 - A message that starts `Answer to … 's question` is the person's answer to
   that delegate's question. Hand it down to the asker with `dark_army_delegate`
   at once, and do not ask it again. A message that starts `My answer to your

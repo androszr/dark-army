@@ -2564,7 +2564,19 @@ questions, **Answer all with the recommended choice**. A press is
 `PhoneActions.chiefQueueAnswer` through `client.post`, the receipt token and
 the sealed door, at home and away; a refusal in the Mac's words shows under the
 item. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
-start: Queue when anything waits, else Chat. Dismiss stays on the Mac. What no
+start: Queue when anything waits, else Chat. Dismiss stays on the Mac.
+Since 21 Dec 2026 a Blocking or Risky item has a **Snooze** menu made from the
+daemon's choices (`MissionSection.chiefQueueSnoozeChoices`, `[]` from an older
+Mac hides it); a snoozed item moves to a last **SNOOZED** group with "back at
+HH:mm" and **Bring back now**, still answerable, and the Queue segment, the
+initial pane and the Lock Screen's first Blocking item count the awake items
+only (`ChiefQueuePane.countWords(awake:snoozed:)`: "2 queued · 1 snoozed").
+An item with `questions` draws every part with its header, one pick or one
+typed line each, and a single **Send answers**, greyed until every part has an
+answer (`ChiefQueuePane.canSend`); the press posts `option_N` / `text_N`
+fields. An older phone's plain answer to such an item is refused by the Mac in
+words. The Mac's `ChiefQueueRules` and the phone's are tested against the same
+table; the daemon owns the choices, return times and order. What no
 test sees: the drawing and the round trip on a device.
 
 ## Siri asks Dark Army

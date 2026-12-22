@@ -80,9 +80,19 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
     /// When a Next lapses (a UTC epoch), `0` for an item that never does.
     var expiresAt: Double = 0
     var cardId = ""
+    /// The several-part shape (`plans/2026-12-21-question-queue-snooze-multi.md`):
+    /// up to four related questions answered together, `[]` for a single
+    /// question and from an older daemon. Part 1 is also mirrored into
+    /// `question` / `options`.
+    var questions: [ChiefAskPart] = []
+    /// When a snoozed item returns (a UTC epoch), `0` while it is awake. The
+    /// panel never compares it with the clock: "snoozed" is `> 0` as the
+    /// daemon sent it.
+    var snoozedUntil: Double = 0
 
     enum CodingKeys: String, CodingKey {
-        case id, who, question, about, options, at, lane, source, group
+        case id, who, question, about, options, at, lane, source, group, questions
+        case snoozedUntil = "snoozed_until"
         case groupLabel = "group_label"
         case groupBulk = "group_bulk"
         case expiresAt = "expires_at"
@@ -92,7 +102,8 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
     init(id: String, who: String, question: String, about: String = "",
          options: [Option] = [], at: Double = 0, lane: String = "blocking",
          source: String = "delegate", group: String = "", groupLabel: String = "",
-         groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "") {
+         groupBulk: Bool = false, expiresAt: Double = 0, cardId: String = "",
+         questions: [ChiefAskPart] = [], snoozedUntil: Double = 0) {
         self.id = id
         self.who = who
         self.question = question
@@ -106,6 +117,8 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
         self.groupBulk = groupBulk
         self.expiresAt = expiresAt
         self.cardId = cardId
+        self.questions = questions
+        self.snoozedUntil = snoozedUntil
     }
 
     /// An entry with no id or no question is no entry: it throws, and the
@@ -124,6 +137,9 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
         groupBulk = c.value(.groupBulk, false)
         expiresAt = c.value(.expiresAt, 0)
         cardId = c.value(.cardId, "")
+        snoozedUntil = c.value(.snoozedUntil, 0)
+        let parts: [ChiefAskPartLossy] = c.value(.questions, [])
+        questions = parts.compactMap(\.part)
         let raw: [ChiefAskOptionLossy] = c.value(.options, [])
         options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
         guard !id.isEmpty, !question.isEmpty else {
@@ -136,6 +152,70 @@ struct ChiefAsk: Decodable, Equatable, Identifiable {
 struct ChiefAskLossy: Decodable {
     let ask: ChiefAsk?
     init(from decoder: Decoder) throws { ask = try? ChiefAsk(from: decoder) }
+}
+
+/// One part of a several-question item: its own short heading, question and
+/// two to four options. A part with no question or no option is no part: it
+/// throws and the item's lossy decode skips it.
+struct ChiefAskPart: Decodable, Equatable {
+    var question = ""
+    var header = ""
+    var options: [ChiefAsk.Option] = []
+
+    init(question: String = "", header: String = "",
+         options: [ChiefAsk.Option] = []) {
+        self.question = question
+        self.header = header
+        self.options = options
+    }
+
+    enum CodingKeys: String, CodingKey { case question, header, options }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        question = c.value(.question, "")
+        header = c.value(.header, "")
+        let raw: [ChiefAskOptionLossy] = c.value(.options, [])
+        options = raw.compactMap(\.option).filter { !$0.label.isEmpty }
+        guard !question.isEmpty, !options.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "an empty part"))
+        }
+    }
+}
+
+struct ChiefAskPartLossy: Decodable {
+    let part: ChiefAskPart?
+    init(from decoder: Decoder) throws { part = try? ChiefAskPart(from: decoder) }
+}
+
+/// One Snooze choice the daemon offers (`mission.chief_queue_snooze_choices`):
+/// its key and its words. The panel draws them and computes nothing.
+struct ChiefSnoozeChoice: Decodable, Equatable {
+    var key = ""
+    var label = ""
+
+    init(key: String = "", label: String = "") {
+        self.key = key
+        self.label = label
+    }
+
+    enum CodingKeys: String, CodingKey { case key, label }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = c.value(.key, "")
+        label = c.value(.label, "")
+        guard !key.isEmpty, !label.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "an empty choice"))
+        }
+    }
+}
+
+struct ChiefSnoozeChoiceLossy: Decodable {
+    let choice: ChiefSnoozeChoice?
+    init(from decoder: Decoder) throws { choice = try? ChiefSnoozeChoice(from: decoder) }
 }
 
 struct ChiefAskOptionLossy: Decodable {
@@ -157,9 +237,10 @@ enum ChiefAsks {
         "Answer to \(ask.who)'s question \"\(ask.question)\": "
     }
 
-    /// The badge: the queue's length, the conversation's own open
+    /// The badge: the awake questions in the queue (a snoozed one is not
+    /// counted until it returns), the conversation's own open
     /// `AskUserQuestion` card never counted.
-    static func count(_ asks: [ChiefAsk]) -> Int { asks.count }
+    static func count(_ asks: [ChiefAsk]) -> Int { ChiefQueueRules.awakeCount(asks) }
 
     static let emptyLine = "Nothing is waiting for you."
 }
