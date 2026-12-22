@@ -144,8 +144,8 @@ night, once a day each, under the Light share, one Prep card a day per chore.
 (`docs/chief-agent.md`, *Cancelling a card*).
 
 **A Chief Agent hand-off lends the person's presses**
-(`dark_army_handoff_action`): each is the press's own method with every guard,
-re-checked as it fires (`docs/chief-agent.md`, *What a hand-off may do*).
+(`dark_army_handoff_action`): each is the press's own method, every guard
+re-checked as it fires, per card (`docs/chief-agent.md`, *What a hand-off may do*).
 
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
@@ -359,7 +359,8 @@ person's Resume (`_auto_start_hold`, asked by every automatic start):
 **One press gets a whole project moving.** `board_start_project` →
 `BobDaemon.start_project(root)` takes `_dispatch_lock` once and calls
 `_dispatch_card_locked` on that project's Backlog cards — matched by **root**,
-in the board's own order, at most `START_PROJECT_MAX_CARDS` (12). It is N
+in the board's own order, at most `START_PROJECT_MAX_CARDS` (24: the full
+queue plus four places). It is N
 presses and **not a new capability**: every gate, `dispatch.guard` included,
 runs per card, there is no `skip_plan_gate`, and `board_dispatch` off refuses
 it. It spawns **at most one process** — `PROJECT_BUSY_REFUSAL` is transient, so
@@ -403,6 +404,10 @@ something running, starts **at most one** card per pass and then none for
 The slot count (`slot_head` over `_parallel_limit_for`) is the only rule,
 and its cost stands: **at a limit above 1, two agents may edit one tree, the
 same file included.**
+
+**A card a Lead Agents tab follows carries `lead_label`**, absent otherwise:
+`docs/chief-agent.md`, *The Lead Agents tab coordinates the card it was
+handed*.
 
 **A queued card says why in the daemon's words.** `_queue_reason(count,
 autostart)` composes the sentence; it rides the snapshot as `queue_reason`,
@@ -466,7 +471,7 @@ move.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependen
 loop) takes one card per project per pass: transient refusals **hold**,
 every other refusal **dequeues** with its words in `dispatch_error` — except
 the plan gate's two confirmations, which a replay never raises.
-`MAX_QUEUED_PER_PROJECT` (8) is refused at the store.
+`MAX_QUEUED_PER_PROJECT` (20) is refused at the store.
 
 **A queued card is a confirmed card.** The drain's replay
 (`queued_replay=True`) runs `_plan_gate_refusal(card, replay=True)`, which

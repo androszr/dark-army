@@ -10,8 +10,10 @@ enum ChiefAgent {
     static let persona = "Bob"
     static let role = "Chief Agent"
     static let title = "Bob \u{2014} Chief Agent"
-    /// The tab bar's label: three letters, so five tabs still fit.
+    /// The tab bar's label.
     static let tabLabel = "Chief Agent"
+    /// The tab bar's icon, the Mac rail tile's twin.
+    static let tabSymbol = "briefcase"
     static let openVerb = "Open Bob"
     static let opening = "Opening Bob\u{2026}"
     static let intro = "Bob is your Chief Agent. Tell him what you want done: he files and starts cards, hands work to Lead Agents and Support Agents, and keeps you briefed on everything that happens."
@@ -265,6 +267,7 @@ struct ChiefQueueView: View {
     var cards: [BoardCard] = []
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Other's open state and typed text, by item id, so typing on one
     /// question is never cleared by another.
@@ -544,22 +547,16 @@ struct ChiefQueueView: View {
             next[part] = ChiefQueuePane.PartPick(option: index + 1, text: "")
             picks[item.id] = next
         }) {
+            let detail = recommended ? CommChat.optionLabel(option.detail) : option.detail
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                         .accessibilityHidden(true)
-                    Text(option.label)
-                        .font(Theme.Text.meta.mono(.medium))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if recommended {
-                        Text(ChiefQueuePane.recommendedMark)
-                            .font(Theme.Text.micro.mono())
-                            .opacity(0.75)
-                    }
+                    optionName(option, recommended: recommended)
                 }
-                if !option.detail.isEmpty {
-                    Text(option.detail)
+                if recommended && typeSize.isAccessibilitySize { recommendedTag }
+                if !detail.isEmpty {
+                    Text(detail)
                         .font(Theme.Text.micro.mono())
                         .opacity(0.8)
                         .multilineTextAlignment(.leading)
@@ -636,6 +633,7 @@ struct ChiefQueueView: View {
                   scope: ReceiptLedger.queueScope(item.id),
                   pick: .init(option: index + 1))
         }) {
+            let detail = recommended ? CommChat.optionLabel(option.detail) : option.detail
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     if selected {
@@ -643,18 +641,11 @@ struct ChiefQueueView: View {
                             .font(Theme.Text.meta.mono(.medium))
                             .accessibilityHidden(true)
                     }
-                    Text(option.label)
-                        .font(Theme.Text.meta.mono(.medium))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if recommended {
-                        Text(ChiefQueuePane.recommendedMark)
-                            .font(Theme.Text.micro.mono())
-                            .opacity(0.75)
-                    }
+                    optionName(option, recommended: recommended)
                 }
-                if !option.detail.isEmpty {
-                    Text(option.detail)
+                if recommended && typeSize.isAccessibilitySize { recommendedTag }
+                if !detail.isEmpty {
+                    Text(detail)
                         .font(Theme.Text.micro.mono())
                         .opacity(0.8)
                         .multilineTextAlignment(.leading)
@@ -673,6 +664,24 @@ struct ChiefQueueView: View {
         .disabled(busy)
         .opacity(busy ? 0.5 : 1)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// An option's name, with the tag beside it where there is room. At the
+    /// largest text sizes the caller draws the tag under it instead.
+    @ViewBuilder
+    private func optionName(_ option: ChiefQueueItem.Option,
+                            recommended: Bool) -> some View {
+        Text(recommended ? CommChat.optionLabel(option.label) : option.label)
+            .font(Theme.Text.meta.mono(.semibold))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        if recommended && !typeSize.isAccessibilitySize { recommendedTag }
+    }
+
+    private var recommendedTag: some View {
+        Text(ChiefQueuePane.recommendedMark)
+            .font(Theme.Text.micro.mono())
+            .opacity(0.75)
     }
 
     private func sendOther(_ item: ChiefQueueItem, words typed: String) {

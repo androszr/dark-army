@@ -243,6 +243,8 @@ struct ChatQuestionBox: View {
     /// What the card says when the queue holds no such item.
     let question: String
     let written: [CommChat.ShapeOption]
+    /// The briefing line carrying `written` stopped short.
+    var cut = false
     let entry: CommChat.QueueEntry?
     /// Said under the plain options when there is no button to draw.
     let note: String
@@ -259,7 +261,7 @@ struct ChatQuestionBox: View {
             switch holds.state(key) {
             case .held(let pick):
                 HStack(spacing: 10) {
-                    Text("Answering: \(CommChat.optionLabel(pick.label))")
+                    Text("Answering: \(pick.label)")
                         .font(Theme.prose(12))
                         .foregroundStyle(Theme.accent)
                         .fixedSize(horizontal: false, vertical: true)
@@ -273,7 +275,7 @@ struct ChatQuestionBox: View {
                     }
                 }
             case .sending(let pick), .sent(let pick):
-                Text("\u{2713} \(CommChat.optionLabel(pick.label))")
+                Text("\u{2713} \(pick.label)")
                     .font(Theme.prose(12))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -309,9 +311,20 @@ struct ChatQuestionBox: View {
                 .foregroundStyle(Theme.faint)
         } else {
             ForEach(Array(written.enumerated()), id: \.offset) { index, option in
-                Text("\(index + 1). \(option.label)\(option.detail.isEmpty ? "" : " \u{2014} \(option.detail)")")
-                    .font(Theme.prose(12))
-                    .foregroundStyle(Theme.dim)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(index + 1). \(option.label)")
+                        .font(Theme.prose(12, weight: .semibold))
+                    if !option.detail.isEmpty {
+                        Text(option.detail).font(Theme.prose(11))
+                    }
+                }
+                .foregroundStyle(Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if cut {
+                Text(CommChat.optionsCutLine)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(note)
@@ -323,7 +336,8 @@ struct ChatQuestionBox: View {
     private func optionButton(_ entry: CommChat.QueueEntry, index: Int,
                               option: CommChat.ShapeOption) -> some View {
         let first = index == 0
-        let label = CommChat.optionLabel(option.label)
+        let label = first ? CommChat.optionLabel(option.label) : option.label
+        let detail = first ? CommChat.optionLabel(option.detail) : option.detail
         return ChatCardButton {
             let kind = self.kind
             holds.press(key, itemId: entry.id, option: index + 1, label: option.label,
@@ -334,8 +348,8 @@ struct ChatQuestionBox: View {
                 Text("\(index + 1)").font(Theme.mono(11, weight: .bold))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label).font(Theme.prose(12, weight: .semibold))
-                    if !option.detail.isEmpty {
-                        Text(option.detail).font(Theme.prose(11)).opacity(0.8)
+                    if !detail.isEmpty {
+                        Text(detail).font(Theme.prose(11)).opacity(0.8)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -351,7 +365,7 @@ struct ChatQuestionBox: View {
             .overlay(RoundedRectangle(cornerRadius: 8)
                 .stroke(first ? Theme.accent : Theme.control, lineWidth: 1))
         }
-        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")")
+        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")\(detail.isEmpty ? "" : ". \(detail)")")
     }
 }
 
@@ -519,7 +533,7 @@ struct ChatCardView: View {
                 }
                 ChatQuestionBox(
                     key: "\(env.session)|\(bubble.id)|\(index)", question: row.ask,
-                    written: row.options,
+                    written: row.options, cut: row.optionsCut,
                     entry: CommChat.queueMatch(question: row.ask, who: row.who,
                                                prefix: true, among: env.entries),
                     note: CommChat.unmatchedLine(question: row.ask, who: row.who,

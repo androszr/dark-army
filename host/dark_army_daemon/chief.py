@@ -29,7 +29,7 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, mission, paths
+from . import channel_server, lead_permission, mission, paths
 from .board_queue import CLAIMING_LINK_STATES
 
 #: The person-facing role and the persona.
@@ -100,7 +100,7 @@ OPENING_PROMPT = (
     "never write code yourself."
 )
 
-#: The line his chat's **Status & next** button types, Mac and phone
+#: The line his chat's **Status & next** phrase sends, Mac and phone
 #: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
 #: The sealed door counts a phone press by matching it exactly
 #: (`api_server._track_phone_comm`); the words themselves are never sent.
@@ -121,7 +121,7 @@ STATUS_PLAIN_ENDING = (
     "number or press Go.")
 STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
 
-#: His other four buttons, `(key, label, line)`, in their row's order after
+#: His other four phrases, `(key, label, line)`, in their list's order after
 #: Status & next. `key` is the `chief_chip_pressed` analytics value; the
 #: lines are the person's own most repeated words, restated byte for byte in
 #: `CommRules.chiefChips` (`test_comm_rules.py`).
@@ -198,6 +198,14 @@ ASK_MARKER = "Question for the Chief Agent:"
 #: The older wording, naming him by his persona; accepted for older sessions.
 LEGACY_ASK_MARKER = "Question for Bob:"
 ASK_MARKERS = (ASK_MARKER, LEGACY_ASK_MARKER)
+#: How a Lead closes a report on something the Chief Agent settles himself (a
+#: hand-off, a permission, the order of cards already approved): it never
+#: enters the person's queue (`question_owner`).
+SETTLE_MARKER = "For the Chief Agent to settle:"
+#: Every marker that opens a closing block.
+BLOCK_MARKERS = (*ASK_MARKERS, SETTLE_MARKER)
+#: The words a settle line carries; the briefer sends such a line urgently.
+SETTLE_WORDS = "asks you to settle, not the person"
 
 #: The briefing's pacing (`wake_class`, `due_at`): what needs somebody goes on
 #: the pass that sees it, a Lead's answer at most `SOON_SECONDS` after the
@@ -293,10 +301,11 @@ MAX_COORDINATED = 12
 #: The kinds of milestone handed to the coordinating tab.
 COORDINATION_KINDS = ("question", "decision", "waiting", "planned",
                       "finished", "stopped", "merged", "merge_stopped",
-                      "cancelled")
+                      "cancelled", "taken_back")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
 #: `cancelled` adds none either: the verb's own answer told him.
-SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "cancelled")
+SILENT_COORDINATION_KINDS = ("merged", "merge_stopped", "cancelled",
+                             "taken_back")
 #: How long a run reads stopped before its coordinating tab is told.
 STOP_SETTLE_SECONDS = 15
 #: Said with every press that leaves a tab coordinating a card.
@@ -333,6 +342,8 @@ _COORDINATION_WHAT = {
                       "is the person's call; name it in your report"),
     "cancelled": ("the person cancelled it: {ask}. Stop following it; never "
                   "start, merge or push it"),
+    "taken_back": ("the Chief Agent took it back from this tab. Stop working "
+                   "on it; never start, merge or push it"),
 }
 
 
@@ -356,7 +367,7 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
             "the question and up to three options, your recommendation first. "
             "End with a one-line report either way, then end the turn.")
     # A cancelled card has no question left to answer.
-    if kind == "cancelled":
+    if kind in ("cancelled", "taken_back"):
         rule = " End with a one-line report either way, then end the turn."
     lead = _BRIEF_LEAD
     # The quote gives way first: a line over the terminal's cap is refused
@@ -518,17 +529,25 @@ def row_name(request: str, generated: str = "") -> str:
     return TITLE_PREFIX + " ".join(words).rstrip(" .,:;…")
 
 
-def delegation_text(target: str, message: str) -> str:
+def delegation_text(target: str, message: str, cards=None) -> str:
     """The words a delegate receives, as its own person's message: who sent
     it, that the answer travels back on its own, and that a question for the
     person goes to Bob, never to the person."""
     who = "Lead Agents" if target == "mission" else "Support Agents"
-    return (f"From Bob, the Chief Agent, on the person's behalf, to "
+    text = (f"From Bob, the Chief Agent, on the person's behalf, to "
             f"{who}: {message.strip()} \u2014 When you are done, end with a "
             "short report; Dark Army hands it back to Bob. Never ask the "
             "person anything yourself (no AskUserQuestion): if you need a "
             f"decision, end your report with \"{ASK_MARKER}\" and the "
             "question with up to three options, your recommendation first.")
+    if cards:
+        # The line gives way to the message: a text over the terminal's cap
+        # is refused whole.
+        line = (" Cards handed to you: "
+                + ", ".join(str(c)[:8] for c in cards) + ".")
+        if len(text) + len(line) <= DELIVERY_CHARS:
+            text += line
+    return text
 
 
 #: Put after the standing head of a hand-off that replaces earlier ones, so
@@ -538,9 +557,9 @@ REPLACES_LINE = ("This replaces my earlier hand-offs to you; where they "
 REPLACES_NEEDS_TAB = "name the Lead whose hand-offs this replaces"
 
 
-def replacing_text(target: str, message: str) -> str:
+def replacing_text(target: str, message: str, cards=None) -> str:
     """`delegation_text` for a hand-off that replaces the earlier ones."""
-    return delegation_text(target, REPLACES_LINE + message.strip())
+    return delegation_text(target, REPLACES_LINE + message.strip(), cards)
 
 
 def replaced_brief(brief: str, message: str, at: float) -> str:
@@ -880,10 +899,10 @@ _OPT_LINE_RE = re.compile(r"^\s*(\d+[.)]|[-*+])\s")
 _SENTENCE_ENDS = (".", "!", "?")
 
 
-def _marker_hits(line: str) -> list:
+def _marker_hits(line: str, markers=BLOCK_MARKERS) -> list:
     """`(index, length)` of every marker spelling in a line, in order."""
     low, hits = line.lower(), []
-    for marker in ASK_MARKERS:
+    for marker in markers:
         m, at = marker.lower(), 0
         while True:
             at = low.find(m, at)
@@ -895,7 +914,7 @@ def _marker_hits(line: str) -> list:
 
 
 def _closing_candidate(lines: list, offs: list, first: int, last: int,
-                       skip: set, end: int):
+                       skip: set, end: int, markers=BLOCK_MARKERS):
     """The last marker in lines[first:last] that opens a closing block, as
     `(start, after)`, else None."""
     for i in range(last - 1, first - 1, -1):
@@ -904,7 +923,7 @@ def _closing_candidate(lines: list, offs: list, first: int, last: int,
         line = lines[i]
         if line.lstrip().startswith((">", "|")):
             continue
-        for at, size in reversed(_marker_hits(line)):
+        for at, size in reversed(_marker_hits(line, markers)):
             before = line[:at]
             if before.count("`") % 2:
                 continue
@@ -999,19 +1018,24 @@ def _fold(text) -> str:
     return " ".join(text.split()).strip(" \"'.\u2026?").casefold()
 
 
-def match_question(items, quote: str = ""):
+def match_question(items, quote: str = "", shown=None):
     """The one of `items` whose question starts with `quote`; with no quote,
-    the only one there is. `None` for no match or more than one."""
+    the only one there is. `None` for no match or more than one. The stored
+    words are tried first; when none of them match and `shown` (words -> the
+    words on screen) is given, those."""
     items = [i for i in items if isinstance(i, dict)]
     want = _fold(quote)
     if not want:
         return items[0] if not str(quote or "").strip() and len(items) == 1 \
             else None
     hits = [i for i in items if _fold(i.get("question")).startswith(want)]
+    if not hits and shown is not None:
+        hits = [i for i in items
+                if _fold(shown(i.get("question"))).startswith(want)]
     return hits[0] if len(hits) == 1 else None
 
 
-def ask_block(words):
+def ask_block(words, markers=BLOCK_MARKERS):
     """The closing question block of a delegate's report as an `AskBlock`, or
     None when it does not end on one. The rule, in one place:
 
@@ -1047,13 +1071,14 @@ def ask_block(words):
         if pairs and pairs[-1][1] == n - 1:
             o, c = pairs[-1]
             inner = [i for i in range(o + 1, c) if lines[i].strip()]
-            if inner and _marker_hits(lines[inner[0]]):
-                got = _closing_candidate(lines, offs, o + 1, c, set(), end)
+            if inner and _marker_hits(lines[inner[0]], markers):
+                got = _closing_candidate(lines, offs, o + 1, c, set(), end,
+                                         markers)
                 if got:
                     cut = len(body[:offs[c]].rstrip())
                     return AskBlock(offs[o] if o >= 0 else 0, got[0],
                                     got[1], cut)
-        got = _closing_candidate(lines, offs, 0, n, skip, end)
+        got = _closing_candidate(lines, offs, 0, n, skip, end, markers)
         if got:
             return AskBlock(got[0], got[0], got[1], end)
         return None
@@ -1110,11 +1135,144 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     return f"{head}: {_one_line(text, QUOTE_CHARS)}"
 
 
+#: What says a block is about the Chief Agent's own permission.
+_PERMISSION_RE = re.compile(
+    r"\b(?:hand-?off|permission|renew\w*|lapsed)\b", re.I)
+
+
+#: Stems that keep a report's closing block with the person, every word form.
+#: `RISKY_WORDS` is shared with the queue's lanes and stays whole words.
+_PERSONS_RE = re.compile(
+    r"\b(?:delet|remov|spend|spent|cost|purchas|buy|bought|money|upload|"
+    r"publish|push|releas|deploy|eras|destroy|destruct|overwrit|discard)\w*"
+    # Bounded, so "payload", "dropdown" and "WIP" are not spending or deleting.
+    r"|\b(?:pay(?:s|ing|ment|ments|able|roll|out|outs)?|paid|"
+    r"drop(?:s|ped|ping)?|wip(?:e|es|ed|ing)|forc(?:e|es|ed|ing)|dollars?)\b"
+    r"|[$\u20ac\u00a3\u00a5]", re.I)
+
+
+def question_owner(words, refused: bool = False) -> str:
+    """Whose a report's closing block is: `person` or `chief`. A block that
+    names spending, deleting or publishing is the person's whatever marker it
+    carries. One under `SETTLE_MARKER` is the Chief Agent's; so is one about
+    a hand-off or a permission from a tab Dark Army itself refused
+    (`refused`). Everything else is the person's, as before. Pure."""
+    text = str(words or "")
+    b = ask_block(text)
+    if b is None:
+        return "person"
+    block = text[b.start:b.end]
+    if _RISKY_RE.search(block) or _PERSONS_RE.search(block):
+        return "person"
+    if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
+        return "chief"
+    if refused and _PERMISSION_RE.search(block):
+        return "chief"
+    return "person"
+
+
+def settle_line(target: str, words: str, label: str = "") -> str:
+    """The line for a block the Chief Agent settles himself; it enters no
+    queue."""
+    text = str(words or "")
+    about = gist(text)
+    b = ask_block(text)
+    if b:
+        text = text[b.start:b.end]
+    head = f"\u26a0 {who_of(target, label)} {SETTLE_WORDS}"
+    if about:
+        head += f" (about: {about})"
+    return f"{head}: {_one_line(text, QUOTE_CHARS)}"
+
+
 #: The queue of questions waiting on the person (`state["open_asks"]`).
 #: Filed items kept at once; the oldest past it leaves with a line.
 MAX_OPEN_ASKS = 40
 MAX_ASK_OPTIONS = 4
 _OPTION_RE = re.compile(r"^\s*\d+[.)]\s+(.+)$")
+
+#: The most an option holds, its name and explanation together. Four parts
+#: at this bound still fit one reply (`test_queue_option_text.py` holds the
+#: sum), so raising it breaks that test.
+OPTION_CHARS = 400
+#: The longest name split off an option's words.
+OPTION_NAME_CHARS = 80
+#: How a cut option ends, inside `OPTION_CHARS`.
+OPTION_CUT = "\u2026 (cut here; the whole text is in the asker's chat)"
+_SPLIT_RE = re.compile(r" \u2014 | \u2013 | - |: ")
+
+
+def _open_span(name: str) -> bool:
+    """Whether `name` stops inside a quote, a backtick or a bracket."""
+    if name.count('"') % 2 or name.count("`") % 2:
+        return True
+    return any(name.count(a) > name.count(b) for a, b in (
+        ("\u201c", "\u201d"), ("\u00ab", "\u00bb"), ("(", ")"), ("[", "]")))
+
+
+def split_option(text) -> tuple:
+    """`(name, explanation)` at the earliest dash or colon that leaves a
+    whole name; `(text, "")` where there is none. A name never runs past
+    `OPTION_NAME_CHARS`, stops inside a quote or a bracket, or is only
+    "recommended"; and a "stand by" option stays one label, because a label
+    that is exactly `STAND_BY` means "do nothing". Pure."""
+    text = " ".join(str(text or "").split())
+    for m in _SPLIT_RE.finditer(text):
+        name, rest = text[:m.start()].strip(), text[m.end():].strip()
+        if len(name) > OPTION_NAME_CHARS:
+            break
+        if name.casefold().startswith("stand by"):
+            break
+        if (not name or not rest or _open_span(name)
+                or name.casefold().strip("*_() ") == "recommended"):
+            continue
+        return name, rest
+    return text, ""
+
+
+def _cut_option(text: str, room: int) -> str:
+    """`text` cut at a word, saying so, in at most `room` characters."""
+    head = text[:max(1, room - len(OPTION_CUT)) + 1]
+    head = head.rsplit(" ", 1)[0] if " " in head else head[:-1]
+    head = head[:max(1, room - len(OPTION_CUT))]
+    return head.rstrip(" .,;:\u2014\u2013-") + OPTION_CUT
+
+
+def clean_option(label, detail="") -> tuple:
+    """`(label, detail)` as an option is kept: white space joined, split only
+    where no explanation was given, and past `OPTION_CHARS` cut with words.
+    Cleaning its own result changes nothing, items being cleaned again at
+    each load. Pure."""
+    label = " ".join(str(label or "").split())
+    detail = " ".join(str(detail or "").split())
+    if not detail:
+        label, detail = split_option(label)
+    if len(label) + len(detail) <= OPTION_CHARS:
+        return label, detail
+    if len(label) + len(OPTION_CUT) >= OPTION_CHARS:
+        label, detail = split_option(
+            f"{label} \u2014 {detail}" if detail else label)
+        if len(label) + len(OPTION_CUT) >= OPTION_CHARS:
+            return _cut_option(label, OPTION_CHARS), ""
+    return label, _cut_option(detail, OPTION_CHARS - len(label))
+
+
+def option_refusal(options) -> str:
+    """Why these options may not be filed: the first one over
+    `OPTION_CHARS`, named by its number. `""` when all fit. Pure."""
+    if not isinstance(options, (list, tuple)):
+        return ""
+    for number, o in enumerate(options, 1):
+        if isinstance(o, str):
+            o = {"label": o}
+        if not isinstance(o, dict):
+            continue
+        size = sum(len(" ".join(str(o.get(k) or "").split()))
+                   for k in ("label", "detail"))
+        if size > OPTION_CHARS:
+            return (f"option {number} is too long: keep each option, its "
+                    f"explanation included, to {OPTION_CHARS} characters")
+    return ""
 
 
 def _clip(text: str, limit: int) -> str:
@@ -1125,8 +1283,8 @@ def _clip(text: str, limit: int) -> str:
 def parse_ask(words) -> dict:
     """`{question, options:[{label, detail}]}` from the closing block
     (`ask_block`). The question is the first line after the marker; options are
-    the numbered lines after it (at most `MAX_ASK_OPTIONS`), each split on the
-    first ` \u2014 ` or ` - ` into a label and its detail. Pure; garbage gives
+    the numbered lines after it (at most `MAX_ASK_OPTIONS`), each made a label
+    and its detail by `clean_option`. Pure; garbage gives
     `{question: "", options: []}`, never a raise."""
     empty = {"question": "", "options": []}
     try:
@@ -1147,13 +1305,8 @@ def parse_ask(words) -> dict:
             m = _OPTION_RE.match(row)
             if not m:
                 continue
-            label, detail = m.group(1).strip(), ""
-            for sep in (" \u2014 ", " - "):
-                if sep in label:
-                    label, detail = label.split(sep, 1)
-                    break
-            options.append({"label": _clip(label, 80),
-                            "detail": _clip(detail, 160)})
+            label, detail = clean_option(m.group(1))
+            options.append({"label": label, "detail": detail})
             if len(options) >= MAX_ASK_OPTIONS:
                 break
         return {"question": _clip(inline, QUOTE_CHARS), "options": options}
@@ -1183,6 +1336,51 @@ RISKY_WORDS = (
     "spend", "spending", "pay", "paying", "purchase", "buy", "force",
     "drop", "wipe", "erase", "destroy", "overwrite")
 _RISKY_RE = re.compile(r"\b(?:" + "|".join(RISKY_WORDS) + r")\b", re.I)
+#: "be deleted": a risky act asked about in the passive.
+_RISKY_PASSIVE_RE = re.compile(
+    r"\bbe\s+(?:\w+ly\s+)?(?:deleted|published|pushed|released|deployed|"
+    r"removed|spent|paid|purchased|bought|forced|dropped|wiped|erased|"
+    r"destroyed|overwritten)\b", re.I)
+#: A risky word used as a name ("the spend fix"): a determiner, at most one
+#: plain adjective, the word, then a thing it names. Closed lists: widen one
+#: only with a row in the table test.
+_RISKY_NAME_RE = re.compile(
+    r"\b((?:the|a|an|my|your|our|its|their)\s+"
+    r"(?:(?:new|old|small|big|first|last|next|same)\s+)?)"
+    r"(?:" + "|".join(RISKY_WORDS) + r")"
+    r"(?=\s+(?:fix(?:es)?|bugs?|cards?|tiles?|figures?|buttons?|pages?|"
+    r"screens?|rows?|labels?|icons?|charts?|reports?|tests?|notes?|"
+    r"notifications?|wordings?|designs?|questions?)\b)", re.I)
+_QUOTED_RE = re.compile(r'"([^"]*)"|\u201c([^\u201d]*)\u201d|\u00ab([^\u00bb]*)\u00bb')
+#: The fewest characters of a title's beginning that count as naming it.
+TITLE_PREFIX_CHARS = 12
+
+
+def _names_title(span: str, titles) -> bool:
+    said = " ".join(span.split()).casefold().rstrip(" .,;:!?\u2026")
+    if not said:
+        return False
+    for title in titles:
+        whole = " ".join(str(title or "").split()).casefold()
+        if not whole:
+            continue
+        if said == whole.rstrip(" .,;:!?\u2026"):
+            return True
+        if len(said) >= TITLE_PREFIX_CHARS and whole.startswith(said):
+            return True
+    return False
+
+
+def _is_risky(question: str, titles=()) -> bool:
+    """Whether the question asks to spend, delete or publish: a card's title
+    in quotes and a risky word used as a name are not asks."""
+    text = " ".join(str(question or "").split())
+    text = _QUOTED_RE.sub(
+        lambda m: " " if _names_title(
+            next(g for g in m.groups() if g is not None), titles)
+        else m.group(0), text)
+    text = _RISKY_NAME_RE.sub(r"\1", text)
+    return bool(_RISKY_RE.search(text) or _RISKY_PASSIVE_RE.search(text))
 #: Why a `next` filing is turned away (`chief_queue_file`).
 NEXT_REFUSAL = (
     "The queue holds only what the person must decide. Put next steps in "
@@ -1264,18 +1462,19 @@ MAX_ANSWER_CHARS = 1000
 QUEUE_VERSION = 1
 
 
-def lane_for(source: str, question: str = "", lane: str = "") -> str:
+def lane_for(source: str, question: str = "", lane: str = "",
+             titles=()) -> str:
     """The lane an item takes. A card's decision blocks; a delegate's
     question is `risky` when it names spending, deleting or publishing, else
     `blocking`; the Chief Agent's own filing takes the lane he gives
-    (`blocking` unless he says `risky` or the words do; never `next`)."""
+    (`blocking` unless he says `risky` or the words do; never `next`).
+    `titles` are the board's card titles: one quoted in the question is a
+    name, not an ask (`_is_risky`)."""
     if source == "card":
         return "blocking"
-    if source == "chief":
-        if lane == "risky" or _RISKY_RE.search(str(question or "")):
-            return "risky"
-        return "blocking"
-    return "risky" if _RISKY_RE.search(str(question or "")) else "blocking"
+    if source == "chief" and lane == "risky":
+        return "risky"
+    return "risky" if _is_risky(question, titles) else "blocking"
 
 
 def _group_of(item: dict) -> str:
@@ -1333,23 +1532,33 @@ def answer_words(item: dict, option: int = 0, text: str = "") -> str:
     return f"{label} \u2014 {detail}" if detail else label
 
 
+#: How the person's queued answer opens in each of the four places it is typed
+#: (`agent_wakes` recognises them by these).
+ANSWERED_WORDS = "The person answered your question "
+RELAY_ANSWER_HEAD = "Answer to "
+RELAY_ANSWER_WORDS = "'s question \""
+OWN_ANSWER_HEAD = "My answer to your question "
+OWN_ANSWERS_HEAD = "My answers to your "
+
+
 def queue_answer_text(target: str, question: str, answer: str) -> str:
     """What the asking Lead receives, as its own person's message."""
     return delegation_text(
-        target, f"The person answered your question "
+        target, f"{ANSWERED_WORDS}"
         f"\"{_one_line(question, 300)}\" in Dark Army's question queue: "
         f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
 def relay_answer_text(who: str, question: str, answer: str) -> str:
     """The `chief` route: what the Chief Agent receives, to hand down."""
-    return (f"Answer to {who}'s question \"{_one_line(question, 300)}\": "
+    return (f"{RELAY_ANSWER_HEAD}{who}{RELAY_ANSWER_WORDS}"
+            f"{_one_line(question, 300)}\": "
             f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
 def next_answer_text(question: str, answer: str) -> str:
     """The person's pick on his own Next, typed into his chat."""
-    return (f"My answer to your question \"{_one_line(question, 300)}\": "
+    return (f"{OWN_ANSWER_HEAD}\"{_one_line(question, 300)}\": "
             f"{_one_line(answer, MAX_ANSWER_CHARS)}")
 
 
@@ -1357,7 +1566,7 @@ def multi_reply_text(count: int, answer: str) -> str:
     """The person's answers to his several-part item, typed into his chat as
     one reply. Never clipped: `_queue_answer_item` refuses an answer too long
     to deliver whole, before the item leaves the queue."""
-    return f"My answers to your {int(count)} questions: {answer}"
+    return f"{OWN_ANSWERS_HEAD}{int(count)} questions: {answer}"
 
 
 def queue_answer_line(who: str, question: str, answer: str,
@@ -1367,7 +1576,7 @@ def queue_answer_line(who: str, question: str, answer: str,
     delivered it, so he does not hand it down again."""
     return (f"\u21a9 The person answered {who}'s question "
             f"\"{_one_line(question, 120)}\" in their queue: "
-            f"{_one_line(answer, 200)} \u2014 Dark Army has already "
+            f"{_one_line(answer, OPTION_CHARS + 3)} \u2014 Dark Army has already "
             "delivered it; do not hand it down again.")
 
 
@@ -1409,8 +1618,8 @@ def _clean_queue_item(raw):
     options = []
     for o in raw.get("options") or []:
         if isinstance(o, dict) and str(o.get("label") or "").strip():
-            options.append({"label": _clip(o.get("label"), 80),
-                            "detail": _clip(o.get("detail"), 160)})
+            label, detail = clean_option(o.get("label"), o.get("detail"))
+            options.append({"label": label, "detail": detail})
     try:
         at = float(raw.get("at") or 0.0)
     except (TypeError, ValueError):
@@ -1600,11 +1809,10 @@ def parse_parts(raw) -> list:
         for o in opts:
             if not isinstance(o, dict):
                 return []
-            label = _clip(o.get("label"), 80)
+            label, detail = clean_option(o.get("label"), o.get("detail"))
             if not label:
                 return []
-            options.append({"label": label,
-                            "detail": _clip(o.get("detail"), 160)})
+            options.append({"label": label, "detail": detail})
         parts.append({"question": question,
                       "header": _clip(p.get("header"), HEADER_CHARS),
                       "options": options})
@@ -1612,7 +1820,7 @@ def parse_parts(raw) -> list:
 
 
 def multi_answer_text(parts, picks) -> str:
-    """One answer for a several-part item: `<header or question>: <label or
+    """One answer for a several-part item: `<header or question>: <option or
     words>` for each part, joined with `; `. `picks` is one `(option, text)`
     per part (1-based option, or 0 with the typed words)."""
     out = []
@@ -1621,7 +1829,7 @@ def multi_answer_text(parts, picks) -> str:
         if text:
             said = " ".join(str(text).split())
         else:
-            said = str(part["options"][int(option) - 1].get("label") or "")
+            said = answer_words(part, int(option))
         out.append(f"{name}: {said}")
     return "; ".join(out)
 
@@ -1634,9 +1842,27 @@ def _rank(line) -> int:
     return len(_RANK_MARKS)
 
 
+class Riding(str):
+    """A briefing line that rides along with the next briefing whatever its
+    mark says: a landing its Lead reports, already told as the merge."""
+
+    def __str__(self) -> str:        # `compose` passes lines through `str`
+        return self
+
+
+def is_merged_milestone(text) -> bool:
+    """Whether a typed line is a coordinated card's `merged` milestone."""
+    text = str(text or "")
+    return (text.startswith(_MILESTONE_HEAD)
+            and f"): {_COORDINATION_WHAT['merged']}."
+            in text.split(_BRIEF_LEAD, 1)[0])
+
+
 def wake_class(line) -> str:
     """`now`, `soon`, `digest` or `ride`: how long a line may wait, by the
     mark it opens with. Anything unknown is `now`. Pure."""
+    if isinstance(line, Riding):
+        return "ride"
     text = str(line)
     mark = text.split(" ", 1)[0]
     if mark == _SOON_MARK:
@@ -1785,7 +2011,7 @@ def render(lines: list, limit: int = BRIEFING_CHARS,
 HELD_EXCERPT_CHARS = 80
 #: What a coordination record keeps across a restart, all but `at` text.
 _COORD_TEXT_KEYS = ("tab", "label", "brief", "column", "q_sig", "d_sig",
-                    "stop_sig", "merge_sig")
+                    "stop_sig", "merge_sig", "terminal")
 #: The most "already carried to the Chief" digests kept, oldest dropped.
 MAX_DELIVERED_ASKS = 64
 #: Questions remembered as told per tab (`told` in `chief-lines.json`), and
@@ -1887,7 +2113,13 @@ def _clean_entry(raw):
         withdrawn = max(0, int(raw.get("withdrawn") or 0))
     except (TypeError, ValueError):
         withdrawn = 0
+    # `None` (an older tool list) and `[]` (no cards) stay apart.
+    cards = raw.get("cards")
+    cards = ([str(c)[:64] for c in cards if isinstance(c, str) and c]
+             [:lead_permission.MAX_HANDED_CARDS]
+             if isinstance(cards, list) else None)
     return {"kind": kind, "card": str(raw.get("card") or "")[:64],
+            "cards": cards,
             "now": raw.get("now") is True, "withdrawn": withdrawn,
             "text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
             "conv": str(raw.get("conv") or "")[:80],
@@ -1924,7 +2156,7 @@ def load_lines(path) -> dict:
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
-           "cancelled": {}, "fresh": True}
+           "cancelled": {}, "grants": {}, "work": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -1934,6 +2166,8 @@ def load_lines(path) -> dict:
     out["fresh"] = False
     out["coordinating"] = _clean_coordinated(raw.get("coordinating"))
     out["cancelled"] = clean_cancelled(raw.get("cancelled"))
+    out["grants"] = lead_permission.clean_grants(raw.get("grants"))
+    out["work"] = lead_permission.clean_work(raw.get("work"))
     queued = raw.get("queued")
     if isinstance(queued, dict):
         for tab, items in queued.items():
@@ -1978,7 +2212,9 @@ def save_lines(path, data: dict) -> None:
         "delivered": delivered,
         "told": told,
         "coordinating": _clean_coordinated(data.get("coordinating")),
-        "cancelled": clean_cancelled(data.get("cancelled"))})
+        "cancelled": clean_cancelled(data.get("cancelled")),
+        "grants": lead_permission.clean_grants(data.get("grants")),
+        "work": lead_permission.clean_work(data.get("work"))})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------

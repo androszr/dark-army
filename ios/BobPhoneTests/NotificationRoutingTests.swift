@@ -110,6 +110,24 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertNil(MenuSection(rawValue: "worktrees"))
     }
 
+    @MainActor
+    func testTheQueueLinkOpensHisTabOnTheQueueSide() {
+        XCTAssertEqual(FleetLinks.chiefQueueURL.absoluteString,
+                       "bobphone://chief?pane=queue&from=live_activity")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let router = PhoneRouter(storageURL: url)
+        let before = router.queueSignal
+        router.open(FleetLinks.chiefQueueURL)
+        XCTAssertEqual(router.take(), .chief)
+        XCTAssertEqual(router.queueSignal, before + 1)
+        // Kept until his tab reads it, once: the tab left on Chat is moved.
+        XCTAssertTrue(router.takeQueue())
+        XCTAssertFalse(router.takeQueue())
+        router.open(FleetLinks.chiefTalkURL)
+        XCTAssertFalse(router.takeQueue())
+    }
+
     func testOpenReviewButtonIsPureAndStrict() {
         XCTAssertEqual(LockScreenActions.opens(actionIdentifier: "bob.review.open",
                                                userInfo: ["act": "review", "run_id": "r-1"]), "r-1")

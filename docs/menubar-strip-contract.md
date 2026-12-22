@@ -110,7 +110,8 @@ Quit) back on the status item **when the panel cannot run, or when the
 self-restart cap is spent** — `_health_check` restarts the app through
 `_on_restart` when the daemon thread dies, at most `MAX_AUTO_RESTARTS` (3) per
 hour across processes (`self_restart.py`, `restart-watch.json`), and once that
-cap is spent it stays down with the offline mark and calls this, so Open Log,
+cap is spent it stays down with the offline mark, says so once through the
+inert `post_notice`, and calls this, so Open Log,
 Restart and Quit are still reachable. Same three rows either way; the build is
 idempotent, so a second call cannot rebuild them under an open menu.
 Preferences are

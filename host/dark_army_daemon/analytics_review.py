@@ -304,9 +304,13 @@ def digest(day: str, gathered: dict) -> str:
     return "\n".join(parts) + "\n"
 
 
+#: How the typed line opens (`agent_wakes` recognises it by this).
+LINE_HEAD = "ANALYTICS REVIEW "
+
+
 def line(day: str, url: str) -> str:
     """The one line typed into Lead Agents. No numbers, no names."""
-    return ("ANALYTICS REVIEW %s: read %s and follow its instructions — at "
+    return (LINE_HEAD + "%s: read %s and follow its instructions — at "
             "most three dark_army_propose_card calls per app, Prep only."
             % (day, url))
 

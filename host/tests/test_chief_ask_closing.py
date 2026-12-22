@@ -17,7 +17,7 @@ MENTION = (f"a delegate now ends its report on a **{M}** block, with "
            "options and their recommendation first, and Dark Army carries "
            "it to the Chief Agent as a \u2753 line.")
 BLOCK = f"{M} Push?\n1. Finish off\n2. Push this"
-BRIEF_FENCE = ("```\n" + M + " Commit is e8751a1 on main. What next?\n"
+BRIEF_FENCE = ("```\n" + M + " The meeting list fix is committed on main. What next?\n"
                "1. Finish off (recommended) \u2014 nothing more.\n"
                "2. Push this \u2014 push main.\n"
                "3. Commit & push everything \u2014 then push.\n```")
@@ -44,7 +44,7 @@ MUST = {
     "R2": (f"Report.\n\n**{M}** Push?\n\n1. Yes\n2. No\n"
            "<!-- bob-actions\nx\n-->", "Push?", 2),
     "R3": ("Built it.\n\n" + BRIEF_FENCE,
-           "Commit is e8751a1 on main. What next?", 3),
+           "The meeting list fix is committed on main. What next?", 3),
     "R4": ("Report.\n" + LEGACY.lower() + " Push?\n1. Yes", "Push?", 1),
     "R5": (f"First line.\n\n{MENTION}\n\n{M} Real?\n1. A\n2. B",
            "Real?", 2),

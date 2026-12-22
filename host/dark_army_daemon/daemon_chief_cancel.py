@@ -444,32 +444,32 @@ class ChiefCancelMixin:
 
     def _cancel_tell_lead(self, session_id: str, cid: str, title: str,
                           word: str) -> None:
-        """Drop the card's coordination and its waiting milestones, and tell
-        the Lead that followed it, first in its line."""
-        state = self._chief_state()
-        rec = state.setdefault("coordinating", {}).pop(cid, None)
-        for line in (state.get("queued") or {}).values():
-            line[:] = [e for e in line
-                       if not (e.get("kind") == "milestone"
-                               and e.get("card") == cid)]
-        self._chief_save_lines()
-        if not rec:
-            return
-        entry = next((p for p in self._delegate_pool("mission")
-                      if p["tab"] == rec.get("tab")), None)
-        if entry is None or not entry["session_id"]:
-            return
-        ok, detail = self._delegate_queue(
-            session_id, "mission", entry["tab"],
-            chief.coordination_text("cancelled", title, cid, word),
-            entry["label"], kind="milestone", card=cid, now=True)
-        if not ok:
-            logger.info("the Lead was not told of a cancel (%s)", detail)
-            return
-        try:
-            self.track_event("lead_coordination_routed", {"kind": "cancelled"})
-        except Exception:
-            logger.debug("could not count a coordination", exc_info=True)
+        """End the card's permission, drop its coordination and its waiting
+        milestones, and tell the Lead that followed it and the one that held
+        it, first in its line."""
+        rec = self._chief_state().setdefault("coordinating", {}).get(cid)
+        holder = self._permission_take_back(cid, "")
+        tabs = []
+        for tab in ((rec or {}).get("tab"), holder):
+            if tab and tab not in tabs:
+                tabs.append(tab)
+        for tab in tabs:
+            entry = next((p for p in self._delegate_pool("mission")
+                          if p["tab"] == tab), None)
+            if entry is None or not entry["session_id"]:
+                continue
+            ok, detail = self._delegate_queue(
+                session_id, "mission", entry["tab"],
+                chief.coordination_text("cancelled", title, cid, word),
+                entry["label"], kind="milestone", card=cid, now=True)
+            if not ok:
+                logger.info("the Lead was not told of a cancel (%s)", detail)
+                continue
+            try:
+                self.track_event("lead_coordination_routed",
+                                 {"kind": "cancelled"})
+            except Exception:
+                logger.debug("could not count a coordination", exc_info=True)
 
     async def _handle_chief_cancel_request(self, msg: dict) -> dict:
         port = int(msg.get("port") or 0)

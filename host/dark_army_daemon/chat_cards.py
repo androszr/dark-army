@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from . import chief, work_report
+from . import chat_names, chief, work_report
 
 logger = logging.getLogger(__name__)
 
@@ -85,36 +85,65 @@ class Context:
     for each Lead's name a way to find its journal and the reader that
     searches it. ``who`` is the queue's name for the chat's own tab, ``""``
     when it is no Lead's. Built on the daemon's loop; the lookups run on the
-    executor."""
+    executor. ``names`` (``code -> title or None``) puts card names in a
+    question's words, the same as the queue's (`chat_names`); ``fresh``
+    collects the codes that lookup had to read from the store."""
     cards: list = field(default_factory=list)
     leads: dict = field(default_factory=dict)
     reply: Optional[Callable] = None
     who: str = ""
+    names: Optional[Callable] = None
+    fresh: list = field(default_factory=list)
 
 
 def shape_of(kind: str, text: str, truncated: bool = False,
              context: Optional[Context] = None) -> Optional[dict]:
     """The card shape of one turn, or None for today's drawing."""
     try:
-        words = str(text or "").strip()
-        if not words:
-            return None
-        if kind == "user":
-            if words.startswith(_BRIEFING_OPENER):
-                return _briefing(words, context or Context())
-            if chief._DELEGATION_HEAD_RE.match(words):
-                return _handoff(words)
-            if words.startswith(_MILESTONE_HEAD):
-                return _milestone(words)
-            return None
-        if kind == "agent" and not truncated:
-            if chief.ask_block(words) is not None:
-                return _question(words, context.who if context else "")
-            return _report(words)
-        return None
+        shape = _shape(kind, str(text or "").strip(), truncated, context)
+        if shape is not None and context is not None and context.names:
+            _name_cards(shape, context.names)
+        return shape
     except Exception:
         logger.debug("could not read a turn's shape", exc_info=True)
         return None
+
+
+def _name_cards(shape: dict, names: Callable) -> None:
+    """Card names in a question's words and a briefing row's ask, after all
+    parsing and matching: both apps find a chat's buttons by comparing these
+    words with the queue's."""
+    def said(words):
+        return chat_names.card_names(words, names)
+
+    def choices(options):
+        return [{k: said(v) for k, v in o.items()} for o in options]
+
+    if shape["kind"] == "question":
+        shape["question"] = said(shape["question"])
+        shape["options"] = choices(shape["options"])
+    for row in shape.get("rows") or ():
+        row["ask"] = said(row["ask"])
+        row["options"] = choices(row["options"])
+
+
+def _shape(kind: str, words: str, truncated: bool,
+           context: Optional[Context]) -> Optional[dict]:
+    if not words:
+        return None
+    if kind == "user":
+        if words.startswith(_BRIEFING_OPENER):
+            return _briefing(words, context or Context())
+        if chief._DELEGATION_HEAD_RE.match(words):
+            return _handoff(words)
+        if words.startswith(_MILESTONE_HEAD):
+            return _milestone(words)
+        return None
+    if kind == "agent" and not truncated:
+        if chief.ask_block(words) is not None:
+            return _question(words, context.who if context else "")
+        return _report(words)
+    return None
 
 
 # --- the briefing -------------------------------------------------------------
@@ -175,6 +204,9 @@ def _fill_ask(row: dict, text: str) -> None:
     row["lead"] = _lead_of(head.group(1))
     row["about"] = head.group(2) or ""
     row["ask"], row["options"] = _split_ask(text[at + len(marker):])
+    if row["options"] and text.endswith("\u2026"):
+        # The briefing line stops short (`chief.ask_line`): say so.
+        row["options_cut"] = True
 
 
 def _split_ask(words: str) -> tuple[str, list]:
@@ -196,13 +228,8 @@ def _split_ask(words: str) -> tuple[str, list]:
     options = []
     for i, m in enumerate(found[:chief.MAX_ASK_OPTIONS]):
         end = found[i + 1].start() if i + 1 < len(found) else len(body)
-        label, detail = body[m.end():end].strip(), ""
-        for sep in (" \u2014 ", " - "):
-            if sep in label:
-                label, detail = label.split(sep, 1)
-                break
-        options.append({"label": chief._clip(label, 80),
-                        "detail": chief._clip(detail, 160)})
+        label, detail = chief.clean_option(body[m.end():end])
+        options.append({"label": label, "detail": detail})
     return body[:found[0].start()].rstrip("* "), options
 
 

@@ -251,27 +251,62 @@ async def test_a_card_already_queued_is_counted_and_not_restamped(
     assert "1 already waiting" in detail
 
 
+def test_the_press_is_sized_to_a_full_queue_and_every_place():
+    assert board.MAX_QUEUED_PER_PROJECT == 20
+    assert daemon_mod.BOARD_PARALLEL_MAX == 4
+    assert BobDaemon.START_PROJECT_MAX_CARDS == (
+        board.MAX_QUEUED_PER_PROJECT + daemon_mod.BOARD_PARALLEL_MAX)
+    assert daemon_mod.START_PROJECT_MAX_LINES == board.MAX_QUEUED_PER_PROJECT
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_a_backlog_of_24_with_four_places_taken_queues_20_in_order(
+        daemon, project, monkeypatch):
+    """Twenty-four planned cards: four hold the project's four places, and one
+    press lines the other twenty up in board order."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, opened, project)
+    d.board_parallel_limit = daemon_mod.BOARD_PARALLEL_MAX
+    cards = _planned(store, project, 24)
+    for i, card in enumerate(cards[:4]):
+        got, detail = store.update(card["id"], {"column_name": "in_progress",
+                                                "session_id": f"s{i}",
+                                                "link_state": "live"})
+        assert got is not None, detail
+    monkeypatch.setattr(d, "_claiming_session_ids",
+                        lambda: {f"s{i}" for i in range(4)})
+
+    ok, detail = await d.start_project(str(project))
+    assert ok, detail
+    assert detail.splitlines() == ["20 started or queued"]
+    assert opened == []
+    assert _queued_ids(store) == [c["id"] for c in cards[4:]]
+
+
 @pytest.mark.slow
 @pytest.mark.asyncio
 async def test_the_walk_stops_at_the_stores_own_queue_ceiling(
         daemon, project, monkeypatch):
-    """Nine planned cards at one place: eight fit (one dispatching, seven
-    queued), the ninth meets `MAX_QUEUED_PER_PROJECT`. The walk stops there,
+    """More planned cards than one place and a full queue take: one is
+    dispatching, the queue fills, and the next meets `MAX_QUEUED_PER_PROJECT`. The walk stops there,
     the reply names the ceiling in the store's own words, and the cards
     behind it are untouched."""
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
-    cards = _planned(store, project, 11)
+    cap = board.MAX_QUEUED_PER_PROJECT
+    cards = _planned(store, project, cap + 4)
 
     ok, detail = await d.start_project(str(project))
     assert ok
     assert opened == ["card 0"]
-    assert len(_queued_ids(store)) == board.MAX_QUEUED_PER_PROJECT
+    assert _queued_ids(store) == [c["id"] for c in cards[1:cap + 1]]
     assert f"{board.MAX_QUEUED_PER_PROJECT} cards queued" in detail
     assert "queue is full" in detail
     # Everything past the refusal is exactly as it was.
-    for card in cards[9:]:
+    for card in cards[cap + 1:]:
         got = store.get(card["id"])
         assert got["queue_state"] == "" and got["dispatch_error"] == ""
 
@@ -343,7 +378,8 @@ def test_the_report_is_composed_in_one_place_and_omits_zero_terms():
 
 def test_the_report_caps_its_lines_and_names_an_unwalked_tail():
     say = daemon_mod._start_project_report
-    skips = [(f"c{i}", "no plan") for i in range(11)]
+    skips = [(f"c{i}", "no plan")
+             for i in range(daemon_mod.START_PROJECT_MAX_LINES + 3)]
     text = say(0, 0, 0, skips)
     assert text.count("no plan") == daemon_mod.START_PROJECT_MAX_LINES
     assert "…and 3 more" in text

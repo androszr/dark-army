@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import BobPhone
 
@@ -9,6 +10,33 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(PhoneTab(stored: "needs"), .dashboard)
         XCTAssertEqual(PhoneTab(stored: "review"), .dashboard)
         XCTAssertEqual(PhoneTab(stored: "dashboard"), .dashboard)
+    }
+
+    func testAFreshLaunchOpensTheDashboard() {
+        XCTAssertEqual(PhoneTab.launch, .dashboard)
+    }
+
+    /// Links name their tab, so the bar's order never decides a destination.
+    @MainActor
+    func testEveryLinkLandsOnTheTabItNames() throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let router = PhoneRouter(storageURL: file)
+        let links: [(String, PhoneTab)] = [
+            ("needs", .dashboard), ("review", .dashboard), ("worktrees", .board),
+            ("scouting", .menu), ("chief", .chief), ("chief?talk=1", .chief),
+            ("board", .board), ("usage", .menu),
+        ]
+        for (link, tab) in links {
+            router.open(try XCTUnwrap(URL(string: "bobphone://" + link)))
+            XCTAssertEqual(router.take(), tab, link)
+        }
+    }
+
+    func testTheChiefAgentsIconIsABriefcaseThatExists() {
+        XCTAssertEqual(ChiefAgent.tabSymbol, "briefcase")
+        XCTAssertNotNil(UIImage(systemName: ChiefAgent.tabSymbol))
     }
 
     func testThePipelineSaysWhyInProgressIsEmpty() {

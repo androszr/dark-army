@@ -107,7 +107,7 @@ def test_long_text_is_cut_to_a_caption(tmp_path):
     """This is one line on a row, not a transcript viewer — the full text is a
     keystroke away in the terminal the row can jump to."""
     stats = ss.parse_transcript(_transcript(tmp_path, [
-        _ask(question="q" * 900, options=("o" * 200, "b"))]))
+        _ask(question="q" * 900, options=("o" * 600, "b"))]))
     assert len(stats.question["text"]) == ss.MAX_QUESTION_CHARS
     assert len(stats.question["options"][0]) == ss.MAX_OPTION_CHARS
 

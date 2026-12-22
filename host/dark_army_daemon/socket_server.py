@@ -66,6 +66,11 @@ STALE_PROBE_SECONDS = 0.5
 #: the memory is dropped and logging starts again: a bound, not a guarantee.
 TCP_SEEN_MAX = 256
 
+#: The longest line a client may send. asyncio's own 64 KiB drops a full
+#: question dialog: four questions of 400-character options, each emoji
+#: twelve bytes on the wire, is over 200 KB.
+LINE_LIMIT_BYTES = 1024 * 1024
+
 # How long a connected client has to deliver its line before we hang up.
 READ_DEADLINE_SECONDS = 5.0
 
@@ -183,7 +188,8 @@ class SocketServer:
         host, port = self._address
         try:
             self._listener = await asyncio.start_server(
-                self._handle_tcp_client, host, port, reuse_address=True)
+                self._handle_tcp_client, host, port, reuse_address=True,
+                limit=LINE_LIMIT_BYTES)
         except OSError:
             if self._unix is None:
                 # Neither door: today's behaviour, the daemon does not start.
@@ -216,7 +222,7 @@ class SocketServer:
             finally:
                 os.umask(old)
             self._unix = await asyncio.start_unix_server(
-                self._handle_unix_client, sock=sock)
+                self._handle_unix_client, sock=sock, limit=LINE_LIMIT_BYTES)
         except OSError as exc:
             logger.error("Could not open the hook socket %s (%s); hooks are "
                          "served on the network port alone", path, exc)

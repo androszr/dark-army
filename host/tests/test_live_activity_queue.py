@@ -107,7 +107,7 @@ def test_the_count_is_clamped_at_ninety_nine():
 
 def test_a_snoozed_item_is_neither_counted_nor_the_top():
     # The daemon's wire puts snoozed items last; the card counts the awake
-    # ones only, as the Mac's crown badge and the phone's Queue do.
+    # ones only, as the Mac's briefcase badge and the phone's Queue do.
     items = [_item("risky", "chief"),
              _item("blocking", "card", at=2_000.0, snoozed_until=9e9),
              _item("blocking", "delegate", at=3_000.0, snoozed_until=8e9)]
@@ -130,6 +130,20 @@ def test_no_words_reach_the_card():
     assert SECRET not in json.dumps(state)
     assert SECRET not in json.dumps(queue)
     assert set(queue) <= set(live_activity.QUEUE_KEYS)
+
+
+def test_no_card_name_reaches_the_card_either(monkeypatch):
+    d = _daemon()
+    title = "Secret card name"
+    d._board_state = {"cards": [{"id": "3751d995" + "a" * 24,
+                                 "title": title}]}
+    d._chief_state()["open_asks"] = [{
+        "id": "1", "question": "Ship 3751d995?", "source": "delegate",
+        "lane": "blocking", "at": 1_700_000_000}]
+    wire = d.chief_asks_snapshot()
+    assert title in wire[0]["question"]
+    queue = live_activity.queue_fields(wire)
+    assert title not in json.dumps(queue) and "3751d995" not in json.dumps(queue)
 
 
 def test_fleet_state_without_a_queue_is_todays_state():
