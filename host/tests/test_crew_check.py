@@ -925,3 +925,60 @@ def test_a_private_write_refuses_a_symlink_and_sets_the_mode_on_the_fd(
     plain = tmp_path / "plain.md"
     cc._write_private(plain, "x")
     assert (os.stat(plain).st_mode & 0o777) == 0o600
+
+
+# ── the branch review's repairs ────────────────────────────────────────
+
+
+@pytest.mark.parametrize("text,extra", [
+    ("<bash-stdout>OUTPUT_TEXT_MARKER</bash-stdout>", {}),
+    ("<local-command-stdout>OUTPUT_TEXT_MARKER</local-command-stdout>", {}),
+    ("<task-notification><result>OUTPUT_TEXT_MARKER</result>"
+     "</task-notification>", {}),
+    ("Summary so far: OUTPUT_TEXT_MARKER", {"isCompactSummary": True}),
+])
+def test_output_the_harness_wrote_as_a_user_row_is_not_a_user_turn(
+        tmp_path, project, text, extra):
+    path = _write(tmp_path / "t.jsonl", [
+        _line("user", "/buildidea implement the plan"),
+        _line("user", text, **extra),
+        _line("user", [{"type": "text", "text": text}], **extra)])
+    out = _condense(path, project)
+    assert out["user_turns"] == ["/buildidea implement the plan"]
+    assert "OUTPUT_TEXT_MARKER" not in json.dumps(out)
+
+
+def test_a_command_is_redacted_whole_before_it_is_clipped(tmp_path, project):
+    """A clip or a whitespace collapse ahead of the redaction hides a cut
+    token or an assignment line from its pattern."""
+    # Redaction shrinks the paths, which pulls a token cut at the trail's
+    # 400-character clip back inside the run file's 200.
+    head = "cat " + f"{HOME}/{'d' * 170} " * 2
+    cut = head + "z" * (390 - len(head)) + " " + SECRET
+    heredoc = "cat > .env <<EOF\nDATABASE_DSN=hunter2hunter2\nEOF"
+    path = _write(tmp_path / "t.jsonl", [
+        _line("user", "go"),
+        _call("t1", "Bash", {"command": cut}),
+        _call("t2", "Bash", {"command": heredoc}),
+        _call("t3", "Bash", {"command": ["not", "text"]})])
+    out = _condense(path, project)
+    blob = json.dumps(out)
+    assert "sk-ant" not in blob and "hunter2" not in blob
+    assert out["trail"][1]["command"].startswith("cat > .env")
+
+
+def test_a_card_merged_days_after_it_closed_is_dated_by_the_merge():
+    """Done comes first, the merge later: dating the edit by Done counts the
+    unedited days between as "after"."""
+    led = cc.record_filed(cc.empty_ledger(), "m", "2026-12-01")
+    now = datetime(2026, 12, 8, 3).timestamp()
+    led, _ = cc.settle_filed(led, {"m": {
+        "merge_state": "merged", "done_at": now - 4 * 86400,
+        "updated_at": now - 3600}}, now)
+    assert led["filed"][0]["merged_at"] == now - 3600
+
+
+@pytest.mark.parametrize("bad", [5, True, {"a": 1}, "text"])
+def test_a_ledger_whose_lists_are_not_lists_reads_as_empty_lists(bad):
+    led = cc.normalise_ledger({"filed": bad, "ingested": bad})
+    assert led["filed"] == [] and led["ingested"] == []

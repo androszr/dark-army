@@ -3,7 +3,7 @@ the ledger of what the nightly grading came to (docs/maintenance-runs.md,
 *The crew check*).
 
 Pure and stdlib-only beyond Dark Army's own `skill_costs`, `tool_trail`,
-`issue_report`, `procedure_check` and `paths`: no loop, no board. The daemon
+`session_stats`, `issue_report` and `paths`: no loop, no board. The daemon
 (`daemon_maintenance.py`) reads the board and calls `prepare_folder` in one
 executor hop; the model that grades never sees a raw transcript and never
 writes to a ledger. Its `grades.json` is validated here the next night
@@ -12,7 +12,9 @@ writes to a ledger. Its `grades.json` is validated here the next night
 Privacy rules this file keeps, each pinned by a test:
 
 - **No tool output text** leaves a transcript: a result contributes its
-  `is_error` flag and `tool_trail.failure_class`, nothing else.
+  `is_error` flag and `tool_trail.failure_class`, nothing else. A `user` row
+  the harness wrote (a `!` command's output, a background task's result, a
+  compaction summary) is not a user turn (`session_stats._is_person_prompt`).
 - Every string passes `issue_report.redact` (secrets and the home folder).
 - A non-shell tool's input is reduced to its path-like keys, never a file's
   body.
@@ -37,6 +39,7 @@ from typing import Callable, Iterable, Optional
 
 from . import issue_report
 from . import paths
+from . import session_stats
 from . import skill_costs
 from . import tool_trail
 from .maintenance import NO_RUNS_LINE
@@ -169,10 +172,14 @@ def _text_blocks(content) -> list:
 
 
 def _command(name, given, root, home) -> str:
+    given = given if isinstance(given, dict) else {}
     if name == "Bash":
-        text = tool_trail.command_text(name, given)
+        # The raw command, never `tool_trail.command_text`: that one clips
+        # and joins lines first, which hides a cut token or an assignment
+        # line from the redaction.
+        text = given.get("command")
+        text = text if isinstance(text, str) else ""
     else:
-        given = given if isinstance(given, dict) else {}
         text = " ".join(f"{k}={given[k]}" for k in _PATHY_KEYS
                         if isinstance(given.get(k), str))
     return _safe(text, COMMAND_CHARS, root, home)
@@ -223,7 +230,7 @@ def _scan(path, root: str, home: str, *, main: bool) -> dict:
                 entry["is_error"] = True
                 entry["class"] = tool_trail.failure_class(result["text"])
         if kind == "user" and not calls and not results:
-            if main and row.get("isMeta") is not True \
+            if main and session_stats._is_person_prompt(row, content) \
                     and len(out["user_turns"]) < MAX_USER_TURNS:
                 for text in _text_blocks(content):
                     if text.strip():
@@ -472,7 +479,8 @@ def normalise_ledger(data, now: Optional[float] = None) -> dict:
         grades = {k: grades[k] for k in keep}
     out["grades"] = grades
     filed = []
-    for item in data.get("filed") or []:
+    raw_filed = data.get("filed")
+    for item in raw_filed if isinstance(raw_filed, list) else ():
         if not isinstance(item, dict) or not item.get("card_id"):
             continue
         state = str(item.get("state") or "open")
@@ -483,8 +491,9 @@ def normalise_ledger(data, now: Optional[float] = None) -> dict:
                       else "open",
                       "settled_at": _float(item.get("settled_at"))})
     out["filed"] = filed[-LEDGER_MAX:]
-    ingested = [str(d) for d in data.get("ingested") or []
-                if isinstance(d, str)]
+    raw_ingested = data.get("ingested")
+    ingested = [d for d in raw_ingested if isinstance(d, str)] \
+        if isinstance(raw_ingested, list) else []
     out["ingested"] = ingested[-LEDGER_DAYS:]
     nights = {}
     raw_nights = data.get("nights")
@@ -688,7 +697,9 @@ def settle_filed(ledger: dict, cards_by_id: dict, now: float) -> tuple:
             state, at = "gone", now
         elif card.get("merge_state") == "merged":
             state = "merged"
-            at = _float(card.get("done_at") or card.get("updated_at"), now)
+            # `record_merge` stamps `updated_at`; `done_at` is the close,
+            # which can be days before the edit landed.
+            at = _float(card.get("updated_at") or card.get("done_at"), now)
             item["merged_at"] = at
         else:
             continue

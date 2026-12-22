@@ -217,9 +217,11 @@ beside `input.json`. A file holds what the person asked, each tool the run
 used with its `is_error` flag and failure class, the skills and briefs loaded
 (with their digests, `skill_costs.file_version` for a brief), the prose
 volume, the final message and Dark Army's own figures. **No tool output text
-is ever kept**, only class and flag; a non-shell tool's input shrinks to its
+is ever kept**, only class and flag, and a `user` row the harness wrote (a `!`
+command's output, a background task's result, a compaction summary) is not
+taken for the person's words; a non-shell tool's input shrinks to its
 path-like keys; every string passes `issue_report.redact` (secrets, the home
-folder); a file with a NUL byte is refused; a read stops at
+folder) whole, before any clip; a file with a NUL byte is refused; a read stops at
 `MAX_TRANSCRIPT_BYTES` (32 MiB) and says so. Every file stays under
 `RUN_FILE_LINES` (500) lines, because the shunt guard refuses a whole-file
 read over 1200 lines inside the run and the run cannot use the shunt skill.
@@ -270,7 +272,8 @@ score, and blame paths that are relative, free of `..`, exist and start with
 newest `LEDGER_MAX` (500) within `LEDGER_DAYS` (90), forward-compatible like
 the maintenance ledger. A card the run files is entered `open` by
 `_maintenance_card_commit` and settles to `merged` (its `merge_state`) or
-`gone` (the board no longer has it), sticky. `approval` and `before_after`
+`gone` (the board no longer has it), sticky; `merged_at` is the card's
+`updated_at`, which the merge stamps, never the earlier `done_at`. `approval` and `before_after`
 turn that into the report's opening figures: Crew cards merged against
 deleted, and for each card merged in the last two weeks the efficiency pass
 rate of runs that loaded the edited file in the week before and the week after
