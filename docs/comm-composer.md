@@ -64,6 +64,23 @@ a hairline. `Markdown.Block.lang` carries the fence's info string.
 `DecryptButton` on the Mac (`CommReading.swift`) is a plain `Button` so the
 pinned file names one button on both sides.
 
+**Selecting, Mac (21 Dec 2026)** (`ChatProse.swift`, `CommSelection.swift`).
+`.textSelection` never crosses from one `Text` into the next, so a message is
+**one read-only TextKit 1 `NSTextView`** built from `Markdown.blocks` /
+`Markdown.inline` (the parser stays byte-pinned): headings, bullets, quotes,
+tables and code all sit in one run a drag crosses; a person's bubble is the same
+view, words verbatim. Code wraps by character, its copy glyph at the box's
+corner. Charts, comparison cards, checklists and banners stay pictures and split
+the run; only `Markdown.isWebLink` links open. A drag leaving its message by
+more than 4 pt, a shift-click on a second message or Select All makes a **range
+of whole messages** (`CommTranscriptSelection`, bubble ids), each row softly
+highlighted (`CommRangeMark`); a plain click clears it. ⌘C copies
+`CommTranscript.copyText`: plain text, oldest first, `You · HH:mm` or the
+agent's name above each change of speaker, a folded message in full, steps and
+notes left out. Echo rows stay unselectable; the talk key types only into an
+editable view (`DictationFocus.promotionTarget`). Event `comm_selection_copied
+{surface: mac, messages, via: drag|shift|all}`.
+
 **Copy, phone** (`CommChatView.swift`). A long press on a reply raises a
 context menu *Copy*, *Copy markdown*, *Share* (the whole run); a code block's
 copy button keeps a 44 pt target (`contentShape` inset −11). Tapping a bubble
@@ -110,6 +127,17 @@ for an ordinary tool, never when text came, never across messages. It is an
 ordinary `agent` turn, so both clients draw it unchanged; `CommAskStub.lead`
 reports `text` / `thinking` / `none` on `comm_ask_dock_shown`.
 
+**Dark Army's own lines fold (21 Dec 2026).** A line Dark Army typed into a
+conversation itself draws as one dim row (chevron, kind, for a briefing its
+change count, the time), not a person bubble; pressing it shows the words
+verbatim beneath. `CommChat.foldLeads`, in the byte-equal pair, is a closed,
+case-sensitive list of exact leading words (`*` is one name): briefing,
+hand-off, milestone, analytics review, goal wake, nudge, account hand-off,
+opening. A person's words are never folded. A briefing's count is each
+non-empty line after the first ("… and N more" adds N). Collapsed by default;
+opening is view state. Events `comm_fold_expanded` and
+`phone_comm_fold_expanded` `{kind}`; `host/tests/test_comm_fold.py`.
+
 ## The route (`comm_complete.py`)
 
 Loopback `GET /api/comm/complete?session=&kind=slash|file&q=`: **desk token**
@@ -145,8 +173,10 @@ reads `fetchChief()` (his tab from `ProjectRailRules.chiefTab`, his row's
 `questionList`), opens him once per hold with `chiefOpen()` when he is closed,
 and types into his session. While one of his questions is open nothing is
 typed (`TERMINAL_QUESTION_REFUSAL`): `CommChat.spokenPick` picks a matching
-option through `answer_question` (outcome `picked`), else the hold ends refused
-in `TalkRules.askingLine(.chief)` with **Open Chief Agent**
+option through `answer_question` (outcome `picked`), a line matching none of a
+single pick-one question's options answers it in the person's own words
+(`answerQuestionInOwnWords`, outcome `other`), and an ask voice cannot answer
+ends the hold refused in `TalkRules.askingLine(.chief)` with **Open Chief Agent**
 (`.panelOpenComm` with object `"chief"`, routed by `PanelView` to
 `openChiefFromBanner(surface: "talk")`). Off, everything below is as before.
 
@@ -256,19 +286,42 @@ first line); a status that merely quotes the question draws in full. The Mac cou
 once per question id. Pinned by `test_chief_voice.py` (`-k dock`) and
 `ChiefTalkTests`. What no test sees: whether the motion feels steady.
 
+**The Chief Agent raises no dialogs** (21 Dec 2026): `AskUserQuestion` is denied
+to him at launch, and his "what next" is filed in the person's question queue
+instead (`docs/chief-agent.md`, *The question queue*), so his dock shows only
+permissions. Lead tabs' docks are unchanged.
+
 ## Talk in the Chief Agent's chat (21 Dec 2026)
 
 A hold-to-talk microphone (`ChiefTalkButton`, `ChiefTalk.swift`) sits in his
 Mac composer, an AppKit mouseDown / mouseUp probe, one `.clickable()`. It owns
 one `TalkListening` (on device, no network); live words go to the draft; on
 release the three-way `ChiefTalkDecision.after` runs: send through `submit()`,
-pick his open single-choice question's option through `answerQuestion`, or keep
-the words in the field with a line saying why. A multi-question or multi-select
+pick his open single-choice question's option through `answerQuestion`, answer
+it in own words (`.other`, below) or keep the words in the field when the ask is
+one voice cannot answer. A multi-question or multi-select
 ask is never answered by voice. `TalkMic.chatBusy` and the global hold refuse
 each other (one microphone); every end path clears it. Event
-`comm_mic_used {outcome: sent | picked | kept | empty | refused}`, never the
+`comm_mic_used {outcome: sent | picked | other | kept | empty | refused}`, never the
 words. The phone's equivalent is in `docs/phone-contract.md`, *Talk to the Chief
 Agent*.
+
+## Answer in your own words (21 Dec 2026)
+
+While one single pick-one question is open (`CommChat.answersInOwnWords`: one
+question, not multi-select, with options), a line typed in the composer, in the
+Chief Agent's chat or Lead Agents', on the Mac (`MissionChatPane.send`) and the
+phone (`CommView.send`), posts `answer_question` with `other_text` instead of
+`terminal_input`; the placeholder reads `CommChat.ownWordsPlaceholder`. The
+echo, the settle and the restore-on-refusal are the typed route's own. A line
+with a pasted picture or staged photos keeps the typed route, which the daemon
+refuses in words. `terminal_input` never changes meaning: its
+`TERMINAL_QUESTION_REFUSAL` stands. The words stay in the chat as the person's
+line because `conversation.fold_claude` turns a free-text
+`toolUseResult.answers` into a `user` turn (a pick, a multi-select and a
+several-question answer draw none). Daemon side and refusals:
+`docs/transport-contract.md`, *An answer may be the person's own words*. Event
+`question_answered_own_words`, never the words.
 
 ## His replies read aloud (21 Dec 2026)
 

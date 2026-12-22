@@ -317,7 +317,15 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`ChiefTalkButton`, `docs/comm-composer.md`): 342 to 343.
     # 2026-12-21 the Chief Agent chat's Stop reading button
     # (`MissionChatPane`, `docs/comm-composer.md`): 343 to 344.
-    assert 80 <= count <= 344, (
+    # 2026-12-21 the top bar's speed-up Stop (`SpeedUpPill`,
+    # `docs/speed-up.md`): 344 to 345.
+    # 2026-12-21 the fold row of Dark Army's own lines (`foldRow`,
+    # `docs/comm-composer.md`): 345 to 346.
+    # 2026-12-22 the Chief Agent's question queue replaces his pop-ups: each
+    # queued ask's Answer in chat, Dismiss and Send, the group's answer-all
+    # and the option buttons (`ChiefQueue.swift`, `docs/chief-agent.md`),
+    # less the two pop-up buttons it removes: 346 to 349.
+    assert 80 <= count <= 349, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
