@@ -171,4 +171,117 @@ final class BulkClearDoneTests: XCTestCase {
         XCTAssertEqual(board.doneCount, 4)
         XCTAssertFalse(board.isStoreEmpty)
     }
+
+    // MARK: - One project
+
+    private func scope(_ root: String, _ project: String, count: Int,
+                       token: String, live: Int = 0) -> DoneScope {
+        var out = DoneScope()
+        out.root = root
+        out.project = project
+        out.count = count
+        out.token = token
+        out.live = live
+        return out
+    }
+
+    @MainActor
+    func testAProjectScopeIgnoresAChangeInAnotherProject() {
+        let mine = scope("/w/a", "a", count: 2, token: tokenA)
+        var before = board(done: 5, token: tokenA)
+        before.doneScopes = [mine, scope("/w/b", "b", count: 3, token: tokenA)]
+        var after = board(done: 6, token: tokenB)
+        after.doneScopes = [mine, scope("/w/b", "b", count: 4, token: tokenB)]
+        let state = BoardState()
+        state.armClearDone(scope: BulkClearDoneScope(mine))
+        state.reconcile(with: before)
+        state.reconcile(with: after)
+        XCTAssertEqual(state.clearDoneGate,
+                       .firstConfirmation(BulkClearDoneScope(mine)))
+    }
+
+    @MainActor
+    func testAProjectScopeDisarmsWhenItsOwnSetMovesOrGoes() {
+        let mine = scope("/w/a", "a", count: 2, token: tokenA)
+        for next in [[scope("/w/a", "a", count: 2, token: tokenB)], []] {
+            var after = board(done: 2, token: tokenA)
+            after.doneScopes = next
+            let state = BoardState()
+            state.armClearDone(scope: BulkClearDoneScope(mine))
+            state.reconcile(with: after)
+            XCTAssertEqual(state.clearDoneGate, .idle)
+            XCTAssertTrue(state.clearDoneRefusal.contains("Nothing was cleared"))
+        }
+    }
+
+    func testAProjectScopeIsNeverTheEveryProjectScope() {
+        let every = BulkClearDoneScope(board: board(done: 2, token: tokenA))
+        let one = BulkClearDoneScope(scope("/w/a", "a", count: 2, token: tokenA))
+        XCTAssertNotEqual(every, one)
+    }
+
+    func testScopesDecodeTolerantly() throws {
+        let json = """
+        {"counts":{"done":3},"done_scopes":[
+          {"root":"/w/a","project":"a","count":2,"token":"\(tokenA)","live":1},
+          {"root":"","project":"x","count":1,"token":"\(tokenA)"},
+          {"root":"/w/b","project":"b","count":1,"token":"short"},
+          "junk"]}
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(Board.self, from: json)
+        XCTAssertEqual(decoded.doneScopes.map(\.root), ["/w/a"])
+        XCTAssertEqual(decoded.doneScopes.first?.live, 1)
+        let old = try JSONDecoder().decode(
+            Board.self, from: #"{"counts":{"done":3}}"#.data(using: .utf8)!)
+        XCTAssertTrue(old.doneScopes.isEmpty)
+    }
+
+    func testTheFilteredProjectIsListedFirstAndTwinsNameTheirFolder() {
+        let scopes = [scope("/w/x/b", "b", count: 1, token: tokenA),
+                      scope("/w/y/a", "a", count: 1, token: tokenA),
+                      scope("/w/z/b", "b", count: 4, token: tokenA)]
+        let ordered = DoneScopeMenu.ordered(scopes, filter: ["b"])
+        XCTAssertEqual(ordered.map(\.project), ["b", "b", "a"])
+        XCTAssertEqual(DoneScopeMenu.ordered(scopes, filter: []).map(\.project),
+                       ["a", "b", "b"])
+        XCTAssertEqual(DoneScopeMenu.title(scopes[1], among: scopes), "a (1)…")
+        XCTAssertEqual(DoneScopeMenu.title(scopes[2], among: scopes),
+                       "b — z (4)…")
+    }
+
+    func testEveryProjectWordsUseTheStoreWideLiveNumber() {
+        var every = board(done: 5, token: tokenA)
+        every.doneScopes = [scope("/w/a", "a", count: 2, token: tokenA, live: 1)]
+        every.doneLive = 4
+        XCTAssertTrue(BulkClearDoneScope(board: every).warning
+            .contains("4 of them are shown under Live."))
+        every.doneLive = nil
+        for words in [BulkClearDoneScope(board: every).warning,
+                      BulkClearDoneScope(board: every).finalWarning] {
+            XCTAssertFalse(words.contains("shown under Live"), words)
+        }
+    }
+
+    func testDoneLiveDecodesAsAbsent() throws {
+        func decode(_ json: String) throws -> Int? {
+            try JSONDecoder().decode(Board.self, from: Data(json.utf8)).doneLive
+        }
+        XCTAssertEqual(try decode(#"{"done_live": 3}"#), 3)
+        XCTAssertNil(try decode(#"{"done_live": null}"#))
+        XCTAssertNil(try decode("{}"))
+    }
+
+    func testTwoProjectsOfOneNameAreToldApartInTheConfirmation() {
+        let scopes = [scope("/w/x/alpha", "alpha", count: 2, token: tokenA),
+                      scope("/w/y/alpha", "alpha", count: 2, token: tokenB)]
+        let armed = BulkClearDoneScope(scopes[1], among: scopes)
+        for words in [armed.warning, armed.finalWarning, armed.confirmWord,
+                      armed.finalWord] {
+            XCTAssertTrue(words.contains("alpha — y"), words)
+        }
+        var held = board(done: 4, token: tokenA)
+        held.doneScopes = scopes
+        XCTAssertEqual(armed.current(in: held).displayName, "alpha — y")
+        XCTAssertEqual(armed, BulkClearDoneScope(scopes[1]))
+    }
 }

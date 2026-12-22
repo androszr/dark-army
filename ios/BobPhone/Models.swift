@@ -2306,6 +2306,62 @@ struct BoardEpic: Decodable, Identifiable {
     }
 }
 
+/// One project's finished cards (`board.done_scopes`): what a per-project
+/// Clear Done confirms against.
+struct DoneScope: Decodable, Equatable, Identifiable {
+    var root = ""
+    var project = ""
+    var count = 0
+    var token = ""
+    var live = 0
+    var retired = 0
+    var id: String { root }
+
+    enum CodingKeys: String, CodingKey {
+        case root, project, count, token, live, retired
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = c.value(.root, "")
+        project = c.value(.project, "")
+        count = max(0, c.value(.count, 0))
+        token = c.value(.token, "")
+        live = max(0, c.value(.live, 0))
+        retired = max(0, c.value(.retired, 0))
+    }
+
+    /// A name two projects share is said with its folder, and with the
+    /// whole root where the folders match too (the Mac's
+    /// `DoneScopeMenu.name` rule).
+    static func name(_ project: String, root: String,
+                     among scopes: [DoneScope]) -> String {
+        let twins = scopes.filter { $0.project == project && $0.root != root }
+        if twins.isEmpty { return project }
+        func parent(_ path: String) -> String {
+            ((path as NSString).deletingLastPathComponent as NSString)
+                .lastPathComponent
+        }
+        let folder = twins.contains { parent($0.root) == parent(root) }
+            ? root : parent(root)
+        return "\(project) — \(folder)"
+    }
+
+    /// A blank root or a token that is not a digest is dropped.
+    struct Box: Decodable {
+        var scope: DoneScope?
+        init(from decoder: Decoder) throws {
+            scope = try? DoneScope(from: decoder)
+            if let s = scope, s.root.isEmpty || s.token.count != 64
+                || !s.token.allSatisfy({ "0123456789abcdef".contains($0) }) {
+                scope = nil
+            }
+        }
+    }
+}
+
 struct Board: Decodable {
     /// The phone carries no finished clock; id keeps this list stable.
     var needsYouCards: [BoardCard] {
@@ -2588,6 +2644,12 @@ struct Board: Decodable {
     /// an older Mac 404s `board_clear_done` inside the sealed reply, so the
     /// button is drawn **absent** rather than present and 404ing.
     var clearDoneWritable = false
+    /// Whether this Mac takes one project's Clear Done (`root`). Absent means
+    /// **false**, so the submenu is not drawn against an older Mac.
+    var clearDoneProjectWritable = false
+    var doneScopes: [DoneScope] = []
+    /// How many of all Done cards Live draws. Nil from an older Mac.
+    var doneLive: Int? = nil
     /// Whether this Mac takes Mark checked from a phone. A version marker on
     /// `clearDoneWritable`'s argument, and absent means **false**: an older
     /// Mac 404s `board_manual_clear` inside the sealed reply, so the button
@@ -2746,6 +2808,9 @@ struct Board: Decodable {
         case terminalSupported = "terminal_supported"
         case terminalStreamSupported = "terminal_stream_supported"
         case clearDoneWritable = "clear_done_writable"
+        case clearDoneProjectWritable = "clear_done_project_writable"
+        case doneScopes = "done_scopes"
+        case doneLive = "done_live"
         case manualClearWritable = "manual_clear_writable"
         case decisionAnswerWritable = "decision_answer_writable"
         case manualChecksSupported = "manual_checks_supported"
@@ -2838,6 +2903,10 @@ struct Board: Decodable {
         cardTimelineSupported = c.value(.cardTimelineSupported, false)
         objectiveOnCreateSupported = c.value(.objectiveOnCreateSupported, false)
         clearDoneWritable = c.value(.clearDoneWritable, false)
+        clearDoneProjectWritable = c.value(.clearDoneProjectWritable, false)
+        let scopeBoxes: [DoneScope.Box] = c.value(.doneScopes, [])
+        doneScopes = scopeBoxes.compactMap { $0.scope }
+        doneLive = c.maybe(.doneLive)
         manualClearWritable = c.value(.manualClearWritable, false)
         decisionAnswerWritable = c.value(.decisionAnswerWritable, false)
         manualChecksSupported = c.value(.manualChecksSupported, false)

@@ -196,14 +196,18 @@ extension DaemonClient {
         await post(["action": "board_delete", "card_id": cardId])
     }
 
-    /// Clear the store-wide Done set confirmed by the user. One request no
+    /// Clear the Done set confirmed by the user: every project's, or the one
+    /// whose `root` is given. One request no
     /// matter how many Done cards exist; the daemon re-checks the count inside
     /// the store transaction before deleting anything.
     func boardClearDone(expectedCount: Int,
-                        doneToken: String) async -> ActionResult {
-        await post(["action": "board_clear_done",
+                        doneToken: String,
+                        root: String? = nil) async -> ActionResult {
+        var body = ["action": "board_clear_done",
                     "expected_count": String(expectedCount),
-                    "expected_done_token": doneToken])
+                    "expected_done_token": doneToken]
+        if let root { body["root"] = root }
+        return await post(body)
     }
 
     /// Start the assistant a card names. The daemon refuses far more often than
@@ -418,9 +422,12 @@ extension DaemonClient {
         return await post(body)
     }
 
-    /// The Live group's Clear: retire every card it shows (loopback only).
-    func clearLive() async -> ActionResult {
-        await post(["action": "live_clear"])
+    /// The Live group's Clear: retire every card it shows, or one project's
+    /// (loopback only).
+    func clearLive(root: String? = nil) async -> ActionResult {
+        var body = ["action": "live_clear"]
+        if let root { body["root"] = root }
+        return await post(body)
     }
 
     /// Dispatch a *planning* session onto a Prep card — the Refine button.

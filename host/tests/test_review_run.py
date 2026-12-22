@@ -88,9 +88,45 @@ def test_a_started_step_then_done_keeps_the_last_line():
         "STEP commit: started — committing\nSTEP commit: done — abc123\n"
         "STEP push: failed — no upstream\nDONE\n")
     assert parsed["lines"] == [
-        {"id": "commit", "status": "done", "words": "abc123"},
-        {"id": "push", "status": "failed", "words": "no upstream"}]
+        {"id": "commit", "status": "done", "words": "abc123", "url": ""},
+        {"id": "push", "status": "failed", "words": "no upstream", "url": ""}]
     assert parsed["done"] is True
+
+
+RUN_URL = "https://github.com/me/app/actions/runs/123"
+
+
+@pytest.mark.parametrize("text,url", [
+    (f"red: {RUN_URL}", RUN_URL),
+    (f"red ({RUN_URL}/job/45).", RUN_URL + "/job/45"),
+    (f"{RUN_URL}/attempts/2", RUN_URL + "/attempts/2"),
+    (f"first {RUN_URL} then {RUN_URL}4", RUN_URL + "4"),
+    (f"{RUN_URL}?token=abc", RUN_URL),
+    ("x" * 400 + " " + RUN_URL, RUN_URL),
+    ("http://github.com/me/app/actions/runs/1", ""),
+    ("https://user@github.com/me/app/actions/runs/1", ""),
+    ("https://github.com.evil.test/me/app/actions/runs/1", ""),
+    ("https://evilgithub.com/me/app/actions/runs/1", ""),
+    ("https://example.com/me/app/actions/runs/1", ""),
+    ("https://github.com/me/app/pull/1", ""),
+    ("https://github.com/me/app/actions/runs/12abc", ""),
+    ("", ""),
+    ("https://github.com/" + "o" * 40 + "/app/actions/runs/1", ""),
+    ("https://github.com/me/" + "r" * 101 + "/actions/runs/1", ""),
+    (f"https://github.com/me/app/actions/runs/{'1' * 21}", ""),
+    ("https://github.com/" + "o" * 39 + "/" + "r" * 100 + "/actions/runs/"
+     + "1" * 20,
+     "https://github.com/" + "o" * 39 + "/" + "r" * 100 + "/actions/runs/"
+     + "1" * 20)])
+def test_step_url_takes_only_a_github_run_link(text, url):
+    assert review_run.step_url(text) == url
+
+
+def test_a_steps_link_survives_the_clip():
+    words = "the check is red " + "x" * 260 + " " + RUN_URL
+    line = review_run.parse_steps(f"STEP ci: failed — {words}\n")["lines"][0]
+    assert RUN_URL not in line["words"]
+    assert line["url"] == RUN_URL
 
 
 def test_no_done_line_means_not_done():

@@ -34,6 +34,7 @@ USAGE_EVENTS = (
     "history_viewed", "history_range_changed", "history_finding_pressed",
     "machine_processes_expanded", "chief_opened", "chief_status_pressed",
     "chief_ask_answered", "fleet_map_portrait_pressed",
+    "dashboard_item_pressed",
     "comm_ask_dock_shown", "comm_mic_used", "reply_spoken", "comm_fold_expanded",
     "comm_card_action",
     "chief_team_shown", "chief_team_pressed", "chief_chip_pressed",
@@ -111,6 +112,7 @@ VALID = {
                                    "tab": "main"},
     "chief_team_shown": {"middle": "chat", "waiting": True, "under_way": 3},
     "chief_team_pressed": {"target": "card_restart"},
+    "dashboard_item_pressed": {"place": "review_cell", "verb": "review_merge"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
