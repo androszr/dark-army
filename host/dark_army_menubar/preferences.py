@@ -10,7 +10,8 @@ unreadable or non-object file is copied aside as ``preferences.json.corrupt-
 Each save first keeps the file's previous bytes as ``preferences.json.prev``,
 unless the file shrank by more than ``SHRINK_WARN_KEYS`` keys against it, in
 which case the good copy is kept and a warning is logged
-(``docs/backups.md``, *The settings file's own copies*).
+(``docs/backups.md``, *The settings file's own copies*). Each launch compares
+the file with that copy by the same rule (``check_shrink_at_launch``).
 """
 
 import hashlib
@@ -20,9 +21,11 @@ import os
 import tempfile
 import time
 from pathlib import Path
+from typing import NamedTuple, Optional
 
 from dark_army_daemon import paths
-from dark_army_daemon.paths import PREFS_PATH, STATE_DIR, ensure_state_dir
+from dark_army_daemon.paths import (PREFS_PATH, PREFS_SHRINK_WARNED_PATH,
+                                    STATE_DIR, ensure_state_dir)
 
 logger = logging.getLogger("dark-army.menubar")
 
@@ -638,3 +641,89 @@ def save_preferences(path: Path = PREFS_PATH, updates: dict = None) -> bool:
             pass
         raise
     return True
+
+
+class ShrinkFinding(NamedTuple):
+    """What a launch found when it compared the settings with their last-good copy."""
+    reason: str          # "shrank" | "unreadable"
+    live_keys: int
+    prev_keys: int
+    dropped: int
+    prev_sha256: str
+    already_warned: bool
+
+
+def check_shrink_at_launch(path: Path = PREFS_PATH, prev_path: Path = None,
+                           warned_path: Path = PREFS_SHRINK_WARNED_PATH
+                           ) -> Optional[ShrinkFinding]:
+    """Compare the settings file with ``.prev``; a finding when it has shrunk
+    by more than ``SHRINK_WARN_KEYS`` keys, or cannot be read. Never raises."""
+    try:
+        if prev_path is None:
+            prev_path = path.with_name(path.name + ".prev")
+        try:
+            prev_bytes = prev_path.read_bytes()
+            prev = json.loads(prev_bytes.decode("utf-8"))
+        except (OSError, ValueError):
+            logger.debug("preferences: no last-good copy to compare with")
+            return None
+        if not isinstance(prev, dict):
+            logger.debug("preferences: last-good copy is not an object")
+            return None
+        kind, live, _raw = _read_existing(path)
+        if kind == "ok":
+            reason, live_keys = "shrank", len(live)
+            dropped = len(set(prev) - set(live))
+            tripped = dropped > SHRINK_WARN_KEYS
+        elif kind == "missing":
+            reason, live_keys, dropped = "shrank", 0, len(prev)
+            tripped = dropped > SHRINK_WARN_KEYS
+        else:
+            reason, live_keys, dropped = "unreadable", 0, len(prev)
+            tripped = len(prev) >= 1
+        if not tripped:
+            try:
+                warned_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("preferences: could not forget %s",
+                               warned_path.name, exc_info=True)
+            return None
+        digest = hashlib.sha256(prev_bytes).hexdigest()
+        already = False
+        try:
+            memory = json.loads(warned_path.read_text(encoding="utf-8"))
+            already = isinstance(memory, dict) and memory.get(
+                "prev_sha256") == digest
+        except (OSError, ValueError):
+            pass
+        return ShrinkFinding(reason, live_keys, len(prev), dropped, digest,
+                             already)
+    except Exception:
+        logger.warning("preferences: the launch check failed", exc_info=True)
+        return None
+
+
+def remember_shrink_warned(finding: ShrinkFinding,
+                           warned_path: Path = None) -> None:
+    """Remember which last-good copy was warned about. Never raises."""
+    if warned_path is None:
+        warned_path = PREFS_SHRINK_WARNED_PATH
+    try:
+        paths.atomic_write_json(
+            warned_path, {"prev_sha256": finding.prev_sha256,
+                          "reason": finding.reason,
+                          "warned_at": int(time.time())}, mode=0o600)
+    except OSError:
+        logger.warning("preferences: could not write %s", warned_path.name,
+                       exc_info=True)
+
+
+def keys_dropped_bucket(n: int) -> str:
+    """A rough size of the loss, for the anonymous count."""
+    if n >= 20:
+        return "20_plus"
+    if n >= 10:
+        return "10_19"
+    if n >= 4:
+        return "4_9"
+    return "under_4"

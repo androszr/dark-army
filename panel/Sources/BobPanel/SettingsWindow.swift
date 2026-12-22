@@ -190,6 +190,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         actions.cancelTalkShortcutRecording()
         actions.state.designSystemOpen = false
         actions.state.scratchFreeArmed = false
+        actions.state.restoreSettingsArmed = nil
         // A flash left set would not flash again on the next jump to it.
         actions.state.highlightedRowId = nil
         guard let window else { return }
@@ -219,6 +220,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // on the settings themselves (review, 25 Sep 2026).
         actions.state.designSystemOpen = false
         actions.state.scratchFreeArmed = false
+        actions.state.restoreSettingsArmed = nil
         actions.state.highlightedRowId = nil
         onOcclusionChange?()
     }

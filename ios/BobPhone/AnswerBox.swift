@@ -722,6 +722,21 @@ extension AnswerBox {
             scope: session)
         return result.ok ? "" : result.detail
     }
+
+    /// A line that matches none of his options, answered in the person's own
+    /// words: the same verb with `other_text` and no `option_index`. The Mac
+    /// types it into the dialog's free-text row after re-checking the
+    /// question. Answers the Mac's refusal in words, `""` when it went.
+    @MainActor
+    static func answerInOwnWords(text: String, question: AgentQuestion, session: String,
+                                 client: PhoneClient) async -> String {
+        let result = await queue(
+            client: client, action: PhoneActions.answerQuestion,
+            fields: ["session_id": session, "question_id": question.id,
+                     "other_text": text],
+            scope: session)
+        return result.ok ? "" : result.detail
+    }
 }
 
 /// The control a queued press belongs to, read off the press itself — the

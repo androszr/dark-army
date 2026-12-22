@@ -353,7 +353,7 @@ def test_render_with_the_shipped_model_table_pins_every_slot():
     mapping = _mapping("both", models=_shipped())
     claude = mapping[".claude/agents/xx-planner.md"].decode("utf-8")
     fm = pack_render._frontmatter(claude)
-    assert fm["model"] == agent_models.SHIPPED["claude"]["planner"]
+    assert fm["model"] == _shipped()["claude"]["planner"]
     assert fm["name"] == "xx-planner"
     assert _model_lines(mapping[".codex/agents/xx-planner.toml"])[0] == (
         'model = "gpt-6-astra"')
@@ -430,7 +430,8 @@ def test_the_shims_ride_a_different_model_per_provider():
         mapping[".claude/agents/xx-planner.md"].decode("utf-8"))["model"]
     grok = pack_render._frontmatter(
         mapping[".grok/agents/xx-planner.md"].decode("utf-8"))["model"]
-    assert claude == "opus" and grok == "grok-4.6"
+    assert claude == _shipped()["claude"]["planner"]
+    assert grok == "grok-4.6"
 
 
 def test_pin_model_replaces_rather_than_adding_a_second_line():
@@ -464,7 +465,8 @@ def test_shipped_roles_are_the_vendored_briefs_minus_the_prefix():
 def test_a_pack_rendered_with_another_prefix_still_finds_the_role():
     mapping = pack_render.render("web", "ab", "sample-app", models=_shipped())
     assert pack_render._frontmatter(
-        mapping[".claude/agents/ab-planner.md"].decode("utf-8"))["model"] == "opus"
+        mapping[".claude/agents/ab-planner.md"].decode("utf-8"))["model"] == (
+            _shipped()["claude"]["planner"])
     assert _model_lines(mapping[".codex/agents/ab-planner.toml"])[0] == (
         'model = "gpt-6-astra"')
 

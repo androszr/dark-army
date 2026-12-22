@@ -84,7 +84,7 @@ async def test_a_delegates_answer_is_typed_on_the_pass_that_sees_it(
 
 
 @pytest.mark.asyncio
-async def test_a_snapshot_wakes_the_briefer_only_while_a_delegation_is_out(
+async def test_a_snapshot_wakes_the_briefer_on_every_event(
         daemon, monkeypatch):
     d, _store = daemon
     passes: list = []
@@ -99,11 +99,9 @@ async def test_a_snapshot_wakes_the_briefer_only_while_a_delegation_is_out(
         for _ in range(20):
             await asyncio.sleep(0)
         assert len(passes) == 1
-        d._chief_nudge()                              # nothing delegated
         await asyncio.sleep(0.05)
-        assert len(passes) == 1
-        d._chief_state()["delegations"]["lead-1"] = {"target": "mission"}
-        d._chief_nudge()
+        assert len(passes) == 1                       # nothing happened: no look
+        d._chief_nudge()                              # an event: one look
         await asyncio.sleep(0.05)
         assert len(passes) == 2
     finally:

@@ -1038,11 +1038,25 @@ finished card's change can hurt*). The card screen draws it as `BoardCard.change
 decoded with the tolerant `c.value(.changeRisk, "")`, through `ChangeRiskLabel.text`
 (byte-equal with the Mac's, in `RunHealth.swift`): the word first, amber on
 sensitive, wrapping, directly under the run-health line in `statusSection`. The
-board line carries `ChangeRiskLabel.word` directly after REVIEW. The phone
+board line carries `ChangeRiskLabel.word` directly after REVIEW. The run-health line may
+end `failed N, mostly …` (`RunHealth.failedCalls` / `failedKind`, decoded with
+`c.maybe` / `c.value`, no new marker); absent or 0 draws nothing. The phone
 never classifies a path. Absent or an unknown value draws nothing, so the line
 needs no `*_supported` marker; it is read-only and `CardActionWeight` never
 names it. Tests: `DecodeToleranceTests`, `BoardSearchTests`,
 `test_change_risk.py`.
+
+## The card screen says whether the run kept the procedure
+
+A finished Claude card's work record carries one more quiet line, the Mac
+daemon's sentence about which of the three CLAUDE.md procedure rules the run
+kept (`procedure_check.words`, contract: `docs/card-worktrees.md`, *Did the run
+keep the procedure*). The phone decodes `WorkRecord.procedureWords` with the
+tolerant `c.value(.procedureWords, "")` and draws it verbatim under the partner
+line in `WorkRecordView`, `Theme.mono(12)` / `Theme.dim`, only when it is not
+empty; it composes no wording, and a Codex or Grok run or an older Mac draws
+nothing. It rides the existing sealed `work_record` kind: no new action.
+Tests: `DecodeToleranceTests`, `test_phone_work_record.py`.
 
 ## The card screen says a card runs with a partner
 
@@ -2517,9 +2531,16 @@ dictates into the field): `MicButton`'s `onHoldEnd` runs
 `ChiefTalkRules.afterRelease` (`VoiceAskRules.swift`, Foundation only): empty
 does nothing; a line while one of his questions is open picks the matching
 option of a single pick-one question with `CommChat.spokenPick` (the same
-`answer_question` post `AnswerBox` makes) or stays in the field with
-`keepLine`; otherwise it is sent. The daemon refuses a typed line while a
-question is open, so voice never types then. **The control** `ChiefTalkControl`
+`answer_question` post `AnswerBox` makes) or, matching none, answers it in
+the person's own words (`.other`, `AnswerBox.answerInOwnWords`: `other_text`,
+no `option_index`); an ask with no pickable options stays in the field with
+`keepLine`; otherwise it is sent. A line typed in the composer while one
+single pick-one question is open takes the same route
+(`CommChat.answersInOwnWords`; the placeholder reads
+`CommChat.ownWordsPlaceholder`); photos staged keep the typed route, which the
+daemon refuses. The daemon refuses a typed line while a question is open, so
+voice never types then (`docs/transport-contract.md`, *An answer may be the
+person's own words*). **The control** `ChiefTalkControl`
 (iOS 18, Control Center, Lock Screen, Action button) and **the widget**
 `ChiefTalkWidget` (`.accessoryCircular`, `.systemSmall`, one never-reloading
 entry, no network, no note read) open `bobphone://chief?talk=1`
@@ -2550,6 +2571,22 @@ it first, for every field, so no microphone listens over the voice.
 row shows above the field. Event `phone_reply_spoken` (`ended`, `cut`, `code`,
 `question`, `duration_seconds`); `phone_app_opened` carries `speak_replies`.
 Pinned by `test_spoken_replies.py`; audio and ducking are checked on a device.
+
+## The Chief Agent tab's question queue (21 Dec 2026)
+
+Under his header the Chief Agent tab has a **Queue · N | Chat** switch
+(`ChiefQueuePane`, `CommView.chiefPaneSwitch`). Queue is the person's question
+queue (`docs/chief-agent.md`, *The question queue*): `MissionSection.chiefAsks`
+(`mission.chief_asks`, lossy decode, `[]` from an older Mac) drawn by
+`ChiefQueueView` in the Mac's order, in the same three lanes (BLOCKING, RISKY,
+NEXT), with each question's options as buttons (the recommended one first,
+filled and marked), **Other…** (one typed line) and, for a group of related
+questions, **Answer all with the recommended choice**. A press is
+`PhoneActions.chiefQueueAnswer` through `client.post`, the receipt token and
+the sealed door, at home and away; a refusal in the Mac's words shows under the
+item. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
+start: Queue when anything waits, else Chat. Dismiss stays on the Mac. What no
+test sees: the drawing and the round trip on a device.
 
 ## Siri asks Dark Army
 

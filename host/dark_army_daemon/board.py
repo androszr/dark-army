@@ -48,6 +48,7 @@ from typing import Iterable, Optional
 from . import (attachments, board_outcomes, card_source, merges,
                scout_report, work_record, worktrees)
 from . import change_risk as _risk_rules
+from . import procedure_check as _procedure_rules
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
 from .board_line_notes_store import LineNotesStoreMixin
@@ -897,7 +898,8 @@ CREATE TABLE IF NOT EXISTS card_runs (
     partner_stuck INTEGER NOT NULL DEFAULT 0,
     partner_turns INTEGER DEFAULT NULL,
     partner_cost_usd REAL DEFAULT NULL,
-    change_risk TEXT NOT NULL DEFAULT ''
+    change_risk TEXT NOT NULL DEFAULT '',
+    procedure TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -1696,6 +1698,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             # migration, so no SCHEMA_VERSION bump; an older build reads past
             # it (`SELECT *` into a dict) and its UPDATE names none of it.
             ("change_risk", "TEXT NOT NULL DEFAULT ''"),
+            # Which of the three CLAUDE.md procedure rules the run kept
+            # (`procedure_check.py`): JSON `v: 1`, or `''` for a run that was
+            # not checked. The same precedent: a DEFAULT column, no
+            # SCHEMA_VERSION bump, an older build reads past it.
+            ("procedure", "TEXT NOT NULL DEFAULT ''"),
         )}
 
     def __init__(self, path: Path = BOARD_PATH):
@@ -2302,7 +2309,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                   shunt_delegations: int = 0, shunt_lines_kept_out: int = 0,
                   shunt_worker_cost_usd: Optional[float] = None,
                   partner: Optional[dict] = None,
-                  change_risk: str = "") -> tuple:
+                  change_risk: str = "",
+                  procedure: Optional[dict] = None) -> tuple:
         """Write down what Dark Army saw this run do. `(record_or_None, detail)`.
 
         `report` and `summary` are **clamped**, `close_note`'s rule: Dark Army is
@@ -2335,6 +2343,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
 
         `change_risk` is the word `change_risk.classify` decided; anything
         outside `change_risk.LABELS` is stored as `''` (no word).
+
+        `procedure` is `procedure_check.check`'s reading; `None` (a run that
+        could not be read in full) and anything malformed are stored as `''`.
         """
         cid = str(card_id or "")
         if not cid:
@@ -2368,6 +2379,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             cost = float(shunt_worker_cost_usd)
         pdata = partner if isinstance(partner, dict) else {}
         risk = _risk_rules.normalise(change_risk)
+        procedure_text = _procedure_rules.encode(procedure)
 
         def _count(key):
             try:
@@ -2395,14 +2407,15 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 " shunt_delegations = ?, shunt_lines_kept_out = ?,"
                 " shunt_worker_cost_usd = ?, partner_on = ?,"
                 " partner_handoffs = ?, partner_done = ?, partner_stuck = ?,"
-                " partner_turns = ?, partner_cost_usd = ?, change_risk = ?"
+                " partner_turns = ?, partner_cost_usd = ?, change_risk = ?,"
+                " procedure = ?"
                 " WHERE card_id = ? AND run_at = ?",
                 (str(session_id or ""), str(verdict or ""),
                  work_record.clamp_report(report),
                  work_record.clamp_summary(summary), payload,
                  1 if available else 0, str(files_reason or ""),
                  len(rows), total, added, removed, now,
-                 delegations, kept_out, cost) + pvals + (risk, cid, when))
+                 delegations, kept_out, cost) + pvals + (risk, procedure_text, cid, when))
             changed = cur.rowcount
             if not changed:
                 existing = self._conn.execute(
@@ -2419,15 +2432,15 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     "  recorded_at, shunt_delegations, shunt_lines_kept_out,"
                     "  shunt_worker_cost_usd, partner_on, partner_handoffs,"
                     "  partner_done, partner_stuck, partner_turns,"
-                    "  partner_cost_usd, change_risk)"
+                    "  partner_cost_usd, change_risk, procedure)"
                     " VALUES (?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-                    "  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (cid, when, str(session_id or ""), str(verdict or ""),
                      work_record.clamp_report(report),
                      work_record.clamp_summary(summary), payload,
                      1 if available else 0, str(files_reason or ""),
                      len(rows), total, added, removed, now,
-                     delegations, kept_out, cost) + pvals + (risk,))
+                     delegations, kept_out, cost) + pvals + (risk, procedure_text))
             self._conn.commit()
         return self.run_for(cid), "recorded"
 
@@ -2463,6 +2476,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         out["files"] = files
         out["files_available"] = bool(out.get("files_available"))
         out["change_risk"] = _risk_rules.normalise(out.get("change_risk"))
+        # The structured reading (or None); both clients get only its words.
+        out["procedure"] = _procedure_rules.decode(out.get("procedure"))
         # The v24 trio, normalised for a row an older build wrote: absent or
         # NULL counts read as zero, and the cost stays `None` where it is
         # NULL — "unknown" is a value here, never rounded to 0.

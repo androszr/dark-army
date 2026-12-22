@@ -315,10 +315,12 @@ MODELS = {
     # than a different family. Read off this build's own known-model list
     # (`~/.local/share/claude/versions/<v>`), which names far more than these:
     # the two current generations are a menu, the archive is not.
-    "claude": ("opus", "claude-opus-5-5", "claude-opus-5-5[1m]",
+    # The 5.6 pins come from Anthropic's model pages (2026-12-22): 1M is their
+    # standard window, hence no `[1m]` pin, as Haiku 5.5.
+    "claude": ("opus", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-5[1m]",
                "claude-opus-5", "claude-opus-5[1m]",
                "claude-opus-4-8",
-               "sonnet", "claude-sonnet-5-5", "claude-sonnet-5-5[1m]",
+               "sonnet", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5-5[1m]",
                "claude-sonnet-5", "claude-sonnet-5[1m]",
                "claude-sonnet-4-6",
                "fable", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
@@ -1163,7 +1165,8 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
 
 def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
                 in_flight: Iterable[dict], tool: str, now: float,
-                last_attempt: Optional[float] = None) -> tuple:
+                last_attempt: Optional[float] = None,
+                lead_tab: bool = False) -> tuple:
     """Whether an assistant may be started in `root` right now. `(ok, detail)`.
 
     `guard`'s sibling for a launch with no card behind it: pure, judged at the
@@ -1177,6 +1180,13 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
     bound. The order is deliberate: the cheap shape checks, then the three
     time-and-place bounds, then the folder — so somebody pressing twice hears
     the cooldown rather than a complaint about a folder that is fine.
+
+    `lead_tab` (set only inside `_spawn_mission_terminal`, never by a payload)
+    skips the machine-wide and per-project bounds: a Lead Agents terminal is
+    spawned with its own minted `--session-id` on a pty handle Dark Army
+    records, so it is never bound by elimination and has nothing to race
+    (`_candidate_matches` refuses to take its row for a card's). The tool
+    checks, the cooldown and the folder tests run unchanged.
     """
     tool = str(tool or "")
     if not tool:
@@ -1188,7 +1198,7 @@ def adhoc_guard(*, root: str, project: str, roots: Iterable[str],
 
     if last_attempt is not None and now - last_attempt < DISPATCH_COOLDOWN:
         return False, COOLDOWN_REFUSAL
-    pending = list(in_flight or ())
+    pending = [] if lead_tab else list(in_flight or ())
     if len(pending) >= MAX_CONCURRENT_DISPATCH:
         return False, MACHINE_BUSY_REFUSAL
     if project and any((c.get("project") or "") == project for c in pending):
