@@ -1469,7 +1469,14 @@ copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
 equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
 `weighted(_:)` outlines the one verb the rule names (Refine in Prep, Start in
 Backlog, Done in In progress, Answer in any column but Done while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
-verb draws dim.
+verb draws dim. While the Mac says a card is being worked on (`being_worked`,
+`docs/panel-window-contract.md`) In progress names no Done: **Done & close**
+is offered on an ended run, or once the field is `false` (the terminal may
+still be open; a card that never had a session says "Done"). On a live link
+it closes a terminal, so it arms and an inline pair confirms; on an ended run
+it is one press. A Mac too old to
+send the field changes nothing. By hand, Done stays in the column menu. A
+swipe never offers it.
 
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
 already serves (the `conversation` read), oldest first with the newest at

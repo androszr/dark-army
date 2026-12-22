@@ -71,6 +71,7 @@ enum Runner {
         let snap = try p.snapshot.isEmpty ? Snapshot()
             : JSONDecoder().decode(Snapshot.self, from: Data(p.snapshot.utf8))
         for card in snap.board.cards {
+            print("WORKED \(card.id) \(card.beingWorked.map { "\($0)" } ?? "nil")")
             let start = PhoneCardSwipe.canStart(card: card, dispatchEnabled: p.dispatchEnabled)
             let refine = PhoneRowSelection.tickable("prep", card: card,
                                                     dispatchEnabled: p.dispatchEnabled)
@@ -217,6 +218,17 @@ def test_primary_agrees_with_card_action_weight_on_both_rows(rule_bin):
     out = _table(_run(rule_bin, {"columns": ["prep", "backlog"],
                                  "canRefine": True, "canStart": False}), "COLUMN")
     assert (out["prep"], out["backlog"]) == ("refine", "nil")
+
+
+def test_an_in_progress_card_never_swipes_worked_on_or_not(rule_bin):
+    """No swipe ever offers Done: In progress has no swipe verb whether the
+    Mac says it is worked on, says it is not, or is too old to say."""
+    cards = [_card(id="yes", column_name="in_progress", being_worked=True),
+             _card(id="no", column_name="in_progress", being_worked=False),
+             _card(id="old", column_name="in_progress")]
+    lines = _run(rule_bin, {"cards": cards})
+    assert _table(lines, "WORKED") == {"yes": "true", "no": "false", "old": "nil"}
+    assert _table(lines, "PRIMARY") == {"yes": "nil", "no": "nil", "old": "nil"}
 
 
 def test_the_labels_are_the_card_screens_words(rule_bin):

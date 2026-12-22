@@ -475,7 +475,7 @@ row a goal card and the cards its pilot filed (`goal_id`) come first, one
 tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
 per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
 or drop; the person's own cards follow under `Your cards`, or under their
-epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress, Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb and a quiet "In progress"), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **The board draws one line per card** (`BoardRowDensity`; the
 phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
@@ -484,7 +484,8 @@ phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title
 REFUSED, ATTENTION, STARTING, REFINING,
 WORKING, AUTOPILOT, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
 session where one is jumpable, and the column's one
-outlined verb (`CardActionWeight`, behind the tile's own gates and arms).
+outlined verb (`CardActionWeight`, behind the tile's own gates and arms;
+"In progress" in its place while `being_worked`).
 A click opens that card in place as the tile (`Face.opened`) across the
 row's width, **one at a time**; a revealed card draws opened; a double
 click still reaches the card window. A compact row has no `rowTileCap` and
