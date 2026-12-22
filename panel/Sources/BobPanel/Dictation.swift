@@ -292,6 +292,15 @@ enum DictationFocus {
         !currentIsTerminal
     }
 
+    /// Where the talk key's words go: the focused text view when it can be
+    /// typed into, else the first editable one under `root`. A chat message
+    /// is a selectable, read-only `NSTextView` (21 Dec 2026), so a click in
+    /// one must never make it the target.
+    static func promotionTarget(current: NSResponder?, root: NSView) -> NSTextView? {
+        if let tv = current as? NSTextView, tv.isEditable { return tv }
+        return firstEditableTextView(in: root)
+    }
+
     static func promote(reason: String) {
         let window = NSApp.keyWindow ?? NSApp.mainWindow
         guard let window else {
@@ -308,7 +317,7 @@ enum DictationFocus {
             return
         }
         let current = window.firstResponder
-        let tv = (current as? NSTextView) ?? firstEditableTextView(in: root)
+        let tv = promotionTarget(current: current, root: root)
         guard let tv else {
             Trace.log(
                 "dictate promote (\(reason)): no NSTextView "

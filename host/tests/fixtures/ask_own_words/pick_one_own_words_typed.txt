@@ -1,0 +1,13 @@
+# claude 2.1.352 (written by hand from the label "Type something else" and the pointer; not recorded: an interactive client costs a real turn)
+ ☐ Next
+
+Which should I do next?
+
+  1. Alpha
+     Do the first thing
+  2. Beta
+     Do the second thing
+  3. Gamma
+     Do the third thing
+❯ 4. hello there
+  Enter to select · ↑/↓ to navigate · Esc to cancel

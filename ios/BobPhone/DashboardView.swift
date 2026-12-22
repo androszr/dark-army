@@ -232,6 +232,9 @@ struct DashboardView: View {
           VStack(spacing: 0) {
             if let brandBar { brandBar }
             VStack(alignment: .leading, spacing: 14) {
+                // A speed-up is on (`docs/speed-up.md`): the Mac's line,
+                // verbatim, and a Stop. Absent when none is.
+                PhoneSpeedUpStrip(client: client)
                 if client.refreshing {
                     AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                      spoken: "Checking with the Mac")
