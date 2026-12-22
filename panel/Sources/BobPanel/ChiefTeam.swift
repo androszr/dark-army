@@ -181,6 +181,7 @@ struct ChiefTeamPanel: View {
                 }
             }
             Button {
+                ColumnPress.settle([FleetWords.pressSubject])
                 PanelAnalytics.track("chief_team_pressed", ["target": "chat_here"])
                 onBringChatHere()
             } label: {
@@ -227,6 +228,7 @@ struct ChiefTeamPanel: View {
 
     private func toggle(_ band: FleetTileBand) {
         guard band.folds else { return }
+        ColumnPress.settle([FleetWords.pressSubject])
         PanelAnalytics.track("chief_team_pressed", ["target": "band_\(band.rawValue)"])
         if choice.openBands.remove(band) == nil { choice.openBands.insert(band) }
     }
