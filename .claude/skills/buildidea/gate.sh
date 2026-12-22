@@ -902,14 +902,18 @@ if pytest_gate:
             passed = int(m.group(1))
 elif gate == "phone":
     # Every bundle's line, not the last: a red one beside a green one is red.
-    ran, clean = 0, True
+    # The totals nest (class, bundle, "All tests"), so only the line under
+    # "All tests" is counted, its skips left out.
+    ran, clean, top = 0, True, False
     for line in lines:
+        if line.startswith("Test Suite '"):
+            top = line.startswith("Test Suite 'All tests' passed")
         if re.search(r"Executed \d+ tests?\b", line):
-            m = re.search(r"Executed (\d+) tests?, with (?:\d+ tests? skipped and )?(\d+) failures?", line)
-            if not m or int(m.group(2)):
+            m = re.search(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?", line)
+            if not m or int(m.group(3)):
                 clean = False
-            else:
-                ran += int(m.group(1))
+            elif top:
+                ran += int(m.group(1)) - int(m.group(2) or 0)
     if clean and any("** TEST SUCCEEDED **" in l for l in lines) \
             and not any("** TEST FAILED **" in l for l in lines):
         passed = ran

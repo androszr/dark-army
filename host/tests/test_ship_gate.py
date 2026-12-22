@@ -1894,7 +1894,12 @@ PHONE_SCRIPT = (
     '-derivedDataPath "$SCRATCH/build/phone"'
 )
 
+# The totals nest, as xcodebuild prints them: a class, its bundle, "All tests".
 PHONE_LOG = "\n".join((
+    "Test Suite 'ATests' passed at 2026-12-22.",
+    "\t Executed 12 tests, with 0 failures (0 unexpected) in 1.0 (1.0) seconds",
+    "Test Suite 'BobPhoneTests.xctest' passed at 2026-12-22.",
+    "\t Executed 12 tests, with 0 failures (0 unexpected) in 1.0 (1.0) seconds",
     "Test Suite 'All tests' passed at 2026-12-22.",
     "\t Executed 12 tests, with 0 failures (0 unexpected) in 1.0 (1.0) seconds",
     "Test Suite 'All tests' passed at 2026-12-22.",
@@ -1983,7 +1988,7 @@ def test_reuse_phone_accepts_an_unchanged_green_run_on_any_iphone(phone_env, nam
     done = _phone_reuse(repo, scratch, env)
     assert done.returncode == 0, done.stdout + done.stderr
     assert _first(done).startswith("REUSE ") and _first(done).endswith("gate-phone-d1-a0.log")
-    assert "passed: 17" in done.stdout
+    assert "passed: 16" in done.stdout.splitlines()
 
 
 def _ios_byte(repo):
@@ -2050,10 +2055,13 @@ def test_reuse_phone_refuses_a_run_from_another_folder(phone_env):
 @pytest.mark.parametrize("output", [
     "Executed 3 tests, with 2 failures (0 unexpected)\n" + PHONE_LOG,
     PHONE_LOG + "\n** TEST FAILED **",
-    "Executed 3 tests, with 0 failures (0 unexpected)",
+    PHONE_LOG.replace("** TEST SUCCEEDED **", ""),
     "** TEST SUCCEEDED **",
+    "Test Suite 'All tests' passed at 2026-12-22.\n"
     "Executed 0 tests, with 0 failures (0 unexpected)\n** TEST SUCCEEDED **",
-], ids=["failed-bundle", "test-failed", "no-banner", "no-summary", "no-tests"])
+    "Test Suite 'All tests' passed at 2026-12-22.\n"
+    "Executed 2 tests, with 2 tests skipped and 0 failures (0 unexpected)\n** TEST SUCCEEDED **",
+], ids=["failed-bundle", "test-failed", "no-banner", "no-summary", "no-tests", "all-skipped"])
 def test_reuse_phone_refuses_no_passing_summary(phone_env, output):
     repo, scratch, env = phone_env
     assert _phone_run(repo, scratch, env, STUB_PHONE_LOG=output).returncode == 0
