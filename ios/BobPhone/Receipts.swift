@@ -107,6 +107,11 @@ enum ReceiptEffect: Codable, Equatable {
     /// failed must not land minutes later behind the person's back and
     /// switch the bot on. Pressing again is the retry.
     case botAccess(deviceId: String, side: String, mode: String)
+    /// A question in the person's queue should shortly reach `end` on the
+    /// Mac's own list (`mission.chief_asks`): `answered` (gone), `snoozed`
+    /// (gone or put off) or `awake` (gone or back). A group press names its
+    /// `memberIds` instead, and lands when none of them is listed.
+    case queueItem(itemId: String, end: String, memberIds: [String])
     /// Nothing on the board or the fleet says whether this landed
     /// (`register_push_token`, `prepare_card`). Settles on acceptance.
     case none
@@ -294,7 +299,9 @@ struct Receipt: Identifiable, Codable, Equatable {
     /// — already on the record and, until now, drawn nowhere.
     var subject: String {
         let id = fields["card_id"] ?? fields["session_id"] ?? scope
-        guard !id.isEmpty, !id.hasPrefix("verb:") else { return "" }
+        guard !id.isEmpty, !id.hasPrefix("verb:"),
+              !id.hasPrefix("queue:"), !id.hasPrefix("queue-group:")
+        else { return "" }
         return String(id.prefix(8))
     }
 
@@ -454,6 +461,7 @@ final class ReceiptLedger: ObservableObject {
     /// a refusal.
     nonisolated static let phoneAuthored: Set<String> = [
         stuckLine, gaveUpLine, tooOldLine, otherPairingLine, faceNeededLine,
+        groupGrewLine, groupGrewAgainLine,
         notReplayedLine,
     ]
     /// Verbs a lost reply must never replay: a rebuild banked and re-sent
@@ -492,7 +500,8 @@ final class ReceiptLedger: ObservableObject {
     /// closed, no sheet) and RETRY, which drops the pass, asks.
     nonisolated static func staleStop(for receipt: Receipt, now: Double) -> String? {
         guard now - receipt.createdAt > replayWindow else { return nil }
-        if receipt.effect == .none || heldWhileLanding.contains(receipt.action) {
+        if receipt.effect == .none || heldWhileLanding.contains(receipt.action)
+            || queueVerbs.contains(receipt.action) {
             return tooOldLine
         }
         if receipt.authorised { return faceNeededLine }
@@ -507,6 +516,150 @@ final class ReceiptLedger: ObservableObject {
         PhoneActions.answerQuestion, PhoneActions.answerQuestions,
         PhoneActions.reply,
     ]
+    // --- the question queue: one question, one subject -------------------
+
+    /// The two presses on the person's question queue.
+    nonisolated static let queueVerbs: Set<String> = [
+        PhoneActions.chiefQueueAnswer, PhoneActions.chiefQueueSnooze,
+    ]
+    /// The scope one question's presses lock and queue under.
+    nonisolated static func queueScope(_ itemId: String) -> String {
+        "queue:\(itemId)"
+    }
+    /// The scope a group's answer-all queues under.
+    nonisolated static func queueGroupScope(_ key: String) -> String {
+        "queue-group:\(key)"
+    }
+    /// The queue scope a queue press's own fields name, or nil for any other
+    /// verb. The wire carries `id` / `group`, which `scopeKey` does not know.
+    nonisolated static func queueScope(action: String,
+                                       fields: [String: String]) -> String? {
+        guard queueVerbs.contains(action) else { return nil }
+        if let group = fields["group"], !group.isEmpty { return queueGroupScope(group) }
+        if let id = fields["id"], !id.isEmpty { return queueScope(id) }
+        return nil
+    }
+    /// The Mac's refusals that, for a question it no longer lists, mean the
+    /// press's goal is already met (`daemon_chief.py`, byte for byte).
+    nonisolated static let queueGoneRefusals: Set<String> = [
+        "that question is no longer waiting",
+        "nothing in that group can be answered together",
+        "that question is not snoozed",
+    ]
+
+    /// The Mac's reason out of a group answer it could only partly deliver
+    /// (`answered 1; <reason>`, a 200), or nil for any other reply.
+    nonisolated static func queuePartialReason(action: String,
+                                               fields: [String: String],
+                                               detail: String) -> String? {
+        guard action == PhoneActions.chiefQueueAnswer,
+              !(fields["group"] ?? "").isEmpty,
+              detail.hasPrefix("answered "),
+              let cut = detail.range(of: "; ") else { return nil }
+        let why = String(detail[cut.upperBound...])
+        return why.isEmpty ? nil : why
+    }
+
+    /// Whether an answer to this question is already in play, its own or a
+    /// group's that covers it: what a direct press checks, having no queue.
+    static func queueAnswerInPlay(_ itemId: String, in receipts: [Receipt]) -> Bool {
+        receipts.contains {
+            guard $0.action == PhoneActions.chiefQueueAnswer,
+                  Receipt.unresolved.contains($0.state) || $0.state == .accepted
+            else { return false }
+            if $0.scope == queueScope(itemId) { return true }
+            guard case .queueItem(_, _, let members) = $0.effect else { return false }
+            return members.contains(itemId)
+        }
+    }
+
+    /// The group's awake bulk questions, as the Mac would answer them.
+    static func queueMembers(_ group: String, in snapshot: Snapshot) -> [String] {
+        snapshot.mission.chiefAsks.filter {
+            ($0.group.isEmpty ? $0.id : $0.group) == group
+                && $0.groupBulk && $0.snoozedUntil <= 0
+        }.map(\.id)
+    }
+
+    /// Whether a group press would now answer a question it did not name at
+    /// the tap. The wire carries the group only, so this is checked before
+    /// sending.
+    static func queueGroupGrew(_ receipt: Receipt, in snapshot: Snapshot) -> Bool {
+        guard receipt.action == PhoneActions.chiefQueueAnswer,
+              let group = receipt.fields["group"], !group.isEmpty else { return false }
+        var named: [String] = []
+        if case .queueItem(_, _, let members) = receipt.effect { named = members }
+        return !Set(queueMembers(group, in: snapshot)).isSubset(of: named)
+    }
+    nonisolated static let groupGrewLine =
+        "A question joined this group after your tap, so nothing was sent. "
+        + "Press Answer all again to include it."
+    /// The same stop on a press that already went out once.
+    nonisolated static let groupGrewAgainLine =
+        "A question joined this group after your tap, so it was not sent again. "
+        + "Press Answer all again to include it."
+    nonisolated static func groupGrewWords(attempts: Int) -> String {
+        attempts > 0 ? groupGrewAgainLine : groupGrewLine
+    }
+
+    /// A group press names the items it is about to answer: its bulk, awake
+    /// members as the person saw them. Pure.
+    static func queueBaseline(_ effect: ReceiptEffect, action: String,
+                              fields: [String: String],
+                              in snapshot: Snapshot) -> ReceiptEffect {
+        guard action == PhoneActions.chiefQueueAnswer,
+              let group = fields["group"], !group.isEmpty else { return effect }
+        let members = queueMembers(group, in: snapshot)
+        return members.isEmpty
+            ? effect : .queueItem(itemId: "", end: "answered", memberIds: members)
+    }
+
+    /// A queue press refused with "no longer waiting" whose question the Mac
+    /// no longer lists: an answer that landed with its reply lost.
+    static func queueAlreadyGone(_ receipt: Receipt, in snapshot: Snapshot) -> Bool {
+        // `.refused` too: a card that drew the words has read them by now.
+        guard receipt.state == .stuck || receipt.state == .refused,
+              queueVerbs.contains(receipt.action),
+              queueGoneRefusals.contains(receipt.lastError),
+              case .queueItem = receipt.effect else { return false }
+        return landed(receipt.effect, in: snapshot)
+    }
+
+    /// A failed group press with none of its questions still listed: there is
+    /// nothing left to retry, and no card left that could say so.
+    static func queueGroupOver(_ receipt: Receipt, in snapshot: Snapshot) -> Bool {
+        guard receipt.state == .stuck || receipt.state == .refused,
+              receipt.lastError != otherPairingLine,
+              case .queueItem(_, _, let members) = receipt.effect,
+              !members.isEmpty else { return false }
+        return landed(receipt.effect, in: snapshot)
+    }
+
+    /// A new press on a question replaces its failed one, so RETRY on the
+    /// QUEUE list can never send the old pick later.
+    private func retireFailedQueuePress(action: String, scope: String,
+                                        fields: [String: String]) {
+        guard Self.queueVerbs.contains(action) else { return }
+        // A failed group press lets go of a question pressed on its own.
+        if let id = fields["id"], !id.isEmpty {
+            var emptied = Set<String>()
+            for index in receipts.indices
+            where receipts[index].state == .stuck || receipts[index].state == .refused {
+                guard case .queueItem(let item, let end, var members) = receipts[index].effect,
+                      members.contains(id) else { continue }
+                members.removeAll { $0 == id }
+                if members.isEmpty { emptied.insert(receipts[index].id) }
+                receipts[index].effect = .queueItem(itemId: item, end: end,
+                                                    memberIds: members)
+            }
+            receipts.removeAll { emptied.contains($0.id) }
+        }
+        receipts.removeAll {
+            $0.scope == scope && Self.queueVerbs.contains($0.action)
+                && ($0.state == .stuck || $0.state == .refused)
+        }
+    }
+
     /// How long a refusal the person read stays on the QUEUE list, so the
     /// order of a chain — approved, then refused — can still be read back.
     static let refusedShown: TimeInterval = 600
@@ -571,6 +724,7 @@ final class ReceiptLedger: ObservableObject {
                               scope: scope, fields: fields, effect: effect,
                               pairingToken: pairingToken)
         receipt.attempts = 1
+        retireFailedQueuePress(action: action, scope: scope, fields: fields)
         receipts.append(receipt)
         trim()
         persist()
@@ -590,6 +744,7 @@ final class ReceiptLedger: ObservableObject {
         receipt.state = .queued
         receipt.attempts = 0
         receipt.authorised = authorised
+        retireFailedQueuePress(action: action, scope: scope, fields: fields)
         receipts.append(receipt)
         trim()
         persist()
@@ -630,6 +785,20 @@ final class ReceiptLedger: ObservableObject {
             $0.lastError = ""
             $0.heldUntil = 0
             $0.retryDelay = 0
+        }
+    }
+
+    /// A group the Mac answered only in part (a 200): the record fails with
+    /// its reason, so the questions still listed come back live at once.
+    /// Called after `accept`; any other reply changes nothing.
+    func answeredInPart(_ id: String, detail: String) {
+        guard let record = receipts.first(where: { $0.id == id }),
+              let why = Self.queuePartialReason(action: record.action,
+                                                fields: record.fields,
+                                                detail: detail) else { return }
+        note(id) {
+            $0.state = .stuck
+            $0.lastError = why
         }
     }
 
@@ -821,6 +990,13 @@ final class ReceiptLedger: ObservableObject {
         let now = Date().timeIntervalSince1970
         var changed = false
         for index in receipts.indices {
+            if Self.queueAlreadyGone(receipts[index], in: snapshot)
+                || Self.queueGroupOver(receipts[index], in: snapshot) {
+                receipts[index].state = .done
+                receipts[index].lastError = ""
+                changed = true
+                continue
+            }
             guard receipts[index].state == .accepted else { continue }
             if Self.landed(receipts[index].effect, in: snapshot)
                 || Self.holdExpired(receipts[index], now: now) {
@@ -890,6 +1066,11 @@ final class ReceiptLedger: ObservableObject {
             // happened. Resending is safe: the Mac dedupes the receipt token
             // and refuses in words. The comparison settles a press the Mac
             // has already answered 200, nothing more.
+            return false
+        case .queueItem:
+            // Never dropped unsent: a held picture may be older than the
+            // question, and a Mac still routing hides it too. A resend of a
+            // gone question is refused and then closes done.
             return false
         case .botAccess:
             // Dropped, landed or not: see the case's own comment.
@@ -999,6 +1180,19 @@ final class ReceiptLedger: ObservableObject {
             guard let card = snapshot.board.cards.first(where: { $0.id == cardId })
             else { return false }
             return card.reviewRunning || card.reviewVerdict != verdict
+        case .queueItem(let itemId, let end, let memberIds):
+            // A picture without the mission section proves nothing.
+            guard snapshot.mission.available else { return false }
+            let listed = snapshot.mission.chiefAsks
+            if !memberIds.isEmpty {
+                return !listed.contains { memberIds.contains($0.id) }
+            }
+            guard let item = listed.first(where: { $0.id == itemId }) else { return true }
+            switch end {
+            case "snoozed": return item.snoozedUntil > 0
+            case "awake": return item.snoozedUntil <= 0
+            default: return false
+            }
         case .botAccess(let deviceId, let side, let mode):
             guard let access = snapshot.devices.devices
                 .first(where: { $0.id == deviceId })?.botAccess else { return false }
@@ -1037,6 +1231,13 @@ final class ReceiptLedger: ObservableObject {
             let request = fields["request_id"] ?? ""
             guard !session.isEmpty, !request.isEmpty else { return .none }
             return .permissionGone(sessionId: session, requestId: request)
+        case PhoneActions.chiefQueueAnswer, PhoneActions.chiefQueueSnooze:
+            // A group's members are filled in by `queueBaseline`.
+            let ask = fields["id"] ?? ""
+            guard !ask.isEmpty else { return .none }
+            let end = action == PhoneActions.chiefQueueAnswer ? "answered"
+                : (fields["choice"] == "wake" ? "awake" : "snoozed")
+            return .queueItem(itemId: ask, end: end, memberIds: [])
         case PhoneActions.boardApprovePlan:
             return card.isEmpty ? .none
                 : .planApproved(cardId: card, digest: fields["plan_digest"] ?? "")
@@ -1214,16 +1415,18 @@ final class ReceiptLedger: ObservableObject {
     static func duplicate(action: String, scope: String,
                           fields: [String: String],
                           in receipts: [Receipt]) -> Bool {
-        let held = heldWhileLanding.contains(action)
+        // One question takes one answer, whichever option it picks.
+        let oneAnswer = action == PhoneActions.chiefQueueAnswer
+        let held = heldWhileLanding.contains(action) || oneAnswer
         let byQuestion = action == PhoneActions.answerQuestion
             || action == PhoneActions.answerQuestions
         return receipts.contains {
             $0.scope == scope && $0.action == action
                 && (Receipt.unresolved.contains($0.state)
                     || (held && $0.state == .accepted))
-                && (byQuestion
+                && (oneAnswer || (byQuestion
                     ? $0.fields["question_id"] == fields["question_id"]
-                    : $0.fields == fields)
+                    : $0.fields == fields))
         }
     }
 
