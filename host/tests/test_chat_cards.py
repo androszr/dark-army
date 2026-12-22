@@ -88,8 +88,9 @@ def every_line():
 def test_a_briefing_from_the_composer_is_a_briefing():
     got = shape("user", briefing("\u25b8 Started: A (p)", "\u2713 Done: B (p)"))
     assert got["kind"] == "briefing"
-    assert [r["mark"] for r in got["rows"]] == ["\u25b8", "\u2713"]
-    assert got["rows"][0]["text"] == "Started: A (p)"
+    # What landed is composed ahead of progress.
+    assert [r["mark"] for r in got["rows"]] == ["\u2713", "\u25b8"]
+    assert got["rows"][1]["text"] == "Started: A (p)"
     assert not got["rows"][0]["needs"]
     assert got["more"] == 0
 

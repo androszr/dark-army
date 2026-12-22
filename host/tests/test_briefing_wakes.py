@@ -1,0 +1,502 @@
+"""Fewer, shorter briefings (22 Dec 2026): what wakes the Chief Agent, when,
+how long a briefing is and how its room is shared
+(`docs/chief-agent.md`, *The briefing*)."""
+
+from __future__ import annotations
+
+import random
+from pathlib import Path
+
+import pytest
+
+from dark_army_daemon import chat_cards, chief, conversation
+from tests.test_chat_cards import _journal
+from tests.test_mission_control import (  # noqa: F401 — fixtures
+    checkout, daemon)
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = Path(__file__).parent / "fixtures" / "briefings_2026_12_22.txt"
+
+#: Every mark a briefing line opens with, and the class it is placed in.
+CLASSES = {
+    "\u2753": "now", "\u23f3": "now", "\u26d4": "now", "\u26a0": "now",
+    "\u23cf": "now", "\u29d7": "now", "\u23e9": "now", "\u23f9": "now", "\U0001f4a4": "now",
+    "\u21a9": "soon",
+    "\u2934": "digest", "\u2713": "digest", "\U0001f4c4": "digest",
+    "\uff0b": "ride", "\u25b8": "ride", "\u21c4": "ride", "\u2212": "ride",
+    "\u22ef": "ride", "\U0001f50d": "ride", "\u2714": "ride",
+    "\u21e2": "ride", "\u23f8": "ride",
+}
+
+LINES = {
+    "now": "\u23f3 NEEDS YOU: fixer (p)",
+    "soon": "\u21a9 Lead Agents (Bravo) answered: done",
+    "digest": "\u2713 Done: a card (p)",
+    "ride": "\u25b8 Started: a card (p)",
+}
+
+
+# --- classes -----------------------------------------------------------------
+
+
+def test_every_chat_mark_is_placed_on_purpose():
+    # The held-line mark is not one the chat reads, so it is pinned here.
+    assert set(CLASSES) == set(chat_cards.MARKS) | {chief.HELD_LINE_MARK}
+    for mark, cls in CLASSES.items():
+        assert chief.wake_class(f"{mark} something") == cls, repr(mark)
+
+
+def test_the_persons_own_answer_is_a_receipt_that_rides_along():
+    line = chief.queue_answer_line("Bravo", "Which one?", "The first")
+    assert chief.wake_class(line) == "ride"
+
+
+@pytest.mark.parametrize("line", ["\u2b50 a new mark", "no mark at all", ""])
+def test_an_unknown_mark_is_now(line):
+    assert chief.wake_class(line) == "now"
+
+
+# --- when --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cls,due", [
+    ("now", 1000.0), ("soon", 1000.0), ("digest", 1000.0), ("ride", 4600.0)])
+def test_each_class_alone_when_the_last_briefing_is_old(cls, due):
+    assert chief.due_at({cls: 1000.0}, 0.0) == due
+
+
+@pytest.mark.parametrize("cls,due", [
+    ("now", 1000.0), ("soon", 990.0 + 120), ("digest", 990.0 + 600),
+    ("ride", 4600.0)])
+def test_each_class_alone_just_after_a_briefing(cls, due):
+    assert chief.due_at({cls: 1000.0}, 990.0) == due
+
+
+def test_the_earliest_wins_and_nothing_gathered_is_never_due():
+    assert chief.due_at({"now": 1000.0, "ride": 1000.0}, 999.0) == 1000.0
+    assert chief.due_at({"soon": 1000.0, "digest": 1000.0}, 999.0) == 1119.0
+    assert chief.due_at({"digest": 1000.0, "ride": 10.0}, 999.0) == 1599.0
+    assert chief.due_at({}, 0.0) is None
+
+
+def test_two_answers_thirty_seconds_apart_are_briefed_two_minutes_apart():
+    sends = _simulate([(1000.0, ["soon"]), (1030.0, ["soon"])])
+    assert [t for t, _ in sends] == [1000.0, 1120.0]
+
+
+def test_a_ride_along_line_alone_goes_after_an_hour():
+    sends = _simulate([(1000.0, ["ride"])])
+    assert [t for t, _ in sends] == [1000.0 + chief.RIDE_SECONDS]
+
+
+def _simulate(events):
+    """`[(send time, classes)]` for `[(time, classes)]` through `due_at`, the
+    way the briefer's clock does it."""
+    sends, held, sent_at = [], {}, -10.0 ** 9
+
+    def send(t):
+        nonlocal sent_at
+        sends.append((t, set(held)))
+        held.clear()
+        sent_at = t
+
+    for t, classes in events:
+        while held and chief.due_at(held, sent_at) < t:
+            send(chief.due_at(held, sent_at))
+        for cls in classes:
+            held.setdefault(cls, t)
+        if chief.due_at(held, sent_at) <= t:
+            send(t)
+    if held:
+        send(chief.due_at(held, sent_at))
+    return sends
+
+
+def test_replay_of_22_december_wakes_him_at_most_105_times():
+    letters = {"n": "now", "s": "soon", "d": "digest", "r": "ride"}
+    events = []
+    for entry in FIXTURE.read_text().split():
+        digits = entry.rstrip("nsdr")
+        events.append((float(digits), [letters[c] for c in entry[len(digits):]]))
+    assert len(events) == 141
+    assert len(_simulate(events)) <= 105
+
+
+def _old_sends(events):
+    """The rule before 22 December: an answer or question at once, anything
+    else a minute (needs-you) or ten (progress) after the last briefing."""
+    urgent_marks = ("\u23f3", "\u26d4", "\u26a0", "\u23cf", "\u23e9",
+                    "\u23f9", "\U0001f4a4", "\u2753", "\u21a9")
+    sends, held, sent_at = [], [], -10.0 ** 9
+
+    def due(t):
+        if any(m in ("\u2753", "\u21a9") for _, m in held):
+            return t
+        hold = 60 if any(m in urgent_marks for _, m in held) else 600
+        return max(t, sent_at + hold)
+
+    def send(t):
+        nonlocal sent_at
+        sends.extend((born, m, t) for born, m in held)
+        held.clear()
+        sent_at = t
+
+    for t, mark in events:
+        while held and due(held[-1][0]) < t:
+            send(due(held[-1][0]))
+        held.append((t, mark))
+        if due(t) <= t:
+            send(t)
+    if held:
+        send(due(held[-1][0]))
+    return sends
+
+
+def test_no_decision_is_later_than_under_the_old_rule():
+    marks = sorted(CLASSES)
+    for seed in range(200):
+        rng = random.Random(seed)
+        t, events = 0.0, []
+        for _ in range(rng.randint(1, 40)):
+            t += rng.choice((0, 5, 30, 90, 300, 900, 4000))
+            events.append((t, rng.choice(marks)))
+        new = _simulate([(t, [CLASSES[m]]) for t, m in events])
+        old = {(born, mark): at for born, mark, at in _old_sends(events)}
+        for born, mark in events:
+            if CLASSES[mark] != "now":
+                continue
+            arrived = min(at for at, _ in new if at >= born)
+            assert arrived <= old[(born, mark)], (seed, born, mark)
+
+
+# --- room --------------------------------------------------------------------
+
+
+def _answer(n, label="Bravo"):
+    return chief.answer_line("mission", "y" * n, label)
+
+
+def test_one_long_answer_arrives_whole():
+    text = chief.render([_answer(1400)], rules=False)
+    assert "y" * 1400 in text
+    assert len(text) <= chief.BRIEFING_CHARS
+
+
+def test_an_answer_is_quoted_up_to_answer_chars():
+    assert chief.ANSWER_CHARS == 1500 and chief.QUOTE_CHARS == 600
+    assert _answer(1400).endswith("y")
+    assert _answer(1600).endswith("\u2026")
+
+
+def test_three_long_answers_share_the_room():
+    lines = [_answer(1400, n) for n in ("Alpha", "Bravo", "Delta")]
+    text, left = chief.compose(lines, rules=False)
+    assert left == [] and len(text) <= chief.BRIEFING_CHARS
+    shown = text.split("\n")[1:]
+    assert len(shown) == 3
+    assert max(map(len, shown)) - min(map(len, shown)) <= 2
+
+
+def test_a_question_beside_a_long_answer_is_never_clipped_by_it():
+    ask = "\u2753 Lead Agents (Bravo) asks: " + "q" * 300
+    text, left = chief.compose([_answer(1400), ask])
+    assert ask in text.split("\n") and left == []
+    assert len(text) <= chief.BRIEFING_CHARS
+
+
+def test_a_line_with_no_share_comes_next():
+    lines = [f"\u23f3 NEEDS YOU: s{i} " + "z" * 200 for i in range(20)]
+    text, left = chief.compose(lines)
+    assert left and len(text) <= chief.BRIEFING_CHARS
+    assert "more" not in text.split("\n")[-1]
+    seen = []
+    pending = lines
+    for _ in range(20):
+        text, pending = chief.compose(pending)
+        seen.append(text)
+        if not pending:
+            break
+    joined = "\n".join(seen)
+    assert all(f"NEEDS YOU: s{i} " in joined for i in range(20))
+
+
+def test_111_removed_cards_still_fit_and_are_counted():
+    lines = [f"\u2212 Removed: card number {i} with a longish title"
+             for i in range(111)]
+    text, left = chief.compose(lines + [_answer(1400)])
+    assert len(text) <= chief.BRIEFING_CHARS and left == []
+    assert text.split("\n")[-1].endswith(" more")
+
+
+def test_the_first_needs_you_line_is_always_sent():
+    text, left = chief.compose([_answer(1400), _answer(1400)], limit=700)
+    assert len(text.split("\n")) >= 2 and len(left) == 1
+
+
+# --- fold --------------------------------------------------------------------
+
+
+def test_one_cards_review_steps_leave_one_line():
+    lines = ["\u22ef Review & merge waiting its turn: A: the card (p)",
+             "\U0001f50d Review & merge reviewing: A: the card (p)",
+             "\u2714 Review said SHIP, merging: A: the card (p)",
+             "\u2934 Merged: A: the card (p)"]
+    assert chief.fold_progress(lines) == [lines[-1]]
+
+
+def test_two_cards_keep_both_and_only_the_newest_idle_line():
+    lines = ["\U0001f50d Review & merge reviewing: A: one (p)",
+             "\u23f8 Idle Leads: old",
+             "\U0001f50d Review & merge reviewing: A: two (p)",
+             "\u23f8 Idle Leads: new",
+             "\u23f3 NEEDS YOU: x"]
+    assert chief.fold_progress(lines) == [lines[0], lines[2], lines[3],
+                                          lines[4]]
+
+
+# --- the head ----------------------------------------------------------------
+
+
+def test_the_short_head_is_short_and_still_reads_as_a_briefing():
+    text = chief.render(["x"], rules=False)
+    assert text.startswith("BRIEFING from Dark Army \u2014") and len(text) < 200
+    assert chief.ASK_RULE not in text and chief.ASK_RULE in chief.render(["x"])
+    short = chief.render(["\u2753 Bravo asks: ?"], rules=False)
+    assert "never ask it again" in short and chief.ABOUT_RULE not in short
+    assert chat_cards.shape_of("user", text)
+
+
+# --- words -------------------------------------------------------------------
+
+
+def test_the_wake_note_and_both_briefs_say_it():
+    note = chief.WAKE_NOTE
+    assert "Do not wait for it." in note
+    assert "schedule" in note and "timer" in note and "watcher" in note
+    lead = (ROOT / "docs/mission-control-brief.md").read_text()
+    assert "schedule" in lead and "all merged or gone" in lead
+    assert len(lead.encode()) < 29000
+    bob = (ROOT / "docs/chief-agent-brief.md").read_text()
+    assert "ride along" in bob and "\u2026" in bob
+    assert "ride" in (ROOT / "docs/chief-agent.md").read_text()
+
+
+# --- through the Chief Agent's pass ------------------------------------------
+
+
+def _card(cid, column="backlog", **kw):
+    return {"id": cid, "title": f"Card {cid}", "column_name": column,
+            "project": "p", "plan_path": "plans/x.md", **kw}
+
+
+def _wire(d, monkeypatch):
+    bob = {"sid": "bob", "ok": True}
+    pushed: list = []
+    logged: list = []
+
+    async def push(sid, text, meta=None):
+        if bob["ok"]:
+            pushed.append(text)
+        return bob["ok"]
+
+    async def no_typing(sid, text):
+        return (False, "refused")
+
+    monkeypatch.setattr(d, "push_channel_event", push)
+    monkeypatch.setattr(d, "_reply_to_hosted_terminal", no_typing)
+    monkeypatch.setattr(d, "_chief_session_id", lambda: bob["sid"])
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    monkeypatch.setattr(
+        d, "_log_event",
+        lambda kind, **kw: logged.append(kw["detail"])
+        if kind == "chief_briefing_sent" else None)
+    d._board_state = {"cards": []}
+    d._agents_snapshot_cache = {"waiting": []}
+    return bob, pushed, logged
+
+
+async def _baseline(d, now=1000.0):
+    await d._chief_pass(now)
+    return d._chief_state()
+
+
+@pytest.mark.asyncio
+async def test_the_head_is_full_once_then_again_after_three_hours(
+        daemon, monkeypatch):
+    d, _ = daemon
+    bob, pushed, _ = _wire(d, monkeypatch)
+    await _baseline(d)
+
+    async def brief(now):
+        d._chief_note("\u26a0 something")
+        await d._chief_pass(now)
+        return pushed[-1]
+
+    bob["ok"] = False                       # refused: not counted
+    d._chief_note("\u26a0 something")
+    await d._chief_pass(1010.0)
+    assert pushed == []
+    bob["ok"] = True
+    await d._chief_pass(1040.0)
+    assert chief.ASK_RULE in pushed[-1]
+    assert chief.ASK_RULE not in await brief(1100.0)
+    assert chief.ASK_RULE in await brief(1040.0 + chief.RULE_REPEAT_SECONDS)
+    bob["sid"] = "bob2"                     # a new session is told again
+    await d._chief_pass(30000.0)
+    assert chief.ASK_RULE in await brief(30010.0)
+
+
+@pytest.mark.parametrize("line,kind", [
+    ("now", "decision"), ("soon", "answer"), ("digest", "landed"),
+    ("ride", "progress")])
+@pytest.mark.asyncio
+async def test_the_diary_says_why_it_was_sent(daemon, monkeypatch, line, kind):
+    d, _ = daemon
+    _, pushed, logged = _wire(d, monkeypatch)
+    state = await _baseline(d)
+    d._chief_gather(state, [LINES[line]], 1010.0)
+    await d._chief_pass(1010.0 + chief.RIDE_SECONDS)
+    assert len(pushed) == 1
+    assert logged[-1]["kind"] == kind and logged[-1]["count"] == 1
+    assert logged[-1]["state"] == ("urgent" if line in ("now", "soon")
+                                   else "digest")
+
+
+@pytest.mark.parametrize("line,wait", [
+    ("now", 0.0), ("soon", 110.0), ("digest", 590.0),
+    ("ride", float(chief.RIDE_SECONDS))])
+@pytest.mark.asyncio
+async def test_the_clock_and_the_pass_agree(daemon, monkeypatch, line, wait):
+    d, _ = daemon
+    _, pushed, _ = _wire(d, monkeypatch)
+    state = await _baseline(d)                  # sent_at is 1000
+    d._chief_gather(state, [LINES[line]], 1010.0)
+    assert d._chief_wait_seconds(1010.0) == max(chief.TICK_SECONDS, wait)
+    if wait:
+        await d._chief_pass(1010.0 + wait - 1)
+        assert pushed == []
+    await d._chief_pass(1010.0 + wait)
+    assert len(pushed) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_leftover_and_a_line_noted_while_typing_are_both_kept(
+        daemon, monkeypatch):
+    d, _ = daemon
+    _, pushed, _ = _wire(d, monkeypatch)
+    state = await _baseline(d)
+
+    async def push(sid, text, meta=None):
+        pushed.append(text)
+        if len(pushed) == 1:
+            d._chief_note("\u26a0 noted while typing")
+        return True
+
+    monkeypatch.setattr(d, "push_channel_event", push)
+    lines = [f"\u23f3 NEEDS YOU: s{i} " + "z" * 200 for i in range(20)]
+    d._chief_gather(state, lines, 1010.0)
+    await d._chief_pass(1010.0)
+    assert state["lines"][-1] == "\u26a0 noted while typing"
+    assert len(state["lines"]) > 1
+    for i in range(1, 8):
+        await d._chief_pass(1010.0 + i * 30)
+    assert state["lines"] == []
+    assert "noted while typing" in "\n".join(pushed)
+
+
+@pytest.mark.asyncio
+async def test_a_line_with_no_stamp_is_due_now(daemon, monkeypatch):
+    d, _ = daemon
+    _, pushed, _ = _wire(d, monkeypatch)
+    state = await _baseline(d)
+    state["lines"].append(LINES["ride"])
+    await d._chief_pass(1001.0)
+    assert len(pushed) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_question_left_over_is_not_marked_told(daemon, monkeypatch):
+    d, _ = daemon
+    _, pushed, _ = _wire(d, monkeypatch)
+    state = await _baseline(d)
+    state["carrying"] = {"lead-1": "digest"}
+    lines = [f"\u2753 Bravo asks: q{i} " + "z" * 200 for i in range(20)]
+    d._chief_gather(state, lines, 1010.0)
+    await d._chief_pass(1010.0)
+    assert state["carrying"] and state["delivered"] == {}
+    for i in range(1, 8):
+        await d._chief_pass(1010.0 + i * 30)
+    assert state["delivered"] == {"lead-1": "digest"}
+
+
+@pytest.mark.parametrize("words", [1100, 1500, 3000])
+def test_a_long_quote_still_finds_the_leads_whole_reply(tmp_path, words):
+    """Clipped at `ANSWER_CHARS` or not, the chat's lookup
+    (`chat_cards._fill_answer`) finds the message the quote came from."""
+    reply = ("It is done. " + "lamp " * 1000)[:words].rstrip()
+    lead = _journal(tmp_path, [("agent", "Something older."),
+                               ("agent", reply)], "lead")
+    line = chief.answer_line("mission", reply, "Charlie")
+    assert line.endswith("\u2026") == (len(reply) > chief.ANSWER_CHARS)
+    context = chat_cards.Context(
+        leads={"Lead Agents (Charlie)": lambda: ("claude", lead)},
+        reply=conversation.ConversationReader().reply_containing)
+    text = chief.render([line], rules=False)
+    assert line in text                     # quoted as composed
+    row = chat_cards.shape_of("user", text, context=context)["rows"][0]
+    assert row["full"] == reply
+
+
+@pytest.mark.asyncio
+async def test_a_held_hand_off_line_goes_at_once(daemon, monkeypatch):
+    d, _ = daemon
+    _, pushed, logged = _wire(d, monkeypatch)
+    state = await _baseline(d)                  # sent_at is 1000
+    line = chief.held_line("mission", "Charlie", "turn", 6, 6, 1, "do x")
+    assert chief.wake_class(line) == "now"
+    d._chief_gather(state, [line], 1001.0)
+    await d._chief_pass(1001.0)
+    assert len(pushed) == 1 and line in pushed[0]
+    assert logged[-1]["kind"] == "decision"
+
+
+def test_a_long_question_keeps_its_options_beside_a_long_answer():
+    ask = ("\u2753 Lead Agents (Bravo) asks: Which? " + "q" * 540
+           + " Options: 1) keep 2) drop")
+    assert 580 < len(ask) < 640
+    text, left = chief.compose([_answer(1500), ask], rules=True)
+    assert ask in text.split("\n") and left == []
+    assert text.split("\n")[1] == ask and len(text) <= chief.BRIEFING_CHARS
+
+
+@pytest.mark.parametrize("rules", [True, False])
+def test_a_long_answer_never_loses_a_landed_card(rules):
+    done = "\u2713 Done: the lamp card with a fairly long title (p)"
+    merged = "\u2934 Merged: B: another card with a fairly long title (p)"
+    old = [f"\u25b8 Started: card {i} " + "w" * 80 + " (p)" for i in range(9)]
+    pending = old + [_answer(1500), done, merged]
+    seen = []
+    for _ in range(4):
+        text, pending = chief.compose(pending, rules=rules)
+        assert len(text) <= chief.BRIEFING_CHARS
+        seen.extend(text.split("\n"))
+        if not pending:
+            break
+    assert pending == []
+    assert seen.count(done) == 1 and seen.count(merged) == 1
+
+
+def test_a_landed_line_goes_before_older_progress():
+    done = "\u2713 Done: the lamp card (p)"
+    old = [f"\u25b8 Started: card {i} " + "w" * 200 for i in range(20)]
+    text, left = chief.compose(old + [done])
+    assert done in text.split("\n") and left == []
+
+
+def test_a_taken_back_question_is_now_and_a_removed_card_rides():
+    taken = chief.withdrawn_line("Bravo", "Which one?", "answered in chat")
+    assert chief.wake_class(taken) == "now"
+    assert chief.due_at({"now": 1000.0}, 999.0) == 1000.0
+    assert chief.wake_class("\u2212 Removed: a card (p)") == "ride"
+    assert chief.wake_class(
+        "\u2212 Removed: who took back its question (p)") == "ride"
