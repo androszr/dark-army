@@ -89,7 +89,7 @@ struct CommChatView: View {
 
     private var chatTurns: [CommChat.Turn] {
         turns.map { CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text,
-                                  tool: $0.tool, brief: $0.brief) }
+                                  tool: $0.tool, brief: $0.brief, shape: $0.shape) }
     }
 
     private var bubbles: [CommChat.Bubble] { CommChat.chatBubbles(chatTurns) }
@@ -450,6 +450,8 @@ struct CommChatView: View {
     private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
                             run: (bubbles: [CommChat.Bubble], at: Int)? = nil) -> some View {
         switch bubble.role {
+        case .person where bubble.shape != nil:
+            cardView(bubble, shape: bubble.shape!, chat: run?.bubbles ?? [])
         case .person where bubble.fold != nil:
             ChatFoldRow(fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
                         open: unfolded.contains(bubble.id)) {
@@ -475,12 +477,20 @@ struct CommChatView: View {
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 6) {
                     if opens { ChatAgentHeader(name: name) }
-                    agentText(bubble, edged: bubble.id == edgedId)
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let shape = bubble.shape {
+                        // The card keeps the reply's own wrapper; a report's
+                        // words are drawn below it as any reply's are.
+                        cardView(bubble, shape: shape, chat: run?.bubbles ?? [], prose: shape.kind == .report
+                            ? AnyView(agentText(bubble, edged: bubble.id == edgedId)) : nil)
+                            .foregroundStyle(Theme.text)
+                    } else {
+                        agentText(bubble, edged: bubble.id == edgedId)
+                            .foregroundStyle(Theme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(name): \(bubble.text)")
+                .modifier(CommPhoneSpoken(label: "\(name): \(bubble.text)",
+                                          combine: bubble.shape == nil))
                 .contentShape(Rectangle())
                 .onTapGesture { revealTime(bubble.id) }
                 .contextMenu {
@@ -560,6 +570,24 @@ struct CommChatView: View {
                 .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)
                 .padding(.horizontal, 6)
         }
+    }
+
+    /// A turn the page read as one of the card kinds (`ChatCardPhoneView`).
+    private func cardView(_ bubble: CommChat.Bubble, shape: CommChat.Shape,
+                          chat: [CommChat.Bubble], prose: AnyView? = nil) -> some View {
+        let nick = row?.0.nickname ?? ""
+        return ChatCardPhoneView(
+            client: client, session: session, speaker: nick.isEmpty ? name : nick,
+            bubble: bubble, shape: shape, chat: chat, open: unfolded.contains(bubble.id), toggleOpen: {
+                if unfolded.contains(bubble.id) {
+                    unfolded.remove(bubble.id)
+                } else {
+                    unfolded.insert(bubble.id)
+                    if let fold = bubble.fold {
+                        PhoneAnalytics.shared.chatFoldExpanded(kind: fold.kind.rawValue)
+                    }
+                }
+            }, prose: prose)
     }
 
     /// The pictures a message names — the photos the person sent, and any
@@ -1356,4 +1384,18 @@ struct CommPhoneDayDivider: View {
 private struct ChatDockHeightKey: PreferenceKey {
     static let defaultValue: Double = 0
     static func reduce(value: inout Double, nextValue: () -> Double) { value = max(value, nextValue()) }
+}
+
+/// A plain reply reads as one element; a card keeps each of its buttons.
+private struct CommPhoneSpoken: ViewModifier {
+    let label: String
+    let combine: Bool
+
+    func body(content: Content) -> some View {
+        if combine {
+            content.accessibilityElement(children: .combine).accessibilityLabel(label)
+        } else {
+            content
+        }
+    }
 }

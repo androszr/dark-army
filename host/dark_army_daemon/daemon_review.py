@@ -324,7 +324,13 @@ class ReviewVerbsMixin:
                                if deploy is not None or merge is not None
                                else REVIEW_BUSY_REFUSAL)
             for r in stale:
-                ok, detail = await self._review_close_run(str(r.get("id") or ""), r)
+                # Nobody asked to dismiss a failed check: it outlives this
+                # close too, until a newer deploy replaces it. Not counted
+                # as `deploy_closed_itself`.
+                keep = {"closed_itself": True} \
+                    if review_run.check_failed_after_push(r) else {}
+                ok, detail = await self._review_close_run(
+                    str(r.get("id") or ""), r, **keep)
                 if not ok:
                     return False, detail
             roots = {dispatch.normalise_root(r)
@@ -566,11 +572,13 @@ class ReviewVerbsMixin:
                 return False, REVIEW_ENDED_REFUSAL
             return await self._review_close_run(run_id, rec)
 
-    async def _review_close_run(self, run_id: str, rec: dict) -> tuple:
+    async def _review_close_run(self, run_id: str, rec: dict,
+                                **fields) -> tuple:
         """Close the run's terminal and mark it `ended`, the identity
         re-checked at the moment it fires. The body of `end_review`, shared
         with `start_review`'s stale-holder close; the caller holds
-        `_dispatch_lock`."""
+        `_dispatch_lock`. `fields` are written with `ended`, so only after a
+        confirmed close."""
         if not self._pty.connected:
             # Nothing can be looked up or closed: say so, never "ended".
             return False, REVIEW_HOST_DOWN_REFUSAL
@@ -585,7 +593,8 @@ class ReviewVerbsMixin:
         # Else the link is up and neither the handle nor the name finds a
         # live terminal: it is already gone, and the run is ended truly.
         finished = float(rec.get("finished_at") or 0.0) or time.time()
-        self._review_set(run_id, state="ended", finished_at=finished)
+        self._review_set(run_id, state="ended", finished_at=finished,
+                         **fields)
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, self._review_save)
         self._review_notify()
@@ -593,11 +602,13 @@ class ReviewVerbsMixin:
         return True, "ended"
 
     def _closes_itself(self, rec: dict) -> bool:
-        """A clean deploy always; a clean merge only while Merge all has
+        """A clean deploy always, and one whose only failure is the GitHub
+        check after a landed push; a clean merge only while Merge all has
         branches queued for its project — the chain waits on this very
         terminal (`deploys.TERMINAL_OPEN_REFUSAL`), and nothing else would
         ever close it."""
-        if review_run.finished_clean(rec):
+        if review_run.finished_clean(rec) \
+                or review_run.finished_check_failed(rec):
             return True
         if not review_run.merge_finished_clean(rec):
             return False
@@ -606,8 +617,8 @@ class ReviewVerbsMixin:
             str(rec.get("root") or ""))))
 
     def _deploy_close_ready(self, rec: dict, now: float) -> bool:
-        """Whether a finished deploy's terminal may be closed unasked: clean
-        (`review_run.finished_clean`), its terminal open, its session neither
+        """Whether a finished deploy's terminal may be closed unasked: one
+        `_closes_itself` names, its terminal open, its session neither
         working nor waiting for `DEPLOY_CLOSE_IDLE_SECONDS`, and nobody typed
         into it since it finished. A later prompt is remembered on the record
         (`keep_open`), so a restart does not forget it. Loop only."""
@@ -638,7 +649,7 @@ class ReviewVerbsMixin:
         return now - idle.setdefault(run_id, now) >= DEPLOY_CLOSE_IDLE_SECONDS
 
     async def _flush_finished_deploys(self) -> None:
-        """Close the terminal of every deploy that finished cleanly, so the
+        """Close the terminal of every deploy `_closes_itself` names, so the
         next one is not held by it. Detached and single-flight: a close waits
         for the process to go, and the snapshot push must not. Loop only."""
         task = getattr(self, "_deploy_close_task", None)
@@ -665,7 +676,15 @@ class ReviewVerbsMixin:
                     if rec is None or not self._deploy_close_ready(
                             rec, time.time()):
                         continue
-                    ok, detail = await self._review_close_run(run_id, rec)
+                    deploy = rec.get("mode") == "deploy"
+                    outcome = "check_failed" \
+                        if review_run.finished_check_failed(rec) else "clean"
+                    ok, detail = await self._review_close_run(
+                        run_id, rec,
+                        **({"closed_itself": True} if deploy else {}))
+                    if ok and deploy:
+                        self.analytics().track("deploy_closed_itself",
+                                               {"outcome": outcome})
                 # Closed, or asked again only after another idle spell.
                 self._deploy_idle_since.pop(run_id, None)
                 if ok:
@@ -885,11 +904,14 @@ class ReviewVerbsMixin:
                      "status": str((ledger.get(s.get("id")) or {})
                                    .get("status") or ""),
                      "words": str((ledger.get(s.get("id")) or {})
-                                  .get("words") or "")}
+                                  .get("words") or ""),
+                     "url": str((ledger.get(s.get("id")) or {})
+                                .get("url") or "")}
                     for s in rec.get("steps") or []],
                 "ledger": [
                     {"id": ln.get("id"), "status": ln.get("status"),
-                     "words": ln.get("words")}
+                     "words": ln.get("words"),
+                     "url": str(ln.get("url") or "")}
                     for ln in rec.get("ledger") or []],
             })
         # The published list, rebound whole: the alert gate (executor) and
