@@ -66,6 +66,10 @@ PROVIDERS = ("claude", "codex", "grok")
 
 SLOTS = (
     "main",
+    "chief",
+    "lead",
+    "refine",
+    "review",
     "planner",
     "implementer",
     "verifier",
@@ -80,25 +84,91 @@ SLOTS = (
 #: never stored: a press carrying it removes that project's entry.
 INHERIT = "inherit"
 
+#: **The approved table, the one place to edit** (plans/2026-12-22-model-per-
+#: role.md): claude slot -> (preferred model id, effort). `SHIPPED["claude"]`
+#: and `SHIPPED_EFFORTS["claude"]` are derived from it; nothing else in the
+#: daemon names a 5.6 id. `worker` stays the shunt helper's own cell, Default.
+ROLE_TABLE: dict[str, tuple[str, str]] = {
+    "chief": ("claude-opus-5-6", "high"),
+    "lead": ("claude-opus-5-6", "medium"),
+    "refine": ("claude-opus-5-6", "high"),
+    "main": ("claude-sonnet-5-6", "medium"),
+    "planner": ("claude-opus-5-6", "high"),
+    "implementer": ("claude-sonnet-5-6", "medium"),
+    "verifier": ("claude-opus-5-6", "high"),
+    "bug-auditor": ("claude-sonnet-5-6", "medium"),
+    "integration-reviewer": ("claude-sonnet-5-6", "low"),
+    "security-reviewer": ("claude-opus-5-6", "medium"),
+    "review": ("claude-opus-5-6", "medium"),
+    "card-preparer": ("claude-sonnet-5-6", "low"),
+}
+
+#: The main-session slots: they drive an argv of their own (never a brief), so
+#: `slots_for` / `effort_slots_for` always draw them beside `main`.
+LAUNCH_SLOTS = ("chief", "lead", "refine", "review")
+
+#: Bumped when the table is re-approved; `reset_claude_row` runs once per
+#: version, so the person's stored machine-wide Claude cells do not hide it.
+ROLE_TABLE_VERSION = 1
+
+#: A pinned id's family alias, what `--fallback-model` is told.
+FAMILY_FALLBACK = {
+    "claude-opus-": "opus",
+    "claude-sonnet-": "sonnet",
+    "claude-haiku-": "haiku",
+}
+
+#: The small `claude -p` helpers' model (session title, card priority, epics,
+#: the stuck-turn judge) and the shunt worker's: the cheap family alias.
+HELPER_MODEL = card_prepare.MODEL
+
+
+def fallback_for(model) -> str:
+    """The family alias a pinned Claude id falls back to, `""` for an alias,
+    a `local:` / router choice, Default or anything else."""
+    text = str(model or "")
+    if not text or text.startswith(dispatch.LOCAL_PREFIX):
+        return ""
+    for prefix, alias in FAMILY_FALLBACK.items():
+        if text.startswith(prefix):
+            return alias
+    return ""
+
+
+def _derive_shipped(models) -> tuple[dict[str, str], dict[str, str]]:
+    """The Claude row of `SHIPPED` and `SHIPPED_EFFORTS` for a model list:
+    the table's preferred id where `models` offers it, else its family alias,
+    so the table picks up the 5.6 ids the day `dispatch.MODELS` lists them."""
+    offered = set(models or ())
+    row: dict[str, str] = {}
+    efforts: dict[str, str] = {}
+    for slot in ("main", "chief", "lead", "refine", "review", "planner",
+                 "implementer", "verifier", "bug-auditor",
+                 "integration-reviewer", "security-reviewer",
+                 "card-preparer", "worker"):
+        if slot in ROLE_TABLE:
+            pref, effort = ROLE_TABLE[slot]
+            row[slot] = pref if pref in offered else (fallback_for(pref) or pref)
+            efforts[slot] = effort
+        else:
+            row[slot] = card_prepare.WORKER_MODELS["claude"]
+            efforts[slot] = ""
+    return row, efforts
+
+
 #: The starting setup: provider-specific models for the main session and each
 #: role. Codex uses the GPT-6 tier matched to the role; Claude and Grok retain
 #: their established defaults.
 #: Every non-empty cell is a member of `allowed(provider, slot)` — a test
 #: pins it, and `_check_shipped()` below refuses to import otherwise.
 SHIPPED: dict[str, dict[str, str]] = {
-    "claude": {
-        "main": "",
-        "planner": "opus",
-        "implementer": "opus",
-        "verifier": "sonnet",
-        "bug-auditor": "sonnet",
-        "integration-reviewer": "sonnet",
-        "security-reviewer": "sonnet",
-        "card-preparer": card_prepare.HELPER_MODELS["claude"],
-        "worker": card_prepare.WORKER_MODELS["claude"],
-    },
+    "claude": _derive_shipped(dispatch.MODELS.get("claude") or ())[0],
     "codex": {
         "main": "gpt-6-sol",
+        "chief": "gpt-6-sol",
+        "lead": "gpt-6-sol",
+        "refine": "gpt-6-sol",
+        "review": "gpt-6-sol",
         "planner": "gpt-6-astra",
         "implementer": "gpt-6-sol",
         "verifier": "gpt-6-luna",
@@ -110,6 +180,10 @@ SHIPPED: dict[str, dict[str, str]] = {
     },
     "grok": {
         "main": "",
+        "chief": "",
+        "lead": "",
+        "refine": "",
+        "review": "",
         "planner": "grok-4.6",
         "implementer": "grok-4.6",
         "verifier": "grok-4.5",
@@ -127,6 +201,10 @@ SHIPPED: dict[str, dict[str, str]] = {
 #: from `workers.json`'s `efforts` object by the wrappers).
 EFFORT_SLOTS = (
     "main",
+    "chief",
+    "lead",
+    "refine",
+    "review",
     "planner",
     "implementer",
     "verifier",
@@ -143,9 +221,10 @@ EFFORT_SLOTS = (
 #: card preparer and the worker, so an untouched install changes no byte on
 #: disk and launches both helpers as before.
 SHIPPED_EFFORTS: dict[str, dict[str, str]] = {
-    "claude": {slot: "" for slot in EFFORT_SLOTS},
+    "claude": _derive_shipped(dispatch.MODELS.get("claude") or ())[1],
     "codex": {
-        slot: ("" if slot in ("main", "card-preparer", "worker") else "high")
+        slot: ("" if slot in ("main", "chief", "lead", "refine", "review",
+                              "card-preparer", "worker") else "high")
         for slot in EFFORT_SLOTS
     },
     "grok": {slot: "" for slot in EFFORT_SLOTS},
@@ -279,7 +358,8 @@ def slots_for(roles: Iterable[str], *, worker: bool = False) -> list[str]:
         present.add("worker")
     else:
         present.discard("worker")
-    return [slot for slot in SLOTS if slot == "main" or slot in present]
+    return [slot for slot in SLOTS
+            if slot == "main" or slot in LAUNCH_SLOTS or slot in present]
 
 
 def allowed_efforts(provider: str, slot: str, model: str = "") -> tuple[str, ...]:
@@ -457,7 +537,121 @@ def effort_slots_for(roles: Iterable[str], *, worker: bool = False) -> list[str]
         present.add("worker")
     else:
         present.discard("worker")
-    return [slot for slot in EFFORT_SLOTS if slot == "main" or slot in present]
+    return [slot for slot in EFFORT_SLOTS
+            if slot == "main" or slot in LAUNCH_SLOTS or slot in present]
+
+
+#: The words a row says for each slot.
+ROLE_LABELS = {
+    "chief": "Chief Agent", "lead": "Lead Agents", "refine": "Planning",
+    "main": "Builder", "review": "Review",
+}
+
+_ORIGIN_SLOT = {
+    "card-start": "main", "card-consult": "main", "card-merge-fix": "main",
+    "maintenance": "main", "card-refine": "refine", "card-review": "review",
+    "card-review-merge": "review", "review": "review",
+}
+
+
+def role_for_origin(by, is_chief: bool = False) -> str:
+    """The slot a Dark Army-launched session of kind `by` (an `origin.KINDS`
+    member) runs on; `""` for an ad-hoc terminal or an unknown kind."""
+    by = str(by or "")
+    if by == "mission":
+        return "chief" if is_chief else "lead"
+    return _ORIGIN_SLOT.get(by, "")
+
+
+def _bare(model) -> str:
+    text = str(model or "").strip().lower()
+    return text[:-4] if text.endswith("[1m]") else text
+
+
+def _same_model(planned, observed) -> bool:
+    """True where `observed` is `planned`: ids compare ignoring `[1m]`, an
+    alias matches any id of its family."""
+    want, got = _bare(planned), _bare(observed)
+    if not want or not got:
+        return False
+    if want == got:
+        return True
+    for prefix, alias in FAMILY_FALLBACK.items():
+        if want == alias:
+            return got.startswith(prefix)
+    return False
+
+
+def model_display(model) -> str:
+    """`claude-opus-5-6` -> `Opus 5.6`; an alias is its capitalised name."""
+    text = _bare(model)
+    if text.startswith("claude-"):
+        text = text[len("claude-"):]
+    parts = [p for p in text.split("-") if p]
+    if not parts:
+        return ""
+    return parts[0].capitalize() + (" " + ".".join(parts[1:]) if parts[1:] else "")
+
+
+def model_note(plan, observed, observed_effort: str = "") -> tuple[str, str]:
+    """`(state, words)` for a session's row: what it was meant to run on
+    against what the assistant reports. States: `match`, `fallback` (the
+    pinned model was not used, the family's older one was, or the pin was
+    never on `dispatch.MODELS`), `differs` (anything else) and `unknown` (no
+    observation yet, or no plan). Pure, reads nothing."""
+    if not isinstance(plan, dict) or not plan:
+        return "unknown", ""
+    slot = str(plan.get("slot") or "")
+    model = str(plan.get("model") or "")
+    preferred = str(plan.get("preferred") or "")
+    shown = preferred or model
+    effort = str(plan.get("effort") or "")
+    role = ROLE_LABELS.get(slot, "")
+    head = (role + " \u00b7 " if role else "")
+    planned = (model_display(shown) or "default model")
+    ideal = head + planned + (" \u00b7 " + effort if effort else "")
+    seen = str(observed or "")
+    if not seen or not shown:
+        return "unknown", ideal
+    if _same_model(shown, seen):
+        want_e, got_e = effort.lower(), str(observed_effort or "").lower()
+        if want_e and got_e and want_e != got_e:
+            return "differs", (head + "planned " + planned + " " + want_e
+                               + ", running " + got_e)
+        return "match", ideal
+    running = model_display(seen) or seen
+    fb = str(plan.get("fallback") or "") or fallback_for(shown)
+    if (preferred and _same_model(model, seen)) or (
+            fb and _same_model(fb, seen)):
+        return "fallback", (head + "planned " + planned + ", running "
+                            + running + " (fallback)")
+    return "differs", head + "planned " + planned + ", running " + running
+
+
+def reset_claude_row(settings) -> tuple[dict, list]:
+    """The one-time reset (`ROLE_TABLE_VERSION`): drop the machine-wide Claude
+    row from `agent_models` and `agent_efforts` so the shipped table shows
+    through. Per-project overrides, Codex and Grok are kept. Returns
+    `(settings, dropped)` — a new dict, the stored version stamped; a second
+    run (or a newer stored version) returns the input untouched and `[]`."""
+    base = dict(settings) if isinstance(settings, dict) else {}
+    try:
+        stored = int(base.get("agent_models_role_table") or 0)
+    except (TypeError, ValueError):
+        stored = 0
+    if stored >= ROLE_TABLE_VERSION:
+        return base, []
+    dropped: list = []
+    for key in ("agent_models", "agent_efforts"):
+        table = base.get(key)
+        if isinstance(table, dict) and isinstance(table.get("claude"), dict):
+            table = dict(table)
+            row = table.pop("claude")
+            dropped.extend(f"{key}.{slot}={value!r}"
+                           for slot, value in row.items())
+            base[key] = table
+    base["agent_models_role_table"] = ROLE_TABLE_VERSION
+    return base, dropped
 
 
 def _check_shipped() -> None:
@@ -486,4 +680,7 @@ __all__ = [
     "clean_efforts", "clean_effort_overrides", "resolve_efforts_global",
     "resolve_efforts", "effort_slots_for", "effort_options",
     "published_efforts_by_root",
+    "ROLE_TABLE", "ROLE_TABLE_VERSION", "FAMILY_FALLBACK", "HELPER_MODEL",
+    "LAUNCH_SLOTS", "ROLE_LABELS", "fallback_for", "role_for_origin",
+    "model_note", "model_display", "reset_claude_row",
 ]

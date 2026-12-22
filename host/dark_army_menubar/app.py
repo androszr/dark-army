@@ -999,6 +999,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 dict(prefs.get("agent_efforts_by_root") or {})
                 if isinstance(prefs.get("agent_efforts_by_root"), dict)
                 else {}),
+            # The version of the model-per-role table the one-time reset ran
+            # for (`_reset_role_table`).
+            "agent_models_role_table": int(
+                prefs.get("agent_models_role_table", 0) or 0),
             # The panel's size as a percent of the design. 100 is the default
             # because an upgrade must change nothing on screen; the offered
             # steps live in the panel's PanelScale; the key is never renamed;
@@ -1253,6 +1257,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # Which model each agent runs on: the stored tables, through the
         # daemon's own cleaning setters so a hand-edited name is dropped
         # here and never reaches an argv.
+        self._reset_role_table()
         self._daemon.set_agent_models(
             self._settings.get("agent_models", {}))
         self._daemon.set_agent_model_overrides(
@@ -3177,6 +3182,29 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
+
+    def _reset_role_table(self) -> None:
+        """The once-ever reset of the machine-wide Claude row
+        (`agent_models.reset_claude_row`): the person approved the
+        model-per-role table, and their stored Claude cells (planner Default,
+        implementer `sonnet`, ...) would otherwise hide it. Per-project
+        overrides, Codex and Grok are untouched, a later Settings press wins
+        as before, and one log line names every dropped cell. Runs on the
+        AppKit thread before the daemon's setters are fed."""
+        migrated, dropped = agent_models.reset_claude_row(self._settings)
+        if migrated.get("agent_models_role_table") == self._settings.get(
+                "agent_models_role_table"):
+            return
+        updates = {key: migrated.get(key, {}) for key in
+                   ("agent_models", "agent_efforts")}
+        updates["agent_models_role_table"] = migrated[
+            "agent_models_role_table"]
+        self._settings.update(updates)
+        save_preferences(updates=updates)
+        logger.info("model-per-role table v%d applied; dropped the "
+                    "machine-wide Claude cells: %s",
+                    agent_models.ROLE_TABLE_VERSION,
+                    ", ".join(dropped) or "none")
 
     def _set_agent_model(self, value) -> None:
         """One chip on the Agent models page: `{provider, slot, model, root?}`.

@@ -481,6 +481,8 @@ async def test_feature_off_argv_is_unchanged(daemon, folder, tmp_path, monkeypat
     recorded and the card carries no line — even with an account registered
     and Main full."""
     d, store = daemon
+    d.set_agent_models({"claude": {"main": ""}})
+    d.set_agent_efforts({"claude": {"main": ""}})
     d.set_launch_accounts([_acc(folder, status="current")])
     d._account_ledger = {ACC_ID: {"seen_at": time.time()}}
     _main_at(d, 99)

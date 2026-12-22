@@ -368,6 +368,9 @@ def _mission_folder_is_stale(root: str) -> bool:
 
 
 #: The same logger object `daemon.py` writes to — one stream, one name.
+#: How long a noted launch plan waits for its session to claim it (seconds).
+_LAUNCH_PLAN_TTL = 600.0
+
 logger = logging.getLogger("dark-army")
 
 
@@ -6230,17 +6233,12 @@ class BoardVerbsMixin:
         # main-session model chosen for this assistant in this project
         # (`_agent_model_for`, the one resolution seam), which is `""` —
         # no flag, today's argv byte for byte — until somebody picks one.
-        launch_model = (str(card.get("model") or "")
-                        or self._agent_model_for(card.get("root"), card["tool"],
-                                                 "main"))
-        card_effort = str(card.get("effort") or "")
-        argv = dispatch.argv_for(
+        launch_model, launch_effort, launch_fallback, launch_picked = (
+            self._role_launch(card.get("root"), card["tool"], "main",
+                              card=card))
+        argv = dispatch.with_fallback(dispatch.argv_for(
             card["tool"], executable, prompt,
-            model=launch_model,
-            effort=(card_effort
-                    or self._agent_effort_for(
-                        card.get("root"), card["tool"], "main",
-                        model=launch_model)))
+            model=launch_model, effort=launch_effort), launch_fallback)
         name = (card.get("title") or "agent")[:40]
         if batch is not None:
             # Named for the lead the head card will be bound as, so the
@@ -6330,6 +6328,10 @@ class BoardVerbsMixin:
                 "pre_start_column": ("backlog" if card.get("plan_path")
                                      else "prep"),
                 "batch": batch is not None})
+        self._note_launch_plan(
+            origin.stamp("card-start", card["id"], next_stage), slot="main",
+            model=launch_model, effort=launch_effort,
+            fallback=launch_fallback, picked=launch_picked)
         try:
             spawned, spawn_detail, shell_pid = await spawner(
                 card["root"], argv, name,
@@ -7366,10 +7368,15 @@ class BoardVerbsMixin:
         # for every other card, so its argv is byte-identical to before.
         prompt += dispatch.reopened_block(
             await self._board_call("reopened_decisions", card["id"]))
-        argv = dispatch.argv_for(
-            tool, executable, prompt,
-            model=self._agent_model_for(card.get("root"), tool, "main"),
-            effort=self._agent_effort_for(card.get("root"), tool, "main"))
+        r_model, r_effort, r_fallback, r_picked = self._role_launch(
+            card.get("root"), tool, "refine")
+        argv = dispatch.with_fallback(dispatch.argv_for(
+            tool, executable, prompt, model=r_model, effort=r_effort),
+            r_fallback)
+        self._note_launch_plan(
+            origin.stamp("card-refine", card["id"], "bc-planner"),
+            slot="refine", model=r_model, effort=r_effort,
+            fallback=r_fallback, picked=r_picked)
         name = ("refine: " + (card.get("title") or "card"))[:40]
         # The account the planning session runs on (`docs/launch-accounts.md`).
         argv, run_account = await self._account_wrap(tool, argv)
@@ -7573,10 +7580,15 @@ class BoardVerbsMixin:
         if not executable:
             return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
         root = str(cards[0].get("root") or "")
-        argv = dispatch.argv_for(
-            tool, executable, prompt,
-            model=self._agent_model_for(root, tool, "main"),
-            effort=self._agent_effort_for(root, tool, "main"))
+        b_model, b_effort, b_fallback, b_picked = self._role_launch(
+            root, tool, "refine")
+        argv = dispatch.with_fallback(dispatch.argv_for(
+            tool, executable, prompt, model=b_model, effort=b_effort),
+            b_fallback)
+        self._note_launch_plan(
+            origin.stamp("card-refine", cards[0]["id"], "bc-planner"),
+            slot="refine", model=b_model, effort=b_effort,
+            fallback=b_fallback, picked=b_picked)
         n = len(cards)
         shown = getattr(self, "_nicknames_shown", {}) or {}
         agent = self._role_nickname(
@@ -8143,10 +8155,14 @@ class BoardVerbsMixin:
         brief = dispatch.consult_brief(card, text)
         # A consult is always claude, so it takes claude's main-session slot
         # for this project — the same seam as Start and Refine.
-        argv = dispatch.argv_for(
-            "claude", executable, brief,
-            model=self._agent_model_for(card.get("root"), "claude", "main"),
-            effort=self._agent_effort_for(card.get("root"), "claude", "main"))
+        c_model, c_effort, c_fallback, c_picked = self._role_launch(
+            card.get("root"), "claude", "main")
+        argv = dispatch.with_fallback(dispatch.argv_for(
+            "claude", executable, brief, model=c_model, effort=c_effort),
+            c_fallback)
+        self._note_launch_plan(
+            origin.stamp("card-consult", cid), slot="main", model=c_model,
+            effort=c_effort, fallback=c_fallback, picked=c_picked)
         name = ("ask: " + (card.get("title") or "card"))[:40]
         # Which Claude account the consult runs on (`docs/launch-accounts.md`).
         argv, _account = await self._account_wrap("claude", argv)
@@ -9020,6 +9036,15 @@ class BoardVerbsMixin:
         if not executable:
             return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"), None
         session_id = str(uuid.uuid4())
+        # The role's model, thinking level and fallback (`ROLE_TABLE`). A
+        # router or local tab brings its own `--model`, so the role adds none.
+        role_slot = "chief" if chief else "lead"
+        if router or local:
+            role_model = role_effort = role_fallback = ""
+            role_picked = "table"
+        else:
+            role_model, role_effort, role_fallback, role_picked = (
+                self._role_launch(canonical, "claude", role_slot))
         if chief:
             argv = dispatch.mission_argv(
                 executable,
@@ -9028,7 +9053,8 @@ class BoardVerbsMixin:
                 chief_mod.allowed_tools(canonical, sorted(roots)),
                 chief_mod.AGENT_NAME,
                 prompt if prompt is not None else chief_mod.OPENING_PROMPT,
-                display_name=chief_mod.DISPLAY_NAME, session_id=session_id)
+                display_name=chief_mod.DISPLAY_NAME, session_id=session_id,
+                model=role_model, effort=role_effort, fallback=role_fallback)
         else:
             argv = dispatch.mission_argv(
                 executable,
@@ -9036,7 +9062,8 @@ class BoardVerbsMixin:
                     mission.AGENT_NAME, mission.AGENT_DESCRIPTION, brief),
                 mission.allowed_tools(canonical, sorted(roots)), mission.AGENT_NAME,
                 prompt if prompt is not None else mission.OPENING_PROMPT,
-                display_name=mission.NAME, session_id=session_id)
+                display_name=mission.NAME, session_id=session_id,
+                model=role_model, effort=role_effort, fallback=role_fallback)
         if router:
             # A model router name (already re-checked by `open_mission_tab`):
             # `_account_wrap`'s router branch — no account, `--settings` when
@@ -9060,6 +9087,13 @@ class BoardVerbsMixin:
             argv, _account = await self._wrap_on_account(argv, account, reason)
         else:
             argv = self._split_wrap(argv)
+        if role_model:
+            # Keyed on the session id the argv names (`--session-id`), so a
+            # Chief and a Lead opened back to back each claim their own plan.
+            self._note_launch_plan(
+                "sid:" + session_id, slot=role_slot, model=role_model,
+                effort=role_effort, fallback=role_fallback,
+                picked=role_picked)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
             canonical, argv, mission.PTY_NAME,
             stamp=origin.stamp("mission"))
@@ -19158,10 +19192,15 @@ class BoardVerbsMixin:
                 None, dispatch.resolve_executable, tool)
             if not executable:
                 return False, merges.HELPER_TOOL_MISSING_REFUSAL.format(tool)
-            argv = dispatch.argv_for(
-                tool, executable, prompt,
-                model=self._agent_model_for(root, tool, "main"),
-                effort=self._agent_effort_for(root, tool, "main"))
+            f_model, f_effort, f_fallback, f_picked = self._role_launch(
+                root, tool, "main")
+            argv = dispatch.with_fallback(dispatch.argv_for(
+                tool, executable, prompt, model=f_model, effort=f_effort),
+                f_fallback)
+            self._note_launch_plan(
+                origin.stamp("card-merge-fix", cid), slot="main",
+                model=f_model, effort=f_effort, fallback=f_fallback,
+                picked=f_picked)
             name = ("fix: " + (card.get("title") or "card"))[:40]
             argv, _account = await self._account_wrap(tool, argv)
             spawner = dispatch.spawner(self._launcher_for(cid, None))
@@ -19232,10 +19271,15 @@ class BoardVerbsMixin:
             if not executable:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(
                     tool="claude")
-            argv = dispatch.argv_for(
-                "claude", executable, prompt,
-                model=self._agent_model_for(root, "claude", "main"),
-                effort=self._agent_effort_for(root, "claude", "main"))
+            v_model, v_effort, v_fallback, v_picked = self._role_launch(
+                root, "claude", "review")
+            argv = dispatch.with_fallback(dispatch.argv_for(
+                "claude", executable, prompt, model=v_model, effort=v_effort),
+                v_fallback)
+            self._note_launch_plan(
+                origin.stamp("card-review", cid), slot="review",
+                model=v_model, effort=v_effort, fallback=v_fallback,
+                picked=v_picked)
             name = ("review: " + (card.get("title") or "card"))[:40]
             argv, _account = await self._account_wrap("claude", argv)
             baseline = self._live_session_ids()
@@ -19823,10 +19867,15 @@ class BoardVerbsMixin:
             if not executable:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(
                     tool="claude")
-            argv = dispatch.argv_for(
-                "claude", executable, prompt,
-                model=self._agent_model_for(root, "claude", "main"),
-                effort=self._agent_effort_for(root, "claude", "main"))
+            m_model, m_effort, m_fallback, m_picked = self._role_launch(
+                root, "claude", "review")
+            argv = dispatch.with_fallback(dispatch.argv_for(
+                "claude", executable, prompt, model=m_model, effort=m_effort),
+                m_fallback)
+            self._note_launch_plan(
+                origin.stamp("card-review-merge", cid), slot="review",
+                model=m_model, effort=m_effort, fallback=m_fallback,
+                picked=m_picked)
             name = ("review+merge: " + (card.get("title") or "card"))[:40]
             argv, _account = await self._account_wrap("claude", argv)
             baseline = self._live_session_ids()
@@ -22632,10 +22681,74 @@ class BoardVerbsMixin:
         return chosen if agent_models.validate_effort(
             provider, slot, chosen, model=model) else ""
 
+    def _role_launch(self, root, provider: str, slot: str, *,
+                     card=None) -> tuple:
+        """`(model, effort, fallback, picked)` for one launch of `slot`.
+
+        A card's own `model` / `effort` win (`picked` is `card`), then a
+        per-project override (`project`), then the table (`table`,
+        `agent_models.ROLE_TABLE` through `_agent_model_for`). `fallback` is
+        the family alias `--fallback-model` is told, only for Claude and only
+        for a pinned id: an alias, a local or router choice and Default carry
+        none, so their argv is untouched."""
+        card = card or {}
+        provider = str(provider or "")
+        picked = "table"
+        model = str(card.get("model") or "")
+        if model:
+            picked = "card"
+        else:
+            model = self._agent_model_for(root, provider, slot)
+            key = dispatch.normalise_root(str(root or ""))
+            row = ((self.agent_model_overrides.get(key) or {}).get(provider)
+                   or {}) if key else {}
+            if slot in row:
+                picked = "project"
+        effort = (str(card.get("effort") or "")
+                  or self._agent_effort_for(root, provider, slot, model=model))
+        fallback = (agent_models.fallback_for(model)
+                    if provider == "claude" else "")
+        return model, effort, fallback, picked
+
+    def _note_launch_plan(self, stamp: str, *, slot: str, model: str,
+                          effort: str, fallback: str, picked: str) -> None:
+        """Remember what this launch meant to run on, under its origin stamp,
+        for the session that carries the stamp to claim
+        (`_after_state_step`). In memory, on the loop, bounded to 64 entries;
+        an entry older than the bind window is dropped."""
+        if not stamp:
+            return
+        plans = self.__dict__.setdefault("_launch_plans", {})
+        now = time.time()
+        for key in [k for k, v in plans.items()
+                    if now - float(v.get("at") or 0) > _LAUNCH_PLAN_TTL]:
+            plans.pop(key, None)
+        entry = {"slot": slot, "model": model, "effort": effort,
+                 "fallback": fallback, "picked": picked, "at": now}
+        pin = agent_models.ROLE_TABLE.get(slot, ("", ""))[0]
+        if picked == "table" and pin and model != pin:
+            entry["preferred"] = pin
+        plans[stamp] = entry
+        while len(plans) > 64:
+            plans.pop(next(iter(plans)))
+
+
+    def _outcome_plan_kwargs(self, sid) -> dict:
+        """The run ledger's `role` / `planned_model` / `planned_effort` for a
+        session whose launch had a plan; empty (the columns default) else."""
+        plan = (self._session_states.get(sid) or {}).get("launch_plan")
+        if not isinstance(plan, dict) or not plan:
+            return {}
+        return {"role": str(plan.get("slot") or ""),
+                "planned_model": str(plan.get("preferred")
+                                     or plan.get("model") or ""),
+                "planned_effort": str(plan.get("effort") or "")}
 
     def _record_outcome_binding(self, card, sid, phase, *, late=False):
         try:
-            self._board.record_outcome_run(card["id"], card.get("tool"), sid, phase, late=late)
+            self._board.record_outcome_run(
+                card["id"], card.get("tool"), sid, phase, late=late,
+                **self._outcome_plan_kwargs(sid))
         except Exception:
             self._outcomes_unavailable = True
             logger.warning("outcome run observation unavailable", exc_info=True)
@@ -22651,8 +22764,13 @@ class BoardVerbsMixin:
             sid = card.get(field)
             if not sid:
                 continue
-            self._board.record_outcome_run(card["id"], card.get("tool"), sid, phase, late=True)
+            self._board.record_outcome_run(
+                card["id"], card.get("tool"), sid, phase, late=True,
+                **self._outcome_plan_kwargs(sid))
             row = rows.get(sid)
+            seen = ((row or {}).get("stats") or {}).get("model") if row else ""
+            if seen:
+                self._board.note_outcome_run_model(card.get("tool"), sid, seen)
             if field == "session_id":
                 impl_row = row
             if row:

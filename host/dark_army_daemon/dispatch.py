@@ -1075,7 +1075,8 @@ def remote_control_argv(argv) -> list:
 
 def mission_argv(executable: str, agents_json: str, allowed_tools,
                  agent_name: str, prompt: str, display_name: str = "",
-                 session_id: str = "", disallowed_tools=()) -> list:
+                 session_id: str = "", disallowed_tools=(),
+                 model: str = "", effort: str = "", fallback: str = "") -> list:
     """The argv of Lead Agents, the one standing lead session:
     `[executable, "--agents", <json>, "--allowed-tools", <rule>, <rule>, …,
     "--agent", <name>, <prompt>]` — the prompt last, as the fifth bound
@@ -1136,10 +1137,22 @@ def mission_argv(executable: str, agents_json: str, allowed_tools,
     # the trust prompt, where no hook fires, and the pane must still show it
     # so a person can answer. One value, so it cannot swallow the prompt.
     pinned = ["--session-id", str(session_id)] if session_id else []
+    # The role's model, thinking level and fallback family
+    # (`agent_models.ROLE_TABLE`): each flag takes exactly one value, so none
+    # can swallow the prompt, and all sit before `--agents`. Empty adds
+    # nothing, so a Default argv is byte for byte what it was.
+    chosen = []
+    if model:
+        chosen += ["--model", str(model)]
+    if effort:
+        chosen += ["--effort", str(effort)]
+    if fallback:
+        chosen += ["--fallback-model", str(fallback)]
     return [
         str(executable),
         *named,
         *pinned,
+        *chosen,
         "--agents", str(agents_json),
         "--allowed-tools", *[str(r) for r in rules],
         *denied,
@@ -1506,6 +1519,17 @@ def stacked_title(agent: str, count: int) -> str:
     base = f"Stacked cards {int(count)}"
     agent = str(agent or "").strip()
     return (f"{agent} · {base}" if agent else base)[:40]
+
+
+def with_fallback(argv: list, alias: str) -> list:
+    """`argv` with `--fallback-model <alias>` right after the executable, so a
+    session whose account cannot use its pinned model continues on the older
+    model of the same family. Empty `alias`, an empty argv or a flag already
+    present returns `argv` unchanged; the flag takes one value, so the prompt
+    stays the last element."""
+    if not alias or not argv or "--fallback-model" in argv:
+        return list(argv)
+    return [argv[0], "--fallback-model", str(alias), *argv[1:]]
 
 
 def with_session_name(tool: str, argv: list, name: str) -> list:
