@@ -6467,7 +6467,7 @@ class BoardVerbsMixin:
         # Which Claude account the session runs on, chosen now — a card that
         # waited in the queue chooses with this instant's readings
         # (`docs/launch-accounts.md`). Claude only; `""` while the switch is
-        # off, and then the argv is untouched.
+        # off, and then the argv gets no account lead, only Remote Control.
         argv, run_account = await self._account_wrap(
             card["tool"], argv, ceiling=account_ceiling,
             unknown_holds=account_ceiling is not None,
