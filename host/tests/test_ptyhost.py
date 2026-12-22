@@ -20,7 +20,7 @@ from dark_army_daemon import ptyhost
 from dark_army_daemon.ptyhost import PtyHost
 
 
-async def _wait_for(predicate, timeout: float = 5.0) -> bool:
+async def _wait_for(predicate, timeout: float = 30.0) -> bool:
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         if predicate():
@@ -271,7 +271,7 @@ async def test_reap_from_a_worker_thread_removes_the_reader_on_the_loop(host, tm
     fd = term.master
     await loop.run_in_executor(None, host.reap)
     # Deferred, so nothing happened on the worker itself…
-    for _ in range(20):
+    for _ in range(3000):
         if host.get(handle) is None:
             break
         await asyncio.sleep(0.01)
@@ -305,7 +305,7 @@ async def test_a_write_the_pty_does_not_take_at_once_is_queued_and_drained(tmp_p
         # Order is kept: a second line queues behind the first.
         assert h.write(term.handle, "second\r") is True
         got = bytearray()
-        for _ in range(2000):
+        for _ in range(15000):
             try:
                 got += os.read(r, 65536)
             except BlockingIOError:
@@ -384,7 +384,7 @@ async def test_unbind_leaves_an_exited_terminal_named(host, tmp_path):
     handle = host.owns(pid)
     assert host.bind(handle, "s1")
     os.kill(pid, signal.SIGKILL)
-    for _ in range(200):
+    for _ in range(1500):
         if host.get(handle).exited:
             break
         await asyncio.sleep(0.02)

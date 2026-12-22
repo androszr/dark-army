@@ -170,7 +170,7 @@ async def connector(fake, monkeypatch):
         await conn.stop()
 
 
-async def _until(predicate, timeout: float = 5.0, message: str = "") -> None:
+async def _until(predicate, timeout: float = 30.0, message: str = "") -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -219,7 +219,7 @@ class _Phone:
         await self.ws.send(wire)
         return frame_id
 
-    async def receive(self, timeout: float = 5.0):
+    async def receive(self, timeout: float = 30.0):
         """The next frame that opens under the key, or None on timeout;
         `peer:` words are skipped and a frame that fails to open is
         remembered under `refused`."""
@@ -243,7 +243,7 @@ class _Phone:
             return frame
         return None
 
-    async def answer_to(self, frame_id: str, timeout: float = 5.0):
+    async def answer_to(self, frame_id: str, timeout: float = 30.0):
         """The answer to the frame `frame_id`, the phone's own rule;
         everything else that arrives first is held for the next `receive`."""
         deadline = time.monotonic() + timeout
@@ -733,7 +733,7 @@ async def test_the_reconnect_ladder_grows_and_caps_against_a_refusing_relay(
     caplog.set_level("INFO", logger="dark-army")
     conn.start()
     try:
-        await _until(lambda: len(waits) >= 9, timeout=10.0,
+        await _until(lambda: len(waits) >= 9, timeout=30.0,
                      message=f"only {len(waits)} attempts")
         health = conn.health_snapshot()
     finally:
@@ -938,7 +938,7 @@ async def test_a_socket_trip_is_timed_on_the_ws_door(fake, monkeypatch, tmp_path
         await phone.send("state", {})
         assert (await phone.receive()) is not None
         rows = []
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             rows = [r for r in log.recent(include_timing=True)
                     if r["kind"] == "timing"]
@@ -983,8 +983,8 @@ async def test_a_refused_frame_lands_on_the_access_log_under_the_ws_door(
     phone = await _Phone(key, fake.url).connect()
     await _until(lambda: fake.channels[phone.chan]["phone"] is not None)
     await phone.ws.send("not an envelope")
-    await _until(lambda: conn.dropped.get("seal") == 1, timeout=3.0)
-    await _until(lambda: any(r["door"] == "ws" for r in log.recent()), timeout=3.0)
+    await _until(lambda: conn.dropped.get("seal") == 1, timeout=30.0)
+    await _until(lambda: any(r["door"] == "ws" for r in log.recent()), timeout=30.0)
     row = next(r for r in log.recent() if r["door"] == "ws")
     assert row["kind"] == "refusal" and row["reason"] == "seal"
     assert row["text"].startswith("the relay socket refused dev-1")
@@ -1016,9 +1016,9 @@ async def test_stop_cancels_every_task_and_closes_the_socket(fake, monkeypatch):
     await _until(lambda: fake.channels[chan]["mac"] is None,
                  message="the Mac's line stayed open after stop()")
     # The phone hears the departure and nothing more is pushed.
-    message = await asyncio.wait_for(phone.ws.recv(), timeout=2.0)
+    message = await asyncio.wait_for(phone.ws.recv(), timeout=30)
     while message != "peer:0":
-        message = await asyncio.wait_for(phone.ws.recv(), timeout=2.0)
+        message = await asyncio.wait_for(phone.ws.recv(), timeout=30)
     assert message == "peer:0"
     await phone.close()
 

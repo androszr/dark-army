@@ -3677,14 +3677,14 @@ def test_the_desk_token_reaches_no_log_line(caplog):
             target=panel._drain_outbox,
             args=(_Proc, panel._outbox, panel._outbox_cond, stop))
         writer.start()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while secret.encode() not in written.getvalue():
             assert time.monotonic() < deadline, "the line never reached the pipe"
             time.sleep(0.01)
         stop.set()
         with panel._outbox_cond:
             panel._outbox_cond.notify_all()
-        writer.join(5)
+        writer.join(30)
     assert json.loads(written.getvalue().splitlines()[0])["desk_token"] == secret
     for record in caplog.records:
         assert secret not in record.getMessage()

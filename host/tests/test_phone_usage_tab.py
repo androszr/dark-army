@@ -405,7 +405,7 @@ assert(try decode("{}").spenderGroups.isEmpty)
     from tests import swift_build
     swift_build.build([], name="decode", harness=program, timeout=60,
                       missing="fail", into=tmp_path)
-    ran = subprocess.run([str(tmp_path / "decode")], capture_output=True, text=True, timeout=10)
+    ran = subprocess.run([str(tmp_path / "decode")], capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
 
 

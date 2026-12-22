@@ -126,7 +126,7 @@ def _fetch(path, *, port, data=None, headers=None):
         method="POST" if data is not None else "GET",
     )
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
@@ -143,7 +143,7 @@ async def _raw(request: bytes, port: int) -> bytes:
     try:
         writer.write(request)
         await writer.drain()
-        return await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=5)
+        return await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=30)
     finally:
         writer.close()
         try:

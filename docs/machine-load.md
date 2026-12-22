@@ -126,6 +126,12 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
   else.
+- **Reviews.** A Review & merge helper runs small covering files while it
+  fixes, then each whole suite once on its last commit, through this queue
+  (`dispatch.REVIEW_TEST_ORDERS`, `docs/card-worktrees.md`, *Review & merge*).
+  Exit 75 there means run it again, and stop after a third. The orders reach a
+  review once the app is rebuilt and restarted; one already running keeps the
+  orders it opened with.
 - **Small runs do not queue.** A card's `pytest-touched` run (the touched files
   and the guard set, `docs/ship-efficiency.md`, *One full run per card*) takes
   four workers and no suite lock: targeted runs were never queued, waiting cost

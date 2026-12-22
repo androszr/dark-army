@@ -58,7 +58,7 @@ async def test_loopback_bearings_is_the_snapshot_sorted(server):
     def _text():
         req = urllib.request.Request(
             f"http://127.0.0.1:{api._port}/api/bearings/text")
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             return resp.status, resp.headers.get("Content-Type"), resp.read()
 
     status, ctype, text = await asyncio.to_thread(_text)

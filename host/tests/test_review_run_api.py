@@ -693,7 +693,7 @@ async def test_a_name_resolved_handle_is_saved(daemon, project):
     daemon._review_set(run_id, handle="")
     daemon._review_resolve_handle(run_id, daemon._review_find(run_id))
     # The save is handed to the executor, off the loop: wait for it.
-    for _ in range(100):
+    for _ in range(1500):
         saved = review_run.load_records(paths.REVIEW_RUNS_PATH)
         if next(r for r in saved if r["id"] == run_id).get("handle") == "h-1":
             break

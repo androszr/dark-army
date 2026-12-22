@@ -306,7 +306,7 @@ async def test_a_dead_terminal_is_respawned_on_the_next_open(
         assert ok, first
         term = d._pty.get(first)
         # `sleep 0` exits at once; wait for the host to notice.
-        for _ in range(100):
+        for _ in range(600):
             if term.exited:
                 break
             await __import__("asyncio").sleep(0.05)

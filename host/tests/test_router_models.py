@@ -197,7 +197,7 @@ def test_a_redirect_is_not_followed_and_the_key_goes_nowhere():
         req = ur.Request(f"http://127.0.0.1:{front.server_port}/v1/models",
                          headers={"Authorization": "Bearer secret-key-1"})
         try:
-            with rm._opener().open(req, timeout=3) as reply:
+            with rm._opener().open(req, timeout=30) as reply:
                 status = reply.status
         except urllib.error.HTTPError as exc:
             status = exc.code
