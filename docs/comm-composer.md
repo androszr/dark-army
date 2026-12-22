@@ -370,7 +370,9 @@ Mac and the phone and restated by the host's `chief.STATUS_LINE` and
 then commit on main, rebuild and restart."; Leads? "Are any Lead Agents
 stuck or idle? Say which, why, and give idle ones queued work."; Lineup
 "List the queue and what each Lead Agent is working on, in priority
-order." Status & next asks for at most twelve lines, the Bearings Tally
+order." Fix it is the person's own words, but the Chief Agent never writes
+code: his brief reads it as a "just fix it" and hands it to Lead Agents
+through a card. Status & next asks for at most twelve lines, the Bearings Tally
 line first, what needs the person next, and up to three next steps filed in
 the person's question queue (`dark_army_queue_ask`, lane next) rather than
 a pop-up question. The Tally counts cards: an In progress card whose session
