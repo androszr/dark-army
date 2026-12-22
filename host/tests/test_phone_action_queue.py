@@ -1553,6 +1553,14 @@ def test_the_sender_and_the_direct_press_hold_those_rules():
     assert body.count("await refreshBeforePartial(") == 2
 
 
+def test_a_group_names_its_questions_before_face_id_is_asked():
+    body = _block(_text("Client.swift"), "    func enqueue(action: String", 3200)
+    assert body.index("let atTap = snapshot") \
+        < body.index("RemoteAuth.shared.authorize()") \
+        < body.index("ReceiptLedger.queueBaseline(")
+    assert "fields: fields, in: atTap)" in body
+
+
 def test_a_discarded_group_press_is_not_sent_after_the_read():
     check = _block(_text("Client.swift"), "private func readyQueueGroup(", 900)
     read = check.index("await refreshAfterWrite()")

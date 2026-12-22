@@ -1556,6 +1556,8 @@ final class PhoneClient: ObservableObject {
                                    fields: fields, in: receipts.receipts) {
             return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
         }
+        // Read before Face ID: a check-in may land while its sheet is up.
+        let atTap = snapshot
         if knowsItIsAway {
             guard await RemoteAuth.shared.authorize() else {
                 return PhoneActionResult(ok: false,
@@ -1581,7 +1583,7 @@ final class PhoneClient: ObservableObject {
         effect = Self.reviewAndMergeBaseline(effect, in: snapshot)
         // A queue group names the items the person saw it cover.
         effect = ReceiptLedger.queueBaseline(effect, action: action,
-                                             fields: fields, in: snapshot)
+                                             fields: fields, in: atTap)
         // A row verb pressed on a row that is already out of the live
         // buckets (a Hide or Close offered on a finished row) is judged by
         // the row leaving every list: `.rowGone` would read as landed on
