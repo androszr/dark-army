@@ -73,13 +73,23 @@ final class BoardPinnedProjectsTests: XCTestCase {
         window.layoutIfNeeded()
     }
 
+    /// Runs the loop until `done` holds. The bound is only for a failure, so
+    /// a slow CI runner gets the time it needs; the caller asserts after.
+    private func wait(in window: UIWindow, upTo seconds: TimeInterval = 15,
+                      until done: () -> Bool) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !done() && Date() < deadline { settle(window, for: 0.05) }
+    }
+
     private func board(_ snapshot: Snapshot, choice: PhoneProjectChoice) throws -> UIWindow {
         let client = PhoneClient()
         client.snapshot = snapshot
-        return try window(BoardView(client: client, outbox: OutboxStore())
+        let window = try window(BoardView(client: client, outbox: OutboxStore())
             .environmentObject(PhoneSheetRouter())
             .environmentObject(choice)
             .environment(\.dynamicTypeSize, .large))
+        wait(in: window) { (try? strip(in: window)) != nil }
+        return window
     }
 
     private func scrollViews(in view: UIView) -> [UIScrollView] {
@@ -113,6 +123,7 @@ final class BoardPinnedProjectsTests: XCTestCase {
             list.setContentOffset(CGPoint(x: 0, y: end(of: list)), animated: false)
             settle(window, for: 0.2)
         }
+        wait(in: window) { list.contentOffset.y > 500 }
     }
 
     // MARK: - Height
@@ -166,7 +177,9 @@ final class BoardPinnedProjectsTests: XCTestCase {
         XCTAssertGreaterThan(list.contentOffset.y, 500)
 
         choice.name = "beta"
-        settle(window, for: 1)
+        wait(in: window) { abs(list.contentOffset.y - top) <= 1 }
+        // And it stays there once the shorter list is laid out.
+        settle(window)
 
         XCTAssertEqual(list.contentOffset.y, top, accuracy: 1)
         XCTAssertLessThanOrEqual(list.contentOffset.y, max(top, end(of: list)) + 1)
@@ -180,7 +193,9 @@ final class BoardPinnedProjectsTests: XCTestCase {
     func testTheChosenChipIsScrolledIntoView() throws {
         let window = try board(snapshot(projects: many, cards: [("project-00", 1)]),
                                choice: choice("project-14"))
-        XCTAssertGreaterThan(try strip(in: window).contentOffset.x, 1)
+        let strip = try strip(in: window)
+        wait(in: window) { strip.contentOffset.x > 1 }
+        XCTAssertGreaterThan(strip.contentOffset.x, 1)
     }
 
     func testAChipAlreadyOnScreenDoesNotMove() throws {
@@ -195,7 +210,8 @@ final class BoardPinnedProjectsTests: XCTestCase {
                                choice: choice)
         XCTAssertEqual(try strip(in: window).contentOffset.x, 0, accuracy: 0.5)
         choice.name = "project-14"
-        settle(window)
-        XCTAssertGreaterThan(try strip(in: window).contentOffset.x, 1)
+        let strip = try strip(in: window)
+        wait(in: window) { strip.contentOffset.x > 1 }
+        XCTAssertGreaterThan(strip.contentOffset.x, 1)
     }
 }
