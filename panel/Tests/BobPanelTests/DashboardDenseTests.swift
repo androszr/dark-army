@@ -198,7 +198,10 @@ final class DashboardDenseTests: XCTestCase {
             Color.clear.frame(height: 10)
             Color.clear.frame(height: 10)
         }
-        XCTAssertEqual(NSHostingView(rootView: row.fixedSize()).fittingSize.width, 732)
+        XCTAssertEqual(NSHostingView(rootView: row.fixedSize()).fittingSize.width, 744)
+        let least = DashboardDense.thirds(DashboardDense.thirdsMinWidth)
+        XCTAssertGreaterThanOrEqual(least.machine, DashboardDense.machineMinWidth)
+        XCTAssertGreaterThanOrEqual(least.third, DashboardDense.boxMinWidth)
     }
 
     private static let history: VitalsHistory = {
