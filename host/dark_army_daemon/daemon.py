@@ -68,6 +68,7 @@ from . import event_log
 from . import fleet_map
 from . import grok_events
 from . import prompt_dialogs
+from . import steering
 from . import grok_leader
 from . import grok_roster
 from . import history
@@ -1346,6 +1347,39 @@ def _dialog_has_summary(questions: list) -> bool:
 # standing on "Ready to submit your answers?" while the row stayed `waiting`
 # and both surfaces offered the same tick boxes again.
 MULTI_SELECT_SUBMIT_KEYS = ("\x1b[A", "\x1b[6~", "\x1b[6~", "\x1b[B", "\r")
+
+# An answer in the person's own words (21 Dec 2026): the one-question
+# pick-one dialog's free-text row ("Type something else" on 2.1.352). Its key
+# handler is a compiled binary that was not read, so the burst models no key
+# sequence for it: it steps Down and reads the hosted screen after every step
+# (`prompt_dialogs.claude_own_words_row`). Three rules, each learnt the hard
+# way elsewhere in this file. **No digit is ever used to reach the row**: on
+# the pick-one widget a digit selects *and submits*, and what an `N+1` digit
+# does on the free-text row was not read. **Escape is never sent**: it
+# cancels his turn. **The words are typed only once the screen shows the row
+# focused and empty**, and the Enter follows only once the screen shows them
+# in that row.
+OWN_WORDS_STEP_KEY = "\x1b[B"
+OWN_WORDS_SUBMIT_KEYS = ("\r",)
+OWN_WORDS_MAX_CHARS = 500
+OWN_WORDS_SCREEN_WAIT_SECONDS = 1.0
+OWN_WORDS_SCREEN_POLL_SECONDS = 0.05
+OWN_WORDS_EMPTY_REFUSAL = "Type your answer first — nothing was typed."
+OWN_WORDS_ONE_LINE_REFUSAL = ("Your answer has to be one line of plain text "
+                              "\u2014 nothing was typed.")
+OWN_WORDS_TOO_LONG_REFUSAL = (f"That answer is longer than {OWN_WORDS_MAX_CHARS} "
+                              "characters \u2014 shorten it; nothing was typed.")
+OWN_WORDS_SHAPE_REFUSAL = ("Only a single pick-one question can be answered in "
+                           "your own words from here \u2014 answer it in the "
+                           "terminal.")
+OWN_WORDS_PROVIDER_REFUSAL = ("Only a Claude Code question can be answered in "
+                              "your own words from here \u2014 answer it in the "
+                              "terminal.")
+OWN_WORDS_ROW_NOT_SHOWN_REFUSAL = ("The terminal is not showing the question's "
+                                   "own-words row Dark Army expected \u2014 "
+                                   "nothing was typed; answer it there.")
+OWN_WORDS_NOT_SENT_REFUSAL = ("Your words are in the question's box but were "
+                              "not sent \u2014 finish it in the terminal.")
 
 # The removal reasons that mean the session is *gone*, as opposed to merely
 # dropped from our bookkeeping. Only these stamp `_grok_ended` — see
@@ -6063,7 +6097,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         return True, ""
 
     async def answer_question(self, session_id: str, question_id: str,
-                              option_index: int) -> tuple[bool, str]:
+                              option_index: int,
+                              other_text: str = "") -> tuple[bool, str]:
         """Choose an option of the `AskUserQuestion` this session is stopped on.
 
         The channel cannot carry this — a pushed event queues *behind* the very
@@ -6081,12 +6116,39 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         moment the transcript carries its `tool_result` — which is the only
         proof the choice actually landed.
         """
-        return await self._steer(
-            "answer", session_id,
-            {"question_id": question_id, "option_index": option_index})
+        payload = {"question_id": question_id, "option_index": option_index}
+        if other_text:
+            # The person's own words, typed into the dialog's free-text row
+            # (`OWN_WORDS_*`). Only present when given, so every existing
+            # steering row and replay keeps its shape.
+            payload["other_text"] = other_text
+        return await self._steer("answer", session_id, payload)
+
+    def _own_words_refused(self, other_text: str, detail: str) -> tuple[bool, str]:
+        """A refusal of an own-words answer, counted once (no words)."""
+        if other_text:
+            self._track_own_words("refused", other_text)
+        return False, detail
+
+    def _track_own_words(self, outcome: str, text: str) -> None:
+        """`question_answered_own_words`: the outcome and a length bucket,
+        never the words, a question id or a session id. The property is
+        `door`, not `source`: `Analytics.track` stamps its own `source`."""
+        size = len(text or "")
+        try:
+            self.analytics().track("question_answered_own_words", {
+                "door": steering.CALLER.get().source,
+                "outcome": outcome,
+                "chars_bucket": ("lt_50" if size < 50
+                                 else "lt_200" if size < 200 else "gte_200"),
+            })
+        except Exception:  # pragma: no cover - a count never breaks a press
+            logger.debug("question_answered_own_words not counted",
+                         exc_info=True)
 
     async def _answer_question_now(self, session_id: str, question_id: str,
-                                   option_index: int) -> tuple[bool, str]:
+                                   option_index: int,
+                                   other_text: str = "") -> tuple[bool, str]:
         """The body of `answer_question`, run in the session's steering lane at its turn."""
         # One burst per session at a time — the batch verb's own rule, and it
         # has to hold across both verbs or it holds for neither: a singular
@@ -6094,15 +6156,17 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # in flight would interleave a digit and an Enter into the middle of
         # somebody else's answer on the same input line.
         if session_id in self._answering:
-            return False, ("Already typing an answer into that session — "
-                           "wait for it to finish.")
+            return self._own_words_refused(other_text, (
+                "Already typing an answer into that session — "
+                "wait for it to finish."))
         if session_id in self._prompts_by_session():
             # Same trap `wrap_up_session` and `_flush_auto_compacts` document,
             # and worse here: a relayed tool-approval dialog owns the input
             # line, and our Enter would confirm the *permission* dialog's
             # highlighted choice instead of ours.
-            return False, ("That session is waiting on a permission prompt — "
-                           "answer it first.")
+            return self._own_words_refused(other_text, (
+                "That session is waiting on a permission prompt — "
+                "answer it first."))
 
         # And the state at the instant of the act, which is the house rule for
         # every verb here that reaches into a session: `stop_session` re-checks
@@ -6134,11 +6198,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # `permission` branch never creates one — a late verb must not act
         # on a session that has ended.
         if not self._session_waiting_on_question(session_id):
-            return False, "That session is no longer waiting on a question."
+            return self._own_words_refused(
+                other_text, "That session is no longer waiting on a question.")
 
         q = self._questions.get(session_id)
         if not q:
-            return False, "That session is not waiting on a question."
+            return self._own_words_refused(
+                other_text, "That session is not waiting on a question.")
         # A dialog of several questions advances on each answer, so answering
         # just one leaves the rest standing on the terminal with nothing
         # saying so — the half-answer is refused in words instead. Only an
@@ -6146,9 +6212,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # batch verb.
         held_count = len(q.get("questions") or [])
         if held_count > 1:
-            return False, (f"This dialog asks {held_count} questions — answer "
-                           "them together (update Dark Army's panel or phone if you "
-                           "see no way to).")
+            return self._own_words_refused(other_text, (
+                f"This dialog asks {held_count} questions — answer "
+                "them together (update Dark Army's panel or phone if you "
+                "see no way to)."))
         # Matched on the tool_use id, so a verdict aimed at a question the
         # terminal already dealt with misses rather than landing on its
         # successor — the argument `answer_permission` makes for `request_id`.
@@ -6156,7 +6223,24 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # transcript that carried no id, must not be locked out.
         held_id = str(q.get("id") or "")
         if question_id and held_id and question_id != held_id:
-            return False, "That question has already been answered."
+            return self._own_words_refused(
+                other_text, "That question has already been answered.")
+        if other_text:
+            checked = self._own_words_checked(session_id, q, other_text)
+            if isinstance(checked, str):
+                return self._own_words_refused(other_text, checked)
+            q_first, text = checked
+            pid = None
+            st = self._session_states.get(session_id)
+            if st:
+                pid = self._ensure_session_pid(session_id, st)
+            if pid is None:
+                pid = self._roster_pid(session_id)
+            if not pid:
+                return self._own_words_refused(
+                    other_text, "No PID on record for this session.")
+            return await self._type_answer_burst(
+                session_id, pid, [q_first], [[]], other_text=text)
         options = q.get("options") or []
         # `< 9` because the digit keys are the whole route: only options 1–9
         # are reachable. A guard rather than a limit — MAX_OPTIONS is 4.
@@ -6183,6 +6267,30 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         q_first = listed[0] if listed else q
         return await self._type_answer_burst(
             session_id, pid, [q_first], [[option_index]])
+
+    def _own_words_checked(self, session_id: str, q: dict, other_text: str):
+        """`_answer_question_now`'s own-words guards, after its shared ones:
+        a refusal sentence, or `(the held question, the stripped words)`.
+        Pure judgement; the typing is `_type_answer_burst`'s."""
+        text = other_text.strip()
+        if not text:
+            return OWN_WORDS_EMPTY_REFUSAL
+        # Refused, never stripped: a silent strip changes what the person
+        # said (`message_card`'s and `TERMINAL_CONTROL_REFUSAL`'s house rule).
+        if any(ord(c) < 32 or ord(c) == 127 for c in text):
+            return OWN_WORDS_ONE_LINE_REFUSAL
+        if len(text) > OWN_WORDS_MAX_CHARS:
+            return OWN_WORDS_TOO_LONG_REFUSAL
+        if self._session_provider(session_id) in ("grok", "codex"):
+            return OWN_WORDS_PROVIDER_REFUSAL
+        listed = [item for item in (q.get("questions") or [])
+                  if isinstance(item, dict)]
+        q_first = listed[0] if listed else q
+        if (q_first.get("multi_select") is True
+                or q_first.get("has_preview") is True
+                or not (q_first.get("options") or [])):
+            return OWN_WORDS_SHAPE_REFUSAL
+        return q_first, text
 
     async def answer_questions(self, session_id: str, question_id: str,
                                option_indexes: list) -> tuple[bool, str]:
@@ -6313,7 +6421,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         return await self._type_answer_burst(session_id, pid, questions, groups)
 
     async def _type_answer_burst(self, session_id: str, pid: int,
-                                 questions: list, groups: list
+                                 questions: list, groups: list,
+                                 *, other_text: str = ""
                                  ) -> tuple[bool, str]:
         """Type one validated answer burst into the session's terminal.
 
@@ -6338,9 +6447,89 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         burst_intent = await self._journal_intent(
             await self._journal_begin("answer_burst", session_id),
             "answer_burst", session_id, "type",
-            {"session_id": session_id, "questions": len(questions)})
+            {"session_id": session_id, "questions": len(questions),
+             **({"own_words": True} if other_text else {})})
         burst_outcome, burst_reached = "failed", 0
+        own_outcome = "failed"
         try:
+            if other_text:
+                # The person's own words, typed into the free-text row. See
+                # `OWN_WORDS_*`: Down steps confirmed on the hosted screen,
+                # never a digit, never Escape; the words only once the row
+                # reads focused and empty; the Enter only once they show.
+                # The words never reach the journal, a capture or a count.
+                options = questions[0].get("options") or []
+                handle = self._pty_handle_for(session_id)
+                screen = self._pty.screen(handle) if handle else None
+                reading = (prompt_dialogs.claude_own_words_row(screen.text())
+                           if screen is not None else None)
+                if reading is None:
+                    own_outcome = "row_not_shown"
+                    return False, OWN_WORDS_ROW_NOT_SHOWN_REFUSAL
+                steps = 0
+                while reading is False and steps < len(options) + 2:
+                    if steps:
+                        await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                    result = await session_io.send_text(
+                        pid, "", OWN_WORDS_STEP_KEY, newline=False)
+                    if not (result and result.get("sent")):
+                        return False, (_typed_nothing_refusal(result)
+                                       or NO_TYPING_WINDOW_REFUSAL)
+                    steps += 1
+                    waited = 0.0
+                    while waited < OWN_WORDS_SCREEN_WAIT_SECONDS:
+                        await asyncio.sleep(OWN_WORDS_SCREEN_POLL_SECONDS)
+                        waited += OWN_WORDS_SCREEN_POLL_SECONDS
+                        now = prompt_dialogs.claude_own_words_row(screen.text())
+                        if now is not False:
+                            reading = now
+                            break
+                if reading is not True:
+                    own_outcome = "row_not_shown"
+                    return False, OWN_WORDS_ROW_NOT_SHOWN_REFUSAL
+                for start in range(0, len(other_text), TERMINAL_WRITE_CHUNK):
+                    if start:
+                        await asyncio.sleep(TERMINAL_WRITE_CHUNK_GAP_SECONDS)
+                    result = await session_io.send_text(
+                        pid, "", other_text[start:start + TERMINAL_WRITE_CHUNK],
+                        newline=False)
+                    if not (result and result.get("sent")):
+                        return False, (_typed_nothing_refusal(result)
+                                       or NO_TYPING_WINDOW_REFUSAL)
+                shown = False
+                waited = 0.0
+                while True:
+                    if prompt_dialogs.claude_own_words_typed(
+                            screen.text(), other_text):
+                        shown = True
+                        break
+                    if waited >= OWN_WORDS_SCREEN_WAIT_SECONDS:
+                        break
+                    await asyncio.sleep(OWN_WORDS_SCREEN_POLL_SECONDS)
+                    waited += OWN_WORDS_SCREEN_POLL_SECONDS
+                if not shown:
+                    own_outcome = "not_sent"
+                    return False, OWN_WORDS_NOT_SENT_REFUSAL
+                for keystroke in OWN_WORDS_SUBMIT_KEYS:
+                    await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                    result = await session_io.send_text(
+                        pid, "", keystroke, newline=False)
+                    if not (result and result.get("sent")):
+                        own_outcome = "not_sent"
+                        return False, OWN_WORDS_NOT_SENT_REFUSAL
+                own_outcome = "typed"
+                burst_outcome, burst_reached = "typed", 1
+                if capture is not None:
+                    capture.submit("finish", "question:" + session_id,
+                                   "delivered_unconfirmed",
+                                   "Answer sent in the person's own words",
+                                   "keystrokes delivered; execution not confirmed",
+                                   episode_id=episode_id or "missing")
+                logger.info("Answered a question on %s in the person's own "
+                            "words via %s", session_id[:12],
+                            result.get("terminalName")
+                            or result.get("matchedBy") or "terminal")
+                return True, ""
             # `reached` counts the questions whose first digit landed: on a
             # later failure inside that question the terminal is on it and
             # the count says so; on a first-digit failure the previous
@@ -6406,6 +6595,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             burst_outcome, burst_reached = "typed", reached
         finally:
             self._answering.discard(session_id)
+            if other_text:
+                self._track_own_words(own_outcome, other_text)
             await self._journal_result(burst_intent, burst_outcome, "",
                                        {"reached": burst_reached})
 

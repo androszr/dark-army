@@ -2517,9 +2517,16 @@ dictates into the field): `MicButton`'s `onHoldEnd` runs
 `ChiefTalkRules.afterRelease` (`VoiceAskRules.swift`, Foundation only): empty
 does nothing; a line while one of his questions is open picks the matching
 option of a single pick-one question with `CommChat.spokenPick` (the same
-`answer_question` post `AnswerBox` makes) or stays in the field with
-`keepLine`; otherwise it is sent. The daemon refuses a typed line while a
-question is open, so voice never types then. **The control** `ChiefTalkControl`
+`answer_question` post `AnswerBox` makes) or, matching none, answers it in
+the person's own words (`.other`, `AnswerBox.answerInOwnWords`: `other_text`,
+no `option_index`); an ask with no pickable options stays in the field with
+`keepLine`; otherwise it is sent. A line typed in the composer while one
+single pick-one question is open takes the same route
+(`CommChat.answersInOwnWords`; the placeholder reads
+`CommChat.ownWordsPlaceholder`); photos staged keep the typed route, which the
+daemon refuses. The daemon refuses a typed line while a question is open, so
+voice never types then (`docs/transport-contract.md`, *An answer may be the
+person's own words*). **The control** `ChiefTalkControl`
 (iOS 18, Control Center, Lock Screen, Action button) and **the widget**
 `ChiefTalkWidget` (`.accessoryCircular`, `.systemSmall`, one never-reloading
 entry, no network, no note read) open `bobphone://chief?talk=1`

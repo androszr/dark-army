@@ -82,7 +82,7 @@ COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge"
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
-TALK_OUTCOMES = ("sent", "picked", "empty", "refused")
+TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
@@ -236,7 +236,7 @@ PANEL_EVENTS: dict = {
                             "kind": _set(("question", "permission")), "chief": bool,
                             "lead": _set(("text", "thinking", "none"))},
     # One hold of the Chief Agent's chat mic on the Mac.
-    "comm_mic_used": {"outcome": _set(("sent", "picked", "kept", "empty", "refused"))},
+    "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
     # The Chief Agent's reply read aloud after a spoken line, one per armed
     # line when it ends (`plans/2026-12-21-chief-replies-read-aloud.md`).
     "reply_spoken": {"surface": _set(("bubble", "chat")),

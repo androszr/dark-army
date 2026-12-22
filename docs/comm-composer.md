@@ -173,8 +173,10 @@ reads `fetchChief()` (his tab from `ProjectRailRules.chiefTab`, his row's
 `questionList`), opens him once per hold with `chiefOpen()` when he is closed,
 and types into his session. While one of his questions is open nothing is
 typed (`TERMINAL_QUESTION_REFUSAL`): `CommChat.spokenPick` picks a matching
-option through `answer_question` (outcome `picked`), else the hold ends refused
-in `TalkRules.askingLine(.chief)` with **Open Chief Agent**
+option through `answer_question` (outcome `picked`), a line matching none of a
+single pick-one question's options answers it in the person's own words
+(`answerQuestionInOwnWords`, outcome `other`), and an ask voice cannot answer
+ends the hold refused in `TalkRules.askingLine(.chief)` with **Open Chief Agent**
 (`.panelOpenComm` with object `"chief"`, routed by `PanelView` to
 `openChiefFromBanner(surface: "talk")`). Off, everything below is as before.
 
@@ -295,13 +297,31 @@ A hold-to-talk microphone (`ChiefTalkButton`, `ChiefTalk.swift`) sits in his
 Mac composer, an AppKit mouseDown / mouseUp probe, one `.clickable()`. It owns
 one `TalkListening` (on device, no network); live words go to the draft; on
 release the three-way `ChiefTalkDecision.after` runs: send through `submit()`,
-pick his open single-choice question's option through `answerQuestion`, or keep
-the words in the field with a line saying why. A multi-question or multi-select
+pick his open single-choice question's option through `answerQuestion`, answer
+it in own words (`.other`, below) or keep the words in the field when the ask is
+one voice cannot answer. A multi-question or multi-select
 ask is never answered by voice. `TalkMic.chatBusy` and the global hold refuse
 each other (one microphone); every end path clears it. Event
-`comm_mic_used {outcome: sent | picked | kept | empty | refused}`, never the
+`comm_mic_used {outcome: sent | picked | other | kept | empty | refused}`, never the
 words. The phone's equivalent is in `docs/phone-contract.md`, *Talk to the Chief
 Agent*.
+
+## Answer in your own words (21 Dec 2026)
+
+While one single pick-one question is open (`CommChat.answersInOwnWords`: one
+question, not multi-select, with options), a line typed in the composer, in the
+Chief Agent's chat or Lead Agents', on the Mac (`MissionChatPane.send`) and the
+phone (`CommView.send`), posts `answer_question` with `other_text` instead of
+`terminal_input`; the placeholder reads `CommChat.ownWordsPlaceholder`. The
+echo, the settle and the restore-on-refusal are the typed route's own. A line
+with a pasted picture or staged photos keeps the typed route, which the daemon
+refuses in words. `terminal_input` never changes meaning: its
+`TERMINAL_QUESTION_REFUSAL` stands. The words stay in the chat as the person's
+line because `conversation.fold_claude` turns a free-text
+`toolUseResult.answers` into a `user` turn (a pick, a multi-select and a
+several-question answer draw none). Daemon side and refusals:
+`docs/transport-contract.md`, *An answer may be the person's own words*. Event
+`question_answered_own_words`, never the words.
 
 ## His replies read aloud (21 Dec 2026)
 
