@@ -144,6 +144,7 @@ from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
+from .daemon_lead_permission import LeadPermissionMixin
 from .daemon_chief_cancel import ChiefCancelMixin
 from .daemon_speed_up import SpeedUpMixin
 from .daemon_review import ReviewVerbsMixin
@@ -994,9 +995,9 @@ ATTACH_AUTHOR_WINDOW_SECONDS = 10 * 60.0
 # every project's queue for ever, which is `board_autostart` off wearing a
 # number's clothes, and two spellings of one switch is not a switch. The
 # **ceiling is 4** because the accepted risk — two agents in one tree — grows
-# pairwise (one chance-pair at 2, six at 4) while `MAX_QUEUED_PER_PROJECT` (8)
-# already says a project's pipeline is meant to fit on a screen; past 4 the
-# dial is asking for a different product. It sits deliberately *above*
+# pairwise (one chance-pair at 2, six at 4), and a longer line
+# (`MAX_QUEUED_PER_PROJECT`) is the answer to more work, not more places; past
+# 4 the dial is asking for a different product. It sits deliberately *above*
 # `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
 # rather than running: slots above that fill one at a time as each card binds,
 # which is the designed shape and not a stall.
@@ -1049,11 +1050,11 @@ def _scout_queue_reason(usage_held: bool, autostart: bool) -> str:
 
 
 #: How many lines of "this one was left alone" one `start_project` reply may
-#: carry before it stops being a report and becomes a log. Eight is
+#: carry before it stops being a report and becomes a log. It is
 #: `MAX_QUEUED_PER_PROJECT`, deliberately: past the point where the queue
 #: itself is full, naming another card by title tells the reader nothing the
 #: tail line does not.
-START_PROJECT_MAX_LINES = 8
+START_PROJECT_MAX_LINES = board.MAX_QUEUED_PER_PROJECT
 
 
 def _start_project_report(started: int, queued: int, already: int,
@@ -1148,8 +1149,11 @@ def _start_batch_report(head_title: str, waiting: int, skips: list) -> str:
     return "\n".join(lines)
 
 
-_ORDINALS = ("first", "second", "third", "fourth",
-             "fifth", "sixth", "seventh", "eighth")
+_ORDINALS = ("first", "second", "third", "fourth", "fifth",
+             "sixth", "seventh", "eighth", "ninth", "tenth",
+             "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth",
+             "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+             "twentieth")
 
 
 def _already_queued_reason(position: int, autostart: bool) -> str:
@@ -1164,7 +1168,7 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
 
     The position is the card's place in the drain's own ordering
     (`board_queue.queue_key`), never a second count: a number the drain will
-    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 8, so the
+    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
     words run out exactly where the queue does; the numeric tail beyond that
     is defensive rather than expected.
     """
@@ -2046,7 +2050,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MergeTripMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
-                ChiefCancelMixin,
+                ChiefCancelMixin, LeadPermissionMixin,
                 HandoffVerbsMixin, SpeedUpMixin):
     def __init__(
         self,
@@ -4120,6 +4124,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
                 self._prompt_submits.get(session_id, 0) + 1)
+            try:
+                self._permission_typed(session_id)
+            except Exception:
+                logger.debug("could not note a typed prompt", exc_info=True)
         if session_id and session_id in self._typed_unconfirmed:
             self._typed_line_fate(event, hook, session_id, msg)
         if ((event == "dismiss" and hook == "UserPromptSubmit")
@@ -13229,15 +13237,23 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return {"available": False, "provider": provider,
                         "reason": conversation.NO_HELPER_REASON}
             path, sidechain = str(helper), True
-        shape = None
+        shape = context = None
         if not sidechain:
-            shape = functools.partial(chat_cards.shape_of,
-                                      context=self._chat_card_context(sid))
+            context = self._chat_card_context(sid)
+            shape = functools.partial(chat_cards.shape_of, context=context)
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
+        page = await loop.run_in_executor(
             None,
             functools.partial(self._conversations.page, provider, path,
                               since, key, sidechain=sidechain, shape=shape))
+        if getattr(context, "fresh", None):
+            # A card the chat had to read: the queue shows its name too.
+            try:
+                await self._publish_board()
+            except Exception:
+                logger.warning("could not publish a chat's card names",
+                               exc_info=True)
+        return page
 
     def _chat_card_context(self, sid: str = "") -> chat_cards.Context:
         """What a card needs beyond the words (`chat_cards`): the board's
@@ -13247,6 +13263,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         executor. Best-effort: without it a card draws plainer."""
         context = chat_cards.Context(reply=self._conversations.reply_containing)
         try:
+            context.names = self._chat_card_names(context.fresh)
             context.cards = [
                 {"id": c.get("id"), "title": c.get("title"),
                  "project": c.get("project")} for c in self._board_cards()]

@@ -89,9 +89,13 @@ enum Theme {
     }
 
     /// Prose scales without a Dynamic Type ceiling, like machine text.
-    static func prose(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+    /// `as:` names the style whose growth the size follows, where the nearest
+    /// one is wrong: a 33pt headline grows like a large title, not like body
+    /// text (`LookType`). Nil is the nearest style, as before.
+    static func prose(_ size: CGFloat, weight: Font.Weight = .regular,
+                      as style: UIFont.TextStyle? = nil) -> Font {
         let size = max(size, typeFloor)
-        let scaled = UIFontMetrics(forTextStyle: textStyle(for: size))
+        let scaled = UIFontMetrics(forTextStyle: style ?? textStyle(for: size))
             .scaledValue(for: size)
         return .system(size: scaled, weight: weight, design: .default)
     }
