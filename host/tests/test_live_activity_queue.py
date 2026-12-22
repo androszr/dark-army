@@ -132,6 +132,20 @@ def test_no_words_reach_the_card():
     assert set(queue) <= set(live_activity.QUEUE_KEYS)
 
 
+def test_no_card_name_reaches_the_card_either(monkeypatch):
+    d = _daemon()
+    title = "Secret card name"
+    d._board_state = {"cards": [{"id": "3751d995" + "a" * 24,
+                                 "title": title}]}
+    d._chief_state()["open_asks"] = [{
+        "id": "1", "question": "Ship 3751d995?", "source": "delegate",
+        "lane": "blocking", "at": 1_700_000_000}]
+    wire = d.chief_asks_snapshot()
+    assert title in wire[0]["question"]
+    queue = live_activity.queue_fields(wire)
+    assert title not in json.dumps(queue) and "3751d995" not in json.dumps(queue)
+
+
 def test_fleet_state_without_a_queue_is_todays_state():
     counts = {"attention": 1, "working": 2, "idle": 3}
     face = live_activity.empty_face(0)

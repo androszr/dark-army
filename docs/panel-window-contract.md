@@ -927,3 +927,14 @@ and the phone's byte-pins.
 - **Dismiss and Dismiss all are phone-only** (`inbox_ack`); the Mac's
   `inbox_dismiss*` verb values stay in `SessionVerb` and `SESSION_VERBS`.
 - Pinned by `test_chief_column_no_needs_you.py`.
+
+## The chat holds still under a reader (22 Dec 2026)
+
+Scrolled up, the window
+is held at the first drawn bubble (`CommChat.firstShown(bubbles:shown:heldFrom:)`)
+and `CommPlaceKeeper` keeps the topmost visible message at its height on screen
+through any layout change, a bar or a queued question above included, by moving
+the chat's own scroll just before the frame is committed. A button over the
+lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them to the
+newest; their own send and a session change go there too
+(`ChatHoldsStillTests`).

@@ -204,6 +204,16 @@ PINNED_MEMBERS: dict[str, frozenset[str]] = {
     "BobPhoneTests/PlanSearchTests.swift": TESTS,
     "BobPhoneTests/RelaySocketTests.swift": TESTS,
     "BobPhoneTests/SheetPresentationTests.swift": TESTS,
+    "BobPhone/Look.swift": APP,
+    "BobPhone/LookRules.swift": APP,
+    "BobPhone/PhoneLook.generated.swift": APP,
+    "BobPhone/LookControls.swift": APP,
+    "BobPhone/LookBars.swift": APP,
+    "BobPhone/LookCards.swift": APP,
+    "BobPhone/LookPress.swift": APP,
+    "BobPhone/NewLookView.swift": APP,
+    "BobPhoneTests/LookRulesTests.swift": TESTS,
+    "BobPhoneTests/LookPicturesTests.swift": TESTS,
 }
 
 # The targets a pinned file must never be compiled into.

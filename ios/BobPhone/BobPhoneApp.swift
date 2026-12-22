@@ -178,6 +178,7 @@ struct BobPhoneApp: App {
                     // pause here and leave the agent blocked until next open.
                     VerdictHold.shared.flush()
                     ChatAnswerHold.shared.flush()
+                    LookPresses.shared.flush()
                     // Strictly before the lock below, which tears the whole
                     // hierarchy down and takes the composer's `@State` with
                     // it. This ordering is the fix; the debounce is comfort.
