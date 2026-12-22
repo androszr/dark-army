@@ -644,7 +644,7 @@ struct PhoneCardDetailView: View {
     private var stage: CardSections.Stage {
         CardSections.stage(column: card.column, linkState: card.linkState,
                            manualCheckDue: card.manualCheckDue,
-                           runActive: card.runActive)
+                           runActive: card.runActive || card.beingWorked == true)
     }
 
     /// What a closed row may say, all of it already on the card.
@@ -1109,7 +1109,8 @@ struct PhoneCardDetailView: View {
     private var statusSection: some View {
         Text(stage == .manualCheck ? CardSections.statusLine
                                    : CardSections.stateWords(
-                                        for: stage, linked: !card.linkState.isEmpty))
+                                        for: stage, linked: !card.linkState.isEmpty,
+                                        working: card.beingWorked != false))
             .font(Theme.Text.meta.mono(.medium))
             .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
             .fixedSize(horizontal: false, vertical: true)
@@ -3078,7 +3079,8 @@ struct PhoneCardDetailView: View {
         CardActionWeight.isPrimary(
             verb, column: card.column, kind: card.kind,
             reviewMergeOffered: showsReviewMerge, fixOffered: showsMergeFix,
-            answerOffered: answerOffered, deleteOffered: card.noWorkDue)
+            answerOffered: answerOffered, deleteOffered: card.noWorkDue,
+            working: card.beingWorked ?? false)
             ? AlarmOutline().asPrimaryVerb() : AlarmOutline(color: Theme.dim)
     }
 
@@ -3384,24 +3386,47 @@ struct PhoneCardDetailView: View {
 
     // MARK: - Done & close
 
-    /// A run that has ended on a card still In progress — the terminal may
-    /// still be open, which is exactly when the band's Done was withheld
-    /// (`isBusy`). Not while a run is working, dispatching or refining:
-    /// closing then would cut work off, not tidy it away.
+    /// A run that has ended on a card still In progress, or whose assistant
+    /// the Mac says has stopped (`being_worked` false; an older Mac says
+    /// nothing, which offers nothing) — the terminal may still be open, which
+    /// is exactly when the band's Done was withheld (`isBusy`). Not while a
+    /// run is working, dispatching or refining: closing then would cut work
+    /// off, not tidy it away.
     private var showsDoneClose: Bool {
         cardIsLive
             && card.column == "in_progress"
-            && stage == .ended
+            && (stage == .ended
+                || (stage == .running
+                    && CardActionWeight.turnOver(beingWorked: card.beingWorked)))
             && card.linkState != "dispatching"
             && card.refineState != "dispatching"
             && card.refineState != "live"
     }
 
+    /// A card that never had a session has no terminal to close. On a live
+    /// link the press closes one, so it arms and the inline pair confirms
+    /// (`CardActionWeight.closeArms`); an ended run stays one press.
+    @ViewBuilder
     private var doneCloseButton: some View {
-        DecryptButton(pressed == .done ? mark : "Done & close") { pressDoneClose() }
+        let bare = card.linkState.isEmpty && card.sessionId.isEmpty
+        if arm.doneClose != nil && pressed != .done
+            && CardActionWeight.closeArms(linkState: card.linkState) {
+            armPair("Done, and close its terminal?", verb: "Done & close",
+                    danger: true) {
+                if arm.confirm(.doneClose, id: card.id) { pressDoneClose() }
+            }
+        } else {
+            DecryptButton(pressed == .done ? mark : (bare ? "Done" : "Done & close")) {
+                if CardActionWeight.closeArms(linkState: card.linkState) {
+                    arm.arm(.doneClose, id: card.id)
+                } else {
+                    pressDoneClose()
+                }
+            }
             .buttonStyle(weighted(.done))
             .disabled(sending)
-            .accessibilityLabel("Mark done and close the terminal")
+            .accessibilityLabel(bare ? "Mark done" : "Mark done and close the terminal")
+        }
     }
 
     /// One press, both halves. With a live terminal it is the fleet's own
@@ -4489,13 +4514,15 @@ enum CardSections {
     /// progress card nobody is working — moved there with the launcher
     /// off, or sent Back and dropped in again — is `.running` by column,
     /// and saying an assistant is working on it would be a lie.
-    static func stateWords(for stage: Stage, linked: Bool) -> String {
+    static func stateWords(for stage: Stage, linked: Bool,
+                           working: Bool = true) -> String {
         switch stage {
         case .prep: return "Not planned yet"
         case .backlog: return "Planned — ready to start"
         case .running:
-            return linked ? "An assistant is working on it"
-                          : "In progress — nobody working on it yet"
+            if !linked { return "In progress — nobody working on it yet" }
+            return working ? "An assistant is working on it"
+                           : "The assistant has stopped — not marked done yet"
         case .manualCheck: return statusLine
         case .ended: return "The run ended — not marked done yet"
         case .done: return "Done"

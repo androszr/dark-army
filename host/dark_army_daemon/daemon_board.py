@@ -1044,6 +1044,9 @@ class BoardVerbsMixin:
             # asked together on every card, and two walks inside one snapshot
             # are two chances to publish a card as lost and working at once.
             mid_turn = self._mid_turn_quiet_ids()
+            # Whose turn is still open, for `being_worked`; None before the
+            # first agents snapshot.
+            open_turns = self._open_turn_ids(self._agents_snapshot_cache)
             thread_counts = self._board.message_counts()
             run_step_counts = self._board.run_step_counts()
             # One reading of every finished run's headline for the whole
@@ -1096,7 +1099,8 @@ class BoardVerbsMixin:
                 run_counts=run_counts, run_ledger=run_ledger,
                 dep_by_id=dep_by_id, dependents=dependents,
                 batch_sizes=batch_sizes, dep_running_ids=dep_running,
-                estimate_pool=estimate_pool, issue_heads=issue_heads)
+                estimate_pool=estimate_pool, issue_heads=issue_heads,
+                open_turns=open_turns)
                 for c in cards]
             for card in cards:
                 card["thread_count"] = int(
@@ -1680,7 +1684,8 @@ class BoardVerbsMixin:
                                     dep_running_ids=_RUNNING_FROM_FRAME,
                                     worktree_cards=None,
                                     estimate_pool=None,
-                                    issue_heads: Optional[dict] = None
+                                    issue_heads: Optional[dict] = None,
+                                    open_turns: Optional[set] = None
                                     ) -> dict:
         """Derived fields the board draws: nickname, closer, queue words.
 
@@ -1754,6 +1759,13 @@ class BoardVerbsMixin:
         sessions = self._claiming_session_ids() if active is None else active
         out["work_active"] = board_queue.holds(out, sessions)
         out["run_active"] = board_queue.run_active(out, sessions)
+        # Whether somebody is still working on it, decided once here and
+        # drawn by both clients. On **every** In progress card as a bool and
+        # on no other, so a client can tell "no" from an older Mac.
+        if str(out.get("column_name") or "") == "in_progress":
+            out["being_worked"] = self._card_being_worked(
+                out, sessions, open_turns,
+                self._mid_turn_quiet_ids() if mid_turn is None else mid_turn)
         # Whether the hand-check note is *somebody's turn yet*. Decided here
         # rather than in the panel for the reason `run_active` is: the panel's
         # own rows call a roster-only stub `running`, so a Swift-side join
@@ -10572,6 +10584,7 @@ class BoardVerbsMixin:
         changed |= self._bind_consults(snapshot, now)
         changed |= self._manual_due_drifted(cards, snapshot, active=active)
         changed |= self._needs_you_drifted(cards, active=active)
+        changed |= self._being_worked_drifted(cards, snapshot, active)
         self._observe_board_outcomes(snapshot, active)
         # After the observers, so the ledgers this reads have just been
         # written: the cent, the minute and the percent that moved on this
@@ -10864,6 +10877,35 @@ class BoardVerbsMixin:
             logger.debug("needs-you drift check failed", exc_info=True)
             return False
 
+    def _being_worked_drifted(self, cards: list, snapshot: dict,
+                              active: Optional[set] = None) -> bool:
+        """Buy a board frame when a turn boundary alone changes `being_worked`.
+
+        `_needs_you_drifted`'s shape, over In progress cards, and compared on
+        the decided bit: comparing states would buy a frame on every tool
+        call. Executor only.
+        """
+        try:
+            if active is None:
+                active = self._claiming_session_ids()
+            open_turns = self._open_turn_ids(snapshot)
+            mid_turn = self._mid_turn_quiet_ids()
+            worked = {}
+            for card in cards:
+                if card.get("column_name") != "in_progress":
+                    continue
+                cid = str(card.get("id") or "")
+                if cid:
+                    worked[cid] = self._card_being_worked(
+                        card, active, open_turns, mid_turn)
+            if worked == self._being_worked_seen:
+                return False
+            self._being_worked_seen = worked
+            return True
+        except Exception:
+            logger.debug("being-worked drift check failed", exc_info=True)
+            return False
+
     def _manual_due_drifted(self, cards: list, snapshot: dict,
                             active: Optional[set] = None) -> bool:
         """Whether any flagged card's `manual_check_due` moved since the last
@@ -11152,6 +11194,44 @@ class BoardVerbsMixin:
             if isinstance(row, dict) and row.get("session_id"):
                 ids.add(row["session_id"])
         return ids
+
+    def _open_turn_ids(self, snapshot) -> Optional[set]:
+        """Every session whose turn is still open, or **None** where no agents
+        snapshot has been built yet. Executor or loop; reads copies."""
+        snapshot = snapshot or {}
+        if not any(k in snapshot for k in
+                   ("running", "waiting", "sleeping", "finished")):
+            return None
+        ids = set(self._board_running_ids(snapshot))
+        for sid, entry in list(self._session_states.items()):
+            state = entry.get("state")
+            if ((state in board_queue.OPEN_TURN_STATES
+                    or (state == "confused" and entry.get("tool_snag")))
+                    and not board_queue.turn_closed(entry)):
+                ids.add(sid)
+        for bucket in ("running", "waiting", "sleeping"):
+            for row in snapshot.get(bucket) or []:
+                if (isinstance(row, dict) and row.get("session_id")
+                        and (row.get("question") or row.get("limit_resume_at"))):
+                    ids.add(row["session_id"])
+        ids |= set(self._prompts_by_session())
+        # Dark Army's own `continue` is in flight: the row no longer names a
+        # time and the state still reads `error` until the prompt lands.
+        policy = self.__dict__.get("_limit_resume")
+        if policy is not None:
+            ids |= {sid for sid in policy.sending()
+                    if (self._session_states.get(sid) or {}).get("state")
+                    == "error"}
+        return ids
+
+    def _card_being_worked(self, card: dict, active: set,
+                           open_turns: Optional[set],
+                           mid_turn: set) -> bool:
+        """`board_queue.being_worked` for one card, for the frame and its
+        drift check alike."""
+        return board_queue.being_worked(
+            card, active=active, open_turns=open_turns, mid_turn=mid_turn,
+            goal_running=goals.goal_running(card))
 
     @staticmethod
     def _card_session_working(card: dict, running_ids: set,

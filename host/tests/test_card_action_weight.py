@@ -38,8 +38,11 @@ STATICS = (
     # (13 Dec 2026) leads an In progress card waiting on a decision.
     # Delete (16 Dec 2026) leads a Prep card whose refinement found nothing to plan.
     "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete }",
-    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false) -> Verb?',
-    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false) -> Bool',
+    'static func primary(column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false, working: Bool = false) -> Verb?',
+    'static func isPrimary(_ verb: Verb, column: String, kind: String = "", reviewMergeOffered: Bool = false, fixOffered: Bool = false, answerOffered: Bool = false, deleteOffered: Bool = false, working: Bool = false) -> Bool',
+    "static func icon(_ verb: Verb) -> String",
+    "static func turnOver(beingWorked: Bool?) -> Bool",
+    "static func closeArms(linkState: String) -> Bool",
 )
 
 #: The table, as the plan states it: column → the verb outlined there.
@@ -68,6 +71,16 @@ TABLE = (
     ("delete:backlog", "start"),
     ("delete:in_progress", "done"),
     ("delete:done", "none"),
+    # `working:<column>` probes a card somebody is still working on: only In
+    # progress hears it, and Done stops being offered as the primary.
+    ("working:prep", "refine"),
+    ("working:backlog", "start"),
+    ("working:in_progress", "none"),
+    ("working:done", "none"),
+    ("working-answer:in_progress", "answer"),
+    ("working:prep:scout", "start"),
+    ("working-delete:prep", "delete"),
+    ("working-delete:in_progress", "none"),
 )
 
 COLUMNS = ("prep", "backlog", "in_progress", "done")
@@ -131,7 +144,10 @@ def test_the_table_by_running_the_rule(tmp_path):
     harness = (
         "import Foundation\n" + block + "\n"
         "for c in CommandLine.arguments.dropFirst() {\n"
-        "    if c.hasPrefix(\"delete:\") {\n"
+        "    if c.hasPrefix(\"working\") {\n"
+        "        let parts = c.split(separator: \":\").map(String.init)\n"
+        "        print(CardActionWeight.primary(column: parts[1], kind: parts.count > 2 ? parts[2] : \"\", answerOffered: parts[0] == \"working-answer\", deleteOffered: parts[0] == \"working-delete\", working: true)?.rawValue ?? \"none\")\n"
+        "    } else if c.hasPrefix(\"delete:\") {\n"
         "        print(CardActionWeight.primary(column: String(c.dropFirst(7)), deleteOffered: true)?.rawValue ?? \"none\")\n"
         "    } else if c.hasPrefix(\"answer:\") {\n"
         "        let rest = c.dropFirst(7).split(separator: \":\", maxSplits: 1)\n"
@@ -159,6 +175,38 @@ def test_the_table_by_running_the_rule(tmp_path):
                          capture_output=True, text=True, timeout=10)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.split() == ["false"] * len(COLUMNS)
+
+
+@pytest.mark.slow
+def test_done_after_a_turn_by_running_the_rule(tmp_path):
+    """A missing field (an older Mac) never offers Done & close on the phone
+    or a header Done on the Mac; only a live link arms the close."""
+    harness = (
+        "import Foundation\n" + _block(_read(RULE), ENUM) + "\n"
+        "let readings: [Bool?] = [nil, true, false]\n"
+        "for r in readings { print(CardActionWeight.turnOver(beingWorked: r)) }\n"
+        "for l in [\"live\", \"ended\", \"\"] { print(CardActionWeight.closeArms(linkState: l)) }\n")
+    executable = tmp_path / "TurnProbe"
+    swift_build.build([], name=executable.name, harness=harness,
+                      harness_name="TurnProbe.swift", timeout=120,
+                      missing="skip", into=executable.parent)
+    ran = subprocess.run([str(executable)], capture_output=True, text=True,
+                         timeout=10)
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.split() == ["false", "false", "true",
+                                  "true", "false", "false"]
+
+
+def test_both_leads_read_the_one_done_rule():
+    sheet = _code(_read(PANEL / "BoardCardSheet.swift"))
+    leads = _block(sheet, "private func doneLeads(_ live: BoardCard) -> Bool {")
+    assert "CardActionWeight.turnOver(beingWorked: live.beingWorked)" in leads
+    phone = _code(_read(ROOT / "ios" / "BobPhone" / "CardDetailView.swift"))
+    shows = _block(phone, "private var showsDoneClose: Bool {")
+    assert "CardActionWeight.turnOver(beingWorked: card.beingWorked)" in shows
+    button = _block(phone, "private var doneCloseButton: some View {")
+    assert button.count("CardActionWeight.closeArms(linkState: card.linkState)") == 2
+    assert "arm.confirm(.doneClose, id: card.id)" in button
 
 
 def test_the_swift_tests_table_it():
@@ -191,7 +239,8 @@ def test_the_panel_face_has_one_outline_site():
     assert ".buttonStyle(.plain)" in helper
     assert ("CardActionWeight.isPrimary(verb, column: card.column, kind: card.kind, "
             "reviewMergeOffered: reviewMergeShown, fixOffered: fixOffered, "
-            "answerOffered: card.decisionDue, deleteOffered: card.noWorkDue)") in " ".join(helper.split())
+            "answerOffered: card.decisionDue, deleteOffered: card.noWorkDue, "
+            "working: card.beingWorked ?? false)") in " ".join(helper.split())
     # Each branch carries its own tracking area; the call sites add none.
     assert helper.count(".clickable(enabled)") == 2
     # F6: sentence-case verbs; HERE became the `Start ▾` split's menu item.

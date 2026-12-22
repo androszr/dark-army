@@ -80,6 +80,9 @@ ARM_SLOTS = (
     "acceptOutcome",
     "requestRevision",
     "decisionAnswer",
+    # Done & close on a live terminal (22 Dec 2026): its own slot, so the
+    # column mover's Done arm never confirms it.
+    "doneClose",
 )
 
 OLDER_MAC = "this Mac cannot take commands from the phone yet"
