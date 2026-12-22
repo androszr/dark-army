@@ -2862,6 +2862,11 @@ final class PhoneClient: ObservableObject {
             ?? StateAnswer()
         if answer.unchanged {
             guard answer.stateDigest == heldStateDigest else {
+                // Overtaken by a newer picture: what is held stands.
+                if PictureOrder.isLate(stamp: answer.generatedAt, token: record.token,
+                                       held: heldOrder, ask: asked) {
+                    return .unchanged
+                }
                 // Only reachable through a bug on either side. Apply nothing
                 // and drop the digest: the next poll asks for the whole
                 // picture.

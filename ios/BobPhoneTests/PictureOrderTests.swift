@@ -102,6 +102,17 @@ final class PictureOrderTests: XCTestCase {
         XCTAssertEqual(client.stateRequestBodyForTests()["digest"] as? String, "d110")
     }
 
+    func testALateShortAnswerDropsNoDigest() {
+        let client = fresh()
+        apply(client, picture(100, listed: true))
+        let early = ask(now(), 100)
+        apply(client, picture(110, listed: false))
+        let short = Data(#"{"unchanged": true, "state_digest": "d100", "generated_at": 105}"#.utf8)
+
+        XCTAssertEqual(apply(client, short, asked: early), .unchanged)
+        XCTAssertEqual(client.stateRequestBodyForTests()["digest"] as? String, "d110")
+    }
+
     func testADismissedRowAndAMovedCardDoNotComeBack() {
         let client = fresh()
         let before = Data(#"{"generated_at": 100, "state_digest": "a", "agents": {"waiting": [{"session_id": "s1"}]}, "board": {"available": true, "cards": [{"id": "c", "title": "c", "column_name": "backlog"}]}}"#.utf8)

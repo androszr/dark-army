@@ -1500,6 +1500,11 @@ extension CommChat {
             guard case .sending(let pick) = states[key] else { return }
             states[key] = refusal.isEmpty ? .sent(pick) : .refused(refusal)
         }
+
+        /// Free a sent card whose answer turned out not to have landed.
+        mutating func reopen(_ key: String) {
+            if case .sent = states[key] { states[key] = nil }
+        }
     }
 
     // MARK: drawing rules

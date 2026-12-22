@@ -103,4 +103,7 @@ def test_the_chat_card_reads_the_record_of_the_answer():
     chat = _read("ChatCardPhoneView.swift")
     assert "ChiefQueueSend.state(" in chat
     assert "ReceiptLedger.queueGoneRefusals.contains(result.detail)" in chat
+    # A sent answer whose record failed offers its options again.
+    assert "if unlanded(key, entry) != nil { holds.reopen(key) }" in chat
+    assert "if let reason = unlanded(key, entry) {" in chat
     assert "PictureOrder" in _read("Client.swift")
