@@ -309,7 +309,10 @@ def _versioned(state, push, ci="", version="0.4.0"):
     (dict(run=_versioned("fixing", "")), "releasing v0.4.0"),
     (dict(run=_versioned("done", "done"), next_version="0.5.0"),
      "released v0.4.0"),
-    (dict(run=_versioned("done", "skipped")), "released v0.4.0"),
+    # Finished without pushing: nothing was released.
+    (dict(run=_versioned("done", "skipped"), next_version="0.4.0"),
+     "next v0.4.0"),
+    (dict(run=_versioned("done", "failed")), ""),
     (dict(run=_versioned("exited", ""), next_version="0.4.0"), "next v0.4.0"),
 ])
 def test_the_version_line(rules_bin, kw, line):
