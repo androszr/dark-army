@@ -272,6 +272,7 @@ struct ChatCardPhoneView: View {
 
     @ViewBuilder
     private func questionBox(key: String, question: String, written: [CommChat.ShapeOption],
+                             cut: Bool = false,
                              entry: CommChat.QueueEntry?, note: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(entry?.question ?? question)
@@ -280,7 +281,7 @@ struct ChatCardPhoneView: View {
                 .fixedSize(horizontal: false, vertical: true)
             switch holds.state(key) {
             case .held(let pick):
-                words("Answering: \(CommChat.optionLabel(pick.label))", Theme.accent)
+                words("Answering: \(pick.label)", Theme.accent)
                 ChatPhoneButton {
                     holds.undo(key)
                     count("question", "undo")
@@ -291,12 +292,12 @@ struct ChatCardPhoneView: View {
                         .frame(minWidth: 44)
                 }
             case .sending(let pick), .sent(let pick):
-                words("\u{2713} \(CommChat.optionLabel(pick.label))", Theme.faint)
+                words("\u{2713} \(pick.label)", Theme.faint)
             case .refused(let refusal):
-                options(key: key, written: written, entry: entry, note: note)
+                options(key: key, written: written, cut: cut, entry: entry, note: note)
                 words(refusal, Theme.attention)
             case nil:
-                options(key: key, written: written, entry: entry, note: note)
+                options(key: key, written: written, cut: cut, entry: entry, note: note)
             }
         }
         // An answered card greys out and keeps the pick.
@@ -311,7 +312,7 @@ struct ChatCardPhoneView: View {
     }
 
     @ViewBuilder
-    private func options(key: String, written: [CommChat.ShapeOption],
+    private func options(key: String, written: [CommChat.ShapeOption], cut: Bool,
                          entry: CommChat.QueueEntry?, note: String) -> some View {
         if let entry {
             ForEach(Array(entry.options.enumerated()), id: \.offset) { index, option in
@@ -320,9 +321,15 @@ struct ChatCardPhoneView: View {
             words(CommChat.otherAnswersLine, Theme.faint)
         } else {
             ForEach(Array(written.enumerated()), id: \.offset) { index, option in
-                words("\(index + 1). \(option.label)\(option.detail.isEmpty ? "" : " \u{2014} \(option.detail)")",
-                      Theme.dim)
+                VStack(alignment: .leading, spacing: 1) {
+                    words("\(index + 1). \(option.label)", Theme.dim)
+                        .fontWeight(.semibold)
+                    if !option.detail.isEmpty {
+                        words(option.detail, Theme.dim)
+                    }
+                }
             }
+            if cut { words(CommChat.optionsCutLine, Theme.faint) }
             words(note, Theme.faint)
         }
     }
@@ -330,7 +337,8 @@ struct ChatCardPhoneView: View {
     private func optionButton(key: String, entry: CommChat.QueueEntry, index: Int,
                               option: CommChat.ShapeOption) -> some View {
         let first = index == 0
-        let label = CommChat.optionLabel(option.label)
+        let label = first ? CommChat.optionLabel(option.label) : option.label
+        let detail = first ? CommChat.optionLabel(option.detail) : option.detail
         let client = self.client
         return ChatPhoneButton {
             holds.press(
@@ -354,8 +362,8 @@ struct ChatCardPhoneView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                if !option.detail.isEmpty {
-                    Text(option.detail)
+                if !detail.isEmpty {
+                    Text(detail)
                         .font(Theme.Text.meta.prose())
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -373,7 +381,7 @@ struct ChatCardPhoneView: View {
             .overlay(RoundedRectangle(cornerRadius: 10)
                 .stroke(first ? Theme.accent : Theme.control, lineWidth: 1))
         }
-        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")")
+        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")\(detail.isEmpty ? "" : ". \(detail)")")
     }
 
     // MARK: briefing
@@ -501,7 +509,7 @@ struct ChatCardPhoneView: View {
                 if !row.about.isEmpty { words(row.about, Theme.dim) }
                 questionBox(
                     key: "\(session)|\(bubble.id)|\(index)", question: row.ask,
-                    written: row.options,
+                    written: row.options, cut: row.optionsCut,
                     entry: CommChat.queueMatch(question: row.ask, who: row.who,
                                                prefix: true, among: entries),
                     note: CommChat.unmatchedLine(question: row.ask, who: row.who,

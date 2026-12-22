@@ -1118,7 +1118,6 @@ struct MultiQuestionAnswer: View {
                 Text(label)
                     .font(.system(size: 10.5))
                     .foregroundStyle(picked ? Theme.phosphorBright : Theme.dim)
-                    .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }

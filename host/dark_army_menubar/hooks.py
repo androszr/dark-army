@@ -1037,8 +1037,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     # the number: at 160 a real two-sentence question reached the phone cut
     # mid-clause, under intact option buttons that made the loss invisible.
     MAX_QUESTION_CHARS = 600
-    MAX_OPTION_CHARS = 80
-    MAX_DETAIL_CHARS = 200
+    MAX_OPTION_CHARS = 400
+    MAX_HEADER_CHARS = 80
+    MAX_DETAIL_CHARS = 400
     MAX_OPTIONS = 4
     MAX_QUESTIONS = 4
 
@@ -1108,7 +1109,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
                 "options": options,
                 "details": details,
                 "header": _clip(str(raw.get("header") or "").strip(),
-                                MAX_OPTION_CHARS),
+                                MAX_HEADER_CHARS),
                 "id": str(_get(hook, "tool_use_id", "toolUseId") or ""),
                 "index": position,
                 "multi_select": (raw.get("multiSelect") is True

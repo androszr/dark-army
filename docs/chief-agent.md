@@ -570,6 +570,12 @@ stays gathered for the next tick.
 | `digest` | `⤴ ✓ 📄` | `DIGEST_SECONDS` (600) after the last briefing |
 | `ride` | `＋ ▸ ⇄ − ⋯ 🔍 ✔ ⇢ ⏸` (of `−`, a removed card), and `↩ The person answered` | with the next briefing; alone only after `RIDE_SECONDS` (an hour) |
 
+One report takes a class its mark does not say: a Lead's answer to a merged
+card's `merged` milestone (`chief.Riding`, noted `landed` on the hand-off
+record) is `ride`, since the merge was told already. One that holds a closing
+question is untouched, so is the report of a Lead that still owed an answer to
+something else when the notice came, and every other milestone comes at once.
+
 A line with no stamp is due at once. Old progress is folded as the briefing is
 composed (`fold_progress`): of one card's `⋯ 🔍 ✔ ⤴` only the last stays, and
 of the `⏸` lines only the newest.
@@ -815,6 +821,10 @@ prompt keeps its name.
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
 - `chief_briefing_sent` (`state`, `count`).
+- `agent_wakes_counted` (`role`, `cause`, `count`, `calls`, `read_m`,
+  `shortened`): once a day, what woke the Chief Agent and the Leads and what
+  they read. `python3 tools/agent_wakes.py --day YYYY-MM-DD [--against …]`
+  prints the same with the estimated cost.
 - `chief_repeat_dropped` (`kind`: `question` / `answer` / `tick`): a repeat
   held out of a briefing.
 - `handoff_action_used` (`action`, `outcome`, `via`),
@@ -867,6 +877,19 @@ Done) that no Lead Agents tab coordinates (that tab is answering it,
 `_coordination_pass`); derived from the board by `_queue_cards_sweep` every
 pass, whether or not he is open, and never written to the file.
 
+**An option keeps its words** (`chief.OPTION_CHARS` = 400, name and
+explanation together). `chief.clean_option` is the one cleaner, used by the
+closing block, the file on disk, his own filing and a briefing's row. Where no
+explanation was given it splits at the earliest dash or colon-and-space
+(`split_option`), never leaving a name over 80 characters, inside an open quote
+or bracket, only "recommended", or starting "stand by" (a label that is exactly
+`STAND_BY` means "do nothing"). His own filing over the bound is refused by
+option number (`option_refusal`; the channel passes one character past it);
+a Lead's written report cannot be sent back, so it is cut at a word and says
+so (`OPTION_CUT`). The answer typed back, the several-part reply and the note
+to him carry `name — explanation` whole. Four parts at the bound come to 1,898
+of the 2,000-character reply line.
+
 **Card names, never codes** (22 Dec 2026,
 `plans/2026-12-22-queue-names-cards.md`). `chief_asks_snapshot` and
 `chief_queue_awake` hand out copies in which a card's code (`chat_names`:
@@ -896,8 +919,14 @@ or a card order to the person as a question: the Lead sends him one plain
 line, and he says it in one line of his update.
 
 **Lanes** (`chief.lane_for`, the daemon decides). A card is `blocking`; a
-delegate's question is `risky` when it names spending, deleting or publishing
-(`chief.RISKY_WORDS`, whole words), else `blocking`; his own filing takes the
+delegate's question is `risky` when it asks to spend, delete or publish
+(`chief.RISKY_WORDS`, whole words, or "be deleted / published / spent / …"),
+else `blocking`. Two things are names, not asks: a quoted board card title (or
+12 characters or more of its beginning), and a risky word between
+"the / a / my / our / …" (with at most one plain adjective) and a noun from a
+closed list ("the spend fix", "the delete button"). The options' words are not
+read. Widen either list only with a row in the table test
+(`test_queue_option_text.py`). His own filing takes the
 lane he gives, `blocking` or `risky` (default `blocking`; `next` is read and
 drawn only for items filed before 22 Dec 2026). `chief.queue_order`: `blocking`, `risky`,
 `next`; inside a lane the groups by their oldest item (a group is the same
@@ -1036,7 +1065,9 @@ loopback only.
 
 **The Mac.** The Chief column's questions area (`ChiefQueueList`,
 `ChiefQueueRules`) draws the lanes and groups: options are buttons (recommended
-first, filled), **Other…** a field, **Answer in
+first, filled), each drawing its name in strong type over its explanation,
+both whole, and saying "recommended" once (the tag; the words drop it),
+**Other…** a field, **Answer in
 chat** and **Dismiss** stay, groups get **Answer all with the
 recommended choice**. One scroll; words select, links open, neither answers. The crown tile's badge adds the queue to the sessions
 waiting (`tileBadge`), the top bar shows a `queued` tally beside

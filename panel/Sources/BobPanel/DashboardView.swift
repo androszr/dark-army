@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The dashboard: the wide pane's page, fitted to one screen — a strip of
-/// five counts, the Map beside what needs the person, what is under way and
-/// what landed, then the limits, the machine and who is using it.
+/// five counts, the Map beside what needs the person, what is under way, what
+/// landed and the limits, then the machine and who is using it.
 ///
 /// It reads the snapshot the panel already holds and decides nothing
 /// (`DashboardRules`); every press is handed back to `PanelView`, which owns
@@ -609,33 +609,26 @@ struct DashboardView: View {
                 press(card, verb,
                       place: card.column == "in_progress" ? "under_way_row" : "landed_row")
             },
-            dispatchEnabled: f.snapshot.board.dispatchEnabled)
+            dispatchEnabled: f.snapshot.board.dispatchEnabled,
+            limits: AnyView(UsageDialRow(client: client, place: .dashboard)),
+            limitsTag: f.narrowed ? "all projects" : nil)
     }
 
-    // MARK: - the bottom row: limits, machine, using this Mac
+    // MARK: - the bottom row: machine, using this Mac
 
     private func bottomRow(_ f: Figures) -> some View {
-        // Too narrow for three boxes side by side: the limits take their own
-        // line and the other two share the next.
+        // Too narrow for two thirds and one: the machine box takes its own
+        // line, above who is using it.
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: DashboardDense.rowGap) {
-                limitsBox(f)
-                    .frame(minHeight: DashboardDense.bottomRowHeight, alignment: .top)
+            DashThirds {
                 machineBox(f)
                 usingBox(f)
             }
-            VStack(alignment: .leading, spacing: DashboardDense.rowGap) {
-                limitsBox(f)
-                HStack(alignment: .top, spacing: DashboardDense.rowGap) {
-                    machineBox(f)
-                    usingBox(f)
-                }
+            VStack(spacing: DashboardDense.rowGap) {
+                machineBox(f)
+                usingBox(f)
             }
         }
-    }
-
-    private func limitsBox(_ f: Figures) -> some View {
-        limits(f).frame(width: DashboardDense.limitsWidth)
     }
 
     private func machineBox(_ f: Figures) -> some View {
@@ -652,6 +645,7 @@ struct DashboardView: View {
             .frame(minWidth: DashboardDense.boxMinWidth,
                    idealWidth: DashboardDense.boxMinWidth, maxWidth: .infinity)
             .frame(minHeight: DashboardDense.bottomRowHeight, alignment: .top)
+            .background(widthReader("using"))
     }
 
     private func widthReader(_ name: String) -> some View {
@@ -726,16 +720,6 @@ struct DashboardView: View {
         }
         .clipped()
         .id("dash.map")
-    }
-
-    // MARK: - limits (one usage dial per account)
-
-    private func limits(_ f: Figures) -> some View {
-        DashPanel(title: "limits", symbol: "gauge.with.needle", ink: Theme.phosphor,
-                  tag: f.narrowed ? "all projects" : nil,
-                  trailing: nil, onTrailing: nil) {
-            UsageDialRow(client: client, place: .dashboard).padding(12)
-        }
     }
 
     // MARK: - the local model
@@ -961,12 +945,18 @@ struct IconBadge: View {
     }
 }
 
-/// The machine panel's readings, one line each, one under the other: the
-/// name, the hour as a line and the newest figure. The line gives way; the
-/// name and the figure are never cut.
+/// The machine panel's readings, one line each: the name, the hour as a line
+/// and the newest figure. Two columns where each has `columnWidth`
+/// (`MachineChartRules.columns`), else one, the left rows first. The line
+/// gives way; the name and the figure are never cut.
 struct MachineRows: View {
     static let sidePadding: CGFloat = 12
     static let gap: CGFloat = 8
+    static let columnGap: CGFloat = 16
+    static let columnWidth: CGFloat = 220
+    static let rowSpacing: CGFloat = 3
+    /// The least a figure is given: "7826 rpm" is 55.
+    static let figureWidth: CGFloat = 56
 
     let series: [MachineChartRules.Series]
 
@@ -980,10 +970,25 @@ struct MachineRows: View {
     }
 
     var body: some View {
-        VStack(spacing: 2) {
-            ForEach(series, id: \.label) { MachineChart(series: $0) }
+        let split = MachineChartRules.columns(series)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: Self.columnGap) {
+                column(split.left)
+                    .frame(minWidth: Self.columnWidth, idealWidth: Self.columnWidth,
+                           maxWidth: .infinity)
+                column(split.right)
+                    .frame(minWidth: Self.columnWidth, idealWidth: Self.columnWidth,
+                           maxWidth: .infinity)
+            }
+            column(split.left + split.right)
         }
         .padding(.horizontal, Self.sidePadding).padding(.vertical, 8)
+    }
+
+    private func column(_ rows: [MachineChartRules.Series]) -> some View {
+        VStack(spacing: Self.rowSpacing) {
+            ForEach(rows, id: \.label) { MachineChart(series: $0) }
+        }
     }
 }
 
@@ -999,16 +1004,16 @@ struct MachineChart: View {
             MachineRows.labelText(series.label)
                 .frame(minWidth: 88, alignment: .leading)
             Canvas { context, size in draw(in: &context, size: size) }
-                .frame(height: 18)
+                .frame(height: 22)
                 .frame(minWidth: 0, maxWidth: .infinity)
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(Theme.rule).frame(height: 1)
                 }
             MachineRows.valueText(series.now)
-                .frame(minWidth: 52, alignment: .trailing)
+                .frame(minWidth: MachineRows.figureWidth, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(series.label) over the last hour, now \(series.now), \(series.note)")
+        .accessibilityLabel("\(series.spoken) over the last hour, now \(series.now), \(series.note)")
     }
 
     private func draw(in context: inout GraphicsContext, size: CGSize) {

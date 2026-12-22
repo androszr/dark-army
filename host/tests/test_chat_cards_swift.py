@@ -187,6 +187,13 @@ out["orders"] = (root["orders"] as! [[String]]).map { words in
             match(words[1], "Lead Agents (Alpha)", true, [item])]
 }
 out["label"] = CommChat.optionLabel("Finish off (recommended)")
+out["labels"] = ["Recommended: keep it", "(recommended)", "Keep (Recommended) as is"]
+    .map { CommChat.optionLabel($0) }
+func cut(_ json: [String: Any]) -> Bool {
+    CommChat.shape(fromJSON: json)!.rows[0].optionsCut
+}
+out["cut"] = [cut(["kind": "briefing", "rows": [["options_cut": true]]]),
+              cut(["kind": "briefing", "rows": [["mark": "x"]]])]
 
 func row(_ mark: String, needs: Bool = false) -> CommChat.ShapeRow {
     var r = CommChat.ShapeRow()
@@ -268,6 +275,8 @@ def test_the_briefing_reads(ran):
 def test_the_queue_match(ran):
     assert ran["match"] == ["a", "", "a", "", "a", "", "", "", "", ""]
     assert ran["label"] == "Finish off"
+    assert ran["labels"] == ["keep it", "(recommended)", "Keep as is"]
+    assert ran["cut"] == [True, False]
 
 
 def test_only_the_latest_card_of_an_asker_has_buttons(ran):

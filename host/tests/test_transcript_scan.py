@@ -7,6 +7,7 @@ settled usage.
 """
 
 import json
+import os
 import time
 
 import pytest
@@ -788,3 +789,52 @@ def test_scan_skill_events_hold_only_recent_runs(store, projects):
     assert {e["skill"] for e in events} == {"other"}
     assert {e["origin"] for e in events} == {"typed", "agent"}
     assert all(set(e) == {"skill", "origin", "new_version"} for e in events)
+
+
+# --- other accounts ----------------------------------------------------------
+
+def _account(tmp_path, name, session, mid):
+    root = tmp_path / name / "projects"
+    (root / "-Users-x-repo").mkdir(parents=True, exist_ok=True)
+    _write(root, session, [_assistant(session=session, message_id=mid,
+                                      output_tokens=10)])
+    return root
+
+
+def test_every_account_is_read_and_a_moved_conversation_counts_once(
+        store, projects, tmp_path):
+    _write(projects, "s1", [_assistant(message_id="m1", output_tokens=10)])
+    other = _account(tmp_path, "b", "s1", "m1")
+    third = _account(tmp_path, "c", "s2", "m2")
+    summary = scan(store, projects, extra_dirs=[other, third])
+    assert summary["turns_added"] == 2
+
+
+def test_a_missing_or_linked_account_folder_is_not_fatal(
+        store, projects, tmp_path):
+    _write(projects, "s1", [_assistant(message_id="m1", output_tokens=10)])
+    link = tmp_path / "linked"
+    link.symlink_to(projects, target_is_directory=True)
+    good = _account(tmp_path, "b", "s2", "m2")
+    summary = scan(store, projects,
+                   extra_dirs=[tmp_path / "gone", link, good, good])
+    assert summary["files_seen"] == 2
+    assert summary["turns_added"] == 2
+
+
+def test_the_cap_on_account_files_a_pass_is_carried_on(
+        store, projects, tmp_path, monkeypatch):
+    monkeypatch.setattr(transcript_scan, "EXTRA_FILES_PER_PASS", 2)
+    old = time.time() - 5 * 86400
+    root = tmp_path / "b" / "projects"
+    (root / "-Users-x-repo").mkdir(parents=True)
+    for n in range(5):
+        path = _write(root, f"s{n}", [_assistant(
+            session=f"s{n}", message_id=f"m{n}", output_tokens=10)])
+        os.utime(path, (old + n, old + n))
+    first = scan(store, projects, extra_dirs=[root])
+    assert (first["turns_added"], first["extra_pending"]) == (2, 3)
+    assert not store.scan_mark("mark:extra-caught-up")
+    assert scan(store, projects, extra_dirs=[root])["extra_pending"] == 1
+    assert scan(store, projects, extra_dirs=[root])["extra_pending"] == 0
+    assert store.scan_mark("mark:extra-caught-up")

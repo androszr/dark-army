@@ -36,6 +36,17 @@ def test_the_limits_are_the_dials_and_the_map_keeps_its_call():
     assert "mapPane(mapExpanded)" in code
 
 
+def test_the_limits_are_in_the_stack_not_the_bottom_row():
+    view = _code("DashboardView.swift")
+    stack = view[view.index("func stack(_"):view.index("func bottomRow(_")]
+    assert "UsageDialRow(client: client, place: .dashboard)" in stack
+    assert "limits: AnyView(" in stack
+    bottom = view[view.index("func bottomRow(_"):view.index("func widthReader(")]
+    assert "limits" not in bottom.lower()
+    assert "DashThirds" in bottom
+    assert "limits" in _code("DashboardStack.swift")
+
+
 def test_the_page_has_one_scroll():
     assert len(re.findall(r"ScrollView \{", _code("DashboardView.swift"))) == 1
     assert "ScrollView" not in re.sub(r"ScrollViewReader", "", _code("DashboardStack.swift"))
