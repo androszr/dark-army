@@ -418,15 +418,18 @@ def pytest_configure(config):
     `-n auto`. Marking the in-memory Info.plist `LSBackgroundOnly` first
     makes the check-in background from the start.
 
-    Also registers `tests/slow_tier.py`, the `slow` marker's registry and
+    Also registers `tests/guard_tier.py`, the `guard` marker's registry,
+    and `tests/slow_tier.py`, the `slow` marker's registry and
     its spawn guard — a plugin module of its own, so its
     `pytest_collection_modifyitems` never shares a name with one here.
     (`test_conftest_dock.py` calls this with no config: the Dock half only.)
     """
-    from tests import slow_tier
+    from tests import guard_tier, slow_tier
     plugins = getattr(config, "pluginmanager", None)
     if plugins is not None and not plugins.is_registered(slow_tier):
         plugins.register(slow_tier, "dark-army-slow-tier")
+    if plugins is not None and not plugins.is_registered(guard_tier):
+        plugins.register(guard_tier, "dark-army-guard-tier")
     try:
         from AppKit import NSApplication
         from Foundation import NSBundle
