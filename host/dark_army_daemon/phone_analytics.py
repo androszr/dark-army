@@ -111,6 +111,9 @@ PHONE_EVENTS: dict = {
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),
                                    "value": frozenset(FILTER_VALUES),
                                    "on": bool, "active": (0, 20)},
+    # A chip tap on the Board changed the project; `scope`, never a name.
+    "phone_board_project_chosen": {"scope": frozenset({"one", "all"}),
+                                   "scrolled": bool},
     # History's insights (`docs/phone-contract.md`, *History*): a range chip
     # pressed; the one finding button the phone has (Open the board).
     "phone_history_range_changed": {"range": frozenset({"7d", "30d", "90d"})},
