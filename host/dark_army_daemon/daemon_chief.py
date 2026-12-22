@@ -827,7 +827,8 @@ class ChiefMixin:
         """Type one line into a delegate and, only once it landed, record the
         hand-off and give the permission it carries. `kind` is `handoff`,
         `answer` or `milestone`; `cards` is a hand-off's list (`None`: none
-        was given, `[]`: no cards), `card` a milestone's own."""
+        was given, `[]`: no cards), `card` a milestone's own. A milestone
+        with `[]` is a take-back notice."""
         row = self._chief_row(sid)[0] or {}
         # Read before the message is typed: the reply turn is then the one
         # prompt after it (+1), a Lead's own background check-in a later one.
@@ -868,7 +869,10 @@ class ChiefMixin:
                         record[key] = older[key]
                 record.setdefault("kind", "handoff")
                 record.setdefault("cards", None)
-        if kind == "milestone" and card in (state.get("cancelled") or {}):
+        # A notice that the card was taken back (`cards` is `[]`) or cancelled
+        # gives no right to it, whoever holds it by now.
+        if kind == "milestone" and (
+                cards == [] or card in (state.get("cancelled") or {})):
             record["taken"] = list(record.get("taken") or ()) + [card]
         if typed["revoked"]:          # taken back while it was being typed
             record["revoked"] = True
@@ -1617,18 +1621,27 @@ class ChiefMixin:
             return
         rec["calls"].append(tool_id)          # before typing: never twice
         held = len(line)
-        typed = await self._reply_to_hosted_terminal(
-            sid, chief.lead_wait_nudge(held))
+        # Its prompt hook may arrive before the marks below move: it is not
+        # the person typing (`_permission_typed`).
+        sending = state.setdefault("sending", set())
+        sending.add(sid)
+        try:
+            typed = await self._reply_to_hosted_terminal(
+                sid, chief.lead_wait_nudge(held))
+            if typed and typed[0]:
+                # Dark Army's own prompt: the Lead's report after it is still
+                # the answer to the hand-off.
+                for mark in (handoff,
+                             state.setdefault("handed", {}).get(sid)):
+                    if mark and mark.get("submits") is not None:
+                        mark["submits"] += 1
+        finally:
+            sending.discard(sid)
         if not typed or not typed[0]:
             from .daemon import TERMINAL_TYPED_NOT_SENT_REFUSAL
             if not typed or typed[1] != TERMINAL_TYPED_NOT_SENT_REFUSAL:
                 rec["calls"].remove(tool_id)
             return
-        # The nudge is Dark Army's own prompt: the Lead's report after it is
-        # still the answer to the hand-off.
-        for mark in (handoff, state.setdefault("handed", {}).get(sid)):
-            if mark and mark.get("submits") is not None:
-                mark["submits"] += 1
         try:
             self.track_event("lead_wait_nudged", {
                 "held": held, "minutes": int((now - at) // 60),

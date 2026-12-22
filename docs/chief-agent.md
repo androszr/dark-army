@@ -441,7 +441,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
 | `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
-| `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line) |
+| `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
 A record's marks are written only once the tab's line took the milestone,
 so a full line loses nothing; it is handed over on a later pass. A STOP

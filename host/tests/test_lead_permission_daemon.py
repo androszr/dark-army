@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -1111,3 +1112,85 @@ async def test_a_re_route_after_a_failed_clear_keeps_the_take_back(world):
         "bob", "mission", "main", "lead-1", "more", cards=None)
     assert sent == [[]]
     assert world.grant(cid) is None
+
+
+# --- a late line about a card another Lead holds by now ------------------------
+
+
+async def _type_the_line(world, tab, sid):
+    """Type what waits for `tab`, as its delivery task would."""
+    line = world.d._chief_state()["queued"][tab]
+    while line:
+        item = line.pop(0)
+        await world.d._delegate_send(
+            "bob", sid, "mission", item["text"], "Alpha", kind=item["kind"],
+            card=item["card"], cards=item["cards"])
+
+
+@pytest.mark.asyncio
+async def test_a_late_take_back_notice_gives_the_old_holder_nothing(world):
+    cid = world.card()
+    await world.hand(cid)
+    world.report()
+    await world.hand(tab="t2", message="new plan", takes_back=[cid])
+    world.d._chief_state()["delegations"].pop("lead-2")
+    await world.hand(cid, tab="t2")
+    assert "took it back" in world.d._chief_state()["queued"]["main"][0]["text"]
+    await _type_the_line(world, "main", "lead-1")
+    assert world.d._lead_may("lead-1", world.store.get(cid)) == (
+        False, lp.TAKEN_BACK)
+    assert world.d._lead_may("lead-2", world.store.get(cid))[0]
+
+
+@pytest.mark.asyncio
+async def test_a_take_back_notice_not_yet_typed_leaves_with_a_new_hand_off(world):
+    cid = world.card()
+    await world.hand(cid)
+    world.report()
+    await world.hand(tab="t2", message="new plan", takes_back=[cid])
+    world.d._permission_give(cid, "main", "pty-main", "Alpha", "listed")
+    assert world.d._chief_state()["queued"]["main"] == []
+    assert world.d._lead_may("lead-1", world.store.get(cid)) == (True, "handed")
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_milestone_leaves_when_the_card_moves(world):
+    cid, other = world.card(), world.card("Other")
+    await world.hand(cid)
+    world.report()
+    for card in (cid, other):
+        world.d._delegate_queue("bob", "mission", "main", "it finished",
+                                "Alpha", kind="milestone", card=card)
+    await world.hand(cid, tab="t2")
+    assert [e["card"] for e in world.d._chief_state()["queued"]["main"]] == [
+        other]
+    await _type_the_line(world, "main", "lead-1")
+    assert not world.d._lead_may("lead-1", world.store.get(cid))[0]
+
+
+@pytest.mark.asyncio
+async def test_dark_armys_own_nudge_does_not_close_the_filing_window(
+        world, monkeypatch, tmp_path):
+    """Its prompt hook can arrive while the line is still being typed."""
+    from tests.test_lead_never_waits import WAITS, _transcript
+    cid = world.card()
+    await world.hand(cid)
+    d = world.d
+    d._prompt_submits["lead-1"] = 1                 # the hand-off's own hook
+    d._session_states["lead-1"] = {"state": "working", "transcript_path":
+                                   _transcript(tmp_path, WAITS[0],
+                                               time.time() - 120)}
+    monkeypatch.setattr(d, "_turn_over", lambda sid: False)
+
+    async def typed(sid, text):
+        d._prompt_submits[sid] += 1
+        d._permission_typed(sid)
+        return True, ""
+
+    monkeypatch.setattr(d, "_reply_to_hosted_terminal", typed)
+    await d._lead_wait_nudge("main", "lead-1", [{"text": "x"}])
+    assert d._prompt_submits["lead-1"] == 2          # it was typed
+    assert d._work()["main"]["open"]
+    d._prompt_submits["lead-1"] += 1                 # the person types
+    d._permission_typed("lead-1")
+    assert not d._work()["main"]["open"]

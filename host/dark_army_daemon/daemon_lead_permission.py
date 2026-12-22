@@ -122,6 +122,13 @@ class LeadPermissionMixin:
             rec = state["delegations"].get(p["session_id"])
             if p["tab"] == tab and rec and cid in (rec.get("taken") or ()):
                 rec["taken"].remove(cid)
+        # A milestone typed later would let its tab press the card, and a
+        # take-back notice would take it from the new holder.
+        for t, line in (state.get("queued") or {}).items():
+            line[:] = [e for e in line
+                       if not (e.get("kind") == "milestone"
+                               and e.get("card") == cid
+                               and (e.get("cards") == []) == (t == tab))]
         coord = state.setdefault("coordinating", {}).get(cid)
         if coord and coord.get("tab") != tab:
             coord.update(tab=tab, label=label, terminal=terminal)
@@ -430,7 +437,7 @@ class LeadPermissionMixin:
             session_id, "mission", tab,
             chief.coordination_text("taken_back",
                                     str(card.get("title") or ""), cid),
-            entry["label"], kind="milestone", card=cid, now=True)
+            entry["label"], kind="milestone", card=cid, now=True, cards=[])
         if not ok:
             logger.info("the Lead was not told of a take-back (%s)", detail)
             return
