@@ -441,6 +441,17 @@ class IdentityStore:
         self._dirty = True
         return True
 
+    def claim_face(self, session_id: str, face: str,
+                   live: Iterable[str] = ()) -> bool:
+        """Give a Lead tab being opened again the face it was closed with.
+        False — changing nothing — for anything but a Lead face, or one a
+        live tab wears."""
+        if not session_id or face not in LEAD_FACES or face in set(live):
+            return False
+        self._sessions[session_id] = face
+        self._dirty = True
+        return True
+
     def assigned(self) -> dict[str, str]:
         return dict(self._sessions)
 

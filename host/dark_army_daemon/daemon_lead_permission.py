@@ -210,7 +210,10 @@ class LeadPermissionMixin:
                  and not (replaces and e.get("kind", "handoff") == "handoff"
                           and e.get("tied", True))]
         meta = (state.get("pending_meta") or {}).get(tab)
-        if (meta and tab in (state.get("pending") or {})
+        # `clearing`: a new job's `/clear` is being typed, its delivery task
+        # not started yet (`_lead_clear`).
+        if (meta and (tab in (state.get("pending") or {})
+                      or meta.get("clearing"))
                 and not (replaces and not meta.get("typing"))):
             items.append(meta)
         items += [f for f in state.get("typing_into") or () if f["tab"] == tab]
@@ -389,8 +392,10 @@ class LeadPermissionMixin:
                     and not grant["typed"])
 
     def _permission_move(self, tab: str, old: str, new: str,
-                         sid: str = "") -> None:
-        """Dark Army replaced `tab`'s own terminal: what it holds follows."""
+                         sid: str = "", carries: bool = False) -> None:
+        """Dark Army replaced `tab`'s own terminal: what it holds follows.
+        `carries`: the conversation went along (an account hand-off), so whose
+        tab it is stays as it was."""
         if not old or not new or old == new:
             return
         state = self._chief_state()
@@ -399,6 +404,11 @@ class LeadPermissionMixin:
             if rec and rec.get("tab", tab) == tab \
                     and rec.get("terminal") == old:
                 rec["terminal"] = new
+        lead = (state.get("leads") or {}).get(tab)
+        if lead and lead.get("terminal") == old:
+            lead["terminal"] = new
+            if carries and sid:
+                lead["conv"] = sid
         if sid:
             # The new conversation's opening prompt is Dark Army's own.
             state.setdefault("handed", {}).setdefault(sid, {

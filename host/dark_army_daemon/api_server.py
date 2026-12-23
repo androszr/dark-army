@@ -69,7 +69,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                lan_hosts, limits, live_activity, manual_check, merges,
                maintenance, mission, phone_analytics, procedure_check,
                refusals, relay,
-               scout_index, srp,
+               scout_index, session_io, srp,
                steering,
                terminal_stream,
                vtgrid,
@@ -8864,6 +8864,17 @@ class ApiServer:
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
+    #: Refusals after which the words may sit unsent on the input line.
+    _LEFT_ON_THE_LINE = (session_io.PTY_BUSY_REFUSAL,
+                         session_io.PTY_TYPED_NOT_SENT_REFUSAL)
+
+    def _person_typed(self, session_id: str, data) -> None:
+        """A send from one of the person's own doors, accepted or left on the
+        line unsent: the tab is theirs (`LeadFreshMixin.note_person_typed`)."""
+        note = getattr(self._daemon, "note_person_typed", None)
+        if note is not None:
+            note(session_id, data)
+
     async def _terminal_input(self, session_id: str, text: str, *,
                               from_phone: bool, raw: bool = False,
                               data: Optional[bytes] = None):
@@ -8874,8 +8885,16 @@ class ApiServer:
         are the panel's native terminal; the phone stays line-oriented."""
         ok, detail = await self._daemon.terminal_input(
             session_id, text, from_phone=from_phone, raw=raw, data=data)
+        if ok or detail in self._LEFT_ON_THE_LINE:
+            self._person_typed(session_id, data if data is not None
+                               else text if raw else f"{text}\r")
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
+
+    def _lead_watch(self, handle: str, by: int) -> None:
+        watch = getattr(self._daemon, "lead_watch", None)
+        if watch is not None:
+            watch(handle, by)
 
     async def _serve_terminal_stream(self, request: _Request, reader, writer) -> None:
         """The loopback stream route (`GET`, `?session=<id>`): a 409 in
@@ -8905,6 +8924,8 @@ class ApiServer:
         await writer.drain()
         daemon = self._daemon
         self._stream_writers.add(writer)
+        # No `lead_watch` here: the panel keeps this stream open while it is
+        # hidden. A visible pane is seen by its focus heartbeat.
         try:
             await terminal_stream.serve(
                 daemon._pty, handle, paint, exited, reader, writer,
@@ -8987,6 +9008,7 @@ class ApiServer:
         # leave this writer in `_lan_streams` for ever, spending one of the
         # device's `MAX_LAN_STREAMS_PER_DEVICE` places on a dead socket until
         # the daemon restarts.
+        watched = False
         try:
             writer.write((
                 "HTTP/1.1 200 OK\r\n"
@@ -9000,6 +9022,8 @@ class ApiServer:
             self._stream_writers.add(writer)
             logger.info("terminal stream for %s opened by device %s",
                         session_id[:12], device_id)
+            self._lead_watch(handle, 1)
+            watched = True
             await terminal_stream.serve(
                 daemon._pty, handle, paint, exited, reader, writer,
                 on_input=self._lan_stream_input(device_id, handle),
@@ -9009,6 +9033,8 @@ class ApiServer:
                 up_frames_per_minute=(
                     terminal_stream.STREAM_MAX_UP_FRAMES_PER_MINUTE))
         finally:
+            if watched:
+                self._lead_watch(handle, -1)
             self._stream_writers.discard(writer)
             rest = [w for w in self._lan_streams.get(device_id, [])
                     if w is not writer]
@@ -9360,6 +9386,8 @@ class ApiServer:
 
     async def _reply(self, session_id: str, text: str):
         ok, detail = await self._daemon.reply_to_session(session_id, text)
+        if ok or detail in self._LEFT_ON_THE_LINE:
+            self._person_typed(session_id, f"{text}\r")
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
