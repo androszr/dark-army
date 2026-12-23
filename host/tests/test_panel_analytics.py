@@ -41,6 +41,7 @@ USAGE_EVENTS = (
     "comm_card_action",
     "chief_team_shown", "chief_team_pressed", "chief_chip_pressed",
     "page_link_shown", "page_copy_opened", "page_emails_copied",
+    "panel_undo_pressed",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -122,6 +123,7 @@ VALID = {
     "page_link_shown": {"place": "plan", "has_copy": True},
     "page_copy_opened": {"place": "chat", "ok": True},
     "page_emails_copied": {"place": "instructions", "count": 3},
+    "panel_undo_pressed": {"action": "answer"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
@@ -321,7 +323,7 @@ def _swift_enum(name: str) -> set:
     ("CardVia", "CARD_VIA"), ("SessionVerb", "SESSION_VERBS"),
     ("SessionVia", "SESSION_VIA"), ("SettingsVia", "SETTINGS_VIA"),
     ("SettingControl", "CONTROLS"), ("PanelReadKind", "READ_KINDS"),
-    ("RequestReason", "REASONS"),
+    ("RequestReason", "REASONS"), ("UndoAction", "UNDO_ACTIONS"),
 ])
 def test_the_swift_enums_equal_the_python_sets(enum, python):
     assert _swift_enum(enum) == set(getattr(panel_analytics, python)), enum

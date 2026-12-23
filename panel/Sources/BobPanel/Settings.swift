@@ -156,6 +156,10 @@ extension DaemonClient {
         /// The opaque look from before Liquid Glass. Off by default and when
         /// the key is absent; the key is never renamed.
         var classicLook = false
+        /// *Always dark* for the new look (`always_dark`): off by default and
+        /// when the key is absent; the key is never renamed. Only the New
+        /// look window reads it until the screens change.
+        var alwaysDark = false
         /// *Share anonymous usage analytics* (`docs/analytics.md`).
         var analyticsEnabled = true
         /// The daily analytics review (`analytics_review_enabled`): on unless
@@ -331,6 +335,7 @@ extension DaemonClient {
             if let v = raw["panel_scale"] as? Int { panelScale = v }
             if let v = raw["cyber_cursor"] as? Bool { cyberCursor = v }
             if let v = raw["classic_look"] as? Bool { classicLook = v }
+            if let v = raw["always_dark"] as? Bool { alwaysDark = v }
             if let v = raw["analytics_enabled"] as? Bool { analyticsEnabled = v }
             if let v = raw["analytics_review_enabled"] as? Bool { analyticsReviewEnabled = v }
             if let v = raw["comm_chat"] as? Bool { commChat = v }
