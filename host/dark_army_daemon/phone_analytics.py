@@ -132,6 +132,8 @@ PHONE_EVENTS: dict = {
         "action": frozenset({"option", "undo", "open_card", "copy_hash",
                              "show_all", "raw", "answer", "open_board",
                              "open_agent"})},
+    # A picture in a phone chat opened full screen. Never a name or a path.
+    "phone_comm_picture_opened": {"from": frozenset({"person", "agent"})},
     "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
                               "mode": frozenset({"hold", "tap", "armed"}),
                               "outcome": frozenset({"sent", "picked", "other", "kept",

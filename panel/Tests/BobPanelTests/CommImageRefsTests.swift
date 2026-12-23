@@ -66,4 +66,23 @@ final class CommImageRefsTests: XCTestCase {
                           "the token goes out as the copied picture's path: \(sent)")
         }
     }
+
+    @MainActor
+    func testAPathNeverSticksToTheWordsBesideIt() async throws {
+        try await withSuite {
+            _ = CommImageRefs.token(for: "/a/one.png", scope: "s")
+            _ = CommImageRefs.token(for: "/a/two.png", scope: "s")
+            XCTAssertEqual(CommImageRefs.expand("[image-1]when", scope: "s"), "/a/one.png when")
+            XCTAssertEqual(CommImageRefs.expand("see[image-1]", scope: "s"), "see /a/one.png")
+            XCTAssertEqual(CommImageRefs.expand("[image-1][image-2]", scope: "s"),
+                           "/a/one.png /a/two.png")
+            XCTAssertEqual(CommImageRefs.expand("see [image-1] now", scope: "s"),
+                           "see /a/one.png now")
+            XCTAssertEqual(CommImageRefs.expand("[image-1]\n[image-2]", scope: "s"),
+                           "/a/one.png\n/a/two.png")
+            // The space counts against the limit like any other character.
+            let long = String(repeating: "x", count: CommRules.maxChars - 10) + "[image-1]"
+            XCTAssertTrue(CommRules.isOverCap(CommImageRefs.expand(long, scope: "s")))
+        }
+    }
 }

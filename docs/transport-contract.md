@@ -351,7 +351,9 @@ boundary and is pinned unchanged. The write itself is
 returns the **stored** path post-dedupe; the caller records that, never the
 name it asked for. There is deliberately **no LAN verb for reading or
 deleting a staged file** — an abandoned staging folder is the 24 h orphan
-sweep's job.
+sweep's job. A folder holding only pictures is kept 30 days
+(`attachments.CHAT_PICTURE_KEEP_SECONDS`): a picture sent in a chat is named
+by no card and stays on screen.
 
 ## The parity verbs are on both phone tuples
 

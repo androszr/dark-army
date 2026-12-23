@@ -587,6 +587,11 @@ final class PhoneAnalytics {
         track("phone_comm_fold_expanded", ["kind": .word(kind)])
     }
 
+    /// A picture in a chat opened full screen. `from` is `person` or `agent`.
+    func chatPictureOpened(from: String) {
+        track("phone_comm_picture_opened", ["from": .word(from)])
+    }
+
     /// A press on a chat card: `kind` is the card's, `action` the press.
     /// `option` counts when the answer is sent. Never words or ids.
     func chatCardAction(kind: String, action: String) {
