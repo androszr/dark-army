@@ -247,6 +247,8 @@ def test_neither_read_rides_the_poll_or_the_background_refresh():
     assert callers == {
         # The load and the text search.
         ("ScoutReportsView.swift", "scoutReportsIndex("): 2,
+        # The Search tab's load and text search.
+        ("SearchView.swift", "scoutReportsIndex("): 2,
         ("ScoutReportReaderView.swift", "scoutReportBody("): 1,
     }, callers
     widget = ROOT / "ios" / "BobPhoneWidget"

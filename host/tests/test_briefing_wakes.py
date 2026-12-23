@@ -522,3 +522,26 @@ async def test_a_held_answer_outlives_his_cleared_or_closed_tab(
     assert len(pushed) == 1
     assert pushed[0].count(LINES["soon"]) == 1
     assert LINES["ride"] not in pushed[0]
+
+
+@pytest.mark.asyncio
+async def test_a_changed_number_alone_wakes_nobody(daemon, monkeypatch):
+    """The number rides a briefing's head; a new queued item adds no line."""
+    d, _store = daemon
+    pushed: list = []
+
+    async def push(sid, text, meta=None):
+        pushed.append(text)
+        return True
+
+    monkeypatch.setattr(d, "push_channel_event", push)
+    monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    d._board_state = {"cards": []}
+    d._agents_snapshot_cache = {"waiting": []}
+    await d._chief_pass(1000.0)
+    d._chief_state()["open_asks"] = [{"id": "a", "question": "Merge?",
+                                      "lane": "blocking", "at": 5000.0,
+                                      "source": "chief", "session_id": "bob"}]
+    await d._chief_pass(5001.0)
+    assert pushed == []
