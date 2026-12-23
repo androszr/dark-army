@@ -216,7 +216,10 @@ after a confirmed press per project.
   `simulator -- <cmd>` and every `run` take a per-device lock on a command
   naming an iPhone simulator, through a second shared block, pinned by
   `test_simulator_lock.py`
-  (`docs/machine-load.md`, *One simulator at a time*).
+  (`docs/machine-load.md`, *One simulator at a time*); that block also starts
+  the phone once and leaves it on (`simulator-pick` names one), and `run` does
+  not count a red run Apple's home screen crashed under, once per gate and
+  dispatch (*The phone's simulator tests*).
   Failing ids are read from pytest, XCTest, Jest/Vitest output or
   `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
   under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row

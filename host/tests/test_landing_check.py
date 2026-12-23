@@ -62,8 +62,7 @@ class Runner:
 
     def __call__(self, argv, cwd, env):
         key = ("phone_tests" if "xcodebuild" in argv else
-               "panel_tests" if cwd.name == "panel" else
-               "boot" if "bootstatus" in argv else "host_tests")
+               "panel_tests" if cwd.name == "panel" else "host_tests")
         self.ran.append((key, argv, cwd, env))
         return self.codes.get(key, (0, False))
 
@@ -72,7 +71,7 @@ def _run(root, monkeypatch, capsys, codes=(), env=None):
     monkeypatch.setattr(lc, "iphone", lambda env: "iPhone 99")
     runner = Runner(codes)
     code = lc.main(root, env or {"PATH": "/usr/bin:/bin"}, runner)
-    keys = [r[0] for r in runner.ran if r[0] != "boot"]
+    keys = [r[0] for r in runner.ran]
     return code, keys, capsys.readouterr().out, runner
 
 
@@ -118,6 +117,15 @@ def test_the_phone_suite_takes_its_simulators_lock_inside_the_queue(
     at = argv.index("xcodebuild")
     assert argv[at - 5:at] == ["--", "/bin/bash", str(gate), "simulator", "--"]
     assert argv.index(str(tree / "tools/suite_lock.py")) < at - 5
+
+
+def test_the_phone_is_never_started_outside_the_gate_helper(
+        tree, monkeypatch, capsys):
+    """A phone booted here is "already up" to the helper, which then skips the
+    wait for its home screen."""
+    _code, keys, _out, runner = _run(tree, monkeypatch, capsys)
+    assert "phone_tests" in keys
+    assert not [r[1] for r in runner.ran if "simctl" in r[1]]
 
 
 def test_no_venv_anywhere_fails(tree, monkeypatch, capsys):

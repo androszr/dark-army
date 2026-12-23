@@ -29,6 +29,8 @@
 #                                          (ios/ unchanged since the newest phone run, which was green: wait for the final run)
 #   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
 #   gate.sh simulator -- <cmd…>            run once the simulator the command names is free; needs no SCRATCH (`run` does this itself)
+#   gate.sh simulator-boot <device> -- <cmd…>   start that phone if off, wait for it, run; needs no SCRATCH
+#   gate.sh simulator-pick [--not <name>] [--booted]   the iPhone to test on (exit 2: none); needs no SCRATCH
 #   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI, needs no SCRATCH; in a card worktree, main's runner and index (reads only)
 #
 # A linked worktree with no host/.venv of its own borrows the main checkout's,
@@ -134,6 +136,315 @@ if simulator:
 PY
 }
 
+# simulator_devices <mode> <args…>: the one reader of the device list.
+#   boot <device>                  start it if it is off, wait for its home screen
+#   udid <device>                  its id
+#   pick [--not <name>] [--booted] the iPhone to test on
+simulator_devices() {
+    python3 -I - "$@" <<'PY'
+import fcntl, json, os, re, subprocess, sys, time
+
+
+def simctl(*args, limit=20):
+    try:
+        done = subprocess.run(["xcrun", "simctl", *args], capture_output=True,
+                              text=True, errors="replace", timeout=limit)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def seconds(name, default):
+    try:
+        return float(os.environ["DARK_ARMY_SIMULATOR_" + name])
+    except (KeyError, ValueError):
+        return default
+
+
+def runtimes(limit):
+    """Each runtime's devices: newest iOS first, a plain runtime before a
+    variant of it, any other system last."""
+    def age(key):
+        found = re.match(r"([A-Za-z]*)((?:-\d+)*)(.*)", key.split("SimRuntime.")[-1])
+        return (found.group(1) == "iOS",
+                [int(n) for n in re.findall(r"\d+", found.group(2))], not found.group(3))
+    try:
+        listing = json.loads(simctl("list", "devices", "available", "-j", limit=limit))["devices"]
+        return [[d for d in listing[key] if isinstance(d, dict)]
+                for key in sorted(listing, key=age, reverse=True)]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def resolve(listing, device):
+    """By id, else by exact name in the newest runtime holding it."""
+    for key in ("udid", "name"):
+        for devices in listing:
+            for found in devices:
+                if found.get(key) == device:
+                    return found
+    return None
+
+
+def free(device):
+    folder = os.environ.get("DARK_ARMY_SIMULATOR_LOCK_DIR") \
+        or os.path.join(os.path.expanduser("~"), ".dark-army")
+    for key in (device.get("name"), device.get("udid")):
+        slug = re.sub(r"[^a-z0-9]+", "-", str(key or "").lower()).strip("-")[:64]
+        if not slug:
+            continue
+        try:
+            fd = os.open(os.path.join(folder, "simulator-%s.lock" % slug), os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+    return True
+
+
+def say(line):
+    print("simulator: " + line, flush=True)
+
+
+def springboard(udid, limit):
+    out = simctl("spawn", udid, "launchctl", "list", limit=limit) or ""
+    for line in out.splitlines():
+        words = line.split()
+        if len(words) == 3 and words[2] == "com.apple.SpringBoard" and words[0].isdigit():
+            return words[0]
+    return None
+
+
+def boot(wanted):
+    """Start the phone if it is off and wait until its home screen has kept
+    one process. Never switches anything off; every failure is one line."""
+    # One deadline for the start and the settle together: behind a 120 s wait
+    # for the iPhone, more would pass the test line's 300 s idle limit.
+    end = time.monotonic() + seconds("BOOT_BUDGET", 150)
+    listing = runtimes(20)
+    if listing is None:
+        return say("could not read the device list; running anyway")
+    device = resolve(listing, wanted)
+    if device is None or not device.get("udid"):
+        return say("%s is not in the device list; running anyway" % wanted)
+    name, udid = device.get("name", wanted), device["udid"]
+    if device.get("state") == "Booted":
+        return say("%s already up" % name)
+    started = time.monotonic()
+    if simctl("bootstatus", udid, "-b", limit=max(1, end - time.monotonic())) is None:
+        return say("could not start %s; running anyway" % name)
+    settle = seconds("SETTLE", 20)
+    most = seconds("SETTLE_MAX", 90)
+    poll = seconds("SETTLE_POLL", 2)
+    waited = time.monotonic()
+    deadline = min(waited + most, end)
+    pid, since = None, 0.0
+    while True:
+        seen = springboard(udid, max(1, min(10, deadline - time.monotonic())))
+        now = time.monotonic()
+        if seen is None or seen != pid:
+            pid, since = seen, now
+        elif now - since >= settle:
+            return say("started %s, settled after %d s" % (name, round(now - started)))
+        if now >= deadline:
+            return say("started %s, home screen not settled after %d s; running anyway"
+                       % (name, round(now - waited)))
+        time.sleep(poll)
+
+
+def pick(args):
+    left_out = args[args.index("--not") + 1] if "--not" in args else None
+    listing = runtimes(15) or []
+    if left_out is not None:
+        listing = [d for d in listing if any(x.get("name") == left_out for x in d)][:1]
+    # One entry a name: the newest, which is the one a `name=` destination gets.
+    found = {}
+    for devices in listing:
+        for device in devices:
+            name = str(device.get("name", ""))
+            if name.startswith("iPhone") and name != left_out:
+                found.setdefault(name, device)
+    on = [d for d in found.values() if d.get("state") == "Booted"]
+    order = [d for d in on if free(d)] + on
+    if "--booted" not in args:
+        order += list(found.values())
+    if not order:
+        print("simulator-pick: no %siPhone is %s" % (
+            "other " if left_out else "", "already on" if "--booted" in args else "available"),
+            file=sys.stderr)
+        sys.exit(2)
+    print(order[0]["name"])
+
+
+mode, rest = sys.argv[1], sys.argv[2:]
+if mode == "pick":
+    pick(rest)
+elif mode == "udid":
+    device = resolve(runtimes(30) or [], rest[0])
+    print((device or {}).get("udid", ""))
+else:
+    try:
+        boot(rest[0])
+    except Exception:
+        say("could not check the phone; running anyway")
+PY
+}
+
+# simulator-boot <device> -- <cmd…>: the command, on a phone that is on and
+# settled. `simulator_prefix` puts it inside the device's lock.
+simulator_boot() {
+    local device="${1:-}"
+    [ $# -eq 0 ] || shift
+    [ "${1:-}" != "--" ] || shift
+    if [ -z "$device" ] || [ $# -eq 0 ]; then
+        echo "gate.sh simulator-boot: needs <device> -- <command>" >&2
+        return 2
+    fi
+    # This run's turn starts here, inside both locks: a report older than
+    # this belongs to whoever held them.
+    echo "simulator-since: $(date +%s)" >&2
+    simulator_devices boot "$device" >&2
+    exec "$@"
+}
+
+simulator_pick() { simulator_devices pick "$@"; }
+
+# simulator_reports <notes|crashed> <since> [udid]: the crash reports written
+# since `since`, top level of the Mac's report folder only.
+simulator_reports() {
+    python3 -I - "$@" <<'PY'
+import json, os, re, sys
+
+mode, since = sys.argv[1], float(sys.argv[2])
+udid = sys.argv[3].lower() if len(sys.argv) > 3 else ""
+folder = os.environ.get("DARK_ARMY_CRASH_DIR") or os.path.join(
+    os.path.expanduser("~"), "Library", "Logs", "DiagnosticReports")
+
+
+def new_reports():
+    try:
+        entries = sorted(os.scandir(folder), key=lambda e: e.name)
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.name.endswith(".ips") and entry.stat().st_mtime >= since:
+                yield entry.path
+        except OSError:
+            continue
+
+
+def read(path):
+    """(header, body), or None for a report that cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            head, _, body = handle.read().partition("\n")
+        head, body = json.loads(head), json.loads(body)
+    except (OSError, ValueError):
+        return None
+    return (head, body) if isinstance(head, dict) and isinstance(body, dict) else None
+
+
+def facts(head, body):
+    proc = str(body.get("procName") or head.get("app_name") or "unknown")
+    ident = str((body.get("bundleInfo") or {}).get("CFBundleIdentifier")
+                or head.get("bundleID") or body.get("codeSigningID") or "")
+    # Ours: not Apple's, or the test runner, which is Apple's by name alone.
+    ours = (proc == "xctest" or proc.endswith("-Runner")
+            or not ident.startswith("com.apple."))
+    return proc, ours, str(body.get("coalitionName") or "").lower()
+
+
+def one_line(text):
+    return " ".join(str(text).split())[:80]
+
+
+if mode == "crashed":
+    home = False
+    for path in new_reports():
+        data = read(path)
+        if data is None:
+            sys.exit(1)     # it may be ours
+        proc, ours, coalition = facts(*data)
+        if not coalition.endswith("simdevice." + udid):
+            continue
+        if ours:
+            sys.exit(1)
+        home = home or proc == "SpringBoard"
+    sys.exit(0 if home else 1)
+
+found = {}
+for path in new_reports():
+    data = read(path)
+    if data is None:
+        proc, reason, forked = os.path.basename(path).split("-2")[0], "unreadable report", False
+    else:
+        head, body = data
+        proc, ours, coalition = facts(head, body)
+        if "simdevice." in coalition and not ours and proc != "SpringBoard":
+            continue
+        ended = body.get("termination") or {}
+        raised = body.get("exception") or {}
+        reason = (ended.get("indicator") or raised.get("signal")
+                  or raised.get("type") or "unknown reason")
+        forked = "crashed on child side of fork pre-exec" in json.dumps(body.get("asi") or {})
+    entry = found.setdefault(one_line(proc), [0, one_line(reason), False])
+    entry[0] += 1
+    entry[2] = entry[2] or forked
+for proc, (count, reason, forked) in found.items():
+    print("CRASH REPORT: %s \u00d7%d \u2014 %s%s (may belong to another run on this Mac)" % (
+        proc, count, reason,
+        "; a forked child; start a fresh interpreter instead" if forked else ""))
+PY
+}
+
+# crash_notes <since-epoch>: one line a process that left a crash report. It
+# never changes an exit code.
+crash_notes() {
+    simulator_reports notes "$1" || true
+}
+
+# simulator_crashed <since-epoch> <udid>: the home screen of that phone crashed
+# and nothing of ours did.
+simulator_crashed() {
+    simulator_reports crashed "$1" "$2"
+}
+
+# simulator_since <log> <fallback>: when the run in this log got its iPhone,
+# the last try's when the test line repeated it.
+simulator_since() {
+    local seen
+    seen="$(sed -n 's/^simulator-since: \([0-9][0-9]*\)$/\1/p' "$1" 2>/dev/null | tail -n 1)"
+    echo "${seen:-$2}"
+}
+
+# simulator_spoiled <since> <code> <device> <log> <gate> <dispatch>: 0 when a
+# red run is not to be counted because Apple's home screen crashed under it,
+# once per gate and dispatch.
+simulator_spoiled() {
+    local since="$1" code="$2" device="$3" log="$4" gate="$5" dispatch="$6"
+    [ "$code" != 0 ] && [ "$code" != 75 ] && [ -n "$device" ] || return 1
+    local other udid marker
+    # The test line's repeat: the result came from the other iPhone.
+    other="$(sed -n 's/^suite lock: trying once more on \(.*\) instead of .*$/\1/p' "$log" | tail -n 1)"
+    [ -z "$other" ] || device="$other"
+    udid="$(simulator_devices udid "$device" 2>/dev/null)"
+    [ -n "$udid" ] && simulator_crashed "$since" "$udid" || return 1
+    marker="$SCRATCH/.simulator-crash-$gate-d$dispatch"
+    if [ -e "$marker" ]; then
+        echo "SIMULATOR CRASHED AGAIN: Apple's home screen on $device crashed a second time for $gate in dispatch $dispatch — this run is counted; it is worth a person's look"
+        return 1
+    fi
+    : > "$marker"
+    mv "$log" "${log%.log}.simcrash.log"
+    echo "SIMULATOR CRASHED: Apple's home screen on $device crashed during this run — not an attempt; run it again"
+    return 0
+}
+
 # simulator_prefix <words…>: sets SIM_DEVICE, SIM_LOCK and SIM_PREFIX (empty
 # when no lock is to be taken).
 simulator_prefix() {
@@ -148,23 +459,29 @@ simulator_prefix() {
     [ "${DARK_ARMY_SIMULATOR_LOCK_HELD:-}" != "$slug" ] || return 0
     dir="${DARK_ARMY_SIMULATOR_LOCK_DIR:-$HOME/.dark-army}"
     SIM_LOCK="$dir/simulator-$slug.lock"
+    # The boot step: inside the lock, directly before the command.
+    local boot=()
+    [ "$SIM_DEVICE" = unnamed ] || boot=(/bin/bash "$SIMULATOR_SELF" simulator-boot "$SIM_DEVICE" --)
     if [ ! -x /usr/bin/lockf ]; then
         echo "simulator lock: unavailable (no /usr/bin/lockf); running without it" >&2
+        SIM_PREFIX=(${boot[@]+"${boot[@]}"})
         return 0
     fi
     if ! mkdir -p "$dir" 2>/dev/null || ! ( : >> "$SIM_LOCK" ) 2>/dev/null; then
         echo "simulator lock: unavailable (cannot write $SIM_LOCK); running without it" >&2
+        SIM_PREFIX=(${boot[@]+"${boot[@]}"})
         return 0
     fi
     # A run that has its turn in the test line waits briefly: everybody stands
     # behind it, and a run doing nothing for long is ended as stuck.
     [ -z "${DARK_ARMY_SUITE_LOCK_HELD:-}" ] || wait=120
     wait="${DARK_ARMY_SIMULATOR_LOCK_TIMEOUT:-$wait}"
-    SIM_PREFIX=(env "DARK_ARMY_SIMULATOR_LOCK_HELD=$slug" /usr/bin/lockf -k -t "$wait" "$SIM_LOCK")
+    SIM_PREFIX=(env "DARK_ARMY_SIMULATOR_LOCK_HELD=$slug" /usr/bin/lockf -k -t "$wait" "$SIM_LOCK"
+        ${boot[@]+"${boot[@]}"})
 }
 
 simulator_busy_line() {
-    [ ${#SIM_PREFIX[@]} -gt 0 ] || return 0
+    [ "${SIM_PREFIX[0]:-}" = env ] || return 0
     /usr/bin/lockf -s -k -t 0 "$SIM_LOCK" true 2>/dev/null
     [ $? -ne 75 ] || echo "simulator lock: waiting for another run on $SIM_DEVICE — $SIM_LOCK" >&2
 }
@@ -189,6 +506,8 @@ simulator_timed_out() {
 }
 # --- end simulator lock ---
 if [ "${1:-}" = simulator ]; then shift; simulator_exec "$@"; exit $?; fi
+if [ "${1:-}" = simulator-boot ]; then shift; simulator_boot "$@"; exit $?; fi
+if [ "${1:-}" = simulator-pick ]; then shift; simulator_pick "$@"; exit $?; fi
 
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
@@ -884,6 +1203,10 @@ cmd_run() {
     "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
     local wall=$(( $(date +%s) - started ))
+    # A red phone run waits for its reports to land before anything reads them.
+    [ "$code" = 0 ] || [ -z "$sim_device" ] || sleep "${DARK_ARMY_CRASH_WAIT:-3}"
+    started="$(simulator_since "$log" "$started")"
+    crash_notes "$started"
     times > "$SCRATCH/.times"
     cpu1="$(cpu_seconds "$SCRATCH/.times")"
     rm -f "$SCRATCH/.times"
@@ -916,6 +1239,10 @@ cmd_run() {
         local held
         held="$(sed -n 's/^simulator-lock: \([^/]*\) \/.*\.lock$/\1/p' "$log" | tail -n 1)"
         echo "LOCK TIMEOUT: another run held the ${held:-$sim_device} simulator; nothing ran — not an attempt"
+        exit 75
+    fi
+    # After exit 76 above: an ended run is never also a home screen crash.
+    if simulator_spoiled "$started" "$code" "$sim_device" "$log" "$gate" "$dispatch"; then
         exit 75
     fi
     local ids="" id raw=""
@@ -1550,5 +1877,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) shift; cmd_phone "$@" ;;
     venv) cmd_venv ;;
-    *) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

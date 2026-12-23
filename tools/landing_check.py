@@ -189,8 +189,8 @@ def check(key: str, root: Path, main_root: str, env: dict,
     if not name:
         print("merge check: no iPhone simulator is available")
         return EXIT_RED, False
-    # Booted first and left booted (`docs/machine-load.md`).
-    runner(["xcrun", "simctl", "bootstatus", name, "-b"], root / "ios", env)
+    # The gate helper starts a phone that is off, inside its lock, and waits
+    # for its home screen. A boot here would hide the cold start from it.
     build = tempfile.mkdtemp(prefix="dark-army-landing-phone-")
     try:
         return runner(queued(root, "phone", on_simulator(root, [

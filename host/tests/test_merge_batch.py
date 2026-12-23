@@ -243,6 +243,8 @@ def _second_template(tmp_path_factory):
     _git(root, "config", "user.name", "t")
     _git(root, "config", "core.trustctime", "false")
     _git(root, "config", "core.checkStat", "minimal")
+    # No detached `git maintenance run` racing the copy (`test_merge_card`).
+    _git(root, "config", "maintenance.auto", "false")
     (root / "a.txt").write_text("one\n")
     _git(root, "add", ".")
     _git(root, "commit", "-q", "-m", "first")

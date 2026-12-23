@@ -203,6 +203,9 @@ PANEL_EVENTS: dict = {
                           "target": _set(COMM_TARGETS),
                           "chars_bucket": _set(CHARS_BUCKETS)},
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
+    # The New terminal window opened from the top bar's "+"
+    # (`plans/2026-12-22-new-terminal-plus-in-top-bar.md`).
+    "new_terminal_opened": {"place": _set(("top_bar",))},
     # The button over a chat scrolled up (`plans/2026-12-22-chat-holds-still.md`).
     "comm_newest_pressed": {"surface": _set(("mac",)),
                             "kind": _set(("plain", "new", "needs_ok"))},

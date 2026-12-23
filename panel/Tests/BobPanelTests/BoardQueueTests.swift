@@ -221,6 +221,21 @@ final class BoardQueueTests: XCTestCase {
         XCTAssertEqual(zeroed.cards.first?.parallelLimit, 0)
     }
 
+    /// The pickers' list: the daemon's, or 1 to 4 from an older one.
+    func testTheParallelChoicesDecodeWithAFallback() throws {
+        XCTAssertEqual(
+            try boardWith("{\"cards\":[],\"parallel_choices\":[1,2,3,4,6,8]}")
+                .parallelChoices, [1, 2, 3, 4, 6, 8])
+        XCTAssertEqual(try boardWith("{\"cards\":[]}").parallelChoices,
+                       [1, 2, 3, 4])
+        XCTAssertEqual(
+            try boardWith("{\"cards\":[],\"parallel_choices\":[]}")
+                .parallelChoices, [1, 2, 3, 4])
+        XCTAssertEqual(
+            try boardWith("{\"cards\":[],\"parallel_choices\":[0,2,8]}")
+                .parallelChoices, [2, 8])
+    }
+
     /// Tick-state only, and absent must never decode as anything but empty.
     func testTheOverrideMapIsTolerated() throws {
         XCTAssertEqual(try boardWith("{\"cards\":[]}").parallelOverrides, [:])

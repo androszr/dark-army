@@ -231,10 +231,11 @@ your other projects. Enrol and un-enrol under Settings → **Projects**.
 
 ## How many agents at once
 
-A project runs one agent at a time by default. Raise it to four for every
-project (Settings → **Board** → *Agents per project*) or for one project
-(the In progress heading, while the board shows that project alone). Above one,
-two agents may edit the same file. A card started with no free place
+A project runs one agent at a time by default. Raise it to 2, 3, 4, 6
+or 8 for every project (Settings → **Board** → *Agents per project*) or for one
+project (the In progress heading, while the board shows that project alone).
+Above one, two agents may edit the same file. The fifth and later places fill
+only while the Mac and your usage limits have room, so 8 means "up to 8". A card started with no free place
 **queues**, in the order you pressed, says in words what it is waiting for, and
 starts by itself when a place frees if *Start queued cards automatically* is on.
 
