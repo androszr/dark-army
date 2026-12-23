@@ -132,23 +132,178 @@ class LeadPermissionMixin:
         coord = state.setdefault("coordinating", {}).get(cid)
         if coord and coord.get("tab") != tab:
             coord.update(tab=tab, label=label, terminal=terminal)
-        self._permission_cap(tab, label)
+
+    # --- the limit ---------------------------------------------------------
+
+    def _permission_facts(self, cards) -> tuple:
+        """`(finished ids, stages, rows by id)` for `over_cap`."""
+        by_id = {str(c.get("id") or ""): c for c in cards or ()
+                 if isinstance(c, dict)}
+        done = {c for c, row in by_id.items() if self._card_finished(row)}
+        stages = {c: lead_permission.stage(row) for c, row in by_id.items()}
+        return done, stages, by_id
 
     def _permission_cap(self, tab: str, label: str) -> None:
+        """Let go what is over the limit, once per hand-off: one line naming
+        every card that was still wanted."""
         grants = self._grants()
-        cards = {str(c.get("id") or ""): c for c in self._board_cards()}
-        done = [c for c in grants
-                if c in cards and self._card_finished(cards[c])]
-        drop = lead_permission.over_cap(grants, tab, done)
+        done, stages, by_id = self._permission_facts(self._board_cards())
+        drop = lead_permission.over_cap(
+            grants, tab, done, stages, self._delegate_tab_handle(tab))
+        lost = []
         for cid in drop:
             gone = grants.pop(cid)
-            if gone["state"] == lead_permission.HELD:
-                self._permission_count(gone, "full")
-        if drop:
-            self._chief_tell(
-                f"\u26a0 {chief.who_of('mission', label)} holds as many cards "
-                f"as it can; {len(drop)} of the oldest or finished ones were "
-                "let go. Hand one over again if it is still needed.")
+            if gone["state"] != lead_permission.HELD:
+                continue
+            if cid in done:
+                self._permission_count(gone, "finished")
+                continue
+            self._permission_count(gone, "full")
+            card = {"id": cid,
+                    "title": str((by_id.get(cid) or {}).get("title") or "")}
+            if gone["tab"] != tab:
+                card["held_by"] = gone["label"] or gone["tab"]
+            lost.append(card)
+        if not lost:
+            return
+        pool = self._delegate_pool("mission")
+        rooms = self._permission_rooms(pool, done, skip=tab)
+        words = lead_permission.let_go_words(
+            chief.who_of("mission", label), lost, rooms)
+        self._chief_tell(f"{chief.LET_GO_MARK} {words}")
+        self._permission_overflowed("let_go", len(lost), rooms)
+        self._chief_nudge()
+
+    def _permission_overflowed(self, outcome: str, count: int,
+                               rooms) -> None:
+        try:
+            self.track_event("lead_handoff_overflowed", {
+                "outcome": outcome, "count": count,
+                "leads_free": sum(1 for _, n in rooms if n > 0)})
+        except Exception:
+            logger.debug("could not count a full Lead", exc_info=True)
+
+    def _permission_room(self, tab: str, finished, incoming=()) -> int:
+        return lead_permission.room(
+            self._grants(), tab, self._delegate_tab_handle(tab), incoming,
+            finished)
+
+    def _permission_rooms(self, pool: list, finished, skip: str = "") -> list:
+        """`(label, room)` for each open Lead with room, `skip` left out."""
+        out = []
+        for p in pool:
+            if p["tab"] == skip:
+                continue
+            n = self._permission_room(
+                p["tab"], finished, self._permission_incoming(p["tab"]))
+            if n > 0:
+                out.append((p["label"], n))
+        return out
+
+    def _permission_incoming(self, tab: str, replaces: bool = False) -> list:
+        """The cards of hand-offs on their way to `tab`: in its line, waiting
+        on its clear or opening, and being typed. With `replaces`, leave out
+        what `_delegate_replace` will withdraw."""
+        state = self._chief_state()
+        items = [e for e in (state.get("queued") or {}).get(tab) or ()
+                 if e.get("kind") != "milestone"
+                 and not (replaces and e.get("kind", "handoff") == "handoff"
+                          and e.get("tied", True))]
+        meta = (state.get("pending_meta") or {}).get(tab)
+        if (meta and tab in (state.get("pending") or {})
+                and not (replaces and not meta.get("typing"))):
+            items.append(meta)
+        items += [f for f in state.get("typing_into") or () if f["tab"] == tab]
+        return list(dict.fromkeys(
+            c for item in items for c in item.get("cards") or ()))
+
+    def _permission_would_drop(self, tab: str, ids, incoming, finished,
+                               stages) -> list:
+        return lead_permission.would_drop(
+            self._grants(), tab, self._delegate_tab_handle(tab), ids,
+            incoming, finished, stages)
+
+    def _permission_able(self, pool: list, cards) -> list:
+        """The entries of `pool` that can be given `cards` with nothing let
+        go; all of them for a hand-off with no cards."""
+        if not cards:
+            return pool
+        done, stages, _ = self._permission_facts(self._board_cards())
+        return [p for p in pool if not self._permission_would_drop(
+            p["tab"], cards, self._permission_incoming(p["tab"]), done,
+            stages)]
+
+    def _permission_full(self, pool: list, entry, ids, cards,
+                         replaces: bool) -> str:
+        """The words refusing a hand-off of `ids` that would let cards go:
+        to the Lead `entry`, or with none named when no open Lead has room
+        and no other can be opened. `""` when it fits."""
+        done, stages, by_id = self._permission_facts(cards)
+        grants = self._grants()
+        may_open = len(pool) < chief.MAX_LEAD_AGENTS
+
+        def rows(cids):
+            out = []
+            for cid in cids:
+                grant = grants.get(cid)
+                out.append({"id": cid, "title": str(
+                    (by_id.get(cid) or {}).get("title") or "")})
+                if grant and entry and grant["tab"] != entry["tab"]:
+                    out[-1]["held_by"] = grant["label"] or grant["tab"]
+            return out
+
+        def drop_for(tab, replacing=False):
+            coming = self._permission_incoming(tab, replacing) if tab else []
+            return coming, self._permission_would_drop(
+                tab, ids, coming, done, stages)
+
+        new_lead = lead_permission.room(
+            grants, "", "", (), done) if may_open else 0
+        waiting = holds = 0
+        label = ""
+        if entry is not None:
+            tab = entry["tab"]
+            coming, drop = drop_for(tab, replaces)
+            if not drop:
+                return ""
+            label = chief.who_of("mission", entry["label"])
+            terminal = self._delegate_tab_handle(tab)
+            mine = {c for c, g in grants.items()
+                    if g["tab"] == tab and g["terminal"] == terminal
+                    and g["state"] == lead_permission.HELD and c not in done}
+            holds = len(mine)
+            waiting = len(set(coming) - mine - done)
+            wanted = mine | set(coming) | set(ids)
+        else:
+            if any(not drop_for(p["tab"])[1] for p in pool):
+                return ""
+            opened = drop_for("")[1]
+            if may_open and not opened:
+                return ""
+            best = max(pool, key=lambda p: self._permission_room(
+                p["tab"], done, self._permission_incoming(p["tab"])),
+                default=None)
+            coming, drop = drop_for(best["tab"] if best else "")
+            wanted = {c for c, g in grants.items()
+                      if best and g["tab"] == best["tab"]
+                      and g["state"] == lead_permission.HELD
+                      and c not in done} | set(coming) | set(ids)
+            drop = opened if may_open else drop
+        everyone = {c for c, g in grants.items()
+                    if g["state"] == lead_permission.HELD and c not in done}
+        # Within the tab's own limit, the one over all Leads is what stops it.
+        # A new Lead that could be opened has no room only for that limit.
+        over_all = ((entry is None and may_open)
+                    or len(wanted - done) <= lead_permission.MAX_HELD_PER_TAB)
+        overall = len(everyone) if over_all else 0
+        taken = len(lead_permission.stopping(grants) - done - set(ids)) \
+            if over_all else 0
+        rooms = self._permission_rooms(
+            pool, done, skip=entry["tab"] if entry else "")
+        self._permission_overflowed("refused", len(drop), rooms)
+        return lead_permission.full_refusal(
+            label, holds, rows(drop), rooms, new_lead=new_lead,
+            waiting=waiting, overall=overall, taken=taken)
 
     def _permission_end(self, cid: str, reason: str) -> None:
         """Forget the record on `cid`: the card is finished or removed."""
@@ -174,6 +329,7 @@ class LeadPermissionMixin:
             state.setdefault("lead_asked", {}).pop(tab, None)
             for cid in list(cards or ()):
                 self._permission_give(cid, tab, terminal, label, "listed")
+            self._permission_cap(tab, label)
         self._chief_save_lines()
 
     def _permission_filed(self, session_id: str, card_id: str) -> None:
@@ -188,6 +344,7 @@ class LeadPermissionMixin:
                 or time.time() - work["at"] >= chief.DELEGATION_TTL_SECONDS):
             return
         self._permission_give(card_id, tab, terminal, label, "filed")
+        self._permission_cap(tab, label)
         self._chief_save_lines()
 
     def _permission_typed(self, session_id: str) -> None:

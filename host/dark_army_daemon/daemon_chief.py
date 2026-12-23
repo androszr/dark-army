@@ -837,13 +837,15 @@ class ChiefMixin:
 
     @staticmethod
     def _undelivered_answers(state: dict) -> list:
-        """The Leads' answers gathered but not yet delivered. An answer may
+        """The Leads' answers and let-go cards gathered but not yet
+        delivered. An answer may
         be held `chief.SOON_SECONDS`, its hand-off is closed and it counts as
         `reported`, so nothing makes it again: it outlives his `/clear` or a
         closed tab. (A question is carried again by the baseline.)"""
         return [line for line in state["lines"]
                 if chief.wake_class(line) == "soon"
-                or isinstance(line, chief.Riding)]
+                or isinstance(line, chief.Riding)
+                or str(line).startswith(chief.LET_GO_MARK + " ")]
 
     def _chief_due(self, state: dict, now: float) -> tuple:
         """`(due, kind)`: when what is gathered goes out, and the class that
@@ -1168,6 +1170,10 @@ class ChiefMixin:
         text = text.replace(chief.REPLACES_LINE, "", 1)
         full = self._delegate_pool(target)
         pool = [p for p in full if p["tab"] != exclude_tab]
+        # Leads with room first; with none the work still arrives, and what
+        # is let go is named (`_permission_cap`).
+        if target == "mission":
+            pool = self._permission_able(pool, cards) or pool
         entry = self._delegate_pick(pool)
         if entry is not None:
             ok, detail = await self._delegate_hand_free(
@@ -1456,6 +1462,8 @@ class ChiefMixin:
         if item is None:
             return False
         others = [p for p in self._delegate_pool(target) if p["tab"] != tab]
+        if target == "mission":
+            others = self._permission_able(others, item.get("cards"))
         taker = self._delegate_pick(others)
         if taker is None:
             return False
@@ -2099,6 +2107,14 @@ class ChiefMixin:
             elif (answered.get("session_id") == named["session_id"]
                   and self._asker_clearing(named["tab"])):
                 return no(CHIEF_ASKER_ENDED_REFUSAL)
+        # Room first: a hand-off that would let cards go is refused whole,
+        # before anything is given, queued, cleared, opened or typed.
+        if handed and target == "mission":
+            full = self._permission_full(
+                pool, self._delegate_entry(pool, tab) if tab else None,
+                handed, board_cards, replaces)
+            if full:
+                return no(full)
         # One list object all the way down, so a take-back can strip a card
         # off a hand-off that has not been typed yet.
         grants_before = dict(self._grants())
@@ -2157,7 +2173,11 @@ class ChiefMixin:
                 return False, f"{who} could not be reached: {detail}"
             return self._with_states(target, (
                 True, f"handed to {chief.who_of(target, entry['label'])}"))
-        entry = self._delegate_pick(pool)
+        # Only a Lead with room for the whole list; `len(pool)` still says
+        # whether another may be opened.
+        able = self._permission_able(pool, cards) \
+            if target == "mission" else pool
+        entry = self._delegate_pick(able)
         if entry is not None:
             return self._with_states(target, await self._delegate_hand_free(
                 session_id, target, entry, text, cards=cards))
@@ -2166,7 +2186,7 @@ class ChiefMixin:
         cap = chief.MAX_LEAD_AGENTS if target == "mission" else MAX_SUPPORT_TABS
         if len(pool) >= cap:
             return self._with_states(target, self._delegate_join_shortest(
-                session_id, target, pool, text, cards=cards))
+                session_id, target, able or pool, text, cards=cards))
         if target == "mission" and not any(p["tab"] == "main" for p in pool):
             ok, detail = await self.open_mission()
             new_tab = "main"
@@ -2864,6 +2884,7 @@ class ChiefMixin:
         away (`_chief_pass` gathers it)."""
         notes = self._chief_state().setdefault("held_notes", [])
         notes.append(line)
+        notes[:] = chief.fold_equal(notes)
         del notes[:-MAX_HELD_NOTES]
 
     def _queue_count_withdrawn(self, reason: str) -> None:
@@ -4481,7 +4502,7 @@ class ChiefMixin:
             # sweep above).
             # What was gathered and not delivered is not told: the next
             # baseline, with him back, carries it again.
-            state["held_notes"] = (
+            state["held_notes"] = chief.fold_equal(
                 (state.get("held_notes") or [])
                 + self._undelivered_answers(state))[-MAX_HELD_NOTES:]
             state.setdefault("carrying", {}).clear()
@@ -4547,8 +4568,13 @@ class ChiefMixin:
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
-        self._standing_briefed([x for x in batch if x not in left])
-        if chief.RULES_LINE in batch and chief.RULES_LINE not in left:
+        # `compose` folds equal lines, so a line left over is told by its
+        # words without the count.
+        kept = {chief.split_times(x)[0] for x in left}
+        told = [base for base in (chief.split_times(x)[0] for x in batch)
+                if base not in kept]
+        self._standing_briefed(told)
+        if chief.RULES_LINE in told:
             state["rules_told"] = True
         if rules:
             state["ruled"] = {bob: now}
@@ -4560,7 +4586,7 @@ class ChiefMixin:
                             chief.wake_class(x) in ("now", "soon")
                             for x in batch) else "digest",
                         "kind": _BRIEFING_KINDS[made_due],
-                        "count": len(batch) - len(left)})
+                        "count": len(told)})
         except Exception:
             logger.debug("could not log a briefing", exc_info=True)
         # What had no room, and a line noted while the briefing was being

@@ -238,6 +238,7 @@ class HandoffVerbsMixin:
                 and grant["tab"] == lead[0]:
             return
         self._permission_give(card_id, lead[0], lead[1], lead[2], "pressed")
+        self._permission_cap(lead[0], lead[2])
         self._chief_save_lines()
 
     def _woken_by_dark_army(self, session_id: str) -> bool:
