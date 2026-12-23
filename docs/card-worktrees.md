@@ -515,10 +515,10 @@ every reuse of a recorded folder.
   status never lists those), which covers a lost manifest. The manifest is read through `is_pack_path` and never trusted
   to name a path outside the pack.
 - **Only the pack's own writes?** Not enforced: `pack_digests` in the ledger
-  holds only the managed region of the project-filled files, not whole-file
-  bytes (and none for merged files such as `.claude/settings.json`), so it
-  cannot tell the pack's write from the person's own uncommitted edit under a
-  pack path. Every uncommitted change under a pack path travels.
+  now records every whole pack file (`docs/agent-pack.md`, *A file the project
+  changed is the project's*; none for merged files such as
+  `.claude/settings.json`), but the carry does not read them, so every
+  uncommitted change under a pack path travels.
 - **Release.** Before `git worktree remove`, `_unskip_edited_pack_copies`
   un-marks every file whose bytes no longer match the manifest, so git refuses
   and the folder is kept with `KEPT_NOTE`: nothing an agent wrote is thrown
