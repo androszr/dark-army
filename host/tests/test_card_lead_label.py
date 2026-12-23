@@ -230,6 +230,21 @@ def test_composing_changes_no_record(daemon, monkeypatch, tmp_path):
                       sort_keys=True) == before
 
 
+@pytest.mark.asyncio
+async def test_the_work_card_names_the_lead_the_board_names(
+        daemon, monkeypatch, tmp_path):
+    d, store = daemon
+    _tabs(d, monkeypatch, TWO_FACES)
+    live = _card(store, tmp_path)
+    old = _card(store, tmp_path, "Card two")
+    _follow(d, live)
+    _follow(d, old, at=time.time() - chief.COORDINATE_TTL_SECONDS - 60)
+    await d._publish_board()
+    facts = d._work_facts()
+    assert not facts.get("unreadable")
+    assert facts["coordinating"] == {live["id"]: {"label": "Bravo"}}
+
+
 def test_no_records_means_the_pool_is_not_read(daemon, monkeypatch):
     d, _store = daemon
     calls = []

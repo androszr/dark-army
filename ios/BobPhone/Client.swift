@@ -769,6 +769,9 @@ final class PhoneClient: ObservableObject {
     @Published private(set) var conversationWatching: String?
     /// Last `available: false` reason per session, the status line's words.
     @Published private(set) var conversationUnavailable: [String: String] = [:]
+    /// The work card's reading per chat (`WorkInHandCard`): memory only,
+    /// never in the conversation cache.
+    @Published private(set) var workReadings: [String: WorkInHandReading] = [:]
     /// The watched conversation is being followed quickly — the agent is
     /// working or a sent message has not shown (`ConversationLive.follows`).
     /// Set by the screen; read by the home follow loop and `tookPush`.
@@ -3413,7 +3416,8 @@ final class PhoneClient: ObservableObject {
         var body: [String: Any] = [:]
         // A helper's key (`<session>#<agent>`) adds `agent`; a session's
         // query is unchanged (`ConversationSubject.query`).
-        body["query"] = ConversationSubject.query(key: sid, since: since, cursorKey: key)
+        body["query"] = ConversationSubject.query(key: sid, since: since, cursorKey: key,
+                                                  work: workReadings[sid]?.rev ?? "0")
         let answer: RelayChannel.Answer?
         if knowsItIsAway, let channel {
             answer = await channel.request(kind: "conversation", body: body,
@@ -3461,6 +3465,11 @@ final class PhoneClient: ObservableObject {
             // Written only on a change: a check-in that brought nothing
             // must not publish a screen of thousands of rows.
             if conversationUnavailable[sid] != nil { conversationUnavailable[sid] = nil }
+            let restarted = page.reset || (!key.isEmpty && page.key != key)
+            let held = restarted ? nil : workReadings[sid]
+            // Written only on a change: a new revision or a new minute.
+            let reading = WorkInHand.merged(page.work, into: held)
+            if workReadings[sid] != reading { workReadings[sid] = reading }
             conversationCache.apply(page, session: sid)
         } else if conversationUnavailable[sid] != page.reason {
             conversationUnavailable[sid] = page.reason
@@ -4051,6 +4060,7 @@ final class PhoneClient: ObservableObject {
         // made against it must never be replayed here.
         cardCache.forget()
         conversationCache.forget()
+        workReadings = [:]
         readMemo.forget()
         receipts.forget()
         heldPicture.forget()

@@ -144,6 +144,8 @@ by `test_conversation.py`.
 
 **`agent`** (1–64 `[A-Za-z0-9_-]`, else 400) pages that Claude session's own `subagents/agent-<id>.jsonl`, sidechain lines kept; a missing file or a non-Claude session is `available: false` in words. `subagent_conversation_supported` absent decodes false: no helper tabs.
 
+**`work`** (1–16 lowercase hex, else 400; `0` holds nothing) asks for the work card's `work: {rev, at, body}` (`docs/comm-composer.md`, *Work in hand*); not passed with `agent`.
+
 ## `done` is the tenth sealed read
 
 **`done` is the tenth sealed read**, `log`'s sibling and `log`'s rule:
