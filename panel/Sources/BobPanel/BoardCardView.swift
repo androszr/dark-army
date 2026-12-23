@@ -1823,7 +1823,9 @@ struct BoardCardView: View {
             switch BoardColumn(rawValue: card.column) ?? .backlog {
             case .prep:
                 EmptyView()
-            case .backlog:
+            // `queue` is never a stored column; a queued card's tile reads
+            // as its Backlog one.
+            case .backlog, .queue:
                 if card.decisionDue { answerButton }
                 if canStart { startSplit }
                 // LEAVE BATCH is drawn below the switch, for every column.
@@ -2322,7 +2324,7 @@ struct BoardCardView: View {
         case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .tile, column: card.column, source: card.source)
         case .done: PanelUsage.shared.cardVerb(.done, via: .tile, column: card.column, source: card.source,
                                                working: card.beingWorked)
-        case .prep: break
+        case .prep, .queue: break
         }
         state.moveCard(card, to: column, client: client)
     }

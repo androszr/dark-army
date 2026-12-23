@@ -161,6 +161,13 @@ final class SettingsSectionsTests: XCTestCase {
         XCTAssertEqual(SettingsSectionID.advanced.keyDigit, 9)
     }
 
+    func testTheChiefsRebuildSwitchSitsUnderBoard() {
+        let (pages, _) = layout(rows())
+        let board = pages.first { $0.id == .board }!
+        XCTAssertTrue(board.groups.first { $0.id == "loose:Board" }!
+            .entries.map(\.id).contains("toggle:set_chief_rebuilds"))
+    }
+
     func testTheFootIsTheKillSwitchRestartAndQuit() {
         let (_, footer) = layout(rows())
         XCTAssertEqual(footer.map(\.id),

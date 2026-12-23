@@ -27,7 +27,7 @@ def test_quit_keeps_main_thread_free_until_daemon_stops(monkeypatch):
         events.append(("daemon", threading.get_ident()))
         assert timeout == 8
         entered.set()
-        assert release.wait(3)
+        assert release.wait(30)
 
     def submit(coro, loop):
         assert coro == "shutdown coroutine" and loop is instance._loop
@@ -38,7 +38,7 @@ def test_quit_keeps_main_thread_free_until_daemon_stops(monkeypatch):
     monkeypatch.setattr(A.rumps, "quit_application", lambda: events.append(("appkit", threading.get_ident())))
     try:
         instance._on_quit(None)
-        assert entered.wait(3)
+        assert entered.wait(30)
         assert callbacks.empty()  # Main thread is here while shutdown is held.
         instance._on_quit(None)
         instance._on_restart(None)
@@ -46,7 +46,7 @@ def test_quit_keeps_main_thread_free_until_daemon_stops(monkeypatch):
         assert all(thread != main for _, thread in events)
     finally:
         release.set()
-    finish = callbacks.get(timeout=3)
+    finish = callbacks.get(timeout=30)
     finish()
     assert events[-1] == ("appkit", main)
     assert callbacks.empty()

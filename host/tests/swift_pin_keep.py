@@ -49,8 +49,11 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     ),
     "FlagRules": (_T + "test_feature_flag_rules.py",),
     "GoalThreadRule": (_T + "test_goal_thread_phone.py",),
+    "SentPictures": (_T + "test_sent_pictures.py",),
     "RefusalRecovery": (_T + "test_refusal_recovery.py",),
     "AgentStateMark": (_T + "test_agent_state_mark.py",),
+    "WorkInHand": (_T + "test_work_in_hand_swift.py",),
+    "BoardQueueLine": (_T + "test_board_queue_column.py",),
     # The other invariants a Swift-reading test guards.
     "CardActionWeight": (_T + "test_card_action_weight.py",
                          _T + "test_phone_parity_verbs.py"),

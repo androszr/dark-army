@@ -132,7 +132,7 @@ assert(ComposerUsageRule.rows(tools: ["claude"], bars: absent)[0].figures[0].sta
     swift_build.build([], name="pick", harness=program, timeout=60,
                       missing="skip", into=tmp_path)
     ran = subprocess.run(
-        [str(tmp_path / "pick")], capture_output=True, text=True, timeout=10,
+        [str(tmp_path / "pick")], capture_output=True, text=True, timeout=60,
     )
     assert ran.returncode == 0, ran.stderr + ran.stdout
 

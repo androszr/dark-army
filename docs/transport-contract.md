@@ -199,6 +199,7 @@ either sealed door a fresh open answers `started` — the terminal handle is
 `test_mission_control.py`.
 
 **`rebuild_app` is chosen on both tuples**, each its own decision: no payload, `post` never the queue, never replayed (`ReceiptLedger.neverReplayed`); it builds the working tree as it stands and replaces the installed app. Away it rides the lease, the app's Face ID unlock and the receipt token like every write, the bot's Write grant decides for the bot, and `rebuild_away_supported` on `_pipeline_writable()` tells the phone to offer it (an older Mac sends no key, so the tile stays dim away). An away `review_start` ticking Rebuild or Restart is still refused: the person chose the press, not a review run.
+The Chief Agent's own press (`request_standing_rebuild`, a Lead's `standing_decision`) is on no door (`docs/chief-agent.md`).
 `request_rebuild` hands the press to the menu-bar app, whose one in-flight flag is the gate (200 means *asked*), and refuses while restarting or a press token the stamp says already ran, so a replay after the restart never builds twice; loopback twin `APP_ACTIONS`. The `rebuild` section holds no path (`last_error` is home-redacted), seeded from `rebuild-stamp.json` (`test_rebuild_verb.py`).
 
 ## The sealed `state` read is conditional
@@ -233,7 +234,10 @@ at most that stale. Unlike `_broadcast`, an
 unchanged answer is not deferred — it **is** the answer — so a field
 wrongly in that set costs a permanently stale screen, which is what the
 phone's 60s full-resync floor (`PhoneClient.fullStateFloor`) bounds to
-one minute. The held digest is memory-only and dies with the pairing;
+one minute. A picture whose `generated_at` is older than the one the phone
+applied applies nothing and drops no digest (`PictureOrder`,
+`docs/phone-contract.md`, *The phone keeps the last picture*). The held digest
+is memory-only and dies with the pairing;
 the 4s/8s check-in cadence is untouched. An older phone quotes nothing
 and an older Mac ignores the quote: both get today's full payload.
 
@@ -348,7 +352,9 @@ boundary and is pinned unchanged. The write itself is
 returns the **stored** path post-dedupe; the caller records that, never the
 name it asked for. There is deliberately **no LAN verb for reading or
 deleting a staged file** — an abandoned staging folder is the 24 h orphan
-sweep's job.
+sweep's job. A folder holding only pictures is kept 30 days
+(`attachments.CHAT_PICTURE_KEEP_SECONDS`): a picture sent in a chat is named
+by no card and stays on screen.
 
 ## The parity verbs are on both phone tuples
 

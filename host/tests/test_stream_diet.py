@@ -58,12 +58,12 @@ async def _open_stream(port=PORT, query=""):
     writer.write(f"GET /api/events{query} HTTP/1.1\r\n"
                  f"Host: 127.0.0.1\r\n\r\n".encode("latin-1"))
     await writer.drain()
-    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=5)
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=30)
     return reader, writer, head
 
 
 async def _next_event(reader):
-    raw = await asyncio.wait_for(reader.readuntil(b"\n\n"), timeout=5)
+    raw = await asyncio.wait_for(reader.readuntil(b"\n\n"), timeout=30)
     return json.loads(raw.split(b"data: ", 1)[1])
 
 

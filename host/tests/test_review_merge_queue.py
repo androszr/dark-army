@@ -407,6 +407,46 @@ def test_the_orders_bring_the_main_line_in_before_the_review():
     assert retry.rstrip().endswith("bob-tldr or bob-actions blocks.")
 
 
+def _orders(project_name="t", **kw):
+    return dispatch.review_merge_prompt(
+        {"title": project_name}, branch="card/x", trunk="main",
+        worktree="/w", **kw)
+
+
+def test_both_rounds_say_when_to_test():
+    """Small runs while fixing, then each suite whole, once, on the last
+    commit; the text is in the order of the work."""
+    first, retry = _orders(), _orders(retry_note="Merge needs you: moved.")
+    for prompt in (first, retry):
+        assert dispatch.REVIEW_TEST_ORDERS in prompt
+        assert "Run the tests the project" not in prompt
+        assert (prompt.index("`git merge main`")
+                < prompt.index("Commit the fixes on the card branch")
+                < prompt.index(dispatch.REVIEW_TEST_ORDERS))
+        assert "A test you could not run is a STOP, never a SHIP" in prompt
+    orders = dispatch.REVIEW_TEST_ORDERS
+    for words in ("CLAUDE.md", "run each of those suites whole, once",
+                  "one after another", "on that last commit",
+                  "makes that run stale", "STOP if a third wait"):
+        assert words in orders
+
+
+def test_a_goal_cards_review_gets_the_same_test_orders():
+    card = {"title": "t", "goal_id": "G", "manual_steps": "1. Drive."}
+    prompt = dispatch.review_merge_prompt(
+        card, branch="card/x", trunk="main", worktree="/w")
+    assert dispatch.REVIEW_TEST_ORDERS in prompt
+
+
+def test_the_orders_name_no_command_of_this_project():
+    """The prompt goes to every project: Dark Army's command lives in its
+    own CLAUDE.md."""
+    for prompt in (_orders("other"),
+                   _orders("other", retry_note="Merge needs you: moved.")):
+        for words in ("pytest", "suite_lock", "host/", "-n 8"):
+            assert words not in prompt, words
+
+
 def test_a_goal_cards_open_check_is_made_by_the_reviewer():
     """Autopilot merges a goal's cards itself, so nobody makes the manual
     check: the helper is ordered to make each step, by driver or test."""

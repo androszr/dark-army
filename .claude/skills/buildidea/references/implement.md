@@ -374,7 +374,7 @@ for this gate. Release builds keep their strict tagged, clean version gate.
 
 Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`),
 which `gate.sh run` applies to `pytest-full` and `swift` (and `phone`); a lock timeout
-(exit 75) is not an attempt.
+(exit 75), or a run the line ended (exit 76), is not an attempt.
 
 Every run goes through `gate.sh run`; the implementer's order, budgets and
 `gate.sh classify` rule are its brief's (`bc-implementer.md`, `## Gates`). A

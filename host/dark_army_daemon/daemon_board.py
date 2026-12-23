@@ -104,6 +104,7 @@ from . import github_remote
 from . import project_git
 from . import workspace
 from . import worktrees
+from .daemon_rebuild import HELD
 
 #: A project clear asked for a folder that is not an enrolled project.
 NOT_A_PROJECT_REFUSAL = (
@@ -964,6 +965,7 @@ class BoardVerbsMixin:
                     "done_view_token": "",
                     "done_scopes": [], "done_live": None,
                     "epics": [], "epic_regroup": self._epic_regroup_status(),
+                    "queue_lines": [],
                     **self._pipeline_writable()}
         try:
             done_count, done_clear_token, done_view_token = \
@@ -1130,6 +1132,8 @@ class BoardVerbsMixin:
             # "count everything": a window list that blinks empty for a
             # moment must never zero the board.
             projects = self._board_projects()
+            queue_lines = self._publish_queue_places(
+                cards, projects, running_by_project)
             open_names = [p["name"] for p in projects if p.get("name")]
             open_counts = (board.with_ready_alias(self._board.counts_in(open_names))
                            if open_names else {})
@@ -1158,12 +1162,15 @@ class BoardVerbsMixin:
                                                "done_live": None,
                                                "epics": [],
                                                "epic_regroup": self._epic_regroup_status(),
+                                               "queue_lines": [],
                                                **self._pipeline_writable()}
         return {
             "generated_at": time.time(),
             "cards": cards,
             "epics": self._epics_for_snapshot(cards),
             "epic_regroup": self._epic_regroup_status(),
+            # The Queue column's heading figures, one entry per project.
+            "queue_lines": queue_lines,
             "counts": counts,
             "open_counts": open_counts,
             "done_clear_token": done_clear_token,
@@ -1275,6 +1282,54 @@ class BoardVerbsMixin:
             if hasattr(self, "live_snapshot") else {},
         }
 
+    def _publish_queue_places(self, cards: list, projects: list,
+                              running_by_project: dict) -> list:
+        """Stamp each queued card with its place and return `queue_lines`.
+
+        `queue_place` (1 = next, per project label), `queue_ready` and, for a
+        card that cannot start, `queue_wait`, from the drain's own order
+        (`board_queue.line_order`). A card is held when its published
+        `dependencies` hold an unmet entry: that list was resolved with the
+        whole store, where the frame's cards miss an old Done card. No clock
+        enters any of it. Executor only; writes on the frame's copies.
+
+        The lines are one per open project and per project with a queued
+        card: how many are queued of the limit, and how many of its places
+        are taken (the count the drain compares with the limit).
+        """
+        by_project: dict = {}
+        for card in cards:
+            if str(card.get("queue_state") or "") == "queued":
+                by_project.setdefault(str(card.get("project") or ""),
+                                      []).append(card)
+        roots: dict = {}
+        for entry in projects or ():
+            name = str(entry.get("name") or "")
+            if name:
+                roots.setdefault(name, str(entry.get("root") or ""))
+        for name, rows in by_project.items():
+            unmet = {}
+            for card in rows:
+                missing = [e for e in card.get("dependencies") or ()
+                           if not e.get("met")]
+                if missing:
+                    unmet[str(card.get("id") or "")] = missing
+            line = board_queue.line_order(rows, set(unmet),
+                                          self._scout_usage_holds)
+            for place, (card, ready) in enumerate(line, 1):
+                card["queue_place"] = place
+                card["queue_ready"] = ready
+                if not ready:
+                    card["queue_wait"] = _D._queue_wait_line(
+                        unmet.get(str(card.get("id") or "")))
+            roots.setdefault(name, str(rows[0].get("root") or ""))
+        return [{"project": name, "root": root,
+                 "queued": len(by_project.get(name, ())),
+                 "queue_limit": board.MAX_QUEUED_PER_PROJECT,
+                 "taken": int(running_by_project.get(name, 0)),
+                 "places": self._parallel_limit_for(root)}
+                for name, root in roots.items()]
+
     def _pipeline_writable(self) -> dict:
         """Which pipeline controls this Mac will honour from a phone.
 
@@ -1295,6 +1350,10 @@ class BoardVerbsMixin:
         """
         return {
             "queue_writable": True,
+            # This daemon publishes `queue_place`, `queue_ready`, `queue_wait`
+            # and `queue_lines`; absent from an older one, which decodes
+            # false, and neither client draws the Queue column.
+            "queue_column_supported": True,
             # This daemon takes `root` on `board_clear_done` (one project's
             # clear); absent from an older one, which decodes false.
             "clear_done_project_writable": True,
@@ -2502,6 +2561,9 @@ class BoardVerbsMixin:
         if compose is not None:
             self._card_leads = compose()
         await loop.run_in_executor(None, self._refresh_board_state)
+        prune = getattr(self, "_prune_queue_wanted", None)
+        if prune is not None:
+            prune()
         self._notify_board()
         # A board change is an event the Chief Agent's briefer looks at.
         nudge = getattr(self, "_chief_nudge", None)
@@ -7250,20 +7312,17 @@ class BoardVerbsMixin:
             # re-stamping `queued_at`/`queue_rank` here would move the card to
             # the back of a queue it is near the front of — so the whole
             # branch is one read and a sentence.
+            all_cards = await self._board_call("cards") or []
+            place, held = await asyncio.get_running_loop().run_in_executor(
+                None, self._queue_place_of, card, all_cards)
+            if held:
+                titles, merging = _split_unmet_titles(held)
+                return False, _D._dependency_reason(
+                    titles, bool(self.board_autostart_enabled), merging)
             if board_queue.is_scout(card):
                 return False, self._scout_queue_reason(card)
-            all_cards = await self._board_call("cards") or []
-            project = str(card.get("project") or "")
-            cid = str(card.get("id") or "")
-            mine_key = board_queue.queue_key(card)
-            ahead = [c for c in all_cards
-                     if str(c.get("project") or "") == project
-                     and str(c.get("queue_state") or "") == "queued"
-                     and str(c.get("id") or "") != cid
-                     and not board_queue.is_scout(c)
-                     and board_queue.queue_key(c) < mine_key]
             return False, _D._already_queued_reason(
-                len(ahead) + 1, bool(self.board_autostart_enabled))
+                place, bool(self.board_autostart_enabled))
         fields = {"queue_state": "queued", "queued_at": time.time(),
                   "dispatch_error": ""}
         updated, detail = await self._board_call("update", card["id"], fields)
@@ -7271,6 +7330,13 @@ class BoardVerbsMixin:
             # The store refused — `MAX_QUEUED_PER_PROJECT`, almost always.
             # Refused rather than queued, and said in words: a queue that
             # silently drops an enqueue is a card nobody will ever start.
+            # A full queue leaves no trace on the card, so it is remembered
+            # for the work card's *Ready to queue* (`daemon_work.py`).
+            if await asyncio.get_running_loop().run_in_executor(
+                    None, self._queue_is_full,
+                    str(card.get("project") or "")):
+                self.__dict__.setdefault("_queue_wanted", {})[
+                    str(card.get("id") or "")] = time.time()
             return False, detail
         await self._publish_board()
         if unmet:
@@ -7307,6 +7373,29 @@ class BoardVerbsMixin:
                     self._parallel_limit_for(card.get("root")),
                     project or "that project")
         return False, _D._queue_reason(running, bool(self.board_autostart_enabled))
+
+    def _queue_place_of(self, card: dict, all_cards: list) -> tuple:
+        """`(place, unmet)` of a queued card on the drain's order
+        (`board_queue.line_order`), `unmet` the dependencies holding it, `[]`
+        where none does. Blocking; executor only."""
+        project = str(card.get("project") or "")
+        cid = str(card.get("id") or "")
+        rows = [c for c in all_cards
+                if str(c.get("project") or "") == project
+                and str(c.get("queue_state") or "") == "queued"]
+        active = self._claiming_session_ids()
+        running_ids = self._dependency_running_ids(self._agents_snapshot_cache)
+        by_id = {c["id"]: c for c in all_cards if c.get("id")}
+        unmet = []
+        if board.parse_ids(card.get("blocked_by")):
+            unmet = self._unmet_dependencies(card, by_id, running_ids, active,
+                                             fetch=False)
+        line = board_queue.line_order(
+            rows, self._dependency_held_ids(all_cards, running_ids, active),
+            self._scout_usage_holds)
+        place = next((n for n, (c, _ready) in enumerate(line, 1)
+                      if str(c.get("id") or "") == cid), 1)
+        return place, unmet
 
     async def _queue_hard_refusal(self, card: Optional[dict], detail: str,
                                   queued_replay: bool) -> tuple:
@@ -11043,17 +11132,18 @@ class BoardVerbsMixin:
                 by_project.setdefault(str(card.get("project") or ""),
                                       []).append(card)
             for project, rows in by_project.items():
-                rows.sort(key=board_queue.queue_key)
-                rows = board_queue.eligible(rows, held)
+                # The one order, `board_queue.line_order`: the Queue column
+                # draws the same one (`_publish_queue_places`).
+                ready = [card for card, ok in board_queue.line_order(
+                    rows, held, self._scout_usage_holds) if ok]
                 # The scouting lane (`docs/scouting.md`): a queued scout goes
                 # first in its project, whatever the places, the load ceiling
                 # or the merge hold say — only the usage limit holds it. Still
                 # one card per project per pass, for binding by elimination.
-                scouts = [c for c in rows if board_queue.is_scout(c)]
-                rows = [c for c in rows if not board_queue.is_scout(c)]
-                if scouts and not self._scout_usage_holds(scouts[0]):
-                    candidates.append(str(scouts[0]["id"]))
+                if ready and board_queue.is_scout(ready[0]):
+                    candidates.append(str(ready[0]["id"]))
                     continue
+                rows = [c for c in ready if not board_queue.is_scout(c)]
                 if not rows or load_stop:
                     continue
                 # The one seam every automatic start asks: a project whose
@@ -18838,8 +18928,12 @@ class BoardVerbsMixin:
         (absent: no guard). A card whose own assistant has finished but
         still sits in its terminal has that terminal closed and the press
         runs again once it has gone (`_close_finished_then_wait`)."""
-        ok, detail, root, token = await self._merge_start(
-            card_id, expected_tip)
+        if self._restart_hold() in HELD:
+            return await self._merge_held_for_restart(
+                str(card_id or ""), expected_tip, close_finished)
+        with self._standing_starting():
+            ok, detail, root, token = await self._merge_start(
+                card_id, expected_tip)
         if not ok:
             if close_finished and detail in self._FINISHED_HOLD_REFUSALS:
                 closed = await self._close_finished_then_wait(
@@ -18855,14 +18949,53 @@ class BoardVerbsMixin:
         task.add_done_callback(self._merge_tasks.discard)
         return True, detail
 
+    async def _merge_held_for_restart(self, cid: str, expected_tip,
+                                      close_finished: bool) -> tuple:
+        """A MERGE pressed while Dark Army is being rebuilt: the same gate,
+        then a waiting entry (`why: "restart"`) the flush runs afterwards. An
+        older build reads it as an ordinary waiting press."""
+        if self._board is None:
+            return False, merges.BOARD_CLOSED_REFUSAL
+        if expected_tip is not None and not merges.is_tip(expected_tip):
+            return False, merges.TIP_CHANGED_REFUSAL
+        if cid in (getattr(self, "_review_merge_pending", None) or {}):
+            return False, merges.REVIEW_MERGE_PENDING_REFUSAL
+        card = await self._board_call("get", cid)
+        loop = asyncio.get_running_loop()
+        refusal, _root, _branch, _path = await loop.run_in_executor(
+            None, functools.partial(
+                self._merge_gate_sync, card,
+                expected_tip=str(expected_tip or "")))
+        if refusal and close_finished \
+                and refusal in self._FINISHED_HOLD_REFUSALS:
+            closed = await self._close_finished_then_wait(
+                cid, "merge", str(expected_tip or ""), why="restart")
+            return closed or (False, refusal)
+        elif refusal:
+            return False, refusal
+        if cid in (getattr(self, "_merging", None) or {}):
+            return False, merges.MERGE_RUNNING_REFUSAL
+        waiting = dict(getattr(self, "_card_press_waiting", None) or {})
+        waiting[cid] = {"verb": "merge", "tip": str(expected_tip or ""),
+                        "since": time.time(), "why": "restart"}
+        self._card_press_waiting = waiting
+        await self._publish_board()
+        return True, merges.HELD_FOR_RESTART_NOTE
+
     async def merge_cards(self, pairs) -> tuple:
         """The batch MERGE press: `(ok, detail)` for `[(card_id, tip), …]`.
         Each card is gated now (a failing one is skipped and named, nothing
         written to it), the survivors queue, and `_merge_batch_task` merges
         them one at a time through `_merge_start` and `_merge_card_task`:
         the single card's engine, never a second one."""
+        with self._standing_starting():
+            return await self._merge_cards_gated(pairs)
+
+    async def _merge_cards_gated(self, pairs) -> tuple:
         if self._board is None:
             return False, merges.BOARD_CLOSED_REFUSAL
+        if self._restart_hold() in HELD:
+            return False, merges.BATCH_HELD_REFUSAL
         pairs = list(pairs or [])
         if not pairs:
             return False, merges.BATCH_EMPTY_REFUSAL
@@ -18926,6 +19059,8 @@ class BoardVerbsMixin:
         if not started:
             return False, merges.batch_report([], skipped)
         # The gates awaited above: look again, then set with no await.
+        if self._restart_hold() in HELD:
+            return False, merges.BATCH_HELD_REFUSAL
         if getattr(self, "_merge_batch", None):
             return False, merges.BATCH_RUNNING_REFUSAL
         token = secrets.token_hex(8)
@@ -19507,6 +19642,7 @@ class BoardVerbsMixin:
                             if str(done.get("goal_id") or "") else {})
             self._log_card_event(done, "card_merged", trunk=trunk,
                                  **merged_extra)
+            self._standing_merge_landed()
             await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
         if isinstance(done, dict) \
@@ -19975,9 +20111,13 @@ class BoardVerbsMixin:
                 _proj = str((_card or {}).get("project") or "")
                 self._log_busy(detail, [{"id": "review:merge-turn",
                                          "project": _proj}], _proj)
+            elif self._restart_hold():
+                # Pressed for a restart while the turn was being read.
+                ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
             else:
-                ok, detail = await self._spawn_review_merge_locked(
-                    str(card_id))
+                with self._standing_starting():
+                    ok, detail = await self._spawn_review_merge_locked(
+                        str(card_id))
         if not ok and dispatch.is_transient(detail):
             # Pressed on several cards at once, the others wait their turn
             # rather than refuse — for as long as the line takes.
@@ -20021,7 +20161,10 @@ class BoardVerbsMixin:
         card's Review & merge helper is running (bound or not), its SHIP
         waits to merge, a merge of the project is under way, or an earlier
         press is still waiting ahead of this one. Loop; in-memory reads plus
-        a card read for a pending SHIP recorded before `root` was."""
+        a card read for a pending SHIP recorded before `root` was. A Rebuild
+        & restart waiting for a gap takes every project's turn."""
+        if self._restart_hold():
+            return True
         if not root:
             return False
         cid = str(card_id)
@@ -20166,7 +20309,7 @@ class BoardVerbsMixin:
         return True
 
     async def _close_finished_then_wait(self, card_id: str, verb: str,
-                                        tip: str):
+                                        tip: str, why: str = ""):
         """A press turned away only because the card's own assistant has
         finished but still sits in its terminal: close that terminal (the
         ordinary close, which re-checks identity and refuses an open
@@ -20188,7 +20331,8 @@ class BoardVerbsMixin:
             # the link turns `ended`, well inside the wait.
             waiting = dict(getattr(self, "_card_press_waiting", None) or {})
             waiting[card_id] = {"verb": verb, "tip": tip,
-                                "since": time.time()}
+                                "since": time.time(),
+                                **({"why": why} if why else {})}
             self._card_press_waiting = waiting
             logger.info("card %s: its assistant has gone; %s waits for the "
                         "board to record it", card_id[:8], verb)
@@ -20199,7 +20343,8 @@ class BoardVerbsMixin:
             if not ok:
                 return False, detail
         waiting = dict(getattr(self, "_card_press_waiting", None) or {})
-        waiting[card_id] = {"verb": verb, "tip": tip, "since": time.time()}
+        waiting[card_id] = {"verb": verb, "tip": tip, "since": time.time(),
+                            **({"why": why} if why else {})}
         self._card_press_waiting = waiting
         logger.info("card %s: closed its finished assistant before %s",
                     card_id[:8], verb)
@@ -20228,7 +20373,11 @@ class BoardVerbsMixin:
         agents push (no thread of its own). Each runs once the hold has
         gone; it drops, with words, when the card left Done, another rung
         refuses, or the terminal stayed open past
-        `CLOSING_FINISHED_WAIT_SECONDS`."""
+        `CLOSING_FINISHED_WAIT_SECONDS`. Nothing is pressed, and nothing
+        times out, while Dark Army is being rebuilt."""
+        self._standing_hold_sync()
+        if self._restart_hold() in HELD:
+            return
         waiting = getattr(self, "_card_press_waiting", None) or {}
         if not waiting or self._board is None:
             return
@@ -20243,6 +20392,8 @@ class BoardVerbsMixin:
                 continue  # taken out meanwhile
             verb = str(entry.get("verb") or "")
             queued = verb == "review_merge" and entry.get("why") == "queued"
+            # A MERGE held for a restart waits its project's turn too.
+            held = verb == "merge" and entry.get("why") == "restart"
             card = await self._board_call("get", cid)
             if card is None or str(card.get("column_name") or "") != "done":
                 self._drop_card_press_waiting(cid)
@@ -20251,7 +20402,8 @@ class BoardVerbsMixin:
             refusal, _root, _branch, _path = await loop.run_in_executor(
                 None, functools.partial(self._merge_gate_sync, card,
                                         open_ok=(verb == "review_merge")))
-            if queued and refusal in self._REVIEW_MERGE_LINE_REFUSALS:
+            if (queued or held) \
+                    and refusal in self._REVIEW_MERGE_LINE_REFUSALS:
                 # Another card's turn: a wait, never a stop and never timed;
                 # the person can take the card out (`board_unqueue`).
                 continue
@@ -20288,6 +20440,12 @@ class BoardVerbsMixin:
                 ok, detail = await self.merge_card(
                     cid, expected_tip=(str(entry.get("tip") or "") or None),
                     close_finished=False)
+                if (held and not ok
+                        and detail in self._REVIEW_MERGE_LINE_REFUSALS):
+                    self._card_press_waiting = dict(
+                        getattr(self, "_card_press_waiting", None) or {},
+                        **{cid: entry})
+                    continue
             if not ok and detail not in self._REVIEW_MERGE_QUIET_REFUSALS:
                 await self._card_press_stop(
                     cid, merges.CLOSING_FINISHED_REFUSED_NOTE.format(detail))
@@ -20761,7 +20919,11 @@ class BoardVerbsMixin:
         thread of its own). A merge fires once, when the busy gate passes
         and the branch is still at the reviewed tip; it drops, with words,
         when the card left Done, the tip moved, a merge refused or the
-        reviewer's terminal stayed open for 15 minutes."""
+        reviewer's terminal stayed open for 15 minutes. Held, untimed, while
+        Dark Army is being rebuilt."""
+        self._standing_hold_sync()
+        if self._restart_hold() in HELD:
+            return
         pending = getattr(self, "_review_merge_pending", None) or {}
         if not pending or self._board is None:
             return
@@ -21067,6 +21229,8 @@ class BoardVerbsMixin:
             return merges.REVIEW_MERGE_WAITING_LINE
         held = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
         if held:
+            if held.get("why") == "restart":
+                return merges.HELD_FOR_RESTART_LINE
             if held.get("why") != "queued":
                 return merges.CLOSING_FINISHED_LINE
             place = self._review_merge_place(card)

@@ -1462,4 +1462,101 @@ final class OfflineCacheTests: XCTestCase {
         }
         ledger.forget()
     }
+
+    // MARK: - a queue answer whose reply was lost
+
+    private func queuePress(_ ledger: ReceiptLedger, option: String = "1") -> String {
+        ledger.enqueue(action: PhoneActions.chiefQueueAnswer,
+                       scope: ReceiptLedger.queueScope("a"),
+                       fields: ["id": "a", "option": option],
+                       effect: .queueItem(itemId: "a", end: "answered", memberIds: []),
+                       pairingToken: "p", authorised: false).id
+    }
+
+    private func queuePicture(_ ids: [String], at stamp: Double) throws -> Snapshot {
+        // An item with no question is dropped on decode: it lists nothing.
+        let asks = ids.map { #"{"id": "\#($0)", "question": "q"}"# }.joined(separator: ",")
+        return try JSONDecoder().decode(Snapshot.self, from: Data(
+            #"{"generated_at": \#(stamp), "mission": {"available": true, "chief_asks": [\#(asks)]}}"#.utf8))
+    }
+
+    func testALostReplyIsAcceptedAndClosesWhenTheQuestionIsGone() throws {
+        let ledger = ReceiptLedger()
+        ledger.forget()
+        let id = queuePress(ledger)
+        ledger.refuse(id, detail: "that question is no longer waiting")
+        XCTAssertEqual(ledger.receipts.first?.state, .accepted)
+        XCTAssertEqual(ledger.receipts.first?.lastError, "")
+
+        ledger.settled(against: try queuePicture([], at: 110))
+        XCTAssertEqual(ledger.receipts.first?.state, .done)
+        XCTAssertEqual(ledger.receipts.first?.landedStamp, 110)
+    }
+
+    func testALostReplyFailsOnlyWhenALaterPictureStillListsIt() throws {
+        let ledger = ReceiptLedger()
+        ledger.forget()
+        let id = queuePress(ledger)
+        let at = Date().timeIntervalSince1970
+        ledger.refuse(id, detail: "that question is no longer waiting", now: at)
+
+        ledger.settled(against: try queuePicture(["a"], at: 110),
+                       askedAt: at - 1, now: at + 100)
+        XCTAssertEqual(ledger.receipts.first?.state, .accepted)
+        ledger.settled(against: try queuePicture(["a"], at: 111),
+                       askedAt: at + 50, now: at + 100)
+        XCTAssertEqual(ledger.receipts.first?.state, .stuck)
+        XCTAssertEqual(ledger.receipts.first?.lastError,
+                       ReceiptLedger.queueStillListedLine)
+    }
+
+    func testAnyOtherRefusalIsStuckAtOnceWithTheMacsWords() {
+        let ledger = ReceiptLedger()
+        ledger.forget()
+        let id = queuePress(ledger)
+        ledger.refuse(id, detail: "no terminal")
+        XCTAssertEqual(ledger.receipts.first?.state, .stuck)
+        XCTAssertEqual(ledger.receipts.first?.lastError, "no terminal")
+    }
+
+    func testASecondAnswerWhileTheLostReplyWaitsIsADuplicate() {
+        let ledger = ReceiptLedger()
+        ledger.forget()
+        let id = queuePress(ledger)
+        ledger.refuse(id, detail: "that question is no longer waiting")
+        XCTAssertTrue(ReceiptLedger.duplicate(
+            action: PhoneActions.chiefQueueAnswer,
+            scope: ReceiptLedger.queueScope("a"),
+            fields: ["id": "a", "option": "2"], in: ledger.receipts))
+    }
+
+    func testAGroupRefusedOnItsFirstSendFailsAndOnAResendWaits() {
+        let words = "nothing in that group can be answered together"
+        for sends in [1, 2] {
+            let ledger = ReceiptLedger()
+            ledger.forget()
+            let id = ledger.enqueue(
+                action: PhoneActions.chiefQueueAnswer,
+                scope: ReceiptLedger.queueGroupScope("G"), fields: ["group": "G"],
+                effect: .queueItem(itemId: "", end: "answered", memberIds: ["a"]),
+                pairingToken: "p", authorised: false).id
+            for _ in 0..<sends {
+                ledger.markSending(id)
+                if ledger.receipts.first?.attempts != sends { ledger.holdOff(id) }
+            }
+            ledger.refuse(id, detail: words)
+            XCTAssertEqual(ledger.receipts.first?.state, sends == 1 ? .stuck : .accepted)
+            XCTAssertEqual(ledger.receipts.first?.lastError, sends == 1 ? words : "")
+        }
+    }
+
+    func testRetryForgetsTheLandedStamp() throws {
+        let ledger = ReceiptLedger()
+        ledger.forget()
+        let id = queuePress(ledger)
+        ledger.accept(id)
+        ledger.settled(against: try queuePicture([], at: 110))
+        ledger.retry(id)
+        XCTAssertEqual(ledger.receipts.first?.landedStamp, 0)
+    }
 }

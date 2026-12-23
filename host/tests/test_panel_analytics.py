@@ -27,6 +27,7 @@ USAGE_EVENTS = (
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
     "comm_newest_pressed",
     "comm_completion_used", "comm_copy_pressed", "comm_selection_copied",
+    "comm_picture_opened",
     "comm_banner_opened",
     "markdown_block_shown",
     "board_filter_changed",
@@ -93,8 +94,9 @@ VALID = {
     "comm_link_lost_shown": {"surface": "mac"},
     "comm_completion_used": {"kind": "slash"},
     "comm_copy_pressed": {"surface": "mac", "what": "markdown"},
+    "comm_picture_opened": {"surface": "mac", "from": "person", "action": "large"},
     "comm_fold_expanded": {"surface": "mac", "kind": "briefing"},
-    "comm_card_action": {"surface": "mac", "kind": "question", "action": "option"},
+    "comm_card_action": {"surface": "mac", "kind": "work", "action": "open_board"},
     "comm_selection_copied": {"surface": "mac", "messages": 3, "via": "drag"},
     "comm_banner_opened": {"surface": "mac", "state": "running"},
     "markdown_block_shown": {"kind": "chart", "drawn": "native"},
@@ -404,3 +406,16 @@ def test_a_chief_chip_press_outside_the_four_is_dropped(tmp_path):
     _send(server, "chief_chip_pressed", {"surface": "mac", "chip": "tidy"})
     rows = [r for r in daemon.rows() if r["event"] == "chief_chip_pressed"]
     assert all(r["properties"].get("chip") != "tidy" for r in rows)
+
+
+@pytest.mark.parametrize("action", ["answer", "open_board", "open_agent"])
+def test_the_work_card_presses_are_allowed(action):
+    assert "work" in panel_analytics.COMM_CARD_KINDS
+    assert action in panel_analytics.COMM_CARD_ACTIONS
+
+
+def test_the_queue_moves_are_card_verbs_from_the_queue_column():
+    for verb in ("queue_sooner", "queue_later", "queue_next"):
+        props = {"verb": verb, "via": "drop", "column": "queue",
+                 "card_source": "owner"}
+        assert panel_analytics.admit("card_verb_pressed", props) == props

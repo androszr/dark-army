@@ -137,7 +137,9 @@ async def test_deploys_need_the_persons_word(daemon, monkeypatch):
     monkeypatch.setattr(d, "request_rebuild", rebuild)
     for action in ("deploy", "rebuild"):
         ok, detail, _ = await d.handoff_action("lead-main", action, {"root": "/r"})
-        assert not ok and detail == hv.WORD_REFUSAL
+        assert not ok and detail == (hv.REBUILD_WORD_REFUSAL
+                                     if action == "rebuild"
+                                     else hv.WORD_REFUSAL)
     assert deploy.await_count == 0 and rebuild.call_count == 0
     word = {"root": "/c/recap", "persons_word": "push and ship it to TestFlight"}
     assert (await d.handoff_action("lead-main", "deploy", word))[0]
@@ -488,3 +490,36 @@ def test_the_new_arguments_survive_the_channel(monkeypatch):
     assert sent["args"]["expected_count"] == 3
     assert sent["args"]["expected_token"] == "c" * 64
     assert hv.needs_word("delete_done") and hv.needs_word("hide_live")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("word", ["", "do it"])
+async def test_the_rebuild_switch_is_the_persons_alone(daemon, monkeypatch,
+                                                       word):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [{
+        "id": "toggle:set_chief_rebuilds", "section": "board",
+        "title": "Rebuild", "kind": "toggle", "crumb": ""}])
+    ok, detail, _ = await d.handoff_action("lead-main", "setting", {
+        "row": "toggle:set_chief_rebuilds", "persons_word": word, "on": True})
+    assert not ok and detail == hv.CHIEF_REBUILDS_REFUSAL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("row", sorted(hv.WORD_ROWS))
+async def test_restart_and_quit_rows_need_the_persons_word(daemon, monkeypatch,
+                                                           row):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [{
+        "id": row, "section": "", "title": "Restart", "kind": "button",
+        "crumb": ""}])
+    ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": row})
+    assert not ok and detail == hv.WORD_REFUSAL
+
+
+def test_the_tool_offers_the_standing_decision():
+    schema = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
+    assert schema["standing_decision"]["type"] == "boolean"
+    assert "standing_decision" in channel_server.HANDOFF_TOOL["description"]

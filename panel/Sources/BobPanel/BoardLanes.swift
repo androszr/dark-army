@@ -1,7 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// The board's four columns, in the order they are read.
+/// The board's rows, in the order they are read.
+///
+/// **Queue is a view, not a stored column**: it draws the cards whose
+/// `queue_state` is queued (`holding`), whatever column the daemon stores
+/// them in, and nothing ever sends `queue` as a column name.
 ///
 /// **There was a fourth once before, and it was Ready.** It sat between Backlog
 /// and In progress and meant "somebody has decided this should happen" — which
@@ -21,7 +25,7 @@ import SwiftUI
 /// question: Prep is "written down, not yet turned into a plan" (`planPath`
 /// empty), Backlog is "planned, waiting to be picked up".
 enum BoardColumn: String, CaseIterable, Identifiable {
-    case prep, backlog, inProgress = "in_progress", done
+    case prep, backlog, queue, inProgress = "in_progress", done
 
     var id: String { rawValue }
 
@@ -29,6 +33,7 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         switch self {
         case .prep: return "Prep"
         case .backlog: return "Backlog"
+        case .queue: return "Queue"
         case .inProgress: return "In progress"
         case .done: return "Done"
         }
@@ -42,6 +47,7 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         switch self {
         case .prep: return "Nothing to refine yet — new cards land here"
         case .backlog: return "Nothing planned yet — a refined card lands here"
+        case .queue: return "Nothing is waiting — a card you start when every place is taken waits here"
         case .inProgress: return "Press Start, or drop a card here"
         case .done: return "Nothing finished yet"
         }
@@ -57,6 +63,22 @@ enum BoardColumn: String, CaseIterable, Identifiable {
     /// See `BoardCardView.move(to:)`, which is the single place that acts on it.
     var clearsSessionLink: Bool {
         self == .backlog || self == .prep
+    }
+
+    /// The row a card is drawn in: Queue for a queued card where the daemon
+    /// publishes the column (`Board.queueColumnSupported`), else its stored
+    /// column.
+    static func holding(_ card: BoardCard, supported: Bool) -> BoardColumn {
+        if supported && card.isQueued && card.column != BoardColumn.done.rawValue {
+            return .queue
+        }
+        return BoardColumn(rawValue: card.column) ?? .backlog
+    }
+
+    /// The rows a board draws: no Queue row from a daemon that publishes no
+    /// places, whose queued cards stay in Backlog and Prep.
+    static func shown(for board: Board) -> [BoardColumn] {
+        board.queueColumnSupported ? allCases : allCases.filter { $0 != .queue }
     }
 }
 

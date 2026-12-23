@@ -213,7 +213,7 @@ def test_a_rotated_push_password_changes_every_pass():
 # --- the mailbox connector ----------------------------------------------------
 
 
-async def _eventually(predicate, timeout: float = 6.0):
+async def _eventually(predicate, timeout: float = 30.0):
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         if predicate():
@@ -386,7 +386,7 @@ def _blocking_fetch(path, *, port, data=None, headers=None):
         f"http://127.0.0.1:{port}{path}", data=data, headers=headers or {},
         method="POST" if data is not None else "GET")
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()

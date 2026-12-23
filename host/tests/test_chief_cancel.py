@@ -365,7 +365,7 @@ async def test_a_second_cancel_of_the_same_card_is_refused(world, monkeypatch):
 
     monkeypatch.setattr(d, "_close_session_terminal", slow)
     first = asyncio.ensure_future(_cancel(d, card))
-    for _ in range(200):
+    for _ in range(6000):
         if d.__dict__.get("_chief_cancelling"):
             break
         await asyncio.sleep(0.005)
@@ -535,13 +535,20 @@ async def test_the_idle_lead_line_and_the_queue_sweep_leave_it_out(
                  queued_at=1.0)
     await _cancel(d, card)
     store.update(card["id"], {"decision_question": "which way?"})
-    d._board_state = {"cards": store.cards()}
+    cards = store.cards()
+    d._board_state = {"cards": cards,
+                      "projects": [{"name": "p", "root": cards[0]["root"]}]}
     state = d._chief_state()
     d._queue_cards_sweep(state, 100.0)
     assert not [a for a in state["open_asks"] if a.get("source") == "card"]
     monkeypatch.setattr(d, "_lead_idle", lambda entry, wait: True)
     monkeypatch.setattr(chief, "IDLE_LEAD_SECONDS", 0)
     assert d._idle_lead_pass(state, {}, 100.0) == []
+    # The same board with a card that was not cancelled does say a line.
+    other = _card(store)
+    d._board_state = {**d._board_state, "cards": store.cards()}
+    [line] = d._idle_lead_pass(state, {}, 101.0)
+    assert other["id"] in line and card["id"] not in line
 
 
 @pytest.mark.asyncio

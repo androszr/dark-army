@@ -576,12 +576,10 @@ struct CommChatView: View {
             }
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
-                ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text),
-                                 label: CommRules.chipLabel(for: bubble.text))
-                    .contentShape(Rectangle())
-                    .onTapGesture { revealTime(bubble.id) }
+                ChatPersonMessage(client: client, sessionId: session, text: bubble.text,
+                                  onTapWords: { revealTime(bubble.id) },
+                                  onOpen: { picture = $0 })
                 timeFoot(bubble, trailing: true)
-                thumbnails(bubble.text, trailing: true)
             }
         case .agent:
             // The thumbnails sit outside the message's combined element, so
@@ -734,12 +732,12 @@ struct CommChatView: View {
     }
 
     private func echoView(_ echo: CommChat.Echo) -> some View {
-        ChatPersonBubble(text: echo.text,
-                         mark: echo.refusal.isEmpty
-                             ? (echo.taken ? takenMark : CommChat.sendingMark)
-                             : echo.refusal,
-                         refused: !echo.refusal.isEmpty, pending: true,
-                         label: CommRules.chipLabel(for: echo.text))
+        ChatPersonMessage(client: client, sessionId: session, text: echo.text,
+                          mark: echo.refusal.isEmpty
+                              ? (echo.taken ? takenMark : CommChat.sendingMark)
+                              : echo.refusal,
+                          refused: !echo.refusal.isEmpty, pending: true,
+                          onOpen: { picture = $0 })
     }
 
     private var askKey: String {
@@ -1611,6 +1609,63 @@ struct CommPhoneArrival: ViewModifier {
 
 // MARK: the chat's look, shared by Comm and every agent's Terminal screen
 
+/// The person's message as the chat draws it: the pictures they sent above
+/// only the words they typed (`SentPictures`), and under them any picture
+/// those words name. Whatever compares or sends keeps the original text.
+struct ChatPersonMessage: View {
+    let client: PhoneClient
+    let sessionId: String
+    let text: String
+    var mark = ""
+    var refused = false
+    var pending = false
+    var onTapWords: () -> Void = {}
+    let onOpen: (PicturePick) -> Void
+
+    /// Each message's words and pictures, worked out once: the chat is drawn
+    /// again about once a second.
+    @MainActor private static var memo: [String: SentPictures.Split] = [:]
+
+    @MainActor static func split(_ text: String) -> SentPictures.Split {
+        if let hit = memo[text] { return hit }
+        let split = SentPictures.split(text)
+        if memo.count > 500 { memo = [:] }
+        memo[text] = split
+        return split
+    }
+
+    var body: some View {
+        let label = CommRules.chipLabel(for: text)
+        let sent = label == nil ? Self.split(text)
+            : SentPictures.Split(words: text, pictures: [])
+        let named = label == nil ? ImageLinks.paths(in: sent.words) : []
+        VStack(alignment: .trailing, spacing: 6) {
+            if !sent.pictures.isEmpty {
+                ChatThumbnails(client: client, sessionId: sessionId, paths: sent.pictures,
+                               trailing: true, sent: true,
+                               onOpen: { onOpen(PicturePick(sessionId: sessionId, path: $0,
+                                                            sent: true)) })
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(sent.words.isEmpty
+                        ? SentPictures.spoken(pictures: sent.pictures.count, words: "") : "")
+            }
+            if label != nil || !sent.words.isEmpty || !mark.isEmpty {
+                ChatPersonBubble(text: sent.words, mark: mark, refused: refused,
+                                 pending: pending, label: label,
+                                 pictures: sent.words.isEmpty ? 0 : sent.pictures.count)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onTapWords() }
+            }
+            if !named.isEmpty {
+                ChatThumbnails(client: client, sessionId: sessionId, paths: named,
+                               trailing: true,
+                               onOpen: { onOpen(PicturePick(sessionId: sessionId, path: $0)) })
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
 /// The person's words: a soft rounded bubble on the right, the Claude app's
 /// shape. A message not yet in the journal is drawn dimmer with its mark
 /// under it — *sending…*, *sent*, or the Mac's refusal in orange.
@@ -1622,6 +1677,19 @@ struct ChatPersonBubble: View {
     /// One of the Chief Agent's buttons (`CommRules.chipLabel`): its name is
     /// drawn, small, in place of the long line that went to him.
     var label: String? = nil
+    /// How many pictures are drawn above the words, for what is read out.
+    var pictures = 0
+
+    private var spoken: String {
+        if let label {
+            return mark.isEmpty ? "You pressed \(label)" : "You pressed \(label), \(mark)"
+        }
+        if pictures > 0 {
+            let said = SentPictures.spoken(pictures: pictures, words: text)
+            return mark.isEmpty ? said : "\(said), \(mark)"
+        }
+        return mark.isEmpty ? "You: \(text)" : "You, \(mark): \(text)"
+    }
 
     var body: some View {
         HStack {
@@ -1638,7 +1706,7 @@ struct ChatPersonBubble: View {
                         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(refused ? Theme.attention : Color.clear,
                                     style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                } else {
+                } else if !text.isEmpty {
                     // A person's words are sentences: prose at body size, the
                     // Claude app's own bubble (UI audit Q6). Mono stays for the
                     // agent's replies, which quote paths and commands.
@@ -1666,8 +1734,7 @@ struct ChatPersonBubble: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(label.map { mark.isEmpty ? "You pressed \($0)" : "You pressed \($0), \(mark)" }
-            ?? (mark.isEmpty ? "You: \(text)" : "You, \(mark): \(text)"))
+        .accessibilityLabel(spoken)
     }
 }
 

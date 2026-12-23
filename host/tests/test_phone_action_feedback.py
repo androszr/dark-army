@@ -568,15 +568,26 @@ SENDING_WORDS = ("SENDING…", "SAVING…", "HIDING…",
                  "PhoneClient.catchUpMarkedLine", "client.queueMark(")
 
 
-def _says_it_was_pressed(text: str) -> bool:
-    return any(word in text for word in SENDING_WORDS) and ".disabled(" in text
+#: Views whose acting controls say the press on the control and are never
+#: dimmed. `PipelineView`: START PROJECT wears the receipt's mark, and a second
+#: press is refused by `post`'s own per-scope lock; dimming it for as long as
+#: an accepted receipt lasts would hold it shut. Its two dials are menus whose
+#: queued duplicates the queue refuses. (Its one `.disabled` was the queue's
+#: arrows, now `PhoneQueueGroup`.)
+UNDIMMED_VIEWS = {"PipelineView.swift"}
+
+
+def _says_it_was_pressed(name: str, text: str) -> bool:
+    if not any(word in text for word in SENDING_WORDS):
+        return False
+    return name in UNDIMMED_VIEWS or ".disabled(" in text
 
 
 @pytest.mark.parametrize("name", ACTING_VIEWS)
 def test_every_acting_button_says_it_was_pressed(name):
     """The standing floor: the next button somebody adds cannot quietly go
     back to saying nothing."""
-    assert _says_it_was_pressed(_read(PHONE / name)), (
+    assert _says_it_was_pressed(name, _read(PHONE / name)), (
         f"{name} draws an acting control with no sending word or no dim")
 
 
@@ -587,7 +598,7 @@ def test_the_sweep_is_not_vacuous():
     doctored = _read(PHONE / ACTING_VIEWS[0])
     for word in SENDING_WORDS:
         doctored = doctored.replace(word, "")
-    assert not _says_it_was_pressed(doctored)
+    assert not _says_it_was_pressed(ACTING_VIEWS[0], doctored)
 
 
 @pytest.mark.parametrize("name", QUIET_VIEWS)
