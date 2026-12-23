@@ -373,7 +373,7 @@ def test_every_link_state_draws_the_one_banner():
     assert "@State" not in banner and "@ObservedObject" not in banner
     assert 'static let retryNow = "Retry now"' in brand
     assert 'static let pairAgain = "Pair again"' in brand
-    for name in ("StaleBanner", "HeldPictureBanner", "ReconnectBar", "UnpairedBanner"):
+    for name in ("HeldPictureBanner", "ReconnectBar", "UnpairedBanner"):
         body = _struct(brand, name)
         assert "ConnectivityBanner(" in body, name
         assert "Theme.Text.micro" not in body, name

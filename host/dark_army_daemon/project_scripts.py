@@ -129,6 +129,23 @@ MERGE_CHECK_TOTAL_LINE = (
 MERGE_CHECK_TEXT = _MERGE_CHECK_TEXT_V1.replace(
     "ran=0\n", MERGE_CHECK_TOTAL_LINE + "ran=0\n", 1)
 
+#: Dark Army's own checkout's merge check (`ensure_landing`): the whole
+#: host suite on the merge commit itself, run by `tools/landing_check.py` of
+#: that very commit. Never written into any other project.
+LANDING_TEXT = "#!/bin/bash\n" + _HEADER.format(what="landing check") + """\
+# Runs in the card's folder at the merge commit, before main moves: every
+# test of Dark Army's own checkout, on exactly the version that goes in.
+tool="${DARK_ARMY_WORKTREE:-.}/tools/landing_check.py"
+if [ ! -f "$tool" ]; then
+  echo "merge check: $tool is missing"
+  exit 1
+fi
+exec python3 "$tool"
+"""
+
+#: Every landing text shipped, newest last.
+_LANDING_TEXTS = (LANDING_TEXT,)
+
 #: Every text Dark Army has shipped for each script, newest last. A file
 #: equal to an older one is replaced by the newest; equal to any is managed.
 _TEXTS = {
@@ -137,7 +154,8 @@ _TEXTS = {
 }
 
 #: The most of a script `managed` reads: one byte over the longest text.
-_READ_CAP = max(len(t.encode("utf-8")) for ts in _TEXTS.values() for t in ts) + 1
+_READ_CAP = max(len(t.encode("utf-8"))
+                for ts in (*_TEXTS.values(), _LANDING_TEXTS) for t in ts) + 1
 
 
 def _read(path: str) -> bytes:
@@ -161,7 +179,58 @@ def managed(root: str, rel: str) -> bool:
     if not texts or not root:
         return False
     data = _read(os.path.join(str(root), rel))
-    return bool(data) and any(data == t.encode("utf-8") for t in texts)
+    if not data:
+        return False
+    if any(data == t.encode("utf-8") for t in texts):
+        return True
+    # The landing text is Dark Army's own only in its own checkout.
+    return rel == MERGE_CHECK_REL and _is_self_root(root) \
+        and any(data == t.encode("utf-8") for t in _LANDING_TEXTS)
+
+
+def _is_self_root(root) -> bool:
+    from . import enrollment
+    own = enrollment.self_root()
+    try:
+        return bool(own) and enrollment.normalise(str(root)) == own
+    except (OSError, ValueError):
+        return False
+
+
+def landing_managed(root: str) -> bool:
+    """Whether `<root>`'s merge check is, byte for byte, a landing check Dark
+    Army wrote (the current one or an older one)."""
+    if not root:
+        return False
+    data = _read(os.path.join(str(root), MERGE_CHECK_REL))
+    return bool(data) and any(data == t.encode("utf-8") for t in _LANDING_TEXTS)
+
+
+def ensure_landing(root: str) -> list:
+    """Give Dark Army's own checkout its landing check where it has no merge
+    check, and bring an unedited older one up to date. `[]` otherwise; an
+    empty root does nothing. Never raises."""
+    out: list = []
+    if not root:
+        return out
+    try:
+        base = Path(str(root))
+        if not _folder_ok(base / ".dark-army"):
+            return out
+        path = base / MERGE_CHECK_REL
+        current = _LANDING_TEXTS[-1]
+        if not os.path.lexists(str(path)):
+            if _write(path, current, replace=False):
+                out.append(f"{base.name}: wrote Dark Army's landing check")
+        elif not os.path.islink(str(path)) and path.is_file():
+            older = [t.encode("utf-8") for t in _LANDING_TEXTS[:-1]]
+            if _read(str(path)) in older \
+                    and _write(path, current, replace=True):
+                out.append(f"{base.name}: updated Dark Army's landing check")
+    except Exception:
+        logger.info("could not write the landing check in %s", root,
+                    exc_info=True)
+    return out
 
 
 def _folder_ok(folder: Path) -> bool:
