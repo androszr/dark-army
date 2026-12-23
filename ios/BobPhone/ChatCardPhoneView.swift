@@ -66,7 +66,7 @@ final class ChatAnswerHold: ObservableObject {
 
 // MARK: small parts
 
-private struct ChatPhoneFrame<Content: View>: View {
+struct ChatPhoneFrame<Content: View>: View {
     var urgent = false
     @ViewBuilder let content: () -> Content
 
@@ -119,7 +119,7 @@ private struct ChatPhoneFace: View {
 }
 
 /// Every press on a card: a 44pt target.
-private struct ChatPhoneButton<Label: View>: View {
+struct ChatPhoneButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -151,7 +151,6 @@ struct ChatCardPhoneView: View {
     var prose: AnyView? = nil
 
     @EnvironmentObject private var sheets: PhoneSheetRouter
-    @ObservedObject private var holds = ChatAnswerHold.shared
     @State private var raw = false
     @State private var updatesOpen = false
     @State private var rulesOpen = false
@@ -163,6 +162,45 @@ struct ChatCardPhoneView: View {
         case .question: question
         case .report: report
         case .handoff, .milestone: titled
+        case .work: work
+        }
+    }
+
+    // MARK: work
+
+    /// The reply's own line, then the card (`WorkInHandCard`). Only the
+    /// chat's newest one takes the live reading; an older one folds.
+    private var work: some View {
+        let client = self.client
+        let newest = CommChat.newestWork(in: chat).map { $0 == bubble.id } ?? true
+        return VStack(alignment: .leading, spacing: 8) {
+            if !shape.above.isEmpty { formatted(shape.above) }
+            WorkInHandCard(
+                reading: newest ? client.workReadings[session] : nil, counts: shape.counts,
+                newest: newest, turnAt: bubble.ts,
+                linkDown: client.status == .unreachable,
+                entries: client.snapshot.mission.chiefAsks.map { ask in
+                    CommChat.QueueEntry(
+                        id: ask.id, who: ask.who, question: ask.question,
+                        options: ask.options.map {
+                            CommChat.ShapeOption(label: $0.label, detail: $0.detail)
+                        },
+                        parts: ask.questions.count)
+                },
+                session: session, records: ChatQueueRecords(client),
+                openCard: { id in
+                    guard let card = client.snapshot.board.cards.first(where: { $0.id == id })
+                    else { return }
+                    sheets.show(.card(card))
+                },
+                openSession: { id in
+                    guard let (agent, category) = PhoneInbox.uniqueAgent(
+                        session: id, agents: client.snapshot.agents) else { return }
+                    sheets.show(.agent(agent, category))
+                },
+                openBoard: { PhoneRouter.shared.go(.board) },
+                live: { client.snapshot.mission.chiefAsks.map(\.id) },
+                answer: { id, number in await client.answerFromChat(id: id, option: number) })
         }
     }
 
@@ -272,152 +310,15 @@ struct ChatCardPhoneView: View {
         }, after: bubble.id, in: chat)
     }
 
-    @ViewBuilder
     private func questionBox(key: String, question: String, written: [CommChat.ShapeOption],
                              cut: Bool = false,
                              entry: CommChat.QueueEntry?, note: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(entry?.question ?? question)
-                .font(Theme.Text.body.prose())
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-            switch holds.state(key) {
-            case .held(let pick):
-                words("Answering: \(pick.label)", Theme.accent)
-                ChatPhoneButton {
-                    holds.undo(key)
-                    count("question", "undo")
-                } label: {
-                    Text("Undo")
-                        .font(Theme.Text.meta.mono(.semibold))
-                        .foregroundStyle(Theme.attention)
-                        .frame(minWidth: 44)
-                }
-            case .sending(let pick), .sent(let pick):
-                if let reason = unlanded(key, entry) {
-                    options(key: key, written: written, cut: cut, entry: entry, note: note)
-                    words(reason, Theme.attention)
-                } else {
-                    words("\u{2713} \(pick.label)", Theme.faint)
-                }
-            case .refused(let refusal):
-                options(key: key, written: written, cut: cut, entry: entry, note: note)
-                // A press still going out, or since confirmed, is no refusal.
-                if ChiefQueueSend.showsHeldRefusal(
-                    itemId: entry?.id, receipts: client.receipts.receipts,
-                    pictureStamp: client.snapshot.generatedAt) {
-                    words(refusal, Theme.attention)
-                }
-            case nil:
-                options(key: key, written: written, cut: cut, entry: entry, note: note)
-            }
-        }
-        // An answered card greys out and keeps the pick.
-        .opacity(answered(key) && unlanded(key, entry) == nil ? 0.6 : 1)
-    }
-
-    /// Why a sent answer has to be given again: the Mac still lists the
-    /// question and its record failed. Nil while the tick stands.
-    private func unlanded(_ key: String, _ entry: CommChat.QueueEntry?) -> String? {
-        guard case .sent = holds.state(key),
-              case .failed(let reason, _) = queueState(entry) else { return nil }
-        return reason
-    }
-
-    /// The record of an answer to this question, the queue's own reading.
-    private func queueState(_ entry: CommChat.QueueEntry?) -> ChiefQueueSend.State {
-        guard let entry else { return .idle }
-        return ChiefQueueSend.state(itemId: entry.id,
-                                    receipts: client.receipts.receipts,
-                                    pictureStamp: client.snapshot.generatedAt)
-    }
-
-    private func answered(_ key: String) -> Bool {
-        switch holds.state(key) {
-        case .sending, .sent: return true
-        default: return false
-        }
-    }
-
-    @ViewBuilder
-    private func options(key: String, written: [CommChat.ShapeOption], cut: Bool,
-                         entry: CommChat.QueueEntry?, note: String) -> some View {
-        if let entry {
-            let record = queueState(entry)
-            ForEach(Array(entry.options.enumerated()), id: \.offset) { index, option in
-                optionButton(key: key, entry: entry, index: index, option: option)
-                    .disabled(record.isSending)
-                    .opacity(record.isSending ? 0.6 : 1)
-            }
-            if case .sending(let word, _) = record { words(word, Theme.faint) }
-            words(CommChat.otherAnswersLine, Theme.faint)
-        } else {
-            ForEach(Array(written.enumerated()), id: \.offset) { index, option in
-                VStack(alignment: .leading, spacing: 1) {
-                    words("\(index + 1). \(option.label)", Theme.dim)
-                        .fontWeight(.semibold)
-                    if !option.detail.isEmpty {
-                        words(option.detail, Theme.dim)
-                    }
-                }
-            }
-            if cut { words(CommChat.optionsCutLine, Theme.faint) }
-            words(note, Theme.faint)
-        }
-    }
-
-    private func optionButton(key: String, entry: CommChat.QueueEntry, index: Int,
-                              option: CommChat.ShapeOption) -> some View {
-        let first = index == 0
-        let label = first ? CommChat.optionLabel(option.label) : option.label
-        let detail = first ? CommChat.optionLabel(option.detail) : option.detail
         let client = self.client
-        return ChatPhoneButton {
-            if unlanded(key, entry) != nil { holds.reopen(key) }
-            holds.press(
-                key, itemId: entry.id, option: index + 1, label: option.label,
-                live: { client.snapshot.mission.chiefAsks.map(\.id) },
-                send: { id, number in
-                    // The queue's own scope: one question, one subject.
-                    let result = await client.post(action: PhoneActions.chiefQueueAnswer,
-                                                   fields: ["id": id, "option": String(number)],
-                                                   scope: ReceiptLedger.queueScope(id))
-                    // "No longer waiting" is a lost reply, not a failure.
-                    return result.ok
-                        || ReceiptLedger.queueGoneRefusals.contains(result.detail)
-                        ? "" : result.detail
-                },
-                sent: { PhoneAnalytics.shared.chatCardAction(kind: "question", action: "option") })
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(index + 1)").font(Theme.Text.meta.mono(.semibold))
-                    Text(label)
-                        .font(Theme.Text.body.prose())
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(Theme.Text.meta.prose())
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .opacity(0.8)
-                }
-                if first {
-                    Text(CommChat.recommendedMark).font(Theme.Text.micro.mono(.semibold))
-                }
-            }
-            .foregroundStyle(first ? Theme.accentInk : Theme.text)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(first ? Theme.accent : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(first ? Theme.accent : Theme.control, lineWidth: 1))
-        }
-        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")\(detail.isEmpty ? "" : ". \(detail)")")
+        return ChatPhoneQuestionBox(
+            key: key, question: question, written: written, cut: cut, entry: entry, note: note,
+            kind: "question", records: ChatQueueRecords(client),
+            live: { client.snapshot.mission.chiefAsks.map(\.id) },
+            answer: { id, number in await client.answerFromChat(id: id, option: number) })
     }
 
     // MARK: briefing
@@ -731,5 +632,197 @@ struct ChatCardPhoneView: View {
         if !step.isEmpty { words(step) }
         if !shape.ask.isEmpty { formatted(shape.ask) }
         cardChip(shape.title, id: shape.cardId, kind: "milestone")
+    }
+}
+
+// MARK: the question box
+
+/// The press records an open question is read against, and the Mac's time on
+/// the picture that lists it (`ChiefQueueSend`).
+struct ChatQueueRecords {
+    var receipts: [Receipt] = []
+    var pictureStamp: Double = 0
+
+    init() {}
+
+    @MainActor
+    init(_ client: PhoneClient) {
+        receipts = client.receipts.receipts
+        pictureStamp = client.snapshot.generatedAt
+    }
+}
+
+/// The question and its buttons, shared by the question card, a briefing's
+/// asking row and the work card. A press is held with Undo, keyed by `key`.
+struct ChatPhoneQuestionBox: View {
+    let key: String
+    /// What the card says when the queue holds no such item.
+    let question: String
+    let written: [CommChat.ShapeOption]
+    /// The briefing line carrying `written` stopped short.
+    var cut = false
+    let entry: CommChat.QueueEntry?
+    /// Said under the plain options when there is no button to draw.
+    let note: String
+    /// The card kind a press is counted under.
+    let kind: String
+    let records: ChatQueueRecords
+    let live: @MainActor () -> [String]
+    let answer: @MainActor (String, Int) async -> String
+    @ObservedObject private var holds = ChatAnswerHold.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(entry?.question ?? question)
+                .font(Theme.Text.body.prose())
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            switch holds.state(key) {
+            case .held(let pick):
+                words("Answering: \(pick.label)", Theme.accent)
+                ChatPhoneButton {
+                    holds.undo(key)
+                    PhoneAnalytics.shared.chatCardAction(kind: kind, action: "undo")
+                } label: {
+                    Text("Undo")
+                        .font(Theme.Text.meta.mono(.semibold))
+                        .foregroundStyle(Theme.attention)
+                        .frame(minWidth: 44)
+                }
+            case .sending(let pick), .sent(let pick):
+                if let reason = unlanded(key, entry) {
+                    options
+                    words(reason, Theme.attention)
+                } else {
+                    words("\u{2713} \(pick.label)", Theme.faint)
+                }
+            case .refused(let refusal):
+                options
+                // A press still going out, or since confirmed, is no refusal.
+                if ChiefQueueSend.showsHeldRefusal(
+                    itemId: entry?.id, receipts: records.receipts,
+                    pictureStamp: records.pictureStamp) {
+                    words(refusal, Theme.attention)
+                }
+            case nil:
+                options
+            }
+        }
+        // An answered card greys out and keeps the pick.
+        .opacity(answered && unlanded(key, entry) == nil ? 0.6 : 1)
+    }
+
+    /// Why a sent answer has to be given again: the Mac still lists the
+    /// question and its record failed. Nil while the tick stands.
+    private func unlanded(_ key: String, _ entry: CommChat.QueueEntry?) -> String? {
+        guard case .sent = holds.state(key),
+              case .failed(let reason, _) = queueState(entry) else { return nil }
+        return reason
+    }
+
+    /// The record of an answer to this question, the queue's own reading.
+    private func queueState(_ entry: CommChat.QueueEntry?) -> ChiefQueueSend.State {
+        guard let entry else { return .idle }
+        return ChiefQueueSend.state(itemId: entry.id, receipts: records.receipts,
+                                    pictureStamp: records.pictureStamp)
+    }
+
+    private var answered: Bool {
+        switch holds.state(key) {
+        case .sending, .sent: return true
+        default: return false
+        }
+    }
+
+    private func words(_ text: String, _ color: Color) -> some View {
+        Text(text)
+            .font(Theme.Text.meta.prose())
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var options: some View {
+        if let entry {
+            let record = queueState(entry)
+            ForEach(Array(entry.options.enumerated()), id: \.offset) { index, option in
+                optionButton(entry, index: index, option: option)
+                    .disabled(record.isSending)
+                    .opacity(record.isSending ? 0.6 : 1)
+            }
+            if case .sending(let word, _) = record { words(word, Theme.faint) }
+            words(CommChat.otherAnswersLine, Theme.faint)
+        } else {
+            ForEach(Array(written.enumerated()), id: \.offset) { index, option in
+                VStack(alignment: .leading, spacing: 1) {
+                    words("\(index + 1). \(option.label)", Theme.dim)
+                        .fontWeight(.semibold)
+                    if !option.detail.isEmpty {
+                        words(option.detail, Theme.dim)
+                    }
+                }
+            }
+            if cut { words(CommChat.optionsCutLine, Theme.faint) }
+            words(note, Theme.faint)
+        }
+    }
+
+    private func optionButton(_ entry: CommChat.QueueEntry, index: Int,
+                              option: CommChat.ShapeOption) -> some View {
+        let first = index == 0
+        let label = first ? CommChat.optionLabel(option.label) : option.label
+        let detail = first ? CommChat.optionLabel(option.detail) : option.detail
+        let kind = self.kind
+        return ChatPhoneButton {
+            if unlanded(key, entry) != nil { holds.reopen(key) }
+            holds.press(
+                key, itemId: entry.id, option: index + 1, label: option.label,
+                live: live, send: answer,
+                sent: { PhoneAnalytics.shared.chatCardAction(kind: kind, action: "option") })
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(index + 1)").font(Theme.Text.meta.mono(.semibold))
+                    Text(label)
+                        .font(Theme.Text.body.prose())
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(Theme.Text.meta.prose())
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(0.8)
+                }
+                if first {
+                    Text(CommChat.recommendedMark).font(Theme.Text.micro.mono(.semibold))
+                }
+            }
+            .foregroundStyle(first ? Theme.accentInk : Theme.text)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(first ? Theme.accent : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .stroke(first ? Theme.accent : Theme.control, lineWidth: 1))
+        }
+        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")\(detail.isEmpty ? "" : ". \(detail)")")
+    }
+}
+
+extension PhoneClient {
+    /// The queue's own answer, "" when it landed. The queue's own scope: one
+    /// question, one subject.
+    func answerFromChat(id: String, option: Int) async -> String {
+        let result = await post(action: PhoneActions.chiefQueueAnswer,
+                                fields: ["id": id, "option": String(option)],
+                                scope: ReceiptLedger.queueScope(id))
+        // "No longer waiting" is a lost reply, not a failure.
+        return result.ok
+            || ReceiptLedger.queueGoneRefusals.contains(result.detail)
+            ? "" : result.detail
     }
 }

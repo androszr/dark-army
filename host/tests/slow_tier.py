@@ -146,6 +146,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_merge_batch.py", "_second_template"),
     # A Swift program built through tests/swift_build.py, once per module.
     ("test_chat_cards_swift.py", "ran"),
+    ("test_work_in_hand_swift.py", "ran"),
     ("test_comm_chat.py", "ran"),
     ("test_comm_fold.py", "ran"),
     ("test_comm_receipt_helpers.py", "ran"),
