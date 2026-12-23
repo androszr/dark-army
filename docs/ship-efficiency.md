@@ -762,6 +762,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `899e989df0ea` | Which side decided each | `docs/context-panel.md` (the product-name sweep, 22 Sep 2026) | 108 → 109 |
 | `8dfe52ea92c8` | The drop is the dispatch | `docs/context-panel.md` (the product-name sweep, 22 Sep 2026) | 134 → 135 |
 | `a6940c4394e4` | A claim ends when the work does | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 161 → 162 |
+| `140c71e6f1c9` | A queued card says why in the daemon's words | `docs/context-board.md` (the places that show the sentence named, the card window included, 23 Dec 2026) | 334 → 353 |
 | `ad232a6f9f92` | Cards follow the rename, and they must | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 74 → 75 |
 | `b40865bf2b54` | At most one item per row and one per card | `docs/context-panel.md` (the product-name sweep, 22 Sep 2026) | 89 → 90 |
 | `d87f40572036` | Extension dependencies use `npm ci` | `docs/context-development.md` (the product-name sweep, 22 Sep 2026) | 37 → 38 |
