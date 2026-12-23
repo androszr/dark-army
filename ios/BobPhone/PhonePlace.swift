@@ -296,8 +296,6 @@ final class PhonePlaceStore: ObservableObject {
     /// durability across the lock is `flushNow()`'s job, not this timer's.
     static let stashDebounce: Duration = .seconds(2)
 
-    /// Bumped when `take()` leaves a profile push for a tab root to apply.
-    @Published private(set) var pushSignal = 0
     /// Bumped by `arm()`, so a `ContentView` already on screen applies it.
     @Published private(set) var armSignal = 0
 
@@ -319,7 +317,6 @@ final class PhonePlaceStore: ObservableObject {
     var magpieLink = ""
 
     private var armed: PhonePlace?
-    private var pushSlot: (tab: String, push: String)?
     private var profileTabs: Set<String> = []
     /// Typed text of rungs a tap or a draft displaced, keyed by
     /// `Entry.id`. Memory only.
@@ -383,7 +380,6 @@ final class PhonePlaceStore: ObservableObject {
     /// The once-per-unlock slot: the place is applied by the next `take()`.
     func arm() {
         profileTabs = []
-        pushSlot = nil
         guard !identity.isEmpty, let record, record.pairing == identity else {
             armed = nil
             return
@@ -395,12 +391,7 @@ final class PhonePlaceStore: ObservableObject {
     /// Consume the armed place.
     func take() -> PhonePlace? {
         defer { armed = nil }
-        guard let place = armed else { return nil }
-        if !place.push.isEmpty {
-            pushSlot = (place.tab, place.push)
-            pushSignal &+= 1
-        }
-        return place
+        return armed
     }
 
     /// Something else won at unlock: drop the armed place and keep only the
@@ -442,13 +433,6 @@ final class PhonePlaceStore: ObservableObject {
         orphanDrafts.removeValue(forKey: id)
     }
 
-    /// The push the taken place left for this tab, `""` for none. Consumed.
-    func takePush(for tab: String) -> String {
-        guard let slot = pushSlot, slot.tab == tab else { return "" }
-        pushSlot = nil
-        return slot.push
-    }
-
     /// A tab root's profile push came or went.
     func noteProfile(_ showing: Bool, on tab: String) {
         if showing { profileTabs.insert(tab) } else { profileTabs.remove(tab) }
@@ -481,13 +465,12 @@ final class PhonePlaceStore: ObservableObject {
         write(stamped)
     }
 
-    /// Un-pair: the place, the slot, the displaced text and the file.
+    /// Un-pair: the place, the displaced text and the file.
     func forget() {
         stashTask?.cancel()
         stashTask = nil
         record = nil
         armed = nil
-        pushSlot = nil
         profileTabs = []
         orphanDrafts = [:]
         magpieLink = ""

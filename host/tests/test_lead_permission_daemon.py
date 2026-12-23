@@ -12,6 +12,7 @@ import pytest
 from dark_army_daemon import (chief, daemon_handoff_verbs as hv,
                               lead_permission as lp, paths)
 from dark_army_daemon.daemon import BobDaemon
+from tests.test_chief_agent import handed_before
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
 
@@ -57,6 +58,7 @@ class World:
                    lambda e, p=None, **kw: self.events.append((e, p)))
         mp.setattr(d, "_log_event", lambda kind, **kw: None)
         mp.setattr(d, "_publish_board", AsyncMock())
+        handed_before(d, {t: sid for t, (sid, _h) in self.tabs.items()})
 
     def card(self, title="One", **fields):
         card, detail = self.store.create({
@@ -623,17 +625,22 @@ async def test_a_bad_list_sends_nothing_and_a_mention_is_said(world):
 
 
 @pytest.mark.asyncio
-async def test_a_tab_that_holds_cards_is_never_cleared(world):
+async def test_a_tab_that_holds_cards_is_cleared_and_keeps_them(world):
+    """A new job starts afresh: the hand-off waits in the tab's own line, and
+    what the tab holds is not dropped."""
     await world.hand(world.card())
     world.d._chief_state()["delegations"].clear()
     world.mp.setattr(world.d, "_delegate_has_history", lambda sid: True)
-    world.mp.setattr(world.d, "wrap_up_session", AsyncMock())
+    handed_before(world.d, {"main": "lead-1"})
     world.tabs.pop("t2")
+    held = world.d._permission_holds("main")
+    assert held
     ok, detail = await world.d._delegate_hand_free(
         "bob", "mission",
         {"tab": "main", "session_id": "lead-1", "label": "Alpha"}, "more")
-    assert ok and "holds cards" in detail
-    world.d.wrap_up_session.assert_not_awaited()
+    assert ok and "cards stay with it" in detail
+    assert world.d._chief_state()["queued"]["main"][0]["new_job"] is True
+    assert world.d._permission_holds("main") == held
 
 
 # --- questions -------------------------------------------------------------------
@@ -819,7 +826,7 @@ async def test_a_rebalanced_line_is_tracked_through_the_takers_clear(world, off)
     world.mp.setattr(world.d, "_delegate_later",
                      lambda *a, **kw: later.append(kw["cards"]))
 
-    async def clear(sid):
+    async def clear(sid, still=None):
         if off:
             world.d.board_dispatch_enabled = False
             await world.d.board_dispatch_changed()
@@ -1007,7 +1014,7 @@ async def test_take_back_all_during_the_clear_gives_nothing(world):
     world.mp.setattr(world.d, "_delegate_later",
                      lambda *a, **kw: later.append(kw["cards"]))
 
-    async def clear(sid):
+    async def clear(sid, still=None):
         await world.d.chief_delegate("bob", "mission", "stop", tab="t2",
                                      cards=[])
         await world.d.chief_delegate("bob", "mission", "stop", tab="main",
