@@ -116,14 +116,15 @@ def test_usage_lives_in_the_menu_once():
     menu = _read(PHONE / "MenuView.swift")
     assert "UsageView(" not in menu
     assert "MenuSection.onGrid.filter(lit)" in menu
-    assert "allCases.filter { $0 != .usage && $0 != .designSystem }" in menu
+    assert "allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }" in menu
     bar = _read(PHONE / "BrandBar.swift")
     sheet = bar[bar.index("struct UsageSheet"):]
     assert "UsageView(usage: client.usage," in sheet
     assert ".presentationDetents([.medium, .large])" in sheet
     assert "UsageSheet(client: client)" in app
-    assert "onUsage: { showingUsage = true }" in app
-    assert "onProfile: { showingProfile = true }" in app
+    # The top bar holds no ring: the Dashboard's limits box opens the sheet.
+    assert "openUsage(on:" in _read(PHONE / "DashboardView.swift")
+    assert "UsageRing" not in _read(PHONE / "PhoneTopBar.swift")
     # Pull to refresh only: Claude's refresh button is the one part not copied.
     assert "arrow.clockwise" not in sheet
 
@@ -137,21 +138,22 @@ def test_the_sheet_reads_like_claudes():
     assert "UsageCard(bars: split.weekly)" in view
 
 
-def test_the_bar_ring_shows_the_most_pressing_window():
+def test_the_dashboard_rings_skip_a_stale_window():
     view = _read(USAGE_VIEW)
     words = view[view.index("enum UsageWords"):]
     assert "filter { $0.percent != nil && !$0.stale }" in words
-    assert "UsageWords.headline(usage)" in _read(PHONE / "BrandBar.swift")
+    assert "UsageRing(percent: bar.percent)" in _read(PHONE / "DashboardView.swift")
 
 
 def test_a_usage_link_opens_the_sheet_not_a_pushed_screen():
     router = _read(PHONE / "Router.swift")
-    assert "if pendingSection == .usage {" in router
+    assert "if spot?.usage == true {" in router
+    assert "usageTab = .dashboard" in router
     assert "func takeUsage(for tab: PhoneTab) -> Bool" in router
     app = _read(APP)
     assert "if router.takeUsage(for: tab) { showingUsage = true }" in app
-    assert "$0 == .usage ? nil : $0" in app
-    assert 'Label("Menu"' in app
+    assert 'sections.contains(section) && section != "usage"' in _read(PHONE / "PhoneLanding.swift")
+    assert 'Label("Menu"' not in app
     assert 'Label("Dashboard"' in app
     assert 'Label("Board"' in app
     assert "TabView" in app
@@ -409,14 +411,15 @@ assert(try decode("{}").spenderGroups.isEmpty)
     assert ran.returncode == 0, ran.stderr
 
 
-def test_phone_tab_is_five_named_cases():
+def test_phone_tab_is_named_cases():
     app = _read(APP)
     match = re.search(r"enum PhoneTab.*?\n\}", app, re.S)
     assert match, "no enum PhoneTab"
     chunk = match.group(0)
-    # Five on the bar, plus `comm`: kept so an old name still lands, on
-    # the Menu's Comm, never drawn as a tab (the Chief Agent took its place).
-    assert chunk.count("case ") == 2
+    # The four old names on one line, `comm` (kept so an old name still
+    # lands) and `search` each on their own.
+    assert chunk.count("case ") == 3
+    assert "    case search\n" in chunk
     assert "case dashboard, fleet, board, chief, menu" in chunk
     assert "    case comm\n" in chunk
 

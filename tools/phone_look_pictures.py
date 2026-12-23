@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Pictures of the phone's New look page, beside the drawings they came from.
+"""Pictures of the phone's new look, beside the drawings they came from.
 
 Boots one simulator that is shut down, builds the phone's tests once, runs
-`LookPicturesTests` for each variant and writes `index.html` with each picture
-beside its drawing. The `contrast` and `text` variants are set on the
+one pictures test class for each variant (`--test`: `LookPicturesTests`, the
+New look page, unless `TabsPicturesTests`, the tabs, the Menu and Search, is
+named) and writes `index.html` with each picture beside its drawing. The `contrast` and `text` variants are set on the
 simulator itself and put back afterwards. A simulator that is already booted
 belongs to somebody else: it is refused, and only the one this run started is
 shut down.
@@ -38,6 +39,31 @@ DRAWINGS = {
     "empty": ("shared-empty",),
     "look": (),
 }
+#: The same for `TabsPicturesTests`; a name with no drawing is marked.
+TABS_DRAWINGS = {
+    "dashboard": ("agents-dashboard", "agents-brand-bar"),
+    "chief": ("chat-chief-tab",),
+    "board": ("board-tab",),
+    "agents": ("agents-fleet",),
+    "search-empty": ("board-search",),
+    "search-results": ("board-search",),
+    "search-nothing": ("shared-empty",),
+    "menu": ("menu-grid",),
+    "link-panel": ("agents-link-details",),
+    "not-sent": ("agents-queued-presses",),
+    "label-clear": ("agents-brand-bar",),
+    "label-not-sent": ("agents-brand-bar",),
+    "label-away": ("agents-brand-bar",),
+    "label-not-answering": ("agents-dashboard-offline",),
+    "confirm": ("agents-confirmations",),
+}
+
+#: test class -> its shots and the index's heading.
+TESTS = {
+    "LookPicturesTests": (DRAWINGS, "New look, step 1"),
+    "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
+}
+
 #: variant -> the drawing of the whole look it stands beside.
 VARIANT_DRAWINGS = {"solid": "acc-solid", "contrast": "acc-contrast", "text": "acc-text"}
 
@@ -74,7 +100,8 @@ def xcodebuild(action: str, udid: str, derived: Path, *extra: str,
         "-quiet", *extra, env={**os.environ, **(env or {})})
 
 
-def take(udid: str, derived: Path, out: Path, variant: str) -> None:
+def take(udid: str, derived: Path, out: Path, variant: str,
+         test: str = "LookPicturesTests") -> None:
     contrast = read("xcrun", "simctl", "ui", udid, "increase_contrast")
     size = read("xcrun", "simctl", "ui", udid, "content_size")
     try:
@@ -83,7 +110,7 @@ def take(udid: str, derived: Path, out: Path, variant: str) -> None:
         if variant == "text":
             run("xcrun", "simctl", "ui", udid, "content_size", LARGEST_TEXT)
         xcodebuild("test-without-building", udid, derived,
-                   "-only-testing:BobPhoneTests/LookPicturesTests",
+                   f"-only-testing:BobPhoneTests/{test}",
                    env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
                         "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
     finally:
@@ -95,7 +122,9 @@ def take(udid: str, derived: Path, out: Path, variant: str) -> None:
                 size if size and size != "unknown" else "large")
 
 
-def write_index(out: Path, drawings: Path) -> None:
+def write_index(out: Path, drawings: Path,
+                test: str = "LookPicturesTests") -> None:
+    shots, title = TESTS[test]
     pictures: dict = {}
     for path in sorted(out.glob("*.png")):
         match = _NAME.match(path.name)
@@ -107,13 +136,13 @@ def write_index(out: Path, drawings: Path) -> None:
         return (f'<figure><img loading="lazy" src="{html.escape(src)}">'
                 f"<figcaption>{html.escape(caption)}</figcaption></figure>")
 
-    body = ["<!doctype html><meta charset=utf-8><title>New look, step 1</title>",
+    body = [f"<!doctype html><meta charset=utf-8><title>{title}</title>",
             "<style>body{font:14px system-ui;background:#777;margin:16px}"
             "div{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}"
             "figure{margin:0;width:268px}img{width:100%;border-radius:20px}"
             "h2{margin:28px 0 8px}</style>",
             "<h1>Built beside drawn</h1>"]
-    for shot, names in DRAWINGS.items():
+    for shot, names in shots.items():
         for variant in VARIANTS:
             for scheme in ("dark", "light"):
                 pages = pictures.get((shot, variant, scheme))
@@ -127,6 +156,8 @@ def write_index(out: Path, drawings: Path) -> None:
                     source = drawings / f"{drawing}{suffix}"
                     if source.is_file():
                         body.append(figure(os.path.relpath(source, out), f"drawn: {drawing}"))
+                if not any((drawings / f"{d}{suffix}").is_file() for d in names):
+                    body.append("<p>No exact drawing.</p>")
                 body.append("</div>")
     (out / "index.html").write_text("\n".join(body) + "\n")
 
@@ -138,6 +169,7 @@ def main() -> int:
     parser.add_argument("--derived-data", required=True, type=Path)
     parser.add_argument("--drawings", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--test", choices=sorted(TESTS), default="LookPicturesTests")
     args = parser.parse_args()
     device = find_device(args.device)
     udid = device["udid"]
@@ -153,10 +185,10 @@ def main() -> int:
         xcodebuild("build-for-testing", udid, derived)
         for variant in VARIANTS:
             print(f"pictures: {variant}", flush=True)
-            take(udid, derived, out, variant)
+            take(udid, derived, out, variant, args.test)
     finally:
         run("xcrun", "simctl", "shutdown", udid)
-    write_index(out, args.drawings.resolve())
+    write_index(out, args.drawings.resolve(), args.test)
     print(f"{len(list(out.glob('*.png')))} pictures and index.html in {out}")
     return 0
 
