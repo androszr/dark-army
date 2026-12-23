@@ -2112,6 +2112,10 @@ struct Board: Decodable, Equatable {
     /// actually runs on arrives already resolved on each card, and this map
     /// is never a denominator. `[:]` on a daemon that predates the field.
     var parallelOverrides: [String: Int] = [:]
+    /// What the pickers offer when the daemon publishes no list.
+    static let fallbackParallelChoices = [1, 2, 3, 4]
+    /// The numbers the "agents at once" pickers offer, the daemon's list.
+    var parallelChoices = Board.fallbackParallelChoices
     /// The projects whose card isolation is switched off: canonical root →
     /// `false`. **Tick-state only** — each card carries its own project's
     /// resolved `isolation`. `[:]` on a daemon that predates the field.
@@ -2360,6 +2364,7 @@ struct Board: Decodable, Equatable {
         case autostartEnabled = "autostart_enabled"
         case parallelLimit = "parallel_limit"
         case parallelOverrides = "parallel_overrides"
+        case parallelChoices = "parallel_choices"
         case isolationOverrides = "isolation_overrides"
         case deploy
         case live
@@ -2402,6 +2407,11 @@ struct Board: Decodable, Equatable {
         // zero is a denominator no readout may draw.
         parallelLimit = max(1, c.value(.parallelLimit, 1))
         parallelOverrides = c.value(.parallelOverrides, [:])
+        let choices: [Int] = c.value(.parallelChoices, [])
+        parallelChoices = choices.filter { $0 >= 1 }
+        if parallelChoices.isEmpty {
+            parallelChoices = Board.fallbackParallelChoices
+        }
         isolationOverrides = c.value(.isolationOverrides, [:])
         deploy = c.value(.deploy, DeployGroup())
         live = c.value(.live, LiveGroup())
