@@ -957,3 +957,23 @@ the chat's own scroll just before the frame is committed. A button over the
 lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them to the
 newest; their own send and a session change go there too
 (`ChatHoldsStillTests`).
+
+## The Queue column
+
+A queued card (`queue_state`) keeps its stored column and is drawn in **Queue**,
+between Backlog and In progress, on both boards. The Mac composes what each
+line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`,
+and `board.queue_lines` (queued of the limit, places taken). The order is
+`board_queue.line_order`, the drain's own: ready scouts, ready code, then the
+cards that cannot start, so **the lowest card that can start is the next one**.
+`queue_column_supported` absent (an older Mac) draws the board as before.
+
+One group per project, its figures above it, the next card at the bottom; six
+lines are drawn and `Show N more, later in line` holds the rest
+(`BoardQueueLine`, byte-equal on both clients, which also works out every
+move's `before_id`). A line says its place, `Next`, the card's marks and, for a
+card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out,
+drag and drop, a context menu and VoiceOver actions; a drop from Backlog or
+Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
+`queue_column_supported`, as is the phone's; the phone's move buttons are also
+absent without `queue_writable`.

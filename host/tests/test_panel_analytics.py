@@ -412,3 +412,10 @@ def test_a_chief_chip_press_outside_the_four_is_dropped(tmp_path):
 def test_the_work_card_presses_are_allowed(action):
     assert "work" in panel_analytics.COMM_CARD_KINDS
     assert action in panel_analytics.COMM_CARD_ACTIONS
+
+
+def test_the_queue_moves_are_card_verbs_from_the_queue_column():
+    for verb in ("queue_sooner", "queue_later", "queue_next"):
+        props = {"verb": verb, "via": "drop", "column": "queue",
+                 "card_source": "owner"}
+        assert panel_analytics.admit("card_verb_pressed", props) == props

@@ -11,7 +11,8 @@ of a run record somebody else wrote. Seven subcommands:
     absent) and three mandatory scenarios. ``--check`` proves the compact
     root's byte ceiling, every role's — and the parent's, per mode — largest
     load set inside its own budget (``ROLE_BUDGETS``; one ``budget`` line
-    each, with the room left), the preservation map in
+    each, with the room left and a ``usable`` line that keeps the
+    reserve), the preservation map in
     ``docs/ship-efficiency.md`` and the conservative fallback; the aggregate
     against the recorded baseline is printed as information, not a gate.
     It also prints the instruction lint's `warning:` lines (shouting and effort
@@ -146,6 +147,12 @@ ROLE_BUDGET_BASIS = {
 #: / 1000) * 1000`` — stated for the reader and the headroom test; the gate
 #: reads ``ROLE_BUDGETS`` alone.
 BUDGET_HEADROOM = 0.10
+#: Free bytes every reader keeps for one more subject-document paragraph: a
+#: ``RESERVE_DOC`` grown by ``BUDGET_RESERVE`` must still fit each budget, the
+#: rule ``test_a_two_kilobyte_subject_document_paragraph_stays_inside_every_budget``
+#: holds, said by ``inventory --check`` in a second rather than a test run.
+BUDGET_RESERVE = 2_000
+RESERVE_DOC = "docs/context-host.md"
 #: Bytes per token for the printed estimate (``docs/ship-efficiency.md``,
 #: *Limitations*); labelled ``est.`` and never gated on.
 BYTES_PER_TOKEN_ESTIMATE = 4
@@ -604,6 +611,43 @@ def budget_problems(inv: dict, budgets: dict | None = None) -> list[str]:
     return problems
 
 
+def _reserve_loads(inv: dict) -> dict[str, tuple[int, list[str]]]:
+    """Each reader's largest load with ``BUDGET_RESERVE`` more bytes in
+    ``RESERVE_DOC``, counted only in the scenarios that load it, and the
+    paths of that load."""
+    out: dict[str, tuple[int, list[str]]] = {}
+    for scenario in (inv.get("scenarios") or {}).values():
+        for who, measured in scenario["roles"].items():
+            key = f"parent/{scenario['mode']}" if who == "parent" else who
+            paths = measured.get("paths", [])
+            size = int(measured["bytes"]) + (BUDGET_RESERVE if RESERVE_DOC in paths else 0)
+            if key not in out or size > out[key][0]:
+                out[key] = (size, paths)
+    return out
+
+
+def usable_room(inv: dict, budgets: dict | None = None) -> dict[str, int]:
+    """Bytes each budgeted reader may still grow with the reserve kept."""
+    budgets = ROLE_BUDGETS if budgets is None else budgets
+    return {who: budgets[who] - size
+            for who, (size, _paths) in _reserve_loads(inv).items() if who in budgets}
+
+
+def reserve_problems(inv: dict, budgets: dict | None = None) -> list[str]:
+    """A reader with less than the reserve free, and where to move detail from."""
+    loads = _reserve_loads(inv)
+    documents = inv.get("documents") or {}
+    problems: list[str] = []
+    for who, room in sorted(usable_room(inv, budgets).items()):
+        if room >= 0:
+            continue
+        largest = sorted(loads[who][1],
+                         key=lambda p: -int(documents.get(p, {}).get("bytes", 0)))[:3]
+        problems.append(f"reserve: {who} is {-room:,} bytes short — move detail out of "
+                        f"{', '.join(largest)}")
+    return problems
+
+
 def inside_checkout(root: Path, rel: str) -> bool:
     """Whether ``rel`` names a file **inside** ``root`` once both are fully
     resolved: ``..`` segments and symlinks are followed before the test, so
@@ -831,6 +875,7 @@ def check_inventory(root: Path, inv: dict, baseline_inv: dict | None,
     elif not isinstance(baseline_inv.get("aggregate_bytes"), int) or isinstance(baseline_inv.get("aggregate_bytes"), bool):
         problems.append("the recorded baseline inventory has no whole-number aggregate_bytes")
     problems.extend(budget_problems(inv))
+    problems.extend(reserve_problems(inv))
     doc_path = root / REPORT_DOC
     baseline_paragraphs = root / BASELINE_PARAGRAPHS
     if not doc_path.is_file():
@@ -1844,6 +1889,8 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         room = f"{budget - n:,} left" if n <= budget else f"{n - budget:,} over"
                         print(f"budget {who}: {n:,} of {budget:,} bytes (~{tokens:,} tokens est.), {room}")
+                for who, spare in sorted(usable_room(result).items()):
+                    print(f"usable {who}: {spare:,} bytes")
                 before = baseline_inv.get("aggregate_bytes") if baseline_inv is not None else None
                 if isinstance(before, int) and not isinstance(before, bool) and before > 0:
                     after = result["aggregate_bytes"]
