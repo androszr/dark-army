@@ -23,17 +23,29 @@ after the review's start, or the checkout's main line holds its
 The verdict: MET is a median review of at most 10 minutes and no one-process
 run, over `--last` merged cards. Exit 0 MET, 1 NOT MET, 2 TOO FEW.
 
+`--landing` answers the other question: how long from the press that called a
+card ready to its merge. It reads the `card_merged` lines of the event log
+(which keeps a day) and the `landing timing:` lines of the app's log (which
+keeps a week), takes the newest `--last` merges of this checkout, and prints
+the median and average of ready to merged, the landings' own length and the
+timed merges with no passed check before them; a merge with no ready time
+(older than this measure, or already on the main line) is left out. MET is a
+median of at most 13 minutes, an average of at most 16 and no unchecked merge;
+the same exit codes.
+
 Read-only and stdlib-only. It globs one encoded prefix inside each
 `--claude-root`, prints no command, title or message text and writes nothing.
 
     python3 tools/review_timing.py
     python3 tools/review_timing.py --last 24 --until 2026-12-22T19:55
+    python3 tools/review_timing.py --landing --last 20
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import glob
+import gzip
 import json
 import os
 import re
@@ -49,6 +61,14 @@ OPENING = ("You are reviewing one Dark Army board card's branch, fixing what "
 
 MAX_MINUTES = 10
 LAST = 20
+#: `--landing`: ready to merged.
+MAX_MEDIAN_READY_SECONDS = 13 * 60
+MAX_AVERAGE_READY_SECONDS = 16 * 60
+#: One merge reported by both the diary and the app's log lands this close.
+SAME_MERGE_SECONDS = 120.0
+_LANDING_LINE = re.compile(
+    r"landing timing: card=([0-9a-f]{1,32}) at=(\d+) ready_seconds=(-?\d+) "
+    r"review_seconds=(-?\d+) landing_seconds=(\d+) check=(passed|none)")
 
 SHELLS = ("sh", "bash", "zsh")
 #: Words that run the words after them.
@@ -427,6 +447,115 @@ def verdict(rows: list, want: int) -> "tuple[str, int]":
     return f"review timing: NOT MET {count}", 1
 
 
+# --- ready to merged ----------------------------------------------------------
+
+def diary_landings(event_log: Path, project: str) -> list:
+    """This project's merges in the diary, each with whether a passed check of
+    the same card came before it."""
+    rows: list = []
+    checks: dict = {}                # card -> the check still unspent
+    for record in _records(event_log):
+        card = str(record.get("card_id") or "")[:8]
+        detail = record.get("detail")
+        detail = detail if isinstance(detail, dict) else {}
+        ts = record.get("ts")
+        if not card or not isinstance(ts, (int, float)):
+            continue
+        if record.get("kind") == "card_merge_check":
+            checks[card] = detail
+        elif record.get("kind") == "card_merged" \
+                and str(record.get("project") or "") == project:
+            check = checks.pop(card, {})
+            ready = detail.get("ready_seconds")
+            rows.append({
+                "card": card, "at": float(ts),
+                "ready": float(ready)
+                if isinstance(ready, (int, float)) else None,
+                "landing": float(check["duration_seconds"])
+                if isinstance(check.get("duration_seconds"), (int, float))
+                else None,
+                "checked": check.get("status") == "passed"})
+    return rows
+
+
+def log_landings(logs: list) -> list:
+    """The app's own `landing timing:` lines, plain or gzipped."""
+    rows: list = []
+    for path in logs:
+        try:
+            opener = gzip.open if str(path).endswith(".gz") else open
+            with opener(path, "rt", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    found = _LANDING_LINE.search(line)
+                    if not found:
+                        continue
+                    ready = int(found.group(3))
+                    rows.append({
+                        "card": found.group(1), "at": float(found.group(2)),
+                        "ready": float(ready) if ready >= 0 else None,
+                        "landing": float(found.group(5)),
+                        "checked": found.group(6) == "passed"})
+        except (OSError, EOFError):
+            continue
+    return rows
+
+
+def landings(event_log: Path, logs: list, project: str,
+             since: "float | None", until: "float | None", last: int) -> tuple:
+    """`(the newest `last` timed merges, those of them with no passed
+    check)`. A merge with no ready time (before this measure, or nothing
+    moved) is neither timed nor counted."""
+    merged: list = log_landings(logs)
+    for row in diary_landings(event_log, project):
+        if not any(r["card"] == row["card"]
+                   and abs(r["at"] - row["at"]) <= SAME_MERGE_SECONDS
+                   for r in merged):
+            merged.append(row)
+    merged = sorted(
+        (r for r in merged
+         if (since is None or r["at"] >= since)
+         and (until is None or r["at"] <= until)), key=lambda r: r["at"])
+    timed = [r for r in merged if r["ready"] is not None]
+    timed = timed[-last:] if last > 0 else []
+    unchecked = [r for r in timed if not r["checked"]]
+    return timed, unchecked
+
+
+def landing_verdict(rows: list, unchecked: list, want: int) -> "tuple[str, int]":
+    count = f"({len(rows)} of {want})"
+    if unchecked:
+        return f"landing timing: NOT MET {count}", 1
+    if not rows or len(rows) < want:
+        return f"landing timing: TOO FEW {count}", 2
+    ready = [r["ready"] for r in rows]
+    if statistics.median(ready) <= MAX_MEDIAN_READY_SECONDS \
+            and statistics.mean(ready) <= MAX_AVERAGE_READY_SECONDS:
+        return f"landing timing: MET {count}", 0
+    return f"landing timing: NOT MET {count}", 1
+
+
+def render_landings(rows: list, unchecked: list, want: int) -> str:
+    out = []
+    for r in rows:
+        when = dt.datetime.fromtimestamp(r["at"]).strftime("%Y-%m-%d %H:%M")
+        length = "" if r["landing"] is None \
+            else f"  landing {_span(r['landing'])}"
+        out.append(f"{r['card']}  {when}  ready to merged "
+                   f"{_span(r['ready'])}{length}"
+                   f"{'' if r['checked'] else '  NO PASSED CHECK'}")
+    if rows:
+        ready = [r["ready"] for r in rows]
+        out.append(
+            f"ready to merged: median {statistics.median(ready) / 60:.1f} "
+            f"min, average {statistics.mean(ready) / 60:.1f} min")
+        lengths = [r["landing"] for r in rows if r["landing"] is not None]
+        if lengths:
+            out.append(f"median landing {_span(statistics.median(lengths))}")
+    out.append(f"merges with no passed check before them: {len(unchecked)}")
+    out.append(landing_verdict(rows, unchecked, want)[0])
+    return "\n".join(out)
+
+
 def _span(seconds: float) -> str:
     return "%dm %ds" % (int(seconds) // 60, int(seconds) % 60)
 
@@ -485,6 +614,14 @@ def main(argv: "list | None" = None) -> int:
                         help="a projects folder (repeatable; default every "
                              "~/.claude*/projects)")
     parser.add_argument("--event-log", default=None)
+    parser.add_argument("--landing", action="store_true",
+                        help="ready to merged, and unchecked merges")
+    parser.add_argument("--app-log", action="append", default=None,
+                        help="an app log for --landing (repeatable; default "
+                             "~/Library/Logs/DarkArmy/dark-army.log*)")
+    parser.add_argument("--project", default=None,
+                        help="the project's name in the event log (default "
+                             "the checkout's folder name)")
     args = parser.parse_args(argv)
     checkout = os.path.abspath(args.checkout) if args.checkout \
         else _default_checkout()
@@ -492,6 +629,14 @@ def main(argv: "list | None" = None) -> int:
         glob.glob(os.path.expanduser("~/.claude*/projects")))
     event_log = Path(args.event_log or os.path.expanduser(
         "~/.dark-army/event-log.jsonl"))
+    if args.landing:
+        logs = args.app_log if args.app_log is not None else sorted(glob.glob(
+            os.path.expanduser("~/Library/Logs/DarkArmy/dark-army.log*")))
+        rows, unchecked = landings(
+            event_log, logs, args.project or os.path.basename(checkout),
+            args.since, args.until, args.last)
+        print(render_landings(rows, unchecked, args.last))
+        return landing_verdict(rows, unchecked, args.last)[1]
     rows = collect(checkout, roots, event_log, args.since, args.until,
                    args.last)
     print(render(rows, args.last))

@@ -1350,8 +1350,11 @@ QUEUE_ASK_TOOL = {
         "or delegate cannot settle, or spending, deleting or publishing "
         "(lane 'risky'). Also file, with 'ready', something the person asked "
         "for that is finished and waits on their pick: a 'design' (with its "
-        "https link), a 'plan' (card_id) or a 'merge' (a Done card_id); each "
-        "is accepted once. Your recommendation first. Never file next steps "
+        "https link) or a 'plan' (card_id). A ready 'merge' (a Done card_id) "
+        "is only for a card the person asked to see before it merges, with "
+        "their words in persons_word; whether to merge is otherwise yours to "
+        "decide, never a question. Each is accepted once. Your "
+        "recommendation first. Never file next steps "
         "or a stand-by offer: put those in your reply; a 'next' filing is "
         "refused. The answer comes back typed into your chat; never ask it "
         "again, and never open a pop-up with AskUserQuestion, which is "
@@ -1418,12 +1421,16 @@ QUEUE_ASK_TOOL = {
                      "description": "An https link the person can open."},
             "card_id": {"type": "string", "maxLength": 64,
                         "description": "The card it is about."},
+            "persons_word": {
+                "type": "string", "maxLength": 300,
+                "description": ("With ready 'merge': the person's own words "
+                                "asking to see this card first.")},
         },
     },
 }
 
 #: **This presses Review & merge** on one finished card; the Chief Agent or
-#: Lead Agents may call it, on the person's word. It is the ordinary
+#: Lead Agents may call it, and need nobody's word. It is the ordinary
 #: `review_merge_card`: one Claude helper reviews the card's branch, repairs
 #: it and merges on `VERDICT: SHIP`; a STOP, a conflict or a failed check
 #: stays the person's. The daemon resolves the caller from the port.
@@ -1434,9 +1441,14 @@ REVIEW_MERGE_TOOL = {
         "person's press would: a Claude helper reviews the card's branch, "
         "fixes what it finds and merges when its verdict is SHIP. Every "
         "guard still applies, and presses on one project wait their turn "
-        "in its line, one card at a time. The Chief Agent or Lead Agents "
-        "may call it, only when the person asked for it; each step reaches "
-        "the Chief Agent in his briefings. Give the card's id."
+        "in its line, one card at a time (in Dark Army's own checkout two "
+        "unrelated cards are reviewed side by side and still merge one at a "
+        "time). The Chief Agent or Lead Agents "
+        "may call it, and need nobody's word: a Lead presses it on a finished "
+        "card it follows or was handed, or that the person names in its tab, "
+        "unless told to hold it. A STOP, a conflict or a failed check stays "
+        "the person's. Each step reaches the Chief Agent in his briefings. "
+        "Give the card's id."
     ),
     "inputSchema": {
         "type": "object",
@@ -3364,6 +3376,8 @@ class ChannelServer:
             "ready": str(args.get("ready") or "").strip()[:16],
             "link": str(args.get("link") or "").strip()[:501],
             "card_id": str(args.get("card_id") or "").strip()[:65],
+            "persons_word": " ".join(
+                str(args.get("persons_word") or "").split())[:300],
         })
         if reply is None:
             return self._tool_result(
