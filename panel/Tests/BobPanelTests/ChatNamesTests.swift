@@ -78,6 +78,32 @@ final class ChatNamesTests: XCTestCase {
         XCTAssertEqual(drawn.string, "is Newer done")
     }
 
+    /// A card renamed to a longer title while its message is on screen: the
+    /// remembered size goes with the old title.
+    func testARenamedCardIsMeasuredAgain() {
+        final class Board: ObservableObject { @Published var title = "Short" }
+        struct Host: View {
+            @ObservedObject var board: Board
+            let name: CommChat.NameRef
+            let selection = CommTranscriptSelection()
+            var body: some View {
+                let titles = [name.id: board.title]
+                ChatProseView(source: "Start 3c4112cd", base: 13, messageId: 1,
+                              selection: selection, names: [name], titles: titles)
+                    .equatable()
+                    .measuredOnce(ChatProse.measureKey("Start 3c4112cd", [name], titles))
+                    .frame(width: 120)
+                    .fixedSize()
+            }
+        }
+        let board = Board()
+        let host = NSHostingView(rootView: Host(board: board, name: tiles))
+        let short = host.fittingSize.height
+        board.title = "A card whose title is long enough for four lines"
+        XCTAssertTrue(PumpWait.until { host.fittingSize.height > short + 20 },
+                      "the message kept the height of its old title")
+    }
+
     /// A new naming closure on each pass must not redraw a settled message.
     func testAnUnchangedNamingDoesNotDrawTheMessageAgain() {
         final class Count { var applied = 0 }

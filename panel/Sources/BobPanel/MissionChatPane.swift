@@ -1236,7 +1236,8 @@ struct MissionChatPane: View {
            onOpenCard: { openName($0, kind: "message") }).equatable()
             .environment(\.agentBannerHelpers,
                          current ? helpers.map(\.kind) : [])
-            .measuredOnce(bubble.text)
+            .measuredOnce(ChatProse.measureKey(bubble.text, bubble.names,
+                                               titles(for: bubble.names)))
             .modifier(CommArrival(
                 arrived: CommChat.animates(bubble, baseline: log.baseline)
                     ? log.arrived[bubble.id] : nil,
