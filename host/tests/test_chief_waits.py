@@ -441,6 +441,26 @@ async def test_the_answer_names_what_is_left_and_warns_about_the_plan(
     assert "Depends on:" in detail and "Lead" in detail
 
 
+@pytest.mark.asyncio
+async def test_no_plan_warning_for_a_removed_card_already_finished(
+        world, tmp_path):
+    """Start does not stop on a finished card its plan names, so the answer
+    does not send a Lead to edit the plan for it."""
+    d, store = world
+    gone = _card(store, "Redesign 12", column_name="done")
+    d._agents_snapshot_cache = {"running": []}
+    plan = tmp_path / "plan.md"
+    plan.write_text("# Plan\n\n- **Depends on:** Redesign 12\n")
+    card = _waiting_on(store, gone)
+    with store._lock, store._conn:
+        store._conn.execute("UPDATE cards SET plan_path = ? WHERE id = ?",
+                            (str(plan), card["id"]))
+    got, detail = await _change(d, card, remove=["Redesign 12"])
+    assert got, detail
+    assert 'Removed "Redesign 12"' in detail
+    assert "Depends on:" not in detail
+
+
 # --- the tool --------------------------------------------------------------------
 
 
