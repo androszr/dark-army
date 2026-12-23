@@ -1,0 +1,15 @@
+{
+  "name": "MacLook",
+  "version": 1,
+  "fills": {
+    "hover": {"dark": ["#FFFFFF", 7], "light": ["#0A2816", 5], "darkContrast": ["#FFFFFF", 9], "lightContrast": ["#0A2816", 8]},
+    "selected": {"dark": ["#FFFFFF", 12], "light": ["#0A2816", 9], "darkContrast": ["#FFFFFF", 12], "lightContrast": ["#0A2816", 12]},
+    "well": {"dark": ["#000000", 28], "light": ["#0C2818", 6], "darkContrast": ["#000000", 40], "lightContrast": ["#0C2818", 6]},
+    "track": {"dark": ["#FFFFFF", 12], "light": ["#0A2816", 12], "darkContrast": ["#FFFFFF", 45], "lightContrast": ["#0E1B14", 55]},
+    "dangerSoft": {"dark": ["#FF9898", 14], "light": ["#B3261E", 10], "darkContrast": ["#FF9898", 14], "lightContrast": ["#8F1812", 10]},
+    "focus": {"dark": ["#9BE8A8", 55], "light": ["#156B37", 70], "darkContrast": ["#B6F7C1", 100], "lightContrast": ["#0E5529", 100]}
+  },
+  "sizes": {"edge": 16, "gap": 12, "row": 28, "control": 28, "small": 24, "large": 34, "toolbar": 56, "group": 34, "pill": 32, "toast": 40, "tag": 20, "key": 18},
+  "radii": {"card": 14, "option": 10, "field": 8, "alert": 16, "icon": 16},
+  "type": {"headline": 22, "lead": 17, "strong": 15, "body": 13, "detail": 12, "fine": 11}
+}

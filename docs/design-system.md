@@ -94,9 +94,10 @@ native clients. No workshop edit changes a running native client.
 ## The phone's new look
 
 The iPhone redesign has a second source, `design-system/phone-look.json`
-(`name: Look`, `version: 1`). It reaches the phone app alone: the generator
-writes `ios/BobPhone/PhoneLook.generated.swift` (`enum Look`) and nothing for
-the Mac, the workshop or the agent pack, and `--check` covers it. Signal and
+(`name: Look`, `version: 1`). The generator writes it into
+`ios/BobPhone/PhoneLook.generated.swift` (`enum Look`) for the phone, and its
+colours and fills into the Mac's look (below); nothing for the workshop or the
+agent pack, and `--check` covers it. Signal and
 `tokens.json` stay as they are while screens move over one step at a time.
 
 It holds `colors` and `fills` in four sets — `dark`, `light`, `darkContrast`,
@@ -118,3 +119,28 @@ and `type`. The generator refuses, in every set:
 
 Four light values are darker than the drawings so they reach 4.5:1: `subtle`,
 `accent`, `needsYou` and `warning`.
+
+## The Mac's new look
+
+The Mac redesign reads two files. `phone-look.json` gives the 15 colours and 6
+fills, so the clients cannot drift: they are generated line for line into both.
+`design-system/mac-look.json` (`name: MacLook`, `version: 1`) adds only what is
+the Mac's: `fills` (`hover`, `selected`, `well`, `track`, `dangerSoft`,
+`focus`, each in the four sets), `sizes`, `radii` and `type` (the phone's six
+role names at Mac sizes: 22, 17, 15, 13, 12, 11). Both go into
+`panel/Sources/BobPanel/MacLook.generated.swift` (`enum Look`); the phone never
+gets that file. The parts built on it: `docs/panel-window-contract.md`, *The
+new look's shared parts*.
+
+The generator refuses, in every set:
+
+- a missing or unknown key, a bad hex, a percent outside 1 to 100, or a fill
+  or colour the phone's file already names;
+- type under 11, or `row`, `control` or `small` under 24;
+- `text`, `muted`, `accent` or `danger` under 4.5:1 on `hover`, `selected` or
+  `well` over `card` and `raised`; `danger` under 4.5:1 on `dangerSoft` over
+  both; `focus` under 3:1 against `canvas`, `card` and `raised`.
+
+`subtle` and `needsYou` do not reach 4.5:1 on `hover` and `selected`, so a
+hovered or selected row uses `text` and `muted`, and coral words sit on
+`needsSoft`.

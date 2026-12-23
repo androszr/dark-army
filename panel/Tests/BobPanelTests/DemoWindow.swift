@@ -1,0 +1,207 @@
+import AppKit
+import SwiftUI
+import XCTest
+
+// MARK: - The harness
+
+/// A borderless window placed far off every screen, never key, holding one
+/// SwiftUI view at a fixed point size, captured at 2x whatever the display.
+@MainActor
+final class DemoWindow {
+    let window: NSWindow
+    let host: NSView
+    let size: NSSize
+
+    init<Content: View>(size: NSSize, appearance: NSAppearance.Name = .darkAqua,
+                        @ViewBuilder content: () -> Content) {
+        self.size = size
+        window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000,
+                                              width: size.width, height: size.height),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.appearance = NSAppearance(named: appearance)
+        let hosting = NSHostingView(rootView: content()
+            // Top-aligned: a layout taller than the window loses its foot,
+            // as a real window would, never its title bar and top row.
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .clipped()
+            .environment(\.colorScheme, appearance == .aqua ? .light : .dark))
+        hosting.frame = NSRect(origin: .zero, size: size)
+        host = hosting
+        window.contentView = hosting
+        window.orderBack(nil)
+    }
+
+    func settle(_ seconds: TimeInterval) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    }
+
+    func write(to url: URL, rect: NSRect? = nil) throws {
+        let area = rect ?? host.bounds
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(area.width * 2),
+            pixelsHigh: Int(area.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = area.size
+        if let composited = windowImage(area: area) {
+            // Liquid Glass is composited by the window server: `cacheDisplay`
+            // draws none of it (and, under a glass pane, none of the content
+            // either), so the picture is the window's own composited image.
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            NSGraphicsContext.current?.imageInterpolation = .high
+            NSImage(cgImage: composited, size: area.size)
+                .draw(in: NSRect(origin: .zero, size: area.size))
+            NSGraphicsContext.restoreGraphicsState()
+        } else {
+            host.cacheDisplay(in: area, to: rep)
+        }
+        let srgb = rep.converting(to: .sRGB, renderingIntent: .default) ?? rep
+        let data = try XCTUnwrap(srgb.representation(using: .png, properties: [:]))
+        try data.write(to: url)
+    }
+
+    /// This window's image as the window server composited it, cropped to
+    /// `area` (in the host view's coordinates), or nil where that is not
+    /// available. `CGWindowListCreateImage` is marked unavailable to Swift
+    /// in favour of ScreenCaptureKit, which needs a screen-recording grant;
+    /// a process reading its own window needs none, so the C symbol is
+    /// looked up directly. Only this test process's own window is read.
+    private func windowImage(area: NSRect) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32)
+            -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), // RTLD_DEFAULT
+                                 "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        let includingWindow: UInt32 = 1 << 3       // kCGWindowListOptionIncludingWindow
+        let options: UInt32 = (1 << 0) | (1 << 3)   // boundsIgnoreFraming | bestResolution
+        guard let whole = create(.null, includingWindow, UInt32(window.windowNumber),
+                                 options)?.takeRetainedValue(),
+              whole.width > 0 else { return nil }
+        let scale = CGFloat(whole.width) / size.width
+        // The capture's origin is the window's top-left corner.
+        let top = host.isFlipped ? area.minY : size.height - area.maxY
+        let crop = CGRect(x: area.minX * scale, y: top * scale,
+                          width: area.width * scale, height: area.height * scale).integral
+        return whole.cropping(to: crop)
+    }
+
+    /// How many pixels of a window of this process are `hex` in sRGB, within
+    /// six levels a channel, as the window server composited it.
+    static func pixels(of hex: UInt32, in window: NSWindow) throws -> Int {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32)
+            -> Unmanaged<CGImage>?
+        let symbol = try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2),
+                                         "CGWindowListCreateImage"))
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        let image = try XCTUnwrap(create(.null, 1 << 3, UInt32(window.windowNumber),
+                                         (1 << 0) | (1 << 3))?.takeRetainedValue())
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(
+                    data: buffer.baseAddress, width: image.width, height: image.height,
+                    bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width,
+                                           height: image.height))
+            return true
+        }
+        XCTAssertTrue(drawn)
+        let want = [Int((hex >> 16) & 0xFF), Int((hex >> 8) & 0xFF), Int(hex & 0xFF)]
+        return stride(from: 0, to: bytes.count, by: 4).reduce(0) { count, at in
+            let same = bytes[at + 3] > 242
+                && (0..<3).allSatisfy { abs(want[$0] - Int(bytes[at + $0])) <= 6 }
+            return count + (same ? 1 : 0)
+        }
+    }
+
+    func close() { window.orderOut(nil); window.close() }
+
+    /// A left click at a point measured from the window's top-left corner,
+    /// delivered straight to the window — no cursor moves, nothing else on
+    /// the screen is touched.
+    func click(atTopLeft point: NSPoint) {
+        let location = NSPoint(x: point.x, y: size.height - point.y)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                window.sendEvent(event)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    /// Every accessibility element under the window, breadth first.
+    ///
+    /// SwiftUI builds its accessibility tree only once an assistive client
+    /// has asked for it, so the walk first says it is one
+    /// (`AXEnhancedUserInterface` on this test process's own application —
+    /// nothing outside the process is touched). SwiftUI's nodes answer the
+    /// `NSAccessibility` messages without formally adopting the protocol, so
+    /// the walk sends them through `AnyObject`'s dynamic lookup.
+    func elements() -> [AnyObject] {
+        if NSApp.accessibilityAttributeValue(Self.enhanced) as? Bool != true {
+            NSApp.accessibilitySetValue(true, forAttribute: Self.enhanced)
+            settle(0.5)
+        }
+        var queue: [AnyObject] = [host]
+        var out: [AnyObject] = []
+        while !queue.isEmpty, out.count < 20_000 {
+            let element = queue.removeFirst()
+            out.append(element)
+            queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
+        }
+        return out
+    }
+
+    private static let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+
+    /// Take back what `elements()` said, so later layers draw as before.
+    static func stopAccessibility() {
+        NSApp.accessibilitySetValue(false, forAttribute: enhanced)
+    }
+
+    /// Some SwiftUI nodes answer `accessibilityLabel` with an attributed
+    /// string; bridging that through the `String?` the dynamic lookup
+    /// promises throws, so the answer is read as a plain object first.
+    private static func label(_ element: AnyObject) -> String {
+        ["accessibilityLabel", "accessibilityTitle"].compactMap { name -> String? in
+            let selector = NSSelectorFromString(name)
+            guard element.responds(to: selector),
+                  let answer = element.perform(selector)?.takeUnretainedValue() else { return nil }
+            if let text = answer as? NSAttributedString { return text.string }
+            return answer as? String
+        }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    func labels() -> String {
+        elements().map(Self.label).filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+
+    /// Press the first element whose label matches, as VoiceOver would.
+    func press(_ matches: (String) -> Bool) -> Bool {
+        for element in elements() where matches(Self.label(element)) {
+            if element.accessibilityPerformPress?() == true { return true }
+        }
+        return false
+    }
+
+    /// The accessibility value of the first element whose label matches —
+    /// a fold row answers `shown` or `hidden`.
+    func accessibilityValue(ofLabel matches: (String) -> Bool) -> String? {
+        guard let element = elements().first(where: { matches(Self.label($0)) }) else { return nil }
+        let value: (() -> Any?)? = element.accessibilityValue
+        return (value?() ?? nil) as? String
+    }
+}

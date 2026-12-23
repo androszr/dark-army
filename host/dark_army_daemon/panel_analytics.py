@@ -95,6 +95,8 @@ COMM_COMPLETIONS = ("slash", "file")
 TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
+#: What a held press taken back was for (`UndoAction`).
+UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "other")
 COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
@@ -192,6 +194,7 @@ PANEL_EVENTS: dict = {
     "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
                              "reason": _set(REASONS),
                              "refusal": _set(REFUSAL_CODES)},
+    "panel_undo_pressed": {"action": _set(UNDO_ACTIONS)},
     "panel_retry_pressed": {"kind": IDENTIFIER,
                             "refusal": _set(REFUSAL_CODES)},
     "card_save_merged": {
