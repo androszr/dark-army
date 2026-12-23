@@ -136,7 +136,9 @@ private struct ChatPictureStage: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
+            // The strip beside the buttons is beside the picture too.
             Color.black.opacity(0.9)
+                .onTapGesture { ChatPictureViewer.shared.close() }
             GeometryReader { geo in
                 ScrollView([.horizontal, .vertical]) {
                     ZStack {
@@ -185,12 +187,12 @@ private struct ChatPictureStage: View {
         if let image {
             let fit = min(1, (room.width - 32) / natural.width, (room.height - 32) / natural.height)
             let scale = actual ? 1 : max(0, fit)
-            Image(decorative: image, scale: 1)
+            Image(image, scale: 1, label: Text("Picture, press for full size"))
                 .resizable()
                 .frame(width: natural.width * scale, height: natural.height * scale)
                 .onTapGesture { actual.toggle() }
                 .clickable()
-                .accessibilityLabel("Picture, press for full size")
+                .accessibilityAddTraits(.isButton)
         } else if missing {
             Text(CommPictureSlot.goneWords)
                 .font(Theme.prose(13))
