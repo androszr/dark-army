@@ -142,17 +142,22 @@ struct SettingsRow: Equatable, Identifiable {
 }
 
 enum SettingsMenuModel {
-    /// The dial's rungs, matching the daemon's own `BOARD_PARALLEL_MIN`…`MAX`.
-    /// The floor is 1 because a 0 would park every queue for ever — which is
-    /// "Start queued cards automatically" off wearing a number's clothes —
-    /// and the ceiling is 4 because the risk it accepts grows pairwise and a
-    /// project's pipeline is meant to fit on a screen.
-    static let parallelOptions: [(label: String, value: Int)] = [
-        ("1 (one at a time)", 1),
-        ("2", 2),
-        ("3", 3),
-        ("4", 4),
-    ]
+    /// The dial's rungs: the daemon's published `parallel_choices`. A stored
+    /// number inside their range that is not one of them (a hand-edited 5 or
+    /// 7) is listed too, so the row shows the number in force.
+    static func parallelOptions(
+        choices: [Int] = Board.fallbackParallelChoices,
+        stored: Int? = nil
+    ) -> [(label: String, value: Int)] {
+        var values = choices
+        if let stored, !values.contains(stored),
+           let low = values.min(), let high = values.max(),
+           stored >= low, stored <= high {
+            values.append(stored)
+            values.sort()
+        }
+        return values.map { ($0 == 1 ? "1 (one at a time)" : "\($0)", $0) }
+    }
 
     /// The load ceiling's rungs (`set_board_load_ceiling`), percent of
     /// this Mac; 0 is off.
@@ -435,6 +440,7 @@ enum SettingsMenuModel {
         talkRegistrationRefusal: String = "",
         githubNotes: [String: String] = [:],
         localModels: [String] = [],
+        parallelChoices: [Int] = Board.fallbackParallelChoices,
         routerModels: [String] = [],
         missionLocal: MissionLocalOffer = MissionLocalOffer(),
         modelRouter: ModelRouterSection = ModelRouterSection(),
@@ -525,8 +531,8 @@ enum SettingsMenuModel {
             action: "set_board_dispatch", isOn: s.boardDispatch,
             tooltip: "The one switch for Dark Army opening an assistant at all. "
                 + "It covers Start on a board card, which opens that assistant "
-                + "in the project's own terminal, and + TERMINAL on the Agents "
-                + "list, which opens one in a project you pick with no card "
+                + "in the project's own terminal, and the + beside the usage "
+                + "rings (+ Terminal), which opens one in a project you pick with no card "
                 + "behind it. Off means neither button is there at all."))
 
         out.append(toggle(
@@ -549,7 +555,8 @@ enum SettingsMenuModel {
                         + "project; Dark Army no longer holds work back for that. "
                         + "This is the default: a project given its own dial "
                         + "on the pipeline heading keeps that instead.",
-                    rows: parallelOptions.map { option in
+                    rows: parallelOptions(choices: parallelChoices,
+                                          stored: s.boardParallel).map { option in
                         pick(option.label, action: "set_board_parallel",
                              value: .int(option.value),
                              selected: s.boardParallel == option.value)

@@ -56,6 +56,8 @@ FOLDERS = {
 #: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
+    # The top bar's "+" says "+ Terminal" (22 Dec 2026).
+    "AdhocTerminal.swift": 1,
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
@@ -81,6 +83,9 @@ HELP_SITES = {
     "SettingsSection.swift": 6,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
+    # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
+    # the hover text keeps the whole of it (23 Dec 2026).
+    "SpeedUpPill.swift": 1,
     # 2026-12-23 the new look's quiet icon buttons say what they do.
     "LookToolbar.swift": 1,
 }

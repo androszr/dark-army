@@ -16,6 +16,7 @@ import pytest
 from dark_army_daemon import board
 from dark_army_daemon import daemon_board
 from dark_army_daemon import dispatch
+from dark_army_daemon import speed_up
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
@@ -199,6 +200,50 @@ async def test_start_cards_refuses_mixed_roots_mixed_tools_and_grok_in_words(
     assert opened == []
     for card in (a, elsewhere, codexy, g1, g2):
         assert store.get(card["id"])["batch_id"] == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sped,why", [
+    (False, "past 4 agents at once Dark Army adds no more while "),
+    (True, "the speed-up adds no more agents while "),
+])
+async def test_start_cards_held_past_four_says_why_not_that_it_is_full(
+        daemon, project, monkeypatch, sped, why):
+    """Four working with room in the dial: the refusal is the hold's reason,
+    never "no free place", and never says a batch was queued."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, project, opened)
+    d.set_board_parallel(4 if sped else 8)
+    if sped:
+        root = dispatch.normalise_root(str(project))
+        d._speed_up = {root: speed_up.new_record(root, "bob", {
+            "minutes": 60, "runs": 6, "budget": "half",
+            "persons_word": "go"}, time.time())}
+    for i in range(4):
+        running = _make(store, project, f"running {i}")
+        store.bind_session(running["id"], f"s{i}")
+    monkeypatch.setattr(d, "_claiming_session_ids",
+                        lambda: {f"s{i}" for i in range(4)})
+    # No reading of the Mac's load yet: the fifth place is held.
+    cards = _three(store, project)
+
+    def check(ok, detail):
+        assert not ok
+        assert detail.startswith(f"in bob, {why}"), detail
+        assert detail.endswith(" — try again when there is room"), detail
+        for wrong in ("Queued", "will start", "press Start", "no free place"):
+            assert wrong not in detail, detail
+
+    check(*await d.start_cards([c["id"] for c in cards]))
+    # The same answer from the launch path's own batch branch.
+    async with d._dispatch_lock:
+        check(*await d._dispatch_card_locked(
+            cards[0]["id"], batch=[store.get(c["id"]) for c in cards]))
+    assert opened == []
+    for card in cards:
+        row = store.get(card["id"])
+        assert row["queue_state"] == "" and row["batch_id"] == ""
 
 
 @pytest.mark.asyncio

@@ -752,6 +752,7 @@ struct ContentView: View {
         NavigationStack {
             SearchView(client: client, onForget: forget)
         }
+        .signalTabBarGround()
         .environment(\.decryptActive, selectedTab == .search && sheets.top == nil)
     }
 
@@ -763,6 +764,7 @@ struct ContentView: View {
                          onMask: { toggleMenu(on: tab) },
                          menu: { menuPage(on: tab) }, content: content)
         }
+        .signalTabBarGround()
         .environment(\.decryptActive, selectedTab == tab && sheets.top == nil)
     }
 
