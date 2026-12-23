@@ -208,6 +208,11 @@ class SteeringMixin:
     async def _steer_body(self, kind: str, session_id: str, payload: dict):
         """Run the kind's `_now` body with its recorded arguments."""
         p = payload or {}
+        # A Lead's words carry what they were allowed for; a saved record that
+        # cannot be read is judged as unreadable and dropped.
+        lead = {}
+        if "lead" in p:
+            lead = {"lead": p["lead"] if isinstance(p["lead"], dict) else {}}
         if kind == "reply":
             return await self._reply_to_session_now(session_id, p.get("text"))
         if kind == "wrap_up":
@@ -217,7 +222,8 @@ class SteeringMixin:
         if kind == "answer":
             if "option_indexes" in p:
                 return await self._answer_questions_now(
-                    session_id, p.get("question_id"), p.get("option_indexes"))
+                    session_id, p.get("question_id"), p.get("option_indexes"),
+                    **lead)
             if p.get("other_text"):
                 return await self._answer_question_now(
                     session_id, p.get("question_id"), p.get("option_index"),
@@ -226,7 +232,7 @@ class SteeringMixin:
                 session_id, p.get("question_id"), p.get("option_index"))
         if kind == "card_message":
             return await self._message_card_now(
-                p.get("card_id"), p.get("text"))
+                p.get("card_id"), p.get("text"), **lead)
         if kind == "card_ask":
             return await self._ask_card_push_now(
                 p.get("card_id"), p.get("text"))

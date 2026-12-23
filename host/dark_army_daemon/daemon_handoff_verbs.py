@@ -54,6 +54,7 @@ import logging
 import os
 import time
 
+from .daemon_lead_route import PERSONS_ONLY_REFUSAL
 from . import (board, dispatch, enrollment, lead_permission, scout_report,
                setting_asks,
                rebuild_state)
@@ -112,6 +113,13 @@ PICKS_REFUSAL = ("give picks: one list of 1-based option numbers per "
 #: typed the request into it directly, with no Chief Agent hand-off: the
 #: Start press, every guard included.
 DIRECT_ACTIONS = ("start", "start_new_tab")
+#: What a turn holding only a routed question may press, on that card
+#: (`lead_route.py`), and the three a Lead answers a card agent with at all:
+#: each is checked against whose question it is (`_lead_may_deliver`).
+ROUTE_ACTIONS = ("pick", "answer", "message")
+ROUTE_ONLY_REFUSAL = (
+    "this turn holds one card's question only: pick, answer or message on "
+    "that card")
 #: The card actions that do not make the tab the card's coordinator.
 UNCOORDINATED_ACTIONS = ("remove", "close", "request_start", "unqueue")
 UNQUEUE_NOT_QUEUED_REFUSAL = "that card is not in the start queue"
@@ -143,6 +151,13 @@ class HandoffVerbsMixin:
         action = str(action or "").strip()
         if action not in ACTIONS:
             return False, UNKNOWN_ACTION_REFUSAL, ""
+        # Before the direct actions: a routed turn cannot press Start.
+        scope = self._handoff_scope(session_id)
+        narrow = scope not in ("", "all")
+        if narrow and (action not in ROUTE_ACTIONS or str(
+                (args or {}).get("card_id") or "").strip() != scope):
+            self._track_handoff(action, "not_held", "none")
+            return False, ROUTE_ONLY_REFUSAL, ""
         on_handoff = self._carries_chief_handoff(session_id)
         lead = self._lead_of(session_id)
         if action in CARD_ACTIONS:
@@ -166,8 +181,14 @@ class HandoffVerbsMixin:
             # Read before the press: only machine wakes since the last line
             # Dark Army typed here keep this start the hand-off's.
             woken = not on_handoff and self._woken_by_dark_army(session_id)
+            # A Lead's answer to a routed question is recorded before the
+            # press, so the turn it starts reads as the Lead's.
+            act = (self._lead_act(
+                session_id, str(args.get("card_id") or "").strip())
+                if action in ROUTE_ACTIONS else None)
             ok, detail, title, via, refused = await self._handoff_card(
-                action, args, session_id)
+                action, args, session_id, routed=scope if narrow else "")
+            self._lead_act_done(session_id, act, ok)
             if refused:
                 self._track_handoff(action, "not_held", "none")
                 return False, detail, title
@@ -176,6 +197,8 @@ class HandoffVerbsMixin:
             follow = ((held or (via == "direct" and action in DIRECT_ACTIONS
                                 and (on_handoff or woken)))
                       and action not in UNCOORDINATED_ACTIONS)
+            # A question's hand-over never makes the tab the coordinator.
+            follow = follow and not narrow
             if follow and not ok and action in DIRECT_ACTIONS:
                 # A queued start refuses, and is still to be followed.
                 follow = await self._start_queued(card_id)
@@ -283,7 +306,7 @@ class HandoffVerbsMixin:
     # --- cards -------------------------------------------------------------
 
     async def _handoff_card(self, action: str, args: dict,
-                            session_id: str) -> tuple:
+                            session_id: str, routed: str = "") -> tuple:
         """`(ok, detail, title, via, refused)`: `refused` when the tab may not
         press this card; `via` says how it may (`lead_permission.decide`, or
         `direct` for the person's own word in the tab)."""
@@ -301,6 +324,8 @@ class HandoffVerbsMixin:
         title = str(card.get("title") or "")
         # After the last read before the press: a take-back cannot slip in.
         may, via = self._lead_may(session_id, card)
+        if routed and routed == card_id:
+            may, via = True, "milestone"
         if not may:
             if (action in DIRECT_ACTIONS
                     and self._may_start_directly(session_id)
@@ -318,6 +343,14 @@ class HandoffVerbsMixin:
                 session_id, action, card, reason)
 
         text = str(args.get("text") or "").strip()[:MAX_TEXT_CHARS]
+        # Checked as it fires, on every path to here: the person's question
+        # is never answered by a Lead. The record goes with the words and is
+        # judged again where they are typed.
+        record = None
+        if action in ROUTE_ACTIONS:
+            record = self._lead_record(session_id, action, card, args)
+            if self._lead_may_deliver(record, card):
+                return plain(False, PERSONS_ONLY_REFUSAL, title, via)
         if action == "start":
             ok, detail = await self.dispatch_card(card_id)
         elif action == "start_new_tab":
@@ -348,12 +381,19 @@ class HandoffVerbsMixin:
         elif action == "review_only":
             ok, detail = await self.run_card_review(card_id)
         elif action == "message":
-            ok, detail = await self.message_card(card_id, text)
+            # A handed-on answer types the person's quote, not the Lead's
+            # words.
+            ok, detail = await self.message_card(
+                card_id,
+                record["quote"] if record["row"] == "word" else text,
+                lead=record)
         elif action == "answer":
             ok, detail = await self.answer_card_decision(
-                card_id, text, str(card.get("decision_question") or ""))
+                card_id, text, str(card.get("decision_question") or ""),
+                lead=record)
         elif action == "pick":
-            ok, detail = await self._handoff_pick(card, args.get("picks"))
+            ok, detail = await self._handoff_pick(card, args.get("picks"),
+                                                  record)
         elif action == "close":
             sid = str(card.get("session_id") or "")
             if not sid:
@@ -372,7 +412,7 @@ class HandoffVerbsMixin:
         return plain(bool(ok), str(detail or ("done" if ok else "refused")),
                      title, via)
 
-    async def _handoff_pick(self, card: dict, picks) -> tuple:
+    async def _handoff_pick(self, card: dict, picks, record: dict) -> tuple:
         """Pick the options of the question dialog the card's session is
         stopped on: the person's own press on that dialog
         (`answer_questions`, which re-reads the dialog at the instant of the
@@ -382,8 +422,7 @@ class HandoffVerbsMixin:
         sid = str(card.get("session_id") or "")
         if not sid:
             return False, NO_SESSION_REFUSAL
-        q = (self.__dict__.get("_questions") or {}).get(sid)
-        if not q:
+        if not record.get("dialog"):
             return False, NO_DIALOG_REFUSAL
         if isinstance(picks, (int, str)) and not isinstance(picks, bool):
             picks = [picks]
@@ -401,7 +440,8 @@ class HandoffVerbsMixin:
                 groups.append([int(n) - 1 for n in group])
         except (TypeError, ValueError):
             return False, PICKS_REFUSAL
-        return await self.answer_questions(sid, str(q.get("id") or ""), groups)
+        return await self.answer_questions(sid, record["dialog"], groups,
+                                           lead=record)
 
     def _mission_session_for_ask(self) -> str:
         """`ask_start` is Lead Agents' own verb: the main conversation's

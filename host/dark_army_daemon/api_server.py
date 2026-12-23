@@ -9343,6 +9343,9 @@ class ApiServer:
 
     async def _reply(self, session_id: str, text: str):
         ok, detail = await self._daemon.reply_to_session(session_id, text)
+        note = getattr(self._daemon, "note_person_reply", None)
+        if ok and note is not None:
+            note(session_id)
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 

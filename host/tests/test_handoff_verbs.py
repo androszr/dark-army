@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
@@ -72,6 +72,8 @@ async def test_card_actions_are_the_persons_own_verbs(daemon, monkeypatch):
     }
     for name, mock in verbs.items():
         monkeypatch.setattr(d, name, mock)
+    # Whose question it is has its own tests (`test_lead_route_persons.py`).
+    monkeypatch.setattr(d, "_lead_may_deliver", lambda act, card=None: "")
     base = {"card_id": "c1"}
     assert (await d.handoff_action("lead-main", "start", base))[0]
     verbs["dispatch_card"].assert_awaited_with("c1")
@@ -89,9 +91,10 @@ async def test_card_actions_are_the_persons_own_verbs(daemon, monkeypatch):
     assert (await d.handoff_action("lead-main", "remove", base))[0]
     assert (await d.handoff_action("lead-main", "review_only", base))[0]
     assert (await d.handoff_action("lead-main", "message", {**base, "text": "hi"}))[0]
-    verbs["message_card"].assert_awaited_with("c1", "hi")
+    verbs["message_card"].assert_awaited_with("c1", "hi", lead=ANY)
     assert (await d.handoff_action("lead-main", "answer", {**base, "text": "A"}))[0]
-    verbs["answer_card_decision"].assert_awaited_with("c1", "A", "Which one?")
+    verbs["answer_card_decision"].assert_awaited_with(
+        "c1", "A", "Which one?", lead=ANY)
     assert (await d.handoff_action("lead-main", "close", base))[0]
     verbs["close_session_terminal"].assert_awaited_with("s-card", by_person=True)
     assert (await d.handoff_action("lead-main", "request_start", base))[0]
@@ -523,3 +526,68 @@ def test_the_tool_offers_the_standing_decision():
     schema = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
     assert schema["standing_decision"]["type"] == "boolean"
     assert "standing_decision" in channel_server.HANDOFF_TOOL["description"]
+
+
+# --- a question handed over by the route (`docs/chief-agent.md`) ------------
+
+
+def _routed_lead(d, monkeypatch, card=None):
+    events, diary = _lead_on_handoff(d, monkeypatch, card=card)
+    monkeypatch.setattr(d, "mission_snapshot", lambda: {
+        "session_id": "lead-main", "alive": True, "tabs": []})
+    d._chief_state()["delegations"]["lead-main"] = {
+        "target": "mission", "route": "c1", "kind": "milestone", "card": "c1"}
+    return events, diary
+
+
+@pytest.mark.asyncio
+async def test_a_route_hand_over_admits_only_pick_answer_and_message(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _routed_lead(d, monkeypatch)
+    answer = AsyncMock(return_value=(True, "answered"))
+    message = AsyncMock(return_value=(True, "sent"))
+    monkeypatch.setattr(d, "answer_card_decision", answer)
+    monkeypatch.setattr(d, "message_card", message)
+    monkeypatch.setattr(d, "_board_state", {"cards": []}, raising=False)
+    monkeypatch.setattr(d, "_lead_may_deliver", lambda act, card=None: "")
+    monkeypatch.setattr(d, "_handoff_pick",
+                        AsyncMock(return_value=(True, "")))
+    for action, args in (("pick", {"card_id": "c1", "picks": [1]}),
+                         ("answer", {"card_id": "c1", "text": "red"}),
+                         ("message", {"card_id": "c1", "text": "go on"})):
+        ok, detail, _ = await d.handoff_action("lead-main", action, args)
+        assert ok, detail
+    for action in hv.ACTIONS:
+        if action in ("pick", "answer", "message"):
+            continue
+        ok, detail, _ = await d.handoff_action(
+            "lead-main", action, {"card_id": "c1", "persons_word": "do it"})
+        assert not ok and detail == hv.ROUTE_ONLY_REFUSAL, action
+
+
+@pytest.mark.asyncio
+async def test_a_route_hand_over_is_refused_on_another_card(daemon, monkeypatch):
+    d, _store = daemon
+    _routed_lead(d, monkeypatch)
+    for action in ("pick", "answer", "message"):
+        ok, detail, _ = await d.handoff_action(
+            "lead-main", action, {"card_id": "other", "text": "x"})
+        assert not ok and detail == hv.ROUTE_ONLY_REFUSAL
+    assert not d._carries_chief_handoff("lead-main")
+    card, _ = await d.chief_done_card("lead-main", "c1", "done")
+    assert card is None
+
+
+@pytest.mark.asyncio
+async def test_a_route_to_the_coordinator_keeps_its_rights(daemon, monkeypatch):
+    d, _store = daemon
+    _routed_lead(d, monkeypatch)
+    monkeypatch.setattr(d, "_coordinates_card", lambda sid, cid: True)
+    assert d._handoff_scope("lead-main") == "all"
+    assert d._carries_chief_handoff("lead-main")
+    d._chief_state()["delegations"]["lead-main"].pop("route")
+    monkeypatch.setattr(d, "_coordinates_card", lambda sid, cid: False)
+    assert d._handoff_scope("lead-main") == "all"
+    d._chief_state()["delegations"].pop("lead-main")
+    assert d._handoff_scope("lead-main") == ""

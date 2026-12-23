@@ -45,7 +45,7 @@ import uuid
 from pathlib import Path
 from typing import Iterable, Optional
 
-from . import (attachments, board_outcomes, card_source, merges,
+from . import (attachments, board_outcomes, board_queue, card_source, merges,
                scout_report, work_record, worktrees)
 from . import change_risk as _risk_rules
 from . import procedure_check as _procedure_rules
@@ -727,6 +727,7 @@ CREATE TABLE IF NOT EXISTS cards (
     decision_question TEXT NOT NULL DEFAULT '',
     decision_answer TEXT NOT NULL DEFAULT '',
     decision_session_id TEXT NOT NULL DEFAULT '',
+    decision_mark TEXT NOT NULL DEFAULT '',
     -- The refinement's "no work needed" reason (no version of its own): why a Prep card has
     -- nothing to plan (already fixed, a duplicate). `flag_no_work` writes it
     -- and nothing else moves; Refine or leaving Prep clears it. Never
@@ -1155,6 +1156,7 @@ SINGLE_WRITER = {
     # `answer_decision`'s (a person alone) — no channel tool clears.
     "decision_question": "flag_decision",
     "decision_session_id": "flag_decision",
+    "decision_mark": "flag_decision",
     "decision_answer": "answer_decision",
     # The refinement's no-work reason: `flag_no_work` writes it, and the
     # store itself clears it when the card is Refined again or leaves Prep.
@@ -1648,6 +1650,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         ("decision_question", "TEXT NOT NULL DEFAULT ''"),
         ("decision_answer", "TEXT NOT NULL DEFAULT ''"),
         ("decision_session_id", "TEXT NOT NULL DEFAULT ''"),
+        # The agent's routine mark on that question (`board_queue
+        # .routine_stamp`). Absent or `''` is the person's question.
+        ("decision_mark", "TEXT NOT NULL DEFAULT ''"),
         # The agent's own proof, at v39. Same spelling as `_SCHEMA` above.
         ("evidence_path", "TEXT NOT NULL DEFAULT ''"),
         # Who filed the card, at v40. Same spelling as `_SCHEMA` above.
@@ -3620,7 +3625,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return self.get(card_id), "flagged"
 
     def flag_decision(self, card_id: str, session_id: str,
-                      question: str) -> tuple:
+                      question: str, mark: str = "") -> tuple:
         """A session parking a one-way question on its own card.
         `(card_or_None, detail)`.
 
@@ -3646,14 +3651,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if not text:
             return None, "a decision needs its question"
         now = time.time()
+        stamp = (board_queue.routine_stamp(text)
+                 if mark == board_queue.ROUTINE_MARK else "")
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET decision_question = ?, decision_answer = '',"
-                " decision_session_id = ?,"
+                " decision_session_id = ?, decision_mark = ?,"
                 " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND session_id = ? AND column_name = ?"
                 " AND column_name != 'done'",
-                (text, caller, now, str(card_id), caller, seen_column))
+                (text, caller, stamp, now, str(card_id), caller, seen_column))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:
@@ -3687,7 +3694,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         now = time.time()
         with self._lock:
             cur = self._conn.execute(
-                "UPDATE cards SET decision_answer = ?,"
+                "UPDATE cards SET decision_answer = ?, decision_mark = '',"
                 " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND decision_question != ''"
                 " AND decision_answer = '' AND decision_question = ?",

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import channel_server, chief, daemon_handoff_verbs as hv
+from dark_army_daemon import board_queue, channel_server, chief, daemon_handoff_verbs as hv
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
 
@@ -68,46 +68,21 @@ def _waiting(sid, text="Which colour?"):
                          "project": "p", "question": {"text": text}}]}
 
 
-# --- pick ---------------------------------------------------------------------
+def _routine(question="Which colour?", **kw):
+    """The fields of a card whose parked question is marked routine."""
+    kw.setdefault("session_id", "s-card")
+    return _card(column="in_progress", decision_question=question,
+                 decision_session_id=kw["session_id"],
+                 decision_mark=board_queue.routine_stamp(question), **kw)
 
 
-@pytest.mark.asyncio
-async def test_pick_answers_the_card_sessions_dialog_one_based(daemon, monkeypatch):
-    d, _ = daemon
-    _lead(d, monkeypatch, [_card(column="in_progress", session_id="s-card")])
-    answer = AsyncMock(return_value=(True, "answered"))
-    monkeypatch.setattr(d, "answer_questions", answer)
-    d._questions["s-card"] = {"id": "q-7", "questions": [
-        {"text": "A?", "options": ["x", "y"]},
-        {"text": "B?", "options": ["u", "v", "w"], "multi_select": True}]}
-    ok, detail, _ = await d.handoff_action(
-        "lead-main", "pick", {"card_id": "c1", "picks": [[2], [1, 3]]})
-    assert ok, detail
-    answer.assert_awaited_with("s-card", "q-7", [[1], [0, 2]])
-
-
-@pytest.mark.asyncio
-async def test_pick_refuses_without_a_dialog_or_with_bad_picks(daemon, monkeypatch):
-    d, _ = daemon
-    _lead(d, monkeypatch, [_card(column="in_progress", session_id="s-card")])
-    answer = AsyncMock(return_value=(True, "answered"))
-    monkeypatch.setattr(d, "answer_questions", answer)
-    ok, detail, _ = await d.handoff_action(
-        "lead-main", "pick", {"card_id": "c1", "picks": [[1]]})
-    assert not ok and detail == hv.NO_DIALOG_REFUSAL
-    d._questions["s-card"] = {"id": "q", "questions": []}
-    for bad in (None, [], "x", [["a"]], [[1]] * 5):
-        ok, detail, _ = await d.handoff_action(
-            "lead-main", "pick", {"card_id": "c1", "picks": bad})
-        assert not ok and detail == hv.PICKS_REFUSAL
-    assert answer.await_count == 0
-
-
-def test_pick_is_on_the_channel_tool():
+def test_pick_is_on_the_tool_with_the_persons_quote():
+    """A Lead chooses only in a routine pop-up, or hands on the person's own
+    answer (`test_lead_words.py`)."""
+    properties = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
     assert "pick" in channel_server.HANDOFF_ACTIONS
     assert "pick" in hv.CARD_ACTIONS
-    assert "picks" in channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
-    assert set(channel_server.HANDOFF_ACTIONS) == set(hv.ACTIONS)
+    assert {"picks", "persons_word", "question"} <= set(properties)
 
 
 # --- coordination ---------------------------------------------------------------
@@ -130,40 +105,50 @@ async def test_a_press_on_a_card_makes_the_tab_its_coordinator(daemon, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_a_coordinated_cards_question_goes_to_its_lead_not_to_bob(
+async def test_a_coordinated_cards_routine_question_goes_to_its_lead(
         daemon, monkeypatch):
     d, _ = daemon
     events, pushed, queued = _lead(d, monkeypatch, [
-        _card(column="in_progress", session_id="s-card"),
-        _card("c9", column="in_progress", session_id="s-other")])
+        _card(column="in_progress", session_id="s-card")])
     await d._chief_pass(1000.0)                      # baseline
     d._chief_coordinate("lead-main", "c1")
-    d._questions["s-card"] = {"id": "q-1", "questions": [
-        {"text": "Which colour?", "options": ["Red", "Blue"],
-         "details": ["warm", ""]}]}
+    d._board_state = {"cards": [_routine()]}
     d._agents_snapshot_cache = _waiting("s-card")
     await d._chief_pass(1010.0)
     assert len(queued) == 1
     tab, text = queued[0]
     assert tab == "main"
-    assert "card c1" in text and 'action "pick"' in text
-    assert "1) Red \u2014 warm" in text and "2) Blue" in text
-    assert chief.ASK_MARKER in text and "critical" in text
+    assert "card c1" in text and 'action "answer"' in text
+    assert "marked it routine" in text
+    assert chief.ASK_MARKER in text
     assert "plan, start, review and merge" in text
     lines = d._chief_state()["lines"]
     assert not any("NEEDS YOU" in line for line in lines)
     assert any(line.startswith("\u21e2") for line in lines)
-    assert ("lead_coordination_routed", {"kind": "question"}) in events
-    # Seen once: the same dialog is not handed over again.
+    assert ("lead_coordination_routed", {"kind": "decision"}) in events
     await d._chief_pass(1020.0)
     assert len(queued) == 1
-    # A card nobody coordinates still reaches the Chief Agent as NEEDS YOU.
-    d._agents_snapshot_cache = {"waiting": _waiting("s-card")["waiting"]
-                                + _waiting("s-other")["waiting"]}
-    await d._chief_pass(1030.0)
-    assert len(queued) == 1
-    assert any("NEEDS YOU" in line for line in d._chief_state()["lines"]
-               + [p[1] for p in pushed])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("parked", ["", "Which colour?"])
+async def test_an_unmarked_question_never_goes_to_the_lead(
+        daemon, monkeypatch, parked):
+    """A dialog or a plain stop (`""`), and a question parked with no mark."""
+    d, _ = daemon
+    _, pushed, queued = _lead(d, monkeypatch, [
+        _card(column="in_progress", session_id="s-card")])
+    await d._chief_pass(1000.0)
+    d._chief_coordinate("lead-main", "c1")
+    d._board_state = {"cards": [_card(
+        column="in_progress", session_id="s-card", decision_question=parked,
+        decision_session_id="s-card")]}
+    d._agents_snapshot_cache = _waiting("s-card")
+    await d._chief_pass(1010.0)
+    assert queued == []
+    said = d._chief_state()["lines"] + [p[1] for p in pushed]
+    assert not any(line.startswith("\u21e2") for line in said)
+    assert any("NEEDS YOU" in line for line in said)
 
 
 @pytest.mark.asyncio
@@ -194,11 +179,10 @@ async def test_a_parked_question_goes_to_the_lead_as_answer(daemon, monkeypatch)
     _, _, queued = _lead(d, monkeypatch, [_card(column="in_progress")])
     await d._chief_pass(1000.0)
     d._chief_coordinate("lead-main", "c1")
-    d._board_state = {"cards": [_card(column="in_progress",
-                                      decision_question="Ship to beta?")]}
+    d._board_state = {"cards": [_routine()]}
     await d._chief_pass(1010.0)
     assert len(queued) == 1
-    assert 'action "answer"' in queued[0][1] and "Ship to beta?" in queued[0][1]
+    assert 'action "answer"' in queued[0][1] and "Which colour?" in queued[0][1]
     await d._chief_pass(1020.0)
     assert len(queued) == 1
 
@@ -224,7 +208,7 @@ def test_the_lead_brief_says_it_answers_and_coordinates():
     flat = " ".join((REPO / "docs" / "mission-control-brief.md").read_text().split())
     assert "**Most questions never go up: you answer them.**" in flat
     assert "## A card you coordinate, end to end" in flat
-    assert '`action: "pick"`' in flat
+    assert 'marked routine' in flat
     assert "Only a **critical** question goes to the Chief Agent" in flat
 
 

@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import channel_server, chief, paths
+from dark_army_daemon import board_queue, channel_server, chief, paths
 from dark_army_daemon.api_server import ApiServer
 from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
 from tests.test_mission_control import (  # noqa: F401 — fixtures
@@ -280,7 +280,10 @@ async def test_a_coordinated_or_answered_or_done_card_is_not_queued(
     d._agents_snapshot_cache = {}
     d._chief_state()["coordinating"] = {"c1": {"tab": "main", "at": 1000.0}}
     d._board_state = {"cards": [
-        _card("c1"), _card("c2", decision_answer="yes"),
+        _card("c1", decision_question="Which colour?", session_id="s1",
+              decision_session_id="s1",
+              decision_mark=board_queue.routine_stamp("Which colour?")),
+        _card("c2", decision_answer="yes"),
         _card("c3", column_name="done"), _card("c4", decision_question=""),
         _card("c5")]}
     await d._chief_pass(1000.0)

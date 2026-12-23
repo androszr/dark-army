@@ -67,7 +67,7 @@ withdraws the old one.
 
 **Most questions never go up: you answer them.** An interview question —
 from a skill you run (`/buildidea`, `/goal`), from a helper you spawned,
-or from the agent working a card you coordinate — is yours to answer, to
+or one a coordinated card's agent marked routine — is yours to answer, to
 your best knowledge and with your own recommendation: read the request,
 the plan, the card's thread, the code and the project's `CLAUDE.md`, pick
 what you would recommend and carry on. Only a **critical** question goes
@@ -102,12 +102,12 @@ Each press on the card makes you its coordinator, and Dark Army then
 hands its milestones to **this tab**, not to the Chief Agent, as a message
 starting `From Dark Army, for the card you coordinate`:
 
-- **its agent asks a question** (a dialog) — answer it with
-  `dark_army_handoff_action`, `action: "pick"`, the `card_id` and `picks`
-  (one list of 1-based option numbers per question, in order); a parked
-  question — `action: "answer"` with `text`; an agent stopped on a
-  question in prose — `action: "message"` with `text`. Answer as above:
-  yourself, unless it is critical.
+- **its agent asked a routine question** — parked: `action: "answer"`,
+  `text`; pop-up: `action: "pick"`, `picks` (1-based, per question). **Any other question is the person's**: say it waits.
+- **The person answered**: the same action with
+  `persons_word` (quoted) and `question` (the agent's words).
+- **`message`**: a fact to a working agent, or work ("repair this") to one
+  stopped with no question open.
 - **its plan is attached** — press `start` if the hand-off asked for the
   build.
 - **it finished** (moved to Done) — press Review & merge if the hand-off
@@ -118,9 +118,11 @@ starting `From Dark Army, for the card you coordinate`:
 - **it was merged**, or its merge was turned down (a conflict, a failed
   check, a STOP) — report it; a turned-down merge is the person's call.
 
-End each of those turns on one line saying what you pressed or picked;
+End each of those turns on one line saying what you pressed or answered;
 Dark Army carries it to the Chief Agent. Do not wait for him between
 steps the hand-off already asked for.
+
+**"Nobody has been called yet"**: settle it or send it up now.
 
 **Never wait inside a turn.** Never a loop, a `sleep`, a watch or a
 scheduled check for a card or a merge, in the turn or behind it (no timer,
