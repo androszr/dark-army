@@ -502,6 +502,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "action_interrupted",
         # The steering queue (`docs/steering-queue.md`).
         "steer_not_delivered", "steer_replayed",
+        "steer_cancelled", "steer_resent",
         # Autopilot's own trouble and acts (`autopilot_view.py`).
         "autopilot_pilot_swapped", "autopilot_merge_refused",
         "autopilot_merge_started", "autopilot_card_superseded",

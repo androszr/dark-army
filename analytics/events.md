@@ -44,6 +44,8 @@ anonymous `distinct_id`.
 | `permission_answered` | a prompt is answered, denied or lapses | `outcome`, `tool`, `via` | How many prompts lapse unanswered? | mapped |
 | `steer_dropped` | a queued message was not typed after a restart | — | Does the steering queue lose messages? | mapped |
 | `steer_replayed` | a queued message was typed after a restart | — | Does the steering queue recover? | mapped |
+| `waiting_message_cancelled` | a person took back a message still waiting for an agent | — | Do people take messages back instead of letting them go in? | mapped |
+| `waiting_message_resent` | a person sent an undelivered message again | — | Does sending again replace typing a message twice? | mapped |
 | `action_interrupted` | a step was cut off by a restart | `kind`, `step` | Which steps do restarts break? | mapped |
 | `access_alert_raised` | a burst of refused knocks at a phone door | `door`, `count`, `window_seconds` | Is anybody probing the phone doors? | mapped |
 
