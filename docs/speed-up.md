@@ -31,8 +31,10 @@ to plan refuses.
   `speed_up.lifted_limit(base, record, now)`: `max(base, min(runs, 6))` while
   the record is live, else `base`. `_base_parallel_limit_for` is today's body.
   The lift never goes below the project's own limit, and `_clamp_parallel`
-  still bounds the stored dials at 1..4: `SPEED_UP_CEILING` (6) is a second,
-  temporary bound on the effective limit only.
+  still bounds the stored dials at 1..8: `SPEED_UP_CEILING` (6) is a second,
+  temporary bound on the effective limit only. A project whose own limit is
+  already 6 or more is refused ("that project already runs up to 8 at once,
+  and a speed-up goes no higher than 6"); an 8 set during a speed-up stays 8.
 - **Holds, never ends.** An *extra place* (claims at or over the project's own
   limit) starts only while `_speed_up_holds(root)` is empty: the Mac under the
   person's load ceiling (`SPEED_UP_LOAD_CEILING`, 50 %, when they switched it
@@ -43,9 +45,34 @@ to plan refuses.
   (fail closed). The same test sits in `_slot_refusal` and `_queue_decision`,
   and the waiting card wears the sentence (`decoration`, `_enqueue_card`).
   Base places are never held by it.
+- **The other hold.** Places under the project's own limit but past the
+  fourth wear the lasting hold below, not this one.
 - **Still one launch at a time.** `MAX_CONCURRENT_DISPATCH` (2) and the one
   launch per project are unchanged; the queue still names one card per project
   per pass.
+
+## The same hold on a lasting limit above four
+
+The dials offer `board_queue.PARALLEL_CHOICES` (1, 2, 3, 4, 6, 8; the daemon
+clamps to 1..8 and obeys a hand-edited 5 or 7), published as the snapshot's
+`parallel_choices`, so no client spells its own list. An older Mac publishes
+none and the clients offer 1 to 4. Each place has one hold, decided afresh
+from the current numbers (`_extra_place_hold`, `running` = places taken):
+
+| Place being filled | Hold |
+|---|---|
+| `running` at or over the project's own limit (a speed-up's place) | the speed-up's |
+| `running` 4 or more, under the project's own limit | the lasting hold |
+| `running` under 4, under the project's own limit | none |
+
+The lasting hold (`_lasting_place_hold`) is the speed-up's test without a
+budget: the Mac under the person's load ceiling (50 % when switched off), and,
+for Claude cards only, a known five-hour reading and usage limits not near.
+Codex and Grok cards obey the load test alone. An unknown or failed reading
+holds; places one to four never ask. The card reads `Queued — past 4 agents at
+once Dark Army adds no more while <why>`. So 8 means "up to 8", and no running
+agent is stopped. A scout takes its own lane and is never held by it. A start
+there sends `card_started_above_four`.
 
 ## Planning ahead
 

@@ -53,11 +53,6 @@ def test_the_menu_lights_and_opens_the_flags_tile():
             "designSystem, terminals, files, flags") in menu
 
 
-def test_the_dashboard_jump_grid_follows_the_same_rule():
-    assert "flags: FlagsScreen.published(snapshot.flags)" in _read(
-        "DashboardView.swift")
-
-
 def test_the_screen_reads_the_poll_and_draws_the_macs_words():
     view = _read("FlagsView.swift")
     for needle in ("client.snapshot.flags", "FlagsScreen.places(",

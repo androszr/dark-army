@@ -268,7 +268,7 @@ struct PipelineView: View {
 
     // MARK: - The capacity dial
 
-    /// `Default · 1 · 2 · 3 · 4`, ticked from the override map — which is read
+    /// `Default`, then the Mac's choices, ticked from the override map — which is read
     /// for the tick alone and is **never** the denominator: the number a
     /// project actually runs on arrives per card, already resolved.
     @ViewBuilder
@@ -292,7 +292,7 @@ struct PipelineView: View {
                     DecryptButton("Default (\(max(1, board.parallelLimit)))") {
                         setLimit(root: root, to: 0)
                     }
-                    ForEach(1...4, id: \.self) { n in
+                    ForEach(board.parallelChoices, id: \.self) { n in
                         DecryptButton("\(n)") { setLimit(root: root, to: n) }
                     }
                 } label: {
