@@ -5852,6 +5852,10 @@ def _migrate_enrolment_keys() -> None:
         for line in project_scripts.ensure_all(
                 enrollment.enrolled_roots(), skip=(enrollment.self_root(),)):
             logger.info("default scripts: %s", line)
+        # Dark Army's own checkout gets the landing check instead: the whole
+        # suite on the merge commit.
+        for line in project_scripts.ensure_landing(enrollment.self_root()):
+            logger.info("default scripts: %s", line)
     except Exception:
         logger.warning("could not write the default project scripts",
                        exc_info=True)

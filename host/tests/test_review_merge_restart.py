@@ -7,6 +7,7 @@ start, so the card stays "running" instead of being offered again.
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -245,7 +246,8 @@ async def test_no_ship_times_out_because_of_the_hold(daemon, repo,
     monkeypatch.setattr(d, "_standing_now", lambda: now[0])
     monkeypatch.setattr("time.time", lambda: now[0])
     card = await _done_card(d, store, repo)
-    d._review_merge_pending = {card["id"]: {"tip": "x", "since": now[0]}}
+    d._review_merge_pending = {card["id"]: {
+        "tip": "x", "since": now[0], "held_since": now[0] - 5}}
     d._card_press_waiting = {"c": {"verb": "merge", "tip": "",
                                    "since": 5.0, "held_since": 5.0}}
     _hold(d)
@@ -254,6 +256,7 @@ async def test_no_ship_times_out_because_of_the_hold(daemon, repo,
     assert card["id"] in d._review_merge_pending
     _release(d)
     assert d._review_merge_pending[card["id"]]["since"] == now[0]
+    assert d._review_merge_pending[card["id"]]["held_since"] == now[0] - 5
     assert d._card_press_waiting["c"]["held_since"] == now[0]
     assert d._card_press_waiting["c"]["since"] == 5.0
 
@@ -277,3 +280,61 @@ async def test_a_held_merge_with_the_assistant_open_stays_held(
         await _settle(d)
     assert store.get(a["id"])["merge_state"] == "merged"
     assert store.get(b["id"])["merge_state"] == "merged"
+
+
+# -- side by side: a landing cut in the middle ---------------------------------
+
+@pytest.mark.asyncio
+async def test_a_landing_cut_in_the_middle_lands_after_the_restart(
+        daemon, repo, monkeypatch):
+    from tests.test_merge_card import _git, _rev, _settle
+    from tests.test_merge_lanes import Side, _project
+    d, store = daemon
+    _project(repo, monkeypatch)
+    side = Side(d, store, repo, monkeypatch)
+    card = await side.card("alpha")
+    await side.press(card)
+    await side.ship(card)
+    cid = card["id"]
+
+    async def quit_mid_merge(*a, **kw):
+        # The folder as a quit leaves it: detached, the merge unfinished.
+        _git(card["worktree_path"], "checkout", "-q", "--detach", _rev(repo))
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as m:
+        m.setattr(d, "_merge_run", quit_mid_merge)
+        await d._flush_review_merge_pending()
+        await _settle(d)
+    saved = json.loads(paths.REVIEW_MERGE_STATE_PATH.read_text())
+    assert saved["landing"][cid]["lanes"] is True and saved["pending"] == {}
+
+    _forget(d)
+    d._review_merge_landing = {}
+    d._review_merge_meta = {}
+    d._merging = {}
+    d._restore_review_merge_state()
+    assert d._review_merge_pending[cid]["tip"] == saved["landing"][cid]["tip"]
+    await d._flush_review_merge_pending()
+    await _settle(d)
+    assert store.get(cid)["merge_state"] == "merged"
+    assert d._review_merge_landing == {}
+
+
+@pytest.mark.asyncio
+async def test_an_entry_with_no_marker_holds_the_line_alone(
+        daemon, repo, monkeypatch):
+    from tests.test_merge_lanes import Side, _project
+    d, store = daemon
+    _project(repo, monkeypatch)
+    side = Side(d, store, repo, monkeypatch)
+    old, new = await side.card("alpha"), await side.card("beta")
+    d._restore_review_merge_state({
+        "consults": {old["id"]: {"session_id": "rm-old",
+                                 "purpose": "review_merge",
+                                 "root": old["root"], "started": 1.0,
+                                 "something_newer": 7}},
+        "something_newer": {"x": 1}})
+    assert "lanes" not in d._consults[old["id"]]
+    await side.press(new)
+    assert not side.reviewing(new)
