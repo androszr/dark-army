@@ -462,7 +462,8 @@ The words an agent receives do not change.
   row (`chief._RANK_MARKS`, the "The person answered" line excepted) is drawn
   with its icon, face, card chip and tag; the rest fold into one line
   (`CommChat.updateLine`). With nothing that needs the person the whole
-  briefing is one header line.
+  briefing is one header line. A line said several times arrives once with
+  ` (N times)`; its row is read without the count.
 - **Question.** The question and one button per option of the matching queue
   item (`CommChat.queueMatch`: the same words and the same asker, for a Lead's own
   question the name its tab has in the queue, served as the shape's `who`;

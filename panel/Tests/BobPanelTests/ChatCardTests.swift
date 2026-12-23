@@ -83,4 +83,14 @@ final class ChatCardTests: XCTestCase {
         XCTAssertEqual(page.turns[0].shape?.kind, .question)
         XCTAssertNil(page.turns[1].shape)
     }
+
+    func testTheLetGoLineIsAQuietUpdate() {
+        var row = CommChat.ShapeRow()
+        row.mark = "\u{21E0}"
+        row.needs = false
+        XCTAssertEqual(CommChat.markTag(row.mark), "")
+        XCTAssertEqual(CommChat.markSymbol(row.mark), "tray.and.arrow.up")
+        XCTAssertEqual(CommChat.updateLine([row]), "1 Lead full")
+        XCTAssertEqual(CommChat.cardHeader([row]).needs, "")
+    }
 }
