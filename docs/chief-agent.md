@@ -70,6 +70,40 @@ that happens below him. He never writes code.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
 
+## New rules at a clear
+
+His brief, agent name, grant and denials are fixed on the command line at
+launch, and `/clear` keeps the process. So every spawn (the account hand-off
+included) records `rules_digest` beside the terminal (`mission.rules_digest`:
+the brief's digest, the agent's name and description, the grant built for
+**no** projects, the denials). Lead and Support Agents are covered the same
+way.
+
+When a `SessionStart` with source `clear` comes from the terminal's own pid
+and the value differs from the files' (an absent one differs; an unreadable
+brief never does), `daemon_rules.RulesMixin` replaces the chat: it opens the
+new one first (`chief.REOPEN_PROMPT` for him, so he says one sentence), waits
+for it to report in, moves the record entry (tab id, name, face, waiting
+lines, card permissions) and only then closes the old terminal. A typed
+prompt, an open question or permission request, the start switch off, a model
+no longer offered, a refused spawn or a silent new chat keeps the old one and
+the next clear tries again. While it runs, nothing is typed at that chat: a
+hand-off or waiting line waits for the new one's opening turn. A second clear
+while it opens joins the same replacement. A terminal whose close was not
+confirmed is never adopted as Lead Agents' main tab; that memory, and a
+replacement still waiting to report in, are lost if Dark Army restarts. A clear on current rules is
+untouched. `mission_tab_reopened` counts the outcomes.
+
+Until a clear, a Chief Agent on old rules gets `chief.RULES_LINE` in his
+briefing once per daemon run: reread the brief, and tell the person Clear
+completes the change.
+
+This is the replacement `open_mission` already makes for a stale brief, fired
+only by a clear that has happened; it is not an eighth place the daemon acts.
+
+A compact or resume of a Chief or Lead chat gets one line naming the brief on
+disk (`NOTIFY_SCRIPT`, `_mission_brief`).
+
 ## His verbs
 
 Only the Chief Agent may call any of them; the daemon resolves the caller from
@@ -78,8 +112,9 @@ the channel port, never from the message. A fourth,
 person's queue (*The question queue*, below); it types nothing and starts
 nothing, and `AskUserQuestion` is denied to him at launch
 (`chief.DISALLOWED_TOOLS`, `--disallowed-tools` in `_spawn_mission_terminal`,
-the account hand-off included). A Chief Agent session open before an update
-keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him.
+the account hand-off included). A Chief Agent opened before an update picks up
+new channel tools by itself, but not the pop-up denial or his brief until a
+clear replaces him (*New rules at a clear*).
 
 - **`dark_army_start_card`** (`chief_start_request`) is `dispatch_card(card_id)`
   with every guard: the kill switch, the parallel limit, the one-per-project

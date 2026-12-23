@@ -148,6 +148,7 @@ from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
 from .daemon_lead_permission import LeadPermissionMixin
+from .daemon_rules import RulesMixin
 from .daemon_chief_cancel import ChiefCancelMixin
 from .daemon_speed_up import SpeedUpMixin
 from .daemon_review import ReviewVerbsMixin
@@ -2098,7 +2099,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
                 ChiefCancelMixin, LeadPermissionMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin,
-                StandingRebuildMixin):
+                StandingRebuildMixin, RulesMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -4338,6 +4339,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 session_id, dedup_pid,
                 "" if msg.get("provider") == "grok"
                 else str(msg.get("origin") or ""))
+            # A Chief, Lead or Support chat cleared on old rules gets a new
+            # one (`daemon_rules`).
+            if msg.get("source") == "clear":
+                self._rules_after_clear(session_id, dedup_pid)
 
         # State transitions are recorded by diffing around this one call rather
         # than from inside _enter_state: several branches below assign `state`

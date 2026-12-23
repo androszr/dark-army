@@ -1632,55 +1632,64 @@ def test_the_blocks_hint_carries_no_marker_and_no_brace_and_stays_short():
     assert len(hint) < 700
 
 
-# --- Lead Agents' brief reaches a running session -----------------------
-# The brief rides `--agents` once, at spawn; a terminal opened before the brief
-# changed answered from the old one across /clear (5 Dec 2026). The hook prints
-# the brief on disk into any SessionStart of the `mission-control` agent but
-# the first.
+# --- the brief is pointed at, not printed --------------------------------
+# The brief rides `--agents` once, at spawn. The hook names the file on disk
+# after a compact or a resume: the whole brief (~32 KB) was cut by the CLI to a
+# 2 KB preview that held none of it.
+
+_BRIEFS = {"mission-control": "mission-control-brief.md",
+           "chief-agent": "chief-agent-brief.md"}
+_POINTER = "current rules are in"
+
 
 def _brief_tree(tmp_path, text="# The brief\n\nOffer the Next question.\n"):
     checkout = tmp_path / "code" / "dark-army"
     (checkout / "docs").mkdir(parents=True)
     (checkout / "host").mkdir()
-    (checkout / "docs" / "mission-control-brief.md").write_text(text)
+    for name in _BRIEFS.values():
+        (checkout / "docs" / name).write_text(text)
     return checkout
 
 
-def _mission_start(cwd, source="clear", agent_type="mission-control"):
+def _mission_start(cwd, source="compact", agent_type="mission-control"):
     return dict(_START, cwd=str(cwd), source=source, agent_type=agent_type)
 
 
-def test_a_cleared_mission_control_reads_the_brief_on_disk(tmp_path):
-    checkout = _brief_tree(tmp_path)
-    out = _run_script_stdout(_mission_start(checkout / "host"), _free_port(),
-                             tmp_path)
-    assert "as it stands on disk now" in out
-    assert "Offer the Next question." in out
-    # After the standing hints, so their markers parse exactly as before.
-    assert out.index("Where you may search") < out.index("as it stands on disk now")
+def _pointer_lines(out):
+    return [line for line in out.splitlines() if _POINTER in line]
 
 
+@pytest.mark.parametrize("agent_type", sorted(_BRIEFS))
 @pytest.mark.parametrize("source", ["compact", "resume"])
-def test_every_context_restart_but_the_first_carries_the_brief(tmp_path, source):
+def test_a_compact_or_resume_is_pointed_at_the_brief(tmp_path, agent_type,
+                                                     source):
+    checkout = _brief_tree(tmp_path)
+    out = _run_script_stdout(
+        _mission_start(checkout / "host", source, agent_type), _free_port(),
+        tmp_path)
+    (line,) = _pointer_lines(out)
+    assert str(checkout / "docs" / _BRIEFS[agent_type]) in line
+    assert len(line) <= 400
+    assert "Offer the Next question." not in out
+    # After the standing hints, so their markers parse exactly as before.
+    assert out.index("Where you may search") < out.index(_POINTER)
+
+
+@pytest.mark.parametrize("source", ["startup", "clear"])
+def test_a_start_or_a_clear_is_told_nothing(tmp_path, source):
     checkout = _brief_tree(tmp_path)
     out = _run_script_stdout(_mission_start(checkout, source), _free_port(),
                              tmp_path)
-    assert "Offer the Next question." in out
-
-
-def test_the_first_start_already_has_the_brief(tmp_path):
-    checkout = _brief_tree(tmp_path)
-    out = _run_script_stdout(_mission_start(checkout, "startup"), _free_port(),
-                             tmp_path)
-    assert "Offer the Next question." not in out
+    assert not _pointer_lines(out)
 
 
 @pytest.mark.parametrize("agent_type", ["", "bc-implementer", "Mission-Control "])
-def test_no_other_session_is_handed_the_brief(tmp_path, agent_type):
+def test_no_other_session_is_pointed_at_a_brief(tmp_path, agent_type):
     checkout = _brief_tree(tmp_path)
-    out = _run_script_stdout(_mission_start(checkout, agent_type=agent_type),
-                             _free_port(), tmp_path)
-    assert "Offer the Next question." not in out
+    out = _run_script_stdout(
+        _mission_start(checkout, agent_type=agent_type), _free_port(),
+        tmp_path)
+    assert not _pointer_lines(out)
 
 
 def test_the_walk_up_never_reads_the_home_folder(tmp_path):
@@ -1689,29 +1698,28 @@ def test_the_walk_up_never_reads_the_home_folder(tmp_path):
     (tmp_path / "elsewhere").mkdir()
     for cwd in (tmp_path, tmp_path / "elsewhere"):
         out = _run_script_stdout(_mission_start(cwd), _free_port(), tmp_path)
-        assert "HOME BRIEF" not in out
+        assert not _pointer_lines(out)
 
 
-def test_an_oversize_or_empty_brief_is_left_out(tmp_path):
-    for text in ("x" * 40000, "   \n"):
-        root = tmp_path / str(len(text))
-        root.mkdir()
-        checkout = _brief_tree(root, text)
-        proc = _run_script_stdout(_mission_start(checkout), _free_port(),
-                                  tmp_path, whole=True)
-        assert proc.returncode == 0 and proc.stderr == b""
-        assert "as it stands on disk now" not in proc.stdout.decode("utf-8")
+def test_a_missing_brief_is_left_out(tmp_path):
+    checkout = tmp_path / "bare"
+    checkout.mkdir()
+    proc = _run_script_stdout(_mission_start(checkout), _free_port(), tmp_path,
+                              whole=True)
+    assert proc.returncode == 0 and proc.stderr == b""
+    assert _POINTER not in proc.stdout.decode("utf-8")
 
 
-def test_the_real_brief_fits_and_carries_no_marker_literal():
-    """Printed after TLDR_HINT, whose example is the one marker a SessionStart
-    may carry: the brief must add none, and must fit the cap."""
+def test_the_real_briefs_carry_no_marker_literal():
+    """The session reads the file it is pointed at; it must not echo a marker
+    that would raise a card."""
     from pathlib import Path
-    brief = (Path(__file__).resolve().parents[2] / "docs"
-             / "mission-control-brief.md").read_bytes()
-    assert len(brief) <= 32768
-    for marker in (b"<!-- bob-tldr", b"<!-- bob-actions", b"<!-- dark-army-next"):
-        assert marker not in brief
+    for name in _BRIEFS.values():
+        brief = (Path(__file__).resolve().parents[2] / "docs"
+                 / name).read_bytes()
+        for marker in (b"<!-- bob-tldr", b"<!-- bob-actions",
+                       b"<!-- dark-army-next"):
+            assert marker not in brief, name
 
 
 def test_a_fresh_sessions_first_hooks_carry_the_journal_path():
