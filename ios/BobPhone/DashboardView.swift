@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// The words and figures the phone's dashboard draws, decided off the
-/// snapshot alone — the panel's `DashboardRules`, cut to what the phone's
-/// picture carries (no machine history, no open-project counts, no Live
-/// group). Foundation-only so the tests drive it without a screen.
+/// The words and figures the phone's dashboard and its pages draw, decided
+/// off the snapshot alone. Foundation-only so the tests drive it without a screen.
 enum DashboardRules {
     /// One pipeline stage: its column, its name, its count and its note.
     struct Stage: Equatable {
@@ -65,80 +63,12 @@ enum DashboardRules {
         ]
     }
 
-    /// Whether a thing of `project` is shown under the shared project
-    /// choice: `""` (ALL) shows everything.
-    static func inScope(_ project: String, chosen: String) -> Bool {
-        chosen.isEmpty || project == chosen
-    }
-
-    /// The resources rows under the shared project choice, order kept: every
-    /// row under ALL; under one project only its own sessions. Dark Army
-    /// itself and Lead Agents are nobody's project, so a choice drops
-    /// them — the working tile's rule. `projects` maps a session to its
-    /// agent's project; a session it lacks has ended and belongs to none.
-    static func scopedOwners(_ owners: [VitalsOwner], chosen: String,
-                             projects: [String: String],
-                             missions: Set<String>) -> [VitalsOwner] {
-        guard !chosen.isEmpty else { return owners }
-        return owners.filter { owner in
-            !owner.isDarkArmy && !missions.contains(owner.sessionId)
-                && projects[owner.sessionId] == chosen
-        }
-    }
-
-    /// The line under a narrowed Decide now: how many wait outside the
-    /// choice. Nil when none do — nothing waiting is ever hidden silently.
-    static func elsewhere(total: Int, shown: Int) -> String? {
-        let hidden = total - shown
-        guard hidden > 0 else { return nil }
-        return hidden == 1 ? "1 more waiting in another project"
-                           : "\(hidden) more waiting in other projects"
-    }
-
-    /// How many rows to draw and how many are left over.
-    static func shown(count: Int, cap: Int) -> (rows: Int, more: Int) {
-        let total = max(0, count)
-        return total <= cap ? (total, 0) : (max(0, cap), total - max(0, cap))
-    }
-
-    /// The headline's words.
-    static func pulseWords(connected: Bool, working: Int, narrowed: Bool) -> String {
-        guard connected else { return "offline — the Mac is not answering" }
-        let across = narrowed ? " · all projects" : ""
-        return (working > 0 ? "live · \(working) working" : "live · quiet") + across
-    }
-
-    /// The working tile's line: "1 helper · 2 idle". `helpers` nil drops
-    /// that half: the helper count has no project on the wire.
-    static func workingLine(helpers: Int?, idle: Int) -> String {
-        guard let helpers else { return "\(idle) idle" }
-        guard helpers > 0 else { return "\(idle) idle" }
-        return (helpers == 1 ? "incl. 1 helper" : "incl. \(helpers) helpers") + " · \(idle) idle"
-    }
-
-    /// The working tile's line with Lead Agents in it: "incl. 1 MC ·
-    /// 3 helpers · 1 idle". `missions` is Lead Agents' working sessions,
-    /// `helpers` every counted row's live subagents (the fleet's and
-    /// Lead Agents'); a zero half is left out.
-    static func workingLine(missions: Int, helpers: Int, idle: Int) -> String {
-        var parts: [String] = []
-        if missions > 0 { parts.append("\(missions) MC") }
-        if helpers > 0 { parts.append(helpers == 1 ? "1 helper" : "\(helpers) helpers") }
-        let lead = parts.isEmpty ? "" : "incl. " + parts.joined(separator: " · ") + " · "
-        return lead + "\(max(0, idle)) idle"
-    }
-
     /// The spend tile: the live fleet's cost, its burn rate when said.
     static func spend(_ figures: FleetFigures) -> (value: String, line: String) {
         let value = figures.costUsd.map { String(format: "$%.2f", $0) } ?? "—"
         var line = figures.costUsd == nil ? "not measured yet" : "live sessions"
         if let rate = figures.costUsdHour { line = String(format: "$%.0f/h now", rate) }
         return (value, line)
-    }
-
-    /// The Lead Agents box's heading count.
-    static func missionCount(_ n: Int) -> String {
-        n == 0 ? "none open" : "\(n) active"
     }
 
     /// What a Lead Agents session is on: its title with the `[Lead]:`
@@ -178,82 +108,126 @@ enum DashboardRules {
         return "tab"
     }
 
-    /// When the picture last changed, "last change 14:03 · 12s ago".
-    /// Worded *last change*, never *updated*: a quiet Mac sends no frame.
-    static func lastChange(generatedAt: Double, now: Double,
-                           timeZone: TimeZone = .current) -> String? {
-        guard generatedAt > 0 else { return nil }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.timeZone = timeZone
-        format.dateFormat = "HH:mm:ss"
-        let stamp = format.string(from: Date(timeIntervalSince1970: generatedAt))
-        return "last change \(stamp) · " + FleetAge.text(startedAt: generatedAt, now: now) + " ago"
+    /// The Mac's one row: what is wrong with it, else that it is fine; nil
+    /// where the Mac sends no figures.
+    static func mac(online: Bool?, cpu: Int?, ram: Int?, battery: Int?,
+                    source: String) -> (title: String, detail: String)? {
+        guard online != nil || battery != nil else { return nil }
+        let title: String
+        if online == false {
+            title = "Mac has no internet"
+        } else if let battery, source == "battery", battery <= 20 {
+            title = "Mac is on battery, \(battery)%"
+        } else if (cpu ?? 0) >= 85 || (ram ?? 0) >= 90 {
+            title = "Mac is busy"
+        } else {
+            title = "Mac is fine"
+        }
+        var parts: [String] = []
+        switch source {
+        case "ac": parts.append("Plugged in")
+        case "battery": parts.append("On battery")
+        default: break
+        }
+        if let cpu { parts.append("\(cpu)% busy") }
+        return (title, parts.joined(separator: " · "))
     }
 }
 
-/// The phone's dashboard: the first tab, the centre of the app and its
-/// gateway — the panel's dashboard on a phone's width. What needs a decision,
-/// the live fleet, Lead Agents, the limits, the pipeline and a jump to
-/// every other place, each box a door to where it is handled.
+/// Whether the Mac is not answering, as the top bar reads it (`PillRule`):
+/// the Dashboard and Needs you say it from this one place.
+@MainActor
+enum MacSilent {
+    static func now(_ client: PhoneClient, at now: Date) -> Bool {
+        let away = client.via == .relay
+        let standing = LinkStanding.at(now, status: client.status,
+                                       lastHeard: client.lastHeard, away: away)
+        let state = PillRule.state(
+            silent: standing != .fine, pictured: client.snapshot.generatedAt != 0,
+            asOf: 0, needsYou: client.needsYouCount, unsent: 0, away: away,
+            unpaired: client.status == .unpaired)
+        if case .notAnswering = state { return true }
+        return false
+    }
+}
+
+/// What is being retried, what happens to a press meanwhile, and Try now.
+struct MacSilentCard: View {
+    @ObservedObject var client: PhoneClient
+
+    var body: some View {
+        LookCard {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                ClockReader(clock: client.clock) {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(retryWords(now: context.date))
+                            .lookFont(.lead)
+                            .monospacedDigit()
+                            .foregroundStyle(Look.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Text("Usually your Mac is asleep or on another network. You can still read everything below. An answer you press waits up to 15 minutes, then asks you to send it again.")
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                LookVerbButton(verb: LookVerb(
+                    id: "try-now", title: "Try now", symbol: "arrow.clockwise",
+                    role: .main,
+                    action: {
+                        PhoneAnalytics.shared.retryPressed()
+                        Task { await client.refreshNow() }
+                    }), wide: true)
+            }
+        }
+    }
+
+    private func retryWords(now: Date) -> String {
+        guard let next = client.link.nextAttemptAt else { return "Trying now" }
+        let left = Int(next.timeIntervalSince(now).rounded(.up))
+        if left <= 0 { return "Trying now" }
+        return left == 1 ? "Trying again in 1 second" : "Trying again in \(left) seconds"
+    }
+}
+
+/// The phone's dashboard: the first tab, and the answer comes first
+/// (`docs/phone-contract.md`, *The answer comes first*). One plain headline,
+/// the longest-waiting ask with its buttons, the other entries as rows, then
+/// who is working, the limits and the Mac.
 ///
-/// It decides nothing (`DashboardRules`) and opens nothing its own way: a
-/// decision opens through `PhoneInboxRoute`, an agent through the sheet
-/// router, a tab through `PhoneRouter`, a Menu section through its own deep
-/// link. The full Needs you list is pushed on this tab's own stack.
+/// It decides nothing and opens nothing its own way: an ask is pressed
+/// through `AskPress`, a row opens through `PhoneInboxRoute`, a tab through
+/// `PhoneRouter`. The full Needs you list is pushed on this tab's own stack.
+/// It follows no project choice: a waiting agent is never hidden.
 struct DashboardView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
+    @ObservedObject private var press = AskPress.shared
+    /// Allow and Deny held behind Undo, keyed by request id.
+    @ObservedObject private var verdicts = VerdictHold.shared
     /// The full Needs you list, pushed on this tab.
     @State private var showingInbox = false
-    /// "show all" pressed on the resources box.
-    @State private var resourcesExpanded = false
+    @State private var showingMac = false
+    @State private var quickOpen = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.lookOptions) private var lookOptions
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Rows shown under the lead ask before the list is pushed instead.
+    private static let rowCap = 5
 
     private var snapshot: Snapshot { client.snapshot }
-    private var connected: Bool { client.status == .live }
-    /// The shared project choice, `""` for ALL.
-    private var chosen: String { choice.active(board: snapshot.board) }
-    private var narrowed: Bool { !chosen.isEmpty }
-
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 2)
-    }
 
     var body: some View {
-        // Each list once per body.
-        let inbox = snapshot.decisionItems
-        let shownInbox = inbox.filter { DashboardRules.inScope($0.project, chosen: chosen) }
-        let live = liveRows
-        let shownLive = live.filter { DashboardRules.inScope($0.agent.project, chosen: chosen) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // A speed-up is on (`docs/speed-up.md`): the Mac's line,
-                // verbatim, and a Stop. Absent when none is.
-                PhoneSpeedUpStrip(client: client)
-                if client.refreshing {
-                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                     spoken: "Checking with the Mac")
-                        .id("refresh")
+            ClockReader(clock: client.clock) {
+                TimelineView(.periodic(from: .now, by: 5)) { context in
+                    content(now: context.date)
                 }
-                PromptLine(path: narrowed ? "~/dashboard/\(chosen)" : "~/dashboard")
-                // The Board's and Fleet's strip: the one shared choice, so a
-                // project picked here is the project on every tab. `ALL`
-                // stays pressable while a choice is up, even one with no
-                // names listed (Fleet's rule).
-                if !projects.isEmpty || narrowed {
-                    projectStrip(live: live)
-                }
-                headline(working: workingCount(withMission(live)))
-                machine
-                resources
-                tiles(inbox: inbox, shownInbox: shownInbox, shownLive: shownLive)
-                mapBox
-                limits
-                localModelBox
-                jumps
             }
-            .padding(14)
+            .padding(Look.Size.edge)
             // The column is the screen's width, never its widest row's: a
             // vertical ScrollView sizes a VStack to its widest child and
             // centres it, so one row too wide for the phone pushed the whole
@@ -264,48 +238,104 @@ struct DashboardView: View {
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         // The pull every other tab has: one fresh poll of the Mac.
         .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
-        .tint(Theme.phosphor)
-        .background(Theme.bg)
+        .background(Look.canvas)
         .navigationDestination(isPresented: $showingInbox) {
             NeedsYouView(client: client)
-                .background(Theme.bg)
-                .navigationTitle("needs you")
-                .toolbar(.visible, for: .navigationBar)
-                .toolbarBackground(Theme.bar, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
+        }
+        .navigationDestination(isPresented: $showingMac) {
+            MacNowView(client: client)
+        }
+        .navigationDestination(isPresented: $quickOpen) {
+            QuickDecisionsView(client: client)
+        }
+        .onChange(of: snapshot.permissions.map(\.requestId)) { _, ids in
+            verdicts.keep(only: ids)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Dashboard")
     }
 
-    // MARK: - the project strip
-
-    /// The board's open projects, the names every tab's strip shows.
-    private var projects: [String] { choice.names(board: snapshot.board) }
-
-    /// The shared strip (`PhoneProjectStrip`), fed the live fleet's facts as
-    /// Fleet feeds it: live agents per project. A second press on the chosen
-    /// chip pushes that project's screen on this tab's own stack.
-    private func projectStrip(live: [FleetView.Row]) -> some View {
-        var counts: [String: Int] = [:]
-        for row in live { counts[row.agent.project, default: 0] += 1 }
-        return PhoneProjectStrip(names: projects, active: chosen,
-                                 total: live.count, counts: counts,
-                                 live: snapshot.projectChipFacts,
-                                 noun: (one: "agent", many: "agents"),
-                                 addable: PhoneProjectShow.addable(board: snapshot.board,
-                                                                   choice: choice),
-                                 onShow: PhoneProjectShow.onShow(
-                                    board: snapshot.board, client: client, choice: choice,
-                                    surface: PhoneTab.dashboard.rawValue),
-                                 onHide: PhoneProjectShow.onHide(
-                                    board: snapshot.board, client: client, choice: choice,
-                                    surface: PhoneTab.dashboard.rawValue),
-                                 surface: PhoneTab.dashboard.rawValue,
-                                 press: { choice.handle($0, on: .dashboard) })
+    private func content(now: Date) -> some View {
+        let silent = MacSilent.now(client, at: now)
+        let count = client.needsYouCount
+        let increased = contrast == .increased || lookOptions.moreContrast
+        let opacity = silent && !increased ? (scheme == .dark ? 0.8 : 0.9) : 1.0
+        return VStack(alignment: .leading, spacing: Look.Size.gap) {
+            Text(AskRules.headline(count: count, offline: silent))
+                .lookFont(.headline)
+                .foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if silent { MacSilentCard(client: client) }
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                PhoneSpeedUpStrip(client: client)
+                asks(now: now)
+                decide(waiting: count)
+                workingNow
+                rows
+            }
+            .opacity(opacity)
+        }
     }
 
-    // MARK: - the rows
+    // MARK: - what waits
+
+    /// Pressed asks first (held, or sent and not confirmed), then the one
+    /// waiting longest with its buttons, then the rest as rows in list order.
+    @ViewBuilder
+    private func asks(now: Date) -> some View {
+        let listed = client.decisionItems.filter { !press.isHidden($0, client: client) }
+        let pressed = listed.filter {
+            if case .open = press.state($0, client: client) { return false }
+            return AskPress.shape($0, snapshot: snapshot) != .row
+        }
+        let open = listed.filter { item in !pressed.contains { $0.id == item.id } }
+        let lead = AskRules.lead(open) { AskPress.shape($0, snapshot: snapshot) }
+        let others = open.filter { $0.id != lead?.id }
+        ForEach(pressed + (lead.map { [$0] } ?? [])) { item in
+            AskCard(item: item, client: client, press: press,
+                    open: PhoneInboxRoute.opens(item, snapshot: snapshot)
+                        ? { openItem(item) } : nil)
+        }
+        if !others.isEmpty {
+            LookCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(others.prefix(Self.rowCap))) { item in
+                        AskRow(item: item, client: client,
+                               opens: PhoneInboxRoute.opens(item, snapshot: snapshot)
+                                   ? { openItem(item) } : nil)
+                    }
+                    if others.count > Self.rowCap {
+                        LookRow(symbol: "list.bullet", title: "All in Needs you",
+                                detail: "", opens: { showingInbox = true })
+                    }
+                }
+            }
+        }
+    }
+
+    private func openItem(_ item: PhoneInboxItem) {
+        PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
+                             choice: choice, on: .dashboard)
+    }
+
+    /// The way into Quick decisions while nothing waits.
+    @ViewBuilder
+    private func decide(waiting: Int) -> some View {
+        if waiting == 0 {
+            let items = QuickDecisions.items(board: snapshot.board, needsYouIds: [])
+            let done = items.filter { $0.group == .done }.count
+            let title = AskRules.decideTitle(done: done, planned: items.count - done)
+            if !title.isEmpty {
+                LookCard {
+                    LookRow(symbol: "rectangle.stack", title: title, detail: "",
+                            opens: { quickOpen = true })
+                }
+            }
+        }
+    }
+
+    // MARK: - working now
 
     /// The live fleet, Lead Agents left out (`FleetView.rows`' rule).
     private var liveRows: [FleetView.Row] {
@@ -315,23 +345,8 @@ struct DashboardView: View {
         .sorted { ($0.agent.startedAt ?? 0) > ($1.agent.startedAt ?? 0) }
     }
 
-    /// Lead Agents' own live sessions, its main terminal first.
-    private var missionRows: [FleetView.Row] {
-        let a = snapshot.agents
-        let main = snapshot.mission.sessionId
-        let tabs = snapshot.mission.tabs.map(\.sessionId)
-        let rows = a.waiting.map { FleetView.Row(agent: $0, category: .waiting) }
-            + a.running.map { FleetView.Row(agent: $0, category: .running) }
-            + a.sleeping.map { FleetView.Row(agent: $0, category: .sleeping) }
-        return rows.filter {
-            CommRules.isMissionRow(sessionId: $0.agent.sessionId, originBy: $0.agent.originBy,
-                                   missionSessionId: main, tabSessionIds: tabs)
-        }
-        .sorted { lhs, _ in lhs.agent.sessionId == main }
-    }
-
     /// Working agents plus their helpers — the one working number
-    /// (`Counts.workingWithHelpers`), for a scoped list of rows.
+    /// (`Counts.workingWithHelpers`), for a list of rows.
     private func workingCount(_ rows: [FleetView.Row]) -> Int {
         rows.filter { $0.category == .running }.count
             + rows.reduce(0) { $0 + max(0, $1.agent.subagents) }
@@ -342,551 +357,110 @@ struct DashboardView: View {
     /// count reads this, so Lead Agents and its helpers are working too.
     private func withMission(_ rows: [FleetView.Row]) -> [FleetView.Row] {
         let seen = Set(rows.map(\.agent.sessionId))
-        return rows + missionRows.filter { !seen.contains($0.agent.sessionId) }
-    }
-
-    // MARK: - headline
-
-    private func headline(working: Int) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(connected ? Theme.phosphor : Theme.alarm)
-                    .frame(width: 9, height: 9)
-                    .accessibilityHidden(true)
-                Text(DashboardRules.pulseWords(connected: connected, working: working,
-                                               narrowed: narrowed))
-                    .font(Theme.mono(12, weight: .semibold))
-                    .foregroundStyle(connected ? Theme.phosphor : Theme.alarm)
-            }
-            if connected {
-                // A leaf clock: only this line rides the second hand.
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    if let words = DashboardRules.lastChange(
-                        generatedAt: snapshot.generatedAt,
-                        now: context.date.timeIntervalSince1970) {
-                        Text(words)
-                            .font(Theme.mono(11).monospacedDigit())
-                            .foregroundStyle(Theme.dim)
-                    }
-                }
-            }
+        return rows + MacNowView.missionRows(snapshot).filter {
+            !seen.contains($0.agent.sessionId)
         }
-        .accessibilityElement(children: .combine)
     }
-
-    // MARK: - machine
 
     @ViewBuilder
-    private var machine: some View {
-        let power = MacPower.line(available: snapshot.power.available,
-                                  present: snapshot.power.present,
-                                  percent: snapshot.power.percent,
-                                  source: snapshot.power.source,
-                                  charge: snapshot.power.charge)
-        let vitals = MacVitals.line(available: snapshot.vitals.available,
-                                    cpuPct: snapshot.vitals.cpuPct,
-                                    gpuPct: snapshot.vitals.gpuPct,
-                                    ramPct: snapshot.vitals.ramPct,
-                                    pingMs: snapshot.vitals.pingMs,
-                                    online: snapshot.vitals.online)
-        if power != nil || vitals != nil {
-            VStack(alignment: .leading, spacing: 2) {
-                if let vitals { CommentLine(text: vitals).accessibilityLabel(vitals) }
-                if let power { CommentLine(text: power).accessibilityLabel(power) }
-            }
-        }
-    }
-
-    // MARK: - resources: who is using the Mac
-
-    /// Each session's share of the Mac's processor and its memory, heaviest
-    /// first, named by its agent and card (`vitals.top`,
-    /// `fleet_load.owner_rows`) — the Mac dashboard's resources box.
-    @ViewBuilder
-    private var resources: some View {
-        let owners = scopedOwners
-        if snapshot.vitals.available, !owners.isEmpty {
-            let shown = Array(owners.prefix(resourcesExpanded ? owners.count : 5))
-            let peak = max(1.0, owners.compactMap(\.rowPct).max() ?? 1.0)
-            let cpu = owners.allSatisfy { $0.cpuPct == nil } ? nil
-                : owners.compactMap(\.cpuPct).reduce(0, +)
-            let ram = owners.map(\.ramMb).reduce(0, +)
-            DashBox(title: "resources", symbol: "cpu", warn: false,
-                    tag: (narrowed ? "\(chosen) · " : "")
-                        + "\(VitalsOwner.cpuText(cpu)) of all cpu · \(VitalsOwner.ramText(ram))") {
-                ForEach(shown) { owner in
-                    resourceRow(owner, peak: peak)
-                }
-                if owners.count > 5 {
-                    DashFoot(text: resourcesExpanded ? "show fewer" : "show all \(owners.count)",
-                             action: { resourcesExpanded.toggle() })
-                }
-            }
-        }
-    }
-
-    /// The resources rows under the shared choice (`DashboardRules.scopedOwners`).
-    private var scopedOwners: [VitalsOwner] {
-        let owners = snapshot.vitals.top
-        guard narrowed else { return owners }
-        var projects: [String: String] = [:]
-        for owner in owners where !owner.isDarkArmy {
-            if let agent = snapshot.agents.row(session: owner.sessionId)?.0 {
-                projects[owner.sessionId] = agent.project
-            }
-        }
-        return DashboardRules.scopedOwners(owners, chosen: chosen, projects: projects,
-                                           missions: Set(missionRows.map(\.agent.sessionId)))
-    }
-
-    /// A Lead Agents row on the resources list says which tab it is
-    /// and what that tab is on — the Lead Agents box's own words.
-    private func missionWhat(_ session: String) -> String {
-        let mission = snapshot.mission
-        let tab = DashboardRules.missionTab(
-            sessionId: session, mainSessionId: mission.sessionId,
-            mainName: mission.mainName, tabs: mission.tabs)
-        let row = missionRows.first { $0.agent.sessionId == session }
-        let line = row.map { DashboardRules.missionLine(title: $0.agent.name,
-                                                        running: $0.category == .running) }
-        return ["Lead Agents", tab, line].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func resourceRow(_ owner: VitalsOwner, peak: Double) -> some View {
-        let found = owner.isDarkArmy ? nil : snapshot.agents.row(session: owner.sessionId)
-        let agent = found?.0
-        let isMission = missionRows.contains { $0.agent.sessionId == owner.sessionId }
-        let who = owner.isDarkArmy ? "Dark Army"
-            : agent.map(name) ?? String(owner.sessionId.prefix(6))
-        // A review run is no card's own session: it is named by the card it
-        // reviews (`review_session_id`), never by its long prompt.
-        let card = owner.isDarkArmy ? nil
-            : snapshot.board.card(forSession: owner.sessionId)
-                ?? snapshot.board.cards.first { $0.reviewSessionId == owner.sessionId }
-        let what = owner.isDarkArmy ? "itself · daemon, menu bar, panel"
-            : isMission ? missionWhat(owner.sessionId)
-            : [agent?.project ?? "", card?.title ?? agent.map(doing) ?? "session ended"]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-        let heavy = (owner.cpuPct ?? 0) >= 25
-        let category = (liveRows + missionRows)
-            .first { $0.agent.sessionId == owner.sessionId }?.category
-        return DecryptButton(action: {
-            if let agent, let category { sheets.show(.agent(agent, category)) }
-        }) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(who)
-                        .font(Theme.mono(12, weight: .bold))
-                        .foregroundStyle(Theme.phosphorBright)
-                    Spacer(minLength: 4)
-                    Text(VitalsOwner.cpuText(owner.rowPct))
-                        .font(Theme.mono(12).monospacedDigit())
-                        .foregroundStyle(heavy ? Theme.amber : Theme.phosphorBright)
-                    Text(VitalsOwner.ramText(owner.ramMb))
-                        .font(Theme.mono(11).monospacedDigit())
-                        .foregroundStyle(Theme.dim)
-                        .frame(minWidth: 58, alignment: .trailing)
-                }
-                Text(what)
-                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                // Against the heaviest row: the biggest user is the full bar.
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.rule)
-                        Capsule().fill(heavy ? Theme.amber : Theme.phosphor)
-                            .frame(width: geo.size.width
-                                   * CGFloat(min(1, (owner.rowPct ?? 0) / peak)))
-                    }
-                }
-                .frame(height: 4)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(who), \(what): \(VitalsOwner.cpuText(owner.rowPct)) of one core, "
-                            + "\(VitalsOwner.ramText(owner.ramMb)) of memory")
-    }
-
-    // MARK: - tiles
-
-    private func tiles(inbox: [PhoneInboxItem], shownInbox: [PhoneInboxItem],
-                       shownLive: [FleetView.Row]) -> some View {
-        let waiting = shownInbox.count
-        // Lead Agents is nobody's project: it counts under All only.
-        let counted = narrowed ? shownLive : withMission(shownLive)
-        let working = workingCount(counted)
-        let idle = shownLive.filter { $0.category == .sleeping }.count
-        let missionIds = Set(missionRows.map(\.agent.sessionId))
-        let missionsWorking = counted.filter {
-            $0.category == .running && missionIds.contains($0.agent.sessionId)
-        }.count
-        let helpers = counted.reduce(0) { $0 + max(0, $1.agent.subagents) }
-        let done = stages(shownLive: shownLive).first { $0.column == "done" }?.count ?? 0
-        let spend = DashboardRules.spend(snapshot.fleetFigures)
-        return LazyVGrid(columns: columns, spacing: 10) {
-            DashTile(label: "needs you", value: "\(waiting)",
-                     line: DashboardRules.elsewhere(total: inbox.count, shown: waiting)
-                        ?? (waiting == 0 ? "nothing waiting" : "oldest first"),
-                     symbol: "bell", warn: !inbox.isEmpty,
-                     action: { showingInbox = true })
-            DashTile(label: "working", value: "\(working)",
-                     line: DashboardRules.workingLine(
-                        missions: missionsWorking, helpers: helpers, idle: idle),
-                     symbol: "sparkles", warn: false,
-                     action: { PhoneRouter.shared.go(.fleet) })
-            DashTile(label: "to review", value: "\(done)", line: "finished cards in Done",
-                     symbol: "checklist", warn: done > 0,
-                     action: { PhoneRouter.shared.go(.board) })
-            DashTile(label: "spend", value: spend.value,
-                     line: narrowed ? spend.line + " · all" : spend.line,
-                     symbol: "dollarsign", warn: false,
-                     action: { PhoneRouter.shared.openUsage(on: .dashboard) })
-        }
-    }
-
-    // MARK: - row helpers
-
-    private func name(_ agent: Agent) -> String {
-        agent.nickname.isEmpty ? String(agent.sessionId.prefix(6)) : agent.nickname
-    }
-
-    private func doing(_ agent: Agent) -> String {
-        if !agent.cardTitle.isEmpty { return agent.cardTitle }
-        if !agent.name.isEmpty { return agent.name }
-        return agent.currentTool.isEmpty ? "—" : agent.currentTool
-    }
-
-    private func stages(shownLive: [FleetView.Row]) -> [DashboardRules.Stage] {
-        let board = snapshot.board
-        let deployed = board.deploy.projects
-            .filter { DashboardRules.inScope($0.project, chosen: chosen) }
-            .reduce(0) { $0 + $1.cards.count }
-        let counts: [String: Int]
-        if narrowed {
-            counts = DashboardRules.columnCounts(board.cards
-                .filter { DashboardRules.inScope($0.project, chosen: chosen) }.map(\.column))
-        } else {
-            counts = board.counts.isEmpty
-                ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts
-        }
-        let queued = board.cards.filter {
-            $0.isQueued && $0.column == "backlog"
-                && (!narrowed || DashboardRules.inScope($0.project, chosen: chosen))
-        }.count
-        return DashboardRules.stages(counts: counts, working: workingCount(shownLive),
-                                     deploy: deployed, queued: queued)
-    }
-
-    // MARK: - the Map
-
-    /// The org chart (`FleetMapScreen`, the Menu's Map) as the page's centre,
-    /// after the tiles; a press on a face opens that agent's sheet as it
-    /// does there. An older Mac that publishes no fleet activity draws
-    /// nothing here, and the Menu's tile keeps its "not yet" page. It is
-    /// `embedded`: no scroll of its own, its natural height in the page's scroll.
-    @ViewBuilder
-    private var mapBox: some View {
-        if snapshot.fleetActivity.available {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("map")
-                    .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                    .accessibilityAddTraits(.isHeader)
-                FleetMapScreen(client: client, selected: true, embedded: true)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.corner))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.corner)
-                        .stroke(Theme.rule, lineWidth: 1))
-            }
-        }
-    }
-
-    // MARK: - limits
-
-    /// Ollama on the Mac: its state, the model loaded and today's and the
-    /// month's figures — every sentence the Mac's (`LocalModelSection`).
-    /// Absent where the Mac sends none. Plain words in the dim ink, never an
-    /// error colour; no Test speed button here (the Mac measures it).
-    @ViewBuilder
-    private var localModelBox: some View {
-        let local = snapshot.localModel
-        if !local.state.isEmpty {
-            DashBox(title: "local model", symbol: "cpu", warn: false) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(local.headline)
-                        .font(Theme.mono(12, weight: .semibold))
-                        .foregroundStyle(local.state == "up" ? Theme.phosphorBright : Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !local.contextWarning.isEmpty {
-                        Text(local.contextWarning)
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.amber)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !local.today.words.isEmpty {
-                        Text(local.today.words)
-                            .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !local.month.words.isEmpty {
-                        Text(local.month.words)
-                            .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !local.speedWords.isEmpty {
-                        Text(local.speedWords)
-                            .font(Theme.mono(11)).foregroundStyle(Theme.faint)
-                    }
-                    if !local.savingsNote.isEmpty {
-                        Text("Money saved is " + local.savingsNote + ".")
-                            .font(Theme.mono(10)).foregroundStyle(Theme.faint)
-                    }
-                }
-                .padding(12)
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-
-    private var limits: some View {
-        DashBox(title: "limits", symbol: "gauge.with.needle", warn: false,
-                tag: narrowed ? "all projects" : nil,
-                trailing: "usage", onTrailing: { PhoneRouter.shared.openUsage(on: .dashboard) }) {
-            if client.usage.isEmpty {
-                DashEmpty(text: "No limit has been read yet.")
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(client.usage) { bar in
-                        let label = UsageChipText.label(kind: bar.kind, shortLabel: bar.shortLabel,
-                                                        title: bar.title)
-                        HStack(spacing: 10) {
-                            UsageRing(percent: bar.percent).frame(width: 18, height: 18)
-                            // Another Claude account's bar ends with its
-                            // name ("claude 5h · Work"); Main's with two.
-                            Text("\(bar.provider) \(label)"
-                                 + UsageChipText.accountCaption(bar.accountLabel))
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.phosphorBright)
-                            Spacer(minLength: 4)
-                            Text(bar.percent.map { "\(Int($0.rounded()))%" } ?? "—")
-                                .font(Theme.mono(12, weight: .bold).monospacedDigit())
-                                .foregroundStyle((bar.percent ?? 0) >= 75 ? Theme.amber
-                                                                          : Theme.phosphorBright)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .padding(12)
-            }
-        }
-    }
-
-    // MARK: - jumps: the gateway
-
-    /// The gateway, one press each: the Needs you list, the Board, a new
-    /// card, Catch up, and each Menu section this Mac lights (Comm among
-    /// them).
-    private var jumps: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("jump")
-                .font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: columns, spacing: 8) {
-                DashJump(title: "Needs you", symbol: "exclamationmark.bubble") { showingInbox = true }
-                DashJump(title: "Board", symbol: "rectangle.split.3x1") { PhoneRouter.shared.go(.board) }
-                DashJump(title: "New card", symbol: "plus") { PhoneRouter.shared.openComposer() }
-                DashJump(title: "Catch up", symbol: "clock.arrow.circlepath") { sheets.show(.catchUp()) }
-                ForEach(MenuSection.onGrid.filter(lit)) { section in
-                    DashJump(title: section.title, symbol: section.symbol) {
-                        if let url = URL(string: "\(FleetLinks.scheme)://\(section.rawValue)") {
-                            PhoneRouter.shared.open(url)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// The Menu grid's own rule (`MenuView.lit`): a section this Mac does not
-    /// light is absent here too.
-    private func lit(_ section: MenuSection) -> Bool {
-        section.lit(
-            scoutReports: snapshot.board.scoutReportsSupported,
-            manualChecks: snapshot.board.manualChecksSupported,
-            plans: snapshot.board.plansSupported,
-            historyWeek: snapshot.board.historyWeekSupported,
-            rebuild: RebuildRules.offered(
-                section: snapshot.rebuild,
-                away: client.via == .relay,
-                awayAllowed: snapshot.board.rebuildAwaySupported),
-            files: snapshot.board.projectGitSupported,
-            flags: FlagsScreen.published(snapshot.flags),
-            autopilot: snapshot.board.autopilotSupported,
-            magpie: snapshot.magpie.supported)
-    }
-}
-
-// MARK: - pieces
-
-/// A box on the dashboard: a heading with its glyph, an optional "all
-/// projects" tag, an optional door on the right, and its rows.
-private struct DashBox<Content: View>: View {
-    let title: String
-    let symbol: String
-    let warn: Bool
-    var tag: String? = nil
-    var trailing: String? = nil
-    var onTrailing: (() -> Void)? = nil
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(warn ? Theme.amber : Theme.phosphor)
-                    .accessibilityHidden(true)
-                Text(title.uppercased())
-                    .font(Theme.mono(11, weight: .bold))
-                    .foregroundStyle(warn ? Theme.amber : Theme.phosphor)
-                    .accessibilityAddTraits(.isHeader)
-                if let tag {
-                    Text(tag).font(Theme.mono(11)).foregroundStyle(Theme.faint)
-                }
-                Spacer(minLength: 4)
-                if let trailing, let onTrailing {
-                    DecryptButton(action: onTrailing) {
-                        Text(trailing + " ›")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.phosphor)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open \(trailing)")
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            Divider().overlay(Theme.hair)
-            content()
-        }
-        .background(Theme.card)
-        .overlay(RoundedRectangle(cornerRadius: Theme.corner)
-            .stroke(warn ? Theme.amber.opacity(0.6) : Theme.rule, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.corner))
-    }
-}
-
-/// A headline figure: a label, a big number, a line, and a press.
-private struct DashTile: View {
-    let label: String
-    let value: String
-    let line: String
-    let symbol: String
-    let warn: Bool
-    let action: () -> Void
-
-    var body: some View {
-        DecryptButton(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Image(systemName: symbol)
-                        .font(Theme.mono(11))
-                        .accessibilityHidden(true)
-                    Text(label.uppercased()).font(Theme.mono(11, weight: .bold))
-                }
-                .foregroundStyle(warn ? Theme.amber : Theme.dim)
-                Text(value)
-                    .font(Theme.mono(24, weight: .bold).monospacedDigit())
-                    .foregroundStyle(warn ? Theme.amber : Theme.phosphorBright)
-                Text(line)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
+    private var workingNow: some View {
+        let live = withMission(liveRows)
+        if !live.isEmpty {
+            let faces = Array(live.filter { $0.category == .running }.prefix(4))
+            let working = workingCount(live)
+            let resting = live.filter { $0.category == .sleeping }.count
+            HStack(alignment: .firstTextBaseline) {
+                Text("Working now")
+                    .lookFont(.lead)
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                DecryptButton(action: { PhoneRouter.shared.go(.fleet) }) {
+                    Text("All \(live.count)")
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.accent)
+                        .frame(minWidth: Look.Size.target, minHeight: Look.Size.target,
+                               alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("All \(live.count) agents")
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner)
-                .stroke(warn ? Theme.amber.opacity(0.6) : Theme.rule, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label), \(value), \(line)")
-    }
-}
-
-/// One jump: a glyph and a place's name.
-private struct DashJump: View {
-    let title: String
-    let symbol: String
-    let action: () -> Void
-
-    var body: some View {
-        DecryptButton(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.phosphor)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(Theme.mono(12, weight: .semibold))
-                    .foregroundStyle(Theme.phosphorBright)
-                Spacer(minLength: 0)
+            DecryptButton(action: { PhoneRouter.shared.go(.fleet) }) {
+                LookCard {
+                    AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize,
+                                  spacing: 8) {
+                        if !faces.isEmpty {
+                            HStack(spacing: 8) {
+                                ForEach(faces, id: \.agent.sessionId) { row in
+                                    LookFace(slug: Cast.character(for: row.agent),
+                                             state: .working)
+                                }
+                            }
+                            .accessibilityHidden(true)
+                        }
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text("\(working) working")
+                                .lookFont(.strong)
+                                .foregroundStyle(Look.text)
+                            Text("\(resting) resting")
+                                .lookFont(.detail)
+                                .foregroundStyle(Look.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(Theme.card)
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.rule, lineWidth: 1))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens Agents")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open \(title)")
     }
-}
 
-/// The foot of a cut list, or the line naming what waits elsewhere.
-private struct DashFoot: View {
-    let text: String
-    let action: () -> Void
-    var warn = false
+    // MARK: - limits and the Mac
 
-    var body: some View {
-        DecryptButton(action: action) {
-            Text(text + " →")
-                .font(Theme.mono(11))
-                .foregroundStyle(warn ? Theme.amber : Theme.phosphor)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal, 12)
-                .contentShape(Rectangle())
+    private var limitsLine: String {
+        var providers: [String] = []
+        for bar in client.usage where !providers.contains(bar.provider) {
+            providers.append(bar.provider)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(text)
+        return providers.compactMap { provider in
+            let bars = client.usage.filter {
+                $0.provider == provider && ComposerUsageRule.isMainAccount($0)
+            }
+            guard let percent = UsageWords.headline(bars)?.percent else { return nil }
+            return "\(PhoneProviderMark.label(for: provider)) \(Int(percent.rounded()))%"
+        }
+        .joined(separator: " · ")
     }
-}
 
-private struct DashEmpty: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(Theme.mono(11))
-            .foregroundStyle(Theme.dim)
-            .padding(12)
-    }
-}
-
-/// A row's state as a dot: amber waiting, green working, dim asleep.
-private struct StateDot: View {
-    let category: Category
-
-    var body: some View {
-        Circle()
-            .fill(category == .waiting ? Theme.amber
-                  : category == .running ? Theme.phosphor : Theme.dim)
-            .frame(width: 8, height: 8)
-            .accessibilityHidden(true)
+    private var rows: some View {
+        let limits = limitsLine
+        let vitals = snapshot.vitals
+        let power = snapshot.power
+        let mac = DashboardRules.mac(
+            online: vitals.available ? vitals.online : nil,
+            cpu: vitals.available ? vitals.cpuPct : nil,
+            ram: vitals.available ? vitals.ramPct : nil,
+            battery: power.available && power.present ? power.percent : nil,
+            source: power.available && power.present ? power.source : "")
+        return LookCard {
+            VStack(alignment: .leading, spacing: 0) {
+                LookRow(symbol: "gauge.with.needle",
+                        title: UsageWords.paceTitle(client.usage),
+                        detail: limits.isEmpty ? "No limit has been read yet." : limits,
+                        opens: { PhoneRouter.shared.openUsage(on: .dashboard) })
+                if let mac {
+                    LookRow(symbol: "desktopcomputer", title: mac.title, detail: mac.detail,
+                            opens: { showingMac = true },
+                            tone: mac.title == "Mac is fine" ? .good : .warning)
+                } else if !snapshot.localModel.state.isEmpty {
+                    LookRow(symbol: "desktopcomputer", title: "Your Mac",
+                            detail: snapshot.localModel.headline,
+                            opens: { showingMac = true })
+                }
+            }
+        }
     }
 }

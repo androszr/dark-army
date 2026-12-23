@@ -168,6 +168,7 @@ anonymous `distinct_id`.
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
 | `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
+| `phone_undo_pressed` | Undo stops a press still held on the phone | `action` (`allow` \| `deny` \| `answer` \| `dismiss`) | Do people answer from the first page, and how often do they take an answer back? | live |
 | `phone_retry_pressed` | Retry or Retry now on the phone | `screen`, `refusal` (only a Retry under a refusal) | Where do people hit a failure and retry? | live |
 | `phone_connection_lost` | the Mac stops answering the phone | `door` | How often is the Mac out of reach, at home or away? | live |
 | `phone_connection_restored` | the Mac answers the phone again | `door`, `duration_seconds`, `attempts` | How long is the Mac out of reach? | live |

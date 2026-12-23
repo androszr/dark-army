@@ -58,10 +58,30 @@ TABS_DRAWINGS = {
     "confirm": ("agents-confirmations",),
 }
 
+#: The same for `DashboardPicturesTests`.
+DASHBOARD_DRAWINGS = {
+    "dashboard": ("agents-dashboard",),
+    "dashboard-speed-up": ("agents-dashboard",),
+    "dashboard-nothing": (),
+    "dashboard-held": ("agents-needs-you-verdict-hold",),
+    "dashboard-offline": ("agents-dashboard-offline",),
+    "needs-you": ("agents-needs-you",),
+    "needs-you-held": ("agents-needs-you-verdict-hold",),
+    "needs-you-dismissed": ("agents-needs-you-dismiss",),
+    "needs-you-menu": ("agents-needs-you",),
+    "needs-you-empty": ("agents-needs-you-empty",),
+    "usage": ("menu-usage",),
+    "usage-not-loaded": (),
+    "not-sent": ("agents-queued-presses",),
+    "notification": ("agents-notification-opening",),
+    "mac": (),
+}
+
 #: test class -> its shots and the index's heading.
 TESTS = {
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
+    "DashboardPicturesTests": (DASHBOARD_DRAWINGS, "Dashboard and Needs you, step 3"),
 }
 
 #: variant -> the drawing of the whole look it stands beside.
