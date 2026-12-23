@@ -147,7 +147,8 @@ async def test_open_mission_with_the_switch_off_is_byte_equal_under_its_limit(
     argv = opened[0]["argv"]
     assert argv[0] == "/usr/local/bin/claude"
     assert not any(str(a).startswith("CLAUDE_CONFIG_DIR=") for a in argv)
-    assert dispatch.REMOTE_CONTROL_FLAG not in argv
+    assert argv[1] == dispatch.REMOTE_CONTROL_FLAG
+    assert argv.count(dispatch.REMOTE_CONTROL_FLAG) == 1
 
 
 @pytest.mark.asyncio
@@ -187,6 +188,34 @@ async def test_the_chiefs_tab_also_leaves_a_main_at_its_limit(
     assert ("lead_tab_account_chosen",
             {"tab": "chief", "moved_off_main": True,
              "main_at_limit": True}) in seen
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chief", [False, True])
+@pytest.mark.parametrize("switch_on", [True, False])
+async def test_a_lead_and_the_chief_carry_remote_control_on_main(
+        daemon, folder, tmp_path, monkeypatch, chief, switch_on):
+    d, _store = daemon
+    _mission_checkout(d, monkeypatch, tmp_path)
+    (tmp_path / "dark-army" / "docs" / "chief-agent-brief.md").write_text(
+        (Path(__file__).resolve().parents[2] / "docs"
+         / "chief-agent-brief.md").read_text())
+    _connected(d, monkeypatch)
+    _accounts_on(d, folder)
+    d.set_launch_accounts_enabled(switch_on)
+    _main_at(d, 10)
+    _account_at(d, folder, 50)
+    for least_used in (True, False):
+        opened = []
+        _record_spawns(monkeypatch, opened)
+        d._mission_attempt = 0.0  # past the just-started cooldown
+        ok, detail, _spawned = await d._spawn_mission_terminal(
+            least_used=least_used, chief=chief)
+        assert ok, detail
+        argv = opened[0]["argv"]
+        assert argv[0:2] == ["/usr/local/bin/claude",
+                             dispatch.REMOTE_CONTROL_FLAG], least_used
+        assert argv.count(dispatch.REMOTE_CONTROL_FLAG) == 1
 
 
 # --- the launch slot ---------------------------------------------------------

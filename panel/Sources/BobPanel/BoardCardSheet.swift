@@ -444,6 +444,11 @@ struct BoardCardSheet: View {
         } else {
             nextActionVerb(live)
         }
+        if doneLeads(live) {
+            // The turn is over and the card is not closed: Done leads; the
+            // message box stays below.
+            doneButton(live, primary: true)
+        }
         if donePinned(live) {
             doneButton(live)
         }
@@ -453,6 +458,16 @@ struct BoardCardSheet: View {
     /// behind MORE.
     private func donePinned(_ live: BoardCard) -> Bool {
         state.donePinned == live.id && reach.canMarkDone && nextAction != .done
+            && !doneLeads(live)
+    }
+
+    /// Done is the header's lead on a card still `.running` whose assistant
+    /// has stopped (`being_worked` false, never merely absent) and that
+    /// waits on no Answer.
+    private func doneLeads(_ live: BoardCard) -> Bool {
+        stage == .running && CardActionWeight.turnOver(beingWorked: live.beingWorked)
+            && reach.canMarkDone
+            && !reach.canAnswer
     }
 
     @ViewBuilder
@@ -747,7 +762,8 @@ struct BoardCardSheet: View {
         if state.doneArmed == live.id {
             return ConfirmAsk(question: "Done, and clear its session?",
                               verb: "Done & clear", danger: true) {
-                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column, source: live.source)
+                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column, source: live.source,
+                                           working: live.beingWorked)
                 state.moveCard(live, to: .done, client: client)
             }
         }
@@ -828,7 +844,9 @@ struct BoardCardSheet: View {
         return CardSections.stage(column: live.column,
                                   linkState: live.linkState,
                                   manualCheckDue: live.manualCheckDue,
-                                  runActive: live.runActive)
+                                  // A session that went quiet mid-turn is
+                                  // still being worked, not ended.
+                                  runActive: live.runActive || live.beingWorked == true)
     }
 
     /// The paths the prompt and summary point at, as `documents` resolves
@@ -886,7 +904,7 @@ struct BoardCardSheet: View {
         case .verbs: return nextAction == .reply
         case .otherVerbs:
             return canRefine(live) || (reach.canStart && nextAction != .start)
-                || (reach.canMarkDone && nextAction != .done)
+                || (reach.canMarkDone && nextAction != .done && !doneLeads(live))
                 || mergeControls(live)
         case .collaboration: return feed.hasCollaboration
         case .more: return CardSections.hidden(for: stage).contains { hasContent($0) }
@@ -1498,7 +1516,8 @@ struct BoardCardSheet: View {
         if let live {
             Text(stage == .manualCheck ? CardSections.statusLine
                                        : CardSections.stateWords(
-                                            for: stage, linked: !live.linkState.isEmpty))
+                                            for: stage, linked: !live.linkState.isEmpty,
+                                            working: live.beingWorked != false))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
                 .fixedSize(horizontal: false, vertical: true)
@@ -3023,7 +3042,8 @@ struct BoardCardSheet: View {
         if let live, reach.canStart, nextAction != .start {
             startButton(live, ownTerminal: false)
         }
-        if let live, reach.canMarkDone, nextAction != .done, !donePinned(live) {
+        if let live, reach.canMarkDone, nextAction != .done, !donePinned(live),
+           !doneLeads(live) {
             doneButton(live)
         }
         if let live, mergeControls(live) {
@@ -3121,7 +3141,8 @@ struct BoardCardSheet: View {
                 state.armDone(live.id)
             } else {
                 state.disarm()
-                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column, source: live.source)
+                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column, source: live.source,
+                                           working: live.beingWorked)
                 state.moveCard(live, to: .done, client: client)
                 state.offerUndo(live.id, words: "Moved to Done") { [state, client] in
                     state.moveCard(live, to: .inProgress, client: client)

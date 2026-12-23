@@ -192,6 +192,7 @@ def rules_binary(tmp_path_factory):
                               PHONE / "ConversationModels.swift", RULES,
                               PHONE / "SentPictures.swift",
                               PHONE / "CommChat.swift",
+                              PHONE / "WorkInHand.swift",
                               folder / "shim.swift"],
                              name="rules", harness=MAIN, missing="skip",
                              into=folder)

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from . import chat_names, chief, work_report
+from .work_mark import split_work
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,9 @@ class Context:
     who: str = ""
     names: Optional[Callable] = None
     fresh: list = field(default_factory=list)
+    #: Whether this chat may raise the work card: the Chief Agent's and a
+    #: Lead Agents tab's, never a card session's or a helper's.
+    work: bool = False
 
 
 def shape_of(kind: str, text: str, truncated: bool = False,
@@ -142,6 +146,10 @@ def _shape(kind: str, words: str, truncated: bool,
     if kind == "agent" and not truncated:
         if chief.ask_block(words) is not None:
             return _question(words, context.who if context else "")
+        if context is not None and context.work:
+            above = split_work(words)
+            if above is not None:
+                return {"kind": "work", "above": above}
         return _report(words)
     return None
 
@@ -204,6 +212,9 @@ def _fill_ask(row: dict, text: str) -> None:
     row["lead"] = _lead_of(head.group(1))
     row["about"] = head.group(2) or ""
     row["ask"], row["options"] = _split_ask(text[at + len(marker):])
+    if row["options"] and text.endswith("\u2026"):
+        # The briefing line stops short (`chief.ask_line`): say so.
+        row["options_cut"] = True
 
 
 def _split_ask(words: str) -> tuple[str, list]:
@@ -225,13 +236,8 @@ def _split_ask(words: str) -> tuple[str, list]:
     options = []
     for i, m in enumerate(found[:chief.MAX_ASK_OPTIONS]):
         end = found[i + 1].start() if i + 1 < len(found) else len(body)
-        label, detail = body[m.end():end].strip(), ""
-        for sep in (" \u2014 ", " - "):
-            if sep in label:
-                label, detail = label.split(sep, 1)
-                break
-        options.append({"label": chief._clip(label, 80),
-                        "detail": chief._clip(detail, 160)})
+        label, detail = chief.clean_option(body[m.end():end])
+        options.append({"label": label, "detail": detail})
     return body[:found[0].start()].rstrip("* "), options
 
 

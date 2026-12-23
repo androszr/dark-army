@@ -42,7 +42,7 @@ def _tool_input(count=3):
             "header": headers[n],
             "multiSelect": False,
             "options": [
-                {"label": f"Q{n} option {i}", "description": "d" * 200}
+                {"label": f"Q{n} option {i}", "description": "d" * ss.MAX_DETAIL_CHARS}
                 for i in range(3)
             ],
         }
@@ -72,7 +72,7 @@ def test_the_list_is_capped_at_max_questions():
 
 def test_each_question_is_capped_like_the_flat_one():
     tin = {"questions": [
-        {"question": "q" * 900, "options": [{"label": "o" * 200}] * 6},
+        {"question": "q" * 900, "options": [{"label": "o" * 600}] * 6},
         {"question": "Second?", "options": [{"label": "B"}]},
     ]}
     every = ss.questions_from_tool_input(tin, "tu_1")
@@ -146,12 +146,13 @@ def test_an_over_cap_question_says_so_with_an_ellipsis():
     does bite, the last character has to admit it."""
     every = ss.questions_from_tool_input(
         {"questions": [{"question": "q" * 900,
-                        "options": [{"label": "o" * 200}], "header": "h" * 200}]},
+                        "options": [{"label": "o" * 600}], "header": "h" * 200}]},
         "tu_1")
     assert len(every[0]["text"]) == ss.MAX_QUESTION_CHARS
     assert every[0]["text"].endswith("\u2026")
     assert every[0]["options"][0].endswith("\u2026")
     assert every[0]["header"].endswith("\u2026")
+    assert len(every[0]["header"]) == ss.MAX_HEADER_CHARS
     # And an exactly-at-cap question is not decorated with one.
     exact = ss.questions_from_tool_input(
         {"questions": [{"question": "q" * ss.MAX_QUESTION_CHARS}]}, "tu_1")
@@ -183,13 +184,15 @@ def test_option_descriptions_ride_as_details():
     assert every[0]["details"] == ["Keep the current store.", ""]
     over = ss.questions_from_tool_input(
         {"questions": [{"question": "Q?", "options": [
-            {"label": "A", "description": "d" * 400},
+            {"label": "A", "description": "d" * 600},
         ]}]}, "tu_1")
     assert len(over[0]["details"][0]) == ss.MAX_DETAIL_CHARS
     assert over[0]["details"][0].endswith("\u2026")
     ns = {"__name__": "dark_army_notify_under_test"}
     exec(compile(NOTIFY_SCRIPT, "dark-army-notify", "exec"), ns)
-    assert ns["MAX_DETAIL_CHARS"] == ss.MAX_DETAIL_CHARS
+    assert ns["MAX_DETAIL_CHARS"] == ss.MAX_DETAIL_CHARS == 400
+    assert ns["MAX_OPTION_CHARS"] == ss.MAX_OPTION_CHARS == 400
+    assert ns["MAX_HEADER_CHARS"] == ss.MAX_HEADER_CHARS
 
 
 # --- The clamp seam ----------------------------------------------------------
@@ -210,7 +213,7 @@ def test_clamp_wraps_a_flat_only_message():
 
 def test_clamp_recuts_oversize_text_and_options():
     msg = {"questions": [
-        {"text": "q" * 900, "options": ["o" * 200, "B"], "header": "H",
+        {"text": "q" * 900, "options": ["o" * 600, "B"], "header": "H",
          "id": "tu_1", "index": 0},
     ]}
     every = ss.clamp_questions(msg)

@@ -17,6 +17,8 @@ import pytest
 
 from dark_army_daemon import dispatch
 from dark_army_daemon import launch_accounts as la
+from dark_army_daemon import origin
+from dark_army_daemon.daemon import UNNAMED_SESSION
 from dark_army_daemon import limits
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
@@ -490,7 +492,9 @@ async def test_feature_off_argv_is_unchanged(daemon, folder, tmp_path, monkeypat
     _record_spawns(monkeypatch, opened)
     card, ok, detail = await _start(d, store, monkeypatch, tmp_path)
     assert ok, detail
-    assert opened[0]["argv"] == ["/usr/local/bin/claude", "go"]
+    assert opened[0]["argv"] == [
+        "/usr/local/bin/claude", dispatch.REMOTE_CONTROL_FLAG,
+        "--name", "do the thing", "go"]
     stored = store.get(card["id"])
     assert stored["run_account"] == ""
     assert "account_line" not in d._decorate_card_for_snapshot(stored, {})
@@ -671,8 +675,26 @@ async def test_every_claude_launch_seam_carries_the_lead(
     ok, detail = await seam(d, card, root)
     assert ok, f"{name}: {detail}"
     assert len(opened) == 1, name
-    assert opened[0]["argv"][0:2] == _lead(folder), name
-    assert opened[0]["argv"][2] == "/usr/local/bin/claude", name
+    argv = opened[0]["argv"]
+    assert argv[0:2] == _lead(folder), name
+    assert argv[2] == "/usr/local/bin/claude", name
+    assert argv.count(dispatch.REMOTE_CONTROL_FLAG) == 1, name
+    wanted = SEAM_NAMES.get(name)
+    if wanted:
+        assert argv[argv.index("--name") + 1] == wanted, name
+    elif name == "adhoc":
+        assert "--name" not in argv, name
+
+
+#: What each seam's session is called in the Claude app. The batch names
+#: itself (`dispatch.stacked_title`), and + Terminal gets none.
+SEAM_NAMES = {
+    "start": "do the thing", "refine": "refine: do the thing",
+    "consult": "ask: do the thing", "merge-fix": "fix: do the thing",
+    "card-review": "review: do the thing",
+    "review-merge": "review+merge: do the thing",
+    "start-review": "Review · proj",
+}
 
 
 CODEX_SEAMS = [s for s in SEAMS if s[0] in ("start", "adhoc", "merge-fix",
@@ -697,6 +719,8 @@ async def test_codex_launches_never_carry_the_lead(
     assert opened[0]["argv"][0] == "/usr/local/bin/codex", name
     assert not any(str(a).startswith("CLAUDE_CONFIG_DIR=")
                    for a in opened[0]["argv"]), name
+    assert dispatch.REMOTE_CONTROL_FLAG not in opened[0]["argv"], name
+    assert "--name" not in opened[0]["argv"], name
     if name == "start":
         assert store.get(card["id"])["run_account"] == ""
 
@@ -803,12 +827,11 @@ async def test_a_new_mission_tab_opens_on_the_least_used_account(
     if on_account:
         assert argv[0:2] == _lead(folder)
         assert argv[2] == "/usr/local/bin/claude"
-        # The first registered account is the second Claude account:
-        # Remote Control on by default.
         assert argv[3] == dispatch.REMOTE_CONTROL_FLAG
     else:
-        assert argv[0] == "/usr/local/bin/claude"
-        assert dispatch.REMOTE_CONTROL_FLAG not in argv
+        assert argv[0:2] == ["/usr/local/bin/claude",
+                             dispatch.REMOTE_CONTROL_FLAG]
+    assert argv.count(dispatch.REMOTE_CONTROL_FLAG) == 1
 
 
 @pytest.mark.asyncio
@@ -858,8 +881,8 @@ async def test_a_mission_tab_with_the_switch_off_is_main(
     _record_spawns(monkeypatch, opened)
     ok, detail, _spawned = await d._spawn_mission_terminal(least_used=True)
     assert ok, detail
-    assert opened[0]["argv"][0] == "/usr/local/bin/claude"
-    assert dispatch.REMOTE_CONTROL_FLAG not in opened[0]["argv"]
+    assert opened[0]["argv"][0:2] == ["/usr/local/bin/claude",
+                                      dispatch.REMOTE_CONTROL_FLAG]
 
 
 def test_least_used_rule():
@@ -906,28 +929,32 @@ def test_least_used_rule():
                          now=now)[0]["id"] == ACC2_ID
 
 
-# --- Remote Control on the second account -------------------------------------
+# --- Remote Control and the session name ---------------------------------------
 
 
-def test_remote_control_is_on_for_the_second_account_only(tmp_path):
-    first, second = tmp_path / "one", tmp_path / "two"
-    accounts = la.normalise([_acc(first), _acc(second, ACC2_ID, "Side")],
-                            HOME)
+def test_remote_control_is_on_for_every_account(tmp_path):
+    first, second, third = (tmp_path / n for n in ("one", "two", "three"))
+    accounts = la.normalise([_acc(first), _acc(second, ACC2_ID, "Side"),
+                             _acc(third, "cc33dd44", "Third")], HOME)
+    assert len(accounts) == 3
     assert all("remote_control" not in a for a in accounts)
-    assert la.remote_control_for(accounts[0], accounts) is True
-    assert la.remote_control_for(accounts[1], accounts) is False
-    assert la.remote_control_for(la.main_account(), accounts) is False
-    assert la.remote_control_for(None, accounts) is False
+    assert all(la.remote_control_for(a) is True for a in accounts)
+    assert la.remote_control_for(la.main_account()) is True
+    assert la.remote_control_for(None) is False
+    assert la.remote_control_for("main") is False
+    assert la.remote_control_for({}) is False
+    assert la.remote_control_for({"id": la.OTHER_ID}) is False
     # A stored choice wins over the default, both ways, and survives
     # `normalise`; anything that is not a bool is the default.
     stored = la.normalise([_acc(first, remote_control=False),
                            _acc(second, ACC2_ID, "Side", remote_control=True)],
                           HOME)
     assert stored[0]["remote_control"] is False
-    assert la.remote_control_for(stored[0], stored) is False
-    assert la.remote_control_for(stored[1], stored) is True
+    assert la.remote_control_for(stored[0]) is False
+    assert la.remote_control_for(stored[1]) is True
     junk = la.normalise([_acc(first, remote_control="yes")], HOME)
     assert "remote_control" not in junk[0]
+    assert la.remote_control_for(junk[0]) is True
 
 
 def test_remote_control_argv():
@@ -943,52 +970,91 @@ def test_remote_control_argv():
         "/usr/local/bin/claude", "--remote-control="]
 
 
+def _two_accounts(d, folder, other, *, choice, **first):
+    d.set_launch_accounts_enabled(True)
+    d.set_launch_accounts([_acc(folder, status="current", **first),
+                           _acc(other, ACC2_ID, "Side", status="current")])
+    d.set_launch_account_choice(choice)
+    d._account_ledger = {ACC_ID: {"seen_at": time.time()},
+                         ACC2_ID: {"seen_at": time.time()}}
+
+
 @pytest.mark.asyncio
-async def test_a_start_on_the_second_account_turns_remote_control_on(
-        daemon, folder, tmp_path, monkeypatch):
+@pytest.mark.parametrize("choice", ["main", ACC_ID, ACC2_ID, "off"])
+async def test_a_start_on_any_account_turns_remote_control_on(
+        daemon, folder, tmp_path, monkeypatch, choice):
     d, store = daemon
-    _accounts_on(d, folder, choice=ACC_ID)
+    d.set_agent_models({"claude": {"main": ""}})
+    d.set_agent_efforts({"claude": {"main": ""}})
+    other = tmp_path / "acct-side"
+    other.mkdir()
+    _two_accounts(d, folder, other,
+                  choice="main" if choice == "off" else choice)
+    if choice == "off":
+        d.set_launch_accounts_enabled(False)
     opened = []
     _record_spawns(monkeypatch, opened)
     _card, ok, detail = await _start(d, store, monkeypatch, tmp_path)
     assert ok, detail
     argv = opened[0]["argv"]
-    assert argv[0:3] == [*_lead(folder), "/usr/local/bin/claude"]
-    assert argv[3] == dispatch.REMOTE_CONTROL_FLAG
-    assert argv.count(dispatch.REMOTE_CONTROL_FLAG) == 1
+    lead = {ACC_ID: _lead(folder), ACC2_ID: _lead(other)}.get(choice, [])
+    assert argv == [*lead, "/usr/local/bin/claude",
+                    dispatch.REMOTE_CONTROL_FLAG, "--name", "do the thing",
+                    "go"]
 
 
 @pytest.mark.asyncio
-async def test_a_third_account_and_main_leave_remote_control_off(
+async def test_an_account_turned_off_starts_without_remote_control(
         daemon, folder, tmp_path, monkeypatch):
     d, store = daemon
     other = tmp_path / "acct-side"
     other.mkdir()
-    d.set_launch_accounts_enabled(True)
-    d.set_launch_accounts([_acc(folder, status="current"),
-                           _acc(other, ACC2_ID, "Side", status="current")])
-    d.set_launch_account_choice(ACC2_ID)
-    d._account_ledger = {ACC_ID: {"seen_at": time.time()},
-                         ACC2_ID: {"seen_at": time.time()}}
+    _two_accounts(d, folder, other, choice=ACC_ID, remote_control=False)
     opened = []
     _record_spawns(monkeypatch, opened)
     _card, ok, detail = await _start(d, store, monkeypatch, tmp_path)
     assert ok, detail
-    assert opened[0]["argv"][0:2] == _lead(other)
+    assert opened[0]["argv"][0:2] == _lead(folder)
     assert dispatch.REMOTE_CONTROL_FLAG not in opened[0]["argv"]
 
 
 @pytest.mark.asyncio
-async def test_main_leaves_remote_control_off(
+async def test_a_title_starting_with_a_dash_is_the_name_and_not_a_flag(
         daemon, folder, tmp_path, monkeypatch):
     d, store = daemon
     _accounts_on(d, folder, choice="main")
     opened = []
     _record_spawns(monkeypatch, opened)
-    _card, ok, detail = await _start(d, store, monkeypatch, tmp_path)
+    title = "-p drop the old flag and everything that reads it"
+    _card, ok, detail = await _start(d, store, monkeypatch, tmp_path,
+                                     title=title)
     assert ok, detail
-    assert opened[0]["argv"][0] == "/usr/local/bin/claude"
-    assert dispatch.REMOTE_CONTROL_FLAG not in opened[0]["argv"]
+    argv = opened[0]["argv"]
+    assert argv[argv.index("--name") + 1] == title[:40]
+    assert argv.count("--name") == 1
+    assert argv[-1] == "go"
+
+
+@pytest.mark.parametrize("source", ["statusline", "registry", "cli"])
+def test_a_name_dark_army_gave_does_not_rename_the_row(daemon, source):
+    """`--name` is for the Claude app. Claude Code reports it back three
+    ways; the row and the tab keep reading as they did."""
+    from dark_army_daemon.session_registry import RegistryEntry
+    d, _store = daemon
+    given = "refine: do the thing"
+    stamp = origin.stamp("card-refine", "c1", "bc-planner")
+    d._note_launch_plan(stamp, slot="refine", model="", effort="",
+                        fallback="", picked="", launch_name=given)
+    d._session_states["s1"] = {"launch_plan": d._launch_plans.pop(stamp)}
+    stub = {"project": "proj", "cli_name": given if source == "cli" else ""}
+    if source == "statusline":
+        d._session_metrics["s1"] = {"session_name": given}
+    reg = (RegistryEntry(session_id="s1", name=given, name_source="explicit")
+           if source == "registry" else None)
+    assert d._session_name("s1", stub, "", reg) == UNNAMED_SESSION
+    # A name the person typed afterwards still wins.
+    d._session_metrics["s1"] = {"session_name": "mine now"}
+    assert d._session_name("s1", stub, "") == "mine now"
 
 
 # --- Sign in -----------------------------------------------------------------

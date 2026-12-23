@@ -233,7 +233,10 @@ at most that stale. Unlike `_broadcast`, an
 unchanged answer is not deferred — it **is** the answer — so a field
 wrongly in that set costs a permanently stale screen, which is what the
 phone's 60s full-resync floor (`PhoneClient.fullStateFloor`) bounds to
-one minute. The held digest is memory-only and dies with the pairing;
+one minute. A picture whose `generated_at` is older than the one the phone
+applied applies nothing and drops no digest (`PictureOrder`,
+`docs/phone-contract.md`, *The phone keeps the last picture*). The held digest
+is memory-only and dies with the pairing;
 the 4s/8s check-in cadence is untouched. An older phone quotes nothing
 and an older Mac ignores the quote: both get today's full payload.
 
@@ -305,6 +308,13 @@ whose plain size reaches the cap, not only its deflated wire, so anything
 still too large becomes the sealed `err` the phone words. Pinned by
 `test_phone_picture_budget.py`.
 An agent row may carry `message_queue`, the daemon's composed list of that session's waiting and undelivered messages, with at most an 80-character excerpt of the person's own message for three kinds and no id, digest, mark or source token (`docs/steering-queue.md`, *What the agent detail shows*).
+
+**A board card's `lead_label` rides both sealed doors** (the name of the Lead
+Agents tab following the card, `docs/chief-agent.md`), as an ordinary card
+field: it survives `phone_picture` and a changed name moves that card's digest
+alone. Nothing else of the coordinating record goes with it: no terminal
+handle, brief, session id or milestone mark, and nothing of what the Lead may
+press.
 
 ## `POST /api/upload` has its own body rule
 

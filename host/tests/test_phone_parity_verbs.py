@@ -571,6 +571,7 @@ def test_card_action_weight_is_byte_equal_on_the_phone_and_the_mac():
     assert phone == mac
     card = _read(PHONE / "CardDetailView.swift")
     assert "CardActionWeight.isPrimary(" in card
+    assert "working: card.beingWorked ?? false" in card
     assert "func weighted(_ verb: CardActionWeight.Verb) -> AlarmOutline" in card
     for verb in ("done", "start", "startHere", "refine", "fix", "reviewMerge", "answer", "delete"):
         assert f"weighted(.{verb})" in card, verb

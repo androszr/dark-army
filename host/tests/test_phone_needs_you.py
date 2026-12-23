@@ -65,8 +65,9 @@ def test_the_tab_draws_the_projected_decision_list():
 
 def test_the_dashboard_tab_is_first_in_the_bar_and_badged():
     """The Dashboard took Needs you's place in the bar on 6 Dec 2026 and
-    pushes the full list on its own stack; since 21 Dec 2026 the Chief tab is
-    first and carries the Needs you badge, and Fleet is no tab."""
+    pushes the full list on its own stack; since 22 Dec 2026 it is the first
+    tab, the Chief Agent's tab carries the Needs you badge, and Fleet is no
+    tab."""
     source = _read(APP)
     assert 'Label("Dashboard"' in source
     assert 'Label("Needs you"' not in source
@@ -75,20 +76,20 @@ def test_the_dashboard_tab_is_first_in_the_bar_and_badged():
     dashboard = _read(PHONE / "DashboardView.swift")
     assert "NeedsYouView(client: client)" in dashboard
     assert ".navigationDestination(isPresented: $showingInbox)" in dashboard
-    # The order is Chief, Dashboard, Board, Menu; Fleet is a Menu tile.
+    # The order is Dashboard, Chief Agent, Board, Menu; Fleet is a Menu tile.
     # Matched on the bare type name — the view took a `selection:` binding
     # when a resumed draft needed to bring its own tab forward.
     assert "TabView" in source
     body = source.split("TabView", 1)[1]
     order = [body.index(label) for label in (
-        "Label(ChiefAgent.tabLabel", 'Label("Dashboard"', 'Label("Board"', 'Label("Menu"')]
+        'Label("Dashboard"', "Label(ChiefAgent.tabLabel", 'Label("Board"', 'Label("Menu"')]
     assert order == sorted(order)
     assert 'Label("Fleet"' not in source
-    # The badge sits on the Chief tab, once.
+    # The badge sits on the Chief Agent's tab, once.
     assert source.count(".badge(client.needsYouCount)") == 1
     chief = body.index("Label(ChiefAgent.tabLabel")
     assert body.index(".badge(client.needsYouCount)") > chief
-    assert body.index(".badge(client.needsYouCount)") < body.index('Label("Dashboard"')
+    assert body.index(".badge(client.needsYouCount)") < body.index('Label("Board"')
 
 
 def test_agent_question_decodes_every_key_the_daemon_publishes():

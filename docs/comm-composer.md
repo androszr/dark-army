@@ -37,7 +37,9 @@ chips. Stop is the send button.
 field, or `@` after whitespace, raises a popover over the pill (raised fill,
 radius 10, hairline, up to 8 rows, mono 12 name and muted sans 11
 description, the selected row mint at 14%, footer "↑↓ choose · ⏎ insert ·
-esc"); ↑↓ move, ⏎ / Tab insert, Esc dismisses without stopping. Rows come
+esc"); ↑↓ move, ⏎ / Tab insert, Esc dismisses without stopping. In the Chief
+Agent's chat his phrases head the `/` list and are sent, not inserted
+(*The Chief Agent's quick commands*). Rows come
 from loopback `GET /api/comm/complete` through `DaemonClient.commComplete`
 (`docs/context-host.md`); the panel names the session, never a folder.
 Event `comm_completion_used {kind}`.
@@ -388,13 +390,28 @@ bubble | chat, ended: finished | stopped | barged | dismissed | replaced |
 expired | cancelled, cut, code, question, duration_seconds}`, never the words.
 What no test sees: sound out of the speakers and how fast it stops.
 
-## The Chief Agent's quick commands (21 Dec 2026)
+## The Chief Agent's quick commands open on "/" (22 Dec 2026)
 
-One scrolling row above his message box, never wrapped: **Status & next**
-first, then **Go**, **Fix it**, **Leads?** and **Lineup**. The row is
-`CommRules.chiefChips` (`(key, label, question)`), byte-pinned across the
-Mac and the phone and restated by the host's `chief.STATUS_LINE` and
-`chief.CHIEF_CHIPS` (`test_comm_rules.py`). Keys: `status`, `go`, `fix`,
+No row stands above his message box. Typing "/" in the box lists **Status &
+next** first, then **Go**, **Fix it**, **Leads?** and **Lineup**; letters
+after the slash narrow the list to the labels with a word starting with them
+("l" leaves Leads? and Lineup). The rule is `CommRules.phraseQuery(in:)`
+(the whole box must be that one word, so a pick never throws other words
+away) and `CommRules.chiefPhrases(matching:)`, over `CommRules.chiefChips`
+(`(key, label, question)`), byte-pinned across the Mac and the phone and
+restated by the host's `chief.STATUS_LINE` and `chief.CHIEF_CHIPS`
+(`test_comm_rules.py`). Picking one sends its line at once and empties the
+box; only his chat lists them.
+
+- **Mac.** The phrases join the `/` list above the commands, eight rows in
+  all (`CommComplete.merged`); a command typed in full stands above them.
+  Phrases and commands arrive together, and the footer reads "⏎ send" while
+  a phrase is selected.
+- **Phone.** A list floats over the chat with its bottom edge on the dock's
+  top edge (`CommView.phraseList`), so the chat does not move; a tap sends,
+  and staged photos stay staged. The phone has no command or file completion.
+
+Keys: `status`, `go`, `fix`,
 `leads`, `lineup`. Lines: Go "Proceed with your recommendation."; Fix it
 "Find the root cause of what I just showed you, fix it directly from here,
 then commit on main, rebuild and restart."; Leads? "Are any Lead Agents
@@ -410,7 +427,7 @@ is waiting on the person counts as running and also appears under what needs
 the person, so the two can differ by design.
 
 **The chat draws the label, not the line.** `CommRules.chipLabel(for:)`
-returns a button's label only for an exact match of its line (whitespace
+returns a phrase's label only for an exact match of its line (whitespace
 collapsed), so words the person typed are never relabelled. The person
 bubble and the echo, on the Mac (`MissionChatPane`) and the phone
 (`ChatPersonBubble(label:)`), draw it small; the full line still goes to
@@ -428,8 +445,8 @@ quoted word, so it waits for its own card).
 
 ## Chat cards
 
-A briefing, a question, a Lead's answer, a hand-off, a milestone and a report
-are each drawn as a card on the Mac (`ChatCardView.swift`) and the phone
+A briefing, a question, a Lead's answer, a hand-off, a milestone, a report and
+the board's work in hand (*Work in hand* below) are each drawn as a card on the Mac (`ChatCardView.swift`) and the phone
 (`ChatCardPhoneView.swift`). **The daemon reads the shape once**
 (`chat_cards.py`) and `/api/conversation` serves it as a turn's optional
 `shape`; neither client parses the words. A turn is recognised only by the
@@ -454,6 +471,11 @@ The words an agent receives do not change.
   Undo (`CommChat.AnswerHold`, one shared `ChatAnswerHold` per client, so
   hiding the panel or changing tabs cancels nothing; quitting inside the hold
   sends nothing, and the phone sends at once when it leaves the foreground).
+  A button and a plain option draw the name over its explanation, whole; only
+  the first option, which wears the tag, drops "(recommended)" or a leading
+  "Recommended:" from its words (`CommChat.optionLabel`). A briefing row the
+  daemon marked `options_cut` says, under its plain options, that the whole
+  text is in the asker's own chat.
   With no button the options are plain text: under "Answer this in the question
   queue" when it waits there but cannot be answered from the card (several
   parts, no options, two alike), else under "Not waiting in your question
@@ -479,3 +501,60 @@ exactly one board card has that title and project. Presses are
 `comm_card_action` / `phone_comm_card_action`. Pinned by `test_chat_cards.py`,
 `test_chat_cards_swift.py` and `ChatCardTests.swift`. What no test sees:
 whether the cards read at a glance.
+
+### Work in hand
+
+One card saying what is in progress and what is in the queue, filled by Dark
+Army from its own board, so no agent writes the list.
+
+**The mark.** `<!-- dark-army:work -->` alone on a line, outside a code fence
+(`work_mark.py`), in a reply of the Chief Agent's chat or a Claude Lead tab;
+never Support Agents, a helper or a card session. Both briefs ask for it, so
+he must be reopened once after an update. The shape is `kind: work` with
+`above` (the reply without the mark); a question in the same reply wins, then
+this, then a report. In `last_text` the mark reads "Work in hand".
+
+**The body** (`work_in_hand.compose`, pure; facts read on the loop by
+`daemon_work.py`, composed in the page's executor hop):
+
+- **Needs you:** Bearings' "Needs your call" list (`bearings.call_entries`),
+  5 rows then "+N more".
+- **Building:** In progress cards with a live run, place holders first. The
+  step is `building` (`bc-implementer`), `fixing` (this session's newest
+  report is a repair or a block), `checking` (verifier, auditor, reviewers),
+  `needs`, or nothing.
+- **Merge line:** per project, the running one first, then by place.
+- **Queue:** drain order, each card once under the unmet card it waits for,
+  5 rows in all; `unblocks N` counts only cards that one alone holds. With
+  nothing unmet and the project full it is "Waits for a free slot", last.
+- **Ready to queue:** planned Backlog cards, not queued, followed by a Lead or
+  refused a Start by a full queue (`_queue_wanted`, memory only), 3 rows.
+- **Being planned:** 4 rows, who and no time.
+- **Unreadable:** before the first board read, or with the store unavailable,
+  the body only says the board cannot be read: no counts, no event.
+- **Empty:** "All N slots free" with one project, and the last merge the diary
+  holds.
+
+A followed card is one the board names a Lead for (`_compose_card_leads`), by
+that name. Names are whole, no drawn string is an id, the project is named only when two
+appear, places are counted only for one project, and the body is at most
+24,000 bytes (rows go into "+N more", counts stay). `rev` hashes all but the reading time.
+
+**The page.** `work=<rev|0>` asks for `work: {rev, at}` (`at` floored to the
+minute), with `body` when the revision differs. The first read of the newest
+mark within two minutes of its turn notes the counts in memory (200 marks) as
+`shape.counts`, and sends `work_card_placed`. **Every client gets the turn's
+`text` replaced:** the newest mark by dated plain words with the names, an
+older one by "Work in hand, as of HH:MM. The newest is below.", for an app
+that draws no card, copy and reading aloud.
+
+**Drawing** (`WorkInHand.swift`, byte-equal on both apps;
+`WorkInHandCard.swift` on each). Live, with its dot, only for the chat's last
+mark while the reading is at most two minutes old and the link is not known to
+be down; else "As of HH:MM". An older card folds to header, "As of HH:MM · see
+the newest below" and its noted counts. Its presses are Open, Answer and Open
+the board; Answer on a queue item unfolds the question card's box under the
+row (`chief_queue_answer`, held with Undo, keyed by the item), otherwise it
+opens the card or session. Presses are counted as card kind `work`. The phone
+holds the body in memory only. Pinned by `test_work_in_hand.py`,
+`test_work_in_hand_swift.py` and `WorkInHandCardTests.swift` on both apps.

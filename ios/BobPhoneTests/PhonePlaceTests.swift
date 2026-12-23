@@ -127,6 +127,7 @@ final class PhonePlaceTests: XCTestCase {
         XCTAssertEqual(place.push, "")
         XCTAssertEqual(place.trail, [])
         XCTAssertEqual(place.menuSection, "")
+        XCTAssertEqual(place.magpieLink, "")
     }
 
     func testANewerFileWithUnknownKeysDecodes() throws {
@@ -220,6 +221,71 @@ final class PhonePlaceTests: XCTestCase {
         // open, which takes the agent's remembered page, else Main.
         XCTAssertEqual(orphan?.agentScreen, "")
         XCTAssertNil(store.takeOrphanDraft(for: "agent/s1"))
+    }
+
+    // --- the typed Magpie link ------------------------------------------------
+
+    private let link = "https://x.example/typed"
+
+    /// A store that typed `link` and flushed it, the way the app composes.
+    private func storeWithATypedLink(_ dir: URL) -> PhonePlaceStore {
+        let store = PhonePlaceStore(directory: dir)
+        store.adopt(identity: identity)
+        store.magpieLink = link
+        let saved = fixture()
+        store.compose = { [weak store] in
+            var place = saved
+            place.magpieLink = store?.magpieLink ?? ""
+            return place
+        }
+        store.flushNow()
+        return store
+    }
+
+    private func relaunched(_ dir: URL) -> PhonePlaceStore {
+        let store = PhonePlaceStore(directory: dir)
+        store.load()
+        store.adopt(identity: identity)
+        store.arm()
+        return store
+    }
+
+    func testTheTypedLinkRoundTripsThroughTheFile() {
+        let dir = folder()
+        _ = storeWithATypedLink(dir)
+        XCTAssertEqual(relaunched(dir).magpieLink, link)
+    }
+
+    func testTheTypedLinkSurvivesSetAside() {
+        let dir = folder()
+        _ = storeWithATypedLink(dir)
+        let again = relaunched(dir)
+        again.setAside()
+        XCTAssertNil(again.take())
+        XCTAssertEqual(again.magpieLink, link)
+    }
+
+    func testForgetDropsTheTypedLink() {
+        let dir = folder()
+        let store = storeWithATypedLink(dir)
+        store.forget()
+        XCTAssertEqual(store.magpieLink, "")
+        XCTAssertEqual(relaunched(dir).magpieLink, "")
+    }
+
+    func testAnotherPairingDropsTheTypedLink() {
+        let other = String(repeating: "cd", count: 32)
+        // Changed while the app is running.
+        let live = storeWithATypedLink(folder())
+        live.adopt(identity: other)
+        XCTAssertEqual(live.magpieLink, "")
+        // Read from a file another pairing saved.
+        let dir = folder()
+        _ = storeWithATypedLink(dir)
+        let again = PhonePlaceStore(directory: dir)
+        again.load()
+        again.adopt(identity: other)
+        XCTAssertEqual(again.magpieLink, "")
     }
 
     // --- the page each agent was left on ---------------------------------------
