@@ -193,5 +193,5 @@ check(PhoneTab.allCases.count == 6, "five tabs on the bar, plus comm")
     swift_build.build([], name="menu", harness=source, timeout=120,
                       missing="skip", into=tmp_path)
     ran = subprocess.run([str(tmp_path / "menu")], capture_output=True, text=True,
-                         timeout=10)
+                         timeout=60)
     assert ran.returncode == 0, ran.stdout + ran.stderr

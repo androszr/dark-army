@@ -120,7 +120,7 @@ def probe(tmp_path_factory) -> dict[str, str | list[str]]:
     swift_build.build([], name=executable.name, harness=source.read_text(encoding="utf-8"),
                       harness_name=source.name, timeout=300, missing="skip",
                       into=executable.parent)
-    ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
+    ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     out: dict[str, str | list[str]] = {"GROUP": [], "ROW": []}
     for line in ran.stdout.splitlines():

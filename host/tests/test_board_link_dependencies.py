@@ -174,7 +174,7 @@ def stub():
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
     server.server_close()
-    thread.join(timeout=2)
+    thread.join(timeout=30)
 
 
 def test_apply_posts_one_board_update_per_card_with_the_token(

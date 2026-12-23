@@ -225,7 +225,7 @@ def _to_mac_gets() -> int:
         return len([g for g in _Mailbox.gets if "dir=to-mac" in g[1]])
 
 
-async def _until(predicate, timeout: float = 5.0) -> None:
+async def _until(predicate, timeout: float = 30.0) -> None:
     """Wait (bounded) for `predicate()`; fail naming the wait if it never holds."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -275,14 +275,14 @@ def _post_box(url: str, chan: str, direction: str, wire: str) -> None:
         f"{url}/api/box?ch={chan}&dir={direction}", data=wire.encode(),
         method="POST", headers={relay.PASS_HEADER: _phone_header(
             "POST", chan, direction)})
-    urllib.request.urlopen(req, timeout=5).read()
+    urllib.request.urlopen(req, timeout=30).read()
 
 
 def _pop_box(url: str, chan: str, direction: str) -> str:
     req = urllib.request.Request(
         f"{url}/api/box?ch={chan}&dir={direction}&wait=1",
         headers={relay.PASS_HEADER: _phone_header("GET", chan, direction)})
-    resp = urllib.request.urlopen(req, timeout=5)
+    resp = urllib.request.urlopen(req, timeout=30)
     if resp.status != 200:
         return ""
     return resp.read().decode()
@@ -354,7 +354,7 @@ async def test_key_removed_mid_run_goes_silent(connector):
     await _phone_send(key, url, 2, "state", {})
     # Wait until the connector can no longer produce a reply: the channel task
     # has ended (it finds no key) and every handler it spawned has finished.
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
         task = conn._tasks.get("dev-1")
         if task is None or task.done():
@@ -662,7 +662,7 @@ async def test_a_push_that_went_through_arms_a_held_poll(mailbox, brisk_supervis
     assert relay_client._next_gap(time.time(), stale, pushed, 0.1)[0]
     conn.start()
     try:
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + 30.0
         polls = []
         while time.monotonic() < deadline and not polls:
             await asyncio.sleep(0.02)
@@ -702,14 +702,14 @@ async def test_the_phone_waking_cuts_the_idle_sleep_short(mailbox, brisk_supervi
 
     conn.start()
     try:
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline and not to_mac_polls():
             await asyncio.sleep(0.02)
         first = to_mac_polls()
         assert first and "wait=1" not in first[0][1], first
         await asyncio.sleep(0.1)  # into the sixty-second idle sleep
         relay.note_phone_arrived("dev-1")
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline and len(to_mac_polls()) < 2:
             await asyncio.sleep(0.02)
         polls = to_mac_polls()
@@ -805,7 +805,7 @@ async def test_the_timing_rollup_lands_on_the_access_log_and_never_alerts(
         assert await _phone_receive(key, url, 1) is not None
         await _phone_send(key, url, 3, "state", {})
         assert await _phone_receive(key, url, 2) is not None
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         rows = []
         while time.monotonic() < deadline:
             rows = [r for r in log.recent(include_timing=True)

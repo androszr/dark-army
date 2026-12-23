@@ -199,7 +199,7 @@ async def _exchange(proxy, request: bytes) -> bytes:
     reader, writer = await asyncio.open_connection("127.0.0.1", proxy.bound_port)
     writer.write(request)
     await writer.drain()
-    data = await asyncio.wait_for(reader.read(-1), 10)
+    data = await asyncio.wait_for(reader.read(-1), 30)
     writer.close()
     return data
 

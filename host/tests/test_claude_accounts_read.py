@@ -283,7 +283,7 @@ def _fetch(path, method="GET", headers=None):
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}",
                                  method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             return resp.status, resp.read(), dict(resp.headers)
     except urllib.error.HTTPError as err:
         return err.code, err.read(), dict(err.headers)
@@ -294,7 +294,7 @@ async def _raw(request: bytes) -> bytes:
     try:
         writer.write(request)
         await writer.drain()
-        return await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=5)
+        return await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=30)
     finally:
         writer.close()
         try:

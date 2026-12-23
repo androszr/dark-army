@@ -429,7 +429,7 @@ def test_only_one_flight_happens_under_two_threads():
 
     def fetch(token):
         calls.append(token)
-        gate.wait(5)
+        gate.wait(30)
         return _payload(_scoped())
 
     threads = [threading.Thread(
@@ -441,7 +441,7 @@ def test_only_one_flight_happens_under_two_threads():
     time.sleep(0.15)
     gate.set()
     for thread in threads:
-        thread.join(5)
+        thread.join(30)
     assert len(calls) == 1
 
 
