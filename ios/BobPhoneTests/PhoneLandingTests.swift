@@ -1,0 +1,98 @@
+import XCTest
+@testable import BobPhone
+
+/// Every outside entrance opens its page (`PhoneLanding`, the one table).
+final class PhoneLandingTests: XCTestCase {
+    private typealias Spot = PhoneLanding.Spot
+    private let sections = Set(MenuSection.allCases.map(\.rawValue))
+
+    private func link(_ word: String) -> Spot? { PhoneLanding.link(word, sections: sections) }
+
+    private func place(_ tab: String, _ section: String = "", _ push: String = "",
+                       _ host: String = "") -> Spot {
+        PhoneLanding.place(tab: tab, section: section, push: push, menuHost: host,
+                           sections: sections)
+    }
+
+    func testEachWordLandsOnItsPage() {
+        for word in ["dashboard", "needs", "review"] {
+            XCTAssertEqual(link(word), Spot(tab: "dashboard"), word)
+        }
+        XCTAssertEqual(link("chief"), Spot(tab: "chief"))
+        XCTAssertEqual(link("board"), Spot(tab: "board"))
+        XCTAssertEqual(link("search"), Spot(tab: "search"))
+        XCTAssertEqual(link("worktrees"), Spot(tab: "board"))
+        XCTAssertEqual(link("compose"), Spot(tab: "board", composer: true))
+        XCTAssertEqual(link("fleet"), Spot(tab: "fleet"))
+        XCTAssertEqual(link("usage"), Spot(tab: "dashboard", usage: true))
+        XCTAssertEqual(link("menu"), Spot(tab: "dashboard", menu: true))
+        XCTAssertEqual(link("comm"), Spot(tab: nil, menu: true, section: "comm"))
+        XCTAssertNil(link("nonsense"))
+        XCTAssertNil(link(""))
+    }
+
+    /// A word with no row fails: every tab, section and push route has one.
+    func testEveryKnownWordHasARow() {
+        for tab in PhoneTab.allCases { XCTAssertNotNil(link(tab.rawValue), tab.rawValue) }
+        for section in MenuSection.allCases {
+            let spot = link(section.rawValue)
+            XCTAssertNotNil(spot, section.rawValue)
+            if section != .fleet && section != .usage {
+                XCTAssertEqual(spot, Spot(tab: nil, menu: true, section: section.rawValue))
+            }
+        }
+        for word in PushRoute.words { XCTAssertNotNil(link(word), word) }
+    }
+
+    /// The links the widgets, controls and Lock Screen card build, each with
+    /// its `from=` tag.
+    func testEveryOutsideLinkHasARow() throws {
+        let links: [URL] = [
+            FleetLinks.chiefTalkURL, FleetLinks.chiefTalkWidgetURL, FleetLinks.chiefQueueURL,
+            FleetLinks.needsYouURL, FleetLinks.newCardURL, FleetLinks.boardURL,
+            FleetLinks.fleetURL,
+            try XCTUnwrap(FleetLinks.agent("s-1", from: .liveActivity)),
+            try XCTUnwrap(FleetLinks.review("r-1", from: .widget)),
+        ]
+        for url in links {
+            XCTAssertNotNil(link(url.host ?? ""), url.absoluteString)
+        }
+    }
+
+    func testTheSavedPlace() {
+        XCTAssertEqual(place("menu", "plans", "", "board"),
+                       Spot(tab: "board", menu: true, section: "plans"))
+        XCTAssertEqual(place("menu", "plans"),
+                       Spot(tab: "dashboard", menu: true, section: "plans"))
+        XCTAssertEqual(place("menu"), Spot(tab: "dashboard", menu: true))
+        XCTAssertEqual(place("menu", "fleet", "", "board"), Spot(tab: "fleet"))
+        XCTAssertEqual(place("menu", "usage"), Spot(tab: "dashboard", menu: true))
+        XCTAssertEqual(place("comm"), Spot(tab: "dashboard", menu: true, section: "comm"))
+        for tab in ["dashboard", "chief", "board", "fleet", "search"] {
+            XCTAssertEqual(place(tab), Spot(tab: tab), tab)
+        }
+        XCTAssertEqual(place("needs"), Spot(tab: "dashboard"))
+        XCTAssertEqual(place("worktrees"), Spot(tab: "board"))
+        XCTAssertEqual(place(""), Spot(tab: PhoneTab.launch.rawValue))
+        XCTAssertEqual(place("nonsense"), Spot(tab: PhoneTab.launch.rawValue))
+    }
+
+    func testAnOldProfilePushOpensSettingsInTheMenu() {
+        XCTAssertEqual(place("board", "", "profile"),
+                       Spot(tab: "board", menu: true, settings: true))
+        XCTAssertEqual(place("menu", "", "profile", "chief"),
+                       Spot(tab: "chief", menu: true, settings: true))
+        XCTAssertEqual(place("menu", "", "profile"),
+                       Spot(tab: "dashboard", menu: true, settings: true))
+    }
+
+    /// A draft must be stamped with a tab that has a root, or it never reopens.
+    func testAComposerDraftAlwaysFindsARoot() {
+        for tab in ["dashboard", "chief", "board", "fleet"] {
+            XCTAssertEqual(PhoneLanding.composerTab(tab), tab)
+        }
+        for tab in ["menu", "comm", "search", "plans", "", "nonsense"] {
+            XCTAssertEqual(PhoneLanding.composerTab(tab), "dashboard", tab)
+        }
+    }
+}

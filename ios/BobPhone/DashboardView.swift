@@ -29,7 +29,8 @@ enum DashboardRules {
     /// Prep → Backlog → In progress → Done → Deploy, the panel's sentences.
     /// `working` is the fleet's working sessions: with no card running they
     /// are work off the board, not an idle pipeline.
-    static func stages(counts: [String: Int], working: Int, deploy: Int = 0) -> [Stage] {
+    static func stages(counts: [String: Int], working: Int, deploy: Int = 0,
+                       queued: Int = 0) -> [Stage] {
         func value(_ column: String) -> Int {
             if column == "backlog" { return counts["backlog"] ?? counts["ready"] ?? 0 }
             return counts[column] ?? 0
@@ -53,7 +54,8 @@ enum DashboardRules {
             Stage(column: "prep", name: "Prep", count: prep, warn: false,
                   note: "to refine into a plan"),
             Stage(column: "backlog", name: "Backlog", count: backlog, warn: false,
-                  note: "planned, ready to START"),
+                  note: queued > 0 ? "planned, \(queued) of them queued"
+                                  : "planned, ready to START"),
             Stage(column: "in_progress", name: "In progress", count: running,
                   warn: inProgress.warn, note: inProgress.note),
             Stage(column: "done", name: "Done", count: done, warn: done > 0,
@@ -203,10 +205,6 @@ struct DashboardView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
-    /// The tab root's identity bar, drawn as this page's first row so it
-    /// scrolls away with the page instead of pinning over it.
-    @Environment(\.phoneScrollingBrandBar) private var brandBar
-
     /// The full Needs you list, pushed on this tab.
     @State private var showingInbox = false
     /// "show all" pressed on the resources box.
@@ -229,8 +227,6 @@ struct DashboardView: View {
         let live = liveRows
         let shownLive = live.filter { DashboardRules.inScope($0.agent.project, chosen: chosen) }
         ScrollView {
-          VStack(spacing: 0) {
-            if let brandBar { brandBar }
             VStack(alignment: .leading, spacing: 14) {
                 // A speed-up is on (`docs/speed-up.md`): the Mac's line,
                 // verbatim, and a Stop. Absent when none is.
@@ -263,7 +259,6 @@ struct DashboardView: View {
             // centres it, so one row too wide for the phone pushed the whole
             // page off the left edge and left a gap on the right.
             .containerRelativeFrame(.horizontal, alignment: .leading)
-          }
         }
         // A wider frame once must not leave a sideways offset behind.
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -577,8 +572,12 @@ struct DashboardView: View {
             counts = board.counts.isEmpty
                 ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts
         }
+        let queued = board.cards.filter {
+            $0.isQueued && $0.column == "backlog"
+                && (!narrowed || DashboardRules.inScope($0.project, chosen: chosen))
+        }.count
         return DashboardRules.stages(counts: counts, working: workingCount(shownLive),
-                                     deploy: deployed)
+                                     deploy: deployed, queued: queued)
     }
 
     // MARK: - the Map

@@ -406,11 +406,22 @@ def underway(snapshot, cards, skip_sessions=()) -> list[dict]:
 
 
 def coming_next(cards) -> list[dict]:
-    """Backlog in board order. Prep is not next: it has no plan."""
+    """Queued cards first, by project and place in line (`queue_place`), then
+    the rest of Backlog in board order. A queued scout is stored in Prep and is
+    listed with the queued; any other Prep card has no plan and is not next. A
+    queued card without a place sorts as Backlog order has it."""
+    rows = _card_list(cards)
+    queued = sorted(
+        (c for c in rows
+         if str(c.get("queue_state") or "") == "queued"
+         and str(c.get("column_name") or "") in ("backlog", "prep")
+         and c.get("queue_place")),
+        key=lambda c: (str(c.get("project") or ""), int(c["queue_place"])))
+    placed = {id(c) for c in queued}
+    rest = [c for c in rows if id(c) not in placed
+            and str(c.get("column_name") or "") == "backlog"]
     out = []
-    for card in _card_list(cards):
-        if str(card.get("column_name") or "") != "backlog":
-            continue
+    for card in queued + rest:
         title = str(card.get("title") or "").strip() or "a card"
         project = str(card.get("project") or "")
         text = f"{title}{_in(project)}"

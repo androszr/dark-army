@@ -20,6 +20,8 @@ from tests import swift_build
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FACE = ROOT / "ios" / "BobPhoneNotification" / "NotificationFace.swift"
+FACE_FILE = ROOT / "ios" / "Shared" / "FaceFile.swift"
+STAFF = ["alpha", "bravo", "charlie", "delta", "chief"]
 SERVICE = ROOT / "ios" / "BobPhoneNotification" / "NotificationService.swift"
 
 HARNESS = r'''
@@ -33,7 +35,7 @@ let data = FileHandle.standardInput.readDataToEndOfFile()
 let cases = try! JSONDecoder().decode([Case].self, from: data)
 let dir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 for c in cases {
-    if let url = NotificationFace.portraitURL(portraitsDirectory: dir, slug: c.slug) {
+    if let url = NotificationFace.portraitURL(directory: dir, slug: c.slug) {
         let parent = url.deletingLastPathComponent().standardizedFileURL.path
         let root = dir.standardizedFileURL.path
         let inside = parent == root ? "inside" : "escaped"
@@ -48,7 +50,7 @@ for c in cases {
 @pytest.fixture(scope="module")
 def face_bin(tmp_path_factory):
     folder = tmp_path_factory.mktemp("notification-face")
-    return swift_build.build([FACE], name="notification-face", harness=HARNESS,
+    return swift_build.build([FACE, FACE_FILE], name="notification-face", harness=HARNESS,
                              timeout=180, missing="fail", into=folder)
 
 
@@ -83,6 +85,22 @@ def test_ptys_resolves_inside_the_portraits_directory_and_a_climb_does_not(face_
     ]
 
 
+def test_the_five_staff_faces_resolve_inside_the_brand_directory(face_bin, tmp_path):
+    """Their files are named by the shared rule, so a climb or a portrait
+    name in the brand folder resolves to nothing."""
+    brand = tmp_path / "brand"
+    brand.mkdir()
+    for slug in STAFF:
+        name = "chief-agent" if slug == "chief" else f"lead-{slug}"
+        (brand / f"{name}.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    rows = _rows(face_bin, brand, STAFF + ["mrrobot", "../chief", "lead-alpha"])
+    assert rows == [
+        "HIT lead-alpha.png inside", "HIT lead-bravo.png inside",
+        "HIT lead-charlie.png inside", "HIT lead-delta.png inside",
+        "HIT chief-agent.png inside", "MISS", "MISS", "MISS",
+    ]
+
+
 def test_the_extension_imports_neither_swiftui_nor_cast():
     face = FACE.read_text()
     service = SERVICE.read_text()
@@ -113,7 +131,7 @@ def test_new_art_under_a_kept_slug_is_a_new_sender(tmp_path):
     survived the recast (captcha, sawa, …) with new art must therefore
     reach iOS as a different sender: the identity carries a fingerprint of
     the portrait's bytes, stable for the same art, new for new art."""
-    binary = swift_build.build([FACE], name="sender", harness=SENDER_HARNESS,
+    binary = swift_build.build([FACE, FACE_FILE], name="sender", harness=SENDER_HARNESS,
                                timeout=180, missing="fail", into=tmp_path)
     same, again, changed, other = subprocess.run(
         [str(binary)], capture_output=True, text=True, timeout=30,

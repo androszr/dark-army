@@ -26,7 +26,7 @@ final class DashboardRulesTests: XCTestCase {
         let links: [(String, PhoneTab)] = [
             ("needs", .dashboard), ("review", .dashboard), ("worktrees", .board),
             ("scouting", .menu), ("chief", .chief), ("chief?talk=1", .chief),
-            ("board", .board), ("usage", .menu),
+            ("board", .board), ("usage", .dashboard), ("fleet", .fleet),
         ]
         for (link, tab) in links {
             router.open(try XCTUnwrap(URL(string: "bobphone://" + link)))
@@ -37,6 +37,15 @@ final class DashboardRulesTests: XCTestCase {
     func testTheChiefAgentsIconIsABriefcaseThatExists() {
         XCTAssertEqual(ChiefAgent.tabSymbol, "briefcase")
         XCTAssertNotNil(UIImage(systemName: ChiefAgent.tabSymbol))
+    }
+
+    func testBacklogSaysHowManyOfItsCardsAreQueued() {
+        let note = { (queued: Int) in
+            DashboardRules.stages(counts: ["backlog": 9], working: 0, queued: queued)
+                .first { $0.column == "backlog" }?.note
+        }
+        XCTAssertEqual(note(8), "planned, 8 of them queued")
+        XCTAssertEqual(note(0), "planned, ready to START")
     }
 
     func testThePipelineSaysWhyInProgressIsEmpty() {

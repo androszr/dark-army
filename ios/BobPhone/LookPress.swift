@@ -114,6 +114,8 @@ struct LookAsk: Identifiable {
 private struct LookAskSheet: View {
     let ask: LookAsk
     let close: () -> Void
+    /// The content's own height, which the sheet opens at.
+    @State private var height: CGFloat = 0
 
     var body: some View {
         ScrollView {
@@ -141,7 +143,10 @@ private struct LookAskSheet: View {
             .padding(.horizontal, Look.Size.edge)
             .padding(.top, 28)
             .padding(.bottom, Look.Size.edge)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .lookSheet(fitted: height > 0 ? height : nil)
     }
 }
 
@@ -154,7 +159,6 @@ private struct LookAskModifier: ViewModifier {
         // Swiping the sheet away clears the question, which means keep.
         content.sheet(item: $ask) { question in
             LookAskSheet(ask: question) { ask = nil }
-                .lookSheet()
                 .environment(\.lookOptions, options)
                 .environment(\.colorScheme, scheme)
                 .preferredColorScheme(scheme)

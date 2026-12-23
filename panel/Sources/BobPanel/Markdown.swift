@@ -638,6 +638,13 @@ struct MarkdownText: View, Equatable {
     /// Called when an agent banner's monitor is opened, with what the chat
     /// knew of its helper (never part of equality).
     var onOpenBanner: ((AgentBanner.Live) -> Void)? = nil
+    /// A chat's names for its codes, put into the parsed words (`CommChat.named`).
+    @Environment(\.markdownNaming) private var naming
+
+    private func words(_ text: String) -> AttributedString {
+        let parsed = Markdown.inline(text)
+        return naming?.apply(parsed) ?? parsed
+    }
 
     private func face(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         mono ? Theme.mono(size, weight: weight)
@@ -669,11 +676,11 @@ struct MarkdownText: View, Equatable {
     private func view(for block: Markdown.Block) -> some View {
         switch block.kind {
         case .heading(let level):
-            Text(Markdown.inline(block.text))
+            Text(words(block.text))
                 .font(face(headingSize(level), level <= 2 ? .bold : .semibold))
                 .padding(.top, level <= 2 ? 4 : 1)
         case .paragraph(let indent):
-            Text(Markdown.inline(block.text))
+            Text(words(block.text))
                 .font(face(base))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, CGFloat(indent) * 14)
@@ -683,7 +690,7 @@ struct MarkdownText: View, Equatable {
                     .font(face(base))
                     .foregroundStyle(Theme.muted)
                     .monospacedDigit()
-                Text(Markdown.inline(block.text))
+                Text(words(block.text))
                     .font(face(base))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -713,7 +720,7 @@ struct MarkdownText: View, Equatable {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
                         let align = column < alignments.count ? alignments[column] : .leading
-                        Text(Markdown.inline(cell))
+                        Text(words(cell))
                             .font(face(base - 0.5, index == 0 ? .semibold : .regular))
                             .monospacedDigit(align == .trailing)
                             .multilineTextAlignment(align.text)
@@ -737,7 +744,7 @@ struct MarkdownText: View, Equatable {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(Theme.muted.opacity(0.45))
                     .frame(width: 2)
-                Text(Markdown.inline(block.text))
+                Text(words(block.text))
                     .font(face(base))
                     .foregroundStyle(Theme.muted)
             }
@@ -754,6 +761,27 @@ struct MarkdownText: View, Equatable {
         case 3: return base + 1.5
         default: return base + 0.5
         }
+    }
+}
+
+/// A chat's way of putting names into parsed words. Equal by `key` (what it
+/// names), so a new closure on each pass does not read as a change.
+struct MarkdownNaming: Equatable {
+    let key: String
+    let apply: (AttributedString) -> AttributedString
+
+    static func == (a: MarkdownNaming, b: MarkdownNaming) -> Bool { a.key == b.key }
+}
+
+private struct MarkdownNamingKey: EnvironmentKey {
+    static let defaultValue: MarkdownNaming? = nil
+}
+
+extension EnvironmentValues {
+    /// Nil everywhere but a chat.
+    var markdownNaming: MarkdownNaming? {
+        get { self[MarkdownNamingKey.self] }
+        set { self[MarkdownNamingKey.self] = newValue }
     }
 }
 

@@ -71,7 +71,7 @@ REFLOW = (
     "UsageView.swift",
     "PipelineView.swift",
     "RecentlyView.swift",
-    "BrandBar.swift",
+    "LookBars.swift",
     "FleetView.swift",
     "BoardView.swift",
     "AgentDetailView.swift",
@@ -518,15 +518,11 @@ def test_the_element_replacement_sits_where_the_press_survives():
 
 
 def test_glyph_buttons_speak():
-    """▲, ▼ and × are silent symbols. `label` is not optional on purpose."""
-    text = _read(PHONE / "PipelineView.swift")
-    signature = _member(text, "private func controlButton(")
-    assert "label: String" in signature
-    assert ".accessibilityLabel(label)" in signature
-    calls = re.findall(r'controlButton\("[^"]+",\s*label:\s*"([^"]*)"', text)
-    assert len(calls) >= 3, f"only {len(calls)} labelled call sites"
-    for label in calls:
-        assert label.strip(), "a control button was passed an empty name"
+    """The queue line's one glyph button names its card: a screen reader
+    reading unnamed buttons in a row is what this exists to stop."""
+    text = _read(PHONE / "BoardQueueGroup.swift")
+    menu = _member(text, "private func menu(_ card: BoardCard")
+    assert '.accessibilityLabel("Move \\(title) in the queue")' in menu
 
 
 # --- every row speaks as one sentence -------------------------------------------

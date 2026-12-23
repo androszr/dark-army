@@ -43,7 +43,9 @@ prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages
 navigation and leaves a ‹ at the bar's leading edge
 (`BrandBarRules.showsBackToDashboard`). The wide pane stays mounted beneath
 (opacity 0, no hits, no VoiceOver); long form `docs/panel-window-contract.md`.
-Two Claude accounts draw one limits run each (`UsageAccountRules`). Page
+Two Claude accounts draw one limits run each (`UsageAccountRules`;
+`docs/transport-contract.md`, *Usage bars name their account, never its
+email*). Page
 links: `PageCopies.swift`, `docs/launch-accounts.md`.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
@@ -139,43 +141,11 @@ empties and the pty's width goes to the phone; returning re-attaches, and
 `Screen.paint()` opens every connection, so leaving loses nothing. `alerts.py` re-arms this session's banners while Details shows,
 because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
 (`docs/panel-window-contract.md`).
-**The pane is one socket, not
-requests** (`terminal_stream.py`, `TerminalStream.swift`): `GET
-/api/terminal/stream?session=` with the write token is answered `200` and
-held open as a framed stream both ways — `D` bytes / `X` exit / `E` refusal
-down, `I` keys / `S` size up, `kind + u32 length + payload`. The opening
-paint is `Screen.paint()` — the emulator's own drawing, scrollback and DEC
-modes included — **never the raw ring**, which starts mid-sequence — as
-**one or more `D` frames** under `PAINT_CHUNK_BYTES` / the codec's
-`max_plain`, so a picture past `MAX_FRAME_BYTES` arrives whole; a send
-failing for anything but a hang-up logs and sends
-`STREAM_SEND_FAILED_REFUSAL`, held by `TerminalNoteHold`. Keys go up in
-order with no drain wait and **no permission-prompt refusal** (the dialog
-is on this screen; the phone's line route keeps every refusal). SwiftTerm
-is fed straight from the socket, never through `@State` (hidden, it buffers
-in `HiddenTerminalBuffer`), and owns the pty size (`sizeChanged`, debounced; a repeated size is not sent). The look is VS
-Code's Dark Modern (`TerminalLook`; *The hosted terminal wears the cyber cursor*,
-`docs/panel-window-contract.md`). The emulator parses on *read*
-(`Screen.defer`, `LAG_SYNC_BYTES`) — the loop's pty reader parses nothing
-— and the broker carries bytes as `b64`, so the two counters agree across a split. **The phone draws the same emulator** (SwiftTerm in
-`ios/BobPhone/TerminalPane.swift`): at home on the same stream, sealed
-per frame on the phone door (`POST /api/terminal/stream`, `SealedCodec`,
-a kind on `_home_open` and never an action); away fed by the sealed
-`terminal` read's `since_bytes` leg — bounded by `TERMINAL_POLL_RAW_BYTES`
-with `data_more`, the paint on `-1` or a fallen-off cursor too
-(`_terminal_paint_tail` holds the rest), `grid=0` skipping the rows — and
-typing raw `bytes` on `terminal_input`
-under the desk's rules. **The width has one owner at a time**: the Mac
-while the pane is showing the session (`_panel_focused_sessions()`, whose
-one input is the pane's own `panel_terminal` heartbeat — it states the
-session id only while the panel can be seen, so nothing is anded onto
-it), the
-phone once it is not (`terminal_phone_resize`, the hand-back
-`_panel_pane_size`).
-`terminal_stream_supported` on `_pipeline_writable()` is the marker; long
-form `docs/transport-contract.md`, `docs/phone-contract.md`. Pinned by
-`test_terminal_socket.py`,
-`test_terminal_stream.py` and `test_phone_terminal.py`. The table is three
+**The pane is one framed socket, not requests** (`TerminalStream.swift`):
+the opening paint is `Screen.paint()`, **never the raw ring**, and **the
+width has one owner at a time**, the Mac while its pane shows the session,
+else the phone; sealed on the phone door, never an action. In full: `docs/transport-contract.md`, *The panel's terminal
+pane is one socket*. The table is three
 `processBand`s — Active, Recently finished, Abandoned — each a `PanelSection`
 under the shared `SectionHeader` with its own count and fold, in a 7.5-row
 viewport, absent rather than empty. **The viewport is measured, not
@@ -249,15 +219,14 @@ History at once. Folds are cached on report and filters
 (the unfolded line, the once-per-visit count), never the client, and a held
 answer shows while re-read (`historyHeld` / `insightsHeld`, 10 min; daemon
 30 s); fetched on open and on a range or project change, never on SSE
-(`HistoryView` runs `loadHistory` and `loadInsights` together). `Insights` is byte-pinned with the phone's copy from `enum Insights {`
-down (`test_insights_pin.py`; the models decode through `c.value` / `c.maybe`
-only); events `history_viewed`, `history_range_changed`,
+(`HistoryView` runs `loadHistory` and `loadInsights` together). `Insights` is byte-pinned to the phone's from `enum Insights {`
+down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`); events `history_viewed`, `history_range_changed`,
 `history_finding_pressed`. `GET /api/lifecycle`
-stays, undrawn. The phone's History is the week and its limit pressure, folded by
+stays, undrawn. The phone's History (week, limit pressure) folds by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). `PrepareClock` (the setup step's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
-session's record through `SessionRecord.swift`. Every rail section — Active, Recently
-finished, Abandoned — folds through the one `SectionHeader`
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `LookRules` too (`test_mac_look.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
+session's record through `SessionRecord.swift`. All rail sections (Active, Recently
+finished, Abandoned) fold through one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project
 headings in `projectNameOrder` (`Other` last), a heading drawn **only where
 there is more than one project**, and draws **three kinds, named by what
@@ -322,13 +291,13 @@ agent's own face** (never a hashed stranger) and **how
 long it has waited** from an absolute `since` stamped once in
 `Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (off its Dashboard tab) is
 the same list as **compact rows** (`InboxRow`; a card entry is undated),
-**Catch up across projects** sits on the Fleet tab
+**Catch up across projects** sits on the Agents tab
 (`docs/phone-contract.md`), and its session entries come from the live
 buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 
-The phone restores the tab, Menu section, sheet trail and drafts after the
+The phone restores the tab, the Menu (over the tab it stood on), its section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
-*The phone comes back where you left it*). The phone's Comm tab, its shared
+*The phone comes back where you left it*). The phone's Comm page (behind the Menu), its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
 to Lead Agents*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
@@ -462,8 +431,8 @@ routinely beats the snapshot — and `focusedRow` exempts that row from
 `selectTopAttentionIfNeeded` until the selection moves on its own.
 
 **The board** (`BoardView.swift`, with `BoardState.swift`, `BoardLanes.swift`,
-`BoardDrop.swift`, `BoardCardView.swift` and `BoardCardSheet.swift`) is four
-stacked, foldable rows, **Prep → Backlog → In progress → Done**, each with
+`BoardDrop.swift`, `BoardCardView.swift` and `BoardCardSheet.swift`) is five
+stacked rows, **Prep → Backlog → Queue → In progress → Done**, each with
 a caption shown only while it is empty, whose cards wrap as tiles (`GridItem(.adaptive)`,
 `boardTileMin`..`boardColumn`) in **one vertical scroll**, drawn from
 `DaemonClient.boardFeed`, not the client; no CRT overlay. Done starts
@@ -479,7 +448,7 @@ or drop; the person's own cards follow under `Your cards`, or under their
 epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb and a quiet "In progress"), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **The board draws one line per card** (`BoardRowDensity`; the
-phone's is `PhoneCardLine`, with no choice), in all four rows: importance, title, the summary's start, marks
+phone's is `PhoneCardLine`, with no choice), in the tile rows: importance, title, the summary's start, marks
 (DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
 (`change_risk`, a label only), NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
@@ -927,7 +896,7 @@ Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
 Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
-A picture the person sent is drawn above their words and opens large over the
+A sent picture draws above its words and opens large over the
 panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
 down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.
 Copy (hover row, code header), earlier messages at the top, day dividers,

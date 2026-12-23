@@ -37,14 +37,14 @@
 #
 # Each gate row carries `cpu_s` and `wall_s` (the lock wait left out).
 #
-# Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
-# and the gate did not run, or 4 when the same ids failed twice running —
-# both mean stop and report `STATUS: partial`, never a fourth try; a pytest run
-# red only on PRE-EXISTING ids is not counted (two per gate per dispatch). `pytest-full`,
-# `pytest-fast`, `swift` and `phone` queue on the machine-wide suite lock (tools/suite_lock.py); exit
-# 75 is that wait running out — nothing ran, and it is not an attempt. Exit
-# 76 is the lock ending a stuck run: not an attempt either; two of them for one
-# gate end the dispatch (3).
+# Exit codes of `run`: the gate's own; 3 when the budget is spent and nothing ran,
+# or a confirming run was red; 4 when the same ids failed twice running — stop,
+# report `STATUS: partial`. A stopped gate whose tree changed since its red run
+# gets one confirming run (never pytest-full). Green pytest-targeted/-touched runs
+# and runs red only on PRE-EXISTING ids (two a gate) are not counted. `pytest-full`,
+# `pytest-fast`, `swift` and `phone` queue on the machine-wide suite lock
+# (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
+# a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
 set -u
 
 # --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
@@ -253,18 +253,21 @@ print(h.hexdigest()[:16])
 PY
 }
 
-# ledger_field <gate> <dispatch> <what> [closing]: `attempts` (rows so far, names the
-# log), `spent` (rows that count against the budget: a pytest row red only on
-# ids on pre-existing.txt as read now is free, the first FREE_RUNS per gate)
-# or `last` (the last row's failing ids minus every id classed since, one per
+# ledger_field <gate> <dispatch> <what> [closing] [digest] [over]: `attempts`
+# (rows so far, names the log), `spent` (rows that count against the budget: a
+# green pytest-targeted or pytest-touched row is free, and so is a pytest row red
+# only on ids on pre-existing.txt as read now, the first FREE_RUNS per gate),
+# `confirm` (`ended` when a confirming run was red on more than those ids, `offer` when this gate is
+# stopped — `over` budget, or the same ids red twice — its last row is red and
+# `digest` differs from that row's: one run is due) or `last` (the last row's failing ids minus every id classed since, one per
 # line). The ledger is JSON Lines; a reader that expects one document is
 # wrong, so this one reads a line at a time. `spent` and `last` read one class
 # of run, the closing ones (`closing` non-empty) or the others, never both;
 # `spent` counts a closing run only when it was red.
 ledger_field() {
-    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" <<'PY'
+    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" <<'PY'
 import json, sys
-path, gate, dispatch, what, pre_path, fly_path, free_cap, closing = sys.argv[1:]
+path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over = sys.argv[1:]
 def read_ids(p):
     try:
         with open(p, encoding="utf-8") as fh:
@@ -290,20 +293,34 @@ if what == "attempts":
     print(len(rows))
     sys.exit(0)
 rows = [r for r in rows if bool(r.get("closing")) == bool(closing)]
-if what == "spent":
-    if closing:
+pre = read_ids(pre_path)
+def pre_only(row):
+    ids = row.get("all_failing_ids")
+    return (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
+            and isinstance(ids, list) and bool(ids) and all(i in pre for i in ids))
+if what == "confirm":
+    if any(r.get("confirm") and r.get("exit") != 0 and not pre_only(r) for r in rows):
+        print("ended")
+        sys.exit(0)
+    if (gate not in ("pytest-targeted", "pytest-touched", "swift", "phone")
+            or not rows or any(r.get("confirm") for r in rows)
+            or rows[-1].get("exit") == 0 or rows[-1].get("delta_digest") == digest):
+        sys.exit(0)
+    skip = pre | read_ids(fly_path)
+    red = [sorted(i for i in (r.get("failing_ids") or []) if i not in skip)
+           for r in rows[-2:] if r.get("exit") != 0]
+    if over or (len(red) == 2 and red[0] and red[0] == red[1]):
+        print("offer")
+elif what == "spent":
+    if closing or gate in ("pytest-targeted", "pytest-touched"):
         rows = [r for r in rows if r.get("exit") != 0]
-    pre = read_ids(pre_path)
     free = 0
     for row in rows:
-        all_ids = row.get("all_failing_ids")
-        if (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
-                and isinstance(all_ids, list) and all_ids and all(i in pre for i in all_ids)
-                and free < int(free_cap)):
+        if pre_only(row) and free < int(free_cap):
             free += 1
     print(len(rows) - free)
 elif rows:
-    skip = read_ids(pre_path) | read_ids(fly_path)
+    skip = pre | read_ids(fly_path)
     print("\n".join(i for i in (rows[-1].get("failing_ids") or []) if i not in skip))
 PY
 }
@@ -330,6 +347,8 @@ for key, name in (("cpu_s", "ROW_CPU_S"), ("wall_s", "ROW_WALL_S")):
         row[key] = float(os.environ[name])
 if os.environ.get("ROW_CLOSING"):
     row["closing"] = True
+if os.environ.get("ROW_CONFIRM"):
+    row["confirm"] = True
 if os.environ.get("ROW_IOS_DIGEST"):
     row["ios_digest"] = os.environ["ROW_IOS_DIGEST"]
 with open(path, "a", encoding="utf-8") as fh:
@@ -654,10 +673,17 @@ cmd_run() {
     if [ -z "$budget" ]; then
         case "$gate" in pytest-full) budget=2 ;; *) budget=3 ;; esac
     fi
-    local attempt spent
+    local attempt spent over="" due="" confirm=""
     attempt="$(ledger_field "$gate" "$dispatch" attempts)"
     spent="$(ledger_field "$gate" "$dispatch" spent "$closing")"
-    if [ "$spent" -ge "$budget" ]; then
+    [ "$spent" -lt "$budget" ] || over=1
+    due="$(ledger_field "$gate" "$dispatch" confirm "$closing" "$(delta_digest)" "$over")"
+    if [ "$due" = ended ]; then
+        echo "CONFIRMING RUN RED: $gate had its one confirming run in dispatch $dispatch — stop and report STATUS: partial"
+        exit 3
+    fi
+    [ "$due" != offer ] || confirm=1
+    if [ -n "$over" ] && [ -z "$confirm" ]; then
         echo "BUDGET SPENT: $gate has used its $budget counted attempt(s) in dispatch $dispatch — stop and report STATUS: partial"
         exit 3
     fi
@@ -666,6 +692,7 @@ cmd_run() {
         echo "STUCK TWICE: the test line ended $gate twice in dispatch $dispatch — stop and report STATUS: partial"
         exit 3
     fi
+    [ -z "$confirm" ] || echo "CONFIRMING RUN: the tree changed since the red run — one run, then stop"
     local log="$SCRATCH/gate-$gate-d$dispatch-a$attempt.log"
     local venv_line=""
     echo "gate $gate · dispatch $dispatch · attempt $attempt · log $log"
@@ -789,10 +816,11 @@ cmd_run() {
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last "$closing")"
-    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_IOS_DIGEST="$ios_digest" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
+    local all_pre=""
     if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
-        local all_pre=1
+        all_pre=1
         while IFS= read -r id; do
             [ -n "$id" ] || continue
             grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
@@ -804,6 +832,11 @@ cmd_run() {
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
             fi
         fi
+    fi
+    # A confirming run red only on PRE-EXISTING ids proved the fix.
+    if [ -n "$confirm" ] && [ "$code" != "0" ] && [ -z "$all_pre" ]; then
+        echo "CONFIRMING RUN RED: $gate is still red after the fix — stop and report STATUS: partial"
+        exit 3
     fi
     # Empty id lists never count as "the same ids twice" (a 127 or a
     # missing file is not a test failure).

@@ -442,7 +442,7 @@ final class PhoneAnalytics {
     /// A card sheet opened.
     func cardOpened(column: String?, how: PhoneArrival) {
         guard foreground || how == .restore else { return }
-        let known: Set<String> = ["prep", "backlog", "in_progress", "done"]
+        let known: Set<String> = ["prep", "backlog", "queue", "in_progress", "done"]
         let word = column.flatMap { known.contains($0) ? $0 : nil } ?? "other"
         let via: String
         switch how {
