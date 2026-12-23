@@ -93,15 +93,17 @@ final class DemoWindow {
     }
 
     /// How many pixels of a window of this process are `hex` in sRGB, within
-    /// six levels a channel, as the window server composited it.
-    static func pixels(of hex: UInt32, in window: NSWindow) throws -> Int {
+    /// six levels a channel, as the window server composited it. Nil where it
+    /// hands no window image back (a CI runner with no screen session).
+    static func pixels(of hex: UInt32, in window: NSWindow) throws -> Int? {
         typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32)
             -> Unmanaged<CGImage>?
         let symbol = try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2),
                                          "CGWindowListCreateImage"))
         let create = unsafeBitCast(symbol, to: CreateImage.self)
-        let image = try XCTUnwrap(create(.null, 1 << 3, UInt32(window.windowNumber),
-                                         (1 << 0) | (1 << 3))?.takeRetainedValue())
+        guard let image = create(.null, 1 << 3, UInt32(window.windowNumber),
+                                 (1 << 0) | (1 << 3))?.takeRetainedValue(),
+              image.width > 1 else { return nil }
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
             guard let space = CGColorSpace(name: CGColorSpace.sRGB),

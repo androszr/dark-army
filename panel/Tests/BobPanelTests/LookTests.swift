@@ -115,7 +115,7 @@ final class LookTests: XCTestCase {
 
     /// Typed at the card as a person would: 2 marks, Return sends the mark.
     @MainActor
-    func testTwoThenReturnSendsTheSecondAnswer() {
+    func testTwoThenReturnSendsTheSecondAnswer() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         final class Picked { var ids: [String] = [] }
@@ -126,7 +126,7 @@ final class LookTests: XCTestCase {
                              focusOnAppear: true, pick: { picked.ids.append($0.id) })
         }
         defer { window.close() }
-        window.settle(0.6)
+        try holdsKeys(window.window)
         func type(_ characters: String, code: UInt16) {
             guard let event = NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [],
@@ -140,7 +140,35 @@ final class LookTests: XCTestCase {
         type("2", code: 19)
         XCTAssertEqual(picked.ids, [], "a digit marks, it does not send")
         type("\r", code: 36)
+        PumpWait.until { !picked.ids.isEmpty }
         XCTAssertEqual(picked.ids, ["weatherkit"])
+    }
+
+    /// The dark value this machine draws: Increase Contrast has its own set.
+    @MainActor
+    private func drawn(_ colour: LookColor) -> LookRGBA {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            ? colour.darkContrast : colour.dark
+    }
+
+    /// Waits until something in `window` holds the keyboard.
+    @MainActor
+    private func holdsKeys(_ window: NSWindow) throws {
+        XCTAssertTrue(PumpWait.until {
+            window.firstResponder != nil && window.firstResponder !== window
+        }, "nothing in the window took the keyboard")
+        PumpWait.turn(0.2)
+    }
+
+    /// The pop-up question, once it is open and holds the keyboard.
+    @MainActor
+    private func popup(of window: DemoWindow) throws -> NSWindow {
+        PumpWait.until { window.window.childWindows?.isEmpty == false }
+        let popup = try XCTUnwrap(window.window.childWindows?.first,
+                                  "the question opens as a pop-up on its button")
+        try holdsKeys(popup)
+        window.settle(0.4)
+        return popup
     }
 
     @MainActor
@@ -165,10 +193,12 @@ final class LookTests: XCTestCase {
         }
         defer { window.close() }
         state.choose(NewLookState.answers[0])
-        window.settle(0.4)
         XCTAssertNotNil(state.presses.current)
-        XCTAssertTrue(window.window.performKeyEquivalent(
-            with: key("z", code: 6, command: true, in: window.window)))
+        // The toast takes the key once it is drawn, well inside its five seconds.
+        XCTAssertTrue(PumpWait.until(timeout: 4) {
+            window.window.performKeyEquivalent(
+                with: key("z", code: 6, command: true, in: window.window))
+        })
         XCTAssertNil(state.presses.current)
         XCTAssertNil(state.chosen)
     }
@@ -186,13 +216,41 @@ final class LookTests: XCTestCase {
         defer { window.close() }
         window.settle(0.4)
         state.askToClear()
-        window.settle(1.0)
-        let popup = try XCTUnwrap(window.window.childWindows?.first,
-                                  "the question opens as a pop-up on its button")
+        let popup = try self.popup(of: window)
         popup.sendEvent(key("\r", code: 36, in: popup))
-        window.settle(0.6)
+        PumpWait.until { state.cleared }
         XCTAssertTrue(state.cleared)
         XCTAssertNil(state.question)
+    }
+
+    /// Two quick Returns reach the pop-up before it has gone: one act only.
+    @MainActor
+    func testTwoQuickReturnsActOnce() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        final class Acts { var count = 0 }
+        let acts = Acts()
+        let state = NewLookState()
+        state.part = .undo
+        let window = DemoWindow(size: NSSize(width: 900, height: 700)) {
+            NewLookView(state: state, setAlwaysDark: { _ in })
+        }
+        defer { window.close() }
+        window.settle(0.4)
+        state.question = LookAsk(id: "twice", title: "Clear?", detail: "For good.",
+                                 act: "Clear", keep: "Keep") { acts.count += 1 }
+        let popup = try self.popup(of: window)
+        popup.sendEvent(key("\r", code: 36, in: popup))
+        popup.sendEvent(key("\r", code: 36, in: popup))
+        window.settle(0.6)
+        XCTAssertEqual(acts.count, 1)
+        // Asked again, it answers again.
+        state.question = LookAsk(id: "twice", title: "Clear?", detail: "For good.",
+                                 act: "Clear", keep: "Keep") { acts.count += 1 }
+        let again = try self.popup(of: window)
+        again.sendEvent(key("\r", code: 36, in: again))
+        PumpWait.until { acts.count == 2 }
+        XCTAssertEqual(acts.count, 2)
     }
 
     /// The pop-up holds the keyboard without ringing its own buttons; Esc keeps.
@@ -209,21 +267,25 @@ final class LookTests: XCTestCase {
         defer { window.close() }
         window.settle(0.4)
         state.askToClear()
-        window.settle(1.0)
-        let popup = try XCTUnwrap(window.window.childWindows?.first)
+        let popup = try self.popup(of: window)
         // The ring is the focus colour, part see-through, over the bar: count
         // that blend. A solid accent button is not it.
-        let ring = Look.focus.dark, under = Look.bar.dark.hex
+        let ring = drawn(Look.focus), under = drawn(Look.bar).hex
         let blend = [16, 8, 0].reduce(UInt32(0)) { out, shift in
             let top = Double((ring.hex >> shift) & 0xFF)
             let bottom = Double((under >> shift) & 0xFF)
             let share = Double(ring.percent) / 100
             return out | UInt32((top * share + bottom * (1 - share)).rounded()) << shift
         }
-        XCTAssertLessThan(try DemoWindow.pixels(of: blend, in: popup), 1500)
+        if let ringed = try DemoWindow.pixels(of: blend, in: popup) {
+            XCTAssertLessThan(ringed, 1500)
+        }
         popup.sendEvent(key("\u{1b}", code: 53, in: popup))
-        window.settle(0.6)
+        PumpWait.until { state.question == nil }
         XCTAssertNil(state.question)
+        // Kept: a Return while the pop-up fades must not act after all.
+        popup.sendEvent(key("\r", code: 36, in: popup))
+        window.settle(0.3)
         XCTAssertFalse(state.cleared)
     }
 
@@ -267,8 +329,9 @@ final class LookTests: XCTestCase {
         defer { window.close() }
         // The blink's off half, were it blinking.
         window.settle(0.9)
-        XCTAssertGreaterThan(
-            try DemoWindow.pixels(of: Look.accent.dark.hex, in: window.window), 40)
+        guard let lit = try DemoWindow.pixels(of: drawn(Look.accent).hex, in: window.window)
+        else { throw XCTSkip("The window server gave no image of the test's window") }
+        XCTAssertGreaterThan(lit, 40)
     }
 
     // MARK: - the held press

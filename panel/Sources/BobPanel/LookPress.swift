@@ -195,6 +195,9 @@ struct LookAsk: Identifiable {
 /// draws still.
 struct LookAskCard: View {
     let ask: LookAsk
+    /// False once the question was answered. The pop-up still takes keys
+    /// while it fades, and a second Return must not act again.
+    var open: () -> Bool = { true }
     let close: () -> Void
 
     var body: some View {
@@ -231,6 +234,7 @@ struct LookAskCard: View {
     }
 
     func act() {
+        guard open() else { return }
         close()
         ask.perform()
     }
@@ -242,9 +246,21 @@ private struct LookAskPopup: View {
     let ask: LookAsk
     let close: () -> Void
     @FocusState private var holdsKeys: Bool
+    /// A reference, because the key closures of a fading pop-up still read
+    /// the question's binding as it was.
+    @State private var answer = Answer()
+
+    private final class Answer {
+        var given = false
+    }
+
+    private func finish() {
+        answer.given = true
+        close()
+    }
 
     var body: some View {
-        let card = LookAskCard(ask: ask, close: close)
+        let card = LookAskCard(ask: ask, open: { !answer.given }, close: finish)
         card
             // Behind the card, not round it: round it, both buttons would
             // read as focused and draw a ring.
@@ -255,13 +271,16 @@ private struct LookAskPopup: View {
                     .focusEffectDisabled()
                     .onKeyPress(phases: .down) { press in
                         if press.key == .return { card.act(); return .handled }
-                        if press.key == .escape { close(); return .handled }
+                        if press.key == .escape { finish(); return .handled }
                         return .ignored
                     }
                     .accessibilityHidden(true)
             }
-            .onExitCommand(perform: close)
-            .onAppear { holdsKeys = true }
+            .onExitCommand(perform: finish)
+            .onAppear {
+                answer.given = false
+                holdsKeys = true
+            }
     }
 }
 
