@@ -253,7 +253,8 @@ and never holding a `?`. Never pipe a curl into anything.
 
 - `curl -s http://127.0.0.1:19874/api/bearings/text` — its first line is
   the Tally (cards running, queued, stuck and waiting on merge), then Needs
-  your call, Recently landed, Underway, Coming next. **Start here.**
+  your call, Recently landed, Underway, Coming next (queued cards first, in
+  start order). **Start here.**
 - `curl -s http://127.0.0.1:19874/api/board -G --data-urlencode card=<id>` —
   one card in full.
 - `curl -s http://127.0.0.1:19874/api/state/pretty -o /tmp/darkarmy-state.json`

@@ -465,8 +465,8 @@ re-derives none of this — what a queued card waits on arrives as
 `queue_reason`, composed per frame and never a column.
 
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
-after the plan gate and *before* `dispatch.guard`. **A queued card does not
-move.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependencies.md`.) The drain
+after the plan gate and *before* `dispatch.guard`. **A queued card keeps its
+column.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependencies.md`.) The drain
 (`_decide_queue_dispatches` on the executor, `_flush_queue_dispatches` on the
 loop) takes one card per project per pass: transient refusals **hold**,
 every other refusal **dequeues** with its words in `dispatch_error` — except
@@ -492,7 +492,7 @@ progress cards alone, is the separate reading that decides whether Done is
 the primary, `docs/panel-window-contract.md`);
 `run_active` is the same predicate minus that release and is what
 `Board.running(in:)` — the RUN count — reads; both published per card, never
-re-derived in Swift. Queue reordering is the phone's alone. Every ⌗ / `card ⌗` / banner reveal goes through
+re-derived in Swift. Both boards move the queue. Every ⌗ / `card ⌗` / banner reveal goes through
 `BoardState.requestReveal` → `BoardView.reveal`, the one place that widens
 the project filter, writes the `#card` query **and scrolls the card into
 view** (vertical alone; every row draws open while a search is up). **The

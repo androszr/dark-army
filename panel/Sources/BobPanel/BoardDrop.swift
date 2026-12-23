@@ -31,6 +31,51 @@ enum BoardDropTarget: Equatable {
     }
 }
 
+/// What a release does where the Queue column is concerned: the drop table as
+/// one pure function. `column` is the row under the release
+/// (`BoardColumn.holding` of the card under it, for a drop on a card).
+enum BoardQueueDrop {
+    enum Action: Equatable {
+        /// Not this table's: the board's ordinary drop.
+        case asToday
+        /// Nothing happens.
+        case nothing
+        /// Trade places with the queued card it was released on.
+        case move(onto: String)
+        /// Out of the queue (`board_unqueue`); never a reorder, which would
+        /// leave the card queued and look like a press that did nothing.
+        case unqueue
+        /// As a drop on In progress: the Start questions, then a start.
+        case join
+        case refuse(String)
+    }
+
+    static let refusal = "Only a card from Backlog or Prep can join the queue."
+
+    static func action(card: BoardCard, onto target: BoardCard?, column: BoardColumn,
+                       supported: Bool) -> Action {
+        guard supported else { return .asToday }
+        if BoardColumn.holding(card, supported: true) == .queue {
+            switch column {
+            case .queue:
+                guard let target, target.id != card.id,
+                      BoardColumn.holding(target, supported: true) == .queue,
+                      target.project == card.project, target.isScout == card.isScout,
+                      target.queueReady != false, card.queueReady != false
+                else { return .nothing }
+                return .move(onto: target.id)
+            case .backlog: return .unqueue
+            default: return .asToday
+            }
+        }
+        guard column == .queue else { return .asToday }
+        switch BoardColumn(rawValue: card.column) {
+        case .backlog, .prep: return .join
+        default: return .refuse(refusal)
+        }
+    }
+}
+
 /// A drop into In progress held back by the plan gate, waiting on the
 /// confirmation dialog. An arm slot is the wrong shape for a drag — the
 /// gesture is already released when the question arises, and `armed`'s whole

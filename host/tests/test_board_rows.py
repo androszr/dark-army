@@ -92,9 +92,13 @@ def test_the_tiles_wrap_between_the_two_metrics_and_measure_no_window():
     # The tile body moved into `tileCell` when Prep and Backlog learned to
     # draw epic sections (`docs/epics.md`): one cell, whichever stack draws it.
     tiles = _block(code, "private func tileCell(_ item: BoardTileItem,")
+    # Since the Queue row it sits in `revealProbe`, which the tile and the
+    # queued line both draw.
+    probe = _block(code, "private func revealProbe(")
     assert code.count("GeometryReader") == 1
-    assert "GeometryReader" in tiles
-    assert "revealLanded(card.id" in tiles
+    assert "GeometryReader" in probe
+    assert "revealLanded(card.id" in probe
+    assert "revealProbe(card)" in tiles
     # Never a preference on every tile: SwiftUI combined it board-wide on
     # each layout, the largest cost of folding a row (6 Dec 2026).
     assert "PreferenceKey" not in code

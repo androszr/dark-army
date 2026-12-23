@@ -41,6 +41,7 @@ WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
     "start", "start_here", "start_unplanned", "refine", "done", "reviewed",
     "review_merge", "review_run", "merge", "fix", "promote", "unqueue",
+    "queue_sooner", "queue_later", "queue_next",
     "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
@@ -94,7 +95,7 @@ COMM_COMPLETIONS = ("slash", "file")
 TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
-COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
+COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
 #: Where the Hard rules window was opened from.
