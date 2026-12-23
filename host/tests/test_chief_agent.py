@@ -563,7 +563,10 @@ def test_his_face_is_his_alone():
     for swift in ("panel/Sources/BobPanel/Cast.swift", "ios/BobPhone/Cast.swift"):
         text = (REPO / swift).read_text()
         assert 'if nick == "chief" { return nick }' in text
-        assert "chief-agent.png" in text
+    # The file's name: the Mac's in `Cast`, the phone's in the rule its three
+    # targets share.
+    for swift in ("panel/Sources/BobPanel/Cast.swift", "ios/Shared/FaceFile.swift"):
+        assert "chief-agent.png" in (REPO / swift).read_text(), swift
 
 
 def test_the_three_verbs_are_on_the_channel_and_measured():

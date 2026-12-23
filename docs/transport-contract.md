@@ -727,8 +727,14 @@ by `test_push_subject.py`, `test_lock_screen_actions.py` and
 **And it may name one agent's face.** A single alert of kind `question`,
 `permission` or `finished` (`alerts.FACE_KINDS`) may carry `face`, the
 slug already on `Alert.character`, only when it is in
-`relay_client.PUSH_FACE_SLUGS` (`identity.NAMES` lowercased, every one
-ASCII; the live card checks its `slug` against the same list). **Absent**, never empty, for
+`relay_client.PUSH_FACE_SLUGS` (`identity.NAMES` lowercased, then the four
+Lead Agents and `chief`, `STAFF_FACE_SLUGS`; every one
+ASCII; the live card checks its `slug` against the same list). **A mailbox
+deployed before the staff faces** drops one from a buzz but answers 400 to a
+live-card body naming it, so `push_activity_outcome` sends that body **once**
+more with `slug` empty and leaves staff faces empty for that mailbox address
+until the app restarts; the pair is one send to the bucket and to the health
+record, and a 400 with no staff face is not resent (`test_live_activity.py`). **Absent**, never empty, for
 a collapsed buzz, attention and security. `push_alert` copies a member
 and drops anything else — a miss is not a failed buzz. The alert leg of
 `push.js` copies a member onto the payload and sets `aps["mutable-content"]`
@@ -838,7 +844,7 @@ on `_pipeline_writable()` is the version marker.
 token and env re-read at the moment of use, the **same `_push_bucket`**
 (`PUSH_MAX_PER_MINUTE` across both legs), and a body joined **only** in
 shape — `tok`, `env`, `event` ∈ `ACTIVITY_EVENTS` (`update` / `end`),
-`nickname`, `slug` by `ACTIVITY_SLUG_SHAPE`, `kind` ∈ `ACTIVITY_KINDS`
+`nickname`, `slug` by `PUSH_FACE_SLUGS`, `kind` ∈ `ACTIVITY_KINDS`
 (`permission` / `question` / `picks` / `attention` = `alerts.KINDS` minus
 `security` and `finished`; an update with any other word sends nothing, an
 end may carry none), `work` clamped to `PUSH_WORK_CHARS`, `since` a finite
