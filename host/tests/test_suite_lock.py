@@ -13,6 +13,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -399,6 +400,24 @@ def test_order_sigterm_while_waiting_leaves_the_line_and_runs_nothing(lock, tmp_
     assert [r["ended"] for r in _rows(lock)] == ["left"]
 
 
+def test_order_a_waiter_under_nohup_keeps_its_place_when_the_terminal_closes(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)  # what nohup hands down
+    try:
+        waiter = _queued(lock, marks, "a")
+    finally:
+        signal.signal(signal.SIGHUP, before)
+    try:
+        waiter.send_signal(signal.SIGHUP)
+        time.sleep(1.5)
+        assert waiter.poll() is None and len(_tickets(lock)) == 1
+    finally:
+        held.close()
+    waiter.communicate(timeout=30)
+    assert waiter.returncode == 0 and _started(marks) == ["a"]
+
+
 def test_the_wait_is_an_hour_by_default():
     assert _load().DEFAULT_TIMEOUT == 3600.0
 
@@ -514,6 +533,15 @@ def test_the_stuck_and_over_time_limits_are_the_documented_ones():
             tool.MEMORY_LIMIT, tool.CHECK_EVERY) == (300.0, 1.0, 900.0, 1800.0, 12.0, 10.0)
     assert tool.run_limit_for(["python", "-m", "pytest", "-q"]) == 1800.0
     assert tool.run_limit_for(["sh", "-c", "swift test"]) == 900.0
+
+
+def test_the_phone_release_build_outlasts_its_own_limit_before_it_is_over_time():
+    tool = _load()
+    source = (REPO / "tools/phone_archive_check.py").read_text(encoding="utf-8")
+    minutes = int(re.search(r"^BUILD_TIMEOUT = (\d+) \* 60$", source, re.M).group(1))
+    for name in tool.LONG_TOOLS:
+        assert (REPO / "tools" / name).is_file()
+        assert tool.run_limit_for(["python3", "tools/" + name, "--since", "x"]) > minutes * 60
 
 
 def _table(*rows):

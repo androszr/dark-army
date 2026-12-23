@@ -60,6 +60,10 @@ IDLE_LIMIT = 300.0
 IDLE_CPU = 1.0
 RUN_LIMIT = 900.0
 PYTEST_RUN_LIMIT = 1800.0
+#: Tools that build the phone app from nothing, or several times over. Past
+#: `phone_archive_check.BUILD_TIMEOUT`, so that tool's own limit speaks first.
+LONG_RUN_LIMIT = 3000.0
+LONG_TOOLS = ("phone_archive_check.py", "phone_look_pictures.py")
 #: GB (1024**3) of physical footprint in one program, on two looks running.
 MEMORY_LIMIT = 12.0
 END_GRACE = 15.0
@@ -254,6 +258,8 @@ def acquire(fd: int, path: Path, timeout: float, label: str) -> "Optional[float]
     try:
         for name in LEAVE_SIGNALS:
             signum = getattr(signal, name)
+            if signal.getsignal(signum) == signal.SIG_IGN:
+                continue  # started under `nohup`: it keeps its place
             previous[signum] = signal.signal(signum, leave)
         ticket = join_line(path)
         while True:
@@ -621,6 +627,8 @@ def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
 
 
 def run_limit_for(command: "List[str]") -> float:
+    if any(tool in word for word in command for tool in LONG_TOOLS):
+        return LONG_RUN_LIMIT
     return PYTEST_RUN_LIMIT if any("pytest" in word for word in command) else RUN_LIMIT
 
 
@@ -671,7 +679,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--idle-limit", type=float, default=IDLE_LIMIT,
                         help="end a run with no processor work for this long (0: off)")
     parser.add_argument("--run-limit", type=float, default=None,
-                        help="end a run after this long (default 900, pytest 1800; 0: off)")
+                        help="end a run after this long (default 900, pytest 1800, "
+                             "a phone release build 3000; 0: off)")
     parser.add_argument("--memory-limit", type=float, default=MEMORY_LIMIT,
                         help="end a run when one program holds this many GB (0: off)")
     parser.add_argument("command", nargs=argparse.REMAINDER)

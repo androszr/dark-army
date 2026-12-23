@@ -112,7 +112,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   on stderr, repeats it every 60 s as `still waiting for ...`, and says
   `acquired (label) after Nm Ns` when it gets in.
 - **The timeout.** 3600 s (`--timeout`, or `DARK_ARMY_SUITE_LOCK_TIMEOUT`).
-  Past it, or on `SIGTERM`, `SIGINT` or `SIGHUP` while waiting, the wrapper says
+  Past it, or on `SIGTERM`, `SIGINT` or `SIGHUP` while waiting (one ignored at
+  the start, as under `nohup`, stays ignored), the wrapper says
   `nothing ran - not a test failure` and exits **75**. `gate.sh run` reads exit
   75 with no failing ids as `LOCK TIMEOUT` and appends no ledger row: a wait is
   not an attempt. A wait also counts against the agent's shell-call timeout, so
@@ -126,7 +127,7 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   | Limit | Ends the run when | Flag (0 is off) |
   |---|---|---|
   | Stuck | under 1.0 s of processor time in 300 s, all its programs together | `--idle-limit` |
-  | Too long | 900 s since its turn began, 1800 when the command says `pytest` | `--run-limit` |
+  | Too long | 900 s since its turn began, 1800 when the command says `pytest`, 3000 for `phone_archive_check.py` (its own limit is 45 min) and `phone_look_pictures.py` | `--run-limit` |
   | Memory | one program holds over 12 GB of physical footprint on two looks | `--memory-limit` |
 
   Only those programs are signalled (`SIGTERM`, then `SIGKILL` after 15 s), each
