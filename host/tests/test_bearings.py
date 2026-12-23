@@ -2,7 +2,8 @@
 """The Bearings digest: four fixed sections, composed once, no clock.
 
 Seams: snapshot / prompt / card / event dict literals for `bearings.compose`,
-the same `_row` shape `test_live_activity.py` uses. No daemon, no I/O.
+the same `_row` shape `test_live_activity.py` uses. No I/O; only the last
+case builds a daemon, to see what it hands the composer.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import inspect
 
 from dark_army_daemon import bearings, inbox_ack
+from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.event_log import _has_forbidden
 
 NOW = 1_700_000_000.0
@@ -49,6 +51,11 @@ FIXTURE_TEXT = (
     "- Queued card in delta — Waiting for a free slot\n"
     "- Next card in delta\n"
 )
+
+
+def _projects(*names):
+    """The board's published open projects, each rooted at ``/p/<name>``."""
+    return [{"name": name, "root": f"/p/{name}"} for name in names]
 
 
 def _row(sid, nickname="", idle=0.0, questions=None, **extra):
@@ -94,9 +101,9 @@ def _fixture():
          "run_health": {"class": "large", "attention": False}},
         {"id": "c-q", "title": "Queued card", "column_name": "backlog",
          "queue_state": "queued", "queue_reason": "Waiting for a free slot",
-         "project": "delta"},
+         "project": "delta", "root": "/p/delta"},
         {"id": "c-b", "title": "Next card", "column_name": "backlog",
-         "project": "delta"},
+         "project": "delta", "root": "/p/delta"},
         {"id": "c-p", "title": "Not next", "column_name": "prep",
          "project": "delta"},
     ]
@@ -108,7 +115,7 @@ def _fixture():
     ]
     return dict(snapshot=snapshot, prompts=prompts, notified=(), cards=cards,
                 acks=(), events=events, diary_available=True, since=None,
-                now=NOW, skip_sessions=())
+                now=NOW, skip_sessions=(), projects=_projects("delta"))
 
 
 def _kinds(items):
@@ -255,11 +262,16 @@ def test_since_narrows_recently_landed_only():
     cards = [
         {"id": "c-ip", "title": "Live", "column_name": "in_progress",
          "session_id": "r1", "link_state": "live"},
-        {"id": "c-b", "title": "Next", "column_name": "backlog"},
+        {"id": "c-b", "title": "Next", "column_name": "backlog",
+         "root": "/p/alpha"},
     ]
-    unbounded = _compose(snapshot=snapshot, cards=cards, events=events)
+    projects = _projects("alpha")
+    unbounded = _compose(snapshot=snapshot, cards=cards, events=events,
+                         projects=projects)
     filtered = [row for row in events if row["ts"] > 20]
-    bounded = _compose(snapshot=snapshot, cards=cards, events=filtered, since=20)
+    bounded = _compose(snapshot=snapshot, cards=cards, events=filtered, since=20,
+                       projects=projects)
+    assert _texts(bounded["sections"][3]["items"]) == ["Next"]
     assert bounded["sections"][0] == unbounded["sections"][0]
     assert bounded["sections"][2] == unbounded["sections"][2]
     assert bounded["sections"][3] == unbounded["sections"][3]
@@ -313,15 +325,19 @@ def test_underway_keeps_board_order_and_names_unbound_sessions():
 
 def test_coming_next_is_backlog_in_board_order_with_queue_words():
     cards = [
-        {"id": "p", "title": "Prep", "column_name": "prep", "project": "alpha"},
+        {"id": "p", "title": "Prep", "column_name": "prep", "project": "alpha",
+         "root": "/p/alpha"},
         {"id": "q", "title": "Queued", "column_name": "backlog",
          "queue_state": "queued", "queue_reason": "Waiting for a free slot",
-         "project": "alpha"},
-        {"id": "n", "title": "Next", "column_name": "backlog", "project": "alpha"},
+         "project": "alpha",
+         "root": "/p/alpha"},
+        {"id": "n", "title": "Next", "column_name": "backlog", "project": "alpha",
+         "root": "/p/alpha"},
         {"id": "e", "title": "Errored", "column_name": "backlog",
-         "dispatch_error": "spawn failed", "project": "alpha"},
+         "dispatch_error": "spawn failed", "project": "alpha",
+         "root": "/p/alpha"},
     ]
-    items = bearings.coming_next(cards)
+    items = bearings.coming_next(cards, _projects("alpha"))
     assert _texts(items) == [
         "Queued in alpha — Waiting for a free slot",
         "Next in alpha",
@@ -517,3 +533,96 @@ def test_a_digest_that_could_not_read_the_queue_states_no_number():
         snapshot={}, prompts={}, notified=(), cards=(), acks=(), events=(),
         diary_available=False, now=1.0)
     assert "decision" not in body["text"].split("\n")[1]
+
+
+# --- Coming next lists only the board's open projects ------------------------
+
+
+def _backlog(cid, title, project, **extra):
+    card = {"id": cid, "title": title, "column_name": "backlog",
+            "project": project, "root": f"/p/{project}"}
+    card.update(extra)
+    return card
+
+
+def _section(out, key):
+    return next(s for s in out["sections"] if s["key"] == key)
+
+
+def test_a_closed_project_s_card_is_not_coming_next():
+    cards = [_backlog("c", "Closed card", "shut"),
+             _backlog("o", "Open card", "alpha")]
+    items = bearings.coming_next(cards, _projects("alpha"))
+    assert [item["card_id"] for item in items] == ["o"]
+
+
+def test_closed_cards_never_take_an_open_project_s_place():
+    cards = [_backlog(f"c{n}", f"Closed {n}", "shut")
+             for n in range(bearings.MAX_ITEMS)]
+    cards.append(_backlog("o", "Open card", "alpha"))
+    items = bearings.coming_next(cards, _projects("alpha"))
+    assert [item["card_id"] for item in items] == ["o"]
+
+
+def test_open_projects_keep_board_order_and_queue_words():
+    cards = [
+        _backlog("n", "Next", "alpha"),
+        _backlog("x", "Closed queued", "shut", queue_state="queued",
+                 queue_place=1),
+        _backlog("q2", "Second", "beta", queue_state="queued", queue_place=1,
+                 queue_reason="Waiting for a free slot"),
+        _backlog("q1", "First", "alpha", queue_state="queued", queue_place=1),
+        _backlog("m", "Later", "beta"),
+    ]
+    items = bearings.coming_next(cards, _projects("beta", "alpha"))
+    assert _texts(items) == [
+        "First in alpha",
+        "Second in beta \u2014 Waiting for a free slot",
+        "Next in alpha",
+        "Later in beta",
+    ]
+
+
+def test_no_open_projects_is_the_empty_sentence():
+    cards = [_backlog("o", "Open card", "alpha")]
+    for out in (_compose(cards=cards), _compose(cards=cards, projects=None),
+                _compose(cards=cards, projects=[])):
+        assert _section(out, "coming_next")["items"] == []
+        assert out["text"].endswith("## Coming next\nNothing is lined up next.\n")
+
+
+def test_the_text_and_the_section_agree_about_open_projects():
+    cards = [_backlog("c", "Closed card", "shut"),
+             _backlog("o", "Open card", "alpha")]
+    out = _compose(cards=cards, projects=_projects("alpha"))
+    assert _texts(_section(out, "coming_next")["items"]) == ["Open card in alpha"]
+    assert out["text"].endswith("## Coming next\n- Open card in alpha\n")
+    assert "Closed card" not in out["text"]
+
+
+def test_open_projects_change_nothing_but_coming_next():
+    fixture = _fixture()
+    fixture["cards"] += [
+        _backlog("s-q", "Shut queued", "shut", queue_state="queued"),
+        {"id": "s-ip", "title": "Shut work", "column_name": "in_progress",
+         "project": "shut", "root": "/p/shut"},
+        {"id": "s-done", "title": "Shut done", "column_name": "done",
+         "closed_by": "s-9", "project": "shut", "root": "/p/shut"},
+    ]
+    listed = bearings.compose(**fixture)
+    fixture.pop("projects")
+    bare = bearings.compose(**fixture)
+    assert listed["tally"] == bare["tally"]
+    assert listed["sections"][:3] == bare["sections"][:3]
+
+
+def test_the_daemon_s_digest_lists_only_open_projects(tmp_path):
+    daemon = BobDaemon(sessions_path=tmp_path / "sessions.json")
+    daemon._agents_snapshot_cache = {}
+    daemon._board_state = {
+        "cards": [_backlog("c", "Closed card", "shut"),
+                  _backlog("o", "Open card", "alpha")],
+        "projects": _projects("alpha"),
+    }
+    out = daemon.bearings_snapshot()
+    assert [i["card_id"] for i in _section(out, "coming_next")["items"]] == ["o"]

@@ -3285,6 +3285,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         prompts = self._prompts_by_session()
         notified = [n["session_id"] for n in self._notification_snapshot()]
         cards = (self._board_state or {}).get("cards")
+        projects = (self._board_state or {}).get("projects") or ()
         acks = self.inbox_snapshot()["acks"]
         diary = getattr(self, "_event_log", None)
         if diary is None:
@@ -3304,6 +3305,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             prompts=prompts,
             notified=notified,
             cards=cards,
+            projects=projects,
             acks=acks,
             events=events,
             diary_available=diary_available,

@@ -30,7 +30,7 @@ from typing import NamedTuple, Optional
 from pathlib import Path
 
 from . import channel_server, lead_permission, merges, mission, paths
-from .board_queue import CLAIMING_LINK_STATES
+from .board_queue import CLAIMING_LINK_STATES, in_open_projects
 
 #: The person-facing role and the persona.
 NAME = "Chief Agent"
@@ -2819,16 +2819,6 @@ def queued_count(cards, project=None) -> int:
                and str(card.get("queue_state") or "") == "queued"
                and (project is None
                     or str(card.get("project") or "") == str(project)))
-
-
-def in_open_projects(cards, projects) -> list:
-    """The cards filed in one of `projects` (the board's published
-    `[{name, root}]`), by root string. No list, or a card with no root,
-    gives nothing. Pure."""
-    roots = {str(p.get("root") or "") for p in projects or ()
-             if isinstance(p, dict)} - {""}
-    return [card for card in cards or ()
-            if isinstance(card, dict) and str(card.get("root") or "") in roots]
 
 
 def queue_full(cards, projects, limit: int) -> bool:

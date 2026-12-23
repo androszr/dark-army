@@ -1,8 +1,9 @@
 """The Bearings digest: four fixed sections, composed once on the daemon.
 
-Pure. Stdlib plus `live_activity` and `inbox_ack`. No I/O, no clock of its
-own (`now` is a parameter), nothing imported from `daemon`. Lead Agents
-and the phone read the same body; neither composes it.
+Pure. Stdlib plus `chief`, `inbox_ack`, `live_activity`, `merges` and
+`board_queue`'s open-project rule. No I/O, no clock of its own (`now` is a
+parameter), nothing imported from `daemon`. Lead Agents and the phone read
+the same body; neither composes it.
 
 Four sections, always in `SECTIONS` order, each always present: an empty
 one carries its sentence rather than disappearing. A digest is a complete
@@ -16,6 +17,7 @@ Worst case `MAX_ITEMS` × 4 × `MAX_WORDS` is well under `CARD_SYNC_MAX_BYTES`
 from __future__ import annotations
 
 from . import chief, inbox_ack, live_activity, merges
+from .board_queue import in_open_projects
 
 SECTIONS = (
     ("needs_your_call", "Needs your call", "Nobody needs your call."),
@@ -48,10 +50,12 @@ _BUCKET_STATE = {
 
 def compose(*, snapshot, prompts, notified, cards, acks, events,
             diary_available, since=None, now, skip_sessions=(),
-            queue=None, chief_on=False) -> dict:
+            queue=None, chief_on=False, projects=()) -> dict:
     """One digest. Equal inputs produce equal dicts and equal ``text``.
     ``queue`` is the awake question queue; None where it could not be read,
-    and then no number of decisions is stated."""
+    and then no number of decisions is stated.
+    ``projects`` is the board's published open projects; only Coming next
+    reads it, the other sections and the tally count every card."""
     skip = _skip_set(skip_sessions)
     tally_counts = tally(snapshot, cards)
     sections = [
@@ -61,7 +65,7 @@ def compose(*, snapshot, prompts, notified, cards, acks, events,
         _section("underway", underway(
             snapshot, cards, skip,
             _his_to_merge(cards, acks, queue) if chief_on else ())),
-        _section("coming_next", coming_next(cards)),
+        _section("coming_next", coming_next(cards, projects)),
     ]
     return {
         "available": True,
@@ -435,12 +439,13 @@ def underway(snapshot, cards, skip_sessions=(), his=()) -> list[dict]:
     return out
 
 
-def coming_next(cards) -> list[dict]:
-    """Queued cards first, by project and place in line (`queue_place`), then
+def coming_next(cards, projects) -> list[dict]:
+    """Only cards of `projects`, the board's open ones (`in_open_projects`),
+    left out before the list is cut to `MAX_ITEMS`. Queued cards first, by project and place in line (`queue_place`), then
     the rest of Backlog in board order. A queued scout is stored in Prep and is
     listed with the queued; any other Prep card has no plan and is not next. A
     queued card without a place sorts as Backlog order has it."""
-    rows = _card_list(cards)
+    rows = in_open_projects(_card_list(cards), projects)
     queued = sorted(
         (c for c in rows
          if str(c.get("queue_state") or "") == "queued"
