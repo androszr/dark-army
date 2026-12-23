@@ -684,8 +684,9 @@ struct DashboardView: View {
 
     // MARK: - jumps: the gateway
 
-    /// Every other place in the app, one press away: the three tabs, the
-    /// Needs you list, and each Menu section this Mac lights.
+    /// The gateway, one press each: the Needs you list, the Board, a new
+    /// card, Catch up, and each Menu section this Mac lights (Comm among
+    /// them).
     private var jumps: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("jump")
@@ -694,7 +695,6 @@ struct DashboardView: View {
             LazyVGrid(columns: columns, spacing: 8) {
                 DashJump(title: "Needs you", symbol: "exclamationmark.bubble") { showingInbox = true }
                 DashJump(title: "Board", symbol: "rectangle.split.3x1") { PhoneRouter.shared.go(.board) }
-                DashJump(title: "Comm", symbol: "text.bubble") { PhoneRouter.shared.go(.comm) }
                 DashJump(title: "New card", symbol: "plus") { PhoneRouter.shared.openComposer() }
                 DashJump(title: "Catch up", symbol: "clock.arrow.circlepath") { sheets.show(.catchUp()) }
                 ForEach(MenuSection.onGrid.filter(lit)) { section in
