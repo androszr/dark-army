@@ -27,28 +27,36 @@ def _verdict_pair(text: str) -> str:
     return text.split("HStack(spacing: PermissionVerdictRow.spacing) {")[1].split("\n            }")[0]
 
 
+def _card_pair() -> str:
+    cards = _read(PHONE / "AskCards.swift")
+    return cards.split("struct AskPermissionCard", 1)[1].split(
+        "AdaptiveStack(", 1)[1].split(".disabled(!answerable)", 1)[0]
+
+
 def test_the_verdict_pair_is_one_geometry_twelve_points_apart():
     needs = _read(PHONE / "NeedsYouView.swift")
     assert "enum PermissionVerdictRow {\n    static let spacing: CGFloat = 12\n}" in needs
     comm = _read(PHONE / "CommChatView.swift")
-    for text in (needs, comm):
-        assert text.count("HStack(spacing: PermissionVerdictRow.spacing) {") == 1
+    assert comm.count("HStack(spacing: PermissionVerdictRow.spacing) {") == 1
+    cards = _read(PHONE / "AskCards.swift")
+    assert "spacing: Look.Size.gap) {" in cards
+    assert _card_pair().count("wide: true") == 2
 
 
 def test_deny_is_danger_and_leading_allow_is_primary_and_trailing():
-    for name in ("NeedsYouView.swift", "CommChatView.swift"):
-        pair = _verdict_pair(_read(PHONE / name))
-        deny = pair.index('"deny"')
-        allow = pair.index('"allow"')
-        assert deny < allow, name
-        assert ".buttonStyle(AlarmOutline(variant: .danger))" in pair, name
-        assert ".buttonStyle(AlarmOutline(variant: .primary))" in pair, name
-        assert "Theme.alarm" not in pair, name
+    pair = _verdict_pair(_read(PHONE / "CommChatView.swift"))
+    assert pair.index('"deny"') < pair.index('"allow"')
+    assert ".buttonStyle(AlarmOutline(variant: .danger))" in pair
+    assert ".buttonStyle(AlarmOutline(variant: .primary))" in pair
+    assert "Theme.alarm" not in pair
+    # The ask card: Deny plain on the left, Allow filled on the right.
+    card = _card_pair()
+    assert card.index('title: "Deny", role: .plain') < card.index(
+        'title: "Allow", role: .main')
 
 
 def test_each_label_fills_an_equal_half_so_a_changed_label_moves_nothing():
-    for name in ("NeedsYouView.swift", "CommChatView.swift"):
-        assert "Text(label).frame(maxWidth: .infinity)" in _read(PHONE / name), name
+    assert "Text(label).frame(maxWidth: .infinity)" in _read(PHONE / "CommChatView.swift")
 
 
 def test_the_chrome_floor_is_forty_eight_points():
@@ -70,7 +78,7 @@ def test_allow_and_deny_hold_five_seconds_and_undo_cancels_unsent():
     inbox = _read(PHONE / "Inbox.swift")
     assert 'behavior == "allow" ? "Allowing…" : "Denying…"' in inbox
     assert 'static let undoLabel = "Undo"' in inbox
-    for name in ("NeedsYouView.swift", "CommChatView.swift"):
+    for name in ("CommChatView.swift",):
         text = _read(PHONE / name)
         assert "VerdictHold.shared" in text, name
         assert "arm.confirm(.permission" not in text, name
@@ -144,23 +152,22 @@ def test_the_phone_end_confirms_with_an_inline_pair_away_from_the_arming_spot():
 
 
 def test_dismiss_holds_five_seconds_before_it_is_queued():
-    """UI audit B2: the row leaves at
-    once, Undo stands five seconds, and the `inbox_ack` is enqueued only
-    when the time is up and Undo did not cancel it."""
-    needs = _read(PHONE / "NeedsYouView.swift")
-    hold = needs.split("    private func dismiss(_ item: PhoneInboxItem) {", 1)[1].split(
+    """UI audit B2: the row leaves at once, Undo stands five seconds, and the
+    `inbox_ack` is written only when the time is up and Undo did not cancel
+    it."""
+    press = _read(PHONE / "AskPress.swift")
+    hold = press.split("    func dismiss(_ items: [PhoneInboxItem]", 1)[1].split(
         "\n    }\n", 1)[0]
-    assert "heldDismisses.insert(item.id)" in hold
-    assert hold.index("Task.sleep(") < hold.index("cancelledDismisses.remove(seq)")
-    assert hold.index("cancelledDismisses.remove(seq)") < hold.index("sendDismiss(item, fields: fields)")
-    assert "PhoneActions.inboxAck" not in hold
-    # Stamped at the press, before the hold's sleep.
-    assert hold.index("let fields = ackFields(item)") < hold.index("Task.sleep(")
-    send = needs.split("    private func sendDismiss(_ item: PhoneInboxItem, fields: [String: String]) {", 1)[1].split(
+    # Stamped at the press, before any sheet and before the wait.
+    assert hold.index("PhoneInbox.fingerprint(") < hold.index("await passes(")
+    assert hold.index("await passes(") < hold.index("presses.press(id: PressID.dismiss")
+    assert "enqueue" not in hold
+    send = press.split("    private func send(_ batch: [Dismissal]", 1)[1].split(
         "\n    }\n", 1)[0]
     assert "PhoneActions.inboxAck" in send
-    assert "cancelledDismisses.insert(offer.seq)" in needs
-    assert "if dismissUndo?.itemId == item.id { dismissUndoLine }" in needs
+    assert "presses.undo()" in press.split("func undoDismiss()", 1)[1]
+    needs = _read(PHONE / "NeedsYouView.swift")
+    assert "LookUndoBar(words: held.words, since: held.since) { press.undoDismiss() }" in needs
 
 
 # --- Q3: the Lock Screen card and the medium tile's button row ------------------

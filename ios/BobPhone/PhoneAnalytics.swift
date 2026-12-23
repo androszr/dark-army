@@ -521,6 +521,12 @@ final class PhoneAnalytics {
         track("phone_retry_pressed", props)
     }
 
+    /// Undo stopped a held press: `allow`, `deny`, `answer` or `dismiss`.
+    func undoPressed(_ action: String) {
+        guard foreground else { return }
+        track("phone_undo_pressed", ["action": .word(action)])
+    }
+
     func connectionLost(door: String) {
         lostAt = now()
         track("phone_connection_lost", ["door": .word(door)])

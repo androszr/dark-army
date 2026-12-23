@@ -665,6 +665,16 @@ final class OutboxStore: ObservableObject {
         return entry
     }
 
+    /// The Discard sheet's yes for a new idea, read again as it fires: the
+    /// outbox may be carrying these words, or may have delivered them.
+    func discardUnlessSending(_ id: String) -> String? {
+        guard entries.contains(where: { $0.id == id })
+        else { return "That idea was already sent." }
+        if syncing { return "That idea is being sent, so it was kept." }
+        remove(id)
+        return nil
+    }
+
     /// Drop the card and everything of it still on this phone.
     func remove(_ id: String) {
         entries.removeAll { $0.id == id }
