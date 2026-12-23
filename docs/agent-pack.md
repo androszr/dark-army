@@ -165,7 +165,19 @@ after a confirmed press per project.
   prompt per commit would stop an unattended run. It never allows `Edit`,
   `Write`, any other git write (push is never allowed and asks each time;
   reset and checkout are denied),
-  deletion or `defaultMode`. **What the pack does not
+  deletion or `defaultMode`. No allow row names a shell reader command directly
+  with an open argument (`grep`, `awk`, `cat`, `plutil`, …), because `Read` deny
+  rows are not a dependable guard over Bash (they can reach file commands the CLI
+  recognises, not every command that reads a file); the closed list is
+  `host/tests/test_agent_pack_allow_rows.py`, and the iOS profile's `plutil`
+  row is the exact stdin form (the Mac profile runs none and has no `plutil`
+  row). `Bash(grep:*)`, `Bash(awk:*)` and
+  `Bash(plutil:*)` were dropped 23 Dec 2026 and leave a synced project on its
+  next launch resync by the owned-rows rule. **This does not close off the
+  protected files.** Measured on CLI 2.1.352 with fake files, `grep -r` inside a
+  project still prints a `Read`-denied key file unprompted; and pre-approved
+  pack script rows (`gate.sh`, the shunt helpers) can still read or run on any
+  path. **What the pack does not
   write:** no `hooks` key — the guard is machine-wide through
   `~/.claude/settings.json`, `~/.grok/hooks/` and `~/.codex/hooks.json`
   like every Dark Army hook, and arms itself per project on the skill file's
