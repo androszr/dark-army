@@ -131,6 +131,21 @@ OPENING_PROMPT = (
     "never write code yourself."
 )
 
+#: The opening prompt of the chat that replaces him after a clear on old
+#: rules (`daemon_rules`). It starts as every opening does, so his row name
+#: skips it.
+REOPEN_PROMPT = (
+    OPENING_INTRO + ", then say in one sentence that you run on the current "
+    "rules, and nothing else.")
+
+#: One briefing line, once a daemon run, while he runs on old rules: a clear
+#: is what completes the change, so he says so.
+RULES_LINE = (
+    "\u26a0 Your rules changed since this chat was opened: read "
+    "docs/chief-agent-brief.md whole now; it wins over the older one you "
+    "hold. Never use AskUserQuestion. Tell the person in one line that "
+    "pressing Clear in your chat completes the change.")
+
 #: The line his chat's **Status & next** phrase sends, Mac and phone
 #: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
 #: The sealed door counts a phone press by matching it exactly
