@@ -419,6 +419,24 @@ async def test_a_red_card_gets_its_next_round_and_the_next_card_lands(side):
 
 
 @pytest.mark.asyncio
+async def test_a_red_card_whose_folder_stays_detached_gets_no_next_round(side):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    side.set("exit", 1)
+
+    async def refused(_path, _branch):
+        return False
+    side.monkeypatch.setattr(side.d, "_merge_back_to_branch", refused)
+    await side.flush()
+    assert not side.reviewing(a)
+    row = side.row(a)
+    assert row["merge_state"] == "blocked"
+    assert row["merge_note"] == merges.DETACHED_NOTE.format(
+        row["worktree_path"])
+
+
+@pytest.mark.asyncio
 async def test_after_the_third_red_round_the_stop_stands_with_fix(side):
     a, _b = await _two(side)
     await side.press(a)

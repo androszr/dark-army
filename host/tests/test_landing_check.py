@@ -2,6 +2,7 @@
 stub commands. No real suite, build or simulator runs here."""
 from __future__ import annotations
 
+import fcntl
 import subprocess
 import sys
 from pathlib import Path
@@ -107,6 +108,18 @@ def test_a_head_that_is_no_merge_runs_all_three(tree, monkeypatch, capsys):
     assert "merge check: 3 gate(s) to check" in out
 
 
+def test_the_phone_suite_takes_its_simulators_lock_inside_the_queue(
+        tree, monkeypatch, capsys):
+    gate = tree / ".claude/skills/buildidea/gate.sh"
+    gate.parent.mkdir(parents=True)
+    gate.write_text("")
+    _code, _keys, _out, runner = _run(tree, monkeypatch, capsys)
+    argv = next(r[1] for r in runner.ran if r[0] == "phone_tests")
+    at = argv.index("xcodebuild")
+    assert argv[at - 5:at] == ["--", "/bin/bash", str(gate), "simulator", "--"]
+    assert argv.index(str(tree / "tools/suite_lock.py")) < at - 5
+
+
 def test_no_venv_anywhere_fails(tree, monkeypatch, capsys):
     (tree / "host/.venv/bin/pytest").unlink()
     _merge(tree, "x.txt")
@@ -181,3 +194,22 @@ def test_the_real_runner_hears_the_queue_and_passes_output_on(
     assert (code, queue) == (75, True)
     assert b"gave up" in capfdbinary.readouterr().out
     assert lc.run(["/bin/sh", "-c", "exit 75"], tmp_path, {}) == (75, False)
+
+
+def test_a_simulator_another_run_kept_proves_nothing(tmp_path, capfdbinary):
+    """The real helper against a lock somebody else holds."""
+    if not Path("/usr/bin/lockf").exists():
+        pytest.skip("no lockf on this Mac")
+    locks = tmp_path / "locks"
+    locks.mkdir()
+    held = locks / "simulator-iphone-99.lock"
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+           "DARK_ARMY_SIMULATOR_LOCK_DIR": str(locks),
+           "DARK_ARMY_SIMULATOR_LOCK_TIMEOUT": "0"}
+    argv = lc.on_simulator(REPO, [
+        "/bin/echo", "platform=iOS Simulator,name=iPhone 99"])
+    with open(held, "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        assert lc.run(argv, tmp_path, env) == (75, True)
+    assert lc.run(argv, tmp_path, env) == (0, False)
+    assert b"already locked" in capfdbinary.readouterr().out

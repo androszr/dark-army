@@ -246,7 +246,8 @@ async def test_no_ship_times_out_because_of_the_hold(daemon, repo,
     monkeypatch.setattr(d, "_standing_now", lambda: now[0])
     monkeypatch.setattr("time.time", lambda: now[0])
     card = await _done_card(d, store, repo)
-    d._review_merge_pending = {card["id"]: {"tip": "x", "since": now[0]}}
+    d._review_merge_pending = {card["id"]: {
+        "tip": "x", "since": now[0], "held_since": now[0] - 5}}
     d._card_press_waiting = {"c": {"verb": "merge", "tip": "",
                                    "since": 5.0, "held_since": 5.0}}
     _hold(d)
@@ -255,6 +256,7 @@ async def test_no_ship_times_out_because_of_the_hold(daemon, repo,
     assert card["id"] in d._review_merge_pending
     _release(d)
     assert d._review_merge_pending[card["id"]]["since"] == now[0]
+    assert d._review_merge_pending[card["id"]]["held_since"] == now[0] - 5
     assert d._card_press_waiting["c"]["held_since"] == now[0]
     assert d._card_press_waiting["c"]["since"] == 5.0
 
