@@ -6,9 +6,9 @@ in `evidence.md`. Run `xcodebuild test` through `bash
 .claude/skills/buildidea/gate.sh simulator -- bash -c '<the whole xcodebuild
 command>'`, with each `'` inside it written `'\''`, so a hand-driven check
 waits its turn on the device. Haptics, push delivery, the Lock Screen and anything that
-needs a real device stay `device:`. **Leave the simulator booted** and boot it
-before any `xcodebuild test`: `xcodebuild` shuts down a simulator it booted
-itself, and a cold boot cut short crashes the simulator's SpringBoard onto the
+needs a real device stay `device:`. The helper starts a phone
+that is off, waits until it has settled and leaves it on: a cold boot by
+`xcodebuild` itself is what crashes the simulator's SpringBoard onto the
 person's screen. Never `simctl shutdown`, `erase` or `delete`, and never install
 a tool: with no simulator or UI-test scheme, the reason is `no-driver:` naming
 what you tried.
