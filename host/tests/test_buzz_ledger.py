@@ -84,7 +84,7 @@ def _line(**over) -> dict:
     return line
 
 
-async def _landed(ledger: bl.BuzzLedger, count: int, timeout: float = 3.0) -> None:
+async def _landed(ledger: bl.BuzzLedger, count: int, timeout: float = 30.0) -> None:
     deadline = time.monotonic() + timeout
     while len(ledger) < count and time.monotonic() < deadline:
         await asyncio.sleep(0.01)

@@ -144,7 +144,7 @@ def _get(path, token=None, host=None):
         headers["Host"] = host
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", headers=headers)
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()

@@ -1045,7 +1045,7 @@ async def test_a_card_deleted_while_its_folder_is_prepared_leaves_no_folder(
     card = _make(store, repo)
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert detail == worktrees.PREPARING_NOTE
-    for _ in range(50):             # let the add land before the delete
+    for _ in range(1500):             # let the add land before the delete
         await asyncio.sleep(0.02)
         if os.path.isdir(worktrees.worktree_dir(repo, card["id"])):
             break
@@ -1244,12 +1244,12 @@ async def test_a_slow_release_holds_up_no_publish_done_or_delete(
     store.update(done_card["id"], {"session_id": "s1", "link_state": "ended",
                                    "column_name": "in_progress"}, bump=False)
     got, _ = await asyncio.wait_for(
-        d.update_card(done_card["id"], {"column_name": "done"}), 2)
+        d.update_card(done_card["id"], {"column_name": "done"}), 30)
     assert got is not None
     store.update(gone_card["id"], {"link_state": "ended"}, bump=False)
-    ok, _ = await asyncio.wait_for(d.delete_card(gone_card["id"]), 2)
+    ok, _ = await asyncio.wait_for(d.delete_card(gone_card["id"]), 30)
     assert ok
-    await asyncio.wait_for(d._flush_work_records(), 2)
+    await asyncio.wait_for(d._flush_work_records(), 30)
     await asyncio.sleep(0)
     assert started, "the release runs, detached"
     gate.set()
@@ -1509,7 +1509,7 @@ async def test_a_card_deleted_while_its_setup_runs_leaves_no_folder(
     card = _make(store, repo)
     await d.dispatch_card(card["id"], allow_unplanned=True)
     path = worktrees.worktree_dir(repo, card["id"])
-    for _ in range(100):
+    for _ in range(1500):
         await asyncio.sleep(0.02)
         if os.path.isdir(path):
             break

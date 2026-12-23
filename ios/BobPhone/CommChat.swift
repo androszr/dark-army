@@ -1193,7 +1193,7 @@ extension CommChat {
 /// and a bad value gives no shape at all, so the turn draws as it did.
 extension CommChat {
     enum CardKind: String, Codable, Equatable {
-        case briefing, handoff, milestone, question, report
+        case briefing, handoff, milestone, question, report, work
     }
 
     struct ShapeOption: Codable, Equatable {
@@ -1328,10 +1328,12 @@ extension CommChat {
         var checks: [String] = []
         /// A report's cards; empty from an older Mac.
         var cards: [ShapeCard] = []
+        /// The work card's counts as Dark Army noted them, or none.
+        var counts: [String: Int] = [:]
 
         enum CodingKeys: String, CodingKey {
             case kind, rows, more, title, tasks, body, rules, step, ask, above, about
-            case who, question, options, commits, verdicts, checks, cards
+            case who, question, options, commits, verdicts, checks, cards, counts
             case cardId = "card_id"
         }
 
@@ -1364,7 +1366,14 @@ extension CommChat {
             verdicts = try list(.verdicts)
             checks = try list(.checks)
             cards = try list(.cards)
+            counts = try c.decodeIfPresent([String: Int].self, forKey: .counts) ?? [:]
         }
+    }
+
+    /// The bubble that raised the chat's newest work card: the one that may
+    /// be live.
+    static func newestWork(in bubbles: [Bubble]) -> Int? {
+        bubbles.last(where: { $0.shape?.kind == .work })?.id
     }
 
     /// The shape of a turn as `JSONSerialization` read it, or nil.

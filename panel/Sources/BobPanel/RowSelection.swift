@@ -49,7 +49,7 @@ enum RowSelection {
                 && !card.isRefining
                 && card.queueState.isEmpty
                 && card.batch == nil
-        case .inProgress, .done:
+        case .queue, .inProgress, .done:
             return false
         }
     }
@@ -73,7 +73,7 @@ enum RowSelection {
             return "Refine \(count) together"
         case .backlog:
             return "Start \(count) together"
-        case .inProgress, .done:
+        case .queue, .inProgress, .done:
             return ""
         }
     }
@@ -85,7 +85,7 @@ enum RowSelection {
         switch column {
         case .backlog:
             return "Start \(count) cards?"
-        case .prep, .inProgress, .done:
+        case .prep, .queue, .inProgress, .done:
             return ""
         }
     }

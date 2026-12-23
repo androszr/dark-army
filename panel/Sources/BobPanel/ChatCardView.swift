@@ -56,6 +56,13 @@ final class ChatAnswerHold: ObservableObject {
 // MARK: what a card needs from its pane
 
 struct ChatCardEnv {
+    /// The queue items a card may answer. The work card is the queue as it
+    /// is now, so a later question in the chat takes nothing from it.
+    static func entries(for shape: CommChat.Shape, all: [CommChat.QueueEntry],
+                        after id: Int, in bubbles: [CommChat.Bubble]) -> [CommChat.QueueEntry] {
+        shape.kind == .work ? all : CommChat.openEntries(all, after: id, in: bubbles)
+    }
+
     let session: String
     /// The name of the tab the chat belongs to, for a hand-off's header.
     let speaker: String
@@ -86,6 +93,15 @@ struct ChatCardEnv {
         return own.isEmpty ? CommChat.plainName(card.title) : own
     }
 
+    /// The work card's live reading and what its presses need
+    /// (`WorkInHandCard.swift`).
+    var work: WorkInHandReading? = nil
+    var newestWork: Int? = nil
+    var linkDown = false
+    var visible = false
+    var openSession: (String) -> Void = { _ in }
+    var openBoard: () -> Void = {}
+
     static func entries(_ asks: [ChiefAsk]) -> [CommChat.QueueEntry] {
         asks.map { ask in
             CommChat.QueueEntry(
@@ -97,7 +113,7 @@ struct ChatCardEnv {
 }
 
 @MainActor
-private func trackCard(_ kind: String, _ action: String) {
+func trackCard(_ kind: String, _ action: String) {
     PanelAnalytics.track("comm_card_action",
                          ["surface": "mac", "kind": kind, "action": action])
 }
@@ -118,7 +134,7 @@ struct ChatCardButton<Label: View>: View {
 
 // MARK: small parts
 
-private struct ChatCardFrame<Content: View>: View {
+struct ChatCardFrame<Content: View>: View {
     var urgent = false
     @ViewBuilder let content: () -> Content
 
@@ -448,6 +464,7 @@ struct ChatCardView: View {
             case .question: question
             case .report: report
             case .handoff, .milestone: titled
+            case .work: work
             }
         }
         .tint(Theme.accent)
@@ -467,6 +484,20 @@ struct ChatCardView: View {
         case .report: return "report"
         case .handoff: return "handoff"
         case .milestone: return "milestone"
+        case .work: return "work"
+        }
+    }
+
+    // MARK: work
+
+    /// The reply's own line, then the card. Only the chat's newest one takes
+    /// the live reading; an older one folds.
+    private var work: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !shape.above.isEmpty { prose(shape.above) }
+            WorkInHandCard(env: env, counts: shape.counts,
+                           newest: env.newestWork.map { $0 == bubble.id } ?? true,
+                           turnAt: bubble.ts)
         }
     }
 

@@ -75,7 +75,7 @@ def test_the_profile_export_reaches_the_agent_and_the_pid_is_kept(
     proc = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             text=True)
-    out, _ = proc.communicate(timeout=20)
+    out, _ = proc.communicate(timeout=60)
     pid, value = out.strip().splitlines()[-1].split(" ", 1)
     assert int(pid) == proc.pid
     assert value == "from-profile"

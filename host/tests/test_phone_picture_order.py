@@ -106,4 +106,7 @@ def test_the_chat_card_reads_the_record_of_the_answer():
     # A sent answer whose record failed offers its options again.
     assert "if unlanded(key, entry) != nil { holds.reopen(key) }" in chat
     assert "if let reason = unlanded(key, entry) {" in chat
+    # Every question box is handed the live records, the work card's too.
+    assert chat.count("records: ChatQueueRecords(client)") == 2
+    assert "records: records," in _read("WorkInHandCard.swift")
     assert "PictureOrder" in _read("Client.swift")

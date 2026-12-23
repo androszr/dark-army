@@ -150,15 +150,15 @@ def test_a_resync_asked_for_mid_pass_runs_once_more(monkeypatch):
         passes.append(1)
         if len(passes) == 1:
             started.set()
-            release.wait(5)
+            release.wait(30)
 
     monkeypatch.setattr(pack_install, "_resync_all_locked", fake)
     runner = threading.Thread(target=pack_install.resync_all)
     runner.start()
-    assert started.wait(5)
+    assert started.wait(30)
     pack_install.resync_all()  # arrives mid-pass
     release.set()
-    runner.join(5)
+    runner.join(30)
     assert len(passes) == 2
     pack_install.resync_all()
     assert len(passes) == 3

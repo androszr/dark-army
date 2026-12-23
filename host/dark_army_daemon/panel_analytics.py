@@ -41,6 +41,7 @@ WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
     "start", "start_here", "start_unplanned", "refine", "done", "reviewed",
     "review_merge", "review_run", "merge", "fix", "promote", "unqueue",
+    "queue_sooner", "queue_later", "queue_next",
     "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
@@ -85,16 +86,16 @@ COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge"
                    "account", "opening")
 #: The chat cards and what may be pressed on one (`ChatCardView.swift`).
 COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report",
-                   "message")
+                   "work", "message")
 COMM_CARD_ACTIONS = ("option", "undo", "open_card", "open_name", "copy_hash",
-                     "show_all", "raw")
+                     "show_all", "raw", "answer", "open_board", "open_agent")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
 TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
-COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
+COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
 #: Where the Hard rules window was opened from.
@@ -241,6 +242,10 @@ PANEL_EVENTS: dict = {
     "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
     "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
+    # A picture in a chat opened large, or in Preview. No name, path or count.
+    "comm_picture_opened": {"surface": _set(("mac",)),
+                            "from": _set(("person", "agent")),
+                            "action": _set(("large", "preview"))},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
                           "what": _set(COMM_COPIES)},
     # A folded line of Dark Army's own opened in a chat (21 Dec 2026).

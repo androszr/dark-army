@@ -58,7 +58,7 @@ from datetime import datetime
 from . import (background_watch, bearings, board_queue, chat_names, chief, identity,
                limit_resume, live_activity, mission, paths, session_io)
 from . import lead_permission
-from .board import LIVE_RUN_STATES
+from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .work_record import argv_subjects, git_env
 
 logger = logging.getLogger("dark-army.chief")
@@ -2501,10 +2501,44 @@ class ChiefMixin:
                 return False
         return True
 
+    @staticmethod
+    def _forget_idle_offer(state: dict) -> None:
+        """Take back an undelivered `\u23f8` line and re-arm the tabs it
+        named; no other line is touched."""
+        offer = state.pop("idle_offer", None) or {}
+        state["lines"] = [
+            line for line in state["lines"]
+            if not str(line).startswith(chief.IDLE_LEAD_MARK)]
+        for tab in offer.get("tabs") or ():
+            spell = (state.get("idle_leads") or {}).get(tab)
+            if spell:
+                spell["told"] = False
+
     def _idle_lead_pass(self, state: dict, wait: dict, now: float) -> list:
         """The `\u23f8 Idle Leads` line, once per idle stretch, when Prep ideas
-        wait unplanned. Memory only; never types into a Lead."""
+        wait unplanned in an open project and no open project's queue is
+        full; an undelivered line that no longer holds is taken back. Memory
+        only; never types into a Lead."""
         try:
+            board_cards = self._board_cards()
+            # The published list: composing it here would block the loop.
+            projects = (getattr(self, "_board_state", None) or {}
+                        ).get("projects") or []
+            cards = chief.in_open_projects(board_cards, projects)
+            full = chief.queue_full(board_cards, projects,
+                                    MAX_QUEUED_PER_PROJECT)
+            skip = (set(state.get("coordinating", {}))
+                    | self._cancelled_card_ids())
+            waiting = any(str(line).startswith(chief.IDLE_LEAD_MARK)
+                          for line in state["lines"])
+            if not waiting:
+                # Delivered or dropped: nothing left to take back.
+                state.pop("idle_offer", None)
+            elif state.get("idle_offer"):
+                still = {row[0] for row in chief.unplanned_prep(
+                    cards, skip_ids=skip, limit=len(cards))}
+                if full or not still.issuperset(state["idle_offer"]["cards"]):
+                    self._forget_idle_offer(state)
             now_map = {}
             for entry in self._delegate_pool("mission"):
                 if not self._lead_idle(entry, wait):
@@ -2517,16 +2551,19 @@ class ChiefMixin:
                 state.get("idle_leads") or {}, now_map, now,
                 chief.IDLE_LEAD_SECONDS)
             state["idle_leads"] = spells
-            cards = self._board_cards()
-            prep = chief.unplanned_prep(
-                cards, skip_ids=set(state.get("coordinating", {}))
-                | self._cancelled_card_ids())
+            # A full queue: no suggestion, and no stretch is used up.
+            if full:
+                return []
+            prep = chief.unplanned_prep(cards, skip_ids=skip)
             queued = chief.queued_count(cards)
             line = chief.idle_lead_line(due, prep, queued)
             if not line:
                 return []
             for key, _, _ in due:
                 spells[key]["told"] = True
+            offer = state.setdefault("idle_offer", {"tabs": [], "cards": []})
+            offer["tabs"] += [key for key, _, _ in due]
+            offer["cards"] += [row[0] for row in prep]
             try:
                 self.track_event("lead_idle_noted", {
                     "leads": len(due), "cards": len(prep),
@@ -4299,6 +4336,7 @@ class ChiefMixin:
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
+        self._standing_briefed([x for x in batch if x not in left])
         if rules:
             state["ruled"] = {bob: now}
         try:

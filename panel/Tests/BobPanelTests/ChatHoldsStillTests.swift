@@ -373,6 +373,70 @@ final class ChatHoldsStillTests: XCTestCase {
                       "the names never drew")
     }
 
+    /// A picture the person sent, above the reader, finishes loading: its
+    /// slot held its height from the first frame, so nothing moves.
+    func testAPictureLoadingAboveTheReaderLeavesTheWordsWhereTheyAre() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chat-holds-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        let folder = base.appendingPathComponent(".dark-army/attachments/0a1b2c3d-4e5f",
+                                                 isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let path = folder.appendingPathComponent("shot.png").path
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 500, pixelsHigh: 400, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            .write(to: URL(fileURLWithPath: path))
+        let savedDir = CardAttachments.dir
+        CardAttachments.dir = folder.deletingLastPathComponent()
+        var closed = true
+        var waiting = 0
+        CommSentPicture.beforeLoad = {
+            waiting += 1
+            while closed && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+        }
+        defer {
+            closed = false
+            CommSentPicture.beforeLoad = nil
+            CardAttachments.dir = savedDir
+            try? FileManager.default.removeItem(at: base)
+        }
+
+        let chat = open()
+        var list = turns(45)
+        list[30].text = path + " " + words(30)
+        adopt(list)
+        settle(chat.host, 20)
+        // Bring the picture's message on screen, so its row is drawn and its
+        // load is waiting, then read on until it is above the reader.
+        for _ in 0..<40 where (place("M30.", chat) ?? -10_000) < scrollTop(chat) {
+            wheel(chat, 200)
+            settle(chat.host, 4)
+        }
+        for _ in 0..<40 where (place("M30.", chat) ?? -10_000) > scrollTop(chat) - 60 {
+            wheel(chat, -120)
+            settle(chat.host, 4)
+        }
+        settle(chat.host, 20)
+        XCTAssertLessThan(place("M30.", chat) ?? -10_000, scrollTop(chat),
+                          "the picture's message is not above the reader")
+        XCTAssertGreaterThan(waiting, 0, "the picture never began to load")
+        XCTAssertFalse(CommSentPicture.isMade(path))
+        let height = chat.scroll.documentView?.frame.height ?? 0
+
+        assertHolds(chat, "a picture loading above") {
+            closed = false
+            XCTAssertTrue(PumpWait.until { CommSentPicture.isMade(path) },
+                          "the picture never loaded")
+        }
+        XCTAssertEqual(chat.scroll.documentView?.frame.height ?? 0, height, accuracy: 1,
+                       "the conversation changed height as the picture loaded")
+    }
+
     func testTheWorkingLineComingAndGoingLeavesTheWordsWhereTheyAre() {
         let chat = open()
         scrollUp(chat)

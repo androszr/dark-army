@@ -63,6 +63,9 @@ def _template_repo(tmp_path_factory):
     _git(root, "config", "user.name", "t")
     _git(root, "config", "core.trustctime", "false")
     _git(root, "config", "core.checkStat", "minimal")
+    # A commit otherwise starts a detached `git maintenance run`, whose lock
+    # file comes and goes under the copy of this template.
+    _git(root, "config", "maintenance.auto", "false")
     (root / "a.txt").write_text("one\n")
     (root / "b.txt").write_text("keep\n")
     _git(root, "add", ".")

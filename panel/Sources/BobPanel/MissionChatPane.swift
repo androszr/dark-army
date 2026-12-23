@@ -41,6 +41,9 @@ struct CommChatLog: Equatable {
     var linkDown = false
     /// When the last good read landed, set as the link goes down.
     var lastGood: Double = 0
+    /// The work card's reading (`WorkInHand`): memory only, stored only when
+    /// its revision or its minute moved.
+    var work: WorkInHandReading?
 }
 
 /// The chat's memory, per session, for the life of the panel: switching
@@ -72,7 +75,8 @@ final class CommChatFeed: ObservableObject {
         for _ in 0..<6 {
             var log = self.log(session)
             guard let page = await client.conversationPage(
-                session: session, since: log.nextSeq, key: log.key) else {
+                session: session, since: log.nextSeq, key: log.key,
+                work: log.work?.rev ?? "0") else {
                 let n = (misses[session] ?? 0) + 1
                 misses[session] = n
                 if n >= CommChat.missesBeforeLost {
@@ -103,7 +107,9 @@ final class CommChatFeed: ObservableObject {
             if page.reset || (!log.key.isEmpty && page.key != log.key) {
                 log.turns = []
                 log.arrived = [:]
+                log.work = nil
             }
+            log.work = WorkInHand.merged(page.work, into: log.work)
             log.key = page.key
             log.total = page.total
             let known = Set(log.turns.map(\.seq))
@@ -247,6 +253,7 @@ struct CommChatPage {
     var total = 0
     var more = false
     var reason = ""
+    var work: WorkInHandPayload?
     /// Where the journal ends now. A long journal's first page stops well
     /// short of it, so `nextSeq` alone would call old turns new.
     var end: Int { max(nextSeq, total) }
@@ -259,6 +266,7 @@ struct CommChatPage {
         total = (json["total"] as? NSNumber)?.intValue ?? 0
         more = json["more"] as? Bool ?? false
         reason = json["reason"] as? String ?? ""
+        work = WorkInHand.payload(fromJSON: json["work"])
         let raw = json["turns"] as? [[String: Any]] ?? []
         turns = raw.map { t in
             CommChat.Turn(seq: (t["seq"] as? NSNumber)?.intValue ?? 0,
@@ -278,11 +286,19 @@ extension DaemonClient {
     /// One page of a session's journal, on loopback. The token rides
     /// `request(_:)`; a 403 is noted; anything else is nil.
     func conversationPage(session: String, since: Int, key: String) async -> CommChatPage? {
+        await conversationPage(session: session, since: since, key: key, work: "")
+    }
+
+    /// `work` is the work card's revision this chat holds, or "0"; "" asks
+    /// for none (the talk bubble reads the words instead).
+    func conversationPage(session: String, since: Int, key: String,
+                          work: String) async -> CommChatPage? {
         guard let s = session.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let k = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
         else { return nil }
         var path = "/api/conversation?session=\(s)&since=\(max(0, since))"
         if !k.isEmpty { path += "&key=\(k)" }
+        if !work.isEmpty { path += "&work=\(work)" }
         var req = request(path)
         req.timeoutInterval = 8
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
@@ -1126,44 +1142,7 @@ struct MissionChatPane: View {
         case .person where bubble.fold != nil:
             foldRow(bubble, fold: bubble.fold!)
         case .person:
-            VStack(alignment: .trailing, spacing: 6) {
-                if let label = CommRules.chipLabel(for: bubble.text) {
-                    // One of the Chief Agent's buttons: the chat shows its name,
-                    // the full words went to him (`CommRules.chipLabel`).
-                    HStack {
-                        Spacer(minLength: 80)
-                        Text(label)
-                            .font(Theme.prose(12, weight: .medium))
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(personShape.fill(CommChatLook.personFill))
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("You pressed \(label)")
-                } else if !bubble.text.isEmpty {
-                    HStack {
-                        Spacer(minLength: 80)
-                        ChatProseView(source: bubble.text, base: 13, plain: true,
-                                      messageId: bubble.id, selection: selection,
-                                      names: bubble.names, titles: titles(for: bubble.names),
-                                      onOpenCard: { openName($0, kind: "message") })
-                            .equatable()
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(personShape.fill(CommChatLook.personFill))
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("You: \(CommChat.named(bubble.text, names: bubble.names, titles: titles(for: bubble.names), full: true))")
-                }
-                // Pictures pasted into the message (`conversation.pasted_pictures`).
-                if !bubble.files.isEmpty {
-                    CommSentFiles(files: bubble.files, alignment: .trailing)
-                        .padding(.leading, 80)
-                }
-            }
+            personView(bubble)
         case .agent:
             if let stub = CommAskStub.line(bubble.text,
                                            open: (permissions.isEmpty ? questions : []).map(\.text))
@@ -1274,8 +1253,9 @@ struct MissionChatPane: View {
             env: ChatCardEnv(
                 session: session,
                 speaker: row.flatMap { $0.0.nickname.isEmpty ? nil : $0.0.nickname } ?? name,
-                entries: CommChat.openEntries(ChatCardEnv.entries(facts.facts.asks),
-                                              after: bubble.id, in: bubbles),
+                entries: ChatCardEnv.entries(for: shape,
+                                             all: ChatCardEnv.entries(facts.facts.asks),
+                                             after: bubble.id, in: bubbles),
                 selection: selection,
                 openCard: { [client] id in Self.showCard(id, client: client) },
                 live: { [client] in client.snapshot.mission.chiefAsks.map(\.id) },
@@ -1286,7 +1266,17 @@ struct MissionChatPane: View {
                 names: bubble.names,
                 titles: titles(for: bubble.names),
                 columns: Dictionary(client.snapshot.board.cards.map { ($0.id, $0.column) },
-                                    uniquingKeysWith: { first, _ in first })),
+                                    uniquingKeysWith: { first, _ in first }),
+                work: log.work,
+                newestWork: CommChat.newestWork(in: bubbles),
+                linkDown: log.linkDown,
+                visible: visible,
+                openSession: { id in
+                    NotificationCenter.default.post(name: .panelShowSession, object: id)
+                },
+                openBoard: {
+                    NotificationCenter.default.post(name: .panelOpenBoard, object: nil)
+                }),
             open: unfolded.contains(bubble.id),
             toggleOpen: {
                 if unfolded.contains(bubble.id) {
@@ -1370,22 +1360,91 @@ struct MissionChatPane: View {
         }
     }
 
+    /// The person's message: the pictures they sent above only the words
+    /// they typed (`SentPictures`). Everything that compares or sends keeps
+    /// the message as it was.
+    @ViewBuilder
+    private func personView(_ bubble: CommChat.Bubble) -> some View {
+        let label = CommRules.chipLabel(for: bubble.text)
+        let sent = label == nil ? CommSentMemo.split(bubble.text)
+            : SentPictures.Split(words: bubble.text, pictures: [])
+        // Pictures pasted into the message (`conversation.pasted_pictures`)
+        // and the ones named in its words.
+        let files = CommSentFiles.merged(bubble.files, sent.pictures)
+        let spoken = CommChat.named(sent.words, names: bubble.names,
+                                    titles: titles(for: bubble.names), full: true)
+        VStack(alignment: .trailing, spacing: 6) {
+            if !files.isEmpty {
+                CommSentFiles(files: files, alignment: .trailing,
+                              guarded: Set(sent.pictures), from: "person")
+                    .padding(.leading, 80)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(sent.words.isEmpty
+                        ? SentPictures.spoken(pictures: files.count, words: "") : "")
+            }
+            if let label {
+                // One of the Chief Agent's buttons: the chat shows its name,
+                // the full words went to him (`CommRules.chipLabel`).
+                HStack {
+                    Spacer(minLength: 80)
+                    Text(label)
+                        .font(Theme.prose(12, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(personShape.fill(CommChatLook.personFill))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("You pressed \(label)")
+            } else if !sent.words.isEmpty {
+                HStack {
+                    Spacer(minLength: 80)
+                    ChatProseView(source: sent.words, base: 13, plain: true,
+                                  messageId: bubble.id, selection: selection,
+                                  names: bubble.names, titles: titles(for: bubble.names),
+                                  onOpenCard: { openName($0, kind: "message") })
+                        .equatable()
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(personShape.fill(CommChatLook.personFill))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(files.isEmpty ? "You: \(spoken)"
+                    : SentPictures.spoken(pictures: files.count, words: spoken))
+            }
+        }
+    }
+
     private func echoView(_ echo: CommChat.Echo) -> some View {
-        HStack {
+        let pressed = CommRules.chipLabel(for: echo.text)
+        let sent = pressed == nil ? CommSentMemo.split(echo.text)
+            : SentPictures.Split(words: echo.text, pictures: [])
+        let shown = pressed ?? sent.words
+        return HStack {
             Spacer(minLength: 80)
             VStack(alignment: .trailing, spacing: 3) {
-                let pressed = CommRules.chipLabel(for: echo.text)
-                Text(pressed ?? echo.text)
-                    .font(pressed == nil ? Theme.prose(13) : Theme.prose(12, weight: .medium))
-                    .foregroundStyle(pressed == nil
-                        ? Theme.text.opacity(echo.refusal.isEmpty ? 0.7 : 0.55)
-                        : Theme.accent.opacity(echo.refusal.isEmpty ? 1 : 0.7))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, pressed == nil ? 14 : 10)
-                    .padding(.vertical, pressed == nil ? 9 : 6)
-                    .background(personShape.fill(CommChatLook.personFill.opacity(0.6)))
-                    .overlay(personShape.stroke(echo.refusal.isEmpty ? Color.clear : Theme.attention,
-                                                style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                if !sent.pictures.isEmpty {
+                    CommSentFiles(files: sent.pictures, alignment: .trailing,
+                                  guarded: Set(sent.pictures), from: "person")
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(
+                            SentPictures.spoken(pictures: sent.pictures.count, words: ""))
+                }
+                if !shown.isEmpty {
+                    Text(shown)
+                        .font(pressed == nil ? Theme.prose(13) : Theme.prose(12, weight: .medium))
+                        .foregroundStyle(pressed == nil
+                            ? Theme.text.opacity(echo.refusal.isEmpty ? 0.7 : 0.55)
+                            : Theme.accent.opacity(echo.refusal.isEmpty ? 1 : 0.7))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, pressed == nil ? 14 : 10)
+                        .padding(.vertical, pressed == nil ? 9 : 6)
+                        .background(personShape.fill(CommChatLook.personFill.opacity(0.6)))
+                        .overlay(personShape.stroke(echo.refusal.isEmpty ? Color.clear : Theme.attention,
+                                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                }
                 Text(echo.refusal.isEmpty
                      ? (echo.taken ? CommChat.takenMark : CommChat.sendingMark)
                      : echo.refusal)
@@ -1396,7 +1455,8 @@ struct MissionChatPane: View {
                     .padding(.horizontal, 6)
             }
         }
-        .accessibilityElement(children: .combine)
+        // A press on a picture stays a button of its own.
+        .accessibilityElement(children: sent.pictures.isEmpty ? .combine : .contain)
     }
 
     /// Draws `CommChat.shownPerPress` more of the history, keeping the
