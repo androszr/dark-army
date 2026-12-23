@@ -3429,6 +3429,8 @@ unchanged.
 `LookBarShell` (step 7), the widgets and Lock Screen (step 11) and light across
 the whole app (step 12).
 
-**Pictures.** `tools/phone_look_pictures.py` draws the page on a shut-down
-simulator in glass, solid, stronger contrast and the largest text, dark and
+**Pictures.** `tools/phone_look_pictures.py` draws the page on a simulator
+made for that run and removed after it (`gate.sh simulator-own`,
+`docs/machine-load.md`, *A phone of your own*; `--device` names the model to
+copy), in glass, solid, stronger contrast and the largest text, dark and
 light, and writes each beside its drawing.
