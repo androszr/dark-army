@@ -411,17 +411,18 @@ enum UsageWords {
         return percent >= 90 ? Theme.danger : percent >= 75 ? Theme.attention : Theme.phosphor
     }
 
-    /// The five-hour window takes the ring from this share.
+    /// The five-hour window takes the headline from this share.
     static let fiveHourPressing = 50.0
-    /// A seven-day window takes the ring from this share.
+    /// A seven-day window takes the headline from this share.
     static let sevenDayPressing = 80.0
 
-    /// What the top bar's ring shows. Only two kinds of window may: Claude's
+    /// The window `pace` speaks for when Main has no live week. Only two
+    /// kinds of window may be it: Claude's
     /// five-hour session and each provider's all-models seven-day window —
     /// never a per-model weekly (Fable). A window is pressing when the 5h is
     /// at 50% or more, or a 7d at 80% or more; the fullest pressing window
-    /// wins. Nothing pressing, the ring shows the five-hour session (or,
-    /// without one, the fullest 7d). A stale or unread window never wins.
+    /// wins. Nothing pressing, it is the five-hour session (or, without one,
+    /// the fullest 7d). A stale or unread window never wins.
     static func headline(_ bars: [UsageBar]) -> UsageBar? {
         let live = bars.filter { $0.percent != nil && !$0.stale }
         let fiveHour = ComposerUsageRule.fiveHour(for: "claude", in: live)
@@ -436,31 +437,6 @@ enum UsageWords {
             $0.max { ($0.percent ?? 0) < ($1.percent ?? 0) }
         }
         return fullest(pressing) ?? fiveHour ?? fullest(sevenDays)
-    }
-
-    /// The top bar's second ring: the **first** other Claude account with a
-    /// live five-hour reading, in the daemon's order — the Mac strip's rule
-    /// (`docs/menubar-strip-contract.md`, *Two Claude accounts, two rings*):
-    /// single-lane, the session window only, and a third account is not
-    /// drawn. Nil with one account, which leaves the bar as it always was.
-    static func otherAccountRing(_ bars: [UsageBar]) -> UsageBar? {
-        bars.first {
-            $0.provider == "claude" && $0.kind == "session"
-                && !ComposerUsageRule.isMainAccount($0)
-                && $0.percent != nil && !$0.stale
-        }
-    }
-
-    /// "Work current session, 61 percent used" — the second ring spoken with
-    /// its account's name, since a bare figure would read as Main's.
-    static func spokenAccountRing(_ bar: UsageBar) -> String {
-        let name = bar.accountLabel.isEmpty ? "Other account" : bar.accountLabel
-        return "\(name) current session, \(Int(bar.percent ?? 0)) percent used"
-    }
-
-    static func spokenHeadline(_ bar: UsageBar) -> String {
-        "\(PhoneProviderMark.label(for: bar.provider)) \(title(bar).lowercased()), "
-            + "\(Int(bar.percent ?? 0)) percent used"
     }
 }
 
