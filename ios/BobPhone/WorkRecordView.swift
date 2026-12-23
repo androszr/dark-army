@@ -16,6 +16,8 @@ struct PhoneWorkRecordSection: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @ObservedObject var client: PhoneClient
     let card: BoardCard
+    /// False where the branch's own list of files is drawn instead.
+    var showsFiles = true
 
     @State private var record: WorkRecord?
     @State private var caption = ""
@@ -108,28 +110,14 @@ struct PhoneWorkRecordSection: View {
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Array(record.files.enumerated()), id: \.offset) { pair in
+            let largest = record.files.map { ($0.added ?? 0) + ($0.removed ?? 0) }.max() ?? 0
+            ForEach(Array((showsFiles ? record.files : []).enumerated()), id: \.offset) { pair in
                 DecryptButton(action: { sheets.show(.workFile(card.id, pair.offset, pair.element)) }) {
-                    HStack(spacing: 8) {
-                        Text(pair.element.path)
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.phosphor)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .multilineTextAlignment(.leading)
-                        Text(WorkRecordFormat.counts(pair.element))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                            .layoutPriority(1)
-                            .frame(minWidth: 64, alignment: .trailing)
-                    }
-                    .frame(minHeight: 44)
-                    // The path and its counts are one file, not two
-                    // fragments. On the link's *label*, so the link keeps
-                    // supplying the press.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(
-                        "\(pair.element.path), \(WorkRecordFormat.counts(pair.element))")
+                    CardFileRow(path: pair.element.path,
+                                counts: WorkRecordFormat.counts(pair.element),
+                                share: largest > 0
+                                    ? Double((pair.element.added ?? 0) + (pair.element.removed ?? 0))
+                                        / Double(largest) : 0)
                 }
                 .buttonStyle(.plain)
             }
@@ -175,64 +163,178 @@ struct PhoneWorkRecordFileView: View {
     let index: Int
     let file: WorkRecordFile
 
+    @State private var files: [WorkRecordFile] = []
+    @State private var shown: Int?
     @State private var diff: WorkRecordDiff?
     @State private var failed = false
+
+    private var at: Int { shown ?? index }
+    private var current: WorkRecordFile {
+        files.indices.contains(at) ? files[at] : file
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text(file.path)
-                    .font(Theme.mono(12, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
+                Text(current.path)
+                    .font(Theme.mono(14, weight: .medium))
+                    .foregroundStyle(Look.text)
                     .textSelection(.enabled)
-                Text(WorkRecordFormat.counts(file))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
+                Text(WorkRecordFormat.counts(current))
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
                 if let diff {
                     if diff.available {
-                        ScrollView(.horizontal) {
-                            Text(diff.text)
-                                .font(Theme.mono(10))
-                                .foregroundStyle(Theme.dim)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        CardDiffText(text: diff.text)
                         if diff.truncated {
                             Text("· cut short")
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.faint)
+                                .lookFont(.fine)
+                                .foregroundStyle(Look.muted)
                         }
                     } else {
                         Text(diff.reason)
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.attention)
+                            .lookFont(.body)
+                            .foregroundStyle(Look.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else if failed {
                     Text("Dark Army could not be reached for that file.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.dim)
+                        .lookFont(.body)
+                        .foregroundStyle(Look.muted)
                 } else {
                     Text("Reading that file…")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.dim)
+                        .lookFont(.body)
+                        .foregroundStyle(Look.muted)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Look.Size.edge)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Theme.bg)
-        .overlay(ScanlineOverlay())
+        .background(Look.canvas)
         // The bar cannot wrap a long path; the whole path is the first
         // line of the body, selectable.
-
+        .safeAreaInset(edge: .bottom, spacing: 0) { stepBar }
         .decryptSurface("WorkRecordView")
-        .task(id: "\(cardId)-\(index)") {
-            let fetched = await client.workRecordDiff(cardId: cardId,
-                                                      file: index)
+        .task(id: "\(cardId)-\(at)") {
+            diff = nil
+            failed = false
+            let wanted = at
+            let fetched = await client.workRecordDiff(cardId: cardId, file: wanted)
+            guard wanted == at else { return }
             if fetched == nil { failed = true }
             diff = fetched
+        }
+        .task(id: cardId) {
+            if case .ok(let report) = await client.workRecord(cardId: cardId) {
+                files = report.record?.files ?? []
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var stepBar: some View {
+        if files.count > 1 {
+            LookActionBar(state: .verbs(
+                main: at > 0 ? LookVerb(id: "previous", title: "Previous",
+                                        symbol: "chevron.left", role: .plain) {
+                    shown = at - 1
+                } : nil,
+                second: at < files.count - 1 ? LookVerb(id: "next", title: "Next",
+                                                        symbol: "chevron.right",
+                                                        role: .plain) {
+                    shown = at + 1
+                } : nil))
+        }
+    }
+}
+
+/// One changed file: its name, its folder, its count and a bar scaled to the
+/// largest file. One spoken element.
+struct CardFileRow: View {
+    let path: String
+    let counts: String
+    let share: Double
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var name: String { (path as NSString).lastPathComponent }
+    private var folder: String { (path as NSString).deletingLastPathComponent }
+
+    private var names: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(name)
+                .lookFont(.strong)
+                .foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if !folder.isEmpty {
+                Text(folder)
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var tally: some View {
+        Text(counts)
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // At the largest sizes the counts would squeeze the name into
+            // broken pieces, so they stand under it.
+            if dynamicTypeSize.isAccessibilitySize {
+                names
+                tally
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    names
+                    tally.layoutPriority(1)
+                }
+            }
+            GeometryReader { room in
+                Capsule().fill(Look.accent)
+                    .frame(width: max(4, room.size.width * min(max(share, 0), 1)))
+            }
+            .frame(height: 3)
+        }
+        .padding(.vertical, 8)
+        .frame(minHeight: Look.Size.target)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(path), \(counts)")
+    }
+}
+
+/// A diff's lines, wrapping, added and removed in different colours. The plus
+/// and minus stay, so colour is never the only sign.
+struct CardDiffText: View {
+    let text: String
+
+    var body: some View {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        LazyVStack(alignment: .leading, spacing: 1) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { pair in
+                Text(pair.element.isEmpty ? " " : String(pair.element))
+                    .font(Theme.mono(12))
+                    .foregroundStyle(ink(ProjectGitRules.kind(of: pair.element)))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func ink(_ kind: ProjectGitRules.LineKind) -> LookColor {
+        switch kind {
+        case .added: return Look.accent
+        case .removed: return Look.danger
+        case .hunk, .meta: return Look.subtle
+        case .plain: return Look.muted
         }
     }
 }

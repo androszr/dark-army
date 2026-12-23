@@ -622,6 +622,21 @@ final class PhoneAnalytics {
         ])
     }
 
+    /// A card verb pressed: which one, from where, and what the card was
+    /// doing. Closed words only, never a title.
+    func cardVerbPressed(_ verb: CardVerb, from: String, state: CardStateKind) {
+        guard foreground else { return }
+        track("phone_card_verb_pressed", [
+            "verb": .word(verb.rawValue), "from": .word(from),
+            "state": .word(state.rawValue)])
+    }
+
+    /// Undo stopped a held press.
+    func undoPressed(_ verb: CardVerb?) {
+        guard foreground else { return }
+        track("phone_undo_pressed", ["action": .word(verb?.rawValue ?? "other")])
+    }
+
     /// A guarded Save met a concurrent change and the phone tried to merge it:
     /// `merged`, `collided` or `refused_again`.
     func saveMerged(_ outcome: String) {

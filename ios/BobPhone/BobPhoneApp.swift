@@ -172,6 +172,9 @@ struct BobPhoneApp: App {
                         || PushRegistrar.shared.requestingConsent
                         || RemoteAuth.shared.prompting
                     if !lock.busy && !scannerUp && !consenting {
+                        // A held press is written down while the unlock and
+                        // its Face ID grace still stand.
+                        LookPresses.shared.flush()
                         lock.lock()
                     }
                 case .background:

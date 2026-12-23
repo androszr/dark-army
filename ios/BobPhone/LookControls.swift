@@ -98,6 +98,37 @@ struct LookVerb: Identifiable {
     }
 }
 
+/// Where a bar, a button or a page was laid out, told to a test that asks
+/// (`CardPicturesTests`). Nil in the app, which then draws nothing extra.
+private struct LookProbeKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String, CGRect) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var lookProbe: (@MainActor (String, CGRect) -> Void)? {
+        get { self[LookProbeKey.self] }
+        set { self[LookProbeKey.self] = newValue }
+    }
+}
+
+private struct LookProbe: ViewModifier {
+    let part: String
+    @Environment(\.lookProbe) private var probe
+
+    func body(content: Content) -> some View {
+        if let probe {
+            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) }
+                action: { probe(part, $0) }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func lookProbe(_ part: String) -> some View { modifier(LookProbe(part: part)) }
+}
+
 /// A `LookVerb` as its button.
 struct LookVerbButton: View {
     let verb: LookVerb
