@@ -174,8 +174,9 @@ async def test_a_late_loop_may_skip_a_passed_step_and_loses_none(
 
     def late_note(card_id, token, step):
         if step == "copy":
-            # Blocks the loop on purpose; bounded, so a fault cannot hang.
-            waited.append(setup_reported.wait(timeout=10))
+            # Blocks the loop on purpose. The bound only stops a fault from
+            # hanging: wide, so a loaded machine never runs it out.
+            waited.append(setup_reported.wait(timeout=60))
         real_note(card_id, token, step)
 
     monkeypatch.setattr(d, "_note_prepare_phase", late_note)
