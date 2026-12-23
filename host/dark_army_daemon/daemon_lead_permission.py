@@ -242,6 +242,9 @@ class LeadPermissionMixin:
             if rec and rec.get("tab", tab) == tab \
                     and rec.get("terminal") == old:
                 rec["terminal"] = new
+        lead = (state.get("leads") or {}).get(tab)
+        if lead and lead.get("terminal") == old:
+            lead["terminal"] = new
         if sid:
             # The new conversation's opening prompt is Dark Army's own.
             state.setdefault("handed", {}).setdefault(sid, {

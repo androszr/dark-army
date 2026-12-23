@@ -123,6 +123,14 @@ def test_an_open_ask_carries_the_name_as_who(daemon, monkeypatch):
     assert state["open_asks"][-1]["who"] == "Lead Agents (Bravo)"
 
 
+def test_the_tool_and_brief_ask_whether_it_is_a_new_job():
+    schema = channel_server.DELEGATE_TOOL["inputSchema"]
+    assert schema["required"] == ["target", "message", "cards", "new_job"]
+    assert schema["properties"]["new_job"]["type"] == "boolean"
+    brief = _flat((REPO / "docs" / "chief-agent-brief.md").read_text())
+    assert "`new_job` true on a hand-off to a named Lead" in brief
+
+
 def test_the_tool_and_briefs_say_name_not_id():
     tool = channel_server.DELEGATE_TOOL
     assert "naming the tab by its name (Alpha, Bravo, Charlie, Delta)" in tool["description"]

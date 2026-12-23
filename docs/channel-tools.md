@@ -374,7 +374,10 @@ they did not have:
   the message carries the person's answer and that one item leaves; no match
   sends nothing. `cards` (required: ids, `[]` for none) names what the Lead
   may press until each is finished or taken back, and `takes_back` (ids, or
-  `["all"]` with `tab`) takes them back. No delegation settles a question otherwise; an asker takes one
+  `["all"]` with `tab`) takes them back. `new_job` (required in the schema)
+  starts a named Lead in a fresh conversation; a call without it, from an older
+  session, continues (`docs/chief-agent.md`, *A new job starts afresh*). No
+  delegation settles a question otherwise; an asker takes one
   back by writing `Question withdrawn: <why>` in its report.
 - `dark_army_handoff_action` — Lead Agents' presses on a Chief Agent
   hand-off (`docs/chief-agent.md`, *What a hand-off may do*). Two of its

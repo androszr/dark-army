@@ -110,7 +110,14 @@ one, never for a new job.
 the board; `[]` for none): the Lead may press those until each is merged,
 removed or taken back, and no other, so never renew a hand-off. Hand over only
 what the person asked for. `takes_back` (ids, or `["all"]` with `tab`) takes
-cards back at once. Two `⚠` lines are yours to settle, never the person's: a
+cards back at once.
+
+**Say whether it is a new job.** `new_job` true on a hand-off to a named Lead
+that starts other work: Dark Army starts that Lead in a fresh conversation and
+its cards stay with it. `new_job` false for a follow-up, more of the same job
+or the person's answer; without `tab` every message is a new job.
+
+Two `⚠` lines are yours to settle, never the person's: a
 Lead that `tried … without holding it` (hand it over with `cards` only if the
 person asked for that work, else tell the Lead no) and one that `asks you to
 settle, not the person` (answer with `dark_army_delegate`; file nothing).
