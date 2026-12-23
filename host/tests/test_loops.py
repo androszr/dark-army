@@ -666,7 +666,9 @@ def _loop_file(tmp_path, **kw):
 
 
 def _dgoal(tmp_path, **kw):
-    kw.setdefault("plan_path", _loop_file(tmp_path))
+    # Only when missing: a second _loop_file would overwrite the caller's charter.
+    if "plan_path" not in kw:
+        kw["plan_path"] = _loop_file(tmp_path)
     kw.setdefault("root", "")
     return _loop_goal(**kw)
 

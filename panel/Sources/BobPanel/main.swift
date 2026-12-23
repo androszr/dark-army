@@ -677,6 +677,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         Trace.log("hidden")
         releaseSwitcherFocus(reason: "hide")
+        ChatPictureViewer.shared.close()
         focus.noteHidden()
         PanelUsage.shared.windowHidden()
         client.visible = false
@@ -745,6 +746,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         flushPendingFrameSave()   // drag-then-⌘W must not lose the frame
         Trace.log("closed")
         releaseSwitcherFocus(reason: "close")
+        ChatPictureViewer.shared.close()
         focus.noteHidden()
         PanelUsage.shared.windowHidden(how: .close)
         // Same coupling, same order, as `hide()`.

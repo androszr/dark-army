@@ -226,20 +226,32 @@ struct ConversationTurnRow: View {
     var sessionId = ""
 
     var body: some View {
-        let images = (turn.kind == "agent" || turn.kind == "user") && onImage != nil
-            ? ImageLinks.paths(in: turn.text) : []
+        let drawn = (turn.kind == "agent" || turn.kind == "user") && onImage != nil
+        // The pictures the person sent sit above their words; any other
+        // picture a message names stays under it.
+        let sent = drawn && turn.kind == "user" ? SentPictures.split(turn.text).pictures : []
+        let named = drawn ? ImageLinks.paths(in: turn.kind == "user"
+            ? ImageLinks.withoutAttachedTail(turn.text) : turn.text) : []
         VStack(alignment: .leading, spacing: 6) {
-            message
-            if !images.isEmpty, let onImage {
-                if let client, !sessionId.isEmpty {
-                    ChatThumbnails(client: client, sessionId: sessionId, paths: images,
-                                   trailing: turn.kind == "user", onOpen: onImage)
-                } else {
-                    ConversationImageChips(paths: images, onOpen: { onImage(images[$0]) })
-                }
+            pictures(sent, sent: true)
+            if turn.kind != "user" || sent.isEmpty
+                || !ImageLinks.withoutAttachedTail(turn.text).isEmpty {
+                message
             }
+            pictures(named, sent: false)
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private func pictures(_ paths: [String], sent: Bool) -> some View {
+        if !paths.isEmpty, let onImage {
+            if let client, !sessionId.isEmpty {
+                ChatThumbnails(client: client, sessionId: sessionId, paths: paths,
+                               trailing: turn.kind == "user", sent: sent, onOpen: onImage)
+            } else {
+                ConversationImageChips(paths: paths, sent: sent, onOpen: { onImage(paths[$0]) })
+            }
+        }
     }
 
     private var message: some View {
@@ -270,7 +282,18 @@ struct ConversationTurnRow: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(ConversationRows.spoken(turn, nickname: nickname))
+        .accessibilityLabel(spokenRow)
+    }
+
+    /// A message with pictures says so and reads the words alone.
+    private var spokenRow: String {
+        if turn.kind == "user" {
+            let split = SentPictures.split(turn.text)
+            if !split.pictures.isEmpty {
+                return SentPictures.spoken(pictures: split.pictures.count, words: split.words)
+            }
+        }
+        return ConversationRows.spoken(turn, nickname: nickname)
     }
 
     @ViewBuilder private var rowBody: some View {
@@ -340,6 +363,7 @@ struct ConversationTurnRow: View {
 /// combined accessibility element, so each chip is its own button.
 struct ConversationImageChips: View {
     let paths: [String]
+    var sent = false
     let onOpen: (Int) -> Void
 
     var body: some View {
@@ -359,7 +383,7 @@ struct ConversationImageChips: View {
                             Image(systemName: "photo")
                                 .font(Theme.mono(11))
                                 .accessibilityHidden(true)
-                            Text(ImageLinks.name(pair.element))
+                            Text(sent ? "Picture" : ImageLinks.name(pair.element))
                                 .font(Theme.mono(11))
                         }
                         .foregroundStyle(Theme.phosphor)
@@ -370,8 +394,8 @@ struct ConversationImageChips: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Open picture \(ImageLinks.name(pair.element))")
-                    .accessibilityHint(pair.element)
+                    .accessibilityLabel(ChatThumbnail.label(path: pair.element, sent: sent))
+                    .accessibilityHint(sent ? "" : pair.element)
                 }
             }
         }
@@ -483,6 +507,8 @@ struct ZoomablePicture: UIViewRepresentable {
 struct PicturePick: Identifiable, Equatable {
     let sessionId: String
     let path: String
+    /// One the person sent: shown with no path and no file name.
+    var sent = false
     var id: String { sessionId + "/" + path }
 }
 
@@ -498,7 +524,8 @@ struct PicturePopup: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            PhoneImageSheetView(client: client, sessionId: pick.sessionId, path: pick.path)
+            PhoneImageSheetView(client: client, sessionId: pick.sessionId, path: pick.path,
+                                sent: pick.sent)
                 .padding(.top, 52)
             DecryptButton(action: { dismiss() }) {
                 Image(systemName: "xmark")
@@ -512,6 +539,9 @@ struct PicturePopup: View {
             .accessibilityLabel("Close picture")
             .padding(.trailing, 14)
             .padding(.top, 6)
+        }
+        .onAppear {
+            PhoneAnalytics.shared.chatPictureOpened(from: pick.sent ? "person" : "agent")
         }
     }
 }
@@ -534,6 +564,7 @@ struct ChatThumbnails: View {
     let sessionId: String
     let paths: [String]
     var trailing = false
+    var sent = false
     let onOpen: (String) -> Void
 
     var body: some View {
@@ -547,7 +578,8 @@ struct ChatThumbnails: View {
     private var row: some View {
         HStack(spacing: 8) {
             ForEach(paths, id: \.self) { path in
-                ChatThumbnail(client: client, sessionId: sessionId, path: path, onOpen: onOpen)
+                ChatThumbnail(client: client, sessionId: sessionId, path: path, sent: sent,
+                              onOpen: onOpen)
             }
         }
     }
@@ -557,11 +589,26 @@ struct ChatThumbnail: View {
     @ObservedObject var client: PhoneClient
     let sessionId: String
     let path: String
+    var sent = false
     let onOpen: (String) -> Void
     @State private var picture: UIImage?
-    @State private var refused = false
+    @State private var refusal: String?
 
     static let side: CGFloat = 104
+    static let goneWords = "This picture is no longer on the Mac"
+
+    /// What a tile is called: a picture the person sent carries no name.
+    static func label(path: String, sent: Bool) -> String {
+        sent ? "Open the picture you sent" : "Open picture \(ImageLinks.name(path))"
+    }
+
+    /// The words on a refused tile of a sent picture, `""` for a plain mark;
+    /// nil for any other tile, which keeps its name.
+    static func refusedWords(_ reason: String, sent: Bool) -> String? {
+        guard sent else { return nil }
+        // `image_preview.MISSING`.
+        return reason.hasPrefix("Not there any more") ? goneWords : ""
+    }
 
     var body: some View {
         DecryptButton(action: {
@@ -581,14 +628,18 @@ struct ChatThumbnail: View {
                         .frame(width: Self.side, height: Self.side)
                         .accessibilityHidden(true)
                 } else {
+                    let words = refusal.flatMap { Self.refusedWords($0, sent: sent) }
+                        ?? (sent ? "" : ImageLinks.name(path))
                     VStack(spacing: 6) {
-                        Image(systemName: refused ? "photo.badge.exclamationmark" : "photo")
+                        Image(systemName: refusal != nil ? "photo.badge.exclamationmark" : "photo")
                             .font(Theme.mono(18))
                             .accessibilityHidden(true)
-                        Text(ImageLinks.name(path))
-                            .font(Theme.mono(9))
-                            .minimumScaleFactor(0.7)
-                            .multilineTextAlignment(.center)
+                        if !words.isEmpty {
+                            Text(words)
+                                .font(Theme.mono(9))
+                                .minimumScaleFactor(0.7)
+                                .multilineTextAlignment(.center)
+                        }
                     }
                     .foregroundStyle(Theme.dim)
                     .padding(6)
@@ -601,7 +652,8 @@ struct ChatThumbnail: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Open picture \(ImageLinks.name(path))")
+        .accessibilityLabel(refusal.flatMap { Self.refusedWords($0, sent: sent) }
+            .flatMap { $0.isEmpty ? nil : $0 } ?? Self.label(path: path, sent: sent))
         .task(id: sessionId + "|" + path) { await load() }
     }
 
@@ -613,7 +665,7 @@ struct ChatThumbnail: View {
             preview = await client.imagePreview(session: sessionId, path: path)
         }
         guard let preview, !Task.isCancelled else { return }
-        guard preview.available else { refused = true; return }
+        guard preview.available else { refusal = preview.reason; return }
         picture = await Task.detached(priority: .utility) {
             ChatThumbnail.small(preview)
         }.value
@@ -639,16 +691,19 @@ struct PhoneImageSheetView: View {
     @ObservedObject var client: PhoneClient
     let sessionId: String
     let path: String
+    var sent = false
     @State private var preview: ImagePreview?
     @State private var picture: UIImage?
     @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(path)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
+            if !sent {
+                Text(path)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             facts
@@ -660,9 +715,11 @@ struct PhoneImageSheetView: View {
 
     @ViewBuilder private var content: some View {
         if let picture, let preview {
-            ZoomablePicture(image: picture, spoken: ImagePreviewWords.spoken(preview))
+            ZoomablePicture(image: picture, spoken: ImagePreviewWords.spoken(preview, sent: sent))
         } else if let preview, !preview.available {
-            message(preview.reason.isEmpty ? "The Mac could not show this picture" : preview.reason,
+            let gone = ChatThumbnail.refusedWords(preview.reason, sent: sent) ?? ""
+            message(!gone.isEmpty ? gone
+                    : preview.reason.isEmpty ? "The Mac could not show this picture" : preview.reason,
                     retry: false)
         } else if preview != nil {
             message("The phone could not draw this picture", retry: false)
