@@ -1,0 +1,152 @@
+"""`tools/suite_line_report.py`: the test line's figures, and the verdict on the
+next builds. Every record and board file here is made up, under `tmp_path`."""
+
+from __future__ import annotations
+
+import ast
+import json
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TOOL = REPO / "tools" / "suite_line_report.py"
+BASE = datetime(2026, 12, 23, 9, 0).timestamp()
+SINCE = "2026-12-23T00:00"
+
+
+def _card(n: int) -> str:
+    return "%08x" % (0xabc000 + n) + "0" * 24
+
+
+def _board(path: Path, root: Path, builds) -> None:
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE cards (id TEXT, root TEXT, title TEXT, column_name TEXT,"
+               " dispatched_at REAL, done_at REAL)")
+    for n, start, minutes in builds:
+        db.execute("INSERT INTO cards VALUES (?, ?, ?, 'done', ?, ?)",
+                   (_card(n), str(root), "SECRET-TITLE", start, start + minutes * 60))
+    db.commit()
+    db.close()
+
+
+def _row(root: Path, n: int, at: float, wait_min: float = 0, held_min: float = 3, **more) -> dict:
+    row = {"v": 1, "at": at, "label": "phone", "cwd": str(root / ".worktrees" / ("card-" + _card(n)[:8]) / "host"),
+           "wait_s": wait_min * 60, "held_s": held_min * 60, "device": "", "ended": "own",
+           "tries": 1, "code": 0, "quiet_s": 1, "peak_gb": 1.0}
+    row.update(more)
+    return row
+
+
+def _report(tmp_path: Path, builds, rows, *args: str, extra_line: str = ""):
+    root = tmp_path / "proj"
+    root.mkdir(exist_ok=True)
+    board, record = tmp_path / "board.db", tmp_path / "runs.jsonl"
+    if not board.exists():
+        _board(board, root, builds)
+    record.write_text("".join(json.dumps(r) + "\n" for r in rows(root)) + extra_line)
+    return subprocess.run([sys.executable, str(TOOL), "--since", SINCE, "--root", str(root),
+                           "--record", str(record), "--board", str(board), *args],
+                          text=True, capture_output=True, timeout=60)
+
+
+def _builds(count: int, minutes: float):
+    return [(n, BASE + n * 20000, minutes) for n in range(count)]
+
+
+def _waits(count: int, wait: float):
+    return lambda root: [_row(root, n, BASE + n * 20000 + 60, wait) for n in range(count)]
+
+
+def test_verdict_met(tmp_path):
+    done = _report(tmp_path, _builds(10, 60), _waits(10, 20))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.strip().splitlines()[-1] == "test line: MET"
+    assert "SECRET-TITLE" not in done.stdout
+    assert _card(0)[:8] in done.stdout
+
+
+def test_verdict_not_met_by_wait(tmp_path):
+    done = _report(tmp_path, _builds(10, 75), _waits(10, 31))
+    assert done.returncode == 1 and done.stdout.strip().endswith("test line: NOT MET")
+
+
+def test_verdict_not_met_by_build_time(tmp_path):
+    done = _report(tmp_path, _builds(10, 81), _waits(10, 1))
+    assert done.returncode == 1 and done.stdout.strip().endswith("test line: NOT MET")
+
+
+def test_verdict_not_met_by_a_long_ended_hold(tmp_path):
+    def rows(root):
+        return _waits(10, 1)(root) + [_row(root, 1, BASE + 100, 0, 17, ended="stuck", code=76)]
+    done = _report(tmp_path, _builds(10, 60), rows)
+    assert done.returncode == 1, done.stdout
+    assert "stuck 1" in done.stdout
+
+
+def test_verdict_counts_a_passed_retry(tmp_path):
+    def rows(root):
+        return _waits(10, 1)(root) + [_row(root, 1, BASE + 100, 0, 12, tries=2)]
+    done = _report(tmp_path, _builds(10, 60), rows)
+    assert done.returncode == 0, done.stdout
+    assert "retries that passed: 1" in done.stdout and "stuck 1" in done.stdout
+
+
+def test_verdict_too_few(tmp_path):
+    done = _report(tmp_path, _builds(3, 60), _waits(3, 1))
+    assert done.returncode == 2 and done.stdout.strip().endswith("test line: TOO FEW")
+
+
+def test_two_waits_at_the_same_time_count_once(tmp_path):
+    def rows(root):
+        return [_row(root, 0, BASE + 60, 10), _row(root, 0, BASE + 60, 10), _row(root, 0, BASE + 360, 10)]
+    done = _report(tmp_path, _builds(1, 60), rows, "--builds", "1")
+    assert "wait 15 min" in done.stdout, done.stdout
+
+
+def test_a_review_after_the_finish_is_left_out(tmp_path):
+    def rows(root):
+        return [_row(root, 0, BASE + 60, 5), _row(root, 0, BASE + 61 * 60, 40)]
+    done = _report(tmp_path, _builds(1, 60), rows, "--builds", "1")
+    assert "wait 5 min" in done.stdout and done.returncode == 0, done.stdout
+
+
+def test_a_build_with_no_rows_is_listed_and_not_counted(tmp_path):
+    def rows(root):
+        return [_row(root, 0, BASE + 60, 5)]
+    done = _report(tmp_path, _builds(2, 60), rows, "--builds", "2")
+    assert done.returncode == 2
+    assert "%s  no record" % _card(1)[:8] in done.stdout
+
+
+def test_only_the_first_builds_asked_for_are_counted(tmp_path):
+    builds = _builds(3, 60)[:2] + [(2, BASE + 40000, 500)]
+    done = _report(tmp_path, builds, _waits(3, 1), "--builds", "2")
+    assert done.returncode == 0 and _card(2)[:8] not in done.stdout, done.stdout
+
+
+def test_a_broken_line_in_the_record_is_skipped(tmp_path):
+    done = _report(tmp_path, _builds(1, 60), _waits(1, 5), "--builds", "1",
+                   extra_line='{"v": 1, "at": \n[3]\n')
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_missing_board_is_too_few(tmp_path):
+    done = subprocess.run([sys.executable, str(TOOL), "--record", str(tmp_path / "none"),
+                           "--board", str(tmp_path / "absent.db"), "--root", str(tmp_path)],
+                          text=True, capture_output=True, timeout=60)
+    assert done.returncode == 2 and "TOO FEW" in done.stdout
+    assert not (tmp_path / "absent.db").exists()
+
+
+def test_the_report_is_python_39_and_stdlib_only():
+    tree = ast.parse(TOOL.read_text(encoding="utf-8"), feature_version=(3, 9))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            names.add((node.module or "").split(".")[0])
+    assert names and names <= set(sys.stdlib_module_names)
