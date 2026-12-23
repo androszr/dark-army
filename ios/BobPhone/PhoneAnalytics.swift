@@ -521,7 +521,8 @@ final class PhoneAnalytics {
         track("phone_retry_pressed", props)
     }
 
-    /// Undo stopped a held press: `allow`, `deny`, `answer` or `dismiss`.
+    /// Undo stopped a held press: `allow`, `deny`, `answer`, `dismiss`, or a
+    /// card's verb.
     func undoPressed(_ action: String) {
         guard foreground else { return }
         track("phone_undo_pressed", ["action": .word(action)])
@@ -637,10 +638,8 @@ final class PhoneAnalytics {
             "state": .word(state.rawValue)])
     }
 
-    /// Undo stopped a held press.
     func undoPressed(_ verb: CardVerb?) {
-        guard foreground else { return }
-        track("phone_undo_pressed", ["action": .word(verb?.rawValue ?? "other")])
+        undoPressed(verb?.rawValue ?? "other")
     }
 
     /// A guarded Save met a concurrent change and the phone tried to merge it:

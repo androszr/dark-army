@@ -348,6 +348,18 @@ extension PhoneCardDetailView {
         }
     }
 
+    /// Saves the picked version of each part at the Mac's revision.
+    func saveChosen(_ current: CardStated) {
+        for field in versions(current) where retained.macPicked.contains(field.key) {
+            take(field.key, field.theirs)
+        }
+        retained.editRevision = current.revision
+        conflict = nil
+        note = ""
+        retained.macPicked = []
+        Task { await saveCard(expecting: current.revision) }
+    }
+
     /// Only the fields that differ, as two buttons each. The check mark saves
     /// the chosen words at the Mac's revision.
     @ViewBuilder
@@ -381,16 +393,7 @@ extension PhoneCardDetailView {
             retained.lookAtBoth.toggle()
         }
         .buttonStyle(.look(.plain, .small))
-        DecryptButton("Save these") {
-            for field in versions(current) where retained.macPicked.contains(field.key) {
-                take(field.key, field.theirs)
-            }
-            retained.editRevision = current.revision
-            conflict = nil
-            note = ""
-            retained.macPicked = []
-            Task { await saveCard(expecting: current.revision) }
-        }
+        DecryptButton("Save these") { saveChosen(current) }
         .buttonStyle(.look(.main, wide: true))
         .disabled(sending)
     }

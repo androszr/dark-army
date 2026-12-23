@@ -414,6 +414,29 @@ def test_the_menu_and_the_bar_keep_their_verbs():
         assert verb in _between(view, start, "\n    }"), start
 
 
+def test_a_move_that_asks_first_keeps_the_held_press():
+    move = _between(_phone("CardDetailView.swift"), "func move(to column: String)", "\n    }")
+    done = move.split('if column == "done" {')[1].split("let hasSession")[0]
+    assert "ask = question(for: .done)" in done
+    assert "CardPress.undo" not in done
+    assert "CardPress.undo" not in move.split('if column == "prep"')[0]
+
+
+def test_the_later_answer_wins_between_a_card_and_the_lists():
+    view = _phone("CardDetailView.swift")
+    assert "hold(.answer, answering: session)" in view
+    assert "VerdictHold.answers.drop(prefix: PressID.answerPrefix(session: answering))" in view
+    pick = _phone("AnswerBox.swift").split("static func pick(", 1)[1].split("\n    }\n", 1)[0]
+    assert pick.index("VerdictHold.answers.holds(") < pick.index("sendHeld(")
+    assert "Receipt.unresolved.contains($0.state)" in pick
+
+
+def test_the_check_mark_saves_the_chosen_versions_of_a_conflict():
+    assert "if let conflict { saveChosen(conflict) } else {" in _phone("CardDetailView.swift")
+    chosen = _phone("CardEditPage.swift").split("func saveChosen(", 1)[1].split("\n    }\n", 1)[0]
+    assert "saveCard(expecting: current.revision)" in chosen
+
+
 def test_a_conflict_starts_unchanged_parts_on_the_macs_words():
     assert "retained.macPicked = CardSaveDefaults.macPicked(base: base, mine: mine)" \
         in _phone("CardEditPage.swift")

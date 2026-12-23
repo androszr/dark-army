@@ -269,7 +269,9 @@ and the answer's own words. Each is **held five seconds with Undo**
 away, fields and echoes are read off the live card at the tap, the held send
 carries only those, and a lock or the background sends it at once
 (`PhoneClient.enqueueHeld`; away with no Face ID pass the press is recorded as
-not sent, never sent). **Ask first**: Remove…, Start without a plan, Start the
+not sent, never sent). Of two answers to
+one agent's question, held on its card and on the Dashboard or in Needs you,
+the later press wins and the other is dropped unsent (`AnswerBox.pick`). **Ask first**: Remove…, Start without a plan, Start the
 changed plan, and Mark as done while a session is at work. **Sent at once**:
 Run review, Take out, Move up, Move down and a typed message.
 
