@@ -22,6 +22,8 @@ from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
 
+from dark_army_daemon.subprocess_env import clean_env
+
 logger = logging.getLogger("dark-army")
 
 EXECUTABLE_NAME = "BobPanel"
@@ -151,6 +153,8 @@ class PanelProcess:
                     # "visible" can drift apart.
                     stderr=subprocess.PIPE,
                     start_new_session=False,  # dies with us; see main.swift on EOF
+                    # The panel opens editors and files, which inherit this.
+                    env=clean_env(),
                 )
             except OSError as exc:
                 logger.warning("Could not start the panel: %s", exc)
