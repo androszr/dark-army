@@ -3822,6 +3822,7 @@ class BoardVerbsMixin:
             # for it, as a memory-only entry: the answer is on the card for
             # the next start whatever becomes of this push, so a restart
             # replays nothing (`docs/steering-queue.md`).
+            self._lead_person_words(session_id)
             try:
                 pushed, _ = await self._steer(
                     "reply", session_id, {"text": content},
@@ -8860,6 +8861,8 @@ class BoardVerbsMixin:
             return False, PERSONS_ONLY_REFUSAL
         if lead is not None:
             self._lead_own_typed(sid)
+        else:
+            self._lead_person_words(sid)
         result = await session_io.send_text(
             pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
         if lead is not None and not (result and result.get("sent")):

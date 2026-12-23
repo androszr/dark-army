@@ -735,7 +735,10 @@ box (`note_person_reply`), moves every quiet question of the session to him. A
 line Dark Army types itself (limit resume, goal wake, hand-off ask, a Lead's
 message) is stamped where it is typed, so the turn it starts is `own` and
 clears nothing; the stamp lapses `OWN_AFTER_STOP_SECONDS` after the running
-turn ends, since a line taken mid-turn fires no hook. The person's queued
+turn ends, since a line taken mid-turn fires no hook. The person's own
+words (a card message, a decision's answer, the reply box, Enter in a hosted
+terminal) drop that stamp and a Lead's credit first (`_lead_person_words`), so
+their turn is never read as a Lead's. The person's queued
 answer waiting for a Lead is never withdrawn by a climb or a close, and a
 restart turns it into a *not delivered* note to the Chief Agent. A `StopFailure` or a limit card moves the routes to
 him too: an errored agent never reads *with* anybody.
