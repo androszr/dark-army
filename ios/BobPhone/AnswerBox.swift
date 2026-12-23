@@ -2,8 +2,9 @@ import SwiftUI
 
 /// The one place that decides how a waiting agent is answered.
 ///
-/// Two screens draw it — the agent detail and the "Needs you" tab — so the
-/// shapes cannot drift apart. Exactly one of five is drawn, in this order:
+/// The agent's screens draw this box; the Dashboard and Needs you draw
+/// `AskCard` and send a held answer through `sendHeld`, so this stays the one
+/// file that posts an answer. Exactly one of five is drawn, in this order:
 ///
 /// 1. A one-question `AskUserQuestion` dialog **and** a terminal the Mac can
 ///    type into (`can_type`): the offered answers as numbered buttons,
@@ -706,7 +707,23 @@ extension AnswerBox {
     @MainActor
     static func queue(client: PhoneClient, action: String, fields: [String: String],
                       scope: String) async -> PhoneActionResult {
-        await client.enqueue(action: action, fields: fields, scope: scope)
+        // The later press wins: an answer still held on the Dashboard or in
+        // Needs you is dropped unsent, so two answers never leave.
+        if action == PhoneActions.answerQuestion || action == PhoneActions.answerQuestions {
+            VerdictHold.answers.drop(prefix: PressID.answerPrefix(session: scope))
+        }
+        return await client.enqueue(action: action, fields: fields, scope: scope)
+    }
+
+    /// A held list answer whose five seconds are over (`AskPress`):
+    /// synchronous, so it is written while the unlock is in force.
+    @MainActor
+    static func sendHeld(index: Int, question: String, session: String,
+                         client: PhoneClient) -> PhoneActionResult {
+        client.enqueueHeld(action: PhoneActions.answerQuestion,
+                           fields: ["session_id": session, "question_id": question,
+                                    "option_index": String(index)],
+                           scope: session)
     }
 
     /// A spoken pick in the Chief Agent's chat (`ChiefTalkRules`): the very

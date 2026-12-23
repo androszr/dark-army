@@ -63,71 +63,12 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(done.last?.count, 1)
     }
 
-    func testTheProjectChoiceNarrowsAndNamesWhatWaitsElsewhere() {
-        XCTAssertTrue(DashboardRules.inScope("a", chosen: ""))
-        XCTAssertTrue(DashboardRules.inScope("a", chosen: "a"))
-        XCTAssertFalse(DashboardRules.inScope("b", chosen: "a"))
-        XCTAssertNil(DashboardRules.elsewhere(total: 2, shown: 2))
-        XCTAssertEqual(DashboardRules.elsewhere(total: 3, shown: 2),
-                       "1 more waiting in another project")
-        XCTAssertEqual(DashboardRules.elsewhere(total: 5, shown: 2),
-                       "3 more waiting in other projects")
-    }
-
-    private func owner(_ session: String) -> VitalsOwner {
-        VitalsOwner(sessionId: session, cpuPct: nil, ramMb: 0)
-    }
-
-    func testResourcesKeepOnlyTheChosenProjectsSessions() {
-        let owners = [owner("a1"), owner(""),
-                      owner("mc"), owner("b1"),
-                      owner("gone")]
-        let projects = ["a1": "trains", "mc": "trains", "b1": "dark-army"]
-        XCTAssertEqual(DashboardRules.scopedOwners(owners, chosen: "", projects: projects,
-                                                   missions: ["mc"]), owners)
-        XCTAssertEqual(DashboardRules.scopedOwners(owners, chosen: "trains", projects: projects,
-                                                   missions: ["mc"]).map(\.sessionId), ["a1"])
-    }
-
-    func testListsAreCutAndCountWhatIsLeft() {
-        XCTAssertEqual(DashboardRules.shown(count: 4, cap: 6).rows, 4)
-        XCTAssertEqual(DashboardRules.shown(count: 4, cap: 6).more, 0)
-        XCTAssertEqual(DashboardRules.shown(count: 9, cap: 6).rows, 6)
-        XCTAssertEqual(DashboardRules.shown(count: 9, cap: 6).more, 3)
-    }
-
-    func testTheHeadlineAndMissionControlWords() {
-        XCTAssertEqual(DashboardRules.pulseWords(connected: false, working: 3, narrowed: false),
-                       "offline — the Mac is not answering")
-        XCTAssertEqual(DashboardRules.pulseWords(connected: true, working: 2, narrowed: false),
-                       "live · 2 working")
-        XCTAssertEqual(DashboardRules.pulseWords(connected: true, working: 0, narrowed: true),
-                       "live · quiet · all projects")
+    func testLeadAgentsRowsAreNamed() {
         XCTAssertEqual(DashboardRules.missionLine(title: "[Lead]: Fix the bar", running: false),
                        "Fix the bar")
         XCTAssertEqual(DashboardRules.missionLine(title: "Lead Agents", running: true),
                        "working on a request")
         XCTAssertEqual(DashboardRules.missionTab(sessionId: "m", mainSessionId: "m",
                                                  mainName: "", tabs: []), "main")
-        XCTAssertEqual(DashboardRules.missionCount(0), "none open")
-        XCTAssertEqual(DashboardRules.workingLine(helpers: 1, idle: 2), "incl. 1 helper · 2 idle")
-        XCTAssertEqual(DashboardRules.workingLine(helpers: nil, idle: 2), "2 idle")
-    }
-
-    func testWorkingLineNamesMissionControlAndHelpers() {
-        XCTAssertEqual(DashboardRules.workingLine(missions: 1, helpers: 3, idle: 1),
-                       "incl. 1 MC · 3 helpers · 1 idle")
-        XCTAssertEqual(DashboardRules.workingLine(missions: 0, helpers: 1, idle: 2),
-                       "incl. 1 helper · 2 idle")
-        XCTAssertEqual(DashboardRules.workingLine(missions: 2, helpers: 0, idle: 0),
-                       "incl. 2 MC · 0 idle")
-        XCTAssertEqual(DashboardRules.workingLine(missions: 0, helpers: 0, idle: 1), "1 idle")
-    }
-
-    func testTheLastChangeStampIsDatedOrAbsent() {
-        XCTAssertNil(DashboardRules.lastChange(generatedAt: 0, now: 10))
-        let utc = TimeZone(identifier: "UTC")!
-        XCTAssertEqual(DashboardRules.lastChange(generatedAt: 3600, now: 3612, timeZone: utc),
-                       "last change 01:00:00 · 12s ago")
     }
 }

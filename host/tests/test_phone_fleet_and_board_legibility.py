@@ -386,12 +386,15 @@ def test_sort_order_is_untouched():
 
 
 def test_needs_you_draws_compact_rows_that_clip_nothing():
-    """The tab draws its own short row (20 Sep 2026) — face, word, title,
-    age, detail in full — not the fleet's five-column row, and caps
-    nothing: the phone does not clip prose."""
+    """The list draws its own row (`AskRow`) — face or glyph, title, project,
+    age, detail in full — not the fleet's five-column row, and caps nothing:
+    the phone does not clip prose."""
     text = _read(NEEDS_YOU)
-    assert "PhoneProcessRow" not in text
-    assert "struct InboxRow" in text
-    assert "FleetAge.text(startedAt: item.since" in text
-    assert ".lineLimit(" not in text
-    assert text.count("fixedSize(horizontal: false, vertical: true)") >= 4
+    cards = _read(NEEDS_YOU.with_name("AskCards.swift"))
+    assert "PhoneProcessRow" not in text + cards
+    assert "AskRow(item: item, client: client, inFull: true" in text
+    assert "AskRules.waited(since: item.since" in cards
+    assert ".lineLimit(" not in text + cards
+    assert cards.count("fixedSize(horizontal: false, vertical: true)") >= 4
+
+
