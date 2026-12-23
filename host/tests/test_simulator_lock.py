@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import fcntl
 import importlib.util
+import json
 import os
 import re
 import signal
@@ -48,6 +49,31 @@ def _script(body: str, name: str = "iPhone 17") -> "list[str]":
     return ["bash", "-c", f": xcodebuild test {_dest(name)}\n{body}"]
 
 
+#: No case may reach a real simulator: this `xcrun` is first on every PATH. It
+#: serves the device list, the boot and the service list, and writes down each
+#: call. With no device file it knows nothing, so a run goes ahead unbooted.
+STUB_XCRUN = """#!/bin/sh
+[ -n "$XCRUN_CALLS" ] && echo "$*" >> "$XCRUN_CALLS"
+case "$2" in
+  list) [ -f "$XCRUN_DEVICES" ] || exit 1; cat "$XCRUN_DEVICES" ;;
+  bootstatus)
+    if [ -n "$XCRUN_BOOT_LOCK" ]; then
+      /usr/bin/lockf -s -k -t 0 "$XCRUN_BOOT_LOCK" true 2>/dev/null
+      [ $? = 75 ] && echo held >> "$XCRUN_CALLS" || echo free >> "$XCRUN_CALLS"
+    fi
+    [ -n "$XCRUN_BOOT_SLEEP" ] && exec sleep "$XCRUN_BOOT_SLEEP"
+    exit ${XCRUN_BOOT_EXIT:-0} ;;
+  spawn)
+    n=$(cat "$XCRUN_CALLS.spawns" 2>/dev/null || echo 0); n=$((n+1))
+    echo $n > "$XCRUN_CALLS.spawns"
+    [ -n "$XCRUN_GARBAGE" ] && { echo "not a service list"; exit 0; }
+    pid=100
+    [ $n -le ${XCRUN_CHANGES:-0} ] && pid=$((500+n))
+    printf 'PID\\tStatus\\tLabel\\n%s\\t0\\tcom.apple.SpringBoard\\n' $pid ;;
+esac
+"""
+
+
 def _env(tmp_path: Path, **extra: str) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in (
         "DARK_ARMY_SUITE_LOCK_HELD", "DARK_ARMY_SIMULATOR_LOCK_HELD",
@@ -55,6 +81,15 @@ def _env(tmp_path: Path, **extra: str) -> dict:
     env["DARK_ARMY_SIMULATOR_LOCK_DIR"] = str(tmp_path / "locks")
     env["DARK_ARMY_SUITE_LOCK"] = str(tmp_path / "suite.lock")
     env["SCRATCH"] = str(tmp_path / "scratch")
+    stubs = tmp_path / "xcrun-stub"
+    stubs.mkdir(exist_ok=True)
+    (stubs / "xcrun").write_text(STUB_XCRUN)
+    (stubs / "xcrun").chmod(0o755)
+    env["PATH"] = f"{stubs}{os.pathsep}{env['PATH']}"
+    env["XCRUN_CALLS"] = str(tmp_path / "xcrun-calls")
+    env["XCRUN_DEVICES"] = str(tmp_path / "devices.json")
+    env["DARK_ARMY_CRASH_DIR"] = str(tmp_path / "crashes")
+    env["DARK_ARMY_CRASH_WAIT"] = "0"
     env.update(extra)
     return env
 
@@ -131,6 +166,169 @@ def repo(tmp_path):
     repo_path = repo
     return type("Repo", (), {"path": repo_path, "scratch": scratch,
                              "git": staticmethod(repo_git)})
+
+
+UDID_17, UDID_16 = "AAAA-17", "AAAA-16"
+
+
+def _devices(tmp_path: Path, *booted: str, extra: "dict | None" = None) -> None:
+    runtimes = {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+        {"name": name, "udid": udid,
+         "state": "Booted" if name in booted else "Shutdown"}
+        for name, udid in (("iPad Pro", "PAD"), ("iPhone 17", UDID_17),
+                           ("iPhone 16", UDID_16))]}
+    runtimes.update(extra or {})
+    (tmp_path / "devices.json").write_text(json.dumps({"devices": runtimes}))
+
+
+def _calls(tmp_path: Path) -> "list[str]":
+    path = tmp_path / "xcrun-calls"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def _quick(tmp_path: Path, **extra: str) -> dict:
+    return _env(tmp_path, DARK_ARMY_SIMULATOR_SETTLE="0.2",
+                DARK_ARMY_SIMULATOR_SETTLE_POLL="0.05", **extra)
+
+
+def _boot(gate: Path, tmp_path: Path, env=None):
+    return _run(gate, tmp_path, "simulator", "--",
+                *_script(f"touch '{tmp_path}/ran'"),
+                env=env or _quick(tmp_path))
+
+
+@HELPERS
+def test_a_shut_down_phone_is_started_once_and_the_command_runs_after_it_settles(
+        gate, tmp_path):
+    _devices(tmp_path)
+    done = _boot(gate, tmp_path, _quick(
+        tmp_path, XCRUN_BOOT_LOCK=str(_lock_file(tmp_path, "iphone-17"))))
+    assert done.returncode == 0, done.stderr
+    calls = _calls(tmp_path)
+    assert calls.count(f"simctl bootstatus {UDID_17} -b") == 1
+    assert "held" in calls, "the phone was started outside its lock"
+    assert f"simctl spawn {UDID_17} launchctl list" in calls
+    assert "simulator: started iPhone 17, settled after " in done.stderr
+    assert (tmp_path / "ran").exists()
+
+
+@HELPERS
+def test_a_phone_already_on_is_not_started_again(gate, tmp_path):
+    _devices(tmp_path, "iPhone 17")
+    done = _boot(gate, tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert "simulator: iPhone 17 already up" in done.stderr
+    assert not [c for c in _calls(tmp_path) if "bootstatus" in c or "spawn" in c]
+
+
+@HELPERS
+def test_a_home_screen_that_changes_restarts_the_wait(gate, tmp_path):
+    _devices(tmp_path)
+    done = _boot(gate, tmp_path, _quick(tmp_path, XCRUN_CHANGES="6"))
+    assert done.returncode == 0, done.stderr
+    assert "settled after" in done.stderr
+    # Six changing pids, then at least two looks at the one that stayed.
+    assert int((tmp_path / "xcrun-calls.spawns").read_text()) >= 8
+
+
+@HELPERS
+@pytest.mark.parametrize("extra", [
+    {"XCRUN_CHANGES": "100000"}, {"XCRUN_GARBAGE": "1"}, {"XCRUN_BOOT_EXIT": "1"},
+], ids=["never-settles", "unreadable-list", "start-fails"])
+def test_a_wait_that_cannot_succeed_still_runs_the_command(gate, extra, tmp_path):
+    _devices(tmp_path)
+    done = _boot(gate, tmp_path, _quick(
+        tmp_path, DARK_ARMY_SIMULATOR_SETTLE_MAX="0.5", **extra))
+    assert done.returncode == 0, done.stderr
+    assert "running anyway" in done.stderr
+    assert "error" not in done.stderr.lower()
+    assert (tmp_path / "ran").exists()
+
+
+@HELPERS
+def test_an_unreadable_device_list_still_runs_the_command(gate, tmp_path):
+    (tmp_path / "devices.json").write_text("iOS 27.0\n")
+    done = _boot(gate, tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert "running anyway" in done.stderr
+    assert (tmp_path / "ran").exists()
+
+
+@HELPERS
+def test_the_helper_never_switches_a_phone_off(gate, tmp_path):
+    _devices(tmp_path)
+    assert _boot(gate, tmp_path).returncode == 0
+    assert not [c for c in _calls(tmp_path) if "shutdown" in c or "erase" in c]
+    text = gate.read_text()
+    block = text[text.index(_OPEN):text.index(_CLOSE)]
+    assert '"shutdown"' not in block and "simctl shutdown" not in block
+    # The real waits: 20 s on one home screen, at most 90 s, looked at every 2 s.
+    for name, value in (("SETTLE", 20), ("SETTLE_MAX", 90), ("SETTLE_POLL", 2),
+                        ("BOOT_BUDGET", 150)):
+        assert f'seconds("{name}", {value})' in block
+
+
+@HELPERS
+@pytest.mark.parametrize("slept,said", [
+    ("60", "could not start iPhone 17"), ("1", "home screen not settled"),
+], ids=["a-start-that-hangs", "a-settle-that-gets-what-is-left"])
+def test_the_start_and_the_settle_share_one_deadline(gate, slept, said, tmp_path):
+    _devices(tmp_path)
+    began = time.monotonic()
+    done = _boot(gate, tmp_path, _quick(
+        tmp_path, XCRUN_BOOT_SLEEP=slept, XCRUN_CHANGES="100000",
+        DARK_ARMY_SIMULATOR_BOOT_BUDGET="3", DARK_ARMY_SIMULATOR_SETTLE_MAX="60"))
+    assert done.returncode == 0, done.stderr
+    assert said in done.stderr, done.stderr
+    assert (tmp_path / "ran").exists()
+    # Far under the hanging start and the settle's own limit.
+    assert time.monotonic() - began < 30
+
+
+def _pick(gate: Path, tmp_path: Path, *args: str):
+    env = _env(tmp_path)
+    del env["SCRATCH"]
+    return _run(gate, tmp_path, "simulator-pick", *args, env=env)
+
+
+@HELPERS
+def test_pick_prefers_a_phone_that_is_on_and_free(gate, tmp_path, hold):
+    _devices(tmp_path, "iPhone 17", "iPhone 16")
+    assert _pick(gate, tmp_path).stdout == "iPhone 17\n"
+    hold("iphone-17")
+    assert _pick(gate, tmp_path).stdout == "iPhone 16\n"
+
+
+@HELPERS
+def test_pick_falls_back_to_a_busy_phone_and_then_to_one_that_is_off(
+        gate, tmp_path, hold):
+    _devices(tmp_path, "iPhone 17")
+    hold("iphone-17")
+    assert _pick(gate, tmp_path).stdout == "iPhone 17\n"
+    _devices(tmp_path)
+    assert _pick(gate, tmp_path).stdout == "iPhone 17\n"
+
+
+@HELPERS
+def test_pick_can_leave_one_out_and_stays_in_its_runtime(gate, tmp_path):
+    other = {"com.apple.CoreSimulator.SimRuntime.iOS-9-0": [
+        {"name": "iPhone old", "udid": "OLD", "state": "Booted"}]}
+    _devices(tmp_path, "iPhone 17", "iPhone 16", extra=other)
+    assert _pick(gate, tmp_path, "--not", "iPhone 17").stdout == "iPhone 16\n"
+    _devices(tmp_path, "iPhone 17", extra=other)
+    assert _pick(gate, tmp_path, "--not", "iPhone 17").stdout == "iPhone 16\n"
+    done = _pick(gate, tmp_path, "--not", "iPhone 17", "--booted")
+    assert done.returncode == 2 and done.stdout == "", done.stdout
+    assert "no " in done.stderr
+
+
+@HELPERS
+def test_pick_booted_never_names_a_phone_that_is_off(gate, tmp_path):
+    _devices(tmp_path)
+    done = _pick(gate, tmp_path, "--booted")
+    assert done.returncode == 2 and done.stdout == "", done.stdout
+    (tmp_path / "devices.json").unlink()
+    assert _pick(gate, tmp_path).returncode == 2
 
 
 def test_the_simulator_block_is_byte_equal_in_both_helpers():
@@ -350,6 +548,7 @@ def ios_stubs(tmp_path, repo):
     for name in ("xcrun", "xcodebuild"):
         (stubs / name).write_text(
             "#!/bin/sh\n"
+            '[ "$1 $2" = "simctl list" ] && exit 1\n'
             f"/usr/bin/lockf -s -k -t 0 '{lock}' true 2>/dev/null\n"
             "[ $? = 75 ] && state=held || state=free\n"
             f"echo \"{name} $state\" >> '{seen}'\n"
