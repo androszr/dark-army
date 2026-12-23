@@ -441,10 +441,11 @@ def underway(snapshot, cards, skip_sessions=(), his=()) -> list[dict]:
 
 def coming_next(cards, projects) -> list[dict]:
     """Only cards of `projects`, the board's open ones (`in_open_projects`),
-    left out before the list is cut to `MAX_ITEMS`. Queued cards first, by project and place in line (`queue_place`), then
-    the rest of Backlog in board order. A queued scout is stored in Prep and is
-    listed with the queued; any other Prep card has no plan and is not next. A
-    queued card without a place sorts as Backlog order has it."""
+    left out before the list is cut to `MAX_ITEMS`. Queued cards first, by
+    project and place in line (`queue_place`), then the rest of Backlog in
+    board order. A queued scout is stored in Prep and is listed with the
+    queued; any other Prep card has no plan and is not next. A queued card
+    without a place sorts as Backlog order has it."""
     rows = in_open_projects(_card_list(cards), projects)
     queued = sorted(
         (c for c in rows
