@@ -9,7 +9,8 @@ the menu bar and the panel). CPU is the busy share of the *whole machine*
 `cpu_times()` delta per process; memory is their summed resident size over
 the Mac's physical memory. Resident size counts shared pages once per
 process, so the memory figure errs high, which is the safe direction for a
-ceiling.
+ceiling. The per-owner rows the dashboard draws (`owner_rows`) count each
+process fairly instead (`process_memory.fair_memory`); the ceiling does not.
 
 **What the ceiling does.** macOS has no per-group CPU or memory cap to
 apply, and stopping a running assistant mid-turn would lose work, so the
@@ -31,7 +32,9 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Iterable, Mapping, Optional
+from typing import Callable, Iterable, Mapping, Optional
+
+from .process_memory import fair_memory
 
 try:  # psutil is in requirements.txt; a missing wheel only disables the gate.
     import psutil
@@ -96,7 +99,9 @@ class FleetLoad:
     previous sample to take a delta from), never a false 0.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, footprint: Optional[Callable] = None) -> None:
+        #: Reads one pid's footprint; `None` is this Mac's own.
+        self._footprint = footprint
         #: pid -> (create_time, cpu seconds) at the previous reading.
         self._last: dict = {}
         self._last_wall: Optional[float] = None
@@ -191,7 +196,9 @@ class FleetLoad:
             total_mem = int(psutil.virtual_memory().total)
         except Exception:
             total_mem = 0
-        self.owners = (owner_rows(owner_of, rss_of, busy_of, span, cores)
+        self.owners = (owner_rows(owner_of,
+                                  fair_memory(rss_of, self._footprint),
+                                  busy_of, span, cores)
                        if named else [])
         ram_pct = None
         if total_mem > 0:
@@ -214,7 +221,7 @@ RAM_STEP_MB = 10
 TOP_ROWS = 12
 
 
-def owner_rows(owner_of: Mapping, rss_of: Mapping, busy_of: Mapping,
+def owner_rows(owner_of: Mapping, mem_of: Mapping, busy_of: Mapping,
                span: Optional[float], cores: int = 1) -> list:
     """Per owner: `{"session_id", "cpu_pct", "cpu_core_pct", "ram_mb",
     "processes"}`, heaviest first. Pure.
@@ -225,27 +232,27 @@ def owner_rows(owner_of: Mapping, rss_of: Mapping, busy_of: Mapping,
     and `ps`'s convention, above 100 for a session using several cores —
     because a whole-machine share rounds an ordinary assistant (a few
     percent of one core) to 0.0 on a many-core Mac. `ram_mb` its
-    summed resident size, rounded to `RAM_STEP_MB`. Dark Army's own tree is
+    summed `mem_of` bytes, rounded to `RAM_STEP_MB`. Dark Army's own tree is
     the row whose `session_id` is `OWN_ROW`. Only pids actually read count.
     """
     acc: dict = {}
-    for pid, rss in rss_of.items():
+    for pid, mem in mem_of.items():
         owner = owner_of.get(pid)
         if owner is None:
             continue
         row = acc.setdefault(owner, [0.0, 0, 0])
         row[0] += float(busy_of.get(pid, 0.0))
-        row[1] += int(rss)
+        row[1] += int(mem)
         row[2] += 1
     out = []
-    for owner, (busy, rss, count) in acc.items():
+    for owner, (busy, mem, count) in acc.items():
         cpu = core = None
         if span:
             cpu = max(0.0, min(100.0, round(100.0 * busy / span, 1)))
             n = max(1, int(cores))
             core = max(0.0, min(100.0 * n,
                                 round(100.0 * busy * n / span, 1)))
-        mb = int(round(rss / (1024 * 1024) / RAM_STEP_MB)) * RAM_STEP_MB
+        mb = int(round(mem / (1024 * 1024) / RAM_STEP_MB)) * RAM_STEP_MB
         out.append({"session_id": owner, "cpu_pct": cpu,
                     "cpu_core_pct": core, "ram_mb": mb,
                     "processes": count})
