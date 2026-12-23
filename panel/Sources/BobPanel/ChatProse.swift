@@ -83,6 +83,13 @@ enum ChatProse {
         names.map { "\($0.code)=\($0.name)=\($0.id)=\(titles[$0.id] ?? "")" }.joined(separator: ";")
     }
 
+    /// What a drawn message's size depends on: its words and the names in them,
+    /// so a renamed card is measured again (`measuredOnce`).
+    static func measureKey(_ source: String, _ names: [CommChat.NameRef],
+                           _ titles: [String: String]) -> String {
+        names.isEmpty ? source : nameKey(names, titles) + "|" + source
+    }
+
     /// The names put into one run of text, in place of their codes. Edits are
     /// applied from the end backwards, so a selection or link range before one
     /// stays where it was; a fence's range moves with what was cut above it.

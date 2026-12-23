@@ -241,9 +241,10 @@ def argv_status(root: str) -> list:
 
 def argv_subjects(root: str, codes: list) -> list:
     """The first line of each commit `codes` names, for the chat's names. The
-    codes are hex runs (`chat_names.commit_codes`), so none reads as a flag."""
+    codes are hex runs (`chat_names.commit_codes`), so none reads as a flag;
+    the closing `--` keeps a file of the same name from failing the read."""
     return _git_read(root) + ["log", "--no-walk=unsorted", "--ignore-missing",
-                              "--format=%H%x1f%s", *codes]
+                              "--format=%H%x1f%s", *codes, "--"]
 
 
 def git_env(base=None) -> dict:

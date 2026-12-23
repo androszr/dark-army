@@ -473,9 +473,69 @@ def test_one_git_log_reads_a_pages_commits(tmp_path, monkeypatch):
     git("commit", "-qm", "Add the file")
     head = git("rev-parse", "HEAD").strip()[:10]
     d = _daemon(tmp_path, monkeypatch)
+    # Files named like the codes: git must not call them ambiguous.
+    (tmp_path / head).write_text("x")
+    (tmp_path / "deadbee1234").write_text("x")
     d._read_commit_names(str(tmp_path), [head, "deadbee1234"])
     assert d._commit_names()[(str(tmp_path), head)] == "Add the file"
     assert d._commit_names()[(str(tmp_path), "deadbee1234")] is None
+
+
+def test_a_work_cards_turn_is_named_from_its_new_words(tmp_path):
+    """The work card writes the turn's words first; the names go with those."""
+    import json
+    from dark_army_daemon import conversation, work_in_hand
+
+    path = tmp_path / "s.jsonl"
+    path.write_text(json.dumps(
+        {"type": "assistant", "timestamp": "2026-12-22T10:00:00Z",
+         "message": {"role": "assistant", "id": "m0", "model": "claude-x",
+                     "content": [{"type": "text", "text":
+                                  "Start 3c4112cd.\n<!-- dark-army:work -->"}]}}) + "\n")
+    got = work_in_hand.compose({"unreadable": True})
+    seen = []
+
+    def namer(turn):
+        seen.append(turn["text"])
+        return [{"code": "3c4112cd", "kind": "card", "id": "x", "name": "Tiles"}]
+
+    page = conversation.ConversationReader().page(
+        "claude", str(path), 0, "",
+        shape=lambda kind, text, cut: {"kind": "work", "above": "Start 3c4112cd."},
+        namer=_Prepared(namer),
+        work=lambda newest: work_in_hand.PageWork(got, newest, "0", {}, 0.0))
+    turn = page["turns"][0]
+    assert seen == [turn["text"]]
+    assert turn["text"].startswith("Start 3c4112cd.\n\nWork in hand")
+    assert turn["names"][0]["name"] == "Tiles"
+    assert page["work"]["rev"] == got["rev"]
+
+
+def test_every_phone_message_opens_a_pressed_name():
+    """A name is a link of Dark Army's own scheme: a row that draws one and
+    does not take the press would hand it to iOS, which opens nothing."""
+    from pathlib import Path
+
+    view = (Path(__file__).resolve().parents[2]
+            / "ios/BobPhone/CommChatView.swift").read_text()
+    for row in ("ChatFoldRow(fold: bubble.fold!",
+                "ChatPersonMessage(client: client, sessionId: session, "
+                "text: bubble.text",
+                "MarkdownText(source: bubble.text, base: 15)"):
+        assert view.count(row) == 1
+        after = view[view.index(row):]
+        assert "OpenURLAction { openName($0) }" in after[:900], row
+
+
+class _Prepared:
+    def __init__(self, call):
+        self._call = call
+
+    def prepare(self, values):
+        pass
+
+    def __call__(self, turn):
+        return self._call(turn)
 
 
 def test_names_count_in_the_page_and_go_before_a_message_does(tmp_path):
