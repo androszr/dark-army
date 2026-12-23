@@ -267,7 +267,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.boardRefineBatch: return "Refine several cards together"
         case PhoneActions.boardApprovePlan: return "Approve a plan"
         case PhoneActions.boardUnqueue: return "Take a card out of the line"
-        case PhoneActions.boardQueueMove: return "Move a card up the line"
+        case PhoneActions.boardQueueMove: return "Move a card in the queue"
         case PhoneActions.setBoardAutostart: return "Change the autostart dial"
         case PhoneActions.setMaintenance: return "Switch scheduled maintenance"
         case PhoneActions.setMaintenanceChore: return "Switch one maintenance chore"

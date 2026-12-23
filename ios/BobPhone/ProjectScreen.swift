@@ -212,7 +212,7 @@ struct ProjectScreen: View {
     private var cardsGroup: some View {
         PhoneSectionHeader(title: "CARDS")
         let groups = BoardRowFold.rows.map { column in
-            (column: column, cards: board.cards(in: column).filter { $0.project == name })
+            (column: column, cards: board.projectScreenCards(in: column).filter { $0.project == name })
         }
         if groups.allSatisfy({ $0.cards.isEmpty }) {
             CommentLine(text: "no cards here")
@@ -235,6 +235,7 @@ struct ProjectScreen: View {
         switch column {
         case "prep": return "PREP"
         case "backlog": return "BACKLOG"
+        case "queue": return "QUEUE"
         case "in_progress": return "IN PROGRESS"
         case "done": return "DONE"
         default: return column.uppercased()

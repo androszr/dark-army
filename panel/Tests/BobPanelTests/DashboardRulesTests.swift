@@ -77,6 +77,16 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertFalse(DashboardRules.gauges(vitals: VitalsSection(), power: power)[0].hot)
     }
 
+    func testBacklogSaysHowManyOfItsCardsAreQueued() {
+        let note = { (queued: Int) in
+            DashboardRules.stages(counts: ["backlog": 9], openCounts: nil, working: 0,
+                                  queued: queued)
+                .first { $0.column == "backlog" }?.note
+        }
+        XCTAssertEqual(note(8), "planned, 8 of them queued")
+        XCTAssertEqual(note(0), "planned, ready to START")
+    }
+
     func testStagesCountAndWarn() {
         let counts = DashboardRules.columnCounts(["prep", "backlog", "ready", "done"])
         let stages = DashboardRules.stages(counts: counts, openCounts: nil, working: 0)

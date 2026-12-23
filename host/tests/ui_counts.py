@@ -59,6 +59,9 @@ HELP_SITES = {
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
+    # The queued line's three icon buttons share one builder: the verb and
+    # the card's title, spoken the same way.
+    "BoardQueueRow.swift": 1,
     "ChiefBanner.swift": 1,
     "CommRail.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
