@@ -97,6 +97,8 @@ KINDS = (
     # stopped, and a review's verdict. Words only, never a path.
     "card_merged",
     "card_merge_blocked",
+    # A merge's checks ended on the merge commit: how, and how long.
+    "card_merge_check",
     "card_review_verdict",
     # A landed merge's cleanup card (`merge_cleanup.py`): filed, left out
     # because one already waits, or not writable. Words only.
@@ -508,6 +510,12 @@ def sentence(kind: str, **fields) -> str:
                 "checks_failed": "stopped on failed checks"}.get(
                     state, "was turned away")
         return f"The merge of {title or 'a card'} {word}"
+    if kind == "card_merge_check":
+        word = {"passed": "passed", "failed": "failed",
+                "timed_out": "ran out of time",
+                "lock_wait": "could not run: the test queue was busy"}.get(
+                    str(merged.get("status") or ""), "ended")
+        return f"The merge checks of {title or 'a card'} {word}{_in(project)}"
     if kind == "card_cleanup_filed":
         return (f"Dark Army filed a cleanup card after "
                 f"{title or 'a card'} was merged{_in(project)}")

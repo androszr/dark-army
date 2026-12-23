@@ -156,6 +156,7 @@ from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_loops import LoopsMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
+from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_goal_thread import GoalThreadMixin
@@ -2093,7 +2094,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
-                MergeTripMixin, GoalThreadMixin, LoopsMixin,
+                MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
                 ChiefCancelMixin, LeadPermissionMixin,
@@ -2832,6 +2833,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # runs again once it has gone. Replaced, never mutated; saved and
         # taken back on start like `_review_merge_pending`.
         self._card_press_waiting: dict = {}
+        # Side-by-side Review & merge (`daemon_merge_lanes`).
+        self._init_merge_lanes()
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
         # The once-a-minute look at whether a branch a queued card waits on

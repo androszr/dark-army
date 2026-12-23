@@ -209,3 +209,44 @@ def test_the_default_script_announces_its_total(tmp_path):
     p = merges.CheckProgress()
     p.feed(done.stdout.encode())
     assert p.total == 3 and p.place == 3
+
+
+def _private(root):
+    folder = root / ".dark-army"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (folder / ".gitignore").write_text("*\n")
+    return folder
+
+
+def test_ensure_landing_writes_only_where_no_check_is(tmp_path, monkeypatch):
+    from dark_army_daemon import enrollment
+    root = tmp_path / "own"
+    script = _private(root) / "merge-check.sh"
+    monkeypatch.setattr(enrollment, "self_root",
+                        lambda: enrollment.normalise(str(root)))
+    assert project_scripts.ensure_landing(str(root))
+    assert script.read_text() == project_scripts.LANDING_TEXT
+    assert script.stat().st_mode & 0o777 == 0o700
+    assert project_scripts.landing_managed(str(root))
+    assert project_scripts.managed(str(root), project_scripts.MERGE_CHECK_REL)
+    assert project_scripts.ensure_landing(str(root)) == []
+    script.write_text("mine\n")
+    assert project_scripts.ensure_landing(str(root)) == []
+    assert script.read_text() == "mine\n"
+    assert not project_scripts.landing_managed(str(root))
+
+
+def test_the_landing_check_is_dark_armys_only_in_its_own_checkout(
+        tmp_path, monkeypatch):
+    from dark_army_daemon import enrollment
+    root = tmp_path / "other"
+    (_private(root) / "merge-check.sh").write_text(project_scripts.LANDING_TEXT)
+    monkeypatch.setattr(enrollment, "self_root", lambda: str(tmp_path / "own"))
+    assert not project_scripts.managed(str(root),
+                                       project_scripts.MERGE_CHECK_REL)
+
+
+def test_ensure_landing_with_no_root_or_folder_does_nothing(tmp_path):
+    assert project_scripts.ensure_landing("") == []
+    assert project_scripts.ensure_landing(str(tmp_path)) == []
+    assert list(tmp_path.iterdir()) == []

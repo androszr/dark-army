@@ -1410,7 +1410,9 @@ REVIEW_MERGE_TOOL = {
         "person's press would: a Claude helper reviews the card's branch, "
         "fixes what it finds and merges when its verdict is SHIP. Every "
         "guard still applies, and presses on one project wait their turn "
-        "in its line, one card at a time. The Chief Agent or Lead Agents "
+        "in its line, one card at a time (in Dark Army's own checkout two "
+        "unrelated cards are reviewed side by side and still merge one at a "
+        "time). The Chief Agent or Lead Agents "
         "may call it, only when the person asked for it; each step reaches "
         "the Chief Agent in his briefings. Give the card's id."
     ),
