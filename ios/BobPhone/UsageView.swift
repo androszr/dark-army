@@ -325,7 +325,7 @@ private struct UsageCard: View {
     }
 }
 
-/// The words and the one figure the usage sheet and the top bar's ring draw.
+/// The words the usage page draws, and the one window its pace speaks for.
 /// Plain words for a window ("Current session", "All models", "Fable only"), never
 /// the chip shorthand, which stays `UsageChipText`'s and the panel's.
 enum UsageWords {
@@ -440,8 +440,8 @@ enum UsageWords {
     }
 }
 
-/// The top bar's ring: a hairline circle and, over it, the headline window's
-/// share in that window's colour. Decoration — the button speaks the figure.
+/// The Dashboard's limit ring: a hairline circle and, over it, one window's
+/// share in that window's colour. Decoration — the row's words say the figure.
 struct UsageRing: View {
     let percent: Double?
 

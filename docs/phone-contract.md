@@ -1119,8 +1119,9 @@ width and the app's gateway — the live headline and last-change clock, the
 Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
 now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
 the live fleet (Lead Agents left out, `FleetView.rows`), Lead Agents'
-own sessions, the limits, the pipeline and a jump grid onto every tab, the
-Needs you list, New card, Catch up and every lit Menu section. It follows the
+own sessions, the limits, the pipeline and a jump grid onto the Needs you
+list, the Board, New card, Catch up and every lit Menu section (Comm among
+them, so it is written once). It follows the
 shared project choice (`DashboardRules.inScope`), carrying Fleet's chip strip
 under its prompt and narrowing the resources rows too
 (`DashboardRules.scopedOwners`), and says "N more waiting in
