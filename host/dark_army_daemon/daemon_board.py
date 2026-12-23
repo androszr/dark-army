@@ -923,6 +923,8 @@ class BoardVerbsMixin:
                     # a surface never handles a missing key, and a limit of
                     # zero is not a state the readout may ever draw.
                     "parallel_limit": int(self.board_parallel_limit),
+                    # The numbers the pickers offer.
+                    "parallel_choices": list(board_queue.PARALLEL_CHOICES),
                     # And which projects say otherwise. For the picker's
                     # tick-state alone — never a denominator: what a project
                     # actually runs on arrives per card.
@@ -1146,6 +1148,8 @@ class BoardVerbsMixin:
                                                "autostart_enabled": False,
                                                "parallel_limit": int(
                                                    self.board_parallel_limit),
+                                               "parallel_choices": list(
+                                                   board_queue.PARALLEL_CHOICES),
                                                "parallel_overrides": dict(
                                                    self.board_parallel_overrides),
                                                "isolation_overrides": dict(
@@ -1208,6 +1212,9 @@ class BoardVerbsMixin:
             # `preferences.json`: a hand-edited 50 would otherwise draw a
             # limit the gate does not obey.
             "parallel_limit": int(self.board_parallel_limit),
+            # The numbers the "agents at once" pickers offer, published so
+            # no client spells its own list.
+            "parallel_choices": list(board_queue.PARALLEL_CHOICES),
             # Which projects have said otherwise, for the heading picker's
             # tick-state alone. The number a project actually runs on rides
             # per card as `parallel_limit`, already resolved; this map is
@@ -1798,11 +1805,9 @@ class BoardVerbsMixin:
                         self.fleet_load_snapshot(),
                         int(getattr(self, "board_load_ceiling", 0) or 0))):
                 out["queue_reason"] = self._load_reason()
-            # An extra place a speed-up lifted wears the speed-up's own hold.
-            if (getattr(self, "_speed_up", None)
-                    and running >= self._base_parallel_limit_for(out.get("root"))
-                    and running < self._parallel_limit_for(out.get("root"))):
-                held = self._speed_up_hold_for(out.get("root"))
+            # A place five or up, or one a speed-up lifted, wears its hold.
+            if running < self._parallel_limit_for(out.get("root")):
+                held = self._extra_place_hold(out, running)
                 if held:
                     out["queue_reason"] = held
         # Two answers about the same card, published rather than re-derived.
@@ -5942,8 +5947,8 @@ class BoardVerbsMixin:
 
     #: How many Backlog cards one `start_project` press will walk:
     #: `board.MAX_QUEUED_PER_PROJECT` plus the parallel clamp's ceiling
-    #: (`daemon.BOARD_PARALLEL_MAX`, 4 — spelled here because that module is
-    #: still importing when this class is built), so the bound can never
+    #: (`board_queue.PARALLEL_CHOICES[-1]`, the number
+    #: `daemon.BOARD_PARALLEL_MAX` is), so the bound can never
     #: truncate a batch that would otherwise have fitted — by the last card
     #: either the queue is full (the walk stops on the store's own refusal)
     #: or every place is taken. It is also the
@@ -5953,7 +5958,8 @@ class BoardVerbsMixin:
     #: couple of seconds the fix is a smaller number here, never hoisting
     #: those reads out of the per-card judgment — that would be a second copy
     #: of it.
-    START_PROJECT_MAX_CARDS = board.MAX_QUEUED_PER_PROJECT + 4
+    START_PROJECT_MAX_CARDS = (board.MAX_QUEUED_PER_PROJECT
+                               + board_queue.PARALLEL_CHOICES[-1])
 
     async def start_project(self, root: str) -> tuple:
         """Press Start on this project's whole Backlog, in board order. `(ok, detail)`
@@ -6314,8 +6320,10 @@ class BoardVerbsMixin:
                     running_ids=running_ids))
             if held:
                 if batch is not None:
-                    return False, BATCH_NO_PLACE_REFUSAL.format(
-                        project=str(card.get("project") or "this project"))
+                    return False, await loop.run_in_executor(
+                        None, functools.partial(
+                            self._batch_place_refusal, card, all_cards,
+                            active))
                 return await self._enqueue_card(card, queued_replay,
                                                 active=active)
             # Places taken before this start, for the speed-up's extra-run
@@ -6750,6 +6758,12 @@ class BoardVerbsMixin:
                     card["id"][:8], card["tool"], cwd or card["root"])
         if speed_running_before >= 0 and getattr(self, "_speed_up", None):
             self._speed_up_note_start(card, speed_running_before)
+        if (speed_running_before >= board_queue.PARALLEL_FREE_PLACES
+                and not board_queue.is_scout(card)):
+            base = self._base_parallel_limit_for(card.get("root"))
+            if speed_running_before < base:
+                self.track_event("card_started_above_four", {
+                    "place": speed_running_before + 1, "limit": base})
         extra = {"taste": True} if taste_paths else {}
         if restart:
             extra["restart"] = True
@@ -7260,10 +7274,9 @@ class BoardVerbsMixin:
                    if str(c.get("id") or "") != cid]
         if len(running) >= self._parallel_limit_for(card.get("root")):
             return True
-        # An extra place a speed-up lifted (claims at or over the project's
-        # own limit) starts only while its own hold is clear.
-        if (len(running) >= self._base_parallel_limit_for(card.get("root"))
-                and self._speed_up_hold_for(card.get("root"))):
+        # A place five or up, or one a speed-up lifted, starts only while its
+        # own hold is clear.
+        if self._extra_place_hold(card, len(running)):
             return True
         # The load ceiling: Dark Army's agents already use too much of this
         # Mac and something is running, so no further card starts yet.
@@ -7369,12 +7382,11 @@ class BoardVerbsMixin:
             active = self._claiming_session_ids()
         all_cards = await self._board_call("cards") or []
         running = len(board_queue.claims(all_cards, project, active))
-        if (running >= self._base_parallel_limit_for(card.get("root"))
-                and running < self._parallel_limit_for(card.get("root"))):
-            held = self._speed_up_hold_for(card.get("root"))
+        if running < self._parallel_limit_for(card.get("root")):
+            held = self._extra_place_hold(card, running)
             if held:
-                logger.info("queued card %s: the speed-up holds the extra "
-                            "places", card["id"][:8])
+                logger.info("queued card %s: place %d is held (%s)",
+                            card["id"][:8], running + 1, held)
                 return False, held
         if (running < self._parallel_limit_for(card.get("root"))
                 and self._load_holds(all_cards, active,
@@ -8110,8 +8122,9 @@ class BoardVerbsMixin:
                 self._slot_refusal, head, all_cards, active=active,
                 running_ids=running_ids))
         if held:
-            return False, BATCH_NO_PLACE_REFUSAL.format(
-                project=str(head.get("project") or "this project"))
+            return False, await loop.run_in_executor(
+                None, functools.partial(
+                    self._batch_place_refusal, head, all_cards, active))
 
         ok, detail = await self._dispatch_card_locked(
             str(head["id"]), batch=survivors)
@@ -11177,10 +11190,9 @@ class BoardVerbsMixin:
                 if self._auto_start_hold(rows[0].get("root"), cards):
                     continue
                 running = len(board_queue.claims(cards, project, active))
-                # An extra place a speed-up lifted waits on its own hold.
-                if (running >= self._base_parallel_limit_for(
-                        rows[0].get("root"))
-                        and self._speed_up_hold_for(rows[0].get("root"))):
+                # A place five or up, or a speed-up's, waits on its own hold.
+                if (running < self._parallel_limit_for(rows[0].get("root"))
+                        and self._extra_place_hold(rows[0], running)):
                     continue
                 # The head is the card that would start, so its own root is
                 # the one to resolve — never a label-to-root guess. Within a
@@ -22992,7 +23004,7 @@ class BoardVerbsMixin:
 
     @staticmethod
     def _clamp_parallel(n) -> int:
-        """One integer, brought into 1..4. The only bound on a project's own
+        """One integer, brought into 1..8. The only bound on a project's own
         dial. A live speed-up lifts the *effective* limit to at most
         `speed_up.SPEED_UP_CEILING` for a while, a second, temporary bound
         that never changes what this stores (`docs/speed-up.md`).
@@ -23087,6 +23099,64 @@ class BoardVerbsMixin:
         if not getattr(self, "_speed_up", None):
             return ""
         return self._speed_up_holds(root)
+
+    def _extra_place_hold(self, card: dict, running: int) -> str:
+        """Why the place after `running` taken ones may not start now, or `""`.
+
+        At or over the project's own limit it is a speed-up's place and wears
+        the speed-up's hold. Under it, the first `PARALLEL_FREE_PLACES` never
+        ask; the fifth and later wear the lasting hold."""
+        root = card.get("root")
+        if running >= self._base_parallel_limit_for(root):
+            return self._speed_up_hold_for(root)
+        if running < board_queue.PARALLEL_FREE_PLACES:
+            return ""
+        return self._lasting_place_hold(card)
+
+    def _batch_place_refusal(self, card: dict, all_cards: list,
+                             active: Optional[set] = None) -> str:
+        """Why a batch whose head `_slot_refusal` held may not start: the
+        place's own hold, worded for a batch, while a place is free, else
+        that the project is full. Blocking; hand it to the executor."""
+        project = str(card.get("project") or "")
+        if active is None:
+            active = self._claiming_session_ids()
+        running = len([
+            c for c in board_queue.claims(all_cards, project, active)
+            if str(c.get("id") or "") != str(card.get("id") or "")])
+        if running < self._parallel_limit_for(card.get("root")):
+            held = self._extra_place_hold(card, running)
+            if held:
+                return (f"in {project or 'this project'}, "
+                        f"{speed_up.batch_hold_sentence(held)}")
+        return BATCH_NO_PLACE_REFUSAL.format(
+            project=project or "this project")
+
+    def _lasting_place_hold(self, card: dict) -> str:
+        """The speed-up's load and usage tests, asked of a lasting limit above
+        four (`docs/speed-up.md`). The usage tests are Claude cards' alone. An
+        unknown reading, or a failed one, holds. In-memory reads, safe on the
+        loop and the executor."""
+        ceiling = speed_up.load_ceiling(
+            getattr(self, "board_load_ceiling", 0))
+        autostart = bool(self.board_autostart_enabled)
+        places = board_queue.PARALLEL_FREE_PLACES
+        try:
+            usage_known, usage_near = True, False
+            if str(card.get("tool") or "") in ("", "claude"):
+                pct, _resets_at = self._goal_window_reading(
+                    share=float(self.launch_account_five_hour_percent))
+                usage_known = pct is not None
+                usage_near = self._scout_usage_holds(card)
+            return speed_up.lasting_hold_reason(
+                places, load=self.fleet_load_snapshot(), ceiling=ceiling,
+                usage_known=usage_known, usage_near=usage_near,
+                autostart=autostart)
+        except Exception:
+            logger.debug("extra place reading failed", exc_info=True)
+            return speed_up.lasting_hold_reason(
+                places, load=None, ceiling=ceiling, usage_known=False,
+                usage_near=False, autostart=autostart)
 
     def _base_parallel_limit_for(self, root) -> int:
         """The project's own limit, with no speed-up: its override where it

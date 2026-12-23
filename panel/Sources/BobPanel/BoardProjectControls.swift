@@ -77,7 +77,7 @@ struct IsolationSwitch: View {
     }
 }
 
-/// The `RUN n/m` heading as a picker: Default, then 1…4. Choosing a rung
+/// The `RUN n/m` heading as a picker: Default, then the daemon's choices. Choosing a rung
 /// sends `set_board_parallel_root` on the panel's stdin/stdout channel —
 /// `preferences.json` is the menu-bar app's to write.
 struct RunLimitPicker: View {
@@ -85,6 +85,7 @@ struct RunLimitPicker: View {
     let limit: Int
     let defaultLimit: Int
     let overridden: Bool
+    var choices: [Int] = Board.fallbackParallelChoices
     let onSetLimit: (Int) -> Void
 
     var body: some View {
@@ -95,7 +96,7 @@ struct RunLimitPicker: View {
                 Self.rungLabel("Default (\(max(1, defaultLimit)))",
                                ticked: !overridden)
             }
-            ForEach(1...4, id: \.self) { rung in
+            ForEach(choices, id: \.self) { rung in
                 Button {
                     onSetLimit(rung)
                 } label: {
