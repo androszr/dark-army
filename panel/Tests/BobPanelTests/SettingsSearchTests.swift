@@ -119,7 +119,7 @@ final class SettingsSearchTests: XCTestCase {
         let heading = pipeline.entries.first { $0.id == "submenu:agents-per-project" }!
         XCTAssertEqual(heading.block, "")
         let picks = pipeline.entries.filter { $0.id.hasPrefix("pick:set_board_parallel:") }
-        XCTAssertEqual(picks.count, SettingsMenuModel.parallelOptions.count)
+        XCTAssertEqual(picks.count, SettingsMenuModel.parallelOptions().count)
         for pick in picks {
             XCTAssertEqual(pick.block, "Agents per project")
         }
@@ -137,7 +137,7 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(runs.count, 5)
         if case .picks(let action, let entries) = runs[0] {
             XCTAssertEqual(action, "set_board_parallel")
-            XCTAssertEqual(entries.count, SettingsMenuModel.parallelOptions.count)
+            XCTAssertEqual(entries.count, SettingsMenuModel.parallelOptions().count)
         }
         if case .picks(let action, let entries) = runs[1] {
             XCTAssertEqual(action, "set_board_launcher")

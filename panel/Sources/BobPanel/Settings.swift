@@ -101,7 +101,7 @@ extension DaemonClient {
         var boardEpics = true
         /// How many agents may work at once in one project. The menu ticks
         /// this row; the daemon clamps what it is told, so a stored figure
-        /// outside 1...4 simply fails to match any row rather than drawing a
+        /// outside the daemon's range simply fails to match any row rather than drawing a
         /// tick beside a number Dark Army is not obeying.
         var boardParallel = 1
         /// The load ceiling, percent of this Mac (`fleet_load.py`): while

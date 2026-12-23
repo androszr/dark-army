@@ -1269,6 +1269,7 @@ struct BoardView: View {
                                     cards: cards, fallback: board.parallelLimit),
                                 defaultLimit: board.parallelLimit,
                                 overridden: board.parallelOverrides[root] != nil,
+                                choices: board.parallelChoices,
                                 onSetLimit: { onSetLimit(root, $0) })
                         }
                         if showsIsolation, let onSetIsolation {

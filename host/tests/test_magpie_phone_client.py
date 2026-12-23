@@ -92,5 +92,10 @@ def test_the_phone_keeps_its_copy_behind_the_face_gate_and_before_each_lock():
 
 def test_discard_in_the_profile_list_goes_through_recent():
     profile = _read("ProfileView.swift")
-    assert "client.discardPress(receipt.id)" in profile
+    # Discard asks once: the id is read at the press, the sheet's button sends.
+    assert "let id = receipt.id" in profile
+    assert "client.discardUnlessGone(id, asked: asked)" in profile
+    client = _read("Client.swift")
+    gone = client.split("func discardUnlessGone(", 1)[1].split("\n    }\n", 1)[0]
+    assert "discardPress(id)" in gone
     assert "receipts.remove(" not in profile

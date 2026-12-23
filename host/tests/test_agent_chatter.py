@@ -288,6 +288,10 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
         text = _read(path)
         if ".refreshable {" not in text:
             continue
+        # The redesigned pages draw no typed line: the system's spinner only.
+        if path.name in ("DashboardView.swift", "NeedsYouView.swift",
+                         "UsageView.swift"):
+            continue
         found += 1
         assert ".tint(Theme.phosphor)" in text, f"{path.name}: the pull indicator is not phosphor"
         assert ("wait: .refreshing" in text

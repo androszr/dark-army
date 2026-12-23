@@ -332,10 +332,12 @@ Long form: `docs/channel-tools.md`.
 **How many agents may work at once in one project is a number you set, per
 project.** The machine-wide `board_parallel` (default **1**) is the default;
 `board_parallel_by_root` — `{canonical root: int}` — is the override map, set
-from the pipeline heading's picker. Both are clamped to 1..4 by
+from the pipeline heading's picker. Both are clamped to 1..8 by
 `BobDaemon._clamp_parallel`, called by `set_board_parallel`,
 `set_board_parallel_override` (0 / `None` / non-int **removes** the entry) and
 the startup bulk feed `set_board_parallel_overrides`.
+Places five and up wait on the Mac's load and the usage limits
+(`docs/speed-up.md`, *The same hold on a lasting limit above four*).
 **`_parallel_limit_for(root)` is the one resolution seam** — override, else the
 machine dial, floored at 1 — and nothing outside the setters, `__init__` and
 the snapshot's scalar reads `board_parallel_limit`. The overrides dict is
@@ -364,8 +366,8 @@ person's Resume (`_auto_start_hold`, asked by every automatic start):
 **One press gets a whole project moving.** `board_start_project` →
 `BobDaemon.start_project(root)` takes `_dispatch_lock` once and calls
 `_dispatch_card_locked` on that project's Backlog cards — matched by **root**,
-in the board's own order, at most `START_PROJECT_MAX_CARDS` (24: the full
-queue plus four places). It is N
+in the board's own order, at most `START_PROJECT_MAX_CARDS` (28: the full
+queue plus eight places). It is N
 presses and **not a new capability**: every gate, `dispatch.guard` included,
 runs per card, there is no `skip_plan_gate`, and `board_dispatch` off refuses
 it. It spawns **at most one process** — `PROJECT_BUSY_REFUSAL` is transient, so
