@@ -6377,6 +6377,20 @@ class BoardVerbsMixin:
                 return False, merges.START_WHILE_MERGING_REFUSAL
             reuse = await self._reusable_worktree(head)
             if reuse:
+                # One agent per folder, read before anything below touches
+                # it: a refused start leaves the folder as the other session
+                # sees it.
+                occupant = await loop.run_in_executor(
+                    None, self._folder_occupant_sync,
+                    str(head.get("id") or ""), reuse)
+                if occupant:
+                    logger.info(
+                        "card %s: start refused, session %s is in its folder",
+                        str(card_id)[:8], occupant[:8])
+                    if batch is not None:
+                        return False, dispatch.FOLDER_OCCUPIED_REFUSAL
+                    return await self._queue_hard_refusal(
+                        card, dispatch.FOLDER_OCCUPIED_REFUSAL, queued_replay)
                 cwd = reuse
                 # A card moved back and started again reopens a folder that
                 # may hold the earlier run's work; the new session is told
@@ -9201,7 +9215,10 @@ class BoardVerbsMixin:
         than a card's `title[:40]` and its session wears a card stamp."""
         extra = {str(e.get("handle") or "") for e in self._mission_extras()}
         for term in self._pty.terminals():
-            if term.handle in extra:
+            # A replacement not yet on the record (`daemon_rules`) is nobody's
+            # to adopt.
+            if (term.handle in extra
+                    or term.handle in self.__dict__.get("_rules_spawned", ())):
                 continue
             if self._is_mission_terminal(term):
                 return term
@@ -9298,6 +9315,8 @@ class BoardVerbsMixin:
                     "ended_at": 0.0,
                     "brief_digest": await loop.run_in_executor(
                         None, self._current_brief_digest),
+                    # What an adopted terminal was opened with is unknown.
+                    "rules_digest": "",
                 }
                 await loop.run_in_executor(None, self._save_mission)
                 logger.info("adopted a live Lead Agents terminal (%s)",
@@ -9308,6 +9327,7 @@ class BoardVerbsMixin:
             if not ok:
                 return False, detail
             handle, canonical, label, digest, pinned = spawned_at
+            rules = self._rules_digest_for("lead", digest, canonical)
             now = time.time()
             # A prior record whose terminal has exited is replaced whole:
             # the exited terminal is left for `PtyHost.reap`.
@@ -9319,6 +9339,7 @@ class BoardVerbsMixin:
                 "ended": False,
                 "ended_at": 0.0,
                 "brief_digest": digest,
+                "rules_digest": rules,
                 # Extra tabs outlive a fresh main terminal: they are their
                 # own terminals (`open_mission_tab`).
                 "extras": list((self._mission or {}).get("extras") or []),
@@ -9654,12 +9675,14 @@ class BoardVerbsMixin:
                     least_used=True, extra_tab=True)
             if not ok:
                 return False, detail
-            handle, canonical, label, _digest, pinned = spawned
+            handle, canonical, label, digest, pinned = spawned
             tab_id = secrets.token_hex(4)
             now = time.time()
             entry = {"id": tab_id, "handle": handle, "root": canonical,
                      "opened_at": now, "session_id": pinned,
-                     "local_model": tag}
+                     "local_model": tag,
+                     "rules_digest": self._rules_digest_for(
+                         "chief" if chief else "lead", digest, canonical)}
             if router:
                 entry["router_model"] = router
             if chief:
@@ -17815,6 +17838,18 @@ class BoardVerbsMixin:
             return ""
         return str(rows[0].get("session_id") or "") or "?"
 
+    def _folder_occupant_sync(self, card_id: str, path: str) -> str:
+        """The start's reading of "somebody already works here": the session
+        working in the card's folder or below it, else `"helper"` while Dark
+        Army's own helper receipt for the card is in its bind window, else
+        `""`. The merge gate's busy rung for one folder. Blocking (realpaths);
+        executor."""
+        sid = self._session_id_inside(path)
+        if sid:
+            return sid
+        entry = (getattr(self, "_merge_helpers", None) or {}).get(card_id)
+        return "helper" if self._helper_receipt_holds(entry) else ""
+
     def _merge_fixer(self, card_id: str, path: str) -> tuple:
         """`(at_work, session_id)`: whether Dark Army's own Fix helper for
         this card is at work, and its session when known (else `""`). A
@@ -18377,7 +18412,8 @@ class BoardVerbsMixin:
         """Mark each helper receipt whose card's folder now has a live
         session in it as `bound`. A helper is only ever started with nobody
         in the folder, so the first session seen there after the receipt is
-        the helper. **Executor** (realpaths); replaced, never mutated."""
+        the helper. Start keeps the same promise now
+        (`_folder_occupant_sync`). **Executor** (realpaths); replaced, never mutated."""
         held = getattr(self, "_merge_helpers", None) or {}
         if not held:
             return
@@ -18479,7 +18515,8 @@ class BoardVerbsMixin:
 
     def _merge_gate_sync(self, card, *, expected_tip: str = "",
                          busy: bool = True, cached: bool = False,
-                         open_ok: bool = False) -> tuple:
+                         open_ok: bool = False,
+                         landing_ok: bool = False) -> tuple:
         """`(refusal, root, branch, path)` — whether this Done card's branch
         may be reviewed, fixed or merged right now. **Blocking; executor
         only.** The refusal is the first rung that fails, in order: board,
@@ -18487,6 +18524,10 @@ class BoardVerbsMixin:
         enrolled, a git checkout, then the busy rungs (`busy=False` leaves
         those out — the Changes page asks whether the branch *could* be
         merged), then not merging, then the tip echo.
+
+        `landing_ok` (the helpers' verbs: Review & merge, Fix, Run review)
+        lets another card's merge pass in a side-by-side project
+        (`daemon_merge_lanes`); MERGE never takes it.
 
         Taken at the press and again, by the verbs that act, at the moment
         each fires (`docs/card-worktrees.md`, *Review and merge*)."""
@@ -18546,6 +18587,9 @@ class BoardVerbsMixin:
                                or set()):
                 return (merges.RELEASE_PENDING_REFUSAL,) + out
         refusal = self._merging_refusal(cid, root)
+        if refusal == merges.PROJECT_MERGING_REFUSAL and landing_ok \
+                and self._side_by_side_sync(root):
+            refusal = ""
         if refusal:
             return (refusal,) + out
         if expected_tip:
@@ -18711,13 +18755,14 @@ class BoardVerbsMixin:
         return True
 
     async def _merge_abandon(self, card_id: str, path: str, branch: str,
-                             state: str, note: str) -> None:
+                             state: str, note: str,
+                             reason: str = "") -> None:
         """A stop: the folder goes back on its branch and the stop is
         recorded. When the folder cannot be put back it says so, as
         `blocked` — never `conflict` / `checks_failed`, which offer Fix, and
         an assistant opened on a detached folder commits onto nothing."""
         if await self._merge_back_to_branch(path, branch):
-            await self._merge_stop(card_id, state, note)
+            await self._merge_stop(card_id, state, note, reason=reason)
         else:
             await self._merge_stop(card_id, "blocked",
                                    merges.DETACHED_NOTE.format(path))
@@ -18903,6 +18948,10 @@ class BoardVerbsMixin:
         token = secrets.token_hex(8)
         merging = dict(getattr(self, "_merging", None) or {})
         merging[cid] = {"root": root, "since": time.time(), "token": token}
+        landing = (getattr(self, "_review_merge_landing", None) or {}).get(cid)
+        if landing and landing.get("lanes"):
+            merging[cid].update(lanes=True,
+                                title=str(landing.get("title") or ""))
         self._merging = merging
         try:
             await self._board_call("record_merge", cid, "", "")
@@ -19166,9 +19215,14 @@ class BoardVerbsMixin:
                                token: str, expected_tip: str = "") -> None:
         """The detached merge. Loop; never raises. `finally` pops the
         `_merging` entry it made and publishes."""
+        lanes = bool(((getattr(self, "_merging", None) or {}).get(card_id)
+                      or {}).get("lanes"))
+        cancelled = False
         try:
             await self._merge_run(card_id, root, expected_tip)
         except asyncio.CancelledError:
+            # A quit mid-merge: the landing stays on record for the restart.
+            cancelled = True
             raise
         except Exception:
             logger.warning("the merge of card %s failed", card_id[:8],
@@ -19183,10 +19237,14 @@ class BoardVerbsMixin:
         finally:
             self._pop_merging(card_id, token)
             try:
-                await self._review_merge_after_merge(card_id)
+                if not cancelled:
+                    await self._review_merge_after_merge(card_id)
             except Exception:
                 logger.debug("review+merge: the next round could not be "
                              "decided", exc_info=True)
+            if lanes:
+                # The next landing starts at once, not at the next event.
+                self._schedule_agents_push()
             try:
                 await self._publish_board()
             except Exception:
@@ -19202,10 +19260,23 @@ class BoardVerbsMixin:
         `merges.REVIEW_MERGE_MAX_ROUNDS`; past it the stop stands."""
         auto = getattr(self, "_review_merge_auto", None) or {}
         cid = str(card_id or "")
+        landings = getattr(self, "_review_merge_landing", None) or {}
+        landing = landings.get(cid)
+        self._review_merge_landing = {k: v for k, v in landings.items()
+                                      if k != cid}
+        results = getattr(self, "_landing_result", None) or {}
+        result = results.get(cid)
+        self._landing_result = {k: v for k, v in results.items() if k != cid}
+        self._landing_checked = {
+            k: v for k, v in (getattr(self, "_landing_checked", None)
+                              or {}).items() if k != cid}
         if cid not in auto:
             return
         done_round = int(auto.get(cid) or 0)
         self._review_merge_auto = {k: v for k, v in auto.items() if k != cid}
+        if result and landing:
+            await self._lane_after_landing(cid, landing, result, done_round)
+            return
         card = await self._board_call("get", cid)
         if card is None or str(card.get("column_name") or "") != "done":
             return
@@ -19219,6 +19290,7 @@ class BoardVerbsMixin:
                     k: v for k, v in (getattr(self, "_review_merge_rounds",
                                               None) or {}).items()
                     if k != cid}
+                self._lane_meta_drop(cid)
             return
         next_round = done_round + 1
         if next_round >= merges.REVIEW_MERGE_MAX_ROUNDS:
@@ -19227,29 +19299,56 @@ class BoardVerbsMixin:
             return
         logger.info("review+merge: card %s was overtaken by the main line; "
                     "starting round %d", cid[:8], next_round + 1)
+        # This round's words are the recorded stop, not an earlier landing's.
+        self._lane_meta_set(cid, again="", note="", red="")
         task = asyncio.ensure_future(self._review_merge_next_round(
             cid, next_round))
         self._merge_tasks.add(task)
         task.add_done_callback(self._merge_tasks.discard)
 
-    async def _review_merge_next_round(self, cid: str, round_: int) -> None:
+    async def _review_merge_next_round(
+            self, cid: str, round_: int, *,
+            stop_if_refused: bool = False) -> None:
+        """Start the next round by itself. `stop_if_refused` is for a round
+        nothing else records (a second look after a related card landed): a
+        refusal then stands on the card in words, or the SHIP would vanish."""
         try:
             ok, detail = await self.review_merge_card(cid, round_=round_)
-            if not ok:
-                logger.info("review+merge: round %d of card %s not started: "
-                            "%s", round_ + 1, cid[:8], detail)
+            if ok:
+                return
+            logger.info("review+merge: round %d of card %s not started: "
+                        "%s", round_ + 1, cid[:8], detail)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.warning("review+merge: round %d of card %s failed",
                            round_ + 1, cid[:8], exc_info=True)
+            detail = "the second review could not be started."
+        if not stop_if_refused \
+                or detail in self._REVIEW_MERGE_QUIET_REFUSALS:
+            return
+        # A press that got in first owns the card now.
+        if any(cid in (getattr(self, name, None) or {})
+               for name in ("_consults", "_review_merge_pending",
+                            "_review_merge_landing", "_card_press_waiting",
+                            "_merging")):
+            return
+        card = await self._board_call("get", cid)
+        if card is None or str(card.get("column_name") or "") != "done":
+            return
+        await self._review_merge_stop(
+            cid, merges.REVIEW_MERGE_REFUSED_NOTE.format(detail))
+        await self._publish_board()
 
-    async def _merge_stop(self, card_id: str, state: str, note: str) -> None:
-        """A merge that did not land: record why, log one line (no path)."""
+    async def _merge_stop(self, card_id: str, state: str, note: str,
+                          reason: str = "") -> None:
+        """A merge that did not land: record why, log one line (no path).
+        `reason` (`red` / `lock_wait` / `rounds`) is the diary's alone."""
         await self._board_call("record_merge", card_id, state, note)
         card = await self._board_call("get", card_id)
         if card is not None:
-            self._log_card_event(card, "card_merge_blocked", state=state)
+            self._log_card_event(card, "card_merge_blocked", state=state,
+                                 **({"reason": reason} if reason else {}))
             # The conflict-rate trip counts this verdict (`blocked` is a
             # no-op inside the rule).
             await self._note_merge_outcome(card, state)
@@ -19267,6 +19366,14 @@ class BoardVerbsMixin:
         card = await self._board_call("get", cid)
         if card is None:
             return
+        # A side-by-side SHIP: its landing may go back into the line or into
+        # a next round instead of stopping (`daemon_merge_lanes`).
+        landing = (getattr(self, "_review_merge_landing", None)
+                   or {}).get(cid) or {}
+        lanes = bool(landing.get("lanes"))
+        # Dark Army's own checkout with its landing check: exit 75 there is
+        # "nothing was tested", never a red check.
+        check_landing = await self._side_by_side(root)
         branch = str(card.get("worktree_branch") or "")
         found, _o, why = await self._run_git(
             worktrees.argv_branch_exists(root, branch), root)
@@ -19373,12 +19480,31 @@ class BoardVerbsMixin:
                 cid, path, branch, "blocked", merges.GIT_FAILED_REFUSAL.format(
                     work_record.GIT_FAILED_REASON))
             return
+        # What landed since the review and changed the same part gets a short
+        # second look before any test runs.
+        if lanes:
+            title = await self._lane_landed_first(root, base_tip, branch_tip)
+            if title is not None:
+                self._lane_landing_set(cid, ("related", title))
+                await self._lane_put_back(cid, path, branch)
+                return
         # The project's own checks, in the folder, at the merge commit.
         unchecked = False
+        # A card whose reviewer left the whole suite to the landing moves
+        # main only behind the landing check, asked before and after it runs.
+        needs_landing = lanes or cid in self._review_merge_suite_skipped
+        if needs_landing and await self._lane_landing_missing(root):
+            await self._merge_abandon(cid, path, branch, "blocked",
+                                      merges.LANDING_SCRIPT_NOTE)
+            return
         verdict = await loop.run_in_executor(
             None, self._setup_script_file_check, root,
             merges.MERGE_CHECK_SCRIPT)
         if verdict is None:
+            if needs_landing:
+                await self._merge_abandon(cid, path, branch, "blocked",
+                                          merges.LANDING_SCRIPT_NOTE)
+                return
             unchecked = True
         else:
             refusal = await self._setup_script_refusal(
@@ -19390,6 +19516,7 @@ class BoardVerbsMixin:
             log_path = merges.merge_log_path(root, cid)
             watch = asyncio.ensure_future(
                 self._merge_check_watch(cid, log_path, time.time()))
+            checked_from = time.time()
             try:
                 refusal, failure, log = await loop.run_in_executor(
                     None, functools.partial(
@@ -19402,11 +19529,46 @@ class BoardVerbsMixin:
             if refusal:
                 await self._merge_abandon(cid, path, branch, "blocked", refusal)
                 return
+            # A script gone mid-run answers like a pass: ask again.
+            if needs_landing and await self._lane_landing_missing(root):
+                await self._merge_abandon(cid, path, branch, "blocked",
+                                          merges.LANDING_SCRIPT_NOTE)
+                return
+            seconds = int(time.time() - checked_from)
+            busy = check_landing \
+                and failure == f"exit {merges.LANDING_LOCK_EXIT}"
+            status = ("lock_wait" if busy else
+                      "timed_out" if failure == "timed out" else
+                      "failed" if failure else "passed")
+            self._log_card_event(
+                card, "card_merge_check", status=status,
+                mode="landing" if check_landing else "project",
+                duration_seconds=seconds)
+            if busy:
+                if lanes:
+                    self._lane_landing_set(cid, ("busy", "lock"))
+                    await self._lane_put_back(cid, path, branch)
+                else:
+                    await self._merge_abandon(
+                        cid, path, branch, "blocked",
+                        merges.CHECK_UNTESTED_NOTE, reason="lock_wait")
+                return
             if failure:
                 await self._merge_abandon(
                     cid, path, branch, "checks_failed",
-                    merges.CHECKS_FAILED_NOTE.format(failure, log))
+                    merges.CHECKS_FAILED_NOTE.format(failure, log),
+                    reason="red")
+                # No next round in a folder git would not put back: its
+                # reviewer would commit onto no branch. That stop stands.
+                if lanes and await self._folder_on_branch(path, branch):
+                    label = await loop.run_in_executor(
+                        None, self._lane_failed_check_sync, log, failure)
+                    self._lane_landing_set(cid, (
+                        "red", merges.LANDING_RED_NOTE.format(label, log)))
                 return
+            self._landing_checked = {
+                **(getattr(self, "_landing_checked", None) or {}),
+                cid: seconds}
             ok, status, _why = await self._run_git(
                 merges.argv_status(path), path)
             if not ok:
@@ -19433,6 +19595,12 @@ class BoardVerbsMixin:
         carried: list = []
         refusal = await self._merge_checkout_gate(root, trunk, base_tip,
                                                   merge_tip, carried)
+        if refusal and lanes \
+                and refusal == merges.TRUNK_MOVED_REFUSAL.format(trunk):
+            # Main moved while the tests ran: land again, tests and all.
+            self._lane_landing_set(cid, ("busy", "moved"))
+            await self._lane_put_back(cid, path, branch)
+            return
         if refusal:
             await self._merge_abandon(cid, path, branch, "blocked", refusal)
             return
@@ -19640,8 +19808,14 @@ class BoardVerbsMixin:
                                       if goals.route_place(done) is not None
                                       else "goal_cards")}
                             if str(done.get("goal_id") or "") else {})
+            figures = self._lane_figures(cid)
+            if note != merges.ALREADY_MERGED_NOTE:
+                await self._lane_log_timing(cid, root, figures)
+            else:
+                figures = {}  # nothing landed now, so nothing to time
+            self._lane_suite_skipped_set(cid, False)
             self._log_card_event(done, "card_merged", trunk=trunk,
-                                 **merged_extra)
+                                 **merged_extra, **figures)
             self._standing_merge_landed()
             await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
@@ -19770,7 +19944,7 @@ class BoardVerbsMixin:
         loop = asyncio.get_running_loop()
         refusal, root, branch, path = await loop.run_in_executor(
             None, functools.partial(self._merge_gate_sync, card,
-                                    open_ok=open_ok))
+                                    open_ok=open_ok, landing_ok=True))
         if refusal:
             return refusal, card, root, branch, path
         if fix and merges.fix_state(card.get("merge_state"),
@@ -20032,8 +20206,10 @@ class BoardVerbsMixin:
         else:
             rounds.pop(cid0, None)
         self._review_merge_rounds = rounds
+        self._lane_note_press(cid0, round_)
         if str(card_id or "") in (getattr(self, "_review_merge_pending", None)
-                                  or {}):
+                                  or {}) \
+                or cid0 in (getattr(self, "_review_merge_landing", None) or {}):
             return False, merges.REVIEW_MERGE_PENDING_REFUSAL
         held = (getattr(self, "_card_press_waiting", None) or {}).get(
             str(card_id or ""))
@@ -20089,7 +20265,9 @@ class BoardVerbsMixin:
                     merges.ALREADY_MERGED_NOTE)
                 await self._publish_board()
                 return True, merges.NOTHING_TO_MERGE_REFUSAL
-        if merges.one_way_ship(_card) and _branch and _root:
+        # A person's press only: an automatic next round (`round_` above 0)
+        # is a review, or a related landing would repeat for ever.
+        if round_ <= 0 and merges.one_way_ship(_card) and _branch and _root:
             # A one-way SHIP stored before the press armed its own merge (or
             # whose pending merge was lost): the version that was reviewed
             # needs no second review — the press is the person's go-ahead,
@@ -20098,14 +20276,26 @@ class BoardVerbsMixin:
             now_tip = await self._merge_tip(_root, f"refs/heads/{_branch}")
             reviewed = str(_card.get("review_tip") or "")
             if now_tip and now_tip == reviewed:
+                if card_root and await self._side_by_side(card_root):
+                    # It lands in its turn, with the landing's own checks.
+                    self._review_merge_pending = {
+                        **(getattr(self, "_review_merge_pending", None) or {}),
+                        cid0: {"tip": reviewed, "session_id": "",
+                               "since": time.time(), "round": 0,
+                               "root": card_root, "lanes": True,
+                               "title": str(_card.get("title") or "")}}
+                    await self._publish_board()
+                    return True, merges.REVIEW_MERGE_WAITING_LINE
                 return await self.merge_card(
                     str(card_id), expected_tip=reviewed,
                     close_finished=close_finished)
+        # Read before the lock; the turn under it reads the remembered answer.
+        await self._lane_prepare(cid0, card_root)
         async with self._dispatch_lock:
             # One review and merge per project at a time, first come first
-            # served: decided under the lock so two presses at once cannot
-            # both pass. The spawn below still re-runs every gate and
-            # `helper_guard`.
+            # served (two unrelated ones where the project is side by side):
+            # decided under the lock so two presses at once cannot both pass.
+            # The spawn below still re-runs every gate and `helper_guard`.
             if await self._review_merge_turn_taken(str(card_id), card_root):
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
                 _proj = str((_card or {}).get("project") or "")
@@ -20168,6 +20358,12 @@ class BoardVerbsMixin:
         if not root:
             return False
         cid = str(card_id)
+        if (getattr(self, "_lane_roots", None) or {}).get(root):
+            held = self._lane_block(cid, root)
+            self._lane_held = {
+                **{k: v for k, v in self._lane_held.items() if k != cid},
+                **({cid: held} if held else {})}
+            return held is not None
         norm = dispatch.normalise_root
         for other, entry in (self._consults or {}).items():
             if other != cid and isinstance(entry, dict) \
@@ -20211,6 +20407,11 @@ class BoardVerbsMixin:
                             "round": int(round_ or 0),
                             "root": str(root or (held or {}).get("root")
                                         or "")}
+        held_by = (getattr(self, "_lane_held", None) or {}).get(card_id)
+        if held_by:
+            waiting[card_id]["held_by"] = held_by
+            self._lane_held = {k: v for k, v in self._lane_held.items()
+                               if k != card_id}
         self._card_press_waiting = waiting
         return True, merges.REVIEW_MERGE_QUEUED_NOTE
 
@@ -20401,7 +20602,8 @@ class BoardVerbsMixin:
                 continue
             refusal, _root, _branch, _path = await loop.run_in_executor(
                 None, functools.partial(self._merge_gate_sync, card,
-                                        open_ok=(verb == "review_merge")))
+                                        open_ok=(verb == "review_merge"),
+                                        landing_ok=(verb == "review_merge")))
             if (queued or held) \
                     and refusal in self._REVIEW_MERGE_LINE_REFUSALS:
                 # Another card's turn: a wait, never a stop and never timed;
@@ -20567,15 +20769,20 @@ class BoardVerbsMixin:
                 return False, refusal
             round_ = int((getattr(self, "_review_merge_rounds", None)
                           or {}).get(cid) or 0)
-            retry_note = ""
+            side = await self._side_by_side(root)
+            meta = self._lane_meta(cid)
+            retry_note = red_note = ""
             if round_ > 0:
-                retry_note = (str(card.get("merge_note") or "")
+                red_note = str(meta.get("red") or "")
+                retry_note = (str(meta.get("note") or "")
+                              or str(card.get("merge_note") or "")
                               or "another card landed first.")
             roots = await loop.run_in_executor(None, self._known_project_roots)
             plan_rubric = await self._plan_rubric_for(card, roots)
             prompt = dispatch.review_merge_prompt(
                 card, branch=branch, trunk=trunk, worktree=path,
-                retry_note=retry_note, plan_rubric=plan_rubric)
+                retry_note=retry_note, plan_rubric=plan_rubric,
+                landing_runs_all=side, red_note=red_note)
             in_flight = self._launch_inflight(
                 await self._board_call("cards") or [])
             ok, detail = dispatch.helper_guard(
@@ -20636,7 +20843,16 @@ class BoardVerbsMixin:
                 "tip": tip,
                 "round": round_,
                 "plan_door": str(plan_rubric.get("door") or ""),
+                "title": str(card.get("title") or ""),
             }
+            if side:
+                self._lane_suite_skipped_set(cid, True)
+                await self._save_review_merge_state()
+                self._consults[cid]["lanes"] = True
+                others = self._lane_reviewing(root, but=cid)
+                if others:
+                    for one in [cid] + [c for c, _e in others]:
+                        self._lane_meta_set(one, beside=True)
             # The press is not the person's "passed": a spawn that went
             # through records an open check as not checked, a refused press
             # records nothing. If the settle itself then fails the helper is already running,
@@ -20703,7 +20919,15 @@ class BoardVerbsMixin:
         risk = await self._stored_change_risk(card_id)
         self._log_card_event(card, "card_review_verdict", verdict=verdict,
                              door=door, risk=risk, **gaps)
-        self._record_review_merge_seconds(root, (entry or {}).get("started"))
+        lanes = bool((entry or {}).get("lanes"))
+        self._record_review_merge_seconds(root, (entry or {}).get("started"),
+                                          lanes=lanes)
+        meta = self._lane_meta(card_id)
+        began = float((entry or {}).get("started") or time.time())
+        self._lane_meta_set(
+            card_id, rounds=int(meta.get("rounds") or 0) + 1,
+            review_seconds=float(meta.get("review_seconds") or 0.0)
+            + max(0.0, time.time() - began))
         if verdict != "ship" or not tip:
             return
         if missing:
@@ -20713,6 +20937,9 @@ class BoardVerbsMixin:
                 card_id, merges.REVIEW_RUBRIC_MISSING_NOTE.format(
                     ", ".join(missing)))
             return
+        if not lanes:
+            # This reviewer ran every test itself.
+            self._lane_suite_skipped_set(card_id, False)
         session_id = str((entry or {}).get("session_id") or "")
         # Every complete SHIP arms its merge, one-way or two-way: a Review &
         # merge run exists only because a person (or a running goal, which
@@ -20725,6 +20952,9 @@ class BoardVerbsMixin:
                             "since": time.time(),
                             "round": int((entry or {}).get("round") or 0),
                             "root": root}
+        if lanes:
+            pending[card_id].update(lanes=True,
+                                    title=str(card.get("title") or ""))
         self._review_merge_pending = pending
         # Every complete SHIP closes the reviewer's terminal.
         if session_id:
@@ -20756,11 +20986,26 @@ class BoardVerbsMixin:
                 k: entry.get(k) for k in ("card_id", "project", "root", "tool",
                                           "started", "session_id", "purpose",
                                           "tip", "round", "plan_door")}
+            if entry.get("lanes"):
+                consults[str(cid)].update(
+                    lanes=True, title=str(entry.get("title") or ""))
+        live = set(consults)
+        for attr in ("_review_merge_pending", "_card_press_waiting",
+                     "_review_merge_landing"):
+            live |= set(getattr(self, attr, None) or {})
         return {
             "version": 1,
             "consults": consults,
             "pending": dict(getattr(self, "_review_merge_pending", None) or {}),
             "waiting": dict(getattr(self, "_card_press_waiting", None) or {}),
+            # SHIPs whose merge is under way, and what each press remembers.
+            "landing": dict(getattr(self, "_review_merge_landing", None)
+                            or {}),
+            "meta": {k: v for k, v in (getattr(self, "_review_merge_meta",
+                                               None) or {}).items()
+                     if k in live},
+            "suite_skipped": sorted(
+                getattr(self, "_review_merge_suite_skipped", None) or {}),
             # How long finished Review & merge runs took, for the running
             # one's ring (`run_estimate.review_estimate`).
             "history": list(getattr(self, "_review_merge_history", None)
@@ -20835,6 +21080,9 @@ class BoardVerbsMixin:
                                   else str(entry.get("plan_door"))),
                     "restored_at": now,
                 }
+                if entry.get("lanes"):
+                    self._consults[str(cid)].update(
+                        lanes=True, title=str(entry.get("title") or ""))
                 restored += 1
         for key, attr in (("pending", "_review_merge_pending"),
                           ("waiting", "_card_press_waiting")):
@@ -20847,20 +21095,42 @@ class BoardVerbsMixin:
                     merged[str(cid)] = dict(entry)
                     restored += 1
             setattr(self, attr, merged)
+        # A landing cut in the middle is done again from the beginning.
+        landing = raw.get("landing")
+        if isinstance(landing, dict):
+            pending = dict(getattr(self, "_review_merge_pending", None) or {})
+            for cid, entry in landing.items():
+                if isinstance(entry, dict) and str(cid) not in pending:
+                    pending[str(cid)] = dict(entry)
+                    restored += 1
+            self._review_merge_pending = pending
+        skipped = raw.get("suite_skipped")
+        if isinstance(skipped, list):
+            self._review_merge_suite_skipped = {
+                **{str(c): True for c in skipped},
+                **(getattr(self, "_review_merge_suite_skipped", None) or {})}
+        meta = raw.get("meta")
+        if isinstance(meta, dict):
+            self._review_merge_meta = {
+                **{str(k): dict(v) for k, v in meta.items()
+                   if isinstance(v, dict)},
+                **(getattr(self, "_review_merge_meta", None) or {})}
         history = raw.get("history")
         if isinstance(history, list) \
                 and not getattr(self, "_review_merge_history", None):
             self._review_merge_history = [
                 {"root": str(h.get("root") or ""),
                  "seconds": float(h.get("seconds") or 0.0),
-                 "at": float(h.get("at") or 0.0)}
+                 "at": float(h.get("at") or 0.0),
+                 **({"lanes": True} if h.get("lanes") else {})}
                 for h in history if isinstance(h, dict)
             ][-run_estimate.REVIEW_HISTORY:]
         if restored:
             logger.info("review+merge: took back %d in-flight piece(s) "
                         "after a restart", restored)
 
-    def _record_review_merge_seconds(self, root: str, started) -> None:
+    def _record_review_merge_seconds(self, root: str, started, *,
+                                     lanes: bool = False) -> None:
         """Keep how long a finished Review & merge run took, from the press's
         start to its verdict, for the next run's ring. Saved with the rest of
         the review-and-merge state on its next write."""
@@ -20872,7 +21142,8 @@ class BoardVerbsMixin:
             return
         history = list(getattr(self, "_review_merge_history", None) or [])
         history.append({"root": str(root or ""), "seconds": round(seconds, 1),
-                        "at": time.time()})
+                        "at": time.time(),
+                        **({"lanes": True} if lanes else {})})
         self._review_merge_history = history[-run_estimate.REVIEW_HISTORY:]
 
     def _review_merge_estimate(self, card_id: str) -> Optional[dict]:
@@ -20889,8 +21160,12 @@ class BoardVerbsMixin:
         if started <= 0:
             return None
         active = max(0, int((time.time() - started) // 60) * 60)
+        # A side-by-side review runs fewer tests: compared with its own kind.
+        lanes = bool(entry.get("lanes"))
+        history = [h for h in (getattr(self, "_review_merge_history", None)
+                               or []) if bool(h.get("lanes")) == lanes]
         return run_estimate.review_estimate(
-            active, getattr(self, "_review_merge_history", None) or [],
+            active, history,
             root=dispatch.normalise_root(str(entry.get("root") or "")))
 
     def _drop_review_merge_pending(self, card_id: str) -> None:
@@ -20914,6 +21189,25 @@ class BoardVerbsMixin:
                                     merges.MERGE_RUNNING_REFUSAL,
                                     merges.MERGE_QUEUED_REFUSAL)
 
+    def _lane_hold_pending(self, cid: str, entry: dict) -> float:
+        """Note when a pending SHIP's own blocker was first seen."""
+        now = time.time()
+        pending = getattr(self, "_review_merge_pending", None) or {}
+        if cid in pending:
+            self._review_merge_pending = {
+                **pending, cid: {**entry, "held_since": now}}
+        return now
+
+    def _lane_unhold_pending(self, cid: str, entry: dict) -> dict:
+        """Forget when a pending SHIP's own blocker was first seen."""
+        if "held_since" not in entry:
+            return entry
+        entry = {k: v for k, v in entry.items() if k != "held_since"}
+        pending = getattr(self, "_review_merge_pending", None) or {}
+        if cid in pending:
+            self._review_merge_pending = {**pending, cid: entry}
+        return entry
+
     async def _flush_review_merge_pending(self) -> None:
         """The pending merges of Review & merge, from the agents push (no
         thread of its own). A merge fires once, when the busy gate passes
@@ -20934,8 +21228,11 @@ class BoardVerbsMixin:
                    merges.PROJECT_MERGING_REFUSAL)
         loop = asyncio.get_running_loop()
         changed = False
-        for cid, entry in list(pending.items()):
+        for cid, entry in await self._lane_landing_order(list(pending.items())):
+            if cid not in (getattr(self, "_review_merge_pending", None) or {}):
+                continue  # taken out meanwhile
             tip = str(entry.get("tip") or "")
+            lanes = bool(entry.get("lanes"))
             card = await self._board_call("get", cid)
             if card is None or str(card.get("column_name") or "") != "done":
                 self._drop_review_merge_pending(cid)
@@ -20955,7 +21252,11 @@ class BoardVerbsMixin:
             if not now_tip:
                 # The read failed: that says nothing about the branch, so
                 # keep waiting (bounded) rather than call the tip moved.
-                if time.time() - float(entry.get("since") or 0.0) \
+                began = entry.get("since")
+                if lanes:
+                    began = entry.get("held_since") \
+                        or self._lane_hold_pending(cid, entry)
+                if time.time() - float(began or 0.0) \
                         > merges.REVIEW_MERGE_WAIT_SECONDS:
                     await self._review_merge_stop(
                         cid, merges.REVIEW_MERGE_TIP_UNREAD_NOTE)
@@ -20974,8 +21275,19 @@ class BoardVerbsMixin:
                     cid, merges.REVIEW_MERGE_TIP_MOVED_NOTE)
                 changed = True
                 continue
+            if lanes and refusal in ("", merges.PROJECT_MERGING_REFUSAL):
+                # No blocker of its own: a later one is timed from new.
+                entry = self._lane_unhold_pending(cid, entry)
             if refusal in waiting:
-                if time.time() - float(entry.get("since") or 0.0) \
+                began = entry.get("since")
+                if lanes:
+                    # Behind a long landing is not a stuck terminal: only a
+                    # wait on the reviewer's own blocker is timed.
+                    if refusal == merges.PROJECT_MERGING_REFUSAL:
+                        continue
+                    began = entry.get("held_since") \
+                        or self._lane_hold_pending(cid, entry)
+                if time.time() - float(began or 0.0) \
                         > merges.REVIEW_MERGE_WAIT_SECONDS:
                     await self._review_merge_stop(
                         cid, merges.REVIEW_MERGE_TIMEOUT_NOTE)
@@ -20992,10 +21304,28 @@ class BoardVerbsMixin:
             auto = dict(getattr(self, "_review_merge_auto", None) or {})
             auto[cid] = int(entry.get("round") or 0)
             self._review_merge_auto = auto
+            if lanes:
+                # On disk before the merge starts, so a restart lands it
+                # again rather than forgetting it.
+                self._review_merge_landing = {
+                    **(getattr(self, "_review_merge_landing", None) or {}),
+                    cid: dict(entry)}
+                await self._save_review_merge_state()
             ok, detail = await self.merge_card(cid, expected_tip=tip)
+            if lanes and cid not in (getattr(self, "_merging", None) or {}):
+                self._review_merge_landing = {
+                    k: v for k, v in self._review_merge_landing.items()
+                    if k != cid}
             if not ok:
                 self._review_merge_auto = {
-                    k: v for k, v in auto.items() if k != cid}
+                    k: v for k, v in (getattr(self, "_review_merge_auto", None)
+                                      or {}).items() if k != cid}
+            if not ok and lanes and detail == merges.PROJECT_MERGING_REFUSAL:
+                # Another merge slipped in: the SHIP keeps its place.
+                self._review_merge_pending = {
+                    **(getattr(self, "_review_merge_pending", None) or {}),
+                    cid: entry}
+                continue
             if not ok and detail not in self._REVIEW_MERGE_QUIET_REFUSALS:
                 await self._review_merge_stop(
                     cid, merges.REVIEW_MERGE_REFUSED_NOTE.format(detail))
@@ -21079,6 +21409,10 @@ class BoardVerbsMixin:
                          .get("queue") or []))
         parts += sorted("p:" + str(k) for k in
                         (getattr(self, "_review_merge_pending", None) or {}))
+        parts += sorted(
+            f"h:{k}:{((v or {}).get('held_by') or {}).get('id') or ''}"
+            for k, v in (getattr(self, "_card_press_waiting", None)
+                         or {}).items() if (v or {}).get("held_by"))
         parts += sorted(f"w:{k}:{(v or {}).get('why') or ''}" for k, v in
                         (getattr(self, "_card_press_waiting", None)
                          or {}).items())
@@ -21225,6 +21559,9 @@ class BoardVerbsMixin:
             total = int(batch.get("total") or len(queue))
             return merges.MERGE_QUEUED_NOTE.format(
                 total - len(queue) + queue.index(cid) + 1, total)
+        lane = self._lane_line(card)
+        if lane:
+            return lane
         if cid in (getattr(self, "_review_merge_pending", None) or {}):
             return merges.REVIEW_MERGE_WAITING_LINE
         held = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
@@ -21339,7 +21676,8 @@ class BoardVerbsMixin:
             # Review & merge is offered while a hand-check is still open too.
             try:
                 offered = not self._merge_gate_sync(
-                    out, busy=False, cached=True, open_ok=True)[0]
+                    out, busy=False, cached=True, open_ok=True,
+                    landing_ok=True)[0]
             except Exception:
                 logger.debug("review_merge_offered could not be decided",
                              exc_info=True)

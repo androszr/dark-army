@@ -352,6 +352,10 @@ A person's (or their Lead's) change of a queued card's score re-places it
 through `move_queued`, by `board_queue.rescore_before_id`, in
 `update_card`; Dark Army's own score suggestion never does.
 
+**Review & merge lines up per project**, two unrelated cards side by side in
+Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`):
+`docs/card-worktrees.md`, *Review and merge*.
+
 **A project whose merges keep stopping starts nothing by itself** until a
 person's Resume (`_auto_start_hold`, asked by every automatic start):
 `docs/card-worktrees.md`, *Merges that keep stopping*.
@@ -1140,7 +1144,8 @@ real columns and to what the prompt builders send.
   The switch is `board_isolation_by_root`. Dead registrations are forgotten once per
   process per enrolled git project, never a present folder
   (`docs/card-worktrees.md`, *Stale registrations*). In full:
-  `docs/card-worktrees.md`.
+  `docs/card-worktrees.md`. A folder a live session still works in refuses the
+  start (`docs/card-worktrees.md`, *Prepare, then dispatch*).
 
   **A Done card can be reviewed and merged** (v31, `merges.py`): MERGE
   builds the merge commit in the card's folder, runs the checks, then

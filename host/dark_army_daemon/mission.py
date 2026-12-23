@@ -372,6 +372,11 @@ RECORD_DEFAULTS = {
     #: daemon compared nothing, and this build's brief is by definition
     #: not the one it spawned.
     "brief_digest": "",
+    #: `rules_digest(...)` of the rules the live terminal was spawned with
+    #: (the brief and every flag fixed beside it). A clear on a terminal
+    #: whose value differs from the files' replaces it (`daemon_rules`);
+    #: each extras entry carries the same key. `""` reads as old.
+    "rules_digest": "",
 }
 
 
@@ -381,6 +386,16 @@ def brief_digest(text: str) -> str:
     older brief from one spawned on this one. Not a secret; sixteen hex
     characters of SHA-256 over the stripped text `read_brief` returns."""
     return hashlib.sha256(str(text or "").encode("utf-8")).hexdigest()[:16]
+
+
+def rules_digest(brief_digest: str, name: str, description: str,
+                 allow, deny) -> str:
+    """One fingerprint of everything a launch fixes about a chat's rules: the
+    brief's own digest, the agent's name and description, what it may do
+    unasked and what it is denied. Sixteen hex of SHA-256 over a JSON list."""
+    text = json.dumps([str(brief_digest), str(name), str(description),
+                       [str(r) for r in allow], [str(r) for r in deny]])
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def brief_path(root) -> Path:

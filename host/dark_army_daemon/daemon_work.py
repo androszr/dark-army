@@ -60,7 +60,8 @@ class WorkMixin:
                 snapshot, self._prompts_by_session(),
                 [n["session_id"] for n in self._notification_snapshot()],
                 cards, self.inbox_snapshot()["acks"],
-                (mission,) if mission else (), self.chief_queue_awake())
+                (mission,) if mission else (), self.chief_queue_awake(),
+                chief_on=bool(self._chief_session_id()))
             # The board's own reading of who follows a card (`lead_label`):
             # a record of a tab that is gone, or past its time, names nobody.
             coordinating = {cid: {"label": label} for cid, label

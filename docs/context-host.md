@@ -360,7 +360,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     core, GPU from each client's `accumulatedGPUTime` — grouped into each
     session's tree, Dark Army's own and every other app by its outermost
     `.app`; awaited on the executor, memoised 2 s, a first reading waits a
-    second for its delta). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
+    second for its delta). A process's memory is the smaller of resident size
+    and physical footprint (`process_memory.py`); the outside share is used
+    memory minus Dark Army's (itself held at used), `null` when used is
+    unknown. `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
     route is on a sealed door, so process names never leave the Mac.
 
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,
@@ -469,7 +472,9 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     or a record with no digest (written by a daemon that compared
     nothing), closes the terminal and spawns the brief on disk; an
     unconfirmed close keeps what runs. An adopted terminal is stamped
-    current. **So is the folder**, on both rungs: a root that is not `_find_own_checkout()`
+    current. A clear on any Chief, Lead or Support terminal opened with older
+    rules replaces it (`daemon_rules`; `docs/chief-agent.md`, *New rules at a
+    clear*). **So is the folder**, on both rungs: a root that is not `_find_own_checkout()`
     (the main checkout, never a card's side folder) is replaced.
     `end_mission()` closes the terminal
     alone: the record is blanked only on a confirmed close
