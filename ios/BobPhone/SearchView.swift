@@ -129,17 +129,20 @@ struct SearchView: View {
     private func results(rows: [FleetView.Row]) -> SearchRules.Results {
         SearchRules.search(
             query: query, chip: chip,
-            cards: board.cards.map(Self.card),
+            cards: board.cards.map(card),
             agents: rows.map(agent),
             plans: seed?.plans ?? (board.plansSupported ? plans.rows : []),
             reports: seed?.reports ?? (board.scoutReportsSupported ? reports.rows : []),
             hits: hits, now: Date().timeIntervalSince1970)
     }
 
-    private static func card(_ card: BoardCard) -> SearchRules.Card {
+    private func card(_ card: BoardCard) -> SearchRules.Card {
         SearchRules.Card(
             id: card.id, title: card.title, summary: card.summary, project: card.project,
-            source: card.source, column: card.column, createdAt: card.createdAt,
+            source: card.source,
+            column: SearchRules.column(stored: card.column, queued: card.isQueued,
+                                       queueColumn: board.queueColumnSupported),
+            createdAt: card.createdAt,
             needsYou: BoardFacets.needsYou(
                 decisionDue: card.decisionDue, manualCheckDue: card.manualCheckDue,
                 awaitsReview: card.awaitsReview, refused: !card.dispatchError.isEmpty,
@@ -170,7 +173,7 @@ struct SearchView: View {
             ForEach(Array(cards.prefix(shown).enumerated()), id: \.element.id) { index, found in
                 if index > 0 { divider }
                 SearchRow(title: marked(found.title),
-                          detail: marked([found.project, Self.columnWord(found.column)]
+                          detail: marked([found.project, SearchRules.columnWord(found.column)]
                             .filter { !$0.isEmpty }.joined(separator: " · "))) {
                     symbol(found.column == "done" ? "checkmark.circle.fill" : "square.stack.fill")
                 } action: {
@@ -296,16 +299,6 @@ struct SearchView: View {
         }
         if !doc.snippet.isEmpty { parts.append(doc.snippet) }
         return parts.joined(separator: " · ")
-    }
-
-    private static func columnWord(_ column: String) -> String {
-        switch column {
-        case "prep": return "Prep"
-        case "backlog", "ready": return "Backlog"
-        case "in_progress": return "In progress"
-        case "done": return "Done"
-        default: return column
-        }
     }
 
     // MARK: - chips and the age line
