@@ -27,6 +27,10 @@ def _card(sid):
     return {"event": "add", "session_id": sid, "project": "demo", "message": "ready"}
 
 
+async def _on_loop(fn):
+    fn()
+
+
 async def _feed(daemon, *messages):
     for message in messages:
         await daemon._handle_message(message)
@@ -163,29 +167,32 @@ async def test_a_change_during_an_in_flight_push_is_not_lost():
     seen.on_agents_change = lambda snap: seen.snapshots.append(snap)
     daemon = BobDaemon(observer=seen)
 
-    gate = asyncio.Event()
+    loop = asyncio.get_running_loop()
     real_enrich = daemon._enrich_agent_stubs
     first = {"done": False}
+
+    def land_late():
+        daemon._session_states["late"] = {"state": "working", "last_event": 0}
+        daemon._schedule_agents_push()
 
     def slow_enrich(stubs):
         if not first["done"]:
             first["done"] = True
-            # Simulate the executor still working while new state lands.
-            daemon._session_states["late"] = {"state": "working", "last_event": 0}
-            daemon._schedule_agents_push()
-            gate.set()
+            # New state lands on the loop while the executor still works.
+            asyncio.run_coroutine_threadsafe(
+                _on_loop(land_late), loop).result(timeout=30)
         return real_enrich(stubs)
 
     daemon._enrich_agent_stubs = slow_enrich
     daemon._schedule_agents_push()
-    await asyncio.wait_for(gate.wait(), timeout=10)
-    # Wait for the trailing push itself, not for a fixed stretch: it sits
-    # behind the push floor and several executor hops, which a loaded Mac
-    # stretches well past any short budget.
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + 10
-    while len(seen.snapshots) < 2 and loop.time() < deadline:
-        await asyncio.sleep(0.02)
+    # Await the pushes themselves, never the clock: a push runs real reads of
+    # this Mac (ping, GPU, power), which take as long as the machine is busy.
+    # A finishing push has already started its trailing one, so a lost change
+    # leaves nothing more to await. The bound only stops a hang.
+    push = None
+    while daemon._agents_push_task is not push:
+        push = daemon._agents_push_task
+        await asyncio.wait_for(push, timeout=60)
 
     assert len(seen.snapshots) >= 2, "the change made mid-push was never pushed"
     latest = seen.snapshots[-1]

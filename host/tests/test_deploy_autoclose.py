@@ -363,3 +363,17 @@ async def test_check_failed_line_survives_the_next_presses_stale_close(
     # A clean run that is ended leaves the row, as before.
     assert shown == (run_id if kept else None)
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode,marked", [("merge", True), ("deploy", False)])
+async def test_a_landed_branch_merge_asks_whether_the_app_is_behind(
+        daemon, project, monkeypatch, mode, marked):
+    ok, run_id = await daemon.start_deploy(str(project))
+    assert ok, run_id
+    daemon._review_set(run_id, mode=mode)
+    _write(run_id, "findings.md", FINDINGS)
+    _write(run_id, "steps.md", CLEAN)
+    _observe(daemon)
+    _observe(daemon)
+    assert daemon._review_find(run_id)["state"] == "done"
+    assert bool(daemon._rb_stale_first) is marked

@@ -752,27 +752,26 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     of the git rule (pinned equal by `test_release_version.py`). The
     `repo-root` stamp is `--install`-only; a strict zip build refuses a
     `$HOME` checkout and scans the bundle (`home`).
-  - **`logsetup.py`** — the log holds a day, not a lifetime. A
-    `TimedRotatingFileHandler` at midnight whose `namer`/`rotator` **gzip**
-    beside the live file, carrying the day's **mtime** onto the archive;
+  - **`logsetup.py`** — a `TimedRotatingFileHandler` at midnight
+    whose `namer`/`rotator` **gzip** beside the live file, carrying the day's **mtime** onto the archive;
     retention is `RETENTION_DAYS` (7). `roll_stale_log()` at startup answers
-    the stdlib's two timing bugs (rollover dated from the file's mtime; a
-    file written today can still *start* weeks ago).
+    two stdlib timing bugs (rollover dated from the file's mtime; a file
+    written today can *start* weeks ago).
     `build_handler()` runs **inside** `basicConfig(handlers=[…])`. Nothing
     here may raise into startup.
   - **`dev_build.py`** — build status and log warnings compare the selected
-    panel's on-disk mtime against Swift source (plus Python and icons when
-    frozen), both reading `PanelProcess.executable_path`, the immutable choice
-    saved at construction. Selection tries nested app, legacy bare
-    executable, checkout release/debug and PATH; missing source or artifact
-    yields no build label.
+    panel's mtime against Swift source (plus Python and icons when
+    frozen), both reading `PanelProcess.executable_path`, chosen once
+    at construction. Selection tries nested app, legacy bare
+    executable, checkout release/debug and PATH; missing source or artifact:
+    no build label.
     `build.sh` stamps the checkout path into
     `Contents/Resources/repo-root` (before signing) and `find_repo_root()`
-    reads it back **verified, not trusted**: no `host/build.sh` there means no
-    repo. An installed bundle's rebuild passes **`--install`**; the phone and
-    an agent's button reach `_on_rebuild` via `BobDaemon.request_rebuild`.
-  - Restart spawns a **fresh detached process** rather than `os.execv`: a
-    re-exec'd process keeps its PID and macOS will not re-register the
+    reads it back **verified**: no `host/build.sh` there, no repo. An installed bundle's rebuild passes **`--install`**; the phone and
+    an agent's button reach `_on_rebuild` via `BobDaemon.request_rebuild`;
+    the Chief Agent's decision is `daemon_rebuild.py` (`docs/chief-agent.md`).
+  - Restart spawns a **fresh detached process** rather than `os.execv`,
+    which keeps the PID, so macOS will not re-register the
     `NSStatusItem`. The teardown (`_restart_now`) runs on a **worker thread**
     and touches no AppKit; `_on_restart` only marks the app as going down.
 

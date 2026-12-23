@@ -70,6 +70,7 @@ HANDS_ONLY = frozenset({
     "set_relay_ws", "set_phone_push", "set_analytics",
     "set_analytics_enabled", "set_maintenance", "set_start_when_planned",
     "set_autopilot", "set_local_split_mode", "set_local_split_model",
+    "set_chief_rebuilds",
 })
 
 #: Lead Agents' analytics label for a setting outside the list.
