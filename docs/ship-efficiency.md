@@ -1253,7 +1253,7 @@ runs of 153 to 273 s over about 20,680 tests.
   `pytest-full`: when the gate is stopped (budget spent, or the same ids red
   twice), its last row is red and the tree has changed since, `gate.sh` runs it
   once more and marks the row `confirm`. Red ends the gate for the dispatch
-  (exit 3); an unchanged tree behaves as before. Over the 25 builds of
+  (exit 3), unless every red id is PRE-EXISTING, which proves the fix; an unchanged tree behaves as before. Over the 25 builds of
   22 Dec, five stopped with the fix written and were asked about.
 - A `full` pick is recorded as `pytest-full`, with its command, lock and budget.
 - **The guard set** is every security, secret, locked-door, data-loss and
