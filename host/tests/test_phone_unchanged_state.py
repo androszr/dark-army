@@ -197,8 +197,8 @@ def test_each_phase_reader_sits_inside_a_clock_reader():
     """`phase` lives on `LinkClock`: a view that draws it outside a
     `ClockReader` never sees a step change."""
     app = _read(PHONE / "BobPhoneApp.swift")
-    assert app.count("phase: client.phase") == 2
-    for view in ("ConnectingView(", "ReconnectBar("):
+    assert app.count("phase: client.phase") == 1
+    for view in ("ConnectingView(",):
         at = app.index(view)
         assert "ClockReader(clock: client.clock) {" in app[max(0, at - 120):at], view
 

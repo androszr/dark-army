@@ -11,7 +11,7 @@ enum ChiefAgent {
     static let role = "Chief Agent"
     static let title = "Bob \u{2014} Chief Agent"
     /// The tab bar's label.
-    static let tabLabel = "Chief Agent"
+    static let tabLabel = "Chief"
     /// The tab bar's icon, the Mac rail tile's twin.
     static let tabSymbol = "briefcase"
     static let openVerb = "Open Bob"
@@ -65,7 +65,7 @@ struct ChiefAgentFace: View {
                     .frame(width: size - 2, height: size - 2)
                     .clipShape(Rectangle())
             } else {
-                Text(ChiefAgent.tabLabel)
+                Text(ChiefAgent.role)
                     .font(Theme.mono(size * 0.3, weight: .bold))
                     .foregroundStyle(Theme.phosphor)
             }

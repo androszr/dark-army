@@ -497,3 +497,23 @@ def test_a_mergeable_card_is_under_way_while_the_chief_runs():
     theirs = _compose(cards=[card])["sections"]
     assert [i["kind"] for s in theirs if s["key"] == "needs_your_call"
             for i in s["items"]] == ["awaiting_review"]
+
+
+def test_the_number_of_decisions_sits_under_the_tally():
+    from dark_army_daemon import chief
+    ask = {"id": "a", "who": "Chief Agent", "question": "Merge?",
+           "ready": "merge", "source": "chief"}
+    body = bearings.compose(
+        snapshot={}, prompts={}, notified=(), cards=(), acks=(), events=(),
+        diary_available=False, now=1.0, queue=[ask])
+    lines = body["text"].split("\n")
+    assert lines[0].startswith("Tally: ")
+    assert lines[1] == chief.waiting_line([ask])
+    assert lines[2] == ""
+
+
+def test_a_digest_that_could_not_read_the_queue_states_no_number():
+    body = bearings.compose(
+        snapshot={}, prompts={}, notified=(), cards=(), acks=(), events=(),
+        diary_available=False, now=1.0)
+    assert "decision" not in body["text"].split("\n")[1]

@@ -499,6 +499,16 @@ they did not have:
   `CANCEL_CALL_TIMEOUT` (45 s) for the answer. Out of the queue or its agent
   stopped, back in Prep, nothing merged.
 
+- `dark_army_waiting` — **the Chief Agent's `/waiting`**
+  (`chief_waiting_request`, `docs/chief-agent.md`, *Typing /waiting*). One
+  field, `action`: `show`, `more` or `answer`; **none for an answer**, which
+  Dark Army reads from the person's own typed line. A risky decision is listed
+  and never answered from here (Mac or phone only). Only the Chief Agent's
+  session is answered, proved by the channel's secret; it lists on Claude
+  only, last, after `dark_army_cancel_card`, and the channel waits
+  `CANCEL_CALL_TIMEOUT`. With no reply the tool says to show the list again,
+  never that nothing was sent.
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on

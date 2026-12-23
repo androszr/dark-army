@@ -83,6 +83,8 @@ final class PhoneRouter: ObservableObject {
     func go(_ tab: PhoneTab) {
         restore()
         pendingTab = tab
+        // A later destination retires a section an earlier link named.
+        pendingSection = nil
         discardSavedDestination = !restored
         destination.pending = nil
         persist()
@@ -102,14 +104,14 @@ final class PhoneRouter: ObservableObject {
             return
         }
         guard url.scheme == FleetLinks.scheme,
-              let tab = PhoneTab(stored: url.host ?? "") else { return }
-        // `bobphone://usage` names a Menu section: the tab comes forward
-        // and the section opens on it — except Usage itself, which is the
-        // top bar's sheet now and opens over the Menu tab's root.
-        pendingSection = MenuSection(rawValue: url.host ?? "")
-        if pendingSection == .usage {
-            pendingSection = nil
-            usageTab = .menu
+              var tab = PhoneTab(stored: url.host ?? "") else { return }
+        // A Menu section's name opens that section (`PhoneLanding`); `fleet`
+        // is a tab of its own again, and Usage is the Dashboard's sheet.
+        let spot = PhoneLanding.link(url.host ?? "",
+                                     sections: Set(MenuSection.allCases.map(\.rawValue)))
+        if spot?.usage == true {
+            tab = .dashboard
+            usageTab = .dashboard
             pendingUsage = true
             usageSignal += 1
         }
@@ -133,6 +135,9 @@ final class PhoneRouter: ObservableObject {
             queueSignal += 1
         }
         go(tab)
+        // After `go`, which clears it.
+        pendingSection = spot?.menu == true
+            ? MenuSection(rawValue: spot?.section ?? "") : nil
     }
 
     /// Bumped by a talk link; the Chief Agent's chat listens for it.
@@ -192,13 +197,13 @@ final class PhoneRouter: ObservableObject {
         return true
     }
 
-    /// Bumped when a link names Usage; the Menu tab's root listens and
+    /// Bumped when a link names Usage; the Dashboard's root listens and
     /// opens the usage sheet.
     @Published private(set) var usageSignal = 0
     private var pendingUsage = false
-    /// The tab whose root opens it: the Menu for a link, the tab in front
-    /// for a press that asks for it there (the dashboard's limits box).
-    private var usageTab: PhoneTab = .menu
+    /// The tab whose root opens it: the Dashboard for a link, the tab in
+    /// front for a press that asks for it there (the dashboard's limits box).
+    private var usageTab: PhoneTab = .dashboard
 
     /// The usage sheet over `tab`'s own root, without moving tabs.
     func openUsage(on tab: PhoneTab) {

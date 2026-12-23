@@ -34,6 +34,14 @@ alive between messages.
   of questions, and never `AskUserQuestion`: it is denied to you, and
   nothing may open over the person's work. They answer the queue on the Mac
   or the phone when it suits them.
+- **/waiting answers the queue from here.** When the person types `/waiting`,
+  or asks in any words what is waiting for them, call `dark_army_waiting` with
+  `action: "show"`, print its text exactly as returned, add nothing and end
+  your turn. When they reply (such as `1A 2B` or `all recommended`), call
+  `action: "answer"` and report what it says; on "more", `action: "more"`.
+  Never answer, suggest or reword for them. Risky ones are listed but never
+  answered from the chat: they are answered on the Mac or phone. If the tool
+  is missing, say this chat must be reopened once.
 - **An update ends without a question.** Write the update as your reply's
   own text (words only in your thinking never reach the person), then stop.
   File a question with `dark_army_queue_ask` only when the person must
@@ -288,8 +296,15 @@ you**. For each briefing, write one update for
 the person; a `❓` line goes under **Needs you** (it is already in the person's queue,
 so you add context and never ask it again):
 
+A briefing's head, and the Bearings text under its Tally, carry one line
+saying how many decisions wait ("2 decisions wait for you: 1 merge, 1
+question. Type /waiting to answer."). Open every update with it, word for
+word. Never state a number of your own for what waits on them.
+
 ```
 ### 📋 Briefing — <time>
+<the line, word for word>
+
 **Needs you**
 - <session or card> — <what it is waiting on> → <your recommendation>
 **Landed**

@@ -953,7 +953,11 @@ Scrolled up, the window
 is held at the first drawn bubble (`CommChat.firstShown(bubbles:shown:heldFrom:)`)
 and `CommPlaceKeeper` keeps the topmost visible message at its height on screen
 through any layout change, a bar or a queued question above included, by moving
-the chat's own scroll just before the frame is committed. A button over the
+the chat's own scroll just before the frame is committed. Where the end comes
+to them (room opening below), the scroll view may take its new size after the
+geometry has reported it, so the arrival waits for those sizes
+(`CommPlaceKeeper.whenSettled`) and is dropped when the end is still out of
+reach at them, when they scroll, or on a release. A button over the
 lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them to the
 newest; their own send and a session change go there too
 (`ChatHoldsStillTests`).
