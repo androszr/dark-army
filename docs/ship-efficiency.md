@@ -108,6 +108,17 @@ figures are 21 Sep 2026's:
 | `cross-surface` | host, panel | 972,113 | 789,564 | 18.8% | host, panel |
 | **aggregate** | | **1,977,396** | **1,423,263** | **28.0%** | |
 
+**Room with a reserve** (22 Dec 2026). `inventory --check` prints `usable
+<reader>: N bytes`: the budget less the reader's largest load with 2,000 more
+bytes in `docs/context-host.md` (`BUDGET_RESERVE`), and fails with a `reserve:`
+line when one is negative, the verdict the two-kilobyte test reaches in a test
+run. Nine builds of 22 Dec met it only there. Room was made without raising a
+limit, word for word: the terminal pane's socket passage went to
+`docs/transport-contract.md`, the build-check, log and rebuild bullets to
+`docs/menubar-app-contract.md`, the sped-up split to
+`references/implement-speed-up.md`, and `common.md` stopped repeating what
+`CLAUDE.md` already says.
+
 **The floor was the aggregate, not the row** (superseded on 6 Dec 2026,
 below). The plan's criterion — and the only load figure `inventory --check`
 refused on — was the three scenarios *summed* at least `LOAD_REDUCTION`
@@ -701,7 +712,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `4056d44de344` | **Bounds are refused at the store**: `MAX_CARDS` (500) | `docs/context-board.md` (`MAX_CARDS` retired: the board holds any number of cards, 18 Dec 2026) | 43 → 81 |
 | `a258cd9e62e7` | Codex observation and control | `docs/context-host.md` | 152 → 152 |
 | `c0edeaae6851` | `terminal_title.py` — the agent's badge on its own tab | `docs/context-host.md` | 231 → 323 |
-| `d0c2d8e32680` | Inside the rail, projects are tabs and the fleet is an htop table | `docs/context-panel.md` | 841 → 841 |
+| `d0c2d8e32680` | Inside the rail, projects are tabs and the fleet is an htop table | `docs/context-panel.md` (the terminal pane's socket passage moved on to `docs/transport-contract.md`, 23 Dec 2026) | 841 → 800 |
 | `7e3c27c40067` | Phone sheets, detents, the terminal cover, the 4s/8s cadence | `docs/context-host.md` | 129 → 145 |
 | `3bc874381db8` | The LAN door and the relay are two sea | `docs/context-host.md` | 175 → 211 |
 | `64bda82b7bfb` | BoardCardSheet is one surface for re | `docs/context-panel.md` | 210 → 249 |
@@ -1225,6 +1236,25 @@ runs of 153 to 273 s over about 20,680 tests.
   two lists counts as moved. The files
   red in the newest red pytest row are added, and more than half of all test
   files picked is `full`.
+- **Changed names** (22 Dec 2026). For every changed, not new, daemon or
+  menu-bar module, the innermost function or top-level constant holding a
+  changed line (old and new copy), and the functions of the new copy that call
+  one, add the test files that say the name as a whole word, when 1 to 8 do
+  (`NAMED`). It only adds, so a `full` answer stays `full`; a module that does
+  not parse is `full`. It finds the three files missed on 887e8a7b and
+  aecb80d5 (a limit of 6 misses one), with a median of 8 more files over the
+  last 40 merges (mean 18, most 77), an estimated 10 s on a 110 s run. It did
+  not find c1d3af93's `test_merge_trip_daemon.py`: the full run stays.
+- **Only red quick runs count** (22 Dec 2026): a green `pytest-targeted` or
+  `pytest-touched` run no longer spends an attempt. `pytest-full`, `swift` and
+  `phone` count as before, since each costs a turn in the line.
+- **One confirming run** (22 Dec 2026), per gate per dispatch, for
+  `pytest-targeted`, `pytest-touched`, `swift` and `phone`, never
+  `pytest-full`: when the gate is stopped (budget spent, or the same ids red
+  twice), its last row is red and the tree has changed since, `gate.sh` runs it
+  once more and marks the row `confirm`. Red ends the gate for the dispatch
+  (exit 3); an unchanged tree behaves as before. Over the 25 builds of
+  22 Dec, five stopped with the fix written and were asked about.
 - A `full` pick is recorded as `pytest-full`, with its command, lock and budget.
 - **The guard set** is every security, secret, locked-door, data-loss and
   destructive-action test (`SAFETY`), the checks over the whole tree

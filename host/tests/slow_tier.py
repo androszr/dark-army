@@ -41,6 +41,7 @@ import pytest
 SLOW_MODULES: frozenset[str] = frozenset({
     "test_agent_pack_commit.py",
     "test_chief_agent.py",
+    "test_preflight_moving_main.py",
     "test_scouting_ocr_vision.py",
     "test_agent_pack_gate.py",
     "test_agent_pack_gitignore.py",

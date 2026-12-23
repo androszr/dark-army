@@ -117,6 +117,8 @@ Read `PREFLIGHT-CHECKLIST.md` and run every check against the plan file using
 - **Any BLOCK** → do not proceed to Phase 5. Show the abstract plus the BLOCK
   findings with fix hints, and offer `iterate` or `stop`.
 - WARN-only → carry the warnings into the Phase 5 summary and continue.
+- The *moving main* WARN (check 17) is the exception: correct the command in
+  the plan file before it is filed.
 
 When `mcp__dark-army__dark_army_report_step` is callable, report the outcome
 once the checks are classified: `step: "preflight"` with `verdict: "pass"`,
