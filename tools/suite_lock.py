@@ -68,6 +68,8 @@ LONG_TOOLS = ("phone_archive_check.py", "phone_look_pictures.py")
 MEMORY_LIMIT = 12.0
 END_GRACE = 15.0
 SIMCTL_TIMEOUT = 20.0
+SIMULATOR_HELPER = (Path(__file__).resolve().parents[1]
+                    / ".claude" / "skills" / "buildidea" / "gate.sh")
 
 RECORD_NAME = "suite-runs.jsonl"
 RECORD_KEEP = 2000
@@ -501,25 +503,19 @@ def retryable(command: "List[str]") -> bool:
 
 
 def another_iphone(name: str) -> "Optional[str]":
-    """A booted iPhone of another name in the newest runtime holding `name`.
-    One that is off is never used: a cold start crashes the home screen."""
-    try:
-        done = subprocess.run(["xcrun", "simctl", "list", "devices", "available", "-j"],
-                              capture_output=True, text=True, timeout=SIMCTL_TIMEOUT)
-        runtimes = json.loads(done.stdout)["devices"] if done.returncode == 0 else {}
-        newest = sorted((key for key in runtimes if ".iOS-" in key), reverse=True,
-                        key=lambda key: [int(n) for n in re.findall(r"\d+", key.split(".iOS-")[-1])])
-        for key in newest:
-            devices = runtimes[key]
-            if not any(d.get("name") == name for d in devices):
-                continue
-            for device in devices:
-                other = str(device.get("name", ""))
-                if other != name and other.startswith("iPhone") and device.get("state") == "Booted":
-                    return other
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+    """A booted iPhone of another name in the newest runtime holding `name`,
+    asked of the gate helper's picker. One that is off is never used: a cold
+    start crashes the home screen. No helper, no answer or none: no repeat."""
+    if not SIMULATOR_HELPER.is_file():
         return None
-    return None
+    try:
+        done = subprocess.run(
+            ["/bin/bash", str(SIMULATOR_HELPER), "simulator-pick", "--not", name, "--booted"],
+            capture_output=True, text=True, timeout=SIMCTL_TIMEOUT)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    lines = done.stdout.strip().splitlines()
+    return lines[-1] if done.returncode == 0 and lines else None
 
 
 def renamed(command: "List[str]", old: str, new: str) -> "List[str]":
