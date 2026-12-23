@@ -95,7 +95,12 @@ your own, and never relabel a retry as a new phase to escape the count.
 A test never forks; it starts a fresh interpreter. Only `gate.sh run` judges
 crashes: its `SIMULATOR CRASHED` (exit 75) means Apple's home screen crashed
 under a phone run, not an attempt, run it again; its `CRASH REPORT:` lines name
-programs that crashed while the gate ran and change no exit code. The
+programs that crashed while the gate ran and change no exit code.
+`SIMULATOR LOOPING` (exit 75): the phone kept crashing; run again on the one
+`gate.sh simulator-pick` names. For a phone of your own (never
+`simctl create`): `gate.sh simulator-own -- sh -c '<command>'`, the command
+naming it `-destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"`
+(the one use of `id=`, not for a phone gate). The
 `gate.sh simulator --` form judges none: on a red run there with a new
 `SpringBoard-*.ips` for that iPhone, run it once more.
 
