@@ -28,10 +28,12 @@ struct PhonePlace: Codable, Equatable {
     var trail: [Entry]
     /// A link typed or pasted on the Magpie screen and not yet sent.
     var magpieLink: String
+    /// The tab the Menu stood over while it was in front, else `""`.
+    var menuHost: String
 
     init(version: Int = PhonePlace.currentVersion, pairing: String = "", tab: String = "",
          menuSection: String = "", push: String = "", trail: [Entry] = [],
-         magpieLink: String = "") {
+         magpieLink: String = "", menuHost: String = "") {
         self.version = version
         self.pairing = pairing
         self.tab = tab
@@ -39,6 +41,7 @@ struct PhonePlace: Codable, Equatable {
         self.push = push
         self.trail = trail
         self.magpieLink = magpieLink
+        self.menuHost = menuHost
     }
 
     /// One sheet rung: what it named and what was typed into it.
@@ -119,7 +122,7 @@ struct PhonePlace: Codable, Equatable {
 
 extension PhonePlace {
     enum CodingKeys: String, CodingKey {
-        case version, pairing, tab, menuSection, push, trail, magpieLink
+        case version, pairing, tab, menuSection, push, trail, magpieLink, menuHost
     }
 
     init(from decoder: Decoder) throws {
@@ -130,7 +133,8 @@ extension PhonePlace {
                   menuSection: c.placeValue(.menuSection, ""),
                   push: c.placeValue(.push, ""),
                   trail: c.placeValue(.trail, []),
-                  magpieLink: c.placeValue(.magpieLink, ""))
+                  magpieLink: c.placeValue(.magpieLink, ""),
+                  menuHost: c.placeValue(.menuHost, ""))
     }
 }
 

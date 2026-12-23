@@ -91,8 +91,10 @@ def test_both_bundle_copies_are_the_master():
 
 
 def test_phone_top_bar_wears_the_mask():
-    region = _region(PHONE_BAR, "PhoneBrandBar")
-    assert "BrandMark(size: 24)" in region
+    # The shared bar's Menu button is the mark, and the tabs' bar uses it.
+    assert "LookTopBar(lead: .menu(onMask)," in PHONE_BAR.with_name("PhoneTopBar.swift").read_text()
+    region = _region(PHONE_BAR.with_name("LookBars.swift"), "LookRoundFace")
+    assert "BrandMark(size: 30)" in region
     assert "PixelMark" not in region
     assert "elliot" not in region
     assert "faceState" not in region

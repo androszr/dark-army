@@ -235,7 +235,7 @@ def test_the_backoff_has_a_visible_retry_beside_remove():
     assert '"Retry"' in board
     assert "outbox.retryNow(entry.id)" in board
     # Beside REMOVE, on the entry, and only where a refusal is worn.
-    row = _swift_function(board, "private struct OutboxRow")
+    row = _swift_function(board, "struct OutboxRow")
     assert '"Retry"' in row
     assert '"Remove"' in row
     assert "!entry.lastError.isEmpty" in row
