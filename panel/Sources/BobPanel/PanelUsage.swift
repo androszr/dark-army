@@ -384,6 +384,13 @@ final class PanelUsage {
         track("setting_changed", props)
     }
 
+    // MARK: undo
+
+    /// Undo took back a held press before it was sent.
+    func undoPressed(_ action: UndoAction) {
+        track("panel_undo_pressed", ["action": action.rawValue])
+    }
+
     // MARK: failures
 
     private var throttle = PanelUsageRules.Throttle()

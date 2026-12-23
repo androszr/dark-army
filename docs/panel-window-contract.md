@@ -977,3 +977,65 @@ drag and drop, a context menu and VoiceOver actions; a drop from Backlog or
 Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
 `queue_column_supported`, as is the phone's; the phone's move buttons are also
 absent without `queue_writable`.
+
+## The new look's shared parts
+
+Step 1 of the Mac redesign: the parts every later step composes, and one window
+that shows each of them working on made-up data. No other screen uses them.
+
+**The values.** `design-system/phone-look.json` (the iPhone's colours and
+fills) and `design-system/mac-look.json` (the Mac's sizes, type and six fills)
+generate `MacLook.generated.swift` (`enum Look`); `docs/design-system.md`, *The
+Mac's new look*.
+
+| File | Gives |
+|---|---|
+| `LookRules.swift` | solid or glass, the Undo wait, seconds left, no Undo when an answer expires within 10 s. Byte-equal with `ios/BobPhone/LookRules.swift` from `enum LookRules {` down (`test_mac_look.py`) |
+| `LookDesk.swift` | Mac-only pure rules (Always dark, the number keys, what Return sends, ⌘Z while typing, Delete on a token) and `LookWords`, checked against the iPhone's files |
+| `Look.swift` | `LookColor`, `LookOptions`, `LookType` / `lookFont`, `lookGlass`, `LookGlassGroup`, `lookContrastEdge`, `lookFocusRing` |
+| `LookControls.swift` | `LookButtonStyle` (main, outlined, plain, quiet, destructive; 24, 28, 34 points), `LookVerb`, `LookSegments`, `LookTag`, `LookKeys`, `LookFace` |
+| `LookToolbar.swift` | `LookBarGroup`, `LookPillView`, `LookRings`, `LookSearchField`, `LookToolbar` |
+| `LookCards.swift` | `LookCard`, `LookQuestionCard`, `LookEmptyPage`, `LookLoading`, `LookFailed`, `LookRefused` |
+| `LookPress.swift` | `LookPresses` and `LookUndoToast`, `LookAsk` / `lookAsk`, `LookChord` |
+
+**Rules the parts keep.**
+
+- Glass is for the toolbar, pop-ups and the toast; cards, rows and questions
+  are solid. Glass is off (the same shape filled solid with a `line` edge) on
+  macOS 14 and 15, under Reduce Transparency, Classic look or Increase
+  Contrast, and under the page's *Solid*. `.glassEffect` lives in `Glass.swift`
+  and `Look.swift` alone.
+- Coral is only a person waiting. *Not answering* is a clear pill with an amber
+  mark, and a destructive verb is red words on `raised`.
+- A hovered or selected row uses `text` and `muted` (`subtle` and `needsYou`
+  do not reach 4.5:1 there); coral words sit on `needsSoft`.
+- Code and commands use `Theme.mono`, and nothing else does.
+- **Messages.** Empty says what is missing and what to do; loading says what is
+  coming, with a caret and no spinner; failed says what did not load, why, and
+  *Try again*; refused shows the daemon's own words in amber, with *Try again*
+  only where `RefusalRecovery.move` says `offerRetry`.
+- **Taken back: Undo. Not taken back: one question.** A press is held five
+  seconds (`BoardUndoOffer.seconds`); the same id pressed again drops the held
+  one unsent, another id sends it at once, and a press expiring within ten
+  seconds goes at once. So an id names the subject and the action. ⌘Z presses
+  Undo except while the person types in a field. `lookAsk` is a pop-up on the
+  pressed button: keep is filled green (Esc), the act is red words (Return,
+  a fresh press only); a click outside keeps. One answer: a key pressed while
+  the pop-up fades does nothing.
+- **The question card**, while it holds the keyboard: 1 to 9 mark an answer,
+  Return sends the marked or else the recommended one, O opens *Something
+  else…*; a click answers at once. With nothing marked or recommended, Return
+  does nothing.
+
+**The window.** Settings ▸ General ▸ *New look* opens `NewLookWindow.swift`:
+one reused window, 900 × 700 at least, scaled, closed by both hide paths, with
+the Flags window's key-monitor guard (which also covers its pop-up question, a
+child window). It takes no `DaemonClient` data and is **not** in
+`publishSeen()`, so it never holds the live stream open. It opens dark when the
+Mac is dark or *Always dark* is on; Dark/Light, Glass/Solid and contrast last
+while it is open. *Always dark* (`always_dark`, off by default, panel-only)
+is read by this window alone. There is no shared `LookPresses` yet.
+
+**Later steps** add the sidebar and banners (2), the board tile (4), the agent
+tile (6), the message field (7) and light for the whole app (12). Step 2 adds
+the shared `LookPresses`, with its flush on hide and quit.
