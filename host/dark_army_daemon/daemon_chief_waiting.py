@@ -196,7 +196,10 @@ class ChiefWaitingMixin:
         if reply.problem:
             self._chief_waiting_read("unreadable", 0, 0)
             return True, reply.problem
-        said = chief_waiting.said_between(lines, listed["made_at"], line.offset)
+        # On the executor: it parses the whole transcript again.
+        said = await asyncio.get_running_loop().run_in_executor(
+            None, chief_waiting.said_between, lines, listed["made_at"],
+            line.offset)
         out, answered, gone, changed = [], 0, 0, 0
         risky = list(reply.risky)
         for pick in reply.picks:
