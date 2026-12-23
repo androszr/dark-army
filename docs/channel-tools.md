@@ -369,7 +369,10 @@ they did not have:
   `chief.OPTION_CHARS`); a longer one is refused by number, never cut by the
   channel. `queue_ask` also takes
   `ready` (`design`, `plan`, `merge`), `link` (https) and `card_id` for
-  something finished that waits on the person's pick, accepted once.
+  something finished that waits on the person's pick, accepted once. A ready
+  `merge` also needs `persons_word` (at most 300): the person's words for
+  asking to see that card first; whether to merge is otherwise the Chief
+  Agent's, and a question asking it is refused.
   `delegate` also takes `answers_question` (a queued question's first words):
   the message carries the person's answer and that one item leaves; no match
   sends nothing. `cards` (required: ids, `[]` for none) names what the Lead
@@ -495,6 +498,16 @@ they did not have:
   it lists on Claude only, after `dark_army_speed_up`, and the channel waits
   `CANCEL_CALL_TIMEOUT` (45 s) for the answer. Out of the queue or its agent
   stopped, back in Prep, nothing merged.
+
+- `dark_army_waiting` — **the Chief Agent's `/waiting`**
+  (`chief_waiting_request`, `docs/chief-agent.md`, *Typing /waiting*). One
+  field, `action`: `show`, `more` or `answer`; **none for an answer**, which
+  Dark Army reads from the person's own typed line. A risky decision is listed
+  and never answered from here (Mac or phone only). Only the Chief Agent's
+  session is answered, proved by the channel's secret; it lists on Claude
+  only, last, after `dark_army_cancel_card`, and the channel waits
+  `CANCEL_CALL_TIMEOUT`. With no reply the tool says to show the list again,
+  never that nothing was sent.
 
 ## Two names, one script
 

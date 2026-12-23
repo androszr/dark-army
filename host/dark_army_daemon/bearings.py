@@ -15,7 +15,7 @@ Worst case `MAX_ITEMS` × 4 × `MAX_WORDS` is well under `CARD_SYNC_MAX_BYTES`
 
 from __future__ import annotations
 
-from . import inbox_ack, live_activity
+from . import chief, inbox_ack, live_activity, merges
 
 SECTIONS = (
     ("needs_your_call", "Needs your call", "Nobody needs your call."),
@@ -48,15 +48,19 @@ _BUCKET_STATE = {
 
 def compose(*, snapshot, prompts, notified, cards, acks, events,
             diary_available, since=None, now, skip_sessions=(),
-            queue=()) -> dict:
-    """One digest. Equal inputs produce equal dicts and equal ``text``."""
+            queue=None, chief_on=False) -> dict:
+    """One digest. Equal inputs produce equal dicts and equal ``text``.
+    ``queue`` is the awake question queue; None where it could not be read,
+    and then no number of decisions is stated."""
     skip = _skip_set(skip_sessions)
     tally_counts = tally(snapshot, cards)
     sections = [
         _section("needs_your_call", needs_your_call(
-            snapshot, prompts, notified, cards, acks, skip, queue)),
+            snapshot, prompts, notified, cards, acks, skip, queue, chief_on)),
         _section("recently_landed", recently_landed(events, since)),
-        _section("underway", underway(snapshot, cards, skip)),
+        _section("underway", underway(
+            snapshot, cards, skip,
+            _his_to_merge(cards, acks, queue) if chief_on else ())),
         _section("coming_next", coming_next(cards)),
     ]
     return {
@@ -66,18 +70,21 @@ def compose(*, snapshot, prompts, notified, cards, acks, events,
         "diary_available": bool(diary_available),
         "tally": tally_counts,
         "sections": sections,
-        "text": render(sections, tally=tally_counts),
+        "text": render(sections, tally=tally_counts,
+                       waiting="" if queue is None
+                       else chief.waiting_line(queue)),
     }
 
 
-def render(sections, tally=None) -> str:
+def render(sections, tally=None, waiting: str = "") -> str:
     """``## <title>`` then items or the empty sentence, trailing newline.
 
-    Given a ``tally``, its line and a blank line come before the first section.
+    Given a ``tally``, its line, then ``waiting``'s where given, and a blank
+    line come before the first section.
     """
     blocks = []
     if tally is not None:
-        blocks.append(tally_line(tally))
+        blocks.append("\n".join(filter(None, (tally_line(tally), waiting))))
     for section in sections or ():
         title = str(section.get("title") or "")
         items = section.get("items") or []
@@ -92,16 +99,18 @@ def render(sections, tally=None) -> str:
 
 
 def needs_your_call(snapshot, prompts, notified, cards, acks,
-                    skip_sessions=(), queue=()) -> list[dict]:
+                    skip_sessions=(), queue=(),
+                    chief_on=False) -> list[dict]:
     """Actionable waiters only: permission, question, look, check, stopped,
     awaiting review, and the awake items of the person's question queue.
     Nothing FYI."""
     return [entry["item"] for entry in call_entries(
-        snapshot, prompts, notified, cards, acks, skip_sessions, queue)]
+        snapshot, prompts, notified, cards, acks, skip_sessions, queue,
+        chief_on)]
 
 
 def call_entries(snapshot, prompts, notified, cards, acks,
-                 skip_sessions=(), queue=()) -> list[dict]:
+                 skip_sessions=(), queue=(), chief_on=False) -> list[dict]:
     """`needs_your_call` before it is rendered, in the same order: each entry
     holds the digest's `item` and where it came from (`source` `session` /
     `queue` / `card`), for the work card (`work_in_hand.py`)."""
@@ -188,7 +197,9 @@ def call_entries(snapshot, prompts, notified, cards, acks,
                 text = f"{title} needs a manual check"
         elif (_awaits_review(card) and not card.get("goal_merging")
               and cid not in merge_listed
-              and not _merge_underway(card)):
+              and not _merge_underway(card)
+              # The Chief Agent's to have merged while he runs (`underway`).
+              and not (chief_on and merges.awaits_press(card))):
             # A card whose Review & merge is already waiting, reviewing or
             # merging is Dark Army's to finish: it shows under Underway,
             # never here, or the Chief proposes pressing it again.
@@ -303,7 +314,19 @@ def tally_line(t) -> str:
             f"{count('stuck')} stuck · {count('waiting_on_merge')} waiting on merge")
 
 
-def underway(snapshot, cards, skip_sessions=()) -> list[dict]:
+def _his_to_merge(cards, acks, queue) -> list[dict]:
+    """The finished cards the Chief Agent has merged without asking: pressable
+    (`merges.awaits_press`), with no hand check open and no ready merge filed
+    for the person."""
+    listed = {str(a.get("card_id") or "") for a in queue or ()
+              if isinstance(a, dict) and a.get("ready") == "merge"}
+    return [card for card in _card_list(cards)
+            if _awaits_review(card) and merges.awaits_press(card)
+            and str(card.get("id") or "") not in listed
+            and not inbox_ack.card_kind_and_fp(card)]
+
+
+def underway(snapshot, cards, skip_sessions=(), his=()) -> list[dict]:
     """In-progress cards in board order, then unbound running sessions."""
     snapshot = snapshot or {}
     skip = _skip_set(skip_sessions)
@@ -361,6 +384,18 @@ def underway(snapshot, cards, skip_sessions=()) -> list[dict]:
             card_id=str(card.get("id") or ""),
             session_id=str(card.get("review_session_id") or ""),
             project=project,
+        ))
+        if len(out) >= MAX_ITEMS:
+            return out
+
+    for card in his:
+        title = str(card.get("title") or "").strip() or "a card"
+        project = str(card.get("project") or "")
+        out.append(_item(
+            text=(f"{title}{_in(project)} \u2014 finished, waiting for the "
+                  "Chief Agent to have it merged"),
+            kind="merging", card_id=str(card.get("id") or ""),
+            session_id=str(card.get("session_id") or ""), project=project,
         ))
         if len(out) >= MAX_ITEMS:
             return out

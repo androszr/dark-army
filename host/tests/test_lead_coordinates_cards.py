@@ -181,6 +181,7 @@ async def test_plan_attached_and_finished_go_to_the_lead(daemon, monkeypatch):
     d._board_state = {"cards": [_card(column="done")]}
     await d._chief_pass(1030.0)
     assert len(queued) == 2 and "dark_army_review_merge" in queued[1][1]
+    assert "it needs nobody's word" in queued[1][1]
     # Merged: the coordination ends.
     d._board_state = {"cards": [_card(column="done", merge_state="merged")]}
     await d._chief_pass(1040.0)
