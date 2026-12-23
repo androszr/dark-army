@@ -62,7 +62,7 @@ from urllib.parse import unquote, parse_qs
 from . import cpu_watch
 from . import github_remote
 from . import (access_log, agent_report, attachments, bearings, board,
-               board_workflow, card_timeline, claude_usage, codex_spenders,
+               board_queue, board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, comm_complete, conversation, daemon_board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
                goals, image_preview, insights,
@@ -5594,11 +5594,13 @@ class ApiServer:
             else:
                 root = str(payload.get("root") or "").strip()
                 limit = str(payload.get("limit") or "").strip()
-                # 0..4, as digits. The daemon clamps anyway, but a garbage
-                # value is a malformed request rather than a silent 1 — and
-                # 0 is the wire's "back to the shared default", exactly as
-                # the panel's own verb defines it.
-                if not root or limit not in ("0", "1", "2", "3", "4"):
+                # One of the published choices, as digits. The daemon clamps
+                # anyway, but a garbage value is a malformed request rather
+                # than a silent 1 — and 0 is the wire's "back to the shared
+                # default", exactly as the panel's own verb defines it.
+                allowed = ["0"] + [str(n) for n in
+                                   board_queue.PARALLEL_CHOICES]
+                if not root or limit not in allowed:
                     return 400, "application/json", json.dumps(
                         {"error": "unknown action", "action": action}
                     ).encode()

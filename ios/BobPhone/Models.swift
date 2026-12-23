@@ -2571,6 +2571,10 @@ struct Board: Decodable {
     /// alone — never a denominator: the number a project actually runs on
     /// arrives per card, already resolved.
     var parallelOverrides: [String: Int] = [:]
+    /// What the picker offers when the Mac publishes no list (an older one).
+    static let fallbackParallelChoices = [1, 2, 3, 4]
+    /// The numbers the "at once" picker offers, the Mac's list.
+    var parallelChoices = Board.fallbackParallelChoices
     /// Whether this Mac takes the two queue verbs from a phone at all. A
     /// version marker, and absent means **false**: an older Mac 404s them
     /// inside the sealed reply, so the controls are absent rather than
@@ -2899,6 +2903,7 @@ struct Board: Decodable {
         case autostartEnabled = "autostart_enabled"
         case parallelLimit = "parallel_limit"
         case parallelOverrides = "parallel_overrides"
+        case parallelChoices = "parallel_choices"
         case queueWritable = "queue_writable"
         case queueLines = "queue_lines"
         case queueColumnSupported = "queue_column_supported"
@@ -2995,6 +3000,11 @@ struct Board: Decodable {
         autostartEnabled = c.value(.autostartEnabled, true)
         parallelLimit = c.value(.parallelLimit, 0)
         parallelOverrides = c.value(.parallelOverrides, [:])
+        let choices: [Int] = c.value(.parallelChoices, [])
+        parallelChoices = choices.filter { $0 >= 1 }
+        if parallelChoices.isEmpty {
+            parallelChoices = Board.fallbackParallelChoices
+        }
         queueWritable = c.value(.queueWritable, false)
         queueLines = c.value(.queueLines, [])
         queueColumnSupported = c.value(.queueColumnSupported, false)

@@ -329,6 +329,22 @@ async def test_only_the_chief_may_start(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("base", [6, 8])
+async def test_a_project_already_at_six_or_eight_is_refused_in_plain_words(
+        daemon, monkeypatch, base):
+    d, store = daemon
+    _card(store, "one")
+    monkeypatch.setattr(d, "_known_project_roots", lambda: {ROOT})
+    d._is_chief_session = lambda sid: sid == "bob"
+    d.set_board_parallel_override(ROOT, base)
+    record, detail = await d.speed_up_start(
+        "bob", {"project": "alpha", "persons_word": WORD, "runs": 6})
+    assert record is None and not d._speed_up
+    assert detail == (f"that project already runs up to {base} at once, "
+                      f"and a speed-up goes no higher than 6")
+
+
+@pytest.mark.asyncio
 async def test_start_presses_start_project_once_and_tells_the_chief(
         daemon, monkeypatch):
     d, store = daemon

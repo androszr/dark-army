@@ -70,7 +70,6 @@ enum LinkStanding: Equatable {
 /// Pull to refresh, never a refresh button (`test_no_manual_poll_button_appeared`).
 struct UsageSheet: View {
     @ObservedObject var client: PhoneClient
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -80,34 +79,10 @@ struct UsageSheet: View {
                       refreshing: client.refreshing) {
                 await client.refreshNow()
             }
-            .background(Theme.bg)
-            .navigationTitle("usage")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.bg, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    DecryptButton(action: { dismiss() }) {
-                        Image(systemName: "xmark")
-                            .font(Theme.Text.body.mono(.medium))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Close")
-                }
-                ToolbarItem(placement: .principal) {
-                    Text("Usage")
-                        .font(Theme.Text.title.prose(.semibold))
-                        .foregroundStyle(Theme.phosphor)
-                        .accessibilityAddTraits(.isHeader)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .tint(Theme.phosphor)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .signalSheetBackground()
-        .presentationCornerRadius(28)
+        .lookSheet()
     }
 }
 
@@ -233,57 +208,65 @@ struct ConnectivityBanner<Line: View>: View {
     }
 }
 
-/// The dashboard's speed-up strip (`docs/speed-up.md`): the Mac's `line`
-/// verbatim and, behind `speed_up_stop_writable`, a **Stop**. Absent with no
-/// speed-up, and Stop is absent (never inert) against an older Mac. The press
-/// goes through `post`, which reads the refusal, never banked; stopping
-/// narrows only, so every agent that was working keeps working.
+/// The dashboard's speed-up cards (`docs/speed-up.md`), one for each project
+/// on full speed: the Mac's `line` verbatim and, behind
+/// `speed_up_stop_writable`, a **Stop**. Absent with no speed-up, and Stop is
+/// absent (never inert) against an older Mac. The press goes through `post`,
+/// which reads the refusal, never banked; stopping narrows only, so every
+/// agent that was working keeps working.
 struct PhoneSpeedUpStrip: View {
     @ObservedObject var client: PhoneClient
-    @State private var busy = false
-    @State private var refusal = ""
+    @State private var busy: Set<String> = []
+    @State private var refusals: [String: String] = [:]
 
     private var board: Board { client.snapshot.board }
 
     var body: some View {
-        if let sped = board.speedUp.first {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(sped.line)
-                    .font(Theme.mono(12, weight: .semibold))
-                    .foregroundStyle(Theme.attention)
-                    .fixedSize(horizontal: false, vertical: true)
-                if board.speedUpStopWritable {
-                    DecryptButton(action: { stop(sped) }) {
-                        Text(busy ? "Stopping…" : "Stop")
-                            .font(Theme.mono(13, weight: .semibold))
-                            .foregroundStyle(Theme.phosphor)
-                            .frame(minHeight: 44)
+        ForEach(board.speedUp) { sped in
+            LookCard {
+                VStack(alignment: .leading, spacing: Look.Size.gap) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(sped.project) is on full speed")
+                            .lookFont(.strong)
+                            .foregroundStyle(Look.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(sped.line)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .disabled(busy)
-                    .accessibilityLabel("Stop the speed-up on \(sped.project)")
-                }
-                if !refusal.isEmpty {
-                    Text(refusal)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Dark Army says: \(refusal)")
+                    .accessibilityElement(children: .combine)
+                    if board.speedUpStopWritable {
+                        LookVerbButton(verb: LookVerb(
+                            id: "stop:" + sped.root,
+                            title: busy.contains(sped.root) ? "Stopping…" : "Stop",
+                            role: .plain,
+                            action: { stop(sped) }), wide: true)
+                            .accessibilityLabel("Stop the speed-up on \(sped.project)")
+                            .disabled(busy.contains(sped.root))
+                    }
+                    if let refusal = refusals[sped.root], !refusal.isEmpty {
+                        Text(refusal)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("Dark Army says: \(refusal)")
+                    }
                 }
             }
-            .accessibilityElement(children: .contain)
         }
     }
 
     private func stop(_ sped: SpeedUp) {
-        guard !busy else { return }
-        busy = true
-        refusal = ""
+        guard !busy.contains(sped.root) else { return }
+        busy.insert(sped.root)
+        refusals[sped.root] = nil
         Task { @MainActor in
             let result = await client.post(
                 action: PhoneActions.boardSpeedUpStop,
                 fields: ["root": sped.root])
-            if !result.ok { refusal = result.detail }
-            busy = false
+            if !result.ok { refusals[sped.root] = result.detail }
+            busy.remove(sped.root)
         }
     }
 }

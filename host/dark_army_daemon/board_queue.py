@@ -44,6 +44,14 @@ from typing import Iterable, Mapping, Optional, Sequence, Set
 #: Start by hand.
 CLAIMING_LINK_STATES = ("dispatching", "live")
 
+#: The numbers the "agents at once" pickers offer, smallest first: the one
+#: list the daemon publishes (`parallel_choices`), the phone's door accepts
+#: and the clamp takes its ceiling from.
+PARALLEL_CHOICES = (1, 2, 3, 4, 6, 8)
+#: Places a project fills with no extra test. The fifth and later ones wait
+#: while the Mac is busy or the usage limits are near.
+PARALLEL_FREE_PLACES = 4
+
 
 def in_open_projects(cards, projects) -> list:
     """The cards filed in one of `projects` (the board's published
