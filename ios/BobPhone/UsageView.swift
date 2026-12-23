@@ -282,6 +282,7 @@ private struct UsageWindowFacts {
         return parts.joined(separator: " · ")
     }
 
+    /// The 75 / 90 steps the widget and the Mac's strip share.
     var tint: LookColor {
         guard let percent = bar.percent, !bar.stale else { return Look.muted }
         return percent >= 90 ? Look.needsYou : percent >= 75 ? Look.warning : Look.accent
@@ -364,8 +365,7 @@ private struct UsageWindowRow: View {
                 .lookFont(.strong)
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(([bar.percent == nil || bar.stale ? "–" : facts.figure + " used"]
-                  + [facts.reset]).filter { !$0.isEmpty }.joined(separator: " · "))
+            Text([UsageWords.used(bar), facts.reset].filter { !$0.isEmpty }.joined(separator: " · "))
                 .lookFont(.detail)
                 .monospacedDigit()
                 .foregroundStyle(Look.muted)
@@ -468,12 +468,6 @@ enum UsageWords {
         if let next = calendar.date(byAdding: .day, value: 1, to: today),
            calendar.isDate(date, inSameDayAs: next) { return "tomorrow's reset" }
         return FormatterMemo.string(date, pattern: "EEEE") + "'s reset"
-    }
-
-    /// The 75 / 90 steps the widget and the Mac's strip share.
-    static func tint(_ bar: UsageBar) -> Color {
-        guard let percent = bar.percent, !bar.stale else { return Theme.faint }
-        return percent >= 90 ? Theme.danger : percent >= 75 ? Theme.attention : Theme.phosphor
     }
 
     /// The five-hour window takes the headline from this share.

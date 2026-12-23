@@ -257,7 +257,7 @@ struct DashboardView: View {
 
     private func content(now: Date) -> some View {
         let silent = MacSilent.now(client, at: now)
-        let count = client.needsYouCount
+        let count = press.waitingCount(client)
         let increased = contrast == .increased || lookOptions.moreContrast
         let opacity = silent && !increased ? (scheme == .dark ? 0.8 : 0.9) : 1.0
         return VStack(alignment: .leading, spacing: Look.Size.gap) {
@@ -430,7 +430,7 @@ struct DashboardView: View {
                 $0.provider == provider && ComposerUsageRule.isMainAccount($0)
             }
             guard let percent = UsageWords.headline(bars)?.percent else { return nil }
-            return "\(PhoneProviderMark.label(for: provider)) \(Int(percent.rounded()))%"
+            return "\(PhoneProviderMark.label(for: provider)) \(Int(percent))%"
         }
         .joined(separator: " · ")
     }

@@ -344,6 +344,13 @@ final class AskPress: ObservableObject {
         PhoneAnalytics.shared.undoPressed("dismiss")
     }
 
+    /// How many entries still wait: the one list less what a Dismiss hides,
+    /// so a page never counts an entry it does not draw.
+    func waitingCount(_ client: PhoneClient) -> Int {
+        client.needsYouCount
+            - client.decisionItems.filter { isHidden($0, client: client) }.count
+    }
+
     func isHidden(_ item: PhoneInboxItem, client: PhoneClient) -> Bool {
         if presses.current?.id == PressID.dismiss, dismissing[item.id] != nil { return true }
         if sent.contains(item.id) { return true }
