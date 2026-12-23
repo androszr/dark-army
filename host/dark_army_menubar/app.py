@@ -1195,6 +1195,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             lambda guard, dropped: self._daemon.analytics().track(
                 "preferences_guard_tripped",
                 {"guard": guard, "keys_dropped": dropped}))
+        # How many changed kit files a project keeps that have a newer
+        # version; called on the pack worker.
+        pack_install.set_kept_reporter(
+            lambda count: self._daemon.analytics().track(
+                "agent_pack_files_kept", {"count": count}))
         # Restore the persisted mute state — the daemon defaults to on.
         self._daemon.notification_sound_enabled = bool(
             self._settings["notification_sound"]

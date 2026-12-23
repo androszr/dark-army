@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import stat
 import tempfile
 import threading
 import time
@@ -434,10 +435,6 @@ def _offered_for(root: str) -> list[str]:
     return [str(item) for item in (row.get("gitignore_offered") or [])]
 
 
-def _digests_for(root: str) -> dict:
-    return pack_ledger.digests_of(pack_ledger.entry(root))
-
-
 def _offer_gitignore(folder: str, lines: list[str],
                      offered: list[str]) -> tuple[list[str], str]:
     """Append the starter ignore lines the project lacks and was never offered.
@@ -496,12 +493,19 @@ def _is_gitnexus_skill(rel: str) -> bool:
     )
 
 
-def _unlink_strays(root: str, mapping: dict[str, bytes]) -> None:
+def _unlink_strays(root: str, mapping: dict[str, bytes],
+                   digests: Optional[dict] = None,
+                   older_pass_at: float = 0.0, prefix: str = "") -> None:
     """Drop generated mirrors the new profile no longer owns.
 
     Upstream's stray/orphan deletion for `.agents/skills`, `.codex/agents`
-    and `.grok/agents` only. Never follows a symlink out of the project.
+    and `.grok/agents` only. Never follows a symlink out of the project. A
+    leftover is deleted only while it is still the pack's (`digests`, or the
+    time rule), so one the project changed or added stays; the retired
+    `/ship` mirror goes as before. With no ``digests`` nothing is deleted.
     """
+    if digests is None:
+        return
     expected = set(mapping)
     try:
         folder = enrollment.normalise(root)
@@ -544,11 +548,21 @@ def _unlink_strays(root: str, mapping: dict[str, bytes]) -> None:
                         continue
                 except OSError:
                     continue
+                if not rel.startswith(RETIRED_MIRROR_DIR + "/"):
+                    data = _read_current(path)
+                    if data is None:
+                        continue
+                    if (pack_render.pack_digest(rel, data) != digests.get(rel)
+                            and not _untouched_since(
+                                root, rel, older_pass_at, prefix)):
+                        continue
                 try:
                     path.unlink()
                 except OSError:
                     logger.warning(
                         "agent pack could not remove a leftover: %s", rel)
+                    continue
+                digests.pop(rel, None)
 
 
 def _unlink_stale_leads(root: str, mapping: dict[str, bytes],
@@ -611,7 +625,11 @@ def _unlink_retired_skill(root: str, mapping: dict[str, bytes]) -> None:
     where it is when that place is taken. The `.agents` mirror's files are
     gone already (`_unlink_strays`); only its empty folders are removed.
     Regular files inside the project only, never through a symlink, and
-    nothing at all unless this render carries the new skill."""
+    nothing at all unless this render carries the new skill.
+
+    Not under the keep rule: the folder was renamed on 28 Nov 2026, no digest
+    for it ever existed, a project installed since never had it, and keeping
+    it would bring back a second `/ship`."""
     if f"{NEW_SKILL_DIR}/SKILL.md" not in mapping:
         return
     try:
@@ -673,8 +691,9 @@ def _deleted_by_project(root: str, mapping: dict[str, bytes]) -> set[str]:
     preflight profile and the web-app workflows (c9b3269, 20 Dec 2026) and
     the next resync re-seeded them and `commit_new_files` committed them on
     main, turning its own guard tests and CI red. A file deleted and not yet
-    committed is still re-seeded (the fresh-copy escape hatch). One git call
-    over the absent keys only; any git trouble means nothing is held back.
+    committed is still re-seeded (the fresh-copy escape hatch). Git is asked
+    about the absent keys only: a failed history read holds nothing back, and
+    a failed ``HEAD`` read holds every file the history named.
     """
     if not os.path.lexists(os.path.join(root, ".git")):
         return set()
@@ -690,7 +709,185 @@ def _deleted_by_project(root: str, mapping: dict[str, bytes]) -> set[str]:
         "--format=", "-z", "HEAD", "--", *sorted(absent)], timeout=20.0)
     if got is None or enrollment._timed_out(got) or got[0] != 0:
         return set()
-    return {name.strip() for name in got[1].split("\0")} & absent
+    deleted = {name.strip() for name in got[1].split("\0")} & absent
+    if not deleted:
+        return set()
+    # History also names a file deleted once and added again later; one that
+    # HEAD still holds is not the project's decision to do without it.
+    got = enrollment._run_git(Path(root), [
+        "--literal-pathspecs", "ls-tree", "-z", "--name-only", "HEAD", "--",
+        *sorted(deleted)], timeout=20.0)
+    if got is None or enrollment._timed_out(got) or got[0] != 0:
+        # Cannot tell which came back: hold every one, the safe way round.
+        return deleted
+    return deleted - {name.strip() for name in got[1].split("\0")}
+
+
+#: Told how many kept files the kit has another version of, when that list
+#: changes. Set by the app; called on the pack worker.
+_KEPT_REPORTER = None
+
+
+def set_kept_reporter(reporter) -> None:
+    global _KEPT_REPORTER
+    _KEPT_REPORTER = reporter
+
+
+def older_pass_at(row) -> float:
+    """When an older build last synced this project, or 0.0 when the last
+    pass was one that records digests, or did not end well."""
+    if not isinstance(row, dict):
+        return 0.0
+    try:
+        last = float(row.get("last_sync_at") or 0.0)
+        own = float(row.get("digests_sync_at") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    if last <= 0 or last == own:
+        return 0.0
+    if not str(row.get("last_result") or "").startswith("ok"):
+        return 0.0
+    return last
+
+
+def _untouched_since(root: str, key: str, when: float, prefix: str) -> bool:
+    """The one-time rule for a project installed before every file had a
+    digest: not modified, moved or replaced since an older build's last pass.
+    Never for a file those builds already protected, a link, or anything they
+    did not ship."""
+    if when <= 0:
+        return False
+    if (key in pack_render.PROJECT_FILLED_KEYS
+            or pack_render.project_adapted(key) or is_seed_once(key)
+            or not pack_render.pre_digest_scope(key, prefix)):
+        return False
+    try:
+        info = os.lstat(os.path.join(root, key))
+    except OSError:
+        return False
+    return (stat.S_ISREG(info.st_mode)
+            and max(info.st_mtime, info.st_ctime) <= when)
+
+
+def _read_current(path: Path) -> Optional[bytes]:
+    """The bytes there now; None where there is nothing, or nothing that can
+    be read."""
+    try:
+        return path.read_bytes() if path.is_file() else None
+    except OSError:
+        return None
+
+
+class _Plan:
+    """What `_classify` decided: the bytes it saw, the keys it keeps and the
+    keys replaced on the time rule alone."""
+
+    def __init__(self) -> None:
+        self.seen: dict[str, Optional[bytes]] = {}
+        self.kept: set[str] = set()
+        self.by_time: set[str] = set()
+        self.pack: set[str] = set()
+
+
+def _classify(root: str, mapping: dict[str, bytes], digests: dict,
+              older: float, prefix: str, skipped: set) -> _Plan:
+    """**The keep rule.** A pack file is replaced only while it is still the
+    pack's: absent, equal to today's render, the bytes last recorded, or (one
+    time) untouched since an older build's last pass. Anything else is the
+    project's. A kept skill file also holds its twin, so the two copies never
+    drift apart because of a refresh."""
+    plan = _Plan()
+    for key, data in mapping.items():
+        if (key in skipped or is_seed_once(key)
+                or key == pack_render.SETTINGS_KEY
+                or key in pack_render.SETTINGS_OWNED_KEYS
+                or key in pack_render.PROJECT_FILLED_KEYS):
+            continue
+        dest = _destination(root, key)
+        if dest is None:
+            continue
+        if not dest.exists():
+            plan.seen[key] = None
+            continue
+        current = _read_current(dest)
+        if current is None:
+            plan.kept.add(key)
+            continue
+        plan.seen[key] = current
+        spliced = key in pack_render.SPLICED_KEYS
+        have = pack_render.pack_digest(key, current)
+        if spliced and not have:
+            continue
+        fresh = pack_render.pack_digest(
+            key, pack_render.splice(b"", data) if spliced else data)
+        if have == fresh:
+            plan.pack.add(key)
+        elif have == digests.get(key):
+            continue
+        elif _untouched_since(root, key, older, prefix):
+            plan.by_time.add(key)
+        else:
+            plan.kept.add(key)
+    for key in sorted(plan.kept):
+        twin = pack_render.skill_twin(key)
+        if (not twin or twin not in mapping or twin in plan.pack
+                or twin in plan.kept or plan.seen.get(twin) is None):
+            continue
+        if twin in plan.by_time:
+            # Judged the pack's this once: record it, or the next pass, with
+            # the time rule off, would hold it for good.
+            plan.by_time.discard(twin)
+            digests[twin] = pack_render.pack_digest(twin, plan.seen[twin])
+        plan.kept.add(twin)
+    return plan
+
+
+def _is_behind(key: str, data: bytes, digests: dict) -> bool:
+    """Whether the kit has another version than the one ``key`` was edited
+    from, or that cannot be known."""
+    if key in pack_render.SPLICED_KEYS:
+        data = pack_render.splice(b"", data)
+    return digests.get(key) != pack_render.pack_digest(key, data)
+
+
+def _kept_note(behind: list[str]) -> str:
+    """The words Settings draws; a skill's two copies count once."""
+    names = []
+    listed = set(behind)
+    for key in sorted(behind):
+        twin = pack_render.skill_twin(key)
+        if twin in listed:
+            if key.startswith(".claude/"):
+                names.append(f"{key} and its .agents copy")
+            continue
+        names.append(key)
+    if not names:
+        return ""
+    shown = ", ".join(names[:3])
+    if len(names) > 3:
+        shown += f" and {len(names) - 3} more"
+    how = "delete and re-sync to take it"
+    # A spliced file holds the project's own text around the block, so all of
+    # them are named, shown above or not.
+    spliced = sorted(listed & pack_render.SPLICED_KEYS)
+    if spliced:
+        how += f"; in {', '.join(spliced)} delete only the Dark Army block"
+    return (f"kept {len(names)} changed file(s), the kit has another version: "
+            f"{shown} ({how})")
+
+
+def _say_kept(folder: str, before: list, behind: list) -> None:
+    if behind:
+        logger.info("agent pack: %s keeps %d file(s) the kit has another "
+                    "version of: %s", Path(folder).name, len(behind),
+                    ", ".join(behind))
+    if list(before) == list(behind) or _KEPT_REPORTER is None:
+        return
+    try:
+        _KEPT_REPORTER(len(behind))
+    except Exception:
+        logger.debug("agent pack: the kept-files reporter failed",
+                     exc_info=True)
 
 
 def _write_render(
@@ -700,15 +897,20 @@ def _write_render(
     owned: list[str],
     owned_deny: Optional[list[str]] = None,
     digests: Optional[dict] = None,
+    older_pass_at: float = 0.0,
+    prefix: str = "",
+    kept: Optional[dict] = None,
 ) -> tuple[int, list[str], list[str], str]:
     """Write ``mapping`` into ``root``.
 
     Returns (wrote, new_owned, new_owned_deny, note): the settings rows the
     pack owns after this write, allow and deny, for the ledger.
 
-    ``digests`` is the ledger row's ``pack_digests`` (key -> the managed
-    region the pack last wrote there), updated in place for every
-    `pack_render.PROJECT_FILLED_KEYS` file the pack still owns.
+    ``digests`` is the ledger row's ``pack_digests`` (key -> what the pack
+    last wrote there, `pack_render.pack_digest`), updated in place for every
+    file the pack still owns. A file it no longer owns is left (`_classify`);
+    ``kept``, when given, gets ``keys`` (left by the whole-file rule) and
+    ``behind`` (those of them the kit has another version of).
     """
     executables = pack_render.executable_keys(mapping)
     wrote = 0
@@ -729,8 +931,15 @@ def _write_render(
             skip_kits.add(kit)
             digests[_kit_marker(kit)] = "own-look"
     deleted = _deleted_by_project(root, mapping)
+    skipped = deleted | {k for k in mapping if _kit_of(k) in skip_kits}
+    plan = _classify(root, mapping, digests, older_pass_at, prefix, skipped)
+    if kept is not None:
+        kept["keys"] = set(plan.kept)
+        kept["behind"] = sorted(
+            k for k in plan.kept if _is_behind(k, mapping[k], digests))
+    by_time = 0
     for key, data in mapping.items():
-        if _kit_of(key) in skip_kits or key in deleted:
+        if key in skipped:
             continue
         payload = data
         if key in pack_render.PROJECT_FILLED_KEYS:
@@ -764,25 +973,8 @@ def _write_render(
                           _FILE_MODE):
                 wrote += 1
             continue
-        if pack_render.project_adapted(key):
-            dest = _destination(root, key)
-            if dest is None:
-                continue
-            fresh = pack_render.file_digest(data)
-            if dest.exists():
-                try:
-                    current = pack_render.file_digest(dest.read_bytes())
-                except OSError:
-                    # Unreadable is not "absent" (the context rule above).
-                    continue
-                if current != fresh and current != digests.get(key):
-                    # The project adapted it, or it predates the ledger's
-                    # record and differs: the project's copy stands.
-                    logger.info("agent pack kept the project's own %s", key)
-                    continue
-            digests[key] = fresh
         if is_seed_once(key):
-            # First branch, above the splice and settings forks: seeding is a
+            # Above the splice and settings forks: seeding is a
             # decision about whether to write at all, and it must not be
             # reachable past a fork that has already merged something.
             #
@@ -799,15 +991,38 @@ def _write_render(
             dest = _destination(root, key)
             if dest is None or dest.exists():
                 continue
-        if key in pack_render.SPLICED_KEYS:
+        if key in plan.seen or key in plan.kept:
+            if key in plan.kept and not pack_render.is_brief(key):
+                continue
             dest = _destination(root, key)
-            existing = b""
-            if dest is not None and dest.is_file():
-                try:
-                    existing = dest.read_bytes()
-                except OSError:
-                    existing = b""
-            payload = pack_render.splice(existing, data)
+            if dest is None:
+                continue
+            existing = plan.seen.get(key)
+            # Looked at again just before replacing: a file written since the
+            # check waits for the next pass.
+            if _read_current(dest) != existing:
+                if kept is not None:
+                    # Somebody else's bytes now: not to be committed as ours.
+                    kept["keys"].add(key)
+                continue
+            if key in plan.kept:
+                if existing is None:
+                    continue
+                payload = pack_render.carry_pins(key, existing, data)
+                if payload != existing and _write_one(
+                        root, key, payload, _FILE_MODE):
+                    wrote += 1
+                continue
+            if key in pack_render.SPLICED_KEYS:
+                payload = pack_render.splice(existing or b"", data)
+        elif key in pack_render.SETTINGS_OWNED_KEYS:
+            dest = _destination(root, key)
+            existing = None if dest is None else _read_current(dest)
+            if (existing is not None and existing != data
+                    and key == pack_render.WORKERS_KEY
+                    and pack_render.file_digest(existing) != digests.get(key)):
+                logger.info("agent pack: replaced a changed %s; Settings "
+                            "owns it", key)
         elif key == pack_render.SETTINGS_KEY:
             dest = _destination(root, key)
             if dest is not None and dest.is_file():
@@ -828,6 +1043,18 @@ def _write_render(
         mode = _EXEC_MODE if key in executables else _FILE_MODE
         if _write_one(root, key, payload, mode):
             wrote += 1
+            if key in plan.by_time:
+                by_time += 1
+        # Recorded only now, once the write went through or the bytes were
+        # already right. A kept file never gets here, so its old record stays.
+        if (key != pack_render.SETTINGS_KEY and not is_seed_once(key)
+                and _admissible(key) and _destination(root, key) is not None):
+            digests[key] = pack_render.pack_digest(
+                key, pack_render.splice(b"", data)
+                if key in pack_render.SPLICED_KEYS else data)
+    if by_time:
+        logger.info("agent pack: %s: replaced %d file(s) untouched since an "
+                    "older sync", Path(root).name, by_time)
     for kit in kits - skip_kits:
         digests[_kit_marker(kit)] = "seeded"
     return wrote, new_owned, new_owned_deny, note
@@ -851,11 +1078,12 @@ def _gitignore_change_is_the_packs(folder: str, lines: list[str]) -> bool:
 
 
 def _commit_new_pack_files(folder: str, mapping: dict,
-                           lines: list[str]) -> str:
+                           lines: list[str], kept=()) -> str:
     """Commit what the pack added (`enrollment.commit_new_files`): the
     rendered paths now untracked, and `.gitignore` when the pack's lines are
     its only uncommitted change. A note, "" for nothing. Never raises: a
-    failed commit leaves the pack written, as before."""
+    failed commit leaves the pack written, as before. ``kept`` files are the
+    project's and are never committed under Dark Army's message."""
     # Only the top of a work tree is committed into: no `.git` here means no
     # git is run at all (a plain folder, or one inside a bigger repository).
     if not os.path.lexists(os.path.join(folder, ".git")):
@@ -864,7 +1092,8 @@ def _commit_new_pack_files(folder: str, mapping: dict,
         also = ((GITIGNORE_KEY,)
                 if _gitignore_change_is_the_packs(folder, lines) else ())
         return enrollment.commit_new_files(
-            folder, [key for key in mapping if _admissible(key)], also=also)
+            folder, [key for key in mapping
+                     if _admissible(key) and key not in kept], also=also)
     except Exception:
         logger.exception("agent pack: could not commit the new files in %s",
                          folder)
@@ -946,37 +1175,47 @@ def install_pack(
         owned = _owned_for(folder)
         owned_deny = _owned_for(folder, "settings_deny_owned")
         offered = _offered_for(folder)
-        digests = _digests_for(folder)
+        row = pack_ledger.entry(folder)
+        digests = pack_ledger.digests_of(row)
+        older = older_pass_at(row)
+        behind_before = list((row or {}).get("pack_behind") or [])
+        kept: dict = {}
         ignore_note = ""
         try:
             wrote, new_owned, new_owned_deny, note = _write_render(
                 folder, mapping, owned=owned, owned_deny=owned_deny,
-                digests=digests)
+                digests=digests, older_pass_at=older, prefix=prefix,
+                kept=kept)
             if not note:
-                _unlink_strays(folder, mapping)
+                _unlink_strays(folder, mapping, digests, older, prefix)
                 _unlink_stale_leads(folder, mapping, source)
                 _unlink_retired_skill(folder, mapping)
                 lines = pack_render.gitignore_lines(
                     profile, source, user_profiles_dir())
                 offered, ignore_note = _offer_gitignore(folder, lines, offered)
-                commit_note = _commit_new_pack_files(folder, mapping, lines)
+                commit_note = _commit_new_pack_files(
+                    folder, mapping, lines, kept["keys"])
                 ignore_note = "; ".join(
                     n for n in (ignore_note, commit_note) if n)
         except Exception as exc:
             logger.exception("agent pack install into %s failed", folder)
-            pack_ledger.update(folder, last_result="install failed")
+            pack_ledger.update(folder, last_result="install failed",
+                               pack_digests=digests)
             return False, str(exc), owned
         ok = not note
-        detail = note or _with_note(
-            "updated" if wrote else "already in step", ignore_note)
-        last = note or _with_note("ok", ignore_note)
+        behind = kept.get("behind") or []
+        said = "; ".join(n for n in (_kept_note(behind), ignore_note) if n)
+        detail = _with_note(
+            note or ("updated" if wrote else "already in step"), said)
+        last = _with_note(note or "ok", said)
         pack_ledger.update(
             folder, settings_allow_owned=new_owned,
             settings_deny_owned=new_owned_deny,
             gitignore_offered=offered, pack_digests=digests,
-            last_result=last,
+            last_result=last, pack_behind=behind, stamp_digests=True,
             after_steps=pack_render.after_steps_for(
                 profile, source, user_profiles_dir()))
+        _say_kept(folder, behind_before, behind)
         return ok, detail, new_owned
     finally:
         _end_write(folder)
@@ -1172,37 +1411,53 @@ def _resync_one(root: str, raw: dict, source: Path, models=None,
             str(item) for item in (live.get("settings_deny_owned") or [])]
         offered = [str(item) for item in (live.get("gitignore_offered") or [])]
         digests = pack_ledger.digests_of(live)
+        older = older_pass_at(live)
+        kept: dict = {}
         ignore_note = ""
-        _wrote, new_owned, new_owned_deny, note = _write_render(
-            folder, mapping, owned=owned, owned_deny=owned_deny,
-            digests=digests)
+        try:
+            _wrote, new_owned, new_owned_deny, note = _write_render(
+                folder, mapping, owned=owned, owned_deny=owned_deny,
+                digests=digests, older_pass_at=older, prefix=prefix,
+                kept=kept)
+            if pack_ledger.entry(root) is None:
+                return
+            if not note:
+                _unlink_strays(folder, mapping, digests, older, prefix)
+                _unlink_stale_leads(folder, mapping, source)
+                _unlink_retired_skill(folder, mapping)
+                lines = pack_render.gitignore_lines(
+                    profile, source, user_profiles_dir())
+                offered, ignore_note = _offer_gitignore(folder, lines, offered)
+                # Also the pack files an earlier build left uncommitted: the
+                # launch resync is what heals a project installed before this.
+                commit_note = _commit_new_pack_files(
+                    folder, mapping, lines, kept["keys"])
+                if commit_note:
+                    logger.info("agent pack: %s: %s", Path(folder).name,
+                                commit_note)
+                ignore_note = "; ".join(
+                    n for n in (ignore_note, commit_note) if n)
+        except Exception:
+            # What was written is on record, so the next pass still knows it.
+            pack_ledger.update(root, pack_digests=digests,
+                               last_result="resync failed")
+            raise
         if pack_ledger.entry(root) is None:
             return
-        if not note:
-            _unlink_strays(folder, mapping)
-            _unlink_stale_leads(folder, mapping, source)
-            _unlink_retired_skill(folder, mapping)
-            lines = pack_render.gitignore_lines(
-                profile, source, user_profiles_dir())
-            offered, ignore_note = _offer_gitignore(folder, lines, offered)
-            # Also the pack files an earlier build left uncommitted: the
-            # launch resync is what heals a project installed before this.
-            commit_note = _commit_new_pack_files(folder, mapping, lines)
-            if commit_note:
-                logger.info("agent pack: %s: %s", Path(folder).name,
-                            commit_note)
-            ignore_note = "; ".join(n for n in (ignore_note, commit_note) if n)
-        if pack_ledger.entry(root) is None:
-            return
+        behind = kept.get("behind") or []
+        said = "; ".join(n for n in (_kept_note(behind), ignore_note) if n)
         pack_ledger.update(
             root,
             settings_allow_owned=new_owned,
             settings_deny_owned=new_owned_deny,
             gitignore_offered=offered,
             pack_digests=digests,
-            last_result=note or _with_note("ok", ignore_note),
+            pack_behind=behind,
+            stamp_digests=True,
+            last_result=_with_note(note or "ok", said),
             after_steps=pack_render.after_steps_for(
                 profile, source, user_profiles_dir()),
         )
+        _say_kept(folder, live.get("pack_behind") or [], behind)
     finally:
         _end_write(folder)
