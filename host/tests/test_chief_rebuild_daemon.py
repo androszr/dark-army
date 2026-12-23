@@ -848,6 +848,41 @@ async def test_the_persons_press_after_the_build_keeps_its_own_record(world):
     assert d._rb_task is None and world.app.restarts == []
 
 
+@pytest.mark.asyncio
+async def test_the_persons_press_while_the_titles_are_read_stays_theirs(
+        world, monkeypatch):
+    d = world.daemon()
+    world.merge()
+    read = d._standing_titles
+
+    async def titles(changes):
+        d.set_rebuild_state({"available": True, "rebuilding": True})
+        return await read(changes)
+
+    monkeypatch.setattr(d, "_standing_titles", titles)
+    assert await _press(d) == (False, cr.WORDS["busy"], "")
+    record = d._standing_record()
+    # Not `waiting`: the restart they asked for would read as cut short.
+    assert record["state"] == "" and record["decided_by"] == "person"
+    assert d._rb_task is None and d._rb_phase == ""
+
+
+@pytest.mark.asyncio
+async def test_the_persons_press_at_the_restart_itself_stays_theirs(world):
+    d = world.daemon()
+
+    def pressed(_commit):
+        d.set_rebuild_state({"available": True, "rebuilding": True})
+        asyncio.get_running_loop().call_soon(d.standing_restart_answer, "busy")
+
+    world.app.on_restart = pressed
+    await _to_ready(d, world)
+    await _finished(d)
+    record = d._standing_record()
+    assert record["state"] == "" and record["decided_by"] == "person"
+    assert len(world.app.restarts) == 1 and _notes(d) == []
+
+
 @pytest.mark.parametrize("answer", [rebuild_state.REBUILD_ALREADY,
                                     rebuild_state.REBUILD_REPLAYED])
 @pytest.mark.asyncio
