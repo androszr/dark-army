@@ -192,7 +192,9 @@ under one lock, so they can never disagree about which cards exist.
 `_lan_home`'s allowlist **and** in `_sealed_run`, so neither
 `LAN_ACTIONS` nor `REMOTE_ACTIONS` grew, **no lease is checked** and no
 `remote_activity` is written. `since` rides the query string and narrows
-Recently landed alone. The body copies no key, digest, claim, port or
+Recently landed alone. *Coming next* lists only cards of the board's
+open projects (the published `projects`, `board_queue.in_open_projects`),
+filtered before its cap; the tally counts all. The body copies no key, digest, claim, port or
 channel id. The additive `tally` key holds four card counts (`running`,
 `queued`, `stuck`, `waiting_on_merge`; never a session bucket) and its line
 opens `text`. Loopback `GET /api/bearings` and `/api/bearings/text`; LAN
