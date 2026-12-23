@@ -333,7 +333,7 @@ def test_the_portrait_tree_reaches_both_bundles_and_not_py2app():
     assert "assets/portraits" in build
     # Above the signing step: anything written
     # into Resources after signing breaks the seal.
-    assert build.index("assets/portraits") < build.index("codesign")
+    assert build.index("assets/portraits") < build.index("codesign --force")
     pbx = _read(REPO / "ios" / "BobPhone.xcodeproj" / "project.pbxproj")
     assert "Resources/portraits" in pbx
     # Its `resources` list is `dark_army_menubar/icons` alone; a second

@@ -1314,3 +1314,11 @@ def merged_note(trunk: str, tip: str, *, unchecked: bool = False,
 def sha8(value) -> str:
     text = str(value or "")
     return text[:8] if text else ""
+
+
+# A merge held while Dark Army is rebuilt and restarted (`daemon_rebuild`).
+HELD_FOR_RESTART_NOTE = ("Dark Army is about to rebuild and restart; this "
+                         "merge runs right after.")
+HELD_FOR_RESTART_LINE = "Waiting for Dark Army's restart"
+BATCH_HELD_REFUSAL = ("Dark Army is rebuilding and will restart; press Merge "
+                      "again once it is back.")

@@ -199,6 +199,7 @@ either sealed door a fresh open answers `started` — the terminal handle is
 `test_mission_control.py`.
 
 **`rebuild_app` is chosen on both tuples**, each its own decision: no payload, `post` never the queue, never replayed (`ReceiptLedger.neverReplayed`); it builds the working tree as it stands and replaces the installed app. Away it rides the lease, the app's Face ID unlock and the receipt token like every write, the bot's Write grant decides for the bot, and `rebuild_away_supported` on `_pipeline_writable()` tells the phone to offer it (an older Mac sends no key, so the tile stays dim away). An away `review_start` ticking Rebuild or Restart is still refused: the person chose the press, not a review run.
+The Chief Agent's own press (`request_standing_rebuild`, a Lead's `standing_decision`) is on no door (`docs/chief-agent.md`).
 `request_rebuild` hands the press to the menu-bar app, whose one in-flight flag is the gate (200 means *asked*), and refuses while restarting or a press token the stamp says already ran, so a replay after the restart never builds twice; loopback twin `APP_ACTIONS`. The `rebuild` section holds no path (`last_error` is home-redacted), seeded from `rebuild-stamp.json` (`test_rebuild_verb.py`).
 
 ## The sealed `state` read is conditional
@@ -638,7 +639,9 @@ Clamped to `PUSH_NEED_CHARS` (120, trailing `…`) on the Mac and again by
 `push.js`'s `MAX_NEED_CHARS` (pinned equal), joined only in `push_alert`'s
 allow-list, and rendered as `aps.alert.body` only when non-empty, on the
 alert leg; the live card carries no `need`. The agent's own summary now
-transits Apple in plaintext (2026-09-20). What still never rides is the
+transits Apple in plaintext (2026-09-20). A card code in those words is sent as
+the card's title, so `need` may hold the title of a card the text named; a tool
+approval's words are left as they were. What still never rides is the
 command preview, the tool's `description`, a path, the project and the
 branch (one exception, the person's decision of 3 Oct 2026: a `picks` buzz and card with no nickname known — e.g. an unbound review run — name the project in the plaintext title and card nickname) — those stay on `body` / `subtitle`, which `_compose_push_need`
 never reads (`test_alert_delivery.py` bans the keys). The phone reads none

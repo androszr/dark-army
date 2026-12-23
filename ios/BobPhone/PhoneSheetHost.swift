@@ -45,6 +45,12 @@ struct PhoneSheet: Identifiable, Equatable {
         if case .card(let card) = subject { return card.column }
         return nil
     }
+    /// The row the card was opened from, for the count: a queued card is
+    /// drawn in Queue, whatever column it is stored in.
+    var openedRow: String? {
+        if case .card(let card) = subject, card.isQueued { return "queue" }
+        return cardColumn
+    }
     var id: String {
         let key: String
         switch subject {
@@ -325,7 +331,7 @@ final class PhoneSheetRouter: ObservableObject {
     private func noteUsage(opened: PhoneSheet? = nil, how: PhoneArrival = .tap) {
         let notes = PhoneAnalytics.shared
         if let opened, opened.kind == .card {
-            notes.cardOpened(column: opened.cardColumn, how: how)
+            notes.cardOpened(column: opened.openedRow, how: how)
         }
         notes.sheetTop(top?.kind)
     }
