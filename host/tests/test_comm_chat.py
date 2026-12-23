@@ -557,6 +557,23 @@ def test_the_chat_stack_is_eager_so_a_typed_reply_never_blanks_it():
     assert "LazyVStack" in older
 
 
+def test_the_phone_chat_stack_is_eager_so_the_chat_never_goes_dark():
+    """22 Dec 2026: a lazy column guesses the heights of rows it has not
+    built and can leave the scroll with no message on screen. The phone's
+    page is `ChatStack`: a plain `VStack` on iOS 18 and later, lazy only
+    before it, as the Mac's `CommChatStack`."""
+    src = (PHONE / "CommChatView.swift").read_text()
+    page = src.split("private var page: some View", 1)[1].split("private func scrollDown", 1)[0]
+    assert "ChatStack {" in page
+    assert "LazyVStack" not in page
+    stack = src.split("struct ChatStack<", 1)[1].split("enum ChatStackRule", 1)[0]
+    eager, _, older = stack.partition("} else {")
+    assert "if #available(iOS 18, *) {" in eager
+    assert "VStack(alignment: .leading, spacing: 12) { content }" in eager
+    assert "LazyVStack" not in eager
+    assert "LazyVStack(alignment: .leading, spacing: 12) { content }" in older
+
+
 # --- the phone keeps its line breaks (13 Dec 2026) ----------------------------------
 
 
@@ -605,7 +622,7 @@ def test_the_phone_chat_knows_whose_chat_it_draws():
     chat = (PHONE / "CommChatView.swift").read_text()
     for needle in ("var name: String = CommChat.title",
                    "ChatAgentHeader(name: name)",
-                   '"\\(name): \\(bubble.text)"', "isMission"):
+                   '"\\(name): \\(CommChat.named(bubble.text', "isMission"):
         assert needle in chat, needle
 
 

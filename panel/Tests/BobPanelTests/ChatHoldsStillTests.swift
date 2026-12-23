@@ -356,6 +356,23 @@ final class ChatHoldsStillTests: XCTestCase {
         assertHolds(chat, "a card") { adopt(list) }
     }
 
+    func testANameLongerThanItsCodeLeavesTheWordsWhereTheyAre() {
+        let chat = open()
+        var list = turns(45)
+        for i in list.indices { list[i].text += "\n\nStart 3c4112cd and 3c4112cd." }
+        adopt(list)
+        settle(chat.host, 30)
+        scrollUp(chat)
+        let name = String(repeating: "A much longer card name ", count: 2) + "here"
+        for i in list.indices {
+            list[i].names = [CommChat.NameRef(code: "3c4112cd", kind: "card",
+                                              id: "full", name: name)]
+        }
+        assertHolds(chat, "names arriving") { adopt(list) }
+        XCTAssertTrue(texts(chat).contains { $0.string.contains("A much longer card name") },
+                      "the names never drew")
+    }
+
     /// A picture the person sent, above the reader, finishes loading: its
     /// slot held its height from the first frame, so nothing moves.
     func testAPictureLoadingAboveTheReaderLeavesTheWordsWhereTheyAre() throws {

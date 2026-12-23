@@ -316,7 +316,7 @@ def test_the_widget_bundles_the_brand_folder():
     # In an appex `Bundle.main` is the appex, so the mark is only findable
     # if the folder is in the *widget's* Resources phase, not just the app's.
     pbx = _read(PBXPROJ)
-    assert pbx.count("brand in Resources") == 4  # 2 defs + 2 uses
+    assert pbx.count("brand in Resources") == 6  # 3 defs + 3 uses
     body = _phase_body(pbx, "7B0B0E1A0000000000000133 /* Resources */")
     assert "brand in Resources" in body
 
@@ -629,7 +629,9 @@ def test_the_widget_bundles_the_portraits_folder():
 
 def test_the_portraits_load_through_the_appex_bundle():
     views = _read(VIEWS)
-    assert 'Bundle.main.url(forResource: "portraits"' in views
+    # The folder is the shared rule's: `portraits`, or `brand` for staff.
+    assert "FaceFile.place(for:" in views
+    assert "Bundle.main.url(forResource: place.folder" in views
     assert "Bundle.module" not in views
     # A 512x512 PNG decodes to ~1 MB and the extension has ~30; only the
     # thumbnail is cached.

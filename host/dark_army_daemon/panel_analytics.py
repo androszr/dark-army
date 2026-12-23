@@ -86,9 +86,9 @@ COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge"
                    "account", "opening")
 #: The chat cards and what may be pressed on one (`ChatCardView.swift`).
 COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report",
-                   "work")
-COMM_CARD_ACTIONS = ("option", "undo", "open_card", "copy_hash", "show_all", "raw",
-                     "answer", "open_board", "open_agent")
+                   "work", "message")
+COMM_CARD_ACTIONS = ("option", "undo", "open_card", "open_name", "copy_hash",
+                     "show_all", "raw", "answer", "open_board", "open_agent")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
