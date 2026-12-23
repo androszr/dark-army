@@ -3131,7 +3131,7 @@ extension PhoneBoardCard: Equatable {}
 /// One queued card and its two verbs. Two presses to remove, so a stray tap
 /// cannot throw away words nobody else has a copy of; one press to RETRY a
 /// refused entry now — a person overriding the refusal's backoff window.
-private struct OutboxRow: View {
+struct OutboxRow: View {
     let entry: OutboxEntry
     let armed: Bool
     /// The store's own sweep flag, not a view-local one: `sync` returns at
