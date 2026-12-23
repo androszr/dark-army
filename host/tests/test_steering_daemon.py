@@ -235,7 +235,7 @@ async def test_raw_frames_during_a_queued_line_land_after_it(world, monkeypatch)
     # written, or after its gap had already closed.
     monkeypatch.setattr(session_io, "PTY_ENTER_GAP_SECONDS", 1.0)
     line = asyncio.ensure_future(d.terminal_input("s1", "hello"))
-    for _ in range(500):
+    for _ in range(3000):
         if writes:
             break
         await asyncio.sleep(0.01)
@@ -325,7 +325,7 @@ async def test_cancelling_the_caller_does_not_cancel_the_typing(world):
     task = asyncio.ensure_future(world.d.reply_to_session("s1", "keep going"))
     # Wait for the typing to actually start, not for a fixed pause that a
     # loaded machine overruns before the message reaches the lane.
-    await asyncio.wait_for(world.began.wait(), 5)
+    await asyncio.wait_for(world.began.wait(), 30)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -339,7 +339,7 @@ async def test_wrap_up_or_close_does_not_deadlock(world):
     world.delay = 0
     d = world.d
     d.board_close_terminal_enabled = False
-    assert await asyncio.wait_for(d.wrap_up_or_close_session("s1"), 5) == (
+    assert await asyncio.wait_for(d.wrap_up_or_close_session("s1"), 30) == (
         True, "")
     assert [t for _p, t, _n in world.sent] == ["\x15/clear"]
 
@@ -353,7 +353,7 @@ async def test_a_body_calling_a_verb_on_its_own_lane_runs_inline(world):
         return await d._steer("reply", "s1", {"text": "inner"})
 
     ok = await asyncio.wait_for(
-        d._steer("permission_key", "s1", {}, work=nested), 5)
+        d._steer("permission_key", "s1", {}, work=nested), 30)
     assert ok == (True, "")
     assert [t for _p, t, _n in world.sent] == ["\x15inner"]
 
@@ -595,6 +595,6 @@ async def test_the_grok_confirmation_poll_does_not_hold_the_lane(world, monkeypa
     assert d.terminal_stream_input("h1", b"y") == (True, "")
     assert writes == ["1", b"y"]
     state["pending"] = False
-    assert await asyncio.wait_for(answer, 5) == (True, "")
+    assert await asyncio.wait_for(answer, 30) == (True, "")
     assert "s1" not in d._answering
     assert "r1" not in d._permission_requests

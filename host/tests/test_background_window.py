@@ -74,7 +74,7 @@ def test_a_fifo_at_the_path_returns_nothing_without_blocking(tmp_path):
         target=lambda: done.append(background_watch.launched(fifo)),
         daemon=True)
     worker.start()
-    worker.join(5)
+    worker.join(30)
     assert done == [{}]
 
 

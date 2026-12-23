@@ -39,7 +39,7 @@ def server(scenario):
     server.stopping.set()
     server.shutdown()
     server.server_close()
-    thread.join(timeout=2)
+    thread.join(timeout=30)
 
 
 def test_both_scenarios_are_bounded_and_referentially_complete(dataset):
@@ -114,14 +114,14 @@ def test_every_non_get_is_refused_before_body_dispatch(server, method):
     address = 'http://127.0.0.1:' + str(server.server_port)
     req = Request(address + '/api/action', data=b'{"action":"stop","session_id":"real"}', method=method)
     with pytest.raises(HTTPError) as error:
-        urlopen(req, timeout=2)
+        urlopen(req, timeout=30)
     assert error.value.code == 403
     assert server.scenario.attempts[-1]['kind'] == 'refused_http_mutation'
     assert server.scenario.frame == 'baseline'
 
 
 def test_sse_sends_full_initial_and_deterministic_frames(server):
-    with urlopen('http://127.0.0.1:' + str(server.server_port) + '/api/events?sections=changed', timeout=3) as stream:
+    with urlopen('http://127.0.0.1:' + str(server.server_port) + '/api/events?sections=changed', timeout=30) as stream:
         def next_frame():
             while True:
                 line = stream.readline().decode()

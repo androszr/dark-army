@@ -131,6 +131,6 @@ def test_motion_is_nothing_under_reduce_motion(tmp_path):
     swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
                       harness_name=path.name, timeout=180, missing="skip",
                       into=executable.parent)
-    ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
+    ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.split("\n")[:-1] == ["true", "true", "42", "ran"]

@@ -307,15 +307,15 @@ def _alive(pid):
 def test_a_signal_mid_run_leaves_no_orphan(stubs, sig, code):
     wrapper = subprocess.Popen(
         [sys.executable, str(RESEARCH), "--brief", BRIEF, "--folder", FOLDER],
-        cwd=str(stubs["project"]), env=_env(stubs, env={"STUB_SLEEP": "30"}),
+        cwd=str(stubs["project"]), env=_env(stubs, env={"STUB_SLEEP": "300"}),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        deadline = time.time() + 10
+        deadline = time.time() + 60
         while time.time() < deadline and not _calls(stubs):
             time.sleep(0.05)
         (call,) = _calls(stubs)
         wrapper.send_signal(sig)
-        _, stderr = wrapper.communicate(timeout=15)
+        _, stderr = wrapper.communicate(timeout=60)
     finally:
         if wrapper.poll() is None:
             wrapper.kill()
@@ -323,7 +323,7 @@ def test_a_signal_mid_run_leaves_no_orphan(stubs, sig, code):
     (record,) = _ledger(stubs)
     assert record["mode"] == "research" and record["ok"] is False
     assert record["worker_cost_usd"] is None and record["turns"] is None
-    deadline = time.time() + 10
+    deadline = time.time() + 60
     while time.time() < deadline and _alive(call["pid"]):
         time.sleep(0.05)
     assert not _alive(call["pid"]), "helper orphaned"

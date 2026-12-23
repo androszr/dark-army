@@ -1185,8 +1185,14 @@ checked it; else clears the steps); a Failed file still refuses. The Claude help
 Run review's (`purpose: "review_merge"`, stamp `card-review-merge`,
 `dispatch.review_merge_prompt`: first `git merge <trunk>` into the card branch,
 so the review judges what will land, then fix every BLOCK and FIX on the card
-branch, run the tests, commit, answer `VERDICT: SHIP` or `STOP`; the carried
-pack files are released first, as for Fix). A SHIP records the verdict
+branch, commit, test by `dispatch.REVIEW_TEST_ORDERS`, answer `VERDICT: SHIP`
+or `STOP`; the carried pack files are released first, as for Fix). **The test
+rule** (22 Dec 2026): covering files only while fixing; then each suite the
+project's `CLAUDE.md` names for what changed runs whole, once, one after
+another, on the last commit, exactly as written there; a later commit makes
+that run stale; SHIP only for a commit whose own whole run passed; a wait that
+ran out is not a run, and the third is a STOP. The orders name no project's
+command, so they hold for every project. A SHIP records the verdict
 at the tip read then, arms `_review_merge_pending[cid] = {tip, session_id,
 since}` (replaced, memory only) and closes the helper's terminal with
 `close_session_terminal` (not `by_person`). `_flush_review_merge_pending`, on the

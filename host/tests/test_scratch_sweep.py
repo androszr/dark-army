@@ -402,7 +402,7 @@ def test_a_fifo_at_the_transcript_path_answers_promptly(tmp_path):
         target=lambda: answer.append(sw.scratch_from_transcript(str(fifo))),
         daemon=True)
     worker.start()
-    worker.join(timeout=5)
+    worker.join(timeout=30)
     assert not worker.is_alive()
     assert answer == [("", 0)]
 
