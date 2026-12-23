@@ -1942,7 +1942,10 @@ closed pair in `PushRoute`) goes through `PhoneRouter.open` as
 **A buzz about one agent may wear that agent's portrait.** The notification
 service extension (`ios/BobPhoneNotification`) wakes only when the payload
 carries `mutable-content`. It reads `userInfo["face"]` and loads one
-portrait from the appex's own `portraits` folder. When the signed
+portrait from the appex's own bundle, from the folder `FaceFile`
+(`ios/Shared/FaceFile.swift`) names: `portraits` for the roster, `brand` for
+the Lead Agents and the Chief Agent. The app, the widget and the Lock Screen
+card read the same rule. When the signed
 entitlements include the communication capability it builds an
 `INSendMessageIntent` and applies `updating(from:)`, then writes the
 original title, subtitle and body back if those three were rewritten, so

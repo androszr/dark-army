@@ -62,6 +62,14 @@ CATEGORY_ID = "bob.alert"
 # security stay faceless; `post_notice` never reaches `_attach_avatar`.
 # `test_phone_buzz_kinds.py` pins the two tuples equal.
 FACE_KINDS = ("question", "permission", "finished")
+# The faces whose pictures are in the brand folder, not in `portraits`: the
+# Lead Agents and the Chief Agent, restated for the same reason and pinned to
+# `identity` by `test_staff_faces.py`.
+STAFF_FACE_FILES = {
+    "alpha": "lead-alpha.png", "bravo": "lead-bravo.png",
+    "charlie": "lead-charlie.png", "delta": "lead-delta.png",
+    "chief": "chief-agent.png",
+}
 # Tapping the banner's body. Opens Dark Army's own panel on that agent rather than its
 # editor: the banner says an agent needs you and gives four seconds of it, and
 # the panel is where the rest is — what it asked, what it costs, and the buttons
@@ -218,10 +226,14 @@ def _portrait_dir() -> Optional[Path]:
         from Foundation import NSBundle
         bundle = NSBundle.mainBundle()
         if bundle and bundle.bundlePath():
-            cand = (Path(bundle.bundlePath()) / "Contents" / "Resources"
-                    / "BobPanel_BobPanel.bundle" / "portraits")
-            if cand.is_dir():
-                return cand
+            panel = (Path(bundle.bundlePath()) / "Contents" / "Resources"
+                     / "BobPanel_BobPanel.bundle")
+            # SwiftPM ships the bundle with its own `Contents/Resources`;
+            # the flat layout is tried second.
+            for cand in (panel / "Contents" / "Resources" / "portraits",
+                         panel / "portraits"):
+                if cand.is_dir():
+                    return cand
     except Exception:
         pass
     # A source checkout: host/dark_army_menubar/notifier.py -> repo root is
@@ -234,11 +246,16 @@ def _portrait_dir() -> Optional[Path]:
 
 
 def _portrait_path(character: str) -> Optional[Path]:
-    """One character's still, or None where the tree has none yet."""
+    """One character's still, or None where the tree has none yet.
+
+    A staff face is in the `brand` folder beside the portraits, in the frozen
+    bundle and in a checkout alike."""
     root = _portrait_dir()
-    if not root or not character:
+    key = (character or "").lower()
+    if not root or not key or any(c in key for c in "/\\."):
         return None
-    path = root / f"{character.lower()}.png"
+    staff = STAFF_FACE_FILES.get(key)
+    path = root.parent / "brand" / staff if staff else root / f"{key}.png"
     return path if path.is_file() else None
 
 
