@@ -22,8 +22,8 @@ import contextlib
 import logging
 import time
 
-from . import (branch_merges, chief_rebuild, deploys, dispatch, merges, paths,
-               rebuild_state, review_run, work_record)
+from . import (branch_merges, chief, chief_rebuild, deploys, dispatch, merges,
+               paths, rebuild_state, review_run, work_record)
 
 logger = logging.getLogger(__name__)
 
@@ -249,8 +249,10 @@ class StandingRebuildMixin:
             return
         state = self._chief_state()
         line = self._rb_offer[1]
-        if line not in (state.get("held_notes") or []) \
-                and line not in (state.get("lines") or []):
+        gathered = {chief.split_times(x)[0] for x in
+                    [*(state.get("held_notes") or []),
+                     *(state.get("lines") or [])]}
+        if line not in gathered:
             self._chief_tell(line)
             self._chief_nudge()
 
@@ -379,7 +381,8 @@ class StandingRebuildMixin:
 
     def _standing_hold_release(self) -> None:
         """Give the waiting merges back the time they were held: a waiting
-        SHIP's `since` moves on, a waiting press gets a fresh `held_since`.
+        SHIP's `since` moves on (and its `held_since`, a side-by-side one's
+        clock), a waiting press gets a fresh `held_since`.
         A press's `since`, its place in line, never changes. Entries are
         replaced, never mutated."""
         began, self._rb_held_since = self._rb_held_since, None
@@ -390,7 +393,9 @@ class StandingRebuildMixin:
         pending = getattr(self, "_review_merge_pending", None) or {}
         if pending:
             self._review_merge_pending = {
-                k: {**v, "since": float(v.get("since") or now) + held}
+                k: {**v, "since": float(v.get("since") or now) + held,
+                    **({"held_since": float(v["held_since"]) + held}
+                       if v.get("held_since") else {})}
                 for k, v in pending.items()}
         waiting = getattr(self, "_card_press_waiting", None) or {}
         if waiting:

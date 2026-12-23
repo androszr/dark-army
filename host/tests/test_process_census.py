@@ -131,3 +131,71 @@ def test_census_takes_a_baseline_then_memoises():
 def test_a_failed_ps_is_unavailable():
     census = pc.ProcessCensus(run=lambda argv: None, sleep=lambda s: None)
     assert census.read({}, []) == pc.unavailable()
+
+
+MB = 1024 * 1024
+
+
+def _memory_reply(used, mem_of=None, ps=PS_2):
+    return pc.compose(pc.parse_ps(ps), {}, 1.0, {}, {}, False, {"s1": 200},
+                      [100], 4, 16384, used, 10.0, mem_of=mem_of)
+
+
+def test_the_two_memory_parts_equal_what_is_used():
+    # The programs' resident sizes add up to far more than is used.
+    r = _memory_reply(400)
+    assert sum(g["ram_mb"] for g in r["groups"]) > 400
+    assert r["dark_army"]["ram_mb"] + r["outside"]["ram_mb"] == 400
+    assert 0 < r["dark_army"]["ram_mb"] < 400
+
+
+def test_dark_army_above_what_is_used_is_held_at_it():
+    r = _memory_reply(50)
+    assert r["dark_army"]["ram_mb"] == 50
+    assert r["outside"]["ram_mb"] == 0
+
+
+def test_an_unknown_used_figure_leaves_the_other_part_unknown():
+    r = _memory_reply(None)
+    assert r["mem_used_mb"] is None
+    assert r["outside"]["ram_mb"] is None
+    assert r["dark_army"]["ram_mb"] == sum(
+        g["ram_mb"] for g in r["groups"] if g["kind"] != "app")
+
+
+def test_a_row_takes_the_measure_and_keeps_resident_size_without_one():
+    r = _memory_reply(8192, mem_of={201: 30 * MB})
+    session = next(g for g in r["groups"] if g["kind"] == "session")
+    by_pid = {p["pid"]: p["ram_mb"] for p in session["processes"]}
+    assert by_pid[201] == 30       # measured
+    assert by_pid[200] == 10       # not measured: resident size
+
+
+def test_dark_armys_rows_add_up_to_its_share():
+    mem_of = {pid: int(1.4 * MB) for pid in pc.parse_ps(PS_2)}
+    r = _memory_reply(8192, mem_of=mem_of)
+    inside = [g for g in r["groups"] if g["kind"] != "app"]
+    assert abs(sum(g["ram_mb"] for g in inside)
+               - r["dark_army"]["ram_mb"]) <= len(inside)
+
+
+def test_census_uses_its_footprint_reader_and_leaves_cpu_and_gpu_alone():
+    def census(footprint):
+        texts = iter([PS_1, IOREG_1, PS_2, IOREG_2])
+        clock = iter([0.0, 0.0, 1.0])
+        return pc.ProcessCensus(run=lambda argv: next(texts),
+                                clock=lambda: next(clock),
+                                sleep=lambda s: None,
+                                footprint=footprint).read({"s1": 200}, [100])
+
+    plain = census(lambda pid: None)
+    small = census(lambda pid: MB if pid == 201 else None)
+
+    def node(reply):
+        return next(p for g in reply["groups"] for p in g["processes"]
+                    if p["pid"] == 201)
+
+    assert node(plain)["ram_mb"] == 100 and node(small)["ram_mb"] == 1
+    for side in ("dark_army", "outside"):
+        assert small[side]["cpu"] == plain[side]["cpu"]
+        assert small[side]["gpu"] == plain[side]["gpu"]

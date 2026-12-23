@@ -43,6 +43,16 @@ from typing import Iterable, Mapping, Optional, Sequence, Set
 CLAIMING_LINK_STATES = ("dispatching", "live")
 
 
+def in_open_projects(cards, projects) -> list:
+    """The cards filed in one of `projects` (the board's published
+    `[{name, root}]`), by root string. No list, or a card with no root,
+    gives nothing. Pure."""
+    roots = {str(p.get("root") or "") for p in projects or ()
+             if isinstance(p, dict)} - {""}
+    return [card for card in cards or ()
+            if isinstance(card, dict) and str(card.get("root") or "") in roots]
+
+
 def claims(cards: Iterable[Mapping], project: str,
            active_sessions: Optional[Set[str]] = None) -> list:
     """The cards holding this project's tree right now.

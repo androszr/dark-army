@@ -169,6 +169,9 @@ def _report(marker, words):
     (chief.ASK_MARKER, "Renew it and push?", True, "person"),
     (chief.ASK_MARKER, "Blue or red?", True, "person"),
     (chief.LEGACY_ASK_MARKER, "Renew the permission?", True, "chief"),
+    # Whether to merge is the Chief Agent's, marked or not; a STOP is not.
+    (chief.ASK_MARKER, "Should I merge the lamp card?", False, "chief"),
+    (chief.ASK_MARKER, "Review said STOP. Should I merge it?", False, "person"),
 ])
 def test_whose_question_it_is(marker, words, refused, want):
     assert chief.question_owner(_report(marker, words), refused) == want
@@ -220,3 +223,166 @@ def test_the_channel_refuses_a_lead_hand_off_without_cards():
 ])
 def test_the_stems_are_bounded_where_words_collide(words, want):
     assert chief.question_owner(_report(chief.SETTLE_MARKER, words)) == want
+
+
+# --- the order, the room and the drop -----------------------------------------
+
+
+@pytest.mark.parametrize("card,want", [
+    ({"link_state": "dispatching"}, lp.BUSY),
+    ({"link_state": "live"}, lp.BUSY),
+    ({"column_name": "in_progress"}, lp.BUSY),
+    ({"column_name": "done"}, lp.BUSY),
+    ({"column_name": "backlog", "queue_state": "queued"}, lp.QUEUED),
+    ({"column_name": "backlog"}, lp.WAITING),
+    ({}, lp.WAITING),
+    (None, lp.WAITING),
+])
+def test_stage_of_each_kind_of_card(card, want):
+    assert lp.stage(card) == want
+
+
+def test_the_drop_order_is_finished_waiting_queued_then_busy():
+    cards = ["busy-old", "queued-old", "wait-new", "wait-old", "done"]
+    grants = {c: _grant(at=float(i)) for i, c in enumerate(cards)}
+    grants["wait-new"]["at"] = 9.0
+    for i in range(lp.MAX_HELD_PER_TAB):
+        grants[f"busy{i:02d}"] = _grant(at=100.0 + i)
+    stages = {c: lp.BUSY for c in grants if c.startswith("busy")}
+    stages["queued-old"] = lp.QUEUED
+    assert lp.over_cap(grants, "main", ["done"], stages) == [
+        "done", "wait-old", "wait-new", "queued-old", "busy-old"]
+
+
+def test_drop_keeps_a_building_card_over_a_newer_waiting_one():
+    grants = {f"c{i}": _grant(at=float(i))
+              for i in range(lp.MAX_HELD_PER_TAB + 1)}
+    stages = {"c0": lp.BUSY}
+    assert lp.over_cap(grants, "main", stages=stages) == ["c1"]
+
+
+def test_drop_takes_a_taken_back_record_first_at_the_overall_limit():
+    grants = {f"c{i:03d}": _grant(tab=f"t{i % 6}", at=float(i))
+              for i in range(lp.MAX_GRANTS + 1)}
+    grants["c090"].update(state=lp.TAKEN_BACK, typed=True)
+    assert lp.over_cap(grants, "t0") == ["c090"]
+
+
+def test_drop_keeps_an_untyped_take_back_over_any_held_card():
+    grants = {f"c{i:03d}": _grant(tab=f"t{i % 6}", at=float(i))
+              for i in range(lp.MAX_GRANTS + 1)}
+    grants["c000"]["state"] = lp.TAKEN_BACK
+    assert lp.over_cap(grants, "t0") == ["c001"]
+    only = {c: {**g, "state": lp.TAKEN_BACK} for c, g in grants.items()}
+    assert lp.over_cap(only, "t0") == ["c000"]
+
+
+def test_room_and_drop_count_an_untyped_take_back():
+    grants = {}
+    for t in range(4):
+        grants.update(_full(23, tab=f"t{t}", terminal="x", prefix=f"t{t}-"))
+    for i in range(3):
+        grants[f"back{i}"] = _grant(tab="t9", state=lp.TAKEN_BACK)
+    assert lp.room(grants, "new", "", [], ()) == 1
+    assert _would(grants, ["n0"], tab="new", terminal="") == []
+    drop = _would(grants, ["n0", "n1"], tab="new", terminal="")
+    assert len(drop) == 1 and not drop[0].startswith("back")
+    grants["back0"]["typed"] = True
+    assert lp.room(grants, "new", "", [], ()) == 2
+
+
+def test_drop_counts_only_the_records_on_the_tabs_terminal():
+    grants = {f"c{i}": _grant(at=float(i))
+              for i in range(lp.MAX_HELD_PER_TAB + 2)}
+    grants["c0"]["terminal"] = grants["c1"]["terminal"] = "pty-old"
+    assert lp.over_cap(grants, "main", terminal="pty-a") == []
+    assert lp.over_cap(grants, "main") == ["c0", "c1"]
+
+
+def _full(n, tab="main", terminal="pty-a", prefix="h"):
+    return {f"{prefix}{i:02d}": _grant(tab=tab, terminal=terminal,
+                                       at=float(i)) for i in range(n)}
+
+
+def _would(grants, ids, incoming=(), done=(), tab="main", terminal="pty-a"):
+    return lp.would_drop(grants, tab, terminal, ids, incoming, done, {})
+
+
+def test_would_drop_counts_what_would_go_and_never_the_grants_given():
+    grants = _full(22)
+    before = json.dumps(grants, sort_keys=True)
+    new = [f"n{i:02d}" for i in range(12)]
+    assert _would(grants, new + new[:3]) == [f"h{i:02d}" for i in range(10)]
+    assert json.dumps(grants, sort_keys=True) == before
+
+
+def test_would_drop_is_empty_for_cards_already_held_or_coming():
+    grants = _full(lp.MAX_HELD_PER_TAB)
+    assert _would(grants, ["h00", "h01"]) == []
+    assert _would(_full(22), ["n0", "n0"], incoming=["n0"]) == []
+    assert _would(_full(20), [f"n{i}" for i in range(4)],
+                  incoming=["w0"]) == ["h00"]
+
+
+def test_would_drop_lets_finished_cards_make_room():
+    grants = _full(lp.MAX_HELD_PER_TAB)
+    done = [f"h{i:02d}" for i in range(12)]
+    assert _would(grants, [f"n{i}" for i in range(12)], done=done) == []
+
+
+def test_would_drop_moves_a_card_from_another_lead():
+    grants = {**_full(23), **_full(3, tab="t2", terminal="pty-b", prefix="o")}
+    assert _would(grants, ["o00"]) == []
+    assert _would(grants, ["o00", "o01"]) == ["h00"]
+
+
+@pytest.mark.parametrize("held", range(lp.MAX_HELD_PER_TAB + 1))
+def test_room_agrees_with_would_drop(held):
+    grants = {**_full(held), **_full(5, tab="t2", terminal="pty-b",
+                                     prefix="o")}
+    incoming = ["w0", "w1"] if held <= 22 else []
+    free = lp.room(grants, "main", "pty-a", incoming, ())
+    assert free == lp.MAX_HELD_PER_TAB - held - len(incoming)
+    new = [f"n{i:02d}" for i in range(free)]
+    assert _would(grants, new, incoming) == []
+    assert _would(grants, new + ["extra"], incoming)
+
+
+def test_room_is_bound_by_the_overall_limit():
+    grants = {}
+    for t in range(4):
+        grants.update(_full(23, tab=f"t{t}", terminal="x", prefix=f"t{t}-"))
+    assert lp.room(grants, "new", "", [], ()) == lp.MAX_GRANTS - 92
+
+
+def _named(n):
+    return [{"id": f"{i:08d}rest", "title": f"Card number {i} " + "x" * 60}
+            for i in range(n)]
+
+
+@pytest.mark.parametrize("n,titles,ids", [(1, 1, 0), (5, 5, 0), (6, 5, 1),
+                                          (12, 5, 7)])
+def test_names_gives_five_titles_then_short_ids(n, titles, ids):
+    words = lp.names(_named(n))
+    assert words.count("\u201c") == titles
+    for i in range(n):
+        assert f"{i:08d}" in words
+    assert ("and %d more" % ids in words) is bool(ids)
+
+
+def test_names_an_unknown_card_by_its_id():
+    assert lp.names([{"id": "abcdef0123", "title": ""}]) == "a card (abcdef01)"
+
+
+def test_let_go_words_fit_and_drop_the_rooms_before_a_name():
+    words = lp.let_go_words("Lead Agents (Delta)", _named(12),
+                            [("Alpha", 9), ("Bravo", 24)])
+    assert len(f"\u21e0 {words}") <= lp.LET_GO_CHARS
+    assert "12 cards were let go" in words and "Room: Alpha 9, Bravo 24" in words
+    assert all(f"{i:08d}" in words for i in range(12))
+    crowd = lp.let_go_words("Lead Agents (Delta)", _named(20),
+                            [("A" * 100, 9), ("B" * 100, 24)])
+    assert "Room:" not in crowd and all(f"{i:08d}" in crowd
+                                        for i in range(20))
+    one = lp.let_go_words("Lead Agents (Delta)", _named(1), [])
+    assert "1 card was let go" in one and "No Lead holds it now" in one

@@ -149,6 +149,7 @@ from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
 from .daemon_lead_permission import LeadPermissionMixin
 from .daemon_lead_fresh import TIMER_TOOLS, LeadFreshMixin
+from .daemon_rules import RulesMixin
 from .daemon_chief_cancel import ChiefCancelMixin
 from .daemon_chief_waiting import ChiefWaitingMixin
 from .daemon_speed_up import SpeedUpMixin
@@ -158,6 +159,7 @@ from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_loops import LoopsMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
+from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_goal_thread import GoalThreadMixin
@@ -2098,13 +2100,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
-                MergeTripMixin, GoalThreadMixin, LoopsMixin,
+                MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin,
-                StandingRebuildMixin):
+                StandingRebuildMixin, RulesMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2838,6 +2840,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # runs again once it has gone. Replaced, never mutated; saved and
         # taken back on start like `_review_merge_pending`.
         self._card_press_waiting: dict = {}
+        # Side-by-side Review & merge (`daemon_merge_lanes`).
+        self._init_merge_lanes()
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
         # The once-a-minute look at whether a branch a queued card waits on
@@ -3283,6 +3287,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         prompts = self._prompts_by_session()
         notified = [n["session_id"] for n in self._notification_snapshot()]
         cards = (self._board_state or {}).get("cards")
+        projects = (self._board_state or {}).get("projects") or ()
         acks = self.inbox_snapshot()["acks"]
         diary = getattr(self, "_event_log", None)
         if diary is None:
@@ -3294,12 +3299,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
         skip = (mission_sid,) if mission_sid else ()
         awake = getattr(self, "chief_queue_awake", None)
+        chief_alive = getattr(self, "_chief_session_id", None)
         return bearings.compose(
+            chief_on=bool(chief_alive and chief_alive()),
             queue=awake() if awake else (),
             snapshot=snapshot,
             prompts=prompts,
             notified=notified,
             cards=cards,
+            projects=projects,
             acks=acks,
             events=events,
             diary_available=diary_available,
@@ -4350,6 +4358,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 session_id, dedup_pid,
                 "" if msg.get("provider") == "grok"
                 else str(msg.get("origin") or ""))
+            # A Chief, Lead or Support chat cleared on old rules gets a new
+            # one (`daemon_rules`).
+            if msg.get("source") == "clear":
+                self._rules_after_clear(session_id, dedup_pid)
 
         # State transitions are recorded by diffing around this one call rather
         # than from inside _enter_state: several branches below assign `state`

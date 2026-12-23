@@ -31,6 +31,10 @@ SHAPED = {
         who="Lead Agents (Alpha)")),
     "report": chat_cards.shape_of("agent", "## Work done\n\nmerged as a12a456f"),
 }
+#: A briefing of the let-go line alone, with a finished card.
+LET_GO = chat_cards.shape_of("user", chief.render([
+    "\u2713 Done: A (p)", "\u2713 Done: B (p)",
+    f"{chief.LET_GO_MARK} Lead Agents (Delta) was full, so 1 card was let go"]))
 #: A question on the line below its marker, opening with emphasis: the
 #: briefing row and the queue's words must still be one question.
 OWN_LINE = ["**Push it now?**", "**Now** or later?", "_forget_session: keep it?",
@@ -195,6 +199,14 @@ func cut(_ json: [String: Any]) -> Bool {
 out["cut"] = [cut(["kind": "briefing", "rows": [["options_cut": true]]]),
               cut(["kind": "briefing", "rows": [["mark": "x"]]])]
 
+let full = CommChat.shape(fromJSON: root["letGo"] as! [String: Any])!
+let fullHeader = CommChat.cardHeader(full.rows)
+out["letGo"] = [fullHeader.needs, fullHeader.updates,
+                CommChat.updateLine(full.rows)]
+    + full.rows.filter { $0.mark == "\u{21E0}" }.flatMap {
+        [CommChat.markTag($0.mark), CommChat.markSymbol($0.mark)]
+    }
+
 func row(_ mark: String, needs: Bool = false) -> CommChat.ShapeRow {
     var r = CommChat.ShapeRow()
     r.mark = mark
@@ -248,7 +260,8 @@ def ran(tmp_path_factory):
         orders = _orders(folder, patch)
     payload = json.dumps({"good": SHAPED, "bad": BAD,
                           "ownLine": [_own_line(q) for q in OWN_LINE],
-                          "named": _named(), "orders": orders},
+                          "named": _named(), "orders": orders,
+                          "letGo": LET_GO},
                          ensure_ascii=False)
     source = (PHONE / "CommChat.swift").read_text(encoding="utf-8")
     exe = swift_build.build(
@@ -274,6 +287,13 @@ def test_a_bad_shape_is_no_shape(ran, index):
 def test_the_briefing_reads(ran):
     assert ran["lead"] == "Alpha"
     assert ran["header"] == ["1 NEEDS YOU", "1 update"]
+
+
+def test_the_let_go_line_asks_nothing_of_the_person(ran):
+    needs, updates, line, tag, symbol = ran["letGo"]
+    assert needs == "" and updates == "3 updates"
+    assert line == "2 done \u00b7 1 Lead full"
+    assert tag == "" and symbol == "tray.and.arrow.up"
 
 
 def test_the_queue_match(ran):
