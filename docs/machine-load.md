@@ -488,9 +488,8 @@ read, is `RERUN`. While `ios/` is unchanged since a green run, `gate.sh phone`
 answers `PHONE: later` (exit 1): permission to wait, never proof. The finished
 code is settled by the final run (`gate.sh phone --final`, which never answers
 `later`; `references/implement.md`, *Phase 6.10*). Outside `gate.sh`, run it as
-`python3 tools/suite_lock.py --label phone -- ...`. `bootstatus` stays outside
-the lock. A run that freezes is ended and repeated as *One suite at a time*
-says.
+the command below, which starts the phone inside both locks; so does the merge
+check. A run that freezes is ended and repeated as *One suite at a time* says.
 
 **What stays on.** The `swiftc`-based phone checks are not gated further:
 `host/tests/swift_build.py` keys every build on every input byte and caches
