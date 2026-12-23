@@ -2348,6 +2348,22 @@ def test_a_red_confirming_run_ends_the_gate_for_the_dispatch(run):
     assert len(_ledger(scratch)) == 4
 
 
+def test_a_confirming_run_red_only_on_pre_existing_ids_proves_the_fix(run):
+    repo, scratch = run
+    _spend(repo, scratch, "pytest-targeted")
+    _change(repo)
+    (scratch / "pre-existing.txt").write_text("tests/test_thing.py::old\n", encoding="utf-8")
+    done = _run_gate(repo, scratch, "pytest-targeted", _red("old"))
+    assert done.returncode == 1 and "PRE-EXISTING ONLY" in done.stdout, done.stdout
+    assert "CONFIRMING RUN RED" not in done.stdout
+    assert _ledger(scratch)[-1]["confirm"] is True
+    # Still one confirming run, and the refusal does not call it red.
+    _change(repo)
+    again = _run_gate(repo, scratch, "pytest-targeted", _GREEN)
+    assert again.returncode == 3 and "BUDGET SPENT" in again.stdout, again.stdout
+    assert len(_ledger(scratch)) == 4
+
+
 def test_the_same_ids_twice_then_a_fix_gets_one_confirming_run(run):
     repo, scratch = run
     assert _run_gate(repo, scratch, "pytest-targeted", _red("one")).returncode == 1

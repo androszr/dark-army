@@ -257,7 +257,7 @@ PY
 # (rows so far, names the log), `spent` (rows that count against the budget: a
 # green pytest-targeted or pytest-touched row is free, and so is a pytest row red
 # only on ids on pre-existing.txt as read now, the first FREE_RUNS per gate),
-# `confirm` (`ended` when a confirming run was red, `offer` when this gate is
+# `confirm` (`ended` when a confirming run was red on more than those ids, `offer` when this gate is
 # stopped — `over` budget, or the same ids red twice — its last row is red and
 # `digest` differs from that row's: one run is due) or `last` (the last row's failing ids minus every id classed since, one per
 # line). The ledger is JSON Lines; a reader that expects one document is
@@ -293,15 +293,20 @@ if what == "attempts":
     print(len(rows))
     sys.exit(0)
 rows = [r for r in rows if bool(r.get("closing")) == bool(closing)]
+pre = read_ids(pre_path)
+def pre_only(row):
+    ids = row.get("all_failing_ids")
+    return (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
+            and isinstance(ids, list) and bool(ids) and all(i in pre for i in ids))
 if what == "confirm":
-    if any(r.get("confirm") and r.get("exit") != 0 for r in rows):
+    if any(r.get("confirm") and r.get("exit") != 0 and not pre_only(r) for r in rows):
         print("ended")
         sys.exit(0)
     if (gate not in ("pytest-targeted", "pytest-touched", "swift", "phone")
             or not rows or any(r.get("confirm") for r in rows)
             or rows[-1].get("exit") == 0 or rows[-1].get("delta_digest") == digest):
         sys.exit(0)
-    skip = read_ids(pre_path) | read_ids(fly_path)
+    skip = pre | read_ids(fly_path)
     red = [sorted(i for i in (r.get("failing_ids") or []) if i not in skip)
            for r in rows[-2:] if r.get("exit") != 0]
     if over or (len(red) == 2 and red[0] and red[0] == red[1]):
@@ -309,17 +314,13 @@ if what == "confirm":
 elif what == "spent":
     if closing or gate in ("pytest-targeted", "pytest-touched"):
         rows = [r for r in rows if r.get("exit") != 0]
-    pre = read_ids(pre_path)
     free = 0
     for row in rows:
-        all_ids = row.get("all_failing_ids")
-        if (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
-                and isinstance(all_ids, list) and all_ids and all(i in pre for i in all_ids)
-                and free < int(free_cap)):
+        if pre_only(row) and free < int(free_cap):
             free += 1
     print(len(rows) - free)
 elif rows:
-    skip = read_ids(pre_path) | read_ids(fly_path)
+    skip = pre | read_ids(fly_path)
     print("\n".join(i for i in (rows[-1].get("failing_ids") or []) if i not in skip))
 PY
 }
@@ -817,12 +818,9 @@ cmd_run() {
     previous="$(ledger_field "$gate" "$dispatch" last "$closing")"
     ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
-    if [ -n "$confirm" ] && [ "$code" != "0" ]; then
-        echo "CONFIRMING RUN RED: $gate is still red after the fix — stop and report STATUS: partial"
-        exit 3
-    fi
+    local all_pre=""
     if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
-        local all_pre=1
+        all_pre=1
         while IFS= read -r id; do
             [ -n "$id" ] || continue
             grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
@@ -834,6 +832,11 @@ cmd_run() {
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
             fi
         fi
+    fi
+    # A confirming run red only on PRE-EXISTING ids proved the fix.
+    if [ -n "$confirm" ] && [ "$code" != "0" ] && [ -z "$all_pre" ]; then
+        echo "CONFIRMING RUN RED: $gate is still red after the fix — stop and report STATUS: partial"
+        exit 3
     fi
     # Empty id lists never count as "the same ids twice" (a 127 or a
     # missing file is not a test failure).
