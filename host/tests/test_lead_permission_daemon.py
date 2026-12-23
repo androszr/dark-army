@@ -256,7 +256,9 @@ async def test_unhanded_refused_tells_the_chief_once(world):
     world.report()
     await world.hand(mine)
     await world.press("refine", other)
-    assert len([ln for ln in world.lines() if "without holding" in ln]) == 2
+    # Said again after a new hand-off: two tellings, folded into one line.
+    again, = [ln for ln in world.lines() if "without holding" in ln]
+    assert chief.split_times(again)[1] == 2
 
 
 @pytest.mark.asyncio
@@ -1195,3 +1197,222 @@ async def test_dark_armys_own_nudge_does_not_close_the_filing_window(
     d._prompt_submits["lead-1"] += 1                 # the person types
     d._permission_typed("lead-1")
     assert not d._work()["main"]["open"]
+
+
+# --- a Lead whose hands are full ----------------------------------------------
+
+
+def _held(world, n, tab="main", terminal="pty-main", label="Alpha", **fields):
+    ids = [world.card(f"Held {tab} {i}", **fields) for i in range(n)]
+    for cid in ids:
+        world.d._permission_give(cid, tab, terminal, label, "listed")
+    return ids
+
+
+def _new(world, n, name="New"):
+    return [world.card(f"{name} {i}") for i in range(n)]
+
+
+def _snapshot(world):
+    state = world.d._chief_state()
+    return (dict(world.d._grants()), dict(state.get("queued") or {}),
+            dict(state["delegations"]), list(world.typed), list(world.lines()))
+
+
+def _let_go(world):
+    return [ln for ln in world.lines() if ln.startswith(chief.LET_GO_MARK)]
+
+
+def _overflows(world):
+    return [p for e, p in world.events if e == "lead_handoff_overflowed"]
+
+
+@pytest.mark.asyncio
+async def test_full_lead_refuses_the_whole_hand_off_and_changes_nothing(world):
+    _held(world, 22)
+    new = _new(world, 12)
+    before = _snapshot(world)
+    ok, detail = await world.hand(*new)
+    assert not ok and detail.startswith("nothing was handed over")
+    assert "holds 22 of the 24 cards it can" in detail
+    assert "would let 10 go" in detail and "and 5 more" in detail
+    assert detail.count("\u201c") == 5
+    assert "Bravo 24" in detail and "a new Lead 24" in detail
+    assert _snapshot(world) == before
+    assert _overflows(world) == [
+        {"outcome": "refused", "count": 10, "leads_free": 1}]
+
+
+@pytest.mark.asyncio
+async def test_let_go_on_landing_is_one_line_naming_all_ten(world):
+    old = _held(world, 22)
+    new = _new(world, 12)
+    world.d._permission_hand("lead-1", "handoff", new)
+    line, = _let_go(world)
+    assert "10 cards were let go" in line and "Room: Bravo 24" in line
+    assert all(cid[:8] in line for cid in old[:10])
+    assert sum(g["state"] == lp.HELD for g in world.d._grants().values()) == 24
+    assert world.ended() == ["full"] * 10
+    assert _overflows(world) == [
+        {"outcome": "let_go", "count": 10, "leads_free": 1}]
+
+
+@pytest.mark.asyncio
+async def test_let_go_keeps_queued_and_building_cards(world):
+    old = _held(world, 22)
+    for cid in old[:3]:
+        world.store.update(cid, {"column_name": "in_progress"})
+    world.d._board_state = {"cards": [
+        {**c, "queue_state": "queued"} if c["id"] in old[3:6] else c
+        for c in world.store.cards()]}
+    world.d._permission_hand("lead-1", "handoff",
+                             [f"card{i:02d}" for i in range(12)])
+    assert all(world.grant(cid) for cid in old[:6])
+    assert not any(world.grant(cid) for cid in old[6:16])
+
+
+@pytest.mark.asyncio
+async def test_full_lead_with_finished_cards_takes_the_new_ones(world):
+    old = _held(world, 24)
+    for cid in old[:12]:
+        world.store.update(cid, {"column_name": "done"})
+    world.publish()
+    ok, detail = await world.hand(*_new(world, 12))
+    assert ok, detail
+    assert _let_go(world) == []
+    assert world.ended() == ["finished"] * 12
+
+
+@pytest.mark.asyncio
+async def test_full_lead_takes_the_cards_it_already_holds(world):
+    old = _held(world, 24)
+    ok, detail = await world.hand(*old[:3])
+    assert ok, detail
+
+
+@pytest.mark.asyncio
+async def test_full_lead_makes_room_by_taking_back_in_the_same_call(world):
+    old = _held(world, 24)
+    ok, detail = await world.hand(*_new(world, 2), takes_back=old[:2])
+    assert ok, detail
+    ok, detail = await world.hand(*_new(world, 3, "More"),
+                                  takes_back=old[2:3])
+    assert not ok and "Taken back" in detail and "would let 2 go" in detail
+    assert world.grant(old[2])["state"] == lp.TAKEN_BACK
+
+
+@pytest.mark.asyncio
+async def test_full_counts_the_hand_offs_waiting_unless_replaced(world):
+    _held(world, 20)
+    waiting = _new(world, 3, "Waiting")
+    world.d._chief_state().setdefault("queued", {})["main"] = [
+        {"text": "earlier", "cards": waiting, "kind": "handoff",
+         "tied": True}]
+    new = _new(world, 3)
+    ok, detail = await world.hand(*new)
+    assert not ok and "3 more are on their way" in detail
+    ok, detail = await world.hand(*new, replaces=True)
+    assert ok, detail
+
+
+@pytest.mark.asyncio
+async def test_full_lead_is_passed_over_when_no_tab_is_named(world):
+    _held(world, 22)
+    ok, detail = await world.hand(*_new(world, 12), tab="")
+    assert ok, detail
+    assert [sid for sid, _ in world.typed] == ["lead-2"]
+    assert _let_go(world) == []
+
+
+@pytest.mark.asyncio
+async def test_full_leads_open_another_one(world):
+    _held(world, 22)
+    _held(world, 22, "t2", "pty-two", "Bravo")
+    world.mp.setattr(world.d, "open_mission_tab",
+                     AsyncMock(return_value=(True, "t3")))
+    later: list = []
+    world.mp.setattr(world.d, "_delegate_later",
+                     lambda *a, **kw: later.append((a, kw)))
+    ok, detail = await world.hand(*_new(world, 12), tab="")
+    assert ok, detail
+    assert later[0][0][2] == "t3" and world.typed == []
+
+
+@pytest.mark.asyncio
+async def test_full_everywhere_with_four_leads_is_refused(world):
+    for tab, term in (("t3", "pty-3"), ("t4", "pty-4")):
+        world.tabs[tab] = (f"lead-{tab}", term)
+    for tab, (_, term) in world.tabs.items():
+        _held(world, 22, tab, term, tab)
+    before = _snapshot(world)
+    ok, detail = await world.hand(*_new(world, 12), tab="")
+    assert not ok and "no Lead has room" in detail and "would let 10" in detail
+    assert _snapshot(world) == before
+
+
+@pytest.mark.asyncio
+async def test_full_tab_filing_a_card_lets_one_go_in_one_line(world):
+    old = _held(world, 24)
+    world.d._permission_hand("lead-1", "handoff", [])
+    filed = world.card("Filed")
+    world.d._permission_filed("lead-1", filed)
+    line, = _let_go(world)
+    assert "1 card was let go" in line and old[0][:8] in line
+    assert world.grant(filed)
+
+
+@pytest.mark.asyncio
+async def test_full_tab_pressing_a_card_lets_one_go_in_one_line(world):
+    old = _held(world, 24)
+    world.d._chief_state()["delegations"]["lead-1"] = {
+        "kind": "handoff", "cards": None, "target": "mission"}
+    pressed = world.card("Pressed")
+    world.d._permission_pressed("lead-1", pressed)
+    line, = _let_go(world)
+    assert "1 card was let go" in line and old[0][:8] in line
+
+
+@pytest.mark.asyncio
+async def test_let_go_line_outlives_a_cleared_chat(world):
+    _held(world, 24)
+    world.d._permission_hand("lead-1", "handoff", ["extra"])
+    state = world.d._chief_state()
+    world.d._chief_gather(state, state.pop("held_notes"), 1.0)
+    state["held_notes"] = []
+    assert world.d._undelivered_answers(state) == _let_go(world)
+
+
+@pytest.mark.asyncio
+async def test_full_takes_no_card_when_the_switch_is_off(world):
+    _held(world, 24)
+    world.d.board_dispatch_enabled = False
+    ok, detail = await world.hand(*_new(world, 3))
+    assert ok, detail
+
+
+@pytest.mark.asyncio
+async def test_full_over_all_leads_says_so(world):
+    for t in range(4):
+        _held(world, 23, f"old{t}", f"pty-old{t}", "Old")
+    ok, detail = await world.hand(*_new(world, 6))
+    assert not ok and "the Leads hold 92 of the 96 cards" in detail
+    assert "would let 2 go" in detail
+
+
+@pytest.mark.asyncio
+async def test_full_over_all_leads_still_refuses_a_taken_back_start(world):
+    cid = world.card(column_name="backlog")
+    await world.hand(cid)
+    await world.hand(tab="main", message="stop", takes_back=[cid])
+    world.d._chief_state()["delegations"].clear()
+    for t in range(4):
+        _held(world, 23, f"old{t}", f"pty-old{t}", "Old")
+    ok, detail = await world.hand(*_new(world, 6), tab="t2")
+    assert not ok and "1 taken back still take" in detail
+    for extra in _new(world, 8, "Filed"):
+        world.d._permission_give(extra, "old4", "pty-old4", "Old", "listed")
+    world.d._permission_cap("old4", "Old")
+    assert len(world.d._grants()) == lp.MAX_GRANTS
+    ok, detail = await world.press("start", cid)
+    assert not ok and "back from this tab" in detail
+    assert all(cid[:8] not in line for line in _let_go(world))

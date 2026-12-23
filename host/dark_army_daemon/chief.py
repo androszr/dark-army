@@ -234,7 +234,10 @@ MIN_CLIPPED_LINE = 120
 #: The class of a briefing line, by its opening mark (`wake_class`). A mark
 #: not named here is `now`: an unknown line must never wait.
 _SOON_MARK = "\u21a9"
-_DIGEST_MARKS = ("\u2934", "\u2713", "\U0001f4c4")
+#: Cards a full Lead let go (`⇠`, the mirror of `⇢`): his to act on, but
+#: quiet, so it is not a rank mark and waits with landed work.
+LET_GO_MARK = "\u21e0"
+_DIGEST_MARKS = ("\u2934", "\u2713", "\U0001f4c4", LET_GO_MARK)
 _RIDE_MARKS = ("\uff0b", "\u25b8", "\u21c4", "\u2212", "\u22ef",
                "\U0001f50d", "\u2714", "\u21e2", "\u23f8")
 #: A removed card rides; the other `\u2212` line, a question taken back, does
@@ -2015,6 +2018,51 @@ def fold_progress(lines: list) -> list:
             if keys[i] is None or last[keys[i]] == i]
 
 
+_TIMES_RE = re.compile(r"\A(.*) \((\d+) times\)\Z", re.S)
+
+
+def split_times(line) -> tuple:
+    """`(words, n)`: a line without its ` (N times)`, and the count."""
+    text = str(line)
+    found = _TIMES_RE.match(text)
+    if found is None:
+        return text, 1
+    return found.group(1), max(1, int(found.group(2)))
+
+
+def fold_equal(lines: list) -> list:
+    """One line per exact words, where the last of them was, ` (N times)`
+    when said more than once. Folding again adds up. A `Riding` line stays
+    one and never mixes with a plain line. Pure."""
+    keys = []
+    counts: dict = {}
+    last: dict = {}
+    for i, raw in enumerate(lines):
+        base, n = split_times(raw)
+        key = (isinstance(raw, Riding), base)
+        keys.append(key)
+        counts[key] = counts.get(key, 0) + n
+        last[key] = i
+    out = []
+    for i, raw in enumerate(lines):
+        riding, base = key = keys[i]
+        if last[key] != i:
+            continue
+        total = counts[key]
+        line = f"{base} ({total} times)" if total > 1 else base
+        out.append(Riding(line) if riding else line)
+    return out
+
+
+def _clip_counted(line: str, limit: int) -> str:
+    """`_clip` that cuts the words and keeps the ` (N times)`."""
+    base, n = split_times(line)
+    if n == 1:
+        return _clip(line, limit)
+    suffix = f" ({n} times)"
+    return _clip(base, max(1, limit - len(suffix))) + suffix
+
+
 def _shares(lines: list, room: int, cap: int = MAX_LINES,
             first: bool = True) -> tuple:
     """`(shown, left, room left)` for the needs-you lines: each gets an equal
@@ -2039,7 +2087,7 @@ def _shares(lines: list, room: int, cap: int = MAX_LINES,
         share[i] = min(len(taking[i]) + 1, spare // (len(order) - n))
         spare -= share[i]
     shown = [line if share[i] >= len(line) + 1
-             else _clip(line, max(1, share[i] - 1))
+             else _clip_counted(line, max(1, share[i] - 1))
              for i, line in enumerate(taking)]
     return shown, lines[count:], spare
 
@@ -2079,7 +2127,8 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     progress with none is counted as "… and N more". `rules` False says the
     head's short form. `waiting` is `waiting_line`'s sentence, put in the
     head (both apps' folds count the lines below it)."""
-    ordered = sorted(fold_progress([str(x) for x in lines]), key=_rank)
+    ordered = sorted(fold_equal(fold_progress([str(x) for x in lines])),
+                     key=_rank)
     asked = any(line.startswith("\u2753") for line in ordered)
     if rules:
         words = ("tell the person what changed, formatted for reading, "
@@ -2095,7 +2144,8 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
         by_class[wake_class(line)].append(line)
     rest = by_class["digest"] + by_class["ride"]
     # Room for the lines: the header, and a counted tail should one be needed.
-    room = limit - len(head) - len(f"\n\u2026 and {len(rest)} more")
+    tail = sum(split_times(x)[1] for x in rest)
+    room = limit - len(head) - len(f"\n\u2026 and {tail} more")
     shown, left, room = _shares(by_class["now"], room)
     answers, waiting, room = _shares(by_class["soon"], room,
                                      cap=MAX_LINES - len(shown),
@@ -2112,9 +2162,9 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
                 if landed:
                     left.append(line)
                 else:
-                    counted += 1
+                    counted += split_times(line)[1]
                 continue
-            line = _clip(line, max(1, room - 1))
+            line = _clip_counted(line, max(1, room - 1))
         shown.append(line)
         room -= len(line) + 1
     if counted:
