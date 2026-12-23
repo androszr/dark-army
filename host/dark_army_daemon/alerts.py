@@ -321,6 +321,10 @@ def _kind(entry: dict, card: Optional[dict], rule: str) -> str:
     question = entry.get("question")
     if isinstance(question, dict) and question:
         return "question"
+    if rule == "card" and card and card.get("climbed"):
+        # A question a Lead or the Chief Agent could not settle
+        # (`lead_route.py`): never withheld as a finished turn.
+        return "question"
     if rule == "card" and card and card.get("hook") in _GENERIC_CARD_HOOKS:
         if offered_reply(entry):
             return "question"
@@ -583,6 +587,7 @@ class AlertPolicy:
                 # about: a finished report. No card, no prompt, not waiting.
                 if (category in REPORT_CATEGORIES and not card and not prompt
                         and sid not in review_bound
+                        and not entry.get("with_who")
                         and isinstance(entry.get("work_report"), dict)
                         and _report_fresh(entry)):
                     alert = self._report_alert(sid, entry, now, nickname,

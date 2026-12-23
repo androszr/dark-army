@@ -42,10 +42,12 @@ _PERSON_ANSWERED = "The person answered"
 _LEAD_RE = re.compile(r"\(([^()]*)\)$")
 
 #: The milestone's opening, taken from the composer itself.
-_MILESTONE_HEAD = chief.coordination_text("planned", "\x01", "\x02").split(
-    "\"\x01\"", 1)[0]
+_MILESTONE_HEADS = tuple(
+    chief.coordination_text("planned", "\x01", "\x02", own=own).split(
+        "\"\x01\"", 1)[0] for own in (True, False))
 _MILESTONE_RE = re.compile(
-    re.escape(_MILESTONE_HEAD) + r"\"(.*?)\" \(card ([^)\s]*)\): ", re.S)
+    "(?:" + "|".join(map(re.escape, _MILESTONE_HEADS))
+    + r")\"(.*?)\" \(card ([^)\s]*)\): ", re.S)
 
 _HASH_RE = re.compile(
     r"(?<![\w#])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![\w])")
@@ -140,7 +142,7 @@ def _shape(kind: str, words: str, truncated: bool,
             return _briefing(words, context or Context())
         if chief._DELEGATION_HEAD_RE.match(words):
             return _handoff(words)
-        if words.startswith(_MILESTONE_HEAD):
+        if words.startswith(_MILESTONE_HEADS):
             return _milestone(words)
         return None
     if kind == "agent" and not truncated:

@@ -2060,3 +2060,9 @@ def test_an_answered_card_falls_back_to_the_sessions_own_stopped_entry():
     cards = [_decision_card(decision_due=False)]
     assert live_activity.carded_sessions(cards) == set()
     assert live_activity.subject(snap, {}, cards=cards)["session_id"] == "w1"
+
+
+def test_a_routed_row_is_no_subject():
+    """A question with a Lead or the Chief Agent buckets as sleeping."""
+    row = {**_row("s1", "Vex", 30), "with_who": "Bravo"}
+    assert live_activity.subject({"sleeping": [row]}, {}) is None

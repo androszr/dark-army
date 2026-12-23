@@ -14,6 +14,12 @@ states: Claude `AskUserQuestion`; Grok `ask_user_question`; Codex
 final response plus `<!-- bob-tldr: <what needs deciding> -->` and "Answer in
 the original Codex session". Always the same three options:
 
+This question carries the `Routine` header (`references/common.md`); the
+`ESCALATE` question and the stop after failed checks never do. Word it as
+`ask: The checks are still red after three tries. What next?` with
+`option: Try once more`, `option: Stop here` and `option: Hand it back`: money
+or deletion words ("budget", "spend") send it to the person.
+
 - **continue** — one more dispatch and a fresh budget on the spent gate; asked
   again on the next spend.
 - **stop** — hand off now with `STATUS: partial`, the card left open, never

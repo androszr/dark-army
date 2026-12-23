@@ -89,7 +89,7 @@ shutdown is the panel's problem (`Lifecycle.swift`).
 **Inside the rail, projects are tabs and the fleet is an htop table.**
 `ProjectTabStrip` is the first grouping (`resolvedTab`, counts and the `!` state mark
 per tab from `tabFlags`, `Other` last); under it `ProcessTableHeader` + one
-`ProcessRow` per session. Columns: face / NAME / STATE / AGE / CMD / `⌗` `↗` /
+`ProcessRow` per session. Columns: face / NAME / STATE (or `with`) / AGE / CMD / `⌗` `↗` /
 CTX. AGE is compact (`12s` / `5m` / `1h`) from `started_at`, never
 `duration_seconds`; an undated row shows a dash. The two chips are the
 detail header's, reachable from the list: `⌗` reveals the session's card on

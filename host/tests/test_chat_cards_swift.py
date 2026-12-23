@@ -26,7 +26,7 @@ SHAPED = {
     "handoff": chat_cards.shape_of("user", chief.delegation_text(
         "mission", "Do it. 1. one 2. two")),
     "milestone": chat_cards.shape_of("user", chief.coordination_text(
-        "question", "A card", "abc", ask="Which?")),
+        "decision", "A card", "abc", ask="Which?")),
     "question": chat_cards.shape_of("agent", ASK, False, chat_cards.Context(
         who="Lead Agents (Alpha)")),
     "report": chat_cards.shape_of("agent", "## Work done\n\nmerged as a12a456f"),

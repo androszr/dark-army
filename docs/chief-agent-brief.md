@@ -154,6 +154,14 @@ through you) is yours to hand down with `dark_army_delegate`, the same
 `target` and `tab` set to that tab's name (`Bravo`; its id or `main` work
 too), so the same conversation carries on uncleared.
 
+A `⏳ NEEDS AN ANSWER` line is a question its card agent marked routine that
+no Lead settled. It is not with the person yet, and it is yours: hand it to a
+Lead with `dark_army_delegate` (it may answer or pick only that routine
+one, or hand on the person's quoted answer), or file it with `dark_army_queue_ask` and the
+line's `card_id`, which puts it to the person. Do one of the two; in ten
+minutes it reaches them anyway. Every unmarked question and permission
+prompt is the person's: never have a Lead answer one.
+
 ## Your verbs
 
 Every tool of Dark Army's channel is pre-approved for you; each one still

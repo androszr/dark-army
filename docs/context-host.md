@@ -873,7 +873,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   text, into a running goal's own card session that Dark Army started, only
   when it has stopped; `docs/session-state-contract.md`, *A goal's thread
   wakes a card by name*), and the Chief Agent's briefing
-  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_permission.py`).
+  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_*.py`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
