@@ -11,6 +11,8 @@ import Foundation
 /// taken away; a revealed card still draws opened, so a reveal points at
 /// more than a title).
 ///
+/// Queue is lines whatever the choice (`compact`).
+///
 /// **One choice for the whole board, made in Settings** (Board ▸ Compact
 /// cards, the `board_compact` preference, on by default): every row draws
 /// lines or every row draws tiles. A row-by-row switch on the headings was
@@ -20,13 +22,14 @@ import Foundation
 /// Foundation only. The phone draws lines too, always and with no choice,
 /// by its own smaller rule (`PhoneCardLine`): there is nothing to pin.
 enum BoardRowDensity {
-    /// The rows that draw as lines while the choice is on: all four the
-    /// daemon speaks. An id it does not speak draws tiles.
-    static let rows = ["prep", "backlog", "in_progress", "done"]
+    /// The rows that draw as lines while the choice is on: every row the
+    /// board has. An id it does not have draws tiles.
+    static let rows = ["prep", "backlog", "queue", "in_progress", "done"]
 
-    /// Drawn as lines right now, given the Settings choice.
+    /// Drawn as lines right now, given the Settings choice. Queue always
+    /// draws one card per line: "lowest" means nothing in a grid.
     static func compact(_ id: String, enabled: Bool) -> Bool {
-        enabled && rows.contains(id)
+        id == "queue" || (enabled && rows.contains(id))
     }
 
     /// How one card is drawn.

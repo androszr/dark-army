@@ -153,6 +153,7 @@ from dark_army_daemon.board import BoardStore               # noqa: E402
 from dark_army_daemon.daemon import BobDaemon               # noqa: E402
 from dark_army_daemon.daemon import PLAN_CHANGED_REFUSAL  # noqa: E402
 from dark_army_daemon.daemon import PLAN_GATE_REFUSAL     # noqa: E402
+from dark_army_daemon.daemon import _dependency_reason     # noqa: E402
 
 
 @pytest.fixture
@@ -1430,7 +1431,7 @@ async def test_start_on_a_card_whose_dependency_is_not_done_queues_it_and_names_
 
 
 @pytest.mark.asyncio
-async def test_a_second_press_on_a_dependency_held_card_says_it_is_already_queued(
+async def test_a_second_press_on_a_dependency_held_card_names_what_it_waits_for(
         daemon, project, monkeypatch):
     d, store = daemon
     opened: list = []
@@ -1441,7 +1442,9 @@ async def test_a_second_press_on_a_dependency_held_card_says_it_is_already_queue
 
     ok, detail = await d.dispatch_card(card["id"])
     assert not ok
-    assert detail == _already_queued_reason(1, True)
+    # A held card has no place to start from: the answer names what it
+    # waits for, never "when a place frees up".
+    assert detail == _dependency_reason(["the foundation"], True)
     assert store.get(card["id"])["queued_at"] == stamp
     assert opened == []
 

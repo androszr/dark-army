@@ -1182,7 +1182,8 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
     the sentence must not promise Dark Army will start it.
 
     The position is the card's place in the drain's own ordering
-    (`board_queue.queue_key`), never a second count: a number the drain will
+    (`board_queue.line_order`, the number the Queue column draws), never a
+    second count: a number the drain will
     not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
     words run out exactly where the queue does; the numeric tail beyond that
     is defensive rather than expected.
@@ -1238,6 +1239,25 @@ def _dependency_reason(titles, autostart: bool, merge_titles=()) -> str:
         parts.append(f"{_quoted_titles(merges)} {verb} merged into main "
                      f"(press Review & merge on {which})")
     return f"{head} once " + " and ".join(parts)
+
+
+def _queue_wait_line(entries) -> str:
+    """Why a queued card cannot start, as its line in the Queue column says it.
+
+    `entries` are the card's unmet dependencies: the first one is named, with
+    "to be merged" where only its merge is missing, and the rest counted. None
+    means a scout the usage limit holds, the one other thing that does.
+    """
+    unmet = list(entries or ())
+    if not unmet:
+        return "Waits until usage is back under the limit"
+    first = unmet[0]
+    line = f"Waits for {_quoted_titles([first.get('title')])}"
+    if first.get("word") == board_queue.MERGE_PENDING_WORD:
+        line += " to be merged"
+    if len(unmet) > 1:
+        line += f" and {len(unmet) - 1} more"
+    return line
 
 
 def _dependency_line(entries) -> str:

@@ -315,7 +315,15 @@ project counts `phone_board_project_chosen` (`scope` `one` or `all`,
 the pinned row. Pinned by `test_phone_board_project_filter.py` and
 `ios/BobPhoneTests/BoardPinnedProjectsTests.swift`.
 
-A `>` line (`BoardView.searchField`) sits above the four rows and below
+**The Queue row** (`docs/panel-window-contract.md`, *The Queue column*) sits
+between Backlog and In progress: the Mac's order, words and figures, drawn by
+`PhoneQueueGroup`, which the Pipeline page's queue list also is, so the two
+never list two orders. Each line has one button opening Start sooner, Start
+later, Start next and Take out of the queue (queued presses:
+`board_queue_move`, `board_unqueue`); no swipe or hold. The Pipeline tile's
+Backlog note says how many of its cards are queued.
+
+A `>` line (`BoardView.searchField`) sits above the rows and below
 `pipelineLink`, scrolling with them (UI audit Q10: PIPELINE and the search are
 the scroll's first content), never `.searchable` — the tab root hides the
 navigation bar, so a searchable field would draw into nothing. The rule is
@@ -2132,7 +2140,7 @@ phone's own words (`PhoneClient.queuedTwiceRefusal`, in
 `OutboxStore.transportSentences` for `stillSendingRefusal`'s reason) — a
 true double-tap carries identical `fields`; a different press on the same
 subject and verb (a reply with other words, a verdict on a second prompt,
-the tool then the model, ▲ then ▼, the autostart dial on then off) queues
+the tool then the model, Start sooner then Start later, the autostart dial on then off) queues
 behind the first, and only the two answer verbs are keyed on `question_id`
 alone; a different verb on the same subject queues behind it too. **The app-open unlock is the face (25 Sep 2026):** `LockGate.unlock()` succeeding calls `RemoteAuth.grantForSession()`, so every `RemoteAuth.authorize()` below returns at once until the app locks again (`LockGate.lock()` → `RemoteAuth.reset()`, on every departure) — one Face ID per opening, none per action. An unlock that resolves after a `lock()` (the lock's `epoch` stepped meanwhile) or with the app in the background grants nothing and leaves the app locked. Un-pairing inside an opening resets the grant, so the new pairing's first away write asks once. The Mac's checks are unchanged: device token, away lease and `REMOTE_ACTIONS`, per request. The rest of this paragraph is the fail-closed path for a write made without that unlock. **Face ID is asked once, at the press**, before the record
 exists — a declined sheet leaves nothing queued — and remembered on it
@@ -2805,8 +2813,7 @@ the fleet row trading its five columns for labelled stacked lines.
 `AdaptiveStack` is the shared `HStack`-becomes-`VStack`; the threshold is
 always **read**, never measured off a `GeometryReader` or `UIScreen`.
 VoiceOver side: every icon-only control carries a label or is hidden,
-`PipelineView.controlButton` takes a **required** `label:` so ▲/▼/× are
-never silent, an arm-then-confirm button says which step it is on, and
+`PhoneQueueGroup`'s one button per line is labelled with its card, an arm-then-confirm button says which step it is on, and
 `PhoneProcessRow` / `PhoneBoardCard` / `RecentlyRow` / `UsageWindowRow`
 are each one element with a composed `spoken` — assembled **only** from
 the fields that row already draws, with the Mac's own sentences
