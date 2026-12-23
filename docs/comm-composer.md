@@ -97,9 +97,10 @@ so `surface` admits `phone` only for the day the phone has a client path.
 `CommChat.shownPerPress` more bubbles through the same place-keeping scroll as
 *Show earlier* (`CommLoadsAtTop` on macOS 15 and later, which reports the
 scroll offset and fires on the move to the top, never for a chat that starts
-there; the phone's lazy stack builds the button only when the reader reaches
-it, and only away from the foot). *Show earlier* stays the manual way (macOS
-14, anywhere the offset is not reported). The 400-turn tail is unchanged.
+there; `ChatLoadsAtTop` is the phone's twin on iOS 18 and later, and before it
+the lazy stack builds the button only when the reader reaches it, and only away
+from the foot). *Show earlier* stays the manual way (macOS 14, anywhere the
+offset is not reported). The 400-turn tail is unchanged.
 
 **Day dividers.** `CommChat.startsDay` / `dayLabel` (pure, byte-equal on both
 clients, `test_comm_chat.py`): a centred mono 10 subtle label between hairlines

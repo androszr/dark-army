@@ -148,7 +148,7 @@ struct CommChatView: View {
             VStack(spacing: 0) {
             refreshLine
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                ChatStack {
                     if bubbles.isEmpty, echoes.isEmpty {
                         if settled { empty } else { loadingRow }
                     }
@@ -162,14 +162,15 @@ struct CommChatView: View {
                     let shownReceipts = receipts
                     if start > 0 {
                         // The button is the manual way; it also loads by
-                        // itself when the reader scrolls up to it (the lazy
-                        // stack builds it only then — never at the foot).
+                        // itself when the reader scrolls up to it
+                        // (`ChatLoadsAtTop`; before iOS 18 the lazy stack
+                        // building it, which it does only then).
                         earlierButton(hidden: start) { showEarlier(all, proxy) }
                             .onAppear {
                                 // One page per scroll: the next button is
                                 // built the moment this page lands, and the
                                 // place-keeping scroll has not yet moved.
-                                if !atBottom, !loadingEarlier {
+                                if !ChatStackRule.eager, !atBottom, !loadingEarlier {
                                     loadingEarlier = true
                                     showEarlier(all, proxy)
                                 }
@@ -210,7 +211,10 @@ struct CommChatView: View {
                     ForEach(client.snapshot.permissions.filter { $0.sessionId == session }) { prompt in
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
-                    Color.clear.frame(height: 1).id(Self.foot)
+                    // The foot holds the space below the last message, so
+                    // its lower edge is the end itself: a `scrollTo` whose
+                    // last frame lands late cannot leave the chat short.
+                    Color.clear.frame(height: 13).id(Self.foot)
                         .onAppear {
                             // Before iOS 18 the foot row is the only signal.
                             if #unavailable(iOS 18) { setAtBottom(true) }
@@ -220,12 +224,18 @@ struct CommChatView: View {
                         }
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(ChatPlaceProbe(keeper: keeper))
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
+            .modifier(ChatLoadsAtTop(hidden: CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                                                 heldFrom: held.from) > 0) {
+                // The top is never the bottom, whichever is heard first.
+                setAtBottom(false)
+                showEarlier(bubbles, proxy)
+            })
             .modifier(ChatFollowsBottom(atBottom: atBottom, keeper: keeper,
                                         changed: setAtBottom) { keepAtEnd() })
             .refreshable {
@@ -442,11 +452,12 @@ struct CommChatView: View {
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy) {
+        keeper.glideUntil = ProcessInfo.processInfo.systemUptime + ChatPlaceKeeper.glide
         Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
             proxy.scrollTo(Self.foot, anchor: .bottom)
         }
-        // The animation aims at estimated row heights and can rest short of
-        // the end: land there once it is over, unless they have left.
+        // The animation can rest short of the end (before iOS 18 it aims at
+        // estimated heights): land there once it is over, unless they left.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { keepAtEnd() }
     }
 
@@ -646,6 +657,8 @@ struct CommChatView: View {
         // The hold moves back with it, and the lazy stack is scrolled to the
         // place: rows it has not built cannot be held.
         held.showEarlier(from: all[max(0, start - CommChat.shownPerPress)].id)
+        // With every row drawn the keeper holds the place exactly.
+        if ChatStackRule.eager { return }
         keeper.release()
         DispatchQueue.main.async {
             proxy.scrollTo(keep, anchor: .top)
@@ -894,6 +907,55 @@ final class ChatHold {
     }
 }
 
+/// The conversation's column. Eager on iOS 18 and later, as the Mac's
+/// `CommChatStack`: a lazy column guesses the height of rows it has not
+/// built, guesses again on every change, and can leave the scroll at the end
+/// of a guess with no message there: an empty dark chat (22 Dec 2026).
+/// Lazy before iOS 18, where the foot row's appearing is the only
+/// at-bottom signal. Keep both branches.
+struct ChatStack<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 18, *) {
+            VStack(alignment: .leading, spacing: 12) { content }
+        } else {
+            LazyVStack(alignment: .leading, spacing: 12) { content }
+        }
+    }
+}
+
+enum ChatStackRule {
+    /// Whether `ChatStack` draws every row of the window.
+    static var eager: Bool {
+        if #available(iOS 18, *) { return true }
+        return false
+    }
+}
+
+/// Scrolled to the top of the drawn window, the next earlier page loads by
+/// itself (iOS 18 and later; before it the lazy button's appearing does it).
+/// The Mac's `CommLoadsAtTop`.
+struct ChatLoadsAtTop: ViewModifier {
+    let hidden: Bool
+    let load: () -> Void
+
+    /// Within this many points of the top counts as at the top.
+    static let slack: CGFloat = 24
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Bool.self) { g in
+                g.contentSize.height > g.containerSize.height && g.contentOffset.y <= Self.slack
+            } action: { was, now in
+                if now, !was, hidden { load() }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// The bottom rule, shared by the chat and a helper's pane: on iOS 18 the
 /// scroll's geometry and `CommChat.bottomStep`; before it the rows' own
 /// appearing stays the signal.
@@ -945,6 +1007,8 @@ struct ChatFollowsBottom: ViewModifier {
                     let quiet = now - keeper.resizedAt > ChatPlaceKeeper.measuring
                     if bottom {
                         arrived()
+                    } else if now < keeper.glideUntil {
+                        break
                     } else if quiet || UIAccessibility.isVoiceOverRunning
                         || new.gap > new.frame {
                         changed(false)
@@ -995,6 +1059,10 @@ final class ChatPlaceKeeper {
     /// lazy stack may still be moving the offset after it.
     var resizedAt: TimeInterval = 0
     static let measuring: TimeInterval = 0.5
+    /// Until when the chat's own scroll to the newest is under way
+    /// (`scrollDown`): its steps are not the reader leaving.
+    var glideUntil: TimeInterval = 0
+    static let glide: TimeInterval = 0.35
     /// Tests: a finger is on the chat, which a hosted test cannot put there.
     var touchedInTest = false
     private var correcting = false
