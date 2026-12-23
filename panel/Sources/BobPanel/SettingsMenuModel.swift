@@ -531,8 +531,8 @@ enum SettingsMenuModel {
             action: "set_board_dispatch", isOn: s.boardDispatch,
             tooltip: "The one switch for Dark Army opening an assistant at all. "
                 + "It covers Start on a board card, which opens that assistant "
-                + "in the project's own terminal, and + TERMINAL on the Agents "
-                + "list, which opens one in a project you pick with no card "
+                + "in the project's own terminal, and the + beside the usage "
+                + "rings (+ Terminal), which opens one in a project you pick with no card "
                 + "behind it. Off means neither button is there at all."))
 
         out.append(toggle(

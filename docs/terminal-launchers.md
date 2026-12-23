@@ -32,7 +32,8 @@ Both launchers need only an enrolled folder: `_known_project_roots()` is
 `enrollment.enrolled_roots()`. `dispatch.guard` still demands an exact, real member and `_enrollment_refusal`
 still runs first: the ledger is the list, not a bypass of the gate.
 
-`open_adhoc_terminal` (+ TERMINAL on the Agents rail) follows the Terminal app
+`open_adhoc_terminal` ("+ Terminal", the small "+" just right of the top
+bar's usage rings) follows the Terminal app
 launcher: with `terminal` chosen it opens a Terminal window in the enrolled
 project's folder, so an assistant can be started in any enrolled project; its launch entry records the receipt pid and is released when a
 session reports that pid (else by the bind window). Under `own` it
