@@ -168,6 +168,7 @@ anonymous `distinct_id`.
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
 | `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
+| `phone_undo_pressed` | Undo stops a press still held on the phone | `action` (`allow` \| `deny` \| `answer` \| `dismiss`) | Do people answer from the first page, and how often do they take an answer back? | live |
 | `phone_retry_pressed` | Retry or Retry now on the phone | `screen`, `refusal` (only a Retry under a refusal) | Where do people hit a failure and retry? | live |
 | `phone_connection_lost` | the Mac stops answering the phone | `door` | How often is the Mac out of reach, at home or away? | live |
 | `phone_connection_restored` | the Mac answers the phone again | `door`, `duration_seconds`, `attempts` | How long is the Mac out of reach? | live |
@@ -372,3 +373,4 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `speed_up_started` | the Chief Agent's `dark_army_speed_up` start is accepted (`docs/speed-up.md`) | `minutes`, `runs` (the lifted limit), `base` (the project's own limit), `budget` (`light` / `half` / `most`), `queued` | When the person asks for a speed-up, how much does it lift the limit and how much work is waiting? | live |
 | `speed_up_ended` | a speed-up's record ends | `why` (`expired` / `stopped` / `empty` / `budget` / `switched_off`), `by` (`chief` / `mac` / `phone` / `person` / `none`), `minutes_used`, `extra_runs`, `planned`, `load_holds` | How does a speed-up usually end, and do the caps bind before it helps? | live |
 | `speed_up_extra_run_started` | a card starts above its project's own limit while sped up | `planned_ahead` (bool), `running` | Does a speed-up put more agents to work, and how many of them were planned ahead? | live |
+| `card_started_above_four` | a card starts in place five or later of its project's own limit (not a speed-up's place) | `place` (5 to 8), `limit` (5 to 8) | When a person picks 6 or 8, are places five and up really used, or do the Mac and the usage limits hold them back? | live |
