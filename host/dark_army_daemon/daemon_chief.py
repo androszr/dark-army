@@ -2433,17 +2433,19 @@ class ChiefMixin:
             if not planned or kind == "planned":
                 marks["unplanned"] = unplanned
             # A STOPped card is never "press now", then or later. A running
-            # goal's finished card is Dark Army's own to merge: its column
-            # stays unmarked for when the goal lets go of it.
+            # goal's finished card is Dark Army's own to merge, and one with a
+            # hand check open waits for the person: its column stays unmarked
+            # for when the goal lets go of it or the check is settled.
             stop = str(card.get("review_verdict") or "") == "stop"
-            goals_own = (column == "done" and not stop
-                         and bool(card.get("goal_merging")))
+            not_yet = (column == "done" and not stop
+                       and bool(card.get("goal_merging")
+                                or str(card.get("manual_steps") or "").strip()))
             finished = (column == "done" and rec.get("column") != "done"
                         and not str(card.get("merge_state") or "")
-                        and not stop and not goals_own)
+                        and not stop and not not_yet)
             if not kind and finished:
                 kind = "finished"
-            if (not finished or kind == "finished") and not goals_own:
+            if (not finished or kind == "finished") and not not_yet:
                 marks["column"] = column
             if not kind:
                 rec.update(marks)
@@ -3801,7 +3803,15 @@ class ChiefMixin:
             asked_now = ([(p["question"], p["options"]) for p in parts]
                          or [(question, options
                               if isinstance(options, (list, tuple)) else ())])
-            if any(chief.merge_question(q, o, titles) for q, o in asked_now):
+            # A STOP, a conflict or a failed check stays the person's, so a
+            # question about such a card is his to file.
+            named = card or self._queue_board_card(str(card_id or "").strip())
+            stopped = (self._merge_stopped(named) if named else
+                       self._merge_card_stopped(session_id, " ".join(
+                           [str(question or ""), str(about or "")]
+                           + [q for q, _ in asked_now])))
+            if not stopped and any(chief.merge_question(q, o, titles)
+                                   for q, o in asked_now):
                 self._count_merge_refused("question")
                 return False, chief.MERGE_ASK_REFUSAL
         question = chief._clip(question, chief.QUOTE_CHARS)
@@ -4302,6 +4312,13 @@ class ChiefMixin:
         return chief.question_owner(words, refused, self._board_titles(),
                                     self._merge_card_stopped(sid, words))
 
+    @staticmethod
+    def _merge_stopped(card: dict) -> bool:
+        """Whether a card has a STOP, a conflict or a failed check."""
+        return (str(card.get("review_verdict") or "") == "stop"
+                or str(card.get("merge_state") or "")
+                in chief._MERGE_STOP_WORDS)
+
     def _merge_card_stopped(self, sid: str, words: str) -> bool:
         """Whether the card a Lead asks about has a STOP, a conflict or a
         failed check: the cards its words name by title, else those it
@@ -4317,9 +4334,7 @@ class ChiefMixin:
             followed = {cid for cid, rec in records.items()
                         if lead and rec.get("tab") == lead[0]}
             named = [c for c in cards if str(c.get("id") or "") in followed]
-        return any(str(c.get("review_verdict") or "") == "stop"
-                   or str(c.get("merge_state") or "")
-                   in chief._MERGE_STOP_WORDS for c in named)
+        return any(self._merge_stopped(c) for c in named)
 
     def _settle_line(self, target: str, words: str, label: str) -> str:
         """The line for a block the Chief Agent settles, counted."""
