@@ -76,10 +76,12 @@ def test_the_dashboard_drops_the_old_boxes():
 
 def test_nothing_is_counted_a_second_way():
     dashboard = _code("DashboardView.swift")
-    assert "needsYouCount" in dashboard
+    assert "press.waitingCount(client)" in dashboard
     assert "PillRule" in dashboard
     needs = _code("NeedsYouView.swift")
-    assert "needsYouCount" in needs
+    assert "press.waitingCount(client)" in needs
+    press = _code("AskPress.swift").split("func waitingCount(", 1)[1].split("\n    }", 1)[0]
+    assert "client.needsYouCount" in press
     # The waiting number is the client's one list, never a second filter.
     assert "snapshot.permissions.count" not in dashboard + needs
 

@@ -147,7 +147,7 @@ struct NeedsYouView: View {
     }
 
     private var topBar: some View {
-        let count = client.needsYouCount
+        let count = press.waitingCount(client)
         let verbs = menu
         return LookTopBar(
             lead: .back { dismiss() }, title: "Needs you",
@@ -460,8 +460,7 @@ private struct InboxSwipeModifier: ViewModifier {
 /// acknowledges and closes a finished agent without opening it. Each is
 /// gated on the same `can_*` flag the agent screen reads and sends the
 /// same action with the same fields; the **question's** answer stays on the
-/// agent screen (a permission verdict is the row's own, below the ask:
-/// `verdictRow`), and an abandoned row's removal is never offered here.
+/// agent screen or the ask's own card (`AskCard`), and an abandoned row's removal is never offered here.
 enum InboxAgentVerb: String, Identifiable, CaseIterable {
     case close, wrapUp, hide, lowPriority, stop, dismissFinished, switchLocal
 

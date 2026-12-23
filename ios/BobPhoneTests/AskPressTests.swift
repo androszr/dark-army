@@ -46,6 +46,13 @@ final class AskPressTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 300_000_000)
     }
 
+    /// Waits for the screen, however slow the machine.
+    private func until(_ met: () -> Bool) async {
+        for _ in 0..<200 where !met() {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
     private func show(questionA: String = "qa", permissions: [String] = []) throws {
         let prompts = permissions.map {
             #"{"request_id":"\#($0)","session_id":"p-\#($0)","tool_name":"Bash","description":"ls"}"#
@@ -227,6 +234,17 @@ final class AskPressTests: XCTestCase {
         XCTAssertFalse(press.isHidden(try item("a"), client: client))
     }
 
+    /// The page never counts an entry its Dismiss has hidden.
+    func testAHiddenEntryIsNotCounted() async throws {
+        try show()
+        let press = press()
+        XCTAssertEqual(press.waitingCount(client), 2)
+        await press.dismiss([try item("a"), try item("b")], client: client)
+        XCTAssertEqual(press.waitingCount(client), 0)
+        press.undoDismiss()
+        XCTAssertEqual(press.waitingCount(client), 2)
+    }
+
     func testDismissAllLeavesThePermissionAsk() throws {
         try show(permissions: ["r1"])
         XCTAssertEqual(PhoneInbox.dismissable(client.decisionItems).map(\.sessionId).sorted(),
@@ -292,16 +310,16 @@ final class AskPressTests: XCTestCase {
         window.rootViewController = nav
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        await wait()
+        await until { nav.interactivePopGestureRecognizer != nil }
         let gesture = try XCTUnwrap(nav.interactivePopGestureRecognizer)
         let system = gesture.delegate
         for _ in 0..<2 {
             let page = UIHostingController(rootView: Color.clear.background(SwipeBackKeeper()))
             nav.pushViewController(page, animated: false)
-            await wait()
+            await until { gesture.delegate is SwipeBackKeeper.Keeper }
             XCTAssertTrue(gesture.delegate is SwipeBackKeeper.Keeper)
             nav.popViewController(animated: false)
-            await wait()
+            await until { gesture.delegate === system }
             XCTAssertTrue(gesture.delegate === system)
         }
     }

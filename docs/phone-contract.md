@@ -1139,7 +1139,8 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   finished cards to decide on. While the Mac is silent the last picture is
   dimmed, with what is being retried and **Try now**. Needs you says the
   same with the same card, on the list and on the empty page, and a silent
-  Mac is never "All clear".
+  Mac is never "All clear". Both pages count what they draw
+  (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
 - **A held notification** (Catch up) whose ask is a permission or a single
   question draws that card at once, its buttons off and "Getting the
   latest…" under the name until the first try ends; a failed try says "This
@@ -1243,8 +1244,8 @@ key. The project choice does not narrow the search.
 **Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
 last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
 section says `available` or carries a reason, so Dark Army starting and a
-damaged store still show the tile and an older Mac with no section hides it,
-here and in the Dashboard's jump grid (`bobphone://flags` lands on a page
+damaged store still show the tile and an older Mac with no section hides it
+(`bobphone://flags` lands on a page
 saying what the Mac lacks). `FlagsView` reads `client.snapshot.flags`, which
 the check-in already carries at the 4 s home and 8 s mailbox cadence, and
 pulling asks `client.refreshNow()`. It draws each switch's `summary`, notes and
