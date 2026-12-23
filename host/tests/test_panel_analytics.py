@@ -25,7 +25,7 @@ USAGE_EVENTS = (
     "setting_changed", "panel_request_failed", "panel_connection_restored",
     "panel_retry_pressed", "card_save_merged",
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
-    "comm_newest_pressed",
+    "comm_newest_pressed", "new_terminal_opened",
     "comm_completion_used", "comm_copy_pressed", "comm_selection_copied",
     "comm_picture_opened",
     "comm_banner_opened",
@@ -124,6 +124,7 @@ VALID = {
     "page_copy_opened": {"place": "chat", "ok": True},
     "page_emails_copied": {"place": "instructions", "count": 3},
     "panel_undo_pressed": {"action": "answer"},
+    "new_terminal_opened": {"place": "top_bar"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}
@@ -421,3 +422,10 @@ def test_the_queue_moves_are_card_verbs_from_the_queue_column():
         props = {"verb": verb, "via": "drop", "column": "queue",
                  "card_source": "owner"}
         assert panel_analytics.admit("card_verb_pressed", props) == props
+
+
+def test_a_new_terminal_open_names_only_where_it_was_pressed():
+    admit = panel_analytics.admit
+    assert admit("new_terminal_opened", {"place": "top_bar"}) == {"place": "top_bar"}
+    assert admit("new_terminal_opened",
+                 {"place": "dark-army", "project": "dark-army"}) == {}

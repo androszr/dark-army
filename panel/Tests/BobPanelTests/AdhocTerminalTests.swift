@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 @testable import BobPanel
 
@@ -72,4 +74,47 @@ final class AdhocTerminalTests: XCTestCase {
     }
 
     // MARK: - the wire
+
+    // MARK: - the bar's "+"
+
+    @MainActor
+    func testTheButtonIsTheBarsSquare() {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: AdhocTerminalButton(open: {}))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(host.fittingSize.width, SettingsButton.hit)
+        XCTAssertEqual(host.fittingSize.height, SettingsButton.hit)
+    }
+
+    @MainActor
+    func testAPressOpensOnce() throws {
+        _ = NSApplication.shared
+        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: enhanced) }
+        var opened = 0
+        let host = NSHostingView(rootView: AdhocTerminalButton(open: { opened += 1 }))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 60, height: 60),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        // Looked for until it is built: a busy machine takes more than one turn.
+        let pressed = PumpWait.until(step: 0.1) {
+            var queue: [AnyObject] = [host]
+            var index = 0
+            while index < queue.count, index < 200 {
+                let element = queue[index]
+                index += 1
+                if element.accessibilityPerformPress?() == true { return true }
+                queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
+            }
+            return false
+        }
+        XCTAssertTrue(pressed)
+        PumpWait.until { opened > 0 }
+        PumpWait.turn(0.1)
+        XCTAssertEqual(opened, 1)
+    }
 }
