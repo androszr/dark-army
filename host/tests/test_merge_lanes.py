@@ -1,0 +1,658 @@
+"""Side-by-side Review & merge: who may start, who lands next, what a landing
+does when it cannot.
+
+The seams are `test_merge_card.py`'s (a real `BoardStore`, a real git
+repository, `dispatch.spawn_local` stubbed). The merge check is the real
+managed landing text; the repository holds a stand-in for
+`tools/landing_check.py` that writes down the main line's tip and exits with
+the code the test set. No test runs a real suite.
+"""
+from __future__ import annotations
+
+import os
+import time
+
+import pytest
+
+from dark_army_daemon import enrollment, merges, project_scripts
+from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
+    _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, daemon, repo)
+from tests.test_review_merge import (  # noqa: F401  (helpers)
+    _SHIP, _SHIP_ONE_WAY, _snap, _stub_close)
+
+STAND_IN = '''\
+import os, subprocess, sys, time
+root = os.environ["DARK_ARMY_ROOT"]
+def git(*a): return subprocess.check_output(["git", "-C", root, *a]).decode()
+def read(name, default=""):
+    path = os.path.join(root, ".dark-army", name)
+    return open(path).read() if os.path.exists(path) else default
+open(os.path.join(root, ".dark-army", "seen"), "a").write(git("rev-parse", "main"))
+if read("sleep"): time.sleep(float(read("sleep")))
+if read("vanish"): os.remove(os.path.join(root, ".dark-army", read("vanish")))
+if read("move"): git("commit", "-q", "--allow-empty", "-m", "moved")
+print("merge check: 1 gate(s) to check")
+print("merge check: host_tests", flush=True)
+code = int(read("exit", "0"))
+if read("only") and not os.path.exists(
+        os.path.join(os.environ["DARK_ARMY_WORKTREE"], read("only"))): code = 0
+if code == 75: print("suite lock: gave up after 15m 0s waiting")
+elif code: print("merge check: host_tests failed (exit %d)" % code)
+sys.exit(code)
+'''
+BODY = "".join(f"line {n}\n" for n in range(30))
+
+
+class Side:
+    def __init__(self, d, store, repo, monkeypatch):
+        self.d, self.store, self.repo = d, store, repo
+        self.monkeypatch = monkeypatch
+        self.opened: list = []
+        self.events: list = []
+        _stub_spawn(d, monkeypatch, repo, self.opened)
+        self.closed = _stub_close(d, monkeypatch)
+        monkeypatch.setattr(d, "_lane_map_sync", lambda root, query: [])
+        real = d._log_card_event
+
+        def log(card, kind, session_id="", **detail):
+            self.events.append((kind, str((card or {}).get("id")), detail))
+            real(card, kind, session_id, **detail)
+
+        monkeypatch.setattr(d, "_log_card_event", log)
+
+    def set(self, name, value=""):
+        path = os.path.join(self.repo, ".dark-army", name)
+        with open(path, "w") as handle:
+            handle.write(str(value))
+
+    def checks(self):
+        path = os.path.join(self.repo, ".dark-army", "seen")
+        if not os.path.exists(path):
+            return []
+        with open(path) as handle:
+            return handle.read().split()
+
+    async def card(self, title, *files, **kw):
+        files = files or (f"{title}.txt",)
+        card = await _done_card(self.d, self.store, self.repo, title,
+                                file=files[0], **kw)
+        path = card["worktree_path"]
+        for rel in files[1:]:
+            with open(os.path.join(path, rel), "w") as handle:
+                handle.write(f"{title}\n")
+        if len(files) > 1:
+            _git(path, "add", ".")
+            _git(path, "commit", "-q", "-m", "more")
+        return self.store.get(card["id"])
+
+    async def press(self, card, sid=None):
+        ok, detail = await self.d.review_merge_card(card["id"])
+        assert ok, detail
+        entry = self.d._consults.get(card["id"])
+        if entry:
+            entry["session_id"] = sid or f"rm-{card['title']}"
+        return detail
+
+    async def ship(self, card, answer=_SHIP):
+        sid = self.d._consults[card["id"]]["session_id"]
+        _msg, detail = await self.d.answer_card_by_session(sid, answer)
+        assert detail == "answered"
+
+    async def flush(self):
+        self.d._review_attempts.clear()  # inside the start cooldown
+        await self.d._flush_review_merge_pending()
+        await _settle(self.d)
+
+    async def flush_line(self):
+        self.d._review_attempts.clear()
+        await self.d._flush_card_press_waiting()
+
+    def landed(self):
+        return [c for k, c, _d in self.events if k == "card_merged"]
+
+    def row(self, card):
+        return self.store.get(card["id"])
+
+    def line(self, card):
+        return _snap(self.d, self.store, card["id"]).get("merge_line", "")
+
+    def reviewing(self, card):
+        return card["id"] in self.d._consults
+
+    def prompt(self):
+        return " ".join(self.opened[-1]["argv"])
+
+
+def _project(repo, monkeypatch, *, own=True, script=True):
+    tools = os.path.join(repo, "tools")
+    os.makedirs(tools, exist_ok=True)
+    with open(os.path.join(tools, "landing_check.py"), "w") as handle:
+        handle.write(STAND_IN)
+    with open(os.path.join(repo, "shared.txt"), "w") as handle:
+        handle.write(BODY)
+    _git(repo, "add", "tools", "shared.txt")
+    _git(repo, "commit", "-q", "-m", "the landing tool")
+    private = os.path.join(repo, ".dark-army")
+    os.makedirs(private, exist_ok=True)
+    with open(os.path.join(private, ".gitignore"), "w") as handle:
+        handle.write("*\n")
+    monkeypatch.setattr(enrollment, "self_root",
+                        lambda: repo if own else "/somewhere/else")
+    if script:
+        assert project_scripts.ensure_landing(repo)
+
+
+@pytest.fixture
+def side(daemon, repo, monkeypatch):
+    d, store = daemon
+    _project(repo, monkeypatch)
+    return Side(d, store, repo, monkeypatch)
+
+
+def _edit_shared(card, line):
+    """A second commit on the card's branch, on one line of `shared.txt`."""
+    path = card["worktree_path"]
+    with open(os.path.join(path, "shared.txt"), "w") as handle:
+        handle.write(BODY.replace(f"line {line}\n", f"line {line} changed\n"))
+    _git(path, "add", ".")
+    _git(path, "commit", "-q", "-m", "shared")
+
+
+async def _two(side, *, related=False):
+    a, b = await side.card("alpha"), await side.card("beta")
+    if related:
+        _edit_shared(a, 2)
+        _edit_shared(b, 25)
+    return side.row(a), side.row(b)
+
+
+async def _both_shipped(side, *, related=False):
+    """Two cards reviewed side by side (when related, the second was pressed
+    after the first had shipped)."""
+    a, b = await _two(side, related=related)
+    await side.press(a)
+    if related:
+        relation = side.d._lane_related_sync
+        side.monkeypatch.setattr(side.d, "_lane_related_sync",
+                                 lambda *a: (False, ""))
+        await side.press(b)
+        side.monkeypatch.setattr(side.d, "_lane_related_sync", relation)
+    else:
+        await side.press(b)
+    await side.ship(a)
+    await side.ship(b)
+    return a, b
+
+
+# -- who may start --
+
+@pytest.mark.asyncio
+async def test_two_unrelated_cards_are_reviewed_side_by_side(side):
+    a, b = await _two(side)
+    await side.press(a)
+    assert "never run the whole host suite" in side.prompt()
+    assert side.line(a) == ""
+    await side.press(b)
+    assert side.reviewing(a) and side.reviewing(b)
+    assert side.line(b) == merges.REVIEW_BESIDE_LINE.format("alpha")
+    assert side.line(a) == merges.REVIEW_BESIDE_LINE.format("beta")
+
+
+@pytest.mark.asyncio
+async def test_a_third_waits_for_a_place(side):
+    a, b = await _two(side)
+    c = await side.card("gamma")
+    await side.press(a)
+    await side.press(b)
+    assert await side.press(c) == merges.REVIEW_MERGE_QUEUED_NOTE
+    assert not side.reviewing(c)
+    assert side.line(c) == merges.REVIEW_WAITING_PLACE_LINE
+    await side.ship(a)
+    await side.flush()
+    await side.flush_line()
+    assert side.reviewing(c)
+
+
+@pytest.mark.asyncio
+async def test_a_related_press_waits_and_names_the_card(side):
+    a, b = await _two(side, related=True)
+    await side.press(a)
+    assert await side.press(b) == merges.REVIEW_MERGE_QUEUED_NOTE
+    assert not side.reviewing(b)
+    assert side.line(b) == merges.REVIEW_WAITING_RELATED_LINE.format("alpha")
+
+
+@pytest.mark.asyncio
+async def test_an_unrelated_card_passes_a_waiting_one(side):
+    a, b = await _two(side, related=True)
+    c = await side.card("gamma")
+    await side.press(a)
+    await side.press(b)
+    await side.press(c)
+    assert side.reviewing(c) and not side.reviewing(b)
+
+
+@pytest.mark.asyncio
+async def test_a_card_related_to_a_waiting_one_never_passes_it(side):
+    a = await side.card("alpha", "one.txt")
+    b = await side.card("beta", "one.txt", "two.txt")
+    c = await side.card("gamma", "two.txt")
+    await side.press(a)
+    await side.press(b)
+    await side.press(c)
+    assert not side.reviewing(b) and not side.reviewing(c)
+    assert side.line(c) == merges.REVIEW_WAITING_RELATED_LINE.format("beta")
+
+
+@pytest.mark.asyncio
+async def test_an_entry_from_the_old_version_holds_the_line_alone(side):
+    a, b = await _two(side)
+    await side.press(a)
+    del side.d._consults[a["id"]]["lanes"]
+    await side.press(b)
+    assert not side.reviewing(b)
+
+
+@pytest.mark.asyncio
+async def test_a_helper_that_vanishes_frees_its_own_lane_only(side):
+    a, b = await _two(side)
+    c = await side.card("gamma")
+    await side.press(a)
+    await side.press(b)
+    await side.press(c)
+    side.d._drop_consult(a["id"], "the helper left without answering")
+    await side.flush_line()
+    assert side.reviewing(b) and side.reviewing(c) and not side.reviewing(a)
+
+
+@pytest.mark.asyncio
+async def test_during_a_landing_the_helpers_start_and_merge_does_not(side):
+    a, b = await _two(side)
+    c = await side.card("gamma")
+    side.d._merging = {a["id"]: {"root": a["root"], "since": time.time(),
+                                 "token": "t", "lanes": True}}
+    assert _snap(side.d, side.store, b["id"])["review_merge_offered"] is True
+    assert _snap(side.d, side.store, b["id"])["merge_offered"] is False
+    assert (await side.d.merge_card(b["id"]))[1] \
+        == merges.PROJECT_MERGING_REFUSAL
+    await side.press(b)
+    assert side.reviewing(b)
+    side.store.record_merge(c["id"], "checks_failed", "red")
+    ok, detail = await side.d.fix_merge_card(c["id"])
+    assert ok, detail
+
+
+# -- who lands next --
+
+@pytest.mark.asyncio
+async def test_cards_land_in_ship_order_one_at_a_time(side):
+    a, b = await _two(side)
+    await side.press(a)
+    await side.press(b)
+    await side.ship(b)
+    await side.ship(a)
+    assert side.line(a) == merges.LANDING_WAITING_LINE.format("2nd")
+    assert side.line(b) == merges.LANDING_WAITING_LINE.format("1st")
+    await side.flush()
+    await side.flush()
+    assert side.landed() == [b["id"], a["id"]]
+    assert len(side.checks()) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_card_others_wait_for_lands_first(side):
+    a, b = await _two(side)
+    other = side.store.create({"title": "later", "project": "bob",
+                               "root": side.repo, "prompt": "go",
+                               "column_name": "backlog"})[0]
+    side.store.update(other["id"], {"blocked_by": b["id"]}, bump=False)
+    await side.press(a)
+    await side.press(b)
+    await side.ship(a)
+    await side.ship(b)
+    await side.flush()
+    await side.flush()
+    assert side.landed() == [b["id"], a["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_terminal_that_will_not_close_does_not_hold_the_next(side):
+    a, b = await _both_shipped(side)
+    side.d._agents_snapshot_cache = {"running": [
+        {"session_id": "rm-alpha", "cwd": a["worktree_path"]}]}
+    await side.flush()
+    assert side.row(b)["merge_state"] == "merged"
+    assert a["id"] in side.d._review_merge_pending
+
+
+@pytest.mark.asyncio
+async def test_a_ship_behind_a_long_landing_does_not_time_out(side):
+    a, b = await _both_shipped(side)
+    side.d._review_merge_pending[b["id"]]["since"] = time.time() - 20 * 60
+    side.d._merging = {a["id"]: {"root": a["root"], "since": time.time(),
+                                 "token": "t"}}
+    await side.flush()
+    assert b["id"] in side.d._review_merge_pending
+    assert side.row(b)["merge_state"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_merge_that_slips_in_leaves_the_ship_in_line(
+        side, monkeypatch):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+
+    async def refused(card_id, expected_tip=None, **kw):
+        return False, merges.PROJECT_MERGING_REFUSAL
+
+    monkeypatch.setattr(side.d, "merge_card", refused)
+    await side.flush()
+    assert a["id"] in side.d._review_merge_pending
+    assert side.d._review_merge_landing == {}
+    assert side.row(a)["merge_state"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_related_card_landed_first_gets_a_second_look(side):
+    a, b = await _both_shipped(side, related=True)
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+    ran = len(side.checks())
+    await side.flush()
+    assert len(side.checks()) == ran          # no test ran
+    assert side.row(b)["merge_state"] == ""   # no stop recorded
+    assert side.reviewing(b)
+    assert "alpha" in side.prompt()
+    assert side.d._consults[b["id"]]["round"] == 1
+    assert side.line(b) == merges.LANDED_FIRST_NOTE.format("alpha")
+
+
+@pytest.mark.asyncio
+async def test_an_unrelated_card_lands_on_the_commit_that_has_both(side):
+    a, b = await _both_shipped(side)
+    await side.flush()
+    await side.flush()
+    assert side.row(b)["merge_state"] == "merged"
+    # Beta's check ran with alpha already in: its merge's first parent.
+    assert side.checks()[-1] == _rev(side.repo, "main^1")
+    assert len(side.checks()) == 2
+    assert os.path.exists(os.path.join(side.repo, "alpha.txt"))
+    assert os.path.exists(os.path.join(side.repo, "beta.txt"))
+
+
+# -- what a landing does when it cannot --
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["red", "lock", "timeout"])
+async def test_main_never_moves_before_the_check_has_passed(
+        side, monkeypatch, how):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    before = _rev(side.repo)
+    if how == "timeout":
+        side.set("sleep", "20")
+        monkeypatch.setattr(merges, "MERGE_CHECK_TIMEOUT_SECONDS", 2.0)
+    else:
+        side.set("exit", 1 if how == "red" else 75)
+    await side.flush()
+    assert _rev(side.repo) == before
+    assert side.checks() == [before]
+    assert side.row(a)["merge_state"] != "merged"
+
+
+@pytest.mark.asyncio
+async def test_a_red_card_gets_its_next_round_and_the_next_card_lands(side):
+    a, b = await _both_shipped(side)
+    side.set("exit", 1)
+    side.set("only", "alpha.txt")     # red for alpha's merge commit alone
+    await side.flush()
+    await side.flush()
+    assert side.row(b)["merge_state"] == "merged"
+    assert side.reviewing(a)
+    assert "host tests" in side.prompt() and ".merge.log" in side.prompt()
+    kinds = [(k, d.get("status"), d.get("reason")) for k, c, d in side.events
+             if c == a["id"] and k.startswith("card_merge")]
+    assert kinds == [("card_merge_check", "failed", None),
+                     ("card_merge_blocked", None, "red")]
+
+
+@pytest.mark.asyncio
+async def test_after_the_third_red_round_the_stop_stands_with_fix(side):
+    a, _b = await _two(side)
+    await side.press(a)
+    side.d._consults[a["id"]]["round"] = merges.REVIEW_MERGE_MAX_ROUNDS - 1
+    await side.ship(a)
+    side.set("exit", 1)
+    await side.flush()
+    assert not side.reviewing(a)
+    assert side.row(a)["merge_state"] == "checks_failed"
+    assert merges.PRESS_AGAIN_SUFFIX in side.line(a)
+
+
+@pytest.mark.asyncio
+async def test_a_busy_queue_three_times_stops_in_words(side):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    side.set("exit", 75)
+    for n in (1, 2):
+        await side.flush()
+        assert side.d._review_merge_pending[a["id"]]["tries"] == n
+        assert side.row(a)["merge_state"] == ""
+    await side.flush()
+    assert side.d._review_merge_pending == {}
+    assert side.row(a)["merge_note"] == merges.LANDING_BUSY_NOTE
+    assert side.row(a)["merge_state"] == "blocked"
+    assert len(side.opened) == 1      # no new review
+
+
+@pytest.mark.asyncio
+async def test_main_moved_during_the_check_lands_again_without_a_review(side):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    side.set("move", "1")
+    await side.flush()
+    assert side.row(a)["merge_state"] == ""
+    assert a["id"] in side.d._review_merge_pending
+    side.set("move", "")
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+    assert len(side.opened) == 1 and len(side.checks()) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_plain_merge_with_a_busy_queue_says_nothing_was_tested(side):
+    a, _b = await _two(side)
+    side.set("exit", 75)
+    before = _rev(side.repo)
+    assert (await side.d.merge_card(a["id"]))[0]
+    await _settle(side.d)
+    assert side.row(a)["merge_note"] == merges.CHECK_UNTESTED_NOTE
+    assert side.row(a)["merge_state"] == "blocked"
+    assert _rev(side.repo) == before
+
+
+@pytest.mark.asyncio
+async def test_the_landing_is_measured(side, caplog):
+    a, _b = await _both_shipped(side)
+    with caplog.at_level("INFO"):
+        await side.flush()
+    merged = next(d for k, c, d in side.events
+                  if k == "card_merged" and c == a["id"])
+    assert merged["beside"] is True and merged["rounds"] == 1
+    assert merged["ready_seconds"] >= 0 and merged["review_seconds"] >= 0
+    check = next(d for k, _c, d in side.events if k == "card_merge_check")
+    assert (check["status"], check["mode"]) == ("passed", "landing")
+    assert "landing timing: card=" in caplog.text
+    assert "check=passed" in caplog.text
+    assert side.d._review_merge_landing == {}
+    assert side.d._review_merge_history[0]["lanes"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_stored_one_way_ship_waits_its_turn_to_land(side):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a, _SHIP_ONE_WAY)
+    side.d._review_merge_pending = {}
+    ok, detail = await side.d.review_merge_card(a["id"])
+    assert ok, detail
+    assert side.d._review_merge_pending[a["id"]]["lanes"] is True
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+
+
+# -- everywhere else, today's line --
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["no script", "edited", "not own"])
+async def test_any_other_project_is_one_at_a_time(
+        daemon, repo, monkeypatch, how):
+    d, store = daemon
+    _project(repo, monkeypatch, own=how != "not own", script=how != "no script")
+    if how == "not own":
+        monkeypatch.setattr(enrollment, "self_root", lambda: repo)
+        project_scripts.ensure_landing(repo)
+        monkeypatch.setattr(enrollment, "self_root", lambda: "/elsewhere")
+    if how == "edited":
+        with open(os.path.join(repo, merges.MERGE_CHECK_SCRIPT), "a") as fh:
+            fh.write("# mine\n")
+    s = Side(d, store, repo, monkeypatch)
+    a, b = await _two(s)
+    await s.press(a)
+    assert "run each of those suites whole" in s.prompt()
+    assert "lanes" not in d._consults[a["id"]]
+    assert await s.press(b) == merges.REVIEW_MERGE_QUEUED_NOTE
+    assert not s.reviewing(b)
+    assert s.line(b) == merges.REVIEW_MERGE_PLACE_LINE.format("1st")
+
+
+# -- no landing check, no landing --
+
+def _break_script(side, how):
+    path = os.path.join(side.repo, project_scripts.MERGE_CHECK_REL)
+    if how == "deleted":
+        os.remove(path)
+    else:
+        with open(path, "a") as handle:
+            handle.write("exit 0\n")
+
+
+def _assert_stopped(side, card, before):
+    assert _rev(side.repo) == before
+    assert side.row(card)["merge_state"] == "blocked"
+    assert side.row(card)["merge_note"] == merges.LANDING_SCRIPT_NOTE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when, how", [
+    ("during_review", "deleted"), ("after_ship", "deleted"),
+    ("after_ship", "edited")])
+async def test_a_missing_landing_check_moves_nothing(side, when, how):
+    a, _b = await _two(side)
+    await side.press(a)
+    before = _rev(side.repo)
+    if when == "during_review":
+        _break_script(side, how)
+    await side.ship(a)
+    if when == "after_ship":
+        _break_script(side, how)
+    await side.flush()
+    _assert_stopped(side, a, before)
+    assert side.checks() == []
+
+
+@pytest.mark.asyncio
+async def test_a_landing_check_deleted_while_it_runs_moves_nothing(side):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    before = _rev(side.repo)
+    side.set("vanish", "merge-check.sh")
+    await side.flush()
+    _assert_stopped(side, a, before)
+    assert len(side.checks()) == 1
+    assert not [k for k, _c, _d in side.events if k == "card_merge_check"]
+
+
+@pytest.mark.asyncio
+async def test_a_plain_merge_still_needs_the_landing_check(side):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    side.d._drop_review_merge_pending(a["id"])   # a lost pending merge
+    saved = side.d._review_merge_state()
+    assert saved["suite_skipped"] == [a["id"]]
+    side.d._review_merge_suite_skipped = {}      # and a restart
+    side.d._restore_review_merge_state(saved)
+    _break_script(side, "deleted")
+    before = _rev(side.repo)
+    assert (await side.d.merge_card(a["id"]))[0]
+    await _settle(side.d)
+    _assert_stopped(side, a, before)
+    # A review under the full orders runs every test, so it may merge.
+    side.d._review_attempts.clear()
+    await side.press(a)
+    assert "never run the whole host suite" not in side.prompt()
+    await side.ship(a)
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+
+
+# -- a second look ends --
+
+@pytest.mark.asyncio
+async def test_a_one_way_ship_found_related_gets_a_second_review(side):
+    a, b = await _two(side, related=True)
+    await side.press(a)
+    relation = side.d._lane_related_sync
+    side.monkeypatch.setattr(side.d, "_lane_related_sync",
+                             lambda *a: (False, ""))
+    await side.press(b)
+    side.monkeypatch.setattr(side.d, "_lane_related_sync", relation)
+    await side.ship(a)
+    await side.ship(b, _SHIP_ONE_WAY)
+    await side.flush()
+    opened = len(side.opened)
+    await side.flush()
+    assert side.reviewing(b)
+    assert len(side.opened) == opened + 1
+    assert side.d._consults[b["id"]]["round"] == 1
+    assert b["id"] not in side.d._review_merge_pending
+
+
+@pytest.mark.asyncio
+async def test_a_refused_second_look_stops_in_words(side):
+    a, b = await _both_shipped(side, related=True)
+    await side.flush()
+
+    async def refused(card_id, round_=0):
+        return False, "No room for it."
+
+    side.monkeypatch.setattr(side.d, "review_merge_card", refused)
+    await side.flush()
+    assert side.row(b)["merge_state"] == "blocked"
+    assert side.row(b)["merge_note"] == \
+        merges.REVIEW_MERGE_REFUSED_NOTE.format("No room for it.")
+
+
+@pytest.mark.asyncio
+async def test_a_wait_that_ended_is_not_counted_again(side, monkeypatch):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    side.d._review_merge_pending[a["id"]]["held_since"] = \
+        time.time() - 20 * 60
+    real = side.d._merge_gate_sync
+
+    def busy_elsewhere(card, **kw):
+        _refusal, *rest = real(card, **kw)
+        return (merges.PROJECT_MERGING_REFUSAL, *rest)
+
+    monkeypatch.setattr(side.d, "_merge_gate_sync", busy_elsewhere)
+    await side.flush()
+    assert "held_since" not in side.d._review_merge_pending[a["id"]]
+    assert side.row(a)["merge_state"] == ""

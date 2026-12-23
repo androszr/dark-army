@@ -181,3 +181,99 @@ def test_the_window_is_read_on_the_reviews_start(world, capsys):
     assert rt.main(world.argv("--last", "1", "--since", _stamp(10))) == 0
     out = capsys.readouterr().out
     assert "bbbbbbbb" in out and "aaaaaaaa" not in out
+
+
+# -- ready to merged (`--landing`) ---------------------------------------------
+
+def _landing_diary(world, minutes, *, checked=True):
+    at = T0.timestamp()
+    for n, wait in enumerate(minutes):
+        card = f"{n:08x}" + "0" * 24
+        lines = []
+        if checked:
+            lines.append({"kind": "card_merge_check", "card_id": card,
+                          "ts": at + n * 600,
+                          "detail": {"status": "passed",
+                                     "duration_seconds": 240}})
+        lines.append({"kind": "card_merged", "card_id": card,
+                      "project": "repo", "ts": at + n * 600 + 1,
+                      "detail": {"ready_seconds": wait * 60}})
+        with open(world.log, "a", encoding="utf-8") as fh:
+            fh.write("".join(json.dumps(x) + "\n" for x in lines))
+
+
+def _landing(world, capsys, *extra):
+    code = rt.main(["--landing", "--checkout", str(world.checkout),
+                    "--event-log", str(world.log), "--last", "4",
+                    *(extra or ("--app-log", str(world.log) + ".none"))])
+    return code, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("minutes, checked, code, word", [
+    ([10, 12, 13, 14], True, 0, "MET (4 of 4)"),
+    ([14, 14, 14, 14], True, 1, "NOT MET"),      # by the median
+    ([5, 6, 7, 60], True, 1, "NOT MET"),         # by the average
+    ([5, 5, 5, 5], False, 1, "NOT MET"),         # no passed check
+    ([5, 5], True, 2, "TOO FEW (2 of 4)"),
+])
+def test_landing_report_answers(tmp_path, capsys, minutes, checked, code, word):
+    world = World(tmp_path)
+    _landing_diary(world, minutes, checked=checked)
+    got, out = _landing(world, capsys)
+    assert got == code
+    assert out.strip().splitlines()[-1] == f"landing timing: {word}" \
+        + ("" if "(" in word else " (4 of 4)")
+
+
+def test_landing_reads_the_apps_log_and_counts_one_merge_once(tmp_path, capsys):
+    import gzip
+    world = World(tmp_path)
+    _landing_diary(world, [10])
+    at = int(T0.timestamp())
+    line = ("x INFO landing timing: card=%s at=%d ready_seconds=%d "
+            "review_seconds=1 landing_seconds=240 check=%s\n")
+    old = tmp_path / "dark-army.log.2026-12-21.gz"
+    with gzip.open(old, "wt") as fh:
+        fh.write(line % ("00000000", at + 2, 600, "passed"))
+        fh.write(line % ("aaaaaaaa", at - 900, 660, "passed"))
+        fh.write(line % ("bbbbbbbb", at - 800, 720, "passed"))
+        fh.write(line % ("cccccccc", at - 700, -1, "passed"))
+    live = tmp_path / "dark-army.log"
+    live.write_text(line % ("dddddddd", at + 900, 780, "passed"))
+    code, out = _landing(world, capsys, "--app-log", str(old),
+                         "--app-log", str(live))
+    assert code == 0
+    assert "median 11.5 min" in out and "average 11.5 min" in out
+    assert "no passed check before them: 0" in out
+
+
+def test_landing_counts_an_unchecked_plain_merge(tmp_path, capsys):
+    world = World(tmp_path)
+    at = int(T0.timestamp())
+    line = ("landing timing: card=%s at=%d ready_seconds=%d review_seconds=-1 "
+            "landing_seconds=1 check=%s\n")
+    # A timed merge with no passed check counts; one with no ready time (an
+    # older merge, or nothing moved) does not.
+    log = tmp_path / "app.log"
+    log.write_text("".join(
+        line % (f"{n:08x}", at + n, 60, "passed") for n in range(4))
+        + line % ("eeeeeeee", at + 9, -1, "none"))
+    code, out = _landing(world, capsys, "--app-log", str(log))
+    assert code == 0 and "no passed check before them: 0" in out
+    with open(log, "a") as fh:
+        fh.write(line % ("ffffffff", at + 10, 60, "none"))
+    code, out = _landing(world, capsys, "--app-log", str(log))
+    assert code == 1 and "no passed check before them: 1" in out
+
+
+def test_landing_with_no_timed_merge_says_too_few(tmp_path, capsys):
+    world = World(tmp_path)
+    with open(world.log, "a", encoding="utf-8") as fh:
+        for n in range(3):
+            fh.write(json.dumps({
+                "kind": "card_merged", "card_id": f"{n}" * 32,
+                "project": "repo", "ts": T0.timestamp() + n,
+                "detail": {}}) + "\n")
+    code, out = _landing(world, capsys)
+    assert code == 2 and "TOO FEW (0 of 4)" in out
+    assert "no passed check before them: 0" in out
