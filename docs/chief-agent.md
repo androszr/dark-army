@@ -680,7 +680,8 @@ named again until it leaves Done or its merge state or verdict changes
 (`chief.latch_pressable`, memory only). A running goal's card is Dark Army's
 to merge: its Lead gets no `finished` milestone for it. "Pressable" is one rule,
 `merges.awaits_press`: in Done, Review & merge offered, no merge recorded, no
-STOP, not a running goal's card. The first look is a baseline, so older
+STOP, no hand check open (the press would record it as not checked; the Lead
+is told once the person settles it), not a running goal's card. The first look is a baseline, so older
 unmerged cards are not swept up. He does not press it himself.
 
 **Holding.** He may hold a card for a stated reason: order of work, a restart
@@ -717,14 +718,15 @@ to "except" or "but" is not a denial. A Lead's `finished` milestone never goes
 out for a card whose review said STOP.
 
 **His own filing.** A question or a part that asks whether to merge is
-refused (`chief.MERGE_ASK_REFUSAL`). A ready `merge` needs the person's words
+refused (`chief.MERGE_ASK_REFUSAL`), unless the card it names (by `card_id` or
+title) has a STOP, a conflict or a failed check. A ready `merge` needs the person's words
 in `persons_word` (`chief.READY_MERGE_WORD_REFUSAL` without them), checked for
 being there, never stored, logged or sent. A refusal stores nothing.
 
 **The digest.** While he runs, a pressable card leaves *Needs your call* and
 is listed under *Underway* as waiting for him to have it merged. A STOP,
 conflict, failed check, open hand check or filed ready merge stays where it
-was. With him closed the digest reads as before. The Tally is unchanged.
+was; the chat's work card reads the same way. With him closed the digest reads as before. The Tally is unchanged.
 
 **An open chat.** His brief is fixed at launch, so the rule also travels in
 the briefing head (`chief.MERGE_RULE`, which outranks an older brief), the

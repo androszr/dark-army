@@ -60,6 +60,8 @@ async def _finish(d, monkeypatch, coordinated=True, **done):
     (_done(merge_state="merged"), False),
     (_done(merge_state="queued"), False),
     (_done(goal_merging=True), False),
+    (_done(manual_steps="1. Open the page."), False),
+    (_done(manual_steps="  "), True),
     (_done(review_merge_offered=False), False),
     (_card(column="in_progress", review_merge_offered=True), False),
     ({}, False),
@@ -345,6 +347,28 @@ def test_he_cannot_file_a_merge_question(daemon, monkeypatch, kw):
     assert ("chief_merge_ask_refused", {"how": "question"}) in events
 
 
+@pytest.mark.parametrize("state", [
+    {"review_verdict": "stop"}, {"merge_state": "conflict"},
+    {"merge_state": "checks_failed"},
+])
+@pytest.mark.parametrize("by_id", [True, False])
+def test_he_may_ask_about_a_card_whose_merge_was_stopped(
+        daemon, monkeypatch, state, by_id):
+    d, _ = daemon
+    _as_bob(d, monkeypatch)
+    d._board_state = {"cards": [
+        _done(title="Reset the live waveform", **state),
+        _done("c2", title="Another finished card")]}
+    kw = ({"question": "Should I merge it?", "card_id": "c1"} if by_id else
+          {"question": "Should I merge Reset the live waveform?"})
+    ok, detail = d.chief_queue_file(
+        "bob", kw.pop("question"),
+        options=[{"label": "Review & merge"}, {"label": "Hold"}], **kw)
+    assert ok, detail
+    got = d.chief_queue_file("bob", "Should I merge this one?", card_id="c2")
+    assert got == (False, chief.MERGE_ASK_REFUSAL)
+
+
 def test_a_ready_merge_needs_their_words_and_is_accepted_after(
         daemon, monkeypatch):
     d, _ = daemon
@@ -599,6 +623,39 @@ async def test_a_goals_card_is_not_the_leads_to_press(daemon, monkeypatch):
     assert queued == []
 
 
+@pytest.mark.asyncio
+async def test_an_open_hand_check_waits_for_the_person_then_is_pressed(
+        daemon, monkeypatch):
+    """The press would record the check as not checked, so nobody is told to
+    press until the person has settled it."""
+    d, _ = daemon
+    _, _, queued = await _finish(d, monkeypatch, manual_steps="1. Look.")
+    assert queued == []
+    d._board_state = {"cards": [_done(manual_steps="")]}
+    await d._chief_pass(time.time() + 20)
+    assert ["press Review & merge" in " ".join(text.split())
+            for _tab, text in queued] == [True]
+
+
+def test_an_unfollowed_card_is_named_once_its_hand_check_is_settled():
+    before = chief.card_marks([_card(column="in_progress")])
+    held = chief.latch_pressable(before, _marks(manual_steps="1. Look."))
+    assert not any(chief.UNFOLLOWED_WORDS in ln
+                   for ln in chief.diff(before, held, {}, {})[0])
+    after = chief.latch_pressable(held, _marks())
+    assert chief.diff(held, after, {}, {})[0] == [
+        f"{chief.READY_HEAD}Card c1 (p) \u2014 {chief.UNFOLLOWED_WORDS}"]
+
+
+def test_the_work_card_agrees_with_the_digest(daemon, monkeypatch):
+    d, _ = daemon
+    d._board_state = {"cards": [_done()]}
+    d._agents_snapshot_cache = {}
+    for sid, needs in (("", 1), ("bob", 0)):
+        monkeypatch.setattr(d, "_chief_session_id", lambda sid=sid: sid)
+        assert len(d._work_facts()["needs"]) == needs
+
+
 # --- ordinary Lead wording ---------------------------------------------------
 
 _WORK_DONE = (
@@ -700,6 +757,14 @@ def test_a_card_that_is_not_finished_stays_with_the_person(name):
     "The reviewer found a serious bug.",
     "The card has a security hole.",
     "The hand check is still open.",
+    "The person asked to try this one before it is merged.",
+    "You asked to test it yourself first.",
+    "You wanted to try it before it goes in.",
+    "Please try it on your phone before I merge.",
+    "Please check it on your phone before merging.",
+    "The merge needs your approval.",
+    "This needs your sign-off before merging.",
+    "Merging is waiting on your approval.",
 ])
 def test_a_strong_sign_above_the_block_stays_with_the_person(report):
     for marker in (chief.ASK_MARKER, chief.SETTLE_MARKER):

@@ -88,12 +88,15 @@ MERGE_ASK_REFUSAL = (
     "Review & merge is yours to decide, not a question for the person. Hand "
     "the card to a Lead with dark_army_delegate, or hold it and tell the "
     "person why in one line. If they asked to see it first, file it with "
-    "ready 'merge', card_id and their words in persons_word.")
+    "ready 'merge', card_id and their words in persons_word. If its review "
+    "said STOP, or it has a conflict or a failed check, file the question "
+    "again with its card_id.")
 #: Why a ready merge without the person's words is turned away.
 READY_MERGE_WORD_REFUSAL = (
     "a ready merge is only for a card the person asked to see before it "
     "merges: quote their words in persons_word. Otherwise hand the card to a "
-    "Lead for Review & merge, or hold it.")
+    "Lead for Review & merge, or hold it. If your tool has no persons_word, "
+    "tell the person this chat must be closed and opened once.")
 
 #: What a briefing says of a finished card no Lead follows, and the head of
 #: the line when it becomes pressable after it finished.
@@ -1369,6 +1372,13 @@ _REPORT_STOP_RE = re.compile(
     r"|\b(?:you|the\s+person|they)\b[^.?!\n]{0,20}\b(?:ask\w*|said|says|told|"
     r"want\w*|wish\w*)\b[^.?!\n]{0,60}\b(?:see|look|check|view|show|hold|"
     r"wait)\w*"
+    # Asked to try it themselves, or a word of theirs still wanted.
+    r"|\b(?:you|the\s+person|they)\s+(?:have\s+|had\s+)?(?:asked|want(?:s|ed)?|"
+    r"wish(?:es|ed)?)\s+to\s+(?:try|test)\b"
+    r"|\bplease\s+(?:try|test|check|look|see)\b[^.?!\n]{0,40}\bbefore\b"
+    r"[^.?!\n]{0,20}\bmerg\w*"
+    r"|\b(?:needs?|requires?|wait(?:s|ing)?\s+(?:for|on))\s+(?:your|the\s+"
+    r"person['\u2019]s)\s+(?:approval|sign[- ]?off|go[- ]ahead|ok(?:ay)?)\b"
     r"|\b(?:see|look\s+at|show\s+(?:you|them|me))\b[^.?!\n]{0,20}\bfirst\b"
     r"|\bon\s+hold\b|\b(?:told|asked)\b[^.?!\n]{0,30}\bhold\b"
     r"|\bhold\s+the\s+merge\b"
