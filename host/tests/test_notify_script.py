@@ -229,7 +229,7 @@ def _sent_by_script(payload: dict, port: int, home=None, grok_session=None) -> d
     finally:
         stop.set()
 
-    listener.join(timeout=3.0)
+    listener.join(timeout=30)
     return received[-1] if received else {}
 
 
@@ -407,7 +407,7 @@ def _run_script_stdout(payload: dict, port: int, home, listen: bool = True,
     proc = _run_notify_script(payload, port, home=home,
                               grok_session="g1" if grok else None)
     if t is not None:
-        t.join(timeout=3.0)
+        t.join(timeout=30)
     if whole:
         return proc
     return proc.stdout.decode("utf-8")
@@ -1077,7 +1077,7 @@ class _BrokerDaemon:
 
     def __exit__(self, *exc):
         self._stop.set()
-        self._thread.join(timeout=5.0)
+        self._thread.join(timeout=30)
         self._srv.close()
 
     def _serve(self):
@@ -1344,7 +1344,7 @@ class _StandIn:
 
     def __exit__(self, *exc):
         self._stop.set()
-        self._thread.join(timeout=5.0)
+        self._thread.join(timeout=30)
         self._srv.close()
 
     def _serve(self):

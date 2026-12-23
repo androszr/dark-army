@@ -835,6 +835,10 @@ class ReviewVerbsMixin:
                     changed = True
                     if finished:
                         state = "done"
+                        if rec.get("mode") == branch_merges.MODE:
+                            # A branch with no card landed: the running app
+                            # may be behind it (`daemon_rebuild`).
+                            self._standing_merge_landed()
             if state in review_run.LIVE_STATES and (
                     fact is None or (isinstance(fact, tuple) and fact[0])):
                 if self._review_set(run_id, expect_state=state,

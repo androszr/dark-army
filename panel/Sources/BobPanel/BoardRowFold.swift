@@ -1,8 +1,8 @@
 import Foundation
 
-/// Which of the board's four rows are folded, as one pure rule.
+/// Which of the board's five rows are folded, as one pure rule.
 ///
-/// The board is four stacked rows — Prep, Backlog, In progress, Done — and
+/// The board is five stacked rows — Prep, Backlog, Queue, In progress, Done — and
 /// each folds to its heading line. What is remembered is **not** the folded
 /// set but the rows whose state *differs from the default* (`flipped`): an
 /// absent record means the defaults (Done folded, the rest open), and a
@@ -22,8 +22,9 @@ import Foundation
 /// bottom of its `BoardView.swift` (`host/tests/test_board_rows.py` pins
 /// the two equal), and the phone has no `BoardColumn`.
 enum BoardRowFold {
-    /// The four rows, top to bottom. The column ids the daemon speaks.
-    static let rows = ["prep", "backlog", "in_progress", "done"]
+    /// The five rows, top to bottom: the column ids the daemon speaks, and
+    /// `queue`, a view of the queued cards that is never sent as one.
+    static let rows = ["prep", "backlog", "queue", "in_progress", "done"]
 
     /// Done starts folded; the three working rows start open.
     static func defaultFolded(_ id: String) -> Bool {

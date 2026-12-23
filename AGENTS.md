@@ -55,10 +55,8 @@ Roles live in `.codex`; `config.toml` is per-machine, from `config.example.toml`
 
 ## Tests
 
-```bash
-cd host && .venv/bin/pytest -q
-cd panel && swift test
-```
+Run them as `CLAUDE.md`, *Build and test*, writes them: the covering files
+while you fix, then the whole suite once, through the queue, on eight workers.
 
 The suite is expected green. If a test fails and you did not cause it, report
 it rather than working around it; inside a `/buildidea` run `gate.sh classify`

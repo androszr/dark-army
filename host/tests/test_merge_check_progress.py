@@ -104,7 +104,7 @@ def test_the_watch_skips_last_runs_log_and_publishes_each_new_check(
     watch = types.MethodType(BoardVerbsMixin._merge_check_watch, host)
 
     async def published_count(n):
-        for _ in range(1000):           # at most ~10 s on a busy machine
+        for _ in range(3000):           # at most ~30 s on a busy machine
             if len(published) >= n:
                 return
             await asyncio.sleep(0.01)

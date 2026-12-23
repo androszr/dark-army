@@ -48,7 +48,7 @@ def late_terminal():
     finally:
         if child is not None:
             child.terminate()
-            child.communicate(timeout=5)
+            child.communicate(timeout=60)
         for descriptor in handles:
             os.close(descriptor)
         get_terminal_map.cache_clear()

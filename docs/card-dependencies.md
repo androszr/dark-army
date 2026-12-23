@@ -156,6 +156,12 @@ through `board_queue.eligible`, dropping the held ones
 the 23 Aug deadlock argument one rung on. Among eligible cards the order is
 `queue_key`, unchanged.
 
+`board_queue.line_order` is that order as one list (ready scouts, ready code,
+then the held) and the drain reads it. The snapshot publishes it per card as
+`queue_place`, `queue_ready` and `queue_wait` (`Waits for "A"`), with
+`queue_lines` per project (`docs/panel-window-contract.md`, *The Queue
+column*); a second START on a held card answers with what it waits for.
+
 **Limits stand.** `MAX_QUEUED_PER_PROJECT` (20) is refused at the store: a
 press on a full queue answers "`<project>` already has 20 cards queued" and the
 card keeps no `queue_state`. `start_project` queues a held card and counts it as queued.

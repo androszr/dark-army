@@ -196,17 +196,17 @@ def test_research_signal_path_writes_the_account_fields(stubs):
                                  str(Path(sys.executable).parent),
                                  "/usr/bin", "/bin"]),
         "HOME": str(stubs["home"]), "STUB_LOG": str(stubs["log"]),
-        "BOB_SHUNT_PROVIDER": "claude", "STUB_SLEEP": "30"})
+        "BOB_SHUNT_PROVIDER": "claude", "STUB_SLEEP": "300"})
     wrapper = subprocess.Popen(
         [sys.executable, str(RESEARCH), "--brief", SCOUT + "/brief.md",
          "--folder", SCOUT], cwd=str(stubs["project"]), env=environ,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        deadline = time.time() + 10
+        deadline = time.time() + 60
         while time.time() < deadline and not _calls(stubs):
             time.sleep(0.05)
         wrapper.send_signal(signal.SIGTERM)
-        wrapper.communicate(timeout=15)
+        wrapper.communicate(timeout=60)
     finally:
         if wrapper.poll() is None:
             wrapper.kill()

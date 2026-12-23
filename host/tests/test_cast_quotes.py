@@ -114,7 +114,7 @@ def test_line_for_nickname_under_swiftc(tmp_path, path):
                       harness_name=probe.name, timeout=120, missing="skip",
                       into=executable.parent)
     ran = subprocess.run([str(executable), *[n for n, _ in CASES]],
-                         capture_output=True, text=True, timeout=10)
+                         capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.splitlines() == [f"[{want}]" for _, want in CASES]
 

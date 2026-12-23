@@ -1492,7 +1492,12 @@ HANDOFF_TOOL = {
         "card out of the start queue; it waits in Backlog). deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
         "rebuild (rebuild, install and restart Dark Army) need persons_word, "
-        "the person's words quoted. enroll / unenroll take root. setting "
+        "the person's words quoted. rebuild alone also takes "
+        "standing_decision true in place of them, when the Chief Agent "
+        "decided it: that is his standing decision, given by the person on "
+        "22 Dec 2026, so ask nobody and never make up a quote. It is "
+        "accepted, not done: Dark Army rebuilds and restarts at a quiet "
+        "moment and tells him. enroll / unenroll take root. setting "
         "takes row (the id in brackets from GET /api/settings-list) and on "
         "for a switch; rows on the Security and Devices pages need "
         "persons_word too. delete_done (deletes one project's finished "
@@ -1532,6 +1537,10 @@ HANDOFF_TOOL = {
             "persons_word": {"type": "string", "maxLength": 300,
                              "description": "The person's words that asked "
                                             "for this, quoted."},
+            "standing_decision": {
+                "type": "boolean",
+                "description": "For rebuild only: the Chief Agent's own "
+                               "decision, with no quoted word."},
         },
         "required": ["action"],
     },
@@ -3147,7 +3156,7 @@ class ChannelServer:
                                      is_error=True)
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
-                "expected_count", "expected_token")
+                "expected_count", "expected_token", "standing_decision")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         picks = args.get("picks")
@@ -3175,6 +3184,11 @@ class ChannelServer:
                 is_error=True)
         title = str(reply.get("title") or "").strip()
         where = f" ({title})" if title else ""
+        if action == "rebuild" and passed.get("standing_decision") is True \
+                and not str(passed.get("persons_word") or "").strip():
+            # Accepted, not done: the detail says so itself.
+            return self._tool_result(
+                f"{reply.get('detail')} Tell the Chief Agent in one line.")
         return self._tool_result(
             f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
             "the Chief Agent in one line.")

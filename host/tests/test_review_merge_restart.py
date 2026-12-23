@@ -11,10 +11,10 @@ import json
 
 import pytest
 
-from dark_army_daemon import paths
+from dark_army_daemon import merges, paths
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, _stub_spawn, _template_repo, daemon, repo)
-from tests.test_review_merge import _SHIP, _stub_close
+    _done_card, _settle, _stub_spawn, _template_repo, daemon, repo)
+from tests.test_review_merge import _SHIP, _gone, _sitting, _stub_close
 
 
 def _forget(d):
@@ -168,3 +168,112 @@ async def test_a_one_way_ship_pending_merge_survives_a_restart(
     finally:
         reopened.close()
         store.connect()  # the fixture closes it again
+
+
+# -- the merge line held for a Rebuild & restart --------------------------------
+
+def _hold(d):
+    d._rb_phase = "building"
+    d._standing_hold_sync()
+
+
+def _release(d):
+    d._rb_phase = ""
+    d._standing_hold_sync()
+
+
+@pytest.mark.asyncio
+async def test_waiting_presses_and_a_held_merge_come_back_in_order(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    cards = [await _done_card(d, store, repo, f"c{n}", file=f"{n}.txt")
+             for n in range(4)]
+    d._rb_phase = "waiting"
+    for card in cards[:3]:
+        ok, detail = await d.review_merge_card(card["id"])
+        assert ok and detail == merges.REVIEW_MERGE_QUEUED_NOTE
+    assert opened == []
+    _hold(d)
+    ok, detail = await d.merge_card(cards[3]["id"])
+    assert (ok, detail) == (True, merges.HELD_FOR_RESTART_NOTE)
+    assert d._merge_line(store.get(cards[3]["id"])) \
+        == merges.HELD_FOR_RESTART_LINE
+    line = [c["id"] for c in cards[:3]]
+    assert d._review_merge_line() == line
+    since = {k: v["since"] for k, v in d._card_press_waiting.items()}
+    await d._flush_card_press_waiting()
+    assert opened == [] and len(d._card_press_waiting) == 4
+    await d._save_review_merge_state()
+    _forget(d)
+    d._rb_phase = ""
+    d._rb_held_since = None
+    d._restore_review_merge_state()
+    assert d._review_merge_line() == line
+    assert {k: v["since"] for k, v in d._card_press_waiting.items()} == since
+    await d._flush_card_press_waiting()
+    await _settle(d)
+    assert store.get(cards[3]["id"])["merge_state"] == "merged"
+    assert len(opened) == 1
+    assert d._consults[cards[0]["id"]]["purpose"] == "review_merge"
+
+
+@pytest.mark.asyncio
+async def test_two_held_merges_both_land(daemon, repo, monkeypatch):
+    d, store = daemon
+    a = await _done_card(d, store, repo, "a", file="a.txt")
+    b = await _done_card(d, store, repo, "b", file="b.txt")
+    _hold(d)
+    for card in (a, b):
+        assert (await d.merge_card(card["id"]))[0]
+    _release(d)
+    await d._flush_card_press_waiting()
+    await _settle(d)
+    await d._flush_card_press_waiting()
+    await _settle(d)
+    assert store.get(a["id"])["merge_state"] == "merged"
+    assert store.get(b["id"])["merge_state"] == "merged"
+    assert not d._card_press_waiting
+
+
+@pytest.mark.asyncio
+async def test_no_ship_times_out_because_of_the_hold(daemon, repo,
+                                                     monkeypatch):
+    d, store = daemon
+    now = [1_000_000.0]
+    monkeypatch.setattr(d, "_standing_now", lambda: now[0])
+    monkeypatch.setattr("time.time", lambda: now[0])
+    card = await _done_card(d, store, repo)
+    d._review_merge_pending = {card["id"]: {"tip": "x", "since": now[0]}}
+    d._card_press_waiting = {"c": {"verb": "merge", "tip": "",
+                                   "since": 5.0, "held_since": 5.0}}
+    _hold(d)
+    now[0] += merges.REVIEW_MERGE_WAIT_SECONDS + 100
+    await d._flush_review_merge_pending()
+    assert card["id"] in d._review_merge_pending
+    _release(d)
+    assert d._review_merge_pending[card["id"]]["since"] == now[0]
+    assert d._card_press_waiting["c"]["held_since"] == now[0]
+    assert d._card_press_waiting["c"]["since"] == 5.0
+
+
+@pytest.mark.asyncio
+async def test_a_held_merge_with_the_assistant_open_stays_held(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    _stub_close(d, monkeypatch)
+    a = await _done_card(d, store, repo, "a", file="a.txt")
+    b = await _done_card(d, store, repo, "b", file="b.txt")
+    _hold(d)
+    assert (await d.merge_card(a["id"]))[0]
+    b = _sitting(d, store, b)
+    assert (await d.merge_card(b["id"]))[0]
+    assert d._card_press_waiting[b["id"]]["why"] == "restart"
+    _gone(d, store, b)
+    _release(d)
+    for _ in range(3):
+        await d._flush_card_press_waiting()
+        await _settle(d)
+    assert store.get(a["id"])["merge_state"] == "merged"
+    assert store.get(b["id"])["merge_state"] == "merged"

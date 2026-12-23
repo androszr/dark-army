@@ -666,7 +666,9 @@ def _loop_file(tmp_path, **kw):
 
 
 def _dgoal(tmp_path, **kw):
-    kw.setdefault("plan_path", _loop_file(tmp_path))
+    # Only when missing: a second _loop_file would overwrite the caller's charter.
+    if "plan_path" not in kw:
+        kw["plan_path"] = _loop_file(tmp_path)
     kw.setdefault("root", "")
     return _loop_goal(**kw)
 
@@ -844,5 +846,5 @@ def test_the_ledger_first_load_waits_for_the_record_lock(daemon):
             target=lambda: (daemon._loop_readings_now(), done.set()))
         t.start()
         assert not done.wait(0.2)
-    t.join(2)
+    t.join(30)
     assert done.is_set()

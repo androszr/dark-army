@@ -911,6 +911,13 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// Empty is an **older daemon**, not a card with no reason: the fallback
     /// is a plain queued line. See `queuedLine(autostart:)`.
     var queueReason = ""
+    /// The daemon's place for a queued card (1 = next, per project), whether
+    /// it can start, and the words for why it cannot (`board_queue
+    /// .line_order`). Nil and empty on every other card, and from a daemon
+    /// that predates the Queue column.
+    var queuePlace: Int?
+    var queueReady: Bool?
+    var queueWait = ""
     /// What somebody still has to check by hand, in the words the session that
     /// did the work wrote. Non-empty **is** the flag — there is no separate
     /// boolean, because a flag and a note are two things that can disagree and
@@ -1330,6 +1337,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case queuedAt = "queued_at"
         case queueRank = "queue_rank"
         case queueReason = "queue_reason"
+        case queuePlace = "queue_place"
+        case queueReady = "queue_ready"
+        case queueWait = "queue_wait"
         case workActive = "work_active"
         case runActive = "run_active"
         case beingWorked = "being_worked"
@@ -1467,6 +1477,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // Same trap, same answer: `""` means the daemon predates the field,
         // and `queuedLine(autostart:)`'s plain fallback stands in for it.
         queueReason = c.value(.queueReason, "")
+        queuePlace = c.maybe(.queuePlace)
+        queueReady = c.maybe(.queueReady)
+        queueWait = c.value(.queueWait, "")
         workActive = c.value(.workActive, true)
         // `maybe` with a fallback to the field just decoded, never
         // `value(.runActive, true)`: on a daemon that predates the split the
@@ -1954,6 +1967,10 @@ struct Board: Decodable, Equatable {
     /// false, so the *Run with a partner* switch is drawn absent rather than
     /// present and refused.
     var partnerSupported = false
+    /// The Queue column's heading figures, one per project, and the marker
+    /// that this daemon publishes places at all.
+    var queueLines: [QueueLine] = []
+    var queueColumnSupported = false
     var counts: [String: Int] = [:]
     /// `counts` over the projects with an open window only (`open_counts`).
     /// Nil when absent; empty means "no window is open — count everything".
@@ -2116,13 +2133,13 @@ struct Board: Decodable, Equatable {
         }
     }
 
-    /// This project's queue, in the order the daemon's drain obeys — the
-    /// coalesced key (`queueRank ?? queuedAt ?? 0`, then id), derived here
-    /// rather than sent, so no per-tick position exists on the wire to
-    /// defeat the quiet-frame floor.
+    /// This project's queue, in the order the daemon's drain obeys: the
+    /// published `queue_place`, and from a daemon without it the coalesced
+    /// key (`queueRank ?? queuedAt ?? 0`, then id).
     func queued(in project: String) -> [BoardCard] {
         cards.filter { $0.isQueued && $0.project == project }
             .sorted { a, b in
+                if let p = a.queuePlace, let q = b.queuePlace, p != q { return p < q }
                 let x = a.queueRank ?? a.queuedAt ?? 0
                 let y = b.queueRank ?? b.queuedAt ?? 0
                 return x == y ? a.id < b.id : x < y
@@ -2352,6 +2369,8 @@ struct Board: Decodable, Equatable {
         case epicRegroup = "epic_regroup"
         case startEpicSupported = "start_epic_supported"
         case partnerSupported = "partner_supported"
+        case queueLines = "queue_lines"
+        case queueColumnSupported = "queue_column_supported"
     }
 
     init(from decoder: Decoder) throws {
@@ -2366,6 +2385,8 @@ struct Board: Decodable, Equatable {
         epicRegroup = c.value(.epicRegroup, EpicRegroupStatus())
         startEpicSupported = c.value(.startEpicSupported, false)
         partnerSupported = c.value(.partnerSupported, false)
+        queueLines = c.value(.queueLines, [])
+        queueColumnSupported = c.value(.queueColumnSupported, false)
         counts = c.value(.counts, [:])
         openCounts = c.maybe(.openCounts)
         doneClearToken = c.value(.doneClearToken, "")
@@ -2403,6 +2424,43 @@ struct Board: Decodable, Equatable {
     }
 
     init() {}
+}
+
+/// One project's queue in figures: how many are queued of the limit, and how
+/// many of its places are taken (the count the drain compares, which can be
+/// above what In progress draws).
+struct QueueLine: Decodable, Equatable {
+    var project = ""
+    var root = ""
+    var queued = 0
+    var queueLimit = 0
+    var taken = 0
+    var places = 0
+
+    enum CodingKeys: String, CodingKey {
+        case project, root, queued, taken, places
+        case queueLimit = "queue_limit"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        project = c.value(.project, "")
+        root = c.value(.root, "")
+        queued = c.value(.queued, 0)
+        queueLimit = c.value(.queueLimit, 0)
+        taken = c.value(.taken, 0)
+        places = c.value(.places, 0)
+    }
+
+    init(project: String = "", root: String = "", queued: Int = 0,
+         queueLimit: Int = 0, taken: Int = 0, places: Int = 0) {
+        self.project = project
+        self.root = root
+        self.queued = queued
+        self.queueLimit = queueLimit
+        self.taken = taken
+        self.places = places
+    }
 }
 
 /// One project's speed-up (`docs/speed-up.md`): more agents at once for a

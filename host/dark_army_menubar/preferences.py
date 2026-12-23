@@ -92,6 +92,10 @@ DEFAULTS = {
     # waits for the reset the harness itself named, and it gives up after a
     # few tries — the session then waits for its person as it always did.
     "limit_resume": True,
+    # The Chief Agent may have Dark Army rebuilt and restarted once meaningful
+    # work is merged (daemon_rebuild.py). On by default: the person said yes;
+    # only they can change it.
+    "chief_rebuilds": True,
     # Learned command facts (repo_facts.py): a spelling that failed "not found"
     # and then a working variant, seen in three separate sessions, is told to
     # new sessions in that project at their start. Only the commands agents

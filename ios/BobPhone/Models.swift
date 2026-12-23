@@ -1451,9 +1451,13 @@ struct StateAnswer: Decodable {
     /// One fingerprint per section of the picture this answer describes,
     /// quoted back as `sections` on the next poll. Empty against an older Mac.
     var sectionDigests: [String: String] = [:]
+    /// The Mac's own time on this answer, the short one included
+    /// (`PictureOrder`). `0` from a Mac that sends none.
+    var generatedAt: Double = 0
 
     enum CodingKeys: String, CodingKey {
         case unchanged
+        case generatedAt = "generated_at"
         case stateDigest = "state_digest"
         case sectionsUnchanged = "sections_unchanged"
         case sectionDigests = "section_digests"
@@ -1465,6 +1469,7 @@ struct StateAnswer: Decodable {
         stateDigest = c.value(.stateDigest, "")
         sectionsUnchanged = c.value(.sectionsUnchanged, [])
         sectionDigests = c.value(.sectionDigests, [:])
+        generatedAt = c.value(.generatedAt, 0)
     }
 
     init() {}
@@ -2416,6 +2421,42 @@ struct DoneScope: Decodable, Equatable, Identifiable {
     }
 }
 
+/// One project's queue in figures: how many are queued of the limit and how
+/// many of its places are taken. Copied from the panel's `QueueLine`.
+struct QueueLine: Decodable, Equatable {
+    var project = ""
+    var root = ""
+    var queued = 0
+    var queueLimit = 0
+    var taken = 0
+    var places = 0
+
+    enum CodingKeys: String, CodingKey {
+        case project, root, queued, taken, places
+        case queueLimit = "queue_limit"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        project = c.value(.project, "")
+        root = c.value(.root, "")
+        queued = c.value(.queued, 0)
+        queueLimit = c.value(.queueLimit, 0)
+        taken = c.value(.taken, 0)
+        places = c.value(.places, 0)
+    }
+
+    init(project: String = "", root: String = "", queued: Int = 0,
+         queueLimit: Int = 0, taken: Int = 0, places: Int = 0) {
+        self.project = project
+        self.root = root
+        self.queued = queued
+        self.queueLimit = queueLimit
+        self.taken = taken
+        self.places = places
+    }
+}
+
 struct Board: Decodable {
     /// The phone carries no finished clock; id keeps this list stable.
     var needsYouCards: [BoardCard] {
@@ -2529,6 +2570,11 @@ struct Board: Decodable {
     /// inside the sealed reply, so the controls are absent rather than
     /// present and silently doing nothing.
     var queueWritable = false
+    /// The Queue row's heading figures, one per project, and the marker that
+    /// this Mac publishes places at all; an older one sends neither, and the
+    /// board draws as it did.
+    var queueLines: [QueueLine] = []
+    var queueColumnSupported = false
     /// Whether this Mac has anybody who can store a preference — the
     /// menu-bar app. False on a headless daemon, which is exactly when the
     /// write would be refused, so the switch and picker are absent there.
@@ -2787,14 +2833,39 @@ struct Board: Decodable {
     /// store's whole Done, the scope Clear Done confirms against.
     var doneShownCount: Int { max(0, doneCount - live.doneRecorded) }
 
-    /// A row's cards as the Board tab draws them: Done leaves out the cards
-    /// that moved on to Live (`board.live.off_done`), the Mac's
-    /// `BoardVisible.compute`. `cards(in:)` stays raw for every other reader.
+    /// A row's cards as the Board tab draws them, the Mac's
+    /// `BoardVisible.compute`: Queue is the queued cards whatever column they
+    /// are stored in, which every other row but Done then leaves out, and Done leaves
+    /// out the cards that moved on to Live (`board.live.off_done`).
+    /// `cards(in:)` stays raw for every other reader.
     func shownCards(in column: String) -> [BoardCard] {
+        if queueColumnSupported {
+            if column == "queue" {
+                return cards.filter { $0.isQueued && $0.column != "done" }
+            }
+            if column != "done" {
+                return cards(in: column).filter { !$0.isQueued }
+            }
+        }
         let all = cards(in: column)
         guard column == "done", !live.offDone.isEmpty else { return all }
         let off = Set(live.offDone)
         return all.filter { !off.contains($0.id) }
+    }
+
+    /// A row of the project screen's CARDS. Done is the whole of it: a card
+    /// that moved on to Live is drawn nowhere else on that screen.
+    func projectScreenCards(in column: String) -> [BoardCard] {
+        column == "done" ? cards(in: column) : shownCards(in: column)
+    }
+
+    /// The cards Move up and Move down trade places among: this project's, in
+    /// the row as it is drawn. A queued card is in Queue, so nobody trades
+    /// with it unseen, and it has no such move of its own: writing its column
+    /// would take it out of the queue. Queue's own moves are
+    /// `PhoneQueueGroup`'s.
+    func reorderNeighbours(of card: BoardCard) -> [BoardCard] {
+        projectScreenCards(in: card.column).filter { $0.project == card.project }
     }
 
     var hasSafeDoneClearToken: Bool {
@@ -2823,6 +2894,8 @@ struct Board: Decodable {
         case parallelLimit = "parallel_limit"
         case parallelOverrides = "parallel_overrides"
         case queueWritable = "queue_writable"
+        case queueLines = "queue_lines"
+        case queueColumnSupported = "queue_column_supported"
         case preferencesWritable = "preferences_writable"
         case planApprovalSupported = "plan_approval_supported"
         case startProjectWritable = "start_project_writable"
@@ -2917,6 +2990,8 @@ struct Board: Decodable {
         parallelLimit = c.value(.parallelLimit, 0)
         parallelOverrides = c.value(.parallelOverrides, [:])
         queueWritable = c.value(.queueWritable, false)
+        queueLines = c.value(.queueLines, [])
+        queueColumnSupported = c.value(.queueColumnSupported, false)
         terminalSupported = c.value(.terminalSupported, false)
         terminalStreamSupported = c.value(.terminalStreamSupported, false)
         preferencesWritable = c.value(.preferencesWritable, false)
@@ -2989,13 +3064,15 @@ struct Board: Decodable {
         cards.filter { $0.column == column }
     }
 
-    /// This project's queue, in the order the daemon's drain obeys — the
-    /// coalesced key (`queueRank ?? queuedAt ?? 0`, then id). Copied from
-    /// the panel's `Board.queued(in:)` so the two surfaces cannot disagree
-    /// about what runs next.
+    /// This project's queue, in the order the daemon's drain obeys: the
+    /// published `queue_place`, and from a Mac without it the coalesced key
+    /// (`queueRank ?? queuedAt ?? 0`, then id). Copied from the panel's
+    /// `Board.queued(in:)` so the two surfaces cannot disagree about what
+    /// runs next.
     func queued(in project: String) -> [BoardCard] {
         cards.filter { $0.isQueued && $0.project == project }
             .sorted { a, b in
+                if let p = a.queuePlace, let q = b.queuePlace, p != q { return p < q }
                 let x = a.queueRank ?? a.queuedAt ?? 0
                 let y = b.queueRank ?? b.queuedAt ?? 0
                 return x == y ? a.id < b.id : x < y
@@ -3970,6 +4047,12 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var planPath = ""
     var queueState = ""
     var queueReason = ""
+    /// The Mac's place for a queued card (1 = next, per project), whether it
+    /// can start, and its words for why not. Nil and empty elsewhere and
+    /// from an older Mac.
+    var queuePlace: Int?
+    var queueReady: Bool?
+    var queueWait = ""
     /// The cards this one waits on, as the store holds them: ids joined by
     /// newlines, written back whole through `board_update` with
     /// `expected_revision`. `""` from an older Mac.
@@ -4338,6 +4421,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case planPath = "plan_path"
         case queueState = "queue_state"
         case queueReason = "queue_reason"
+        case queuePlace = "queue_place"
+        case queueReady = "queue_ready"
+        case queueWait = "queue_wait"
         case manualCheckDue = "manual_check_due"
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
@@ -4428,6 +4514,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         planPath = c.value(.planPath, "")
         queueState = c.value(.queueState, "")
         queueReason = c.value(.queueReason, "")
+        queuePlace = c.maybe(.queuePlace)
+        queueReady = c.maybe(.queueReady)
+        queueWait = c.value(.queueWait, "")
         manualCheckDue = c.value(.manualCheckDue, false)
         worktreeBranch = c.value(.worktreeBranch, "")
         worktreePrepare = c.maybe(.worktreePrepare)
@@ -5693,8 +5782,10 @@ enum ImagePreviewWords {
         return "\(s / 86400)d ago"
     }
 
-    static func spoken(_ p: ImagePreview) -> String {
-        var words = "Picture \(p.name.isEmpty ? (p.path as NSString).lastPathComponent : p.name)"
+    /// A picture the person sent is read out with no name.
+    static func spoken(_ p: ImagePreview, sent: Bool = false) -> String {
+        var words = sent ? "Picture you sent"
+            : "Picture \(p.name.isEmpty ? (p.path as NSString).lastPathComponent : p.name)"
         if p.width > 0, p.height > 0 { words += ", \(p.width) by \(p.height)" }
         return words
     }

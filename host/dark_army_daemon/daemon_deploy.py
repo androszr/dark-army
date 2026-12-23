@@ -33,11 +33,13 @@ from . import dispatch
 from . import enrollment
 from . import git_fingerprint
 from . import live_cards
+from . import merges
 from . import paths
 from . import releases
 from . import review_run
 from . import work_record
 from . import worktrees
+from .daemon_rebuild import HELD
 
 logger = logging.getLogger("dark-army.deploy")
 
@@ -59,7 +61,8 @@ MERGE_ALL_BUSY = "Merge all is already working through this project's branches"
 #: The refusals Merge all waits out: the run before is still at work, or
 #: its session is still busy in the terminal it left open.
 MERGE_ALL_WAIT_REFUSALS = frozenset({
-    deploys.BUSY_REFUSAL, deploys.TERMINAL_OPEN_REFUSAL})
+    deploys.BUSY_REFUSAL, deploys.TERMINAL_OPEN_REFUSAL,
+    merges.BATCH_HELD_REFUSAL})
 
 
 class DeployVerbsMixin:
@@ -953,6 +956,12 @@ class DeployVerbsMixin:
         review run in merge mode. The branch must be one the fresh reading
         lists — a name off the wire is matched, never trusted. `(ok,
         detail)`; the run id on success."""
+        if self._restart_hold() in HELD:
+            return False, merges.BATCH_HELD_REFUSAL
+        with self._standing_starting():
+            return await self._start_branch_merge_gated(root, branch)
+
+    async def _start_branch_merge_gated(self, root, branch) -> tuple:
         canonical = dispatch.normalise_root(str(root or ""))
         if not canonical:
             return False, "Dark Army needs an enrolled project"
@@ -977,6 +986,9 @@ class DeployVerbsMixin:
         plan = {"steps": branch_merges.steps_for(branch=name, trunk=trunk),
                 "branch": name, "trunk": trunk,
                 "worktree": str(row.get("worktree") or "")}
+        # A rebuild may have begun while the branch was being read.
+        if self._restart_hold() in HELD:
+            return False, merges.BATCH_HELD_REFUSAL
         ok, detail = await self.start_review(canonical, DEPLOY_TOOL, [],
                                              merge=plan)
         if ok:
