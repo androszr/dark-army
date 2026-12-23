@@ -364,7 +364,7 @@ final class PhonePlaceTests: XCTestCase {
         XCTAssertEqual(store.rememberedPage(session: "s2"), "")
     }
 
-    func testAProfilePushIsHandedToItsOwnTabOnce() {
+    func testATakenPlaceCarriesItsProfilePushOnce() {
         let dir = folder()
         let store = PhonePlaceStore(directory: dir)
         store.adopt(identity: identity)
@@ -372,9 +372,7 @@ final class PhonePlaceTests: XCTestCase {
         store.flushNow()
         store.arm()
         XCTAssertEqual(store.take()?.push, "profile")
-        XCTAssertEqual(store.takePush(for: "fleet"), "")
-        XCTAssertEqual(store.takePush(for: "board"), "profile")
-        XCTAssertEqual(store.takePush(for: "board"), "")
+        XCTAssertNil(store.take())
     }
 
     // --- the trail as data ---------------------------------------------------
