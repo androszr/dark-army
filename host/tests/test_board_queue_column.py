@@ -387,7 +387,8 @@ def test_coming_next_and_work_in_hand_follow_the_places(daemon, root):
     r = _queued(store, root, "ready", 2)
     s = _queued(store, root, "scout", 3, kind="scout")
     cards = _frame(d)["cards"]
-    queued_ids = [i["card_id"] for i in bearings.coming_next(cards)][:3]
+    queued_ids = [i["card_id"] for i in bearings.coming_next(
+        cards, [{"name": "bob", "root": str(root)}])][:3]
     assert queued_ids == [s, r, w]
     groups, _more, total = work_in_hand._queue(cards)
     assert total == 3

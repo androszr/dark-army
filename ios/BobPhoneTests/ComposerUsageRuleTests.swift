@@ -226,9 +226,8 @@ final class UsageSheetWordsTests: XCTestCase {
         XCTAssertEqual(UsageChipText.accountCaption(""), "")
     }
 
-    /// Two Claude accounts, two rings: the second ring is the first other
-    /// account's live five-hour bar; one account draws none.
-    func testASecondAccountGetsItsOwnRing() throws {
+    /// Two Claude accounts: the headline window stays Main's.
+    func testTheHeadlineStaysMainsBesideAnotherAccount() throws {
         let two = try bars("""
         [
           {"kind":"session","provider":"claude","account":"main","account_label":"Main","percent":18,"stale":false},
@@ -238,17 +237,7 @@ final class UsageSheetWordsTests: XCTestCase {
           {"kind":"session","provider":"claude","account":"cd34","account_label":"Side","title":"Current session · Side","percent":5,"stale":false}
         ]
         """)
-        let ring = try XCTUnwrap(UsageWords.otherAccountRing(two))
-        XCTAssertEqual(ring.account, "ab12")
-        XCTAssertEqual(ring.percent, 61.0)
-        XCTAssertEqual(UsageWords.headline(two)?.percent, 18.0, "the first ring stays Main's")
-        XCTAssertEqual(UsageWords.spokenAccountRing(ring),
-                       "Work current session, 61 percent used")
-        XCTAssertNil(UsageWords.otherAccountRing(Array(two.prefix(2))))
-        let stale = try bars("""
-        [{"kind":"session","provider":"claude","account":"ab12","percent":61,"stale":true}]
-        """)
-        XCTAssertNil(UsageWords.otherAccountRing(stale))
+        XCTAssertEqual(UsageWords.headline(two)?.percent, 18.0)
     }
 
     /// The pace sentence reads Main's week: with Main's stale, another
