@@ -493,16 +493,60 @@ green builds, so with `ios/` untouched `test_every_phone_source_parses` took
 0.09 s and `test_phone_card_hold.py` 14 tests in 0.26 s. They are the always-on
 floor the `host` job and the verifier rely on.
 
-**The command.** `xcrun simctl bootstatus '<an available iPhone>' -b`, then
-`cd ios && xcodebuild test -project BobPhone.xcodeproj
--scheme BobPhone -destination 'platform=iOS Simulator,name=<the same
-iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`.
-**Boot the simulator first and leave it booted.** `xcodebuild test` shuts down
-a simulator it booted itself, so every run is a cold boot; the iOS 27.2
-simulator's SpringBoard aborts when a cold boot is cut short in its first
-wallpaper snapshot, and macOS puts "SpringBoard quit unexpectedly" in front of
-the person. A simulator already booted is one `xcodebuild` leaves alone. Never
-`simctl shutdown` it afterwards.
+**The command.** `python3 tools/suite_lock.py --label phone -- bash
+.claude/skills/buildidea/gate.sh simulator -- sh -c 'cd ios && xcodebuild test
+-project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS
+Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath
+"$SCRATCH/build/phone"'`, where the name is what `gate.sh simulator-pick`
+prints (`gate.sh run phone` queues and boots by itself). This project's
+`.claude/settings.json` refuses a direct `xcodebuild test`,
+`test-without-building` and `xcrun simctl shutdown`; Codex and Grok do not read
+it.
+
+**Why the helper boots** (22 Dec 2026). `xcodebuild test` shuts down a
+simulator it booted itself, so every run that finds it off is another cold
+start, and the iOS 27.2 simulator's SpringBoard sometimes aborts in its first
+wallpaper snapshot, 9 to 15 s after it started, before the tests or during
+them; macOS puts "SpringBoard quit unexpectedly" in front of the person. The
+crash is Apple's and no frame is ours. Four crashes that day, one day's
+evidence, so a strong hint and not a proof:
+
+| Group | Crashes / boots |
+|---|---|
+| iPhone 18 Pro | 4 / 43 |
+| every other simulator | 0 / 59 |
+| rebooted within 60 s of its last boot | 3 / 12 |
+| every other boot | 1 / 90 |
+| another simulator booting within 60 s | 0 / 6 |
+| no other simulator booting within 60 s | 4 / 96 |
+
+**Booted once, settled, left on.** Inside the device's lock, `gate.sh
+simulator-boot` starts a phone that is off (`bootstatus -b`), then waits until
+`com.apple.SpringBoard` has kept one process for 20 s, at most 90 s, the
+start and that wait together within 150 s (under the line's 300 s idle limit
+after a 120 s wait for the phone); a phone
+already on costs one look at the device list. A failure is one line and the run
+goes ahead. Nothing in the helper shuts a simulator down, and nobody else
+should. `gate.sh simulator-pick` names a phone that is on and free, else one
+that is on, else any; the test line's repeat asks it for another one that is
+already on.
+
+**A home screen crash is not an attempt.** Only `gate.sh run` judges crashes,
+from the moment the run got its phone (`simulator-since:` in its log). A red
+run whose phone left a new SpringBoard report, and no report of ours or of the test runner from that
+phone, prints `SIMULATOR CRASHED` and exits 75 with no ledger row, once per
+gate and dispatch; the second time it counts. A report that cannot be read
+counts as ours, a green run is never touched, and a run the test line ended
+(exit 76) is answered as that. After any such gate, `CRASH REPORT:` lines name what
+crashed while it ran; they change no exit code.
+
+The `gate.sh simulator --` form judges no crash and prints neither line: on a
+red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more.
+
+**The day's figure.** `python3 tools/crash_tally.py --day 2026-12-22` counts
+that day's reports by cause, ours or Apple's, and the simulator boots. Names
+and counts only.
+
 Before the orchestrator writes `ship-delta-paths.txt`, `gate.sh phone` reads
 the tree against the Phase 0 snapshot; an `ios/` file already dirty before the
 run with an unchanged status line reads as the person's and answers skip, which
