@@ -330,9 +330,10 @@ over `chief.MAX_QUEUED_PER_TAB`.
 exact titles, Claude only, between `dark_army_speed_up` and
 `dark_army_cancel_card`) is his alone, on the person's quoted word, proved by
 the channel's secret as a cancel is. **All or nothing**: refused with nothing
-written for no name, more than `board.MAX_BLOCKERS` names in either list or in
+written for no name, a list or name that cannot be read, more than `board.MAX_BLOCKERS` names in either list or in
 the result, a name in both, an unknown or ambiguous name, the card itself, a
-`remove` not on the list, an `add` in Done, a loop, another project, and a card
+`remove` not on the list, an `add` in Done (one whose work is not merged yet is
+refused in those words), a loop, another project, and a card
 In progress, in Done or having its folder made. A stored id may be removed though
 its card is gone, and a link nobody named is kept. The card is
 read again just before the write, so one that has since started or finished is

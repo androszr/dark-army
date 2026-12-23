@@ -3143,7 +3143,7 @@ class ChannelServer:
 
     def _call_change_waits(self, args: dict) -> dict:
         """`dark_army_change_waits`. See `CHANGE_WAITS_TOOL`. The lists go
-        whole, so the daemon refuses a long one rather than this cutting it."""
+        as they came, so the daemon refuses a long or unreadable one."""
         card_id = str(args.get("card_id") or "").strip()[:64]
         word = str(args.get("persons_word") or "").strip()[:300]
         if not card_id:
@@ -3158,8 +3158,8 @@ class ChannelServer:
             "secret": self.secret,
             "pid": os.getppid(),
             "card_id": card_id,
-            "add": args.get("add") or [],
-            "remove": args.get("remove") or [],
+            "add": args.get("add", []),
+            "remove": args.get("remove", []),
             "persons_word": word,
         }, self.CANCEL_CALL_TIMEOUT)
         if reply is None:
