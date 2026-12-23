@@ -201,8 +201,8 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   speed-up are the person's own presses, guards and all; only Lead
   Agents shares one (Review & merge), plus, on cards he handed,
   `dark_army_done_card` and `dark_army_handoff_action` (its Start also on
-  the person's word typed into a Lead tab, its Rebuild & restart on the
-  Chief Agent's decision). None pushes, merges
+  the person's word typed into a Lead tab), and its Rebuild & restart on the
+  Chief Agent's own decision. None pushes, merges
   by hand, answers a permission prompt or kills the pty broker
   (`docs/chief-agent.md`).
 - **Who may write what is the design of `board.py`**: three rings, the
