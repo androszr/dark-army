@@ -96,7 +96,7 @@ gitnexus_route() {
 # --- end gitnexus route ---
 if [ "${1:-}" = gitnexus ]; then shift; gitnexus_route "$@"; exit $?; fi
 
-# --- simulator lock (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
+# --- simulator lock (shared with the pack's gate.sh; test_simulator_lock.py pins it) ---
 # One test run per iPhone simulator at a time. A command whose words name a
 # `platform=<OS> Simulator` destination takes a lock keyed by that text
 # (macOS's lockf, which the kernel releases when its holder dies) before it
@@ -107,7 +107,8 @@ SIMULATOR_SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/$(base
 # simulator_device <words…>: the destination's id, else its name; `unnamed`
 # for a simulator with neither; empty for no simulator.
 simulator_device() {
-    python3 - "$@" <<'PY'
+    # -I: a project file named like a stdlib module must never be imported.
+    python3 -I - "$@" <<'PY'
 import re, shlex, sys
 # `generic/platform=...` builds for no device in particular: it drives none.
 destination = re.compile(r"""(?<!generic/)platform=[A-Za-z]+ Simulator((?:,[^,"'\n]*)*)""")
