@@ -233,27 +233,6 @@ struct ConnectivityBanner<Line: View>: View {
     }
 }
 
-/// `// last heard 14s ago`, amber, under the bar, in the one banner.
-///
-/// Amber by the panel's own semantics: not an alarm and not a refusal, a held
-/// state a person should know about. It ticks inside its own `TimelineView`
-/// so nothing else on the screen re-renders once a second — the one clock the
-/// design system allows, because it measures a real elapsed time rather than
-/// decorating anything.
-struct StaleBanner: View {
-    let lastHeard: Date
-    /// `Retry now`: one check-in at once, handed in by the tab root.
-    var onRetry: (() -> Void)? = nil
-
-    var body: some View {
-        ConnectivityBanner(icon: "clock.badge.exclamationmark", action: onRetry) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("// last heard \(Int(context.date.timeIntervalSince(lastHeard)))s ago")
-            }
-        }
-    }
-}
-
 /// The dashboard's speed-up strip (`docs/speed-up.md`): the Mac's `line`
 /// verbatim and, behind `speed_up_stop_writable`, a **Stop**. Absent with no
 /// speed-up, and Stop is absent (never inert) against an older Mac. The press
@@ -310,9 +289,9 @@ struct PhoneSpeedUpStrip: View {
 }
 
 /// "// as of 5m ago · the Mac is out of reach": the age of a held picture,
-/// on the phone's own clock, ticking. `StaleBanner`'s one-clock
-/// `TimelineView` pattern; the figure is `FleetAge`'s compact age, spoken in
-/// full for VoiceOver.
+/// on the phone's own clock, ticking inside its own `TimelineView` so nothing
+/// else redraws once a second; the figure is `FleetAge`'s compact age, spoken
+/// in full for VoiceOver.
 struct HeldPictureBanner: View {
     let asOf: Date
     /// The tail of the line: the Mac has not answered yet on this launch,
@@ -363,10 +342,8 @@ struct UnpairedBanner: View {
 /// counts, times or composes anything: a view that ran its own clock would
 /// drift from the loop the moment iOS suspended the app.
 ///
-/// The `TimelineView` is the same justification `StaleBanner` has — it
-/// measures a real elapsed time rather than decorating anything — and the two
-/// are mutually exclusive on screen, since that one needs `.live` and this one
-/// only ever appears while the link is down.
+/// The `TimelineView` is there because it measures a real elapsed time rather
+/// than decorating anything.
 struct ReconnectBar: View {
     /// The failure in the Mac's or the relay's own words — passed in from
     /// `lastError` and rendered verbatim. Nothing here composes, shortens
