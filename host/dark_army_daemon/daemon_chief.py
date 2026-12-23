@@ -165,9 +165,12 @@ class ChiefMixin:
         """Whether a terminal handle, or a session, is the Chief Agent's.
         A session is also placed by its process, the way the typing verbs
         place it (`ptyhost.owns`): one he spawned runs under his terminal,
-        and words sent to it land on his input line."""
+        and words sent to it land on his input line. A chat being opened to
+        replace one, or a replaced one not yet closed (`_rules_spawned`),
+        counts too: it is not on the record, and may be his."""
         held = {str(e.get("handle") or "") for e in self._mission_extras()
                 if e.get("chief")} - {""}
+        held |= self.__dict__.get("_rules_spawned") or set()
         if handle:
             return handle in held
         if not session_id:
@@ -576,6 +579,11 @@ class ChiefMixin:
         tab, which would cut that background work off, so it keeps the
         stricter reading."""
         if not sid or sid in self._prompts_by_session():
+            return False
+        if sid in self.__dict__.get("_rules_reopening", ()):
+            # Cleared on old rules: that chat is being replaced.
+            return False
+        if self._rules_still_opening(sid):
             return False
         if self._delegate_limit_stopped(sid):
             # Stopped on its usage limit: nothing typed there is answered,
@@ -994,6 +1002,11 @@ class ChiefMixin:
         try:
             while loop.time() < deadline:
                 await asyncio.sleep(2.0)
+                held = state.setdefault("pending_meta", {}).get(tab)
+                if held and held.get("fresh") and not fresh:
+                    # The cleared chat was replaced (`daemon_rules`): wait for
+                    # the new one's opening turn.
+                    fresh, seen_working = True, False
                 entry = next((p for p in self._delegate_pool(target)
                               if p["tab"] == tab), None)
                 if entry is None:
@@ -1768,6 +1781,10 @@ class ChiefMixin:
                     continue
                 gone_since = None
                 sid, label = entry["session_id"], entry["label"]
+                if sid in self.__dict__.get("_rules_reopening", ()):
+                    # Nothing waiting is tied to the chat being replaced.
+                    self._chief_note_hold(tab, "clearing")
+                    continue
                 changed = False
                 for e in line:
                     if not e.get("conv"):
@@ -4475,6 +4492,7 @@ class ChiefMixin:
         # A waiting hand-off restored from `chief-lines.json` is resumed now
         # that he is alive, and not before.
         self._chief_resume_lines(bob)
+        reread = await self._rules_line_due(state, bob, now)
         if state["sid"] != bob or state["cards"] is None:
             answers = self._undelivered_answers(state)
             state.update(sid=bob, cards=cards, wait=wait, lines=[], urgent=False,
@@ -4482,7 +4500,7 @@ class ChiefMixin:
                          held_slots={}, held_told={})
             state.setdefault("carrying", {}).clear()
             carried = self._chief_asks(state, baseline=True, now=now)
-            carried += state.pop("held_notes", []) + answers
+            carried += state.pop("held_notes", []) + answers + reread
             state["held_notes"] = []
             self._chief_gather(state, carried, now)
             if state.get("seed_pending", True):
@@ -4509,10 +4527,12 @@ class ChiefMixin:
         lines = coord_lines + waiting_lines + held_lines + idle_lines + lines
         lines = self._chief_answers(state, now) + self._chief_asks(state, now=now) + lines
         notes, state["held_notes"] = state.get("held_notes") or [], []
-        lines += notes
+        lines += notes + reread
         state["cards"], state["wait"] = cards, wait
         self._chief_gather(state, lines, now)
-        if not state["lines"]:
+        if (not state["lines"]
+                or bob in self.__dict__.get("_rules_reopening", ())
+                or self._rules_still_opening(bob)):
             return
         due, made_due = self._chief_due(state, now)
         if due > now:
@@ -4528,6 +4548,8 @@ class ChiefMixin:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
         self._standing_briefed([x for x in batch if x not in left])
+        if chief.RULES_LINE in batch and chief.RULES_LINE not in left:
+            state["rules_told"] = True
         if rules:
             state["ruled"] = {bob: now}
         try:
