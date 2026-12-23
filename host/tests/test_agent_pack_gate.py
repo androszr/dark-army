@@ -247,6 +247,7 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
         assert "PRE-EXISTING" in text and "IN-FLIGHT" in text and "YOURS" in text
         assert "SHIP_BASELINE_CMD" in text
     assert "gate.sh run" in implementer
+    assert "gate.sh simulator" in verifier
     assert "Never write a ledger row by hand" in implementer
     assert 'IN-FLIGHT: <ids or "none">' in implementer
     assert "printf" not in implementer

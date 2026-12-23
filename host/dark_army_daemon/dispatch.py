@@ -806,6 +806,12 @@ PROJECT_BUSY_REFUSAL = "another card in this project is already starting"
 WORKTREE_PREPARING_REFUSAL = ("Dark Army is still preparing this card's own "
                               "branch and folder — it starts by itself when "
                               "that is done")
+#: A live session is still working in the card's own folder, so a second one
+#: may not be opened there. Deliberately **not** in `_TRANSIENT_REFUSALS`: a
+#: stray terminal can sit idle in the folder for good, and holding the queue
+#: would park the card silently behind a terminal nobody looks at.
+FOLDER_OCCUPIED_REFUSAL = ("A session is still open in this card's folder — "
+                           "close it, then start the card again.")
 _TRANSIENT_REFUSALS = frozenset(
     {COOLDOWN_REFUSAL, MACHINE_BUSY_REFUSAL, PROJECT_BUSY_REFUSAL,
      WORKTREE_PREPARING_REFUSAL})

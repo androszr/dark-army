@@ -351,3 +351,9 @@ def test_handoff_busy_retries_is_sent():
             "detail": {"reason": "launch_refused", "tries": 3,
                        "busy_retries": 2, "step": "spawn"}})
         assert props["busy_retries"] == 2
+
+
+def test_a_start_refused_for_an_occupied_folder_has_its_own_reason():
+    from dark_army_daemon import dispatch
+    assert analytics.refusal_reason(
+        dispatch.FOLDER_OCCUPIED_REFUSAL) == "folder_occupied"

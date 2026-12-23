@@ -168,6 +168,7 @@ _REFUSAL_REASONS = (
     ("sessions are already", "machine_busy"),
     ("already starting", "project_busy"),
     ("still preparing", "worktree_preparing"),
+    ("close it, then start the card again", "folder_occupied"),
     ("which assistant", "no_tool"),
     ("not installed", "not_installed"),
     ("effort", "effort"),

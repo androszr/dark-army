@@ -28,6 +28,7 @@
 #   gate.sh phone [--final]                run or skip the phone's simulator tests, from the delta; without --final also `later`
 #                                          (ios/ unchanged since the newest phone run, which was green: wait for the final run)
 #   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
+#   gate.sh simulator -- <cmd…>            run once the simulator the command names is free; needs no SCRATCH (`run` does this itself)
 #   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI, needs no SCRATCH; in a card worktree, main's runner and index (reads only)
 #
 # A linked worktree with no host/.venv of its own borrows the main checkout's,
@@ -94,6 +95,99 @@ gitnexus_route() {
 }
 # --- end gitnexus route ---
 if [ "${1:-}" = gitnexus ]; then shift; gitnexus_route "$@"; exit $?; fi
+
+# --- simulator lock (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
+# One test run per iPhone simulator at a time. A command whose words name a
+# `platform=<OS> Simulator` destination takes a lock keyed by that text
+# (macOS's lockf, which the kernel releases when its holder dies) before it
+# runs. Exit 75: the wait ran out and nothing ran. The lock is never the reason
+# a run cannot happen. `docs/machine-load.md`, *One simulator at a time*.
+SIMULATOR_SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/$(basename "${BASH_SOURCE[0]}")"
+
+# simulator_device <words…>: the destination's id, else its name; `unnamed`
+# for a simulator with neither; empty for no simulator.
+simulator_device() {
+    python3 - "$@" <<'PY'
+import re, shlex, sys
+# `generic/platform=...` builds for no device in particular: it drives none.
+destination = re.compile(r"""(?<!generic/)platform=[A-Za-z]+ Simulator((?:,[^,"'\n]*)*)""")
+simulator = False
+for word in sys.argv[1:]:
+    try:
+        tokens = shlex.split(word)
+    except ValueError:
+        tokens = []
+    for text in tokens + [word]:
+        for found in destination.finditer(text):
+            simulator = True
+            fields = {}
+            for field in found.group(1).split(","):
+                key, _, value = field.partition("=")
+                fields[key.strip()] = value.strip().rstrip("\\").strip()
+            device = fields.get("id") or fields.get("name")
+            if device:
+                print(device)
+                sys.exit(0)
+if simulator:
+    print("unnamed")
+PY
+}
+
+# simulator_prefix <words…>: sets SIM_DEVICE, SIM_LOCK and SIM_PREFIX (empty
+# when no lock is to be taken).
+simulator_prefix() {
+    SIM_DEVICE="" SIM_LOCK="" SIM_PREFIX=()
+    SIM_DEVICE="$(simulator_device "$@")"
+    [ -n "$SIM_DEVICE" ] || return 0
+    local slug dir wait=1800
+    slug="$(printf '%s' "$SIM_DEVICE" | LC_ALL=C tr '[:upper:]' '[:lower:]' \
+        | LC_ALL=C sed -e 's/[^a-z0-9][^a-z0-9]*/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-64)"
+    [ -n "$slug" ] || slug=unnamed
+    # Re-entry: a run that already holds this device never waits on itself.
+    [ "${DARK_ARMY_SIMULATOR_LOCK_HELD:-}" != "$slug" ] || return 0
+    dir="${DARK_ARMY_SIMULATOR_LOCK_DIR:-$HOME/.dark-army}"
+    SIM_LOCK="$dir/simulator-$slug.lock"
+    if [ ! -x /usr/bin/lockf ]; then
+        echo "simulator lock: unavailable (no /usr/bin/lockf); running without it" >&2
+        return 0
+    fi
+    if ! mkdir -p "$dir" 2>/dev/null || ! ( : >> "$SIM_LOCK" ) 2>/dev/null; then
+        echo "simulator lock: unavailable (cannot write $SIM_LOCK); running without it" >&2
+        return 0
+    fi
+    # A run that has its turn in the test line waits briefly: everybody stands
+    # behind it, and a run doing nothing for long is ended as stuck.
+    [ -z "${DARK_ARMY_SUITE_LOCK_HELD:-}" ] || wait=120
+    wait="${DARK_ARMY_SIMULATOR_LOCK_TIMEOUT:-$wait}"
+    SIM_PREFIX=(env "DARK_ARMY_SIMULATOR_LOCK_HELD=$slug" /usr/bin/lockf -k -t "$wait" "$SIM_LOCK")
+}
+
+simulator_busy_line() {
+    [ ${#SIM_PREFIX[@]} -gt 0 ] || return 0
+    /usr/bin/lockf -s -k -t 0 "$SIM_LOCK" true 2>/dev/null
+    [ $? -ne 75 ] || echo "simulator lock: waiting for another run on $SIM_DEVICE — $SIM_LOCK" >&2
+}
+
+# simulator_exec [--] <cmd…>: run the command once its simulator is free.
+simulator_exec() {
+    [ "${1:-}" != "--" ] || shift
+    if [ $# -eq 0 ]; then
+        echo "gate.sh simulator: no command" >&2
+        return 2
+    fi
+    simulator_prefix "$@"
+    [ -z "$SIM_DEVICE" ] || echo "simulator-lock: $SIM_DEVICE $SIM_LOCK" >&2
+    simulator_busy_line
+    exec ${SIM_PREFIX[@]+"${SIM_PREFIX[@]}"} "$@"
+}
+
+# simulator_timed_out <log> <exit code>: whether a wrapped run ended because the
+# wait for the simulator ran out, so nothing ran.
+simulator_timed_out() {
+    [ "$2" = 75 ] && grep -q 'lockf:' "$1" && grep -q 'already locked' "$1"
+}
+# --- end simulator lock ---
+if [ "${1:-}" = simulator ]; then shift; simulator_exec "$@"; exit $?; fi
 
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
@@ -737,6 +831,40 @@ cmd_run() {
         venv_line="venv: $VENV (borrowed from the main checkout $MAIN)"
         echo "$venv_line"
     fi
+    # A command naming a simulator takes that device's lock once the run has
+    # its turn: the `simulator` verb goes directly before the inner command,
+    # after the suite lock's own `--`, never in front of the suite lock. The
+    # logged argv stays without these words.
+    local sim_device="" sim_wrapped=""
+    sim_device="$(simulator_device "$@")"
+    if [ -n "$sim_device" ]; then
+        local -a words=("$@")
+        local at=0 i=0
+        while [ "$i" -lt "${#words[@]}" ]; do
+            case "${words[$i]}" in
+                *suite_lock.py)
+                    at=$(( i + 1 ))
+                    # Past its options, each of which takes a value.
+                    while [ "$at" -lt "${#words[@]}" ]; do
+                        case "${words[$at]}" in
+                            --) at=$(( at + 1 )); break ;;
+                            --*=*) at=$(( at + 1 )) ;;
+                            --*) at=$(( at + 2 )) ;;
+                            *) break ;;
+                        esac
+                    done
+                    break ;;
+                # A shell string that runs the suite lock itself cannot be
+                # entered, and the simulator's lock never goes outside the line.
+                *suite_lock.py*) at=-1; break ;;
+            esac
+            i=$(( i + 1 ))
+        done
+        if [ "$at" -ge 0 ]; then
+            set -- ${words[@]+"${words[@]:0:$at}"} bash "$SIMULATOR_SELF" simulator -- "${words[@]:$at}"
+            sim_wrapped=1
+        fi
+    fi
     # The reusable gates carry a fingerprint taken before and after the run,
     # and an exit line, so `reuse` can re-prove the log later (see `reuse`).
     local fp0="" fp1="" ios0="" ios_digest=""
@@ -782,6 +910,12 @@ cmd_run() {
         fi
         echo "STUCK: the run was ended by the test line; nothing was proved — not an attempt; run it once more"
         exit 76
+    fi
+    if [ -n "$sim_wrapped" ] && simulator_timed_out "$log" "$code"; then
+        local held
+        held="$(sed -n 's/^simulator-lock: \([^/]*\) \/.*\.lock$/\1/p' "$log" | tail -n 1)"
+        echo "LOCK TIMEOUT: another run held the ${held:-$sim_device} simulator; nothing ran — not an attempt"
+        exit 75
     fi
     local ids="" id raw=""
     case "$gate" in
@@ -1415,5 +1549,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) shift; cmd_phone "$@" ;;
     venv) cmd_venv ;;
-    *) sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

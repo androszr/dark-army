@@ -93,7 +93,8 @@ changes, via `phone-tests.yml`, which TestFlight's upload `needs:`. Always on:
 `test_phone_offline_and_receipts.test_every_phone_source_parses` (`xcrun
 swiftc -parse` over `ios/`, ~4s). Locally **only for an `ios/` change** (`gate.sh phone`), once per code:
 `-skipPackagePluginValidation`, `-derivedDataPath` under `$SCRATCH/build`;
-`docs/machine-load.md`, *The phone's simulator tests*.
+`docs/machine-load.md`, *The phone's simulator tests*; simulator runs take
+turns per device (`docs/machine-load.md`, *One simulator at a time*).
 
 **A workflow is checked before it is pushed, and the upload never waits on one
 machine kind.** `test_ci_workflows_parse.py` parses every
