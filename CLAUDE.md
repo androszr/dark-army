@@ -79,7 +79,8 @@ cd host && ./build.sh --allow-untagged --install        # build + bundle + insta
 
 Run a whole suite exactly as written, never in one process (15 minutes
 against 4), and one suite after another: they share a queue. Exit 75: the
-wait ran out and nothing ran, so run it again. A card folder without
+wait ran out and nothing ran, so run it again. Exit 76: the queue ended a
+stuck run, neither pass nor failure; run it once more. A card folder without
 `host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
 `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
 Phone tests, for an `ios/` change only: `docs/machine-load.md`.
