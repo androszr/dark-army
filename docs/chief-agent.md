@@ -860,15 +860,15 @@ prompt keeps its name.
     (`handoff_action` start / start_new_tab, ok, its diary detail
     `handoff` not false: a start the person typed to the Lead directly is
     not his). Never a session id or the person's word.
-- **Phone.** The bottom bar is Dashboard, **Chief Agent** (a briefcase,
-  `ChiefAgent.tabSymbol`), Board, Menu (`PhoneTab.chief`). The Chief Agent tab is
+- **Phone.** The bottom bar is Dashboard, **Chief** (a briefcase,
+  `ChiefAgent.tabSymbol`), Board, Agents, Search (`PhoneTab.chief`). His tab is
   `CommView(chief: true)`: his one conversation with his header, opened
   once per visit with `chief_open`, and a **Queue · N | Chat** switch under
   the header (`ChiefQueuePane`; Queue when anything waits at the visit's
   start).
   - Comm moved into the Menu (`MenuSection.comm`).
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
-    `comm` lands on the Menu's Comm (`landComm`).
+    `comm` lands on the Menu's Comm (`PhoneLanding`).
 - **Voice (21 Dec 2026).** The Mac's talk key goes to him by default
   (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
   phone; the phone has a *Talk to Chief Agent* control and widget that open
@@ -970,7 +970,9 @@ of the 2,000-character reply line.
 
 **Card names, never codes** (22 Dec 2026,
 `plans/2026-12-22-queue-names-cards.md`). `chief_asks_snapshot` and
-`chief_queue_awake` hand out copies in which a card's code (`chat_names`:
+`chief_queue_awake` (a chat's other codes are named beside its words,
+`docs/comm-composer.md`, *Names instead of codes*) hand out copies in which a
+card's code (`chat_names`:
 exactly 8 or 32 characters of a known card's id) is its title in quotes, in
 the question, every option and every part; where the title already stands
 beside the code, only the code goes. Left alone: an unknown code, one two

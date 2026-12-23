@@ -81,19 +81,12 @@ def test_the_picture_is_loaded_behind_the_gate_and_drawn_beside_the_banners():
     app = APP.read_text()
     gate = app[app.index(".onChange(of: lock.unlocked)"):]
     assert "client.heldPicture.load()" in gate[:1500]
-    assert "HeldPictureBanner(asOf: asOf," in app
-    assert "reaching: client.status != .unreachable" in app
-    assert "StaleBanner(lastHeard: heard, onRetry: onRetry)" in app
-    assert "ReconnectBar(" in app
-    held = _block(app, "private var heldSince: Date?")
-    assert "client.status != .live" in held
-    assert "generatedAt != 0" in held
-    bar = BAR.read_text()
-    banner = _block(bar, "struct HeldPictureBanner")
-    assert "FleetAge.text(" in banner
-    assert "FleetAge.spoken(" in banner
-    assert "TimelineView(.periodic" in banner
-
+    # The age of a held picture is the top bar's label and its panel.
+    top = APP.with_name("PhoneTopBar.swift").read_text()
+    assert "(client.lastHeard ?? client.pictureAsOf)" in top
+    assert "PillRule.ageWords(asOf: asOf," in top
+    assert "client.snapshot.generatedAt != 0" in top
+    assert "ConnectingView(" in app
 
 def test_the_widget_never_reads_the_held_picture():
     """Nor the notification log, nor the held-destination resolver: the

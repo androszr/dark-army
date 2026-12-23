@@ -1183,7 +1183,8 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
     the sentence must not promise Dark Army will start it.
 
     The position is the card's place in the drain's own ordering
-    (`board_queue.queue_key`), never a second count: a number the drain will
+    (`board_queue.line_order`, the number the Queue column draws), never a
+    second count: a number the drain will
     not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
     words run out exactly where the queue does; the numeric tail beyond that
     is defensive rather than expected.
@@ -1239,6 +1240,25 @@ def _dependency_reason(titles, autostart: bool, merge_titles=()) -> str:
         parts.append(f"{_quoted_titles(merges)} {verb} merged into main "
                      f"(press Review & merge on {which})")
     return f"{head} once " + " and ".join(parts)
+
+
+def _queue_wait_line(entries) -> str:
+    """Why a queued card cannot start, as its line in the Queue column says it.
+
+    `entries` are the card's unmet dependencies: the first one is named, with
+    "to be merged" where only its merge is missing, and the rest counted. None
+    means a scout the usage limit holds, the one other thing that does.
+    """
+    unmet = list(entries or ())
+    if not unmet:
+        return "Waits until usage is back under the limit"
+    first = unmet[0]
+    line = f"Waits for {_quoted_titles([first.get('title')])}"
+    if first.get("word") == board_queue.MERGE_PENDING_WORD:
+        line += " to be merged"
+    if len(unmet) > 1:
+        line += f" and {len(unmet) - 1} more"
+    return line
 
 
 def _dependency_line(entries) -> str:
@@ -13330,13 +13350,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return {"available": False, "provider": provider,
                         "reason": conversation.NO_HELPER_REASON}
             path, sidechain = str(helper), True
-        shape = context = None
+        shape = context = namer = None
         if not sidechain:
             context = self._chat_card_context(sid)
             shape = functools.partial(chat_cards.shape_of, context=context)
+            namer = self._chat_namer(sid, getattr(context, "fresh", []))
         loop = asyncio.get_running_loop()
         read = functools.partial(self._conversations.page, provider, path,
-                                 since, key, sidechain=sidechain, shape=shape)
+                                 since, key, sidechain=sidechain, shape=shape,
+                                 namer=namer)
         if getattr(context, "work", False):
             # The work card: the facts are read here, on the loop; composing
             # them rides the page's own executor hop (`daemon_work.py`).
@@ -13361,6 +13383,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         context = chat_cards.Context(reply=self._conversations.reply_containing)
         try:
             context.names = self._chat_card_names(context.fresh)
+            context.cards_of = self._chat_cards_of(context.fresh)
             context.cards = [
                 {"id": c.get("id"), "title": c.get("title"),
                  "project": c.get("project")} for c in self._board_cards()]
@@ -14775,6 +14798,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         banner (`on_alerts`, the whole batch at once) and the phone leg.
         `_deliver_alerts` hands it the drain; `_raise_access_alert` its own
         row alone, leaving `_undelivered` untouched."""
+        pending = self._named_alerts(pending)
         observers = self._observers_implementing("on_alerts")
         if observers:
             self._notify_observers("on_alerts", pending)

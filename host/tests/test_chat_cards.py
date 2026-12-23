@@ -753,6 +753,41 @@ async def test_a_chat_read_resolves_its_own_codes_then_publishes_once(
         store.close()
 
 
+# --- card codes are buttons, never commits -------------------------------------
+
+_FIRST = "cd7253d9" + "1" * 24
+_SECOND = "ccc37480" + "2" * 24
+_BOARD = {"cd7253d9": {"id": _FIRST, "title": "Chat holds still"},
+          "ccc37480": {"id": _SECOND, "title": "Phrase list"}}
+
+
+def _with_cards():
+    return chat_cards.Context(cards_of=_BOARD.get)
+
+
+def test_the_reported_briefing_gives_two_card_buttons_and_no_commit():
+    answer = chief.answer_line(
+        "mission", "Still waiting (cd7253d9) behind ccc37480.", "Charlie")
+    row = shape("user", briefing(answer), context=_with_cards())["rows"][0]
+    assert [c["title"] for c in row["cards"]] == [
+        "Chat holds still", "Phrase list"]
+    assert row["commits"] == []
+    assert row["card_id"] == "" and row["card_title"] == ""
+
+
+def test_a_real_commit_is_still_a_commit_beside_a_card():
+    got = shape("agent", "## Work done\n\ncd7253d9 is merged as a12a456f",
+                context=_with_cards())
+    assert [c["hash"] for c in got["commits"]] == ["a12a456f"]
+    assert [c["id"] for c in got["cards"]] == [_FIRST]
+
+
+def test_a_shape_without_a_card_lookup_is_as_before():
+    got = shape("agent", "## Work done\n\nmerged as cd7253d9")
+    assert got["commits"][0]["hash"] == "cd7253d9"
+    assert "cards" not in got
+
+
 # --- the work mark ----------------------------------------------------------
 
 MARK = "<!-- dark-army:work -->"

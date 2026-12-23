@@ -201,3 +201,56 @@ def test_the_phone_look_is_generated_for_the_phone_alone():
     for path, expected in outputs.items():
         assert path.read_text() == expected
     assert not list((ROOT / "panel").rglob("PhoneLook*"))
+
+
+# --- the Mac's new look (design-system/mac-look.json) ---------------------------
+
+MAC_LOOK = ROOT / "design-system/mac-look.json"
+
+
+def _mac():
+    return json.loads(MAC_LOOK.read_text())
+
+
+def test_the_mac_look_validates():
+    source = _mac()
+    assert load_generator().validate_mac_look(source) == source
+
+
+@pytest.mark.parametrize(
+    "edit",
+    (
+        lambda s: s["fills"].pop("well"),
+        lambda s: s["fills"].update(extra=dict(s["fills"]["hover"])),
+        lambda s: s["fills"]["hover"].update(dark=["not-a-color", 7]),
+        lambda s: s["fills"]["hover"].update(dark=["#FFFFFF", 101]),
+        lambda s: s["fills"].update(line=dict(s["fills"]["hover"])),
+        lambda s: s["type"].update(fine=10),
+        lambda s: s["sizes"].update(row=22),
+        lambda s: s["sizes"].update(control=22),
+        lambda s: s["sizes"].update(small=22),
+        lambda s: s["sizes"].pop("toast"),
+        lambda s: s["fills"]["selected"].update(dark=["#FFFFFF", 70]),
+        lambda s: s["fills"]["focus"].update(dark=["#9BE8A8", 10]),
+        lambda s: s["fills"]["dangerSoft"].update(dark=["#FF9898", 90]),
+        lambda s: s.update(unexpected=True),
+    ),
+    ids=("missing-fill", "unknown-fill", "bad-hex", "percent", "phone-fill",
+         "type-10", "row-22", "control-22", "small-22", "missing-size",
+         "faint-selected", "faint-focus", "faint-danger", "unknown-section"),
+)
+def test_a_malformed_mac_look_is_refused(edit):
+    source = _mac()
+    edit(source)
+    with pytest.raises(ValueError):
+        load_generator().validate_mac_look(source)
+
+
+def test_the_mac_look_is_generated_for_the_panel_alone():
+    generator = load_generator()
+    outputs = generator.mac_look_generated()
+    assert list(outputs) == [
+        ROOT / "panel/Sources/BobPanel/MacLook.generated.swift"]
+    for path, expected in outputs.items():
+        assert path.read_text() == expected
+    assert not list((ROOT / "ios").rglob("MacLook*"))

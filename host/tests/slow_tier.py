@@ -41,6 +41,7 @@ import pytest
 SLOW_MODULES: frozenset[str] = frozenset({
     "test_agent_pack_commit.py",
     "test_chief_agent.py",
+    "test_preflight_moving_main.py",
     "test_chief_rebuild_daemon.py",
     "test_scouting_ocr_vision.py",
     "test_agent_pack_gate.py",
@@ -149,6 +150,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_merge_batch.py", "_second_template"),
     # A Swift program built through tests/swift_build.py, once per module.
     ("test_chat_cards_swift.py", "ran"),
+    ("test_chat_cards_swift.py", "naming"),
     ("test_work_in_hand_swift.py", "ran"),
     ("test_comm_chat.py", "ran"),
     ("test_comm_fold.py", "ran"),
@@ -195,6 +197,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_sheet_swipe.py", "rules_binary"),
     ("test_phone_terminal_pages.py", "rules_binary"),
     ("test_phone_sheets.py", "rules_binary"),
+    ("test_phone_tabs_and_search.py", "ran"),
     ("test_phone_widget_reload_budget.py", "budget_bin"),
     ("test_review_rules.py", "probe"),
     ("test_scout_reports_surface.py", "shared_bin"),

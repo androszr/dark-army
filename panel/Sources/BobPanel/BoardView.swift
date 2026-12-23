@@ -349,7 +349,7 @@ struct BoardView: View {
             try? await Task.sleep(for: .milliseconds(2500))
             // Still this card: a second press before the fade must not have
             // its own glow cut short by the first one's timer.
-            if state.revealedCard == id {
+            if state.revealedCard == card.id {
                 Motion.animate(.easeOut(duration: 0.3), reduced: reduceMotion) {
                     state.revealedCard = nil
                 }
@@ -387,6 +387,27 @@ struct BoardView: View {
             context.allowsImplicitAnimation = true
             clip.animator().setBoundsOrigin(target)
             scrollView.reflectScrolledClipView(clip)
+        }
+    }
+
+    /// The revealed card reports where it is, so the reveal can scroll it
+    /// into view once the narrowed board has laid it out. Only that card:
+    /// every other card reports nothing. This is the board's one
+    /// `GeometryReader`, shared by the tiles and Queue's lines, and it
+    /// measures the card, never the window. It hands the frame straight to
+    /// `revealLanded`, never through a preference: a preference key on every
+    /// tile made SwiftUI combine the key across the whole board on each
+    /// layout, the single largest cost of opening or folding a row
+    /// (6 Dec 2026).
+    @ViewBuilder
+    private func revealProbe(_ card: BoardCard) -> some View {
+        if state.revealedCard == card.id {
+            GeometryReader { geo in
+                let frame = geo.frame(in: .named(Self.scrollSpace))
+                Color.clear
+                    .onAppear { revealLanded(card.id, frame) }
+                    .onChange(of: frame) { _, now in revealLanded(card.id, now) }
+            }
         }
     }
 
@@ -439,10 +460,11 @@ struct BoardView: View {
     /// Which row heading is pinned: the last one scrolled above the top
     /// whose row still reaches into the viewport, pushed up by the next.
     private func repin() {
+        let columns = BoardColumn.shown(for: board)
         let now = BoardScrollAnchor.pinned(
-            tops: BoardColumn.allCases.map { anchor.frames[BoardScrollAnchor.rowKey($0)] },
+            tops: columns.map { anchor.frames[BoardScrollAnchor.rowKey($0)] },
             end: anchor.frames[BoardScrollAnchor.rowsEndKey]?.minY)
-            .map { PinnedRow(column: BoardColumn.allCases[$0.index], offset: $0.offset) }
+            .map { PinnedRow(column: columns[$0.index], offset: $0.offset) }
         if now != pinnedRow { pinnedRow = now }
     }
 
@@ -822,7 +844,7 @@ struct BoardView: View {
         if state.rowFolded(.done) { state.toggleRowFold(.done) }
     }
 
-    /// One vertical scroll over the four rows — Prep, Backlog, In progress,
+    /// One vertical scroll over the rows — Prep, Backlog, Queue, In progress,
     /// Done, top to bottom — each a `Section` whose pinned header is its
     /// heading, so a heading stays above the row it names while the row
     /// scrolls under it. **One axis.** The four side-by-side 600pt columns
@@ -844,7 +866,7 @@ struct BoardView: View {
             // below it, and the place the person pressed stays put. The row
             // headings still pin (`pinnedHeading`), drawn over the scroll.
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(BoardColumn.allCases) { column in
+                ForEach(BoardColumn.shown(for: board)) { column in
                     // Each piece in a `BoardRowRedraw`: a row re-runs its own
                     // content when the board state, the feed or the archive
                     // publishes, without waiting for this body (23 Sep 2026).
@@ -857,7 +879,11 @@ struct BoardView: View {
                                    archive: doneArchive, rowDrag: state.drag.row(column),
                                    refresh: refreshVisible) {
                         if !state.rowFolded(column) {
-                            rowTiles(column)
+                            if column == .queue {
+                                queueRow
+                            } else {
+                                rowTiles(column)
+                            }
                         }
                     }
                 }
@@ -959,6 +985,7 @@ struct BoardView: View {
     private func rowHeading(_ column: BoardColumn) -> some View {
         rowHeadingStrip(column)
             .modifier(anchorProbe(BoardScrollAnchor.rowKey(column)))
+            .modifier(BoardFrameReport(key: BoardScrollAnchor.rowKey(column)))
     }
 
     /// The heading itself, shared by the row's own heading and its pinned
@@ -1252,7 +1279,7 @@ struct BoardView: View {
                     }
                     .padding(.top, 2)
                 }
-            case .prep, .done:
+            case .prep, .queue, .done:
                 EmptyView()
             }
         }
@@ -1294,29 +1321,7 @@ struct BoardView: View {
                             // or was deleted while the pointer was down
                             // cannot be acted on as the copy that was
                             // picked up.
-                            // The revealed card reports where it is, so the
-                            // reveal can scroll it into view once the
-                            // narrowed board has laid it out. Only that
-                            // card: every other card reports nothing. This
-                            // is the board's one `GeometryReader`, and it
-                            // measures the card, never the window. It hands
-                            // the frame straight to `revealLanded`, never
-                            // through a preference: a preference key on every
-                            // tile made SwiftUI combine the key across the
-                            // whole board on each layout, the single largest
-                            // cost of opening or folding a row (6 Dec 2026).
-                            .background {
-                                if state.revealedCard == card.id {
-                                    GeometryReader { geo in
-                                        let frame = geo.frame(in: .named(Self.scrollSpace))
-                                        Color.clear
-                                            .onAppear { revealLanded(card.id, frame) }
-                                            .onChange(of: frame) { _, now in
-                                                revealLanded(card.id, now)
-                                            }
-                                    }
-                                }
-                            }
+                            .background { revealProbe(card) }
                             .draggable(card.id)
                             .dropDestination(for: String.self) { ids, _ in
                                 handleDrop(ids, fallback: .card(card.id))
@@ -1371,6 +1376,104 @@ struct BoardView: View {
                 }
             }
         }
+    }
+
+    /// The Queue row's cards (`BoardQueueRow`): lines, never trays, with a
+    /// drop on the row's empty space resolved like its heading.
+    private var queueRow: some View {
+        let cards = visible.cards(.queue)
+        let targeted = state.drag.dropTarget?.row == .queue
+        let needs = Set(cards.filter {
+            $0.needsYou || agent(for: $0)?.bucket == "waiting"
+        }.map(\.id))
+        return VStack(alignment: .leading, spacing: 0) {
+            BoardQueueRow(
+                board: board, cards: cards, searching: !state.query.isEmpty,
+                openedProjects: state.openedQueueLines,
+                singleProject: state.singleProject != nil,
+                revealed: state.revealedCard, refusals: state.refusals,
+                needsYou: needs,
+                showAll: { state.openedQueueLines.insert($0) },
+                open: { card in
+                    state.disarm()
+                    state.openEditor(card, client: client)
+                },
+                move: { card, move, via in queueMove(card, move, via: via) },
+                takeOut: { card, via in takeOut(card, via: via) },
+                drop: { ids, card in handleDrop(ids, fallback: .card(card.id)) },
+                hover: { card, hovering in
+                    state.noteHover(.card(card.id), row: .queue, hovering: hovering)
+                },
+                probe: { AnyView(revealProbe($0)) })
+            Rectangle().fill(Theme.hair).frame(height: 1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(targeted ? Theme.phosphor.opacity(0.10) : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { state.disarm() }
+        .dropDestination(for: String.self) { ids, _ in
+            handleDrop(ids, fallback: .column(.queue))
+            return true
+        } isTargeted: { hovering in
+            state.noteHover(.column(.queue), hovering: hovering)
+        }
+    }
+
+    /// One move in the queue, from a button, a menu or a drag.
+    private func queueMove(_ card: BoardCard, _ move: BoardQueueMove, via: CardVia) {
+        let line = BoardQueueRow.line(card.project, in: board)
+        guard let before = move.beforeId(card.id, in: line) else { return }
+        sendQueueMove(card, before: before, verb: move.verb, via: via)
+    }
+
+    private func sendQueueMove(_ card: BoardCard, before: String,
+                               verb: CardVerb, via: CardVia) {
+        state.disarm()
+        PanelUsage.shared.cardVerb(verb, via: via, column: BoardColumn.queue.rawValue,
+                                   source: card.source)
+        Task { @MainActor in
+            let result = await client.boardQueueMove(card.id, beforeId: before)
+            state.refusals[card.id] = result.ok ? "" : result.detail
+            await client.refresh()
+        }
+    }
+
+    private func takeOut(_ card: BoardCard, via: CardVia) {
+        state.disarm()
+        PanelUsage.shared.cardVerb(.unqueue, via: via, column: BoardColumn.queue.rawValue,
+                                   source: card.source)
+        Task { @MainActor in
+            let result = await client.boardUnqueue(card.id)
+            state.refusals[card.id] = result.ok ? "" : result.detail
+            await client.refresh()
+        }
+    }
+
+    /// A card released on Queue from Backlog or Prep: the same as pressing
+    /// Start, with the same questions first. With a free place it starts at
+    /// once; otherwise the daemon queues it at the back. With the launcher
+    /// off the daemon refuses in words.
+    private func join(_ card: BoardCard) {
+        state.disarm()
+        if card.isRefining {
+            state.refusals[card.id] =
+                "this card is being refined — wait for the planner"
+            return
+        }
+        if board.dispatchEnabled && card.tool.isEmpty {
+            state.refusals[card.id] =
+                "Choose an assistant on the card first — dropping it here starts one."
+            return
+        }
+        if board.dispatchEnabled && card.planPath.isEmpty && !card.isScout {
+            state.pendingUnplanned = PendingMove(
+                cardId: card.id, column: BoardColumn.inProgress.rawValue,
+                beforeId: nil, dispatches: true)
+            return
+        }
+        start(card)
     }
 
     /// The epic's cards in its own order: rank, unranked last, then the
@@ -1914,6 +2017,7 @@ struct BoardView: View {
         guard let id = ids.first,
               let card = board.cards.first(where: { $0.id == id })
         else { return }
+        if queueDrop(card, on: target) { return }
         switch target {
         case .card(let targetId):
             // A release over another card lands *before* it, in its row:
@@ -1921,15 +2025,56 @@ struct BoardView: View {
             // that misses the gap by a few points still does what the
             // hand meant. (It used to make the dragged card wait on the
             // target; cards no longer wait on cards.)
-            guard let target = board.cards.first(where: { $0.id == targetId }),
-                  let column = BoardColumn(rawValue: target.column)
+            guard let target = board.cards.first(where: { $0.id == targetId })
             else { return }
-            place(card, into: column, beforeId: targetId)
+            place(card, into: holding(target), beforeId: targetId)
         case .gap(let column, let beforeId):
             place(card, into: column, beforeId: beforeId)
         case .column(let column), .heading(let column):
             drop(card, into: column)
         }
+    }
+
+    private func holding(_ card: BoardCard) -> BoardColumn {
+        BoardColumn.holding(card, supported: board.queueColumnSupported)
+    }
+
+    /// The Queue column's part of a release (`BoardQueueDrop.action`).
+    /// False where the ordinary drop should carry on.
+    private func queueDrop(_ card: BoardCard, on target: BoardDropTarget) -> Bool {
+        var under: BoardCard?
+        let column: BoardColumn
+        switch target {
+        case .card(let targetId):
+            guard let found = board.cards.first(where: { $0.id == targetId })
+            else { return false }
+            under = found
+            column = holding(found)
+        case .gap(let row, _), .column(let row), .heading(let row):
+            column = row
+        }
+        switch BoardQueueDrop.action(card: card, onto: under, column: column,
+                                     supported: board.queueColumnSupported) {
+        case .asToday:
+            return false
+        case .nothing:
+            state.disarm()
+        case .move(let onto):
+            let line = BoardQueueRow.line(card.project, in: board)
+            guard let before = BoardQueueLine.onto(card.id, target: onto, in: line),
+                  let from = card.queuePlace, let to = under?.queuePlace
+            else { return true }
+            sendQueueMove(card, before: before,
+                          verb: to < from ? .queueSooner : .queueLater, via: .drop)
+        case .unqueue:
+            takeOut(card, via: .drop)
+        case .join:
+            join(card)
+        case .refuse(let words):
+            state.disarm()
+            state.refusals[card.id] = words
+        }
+        return true
     }
 
     /// Same-column gap is order only, never a dispatch. Cross-column into In
@@ -1946,7 +2091,8 @@ struct BoardView: View {
     private func place(_ card: BoardCard, into column: BoardColumn,
                        beforeId: String) {
         state.disarm()
-        if card.column == column.rawValue {
+        // A queued card is drawn in Queue, so it is never "already here".
+        if holding(card) == column {
             Task { @MainActor in
                 let result = await client.boardReorder(
                     card.id, column: column.rawValue, beforeId: beforeId)
@@ -2082,7 +2228,7 @@ struct BoardView: View {
         // was as if the drag had been refused. `place` sends it through
         // the reorder verb with the append slot, the same thing the strip
         // under the grid sends; a card already last is a no-op there.
-        guard card.column != column.rawValue else {
+        guard holding(card) != column else {
             place(card, into: column, beforeId: "")
             return
         }
@@ -2130,8 +2276,10 @@ struct BoardView: View {
         case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .drop, column: card.column, source: card.source)
         case .done: PanelUsage.shared.cardVerb(.done, via: .drop, column: card.column, source: card.source,
                                                working: card.beingWorked)
-        case .prep: break
+        // Nothing moves a card to Queue: it is not a stored column.
+        case .prep, .queue: break
         }
+        guard column != .queue else { return }
         Task { @MainActor in
             let fields = ["column_name": column.rawValue]
             let result = column.clearsSessionLink
