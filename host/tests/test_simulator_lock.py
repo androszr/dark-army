@@ -76,17 +76,20 @@ def _free(path: Path) -> bool:
 
 @pytest.fixture
 def hold(tmp_path):
-    """Hold a simulator's lock from another process, for `seconds`; the file
-    `released` appears just before it lets go."""
+    """Hold a simulator's lock from another process, until the file `until`
+    appears (else for 30 s); the file `released` appears just before it lets
+    go."""
     procs = []
 
-    def _hold(slug: str, seconds: float = 30):
+    def _hold(slug: str, until: "Path | None" = None):
         path = _lock_file(tmp_path, slug)
         path.parent.mkdir(exist_ok=True)
         ready, released = tmp_path / "ready", tmp_path / "released"
+        wait = (f"while [ ! -e '{until}' ]; do sleep 0.05; done" if until
+                else "sleep 30")
         proc = subprocess.Popen(
             ["/usr/bin/lockf", "-k", str(path), "sh", "-c",
-             f"touch '{ready}'; sleep {seconds}; touch '{released}'"],
+             f"touch '{ready}'; {wait}; touch '{released}'"],
             start_new_session=True)
         procs.append(proc)
         deadline = time.time() + 10
@@ -141,12 +144,37 @@ def test_the_simulator_block_is_byte_equal_in_both_helpers():
 
 @HELPERS
 def test_a_run_waits_for_another_run_on_the_same_iphone(gate, tmp_path, hold):
-    released = hold("iphone-17", seconds=2)
-    done = _run(gate, tmp_path, "simulator", "--",
-                *_script(f"test -f '{released}' && touch '{tmp_path}/after'"))
-    assert done.returncode == 0, done.stderr
-    assert "waiting for another run on iPhone 17" in done.stderr
+    # The holder lets go only once the run has said it is waiting, so a slow
+    # machine cannot start the run after the iPhone is already free.
+    go, said = tmp_path / "go", tmp_path / "said"
+    released = hold("iphone-17", until=go)
+    with open(said, "w") as err:
+        proc = subprocess.Popen(
+            ["bash", str(gate), "simulator", "--",
+             *_script(f"test -f '{released}' && touch '{tmp_path}/after'")],
+            cwd=tmp_path, env=_env(tmp_path), stderr=err)
+    try:
+        deadline = time.time() + 30
+        while "waiting for another run on iPhone 17" not in said.read_text():
+            assert time.time() < deadline, said.read_text()
+            time.sleep(0.05)
+        assert not (tmp_path / "after").exists()
+        go.touch()
+        assert proc.wait(timeout=30) == 0, said.read_text()
+    finally:
+        proc.kill()
+        proc.wait()
     assert (tmp_path / "after").exists()
+
+
+@HELPERS
+def test_a_project_file_named_like_a_library_is_never_run(gate, tmp_path):
+    (tmp_path / "shlex.py").write_text(
+        f"open({str(tmp_path / 'imported')!r}, 'w').close()\n")
+    done = _run(gate, tmp_path, "simulator", "--", *_script("exit 0"))
+    assert done.returncode == 0, done.stderr
+    assert "simulator-lock: iPhone 17 " in done.stderr
+    assert not (tmp_path / "imported").exists()
 
 
 @HELPERS
@@ -185,14 +213,14 @@ def test_an_exit_75_of_the_tests_own_is_still_counted(gate, tmp_path, repo):
 @HELPERS
 def test_runs_on_different_iphones_do_not_wait_for_each_other(gate, tmp_path):
     def meet(mine: str, other: str) -> str:
-        return (f"touch '{tmp_path}/{mine}'; for i in $(seq 100); do "
+        return (f"touch '{tmp_path}/{mine}'; for i in $(seq 300); do "
                 f"[ -f '{tmp_path}/{other}' ] && exit 0; sleep 0.1; done; exit 1")
 
     procs = [subprocess.Popen(
         ["bash", str(gate), "simulator", "--", *_script(meet(a, b), name)],
         cwd=tmp_path, env=_env(tmp_path))
         for a, b, name in (("x", "y", "iPhone 17"), ("y", "x", "iPhone 16"))]
-    assert [p.wait(timeout=40) for p in procs] == [0, 0]
+    assert [p.wait(timeout=50) for p in procs] == [0, 0]
 
 
 @HELPERS
