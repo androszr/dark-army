@@ -754,7 +754,7 @@ struct PhoneCardDetailView: View {
         guard let index = Int(option.id) else { return }
         PhoneAnalytics.shared.cardVerbPressed(.answer, from: "bar", state: reading.kind)
         let client = client, session = sessionId
-        hold(.answer) {
+        hold(.answer, answering: session) {
             AnswerBox.pick(index: index, question: question,
                            session: session, client: client)
         }
@@ -851,7 +851,8 @@ struct PhoneCardDetailView: View {
     // MARK: - The presses
 
     /// Hold a verb for five seconds, Face ID first where the phone is away.
-    private func hold(_ verb: CardVerb,
+    /// `answering` is the session whose question this press answers.
+    private func hold(_ verb: CardVerb, answering: String? = nil,
                       send: @escaping @MainActor () -> PhoneActionResult) {
         let id = card.id, title = card.title, client = client, held = retained
         Task {
@@ -859,7 +860,12 @@ struct PhoneCardDetailView: View {
                 let result = send()
                 if !result.ok { held.note = result.detail }
             }
-            if !ok { held.note = ReceiptLedger.faceNeededLine }
+            if !ok {
+                held.note = ReceiptLedger.faceNeededLine
+            } else if let answering {
+                // The later press wins (`AnswerBox.queue`'s rule).
+                VerdictHold.answers.drop(prefix: PressID.answerPrefix(session: answering))
+            }
         }
     }
 
@@ -1154,9 +1160,10 @@ struct PhoneCardDetailView: View {
             return
         }
         if column == live.column { return }
-        // A move drops the press still held, which was made for the old column.
-        CardPress.undo(card: card.id)
+        // A move drops the press still held, which was made for the old column;
+        // a move that asks first drops it only once it is confirmed.
         if column == "prep" || column == "backlog" {
+            CardPress.undo(card: card.id)
             Task {
                 let result = await send(PhoneActions.boardReset,
                                         ["card_id": live.id,
@@ -1181,6 +1188,7 @@ struct PhoneCardDetailView: View {
         }
         if hasSession || !board.dispatchEnabled {
             // The menu never carries the flag — only the question after.
+            CardPress.undo(card: card.id)
             Task { await updateInProgress(skipPlanGate: false) }
             return
         }
@@ -1453,7 +1461,7 @@ struct PhoneCardDetailView: View {
         }
         if page == .edit {
             buttons.insert(LookBarButton(id: "save", symbol: "checkmark", label: "Save this card") {
-                Task { await saveCard() }
+                if let conflict { saveChosen(conflict) } else { Task { await saveCard() } }
             }, at: 0)
         }
         return LookTopBar(lead: lead, title: pageTitle,

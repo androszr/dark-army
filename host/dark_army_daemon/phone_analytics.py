@@ -98,9 +98,6 @@ PHONE_EVENTS: dict = {
         "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
         "prepared": bool, "duration_seconds": (0, 3600)},
     "phone_refreshed": {"screen": _SCREENS},
-    # Undo stopped a held press before it left the phone.
-    "phone_undo_pressed": {"action": frozenset({"allow", "deny", "answer",
-                                                "dismiss"})},
     "phone_retry_pressed": {"screen": _SCREENS,
                             "refusal": frozenset(REFUSAL_CODES)},
     "phone_connection_lost": {"door": _DOORS},
@@ -122,8 +119,10 @@ PHONE_EVENTS: dict = {
                        "needsAnswer", "check", "stopped", "ready", "reviewing",
                        "merging", "mergeStopped", "fixing", "merged", "live",
                        "reportReady", "notStarted", "done"})},
+    # Undo stopped a held press before it left the phone: the lists' four
+    # words, and a card's own verbs.
     "phone_undo_pressed": {
-        "action": frozenset({"start", "startHere", "refine", "approve", "approveStart",
+        "action": frozenset({"allow", "deny", "dismiss", "start", "startHere", "refine", "approve", "approveStart",
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",

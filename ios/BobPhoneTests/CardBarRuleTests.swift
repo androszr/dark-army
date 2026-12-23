@@ -113,6 +113,26 @@ final class CardBarRuleTests: XCTestCase {
         XCTAssertEqual(same.detail, "no longer paired")
     }
 
+    /// An answer held later on the Dashboard or in Needs you wins, so two
+    /// answers to one question never leave.
+    @MainActor
+    func testAHeldAnswerGivesWayToALaterOne() throws {
+        let client = PhoneClient()
+        let agent = try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"s9","question":{"id":"q1","text":"Which?","options":["A","B"]}}"#.utf8))
+        client.snapshot.agents.running = [agent]
+        VerdictHold.answers.hold(
+            requestId: PressID.answer(session: "s9", question: "q1"), behavior: "1") {}
+        let dropped = AnswerBox.pick(index: 0, question: agent.question, session: "s9",
+                                     client: client)
+        XCTAssertTrue(dropped.ok)
+        XCTAssertEqual(dropped.detail, "")
+        VerdictHold.answers.drop(prefix: PressID.answerPrefix(session: "s9"))
+        let sent = AnswerBox.pick(index: 0, question: agent.question, session: "s9",
+                                  client: client)
+        XCTAssertEqual(sent.detail, "no longer paired")
+    }
+
     // MARK: - what an approval, an answer and a save are tied to
 
     func testAPlanThatDiffersFromTheReadOffersNoApproval() {
