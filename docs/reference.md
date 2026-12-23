@@ -55,7 +55,10 @@ comes from the `vX.Y.Z` tag on HEAD. The flags, in any order:
 | `--dev` | Warn and carry on without Swift. Never for a release. |
 
 The build is strict: it refuses a panel that did not compile in this run or is
-older than its sources.
+older than its sources. It also scans the code for security mistakes first:
+"NOT SCANNED" means the scanner did not run (a release refuses then), and
+`host/.venv/bin/python tools/semgrep_gate.py install` installs it
+(`docs/security-scan.md`).
 
 Running without installing:
 

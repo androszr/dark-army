@@ -854,6 +854,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # dev_build.py. It reaches the user through the panel's context now, not
         # through a menu row.
         self._repo_root = dev_build.find_repo_root()
+        # Read once, now: a rebuild replaces the bundle under this process.
+        dev_build.security_scan()
         self._pack_self_root = ""
         if self._repo_root is not None:
             try:
