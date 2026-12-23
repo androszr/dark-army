@@ -168,6 +168,10 @@ class SpeedUpMixin:
         if refusal:
             return None, refusal
         base = self._base_parallel_limit_for(root)
+        if base >= speed_up.SPEED_UP_CEILING:
+            return None, (f"that project already runs up to {base} at once, "
+                          f"and a speed-up goes no higher than "
+                          f"{speed_up.SPEED_UP_CEILING}")
         if int(request["runs"]) <= base:
             return None, (f"that project already runs {base} at once; ask "
                           f"for more than that")
