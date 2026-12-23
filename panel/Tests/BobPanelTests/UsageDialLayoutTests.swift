@@ -124,4 +124,196 @@ final class UsageDialLayoutTests: XCTestCase {
             XCTAssertLessThanOrEqual(fitting(text.fixedSize()).width * UsageDialView.sublineScale, 64, line)
         }
     }
+
+    // MARK: - the top bar's "+" beside the rings
+
+    private struct Spot: Equatable {
+        let label: String
+        let frame: NSRect
+    }
+
+    /// A `BrandBar` hosted at `width` with every door wired, read through the
+    /// accessibility tree. Frames are in the bar's own points.
+    private func bar(width: CGFloat, accounts: Int, rebuild: Bool = false,
+                     back: Bool = false, busy: Bool = false,
+                     speedUp: Bool = false, terminals: Bool = false) throws -> [Spot] {
+        _ = NSApplication.shared
+        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: enhanced) }
+        let json = ["main", "bob", "work"].prefix(accounts).map { account in
+            """
+            {"kind":"session","provider":"claude","account":"\(account)","account_label":"\(account)","title":"Current session","percent":9},
+            {"kind":"weekly_all","provider":"claude","account":"\(account)","account_label":"\(account)","title":"Current week (all models)","percent":14}
+            """
+        }.joined(separator: ",")
+        let client = DaemonClient()
+        client.usage = try bars("[\(json)]")
+        client.connected = true
+        var board = Board()
+        board.available = true
+        board.dispatchEnabled = true
+        if speedUp {
+            board.speedUp = [try JSONDecoder().decode(SpeedUp.self, from: Data(
+                #"{"project":"p","root":"/p","line":"Sped up: 6 of 8 running, ends in 42 min"}"#.utf8))]
+            board.speedUpStopWritable = true
+        }
+        client.snapshot.board = board
+        if busy {
+            client.snapshot.counts.working = 3
+            client.snapshot.counts.idle = 4
+        }
+        client.context.canRebuild = rebuild
+        client.context.buildStale = rebuild
+        let state = BoardState()
+        state.projectFilter = ["a-very-long-project-name-that-goes-on-and-on"]
+        let view = BrandBar(client: client, board: state, attention: 2,
+                            onKeys: {}, onRail: {}, onFlags: {},
+                            terminalsShown: terminals,
+                            onTerminals: {}, terminalCount: 12,
+                            pages: PanelView.Tab.tucked, onPage: { _ in },
+                            onBoard: {}, onDashboard: {},
+                            onBackToDashboard: back ? {} : nil,
+                            onNewTerminal: {})
+        let host = NSHostingView(rootView: view.frame(width: width))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 60),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        // Read until the bar is built and two looks agree: a busy machine takes
+        // more than one turn to build the tree and settle the layout.
+        var last: [Spot] = []
+        PumpWait.until(step: 0.2) {
+            let now = Self.read(host, in: window)
+            let settled = now == last && now.contains { $0.label.contains("Settings") }
+            last = now
+            return settled
+        }
+        return last
+    }
+
+    private static func read(_ host: NSView, in window: NSWindow) -> [Spot] {
+        var queue: [AnyObject] = [host]
+        var out: [Spot] = []
+        var index = 0
+        while index < queue.count, index < 5000 {
+            let element = queue[index]
+            index += 1
+            queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
+            guard let object = element as? NSObject else { continue }
+            var words = ""
+            for name in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"]
+            where words.isEmpty && object.responds(to: NSSelectorFromString(name)) {
+                let said = object.perform(NSSelectorFromString(name))?.takeUnretainedValue()
+                words = (said as? NSAttributedString)?.string ?? (said as? String) ?? ""
+            }
+            guard !words.isEmpty, let frame: NSRect = element.accessibilityFrame?() else { continue }
+            out.append(Spot(label: words, frame: frame.offsetBy(dx: -window.frame.minX, dy: 0)))
+        }
+        return out
+    }
+
+    private func spot(_ spots: [Spot], _ starts: String,
+                      file: StaticString = #filePath, line: UInt = #line) throws -> NSRect {
+        try XCTUnwrap(spots.first { $0.label.hasPrefix(starts) || $0.label.contains(starts) },
+                      "\(starts) not on the bar: \(spots.map(\.label))",
+                      file: file, line: line).frame
+    }
+
+    private func checkPlus(_ spots: [Spot], width: CGFloat, rings: Bool,
+                           file: StaticString = #filePath, line: UInt = #line) throws {
+        let plus = try spot(spots, "New terminal", file: file, line: line)
+        let settings = try spot(spots, "Settings", file: file, line: line)
+        let rail = try spot(spots, "Fleet rail", file: file, line: line)
+        XCTAssertEqual(plus.width, SettingsButton.hit, accuracy: 0.5, file: file, line: line)
+        XCTAssertEqual(plus.height, SettingsButton.hit, accuracy: 0.5, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(plus.minX, 0, file: file, line: line)
+        XCTAssertLessThanOrEqual(plus.maxX, rail.minX, file: file, line: line)
+        // Nothing overflows either way: the bar's own margin on the right, and
+        // clear of the window's close, minimise and zoom buttons on the left.
+        XCTAssertLessThanOrEqual(settings.maxX, width - 14 + 0.5, file: file, line: line)
+        let first = try XCTUnwrap(spots.filter { $0.frame.width > 0 && $0.frame.width < width / 2 }
+            .map(\.frame.minX).min(), file: file, line: line)
+        XCTAssertGreaterThanOrEqual(first, BrandBarRules.trafficLightsInset - 0.5,
+                                    file: file, line: line)
+        if rings {
+            // Each drawn ring says "… % used"; the rest are "+n".
+            let drawn = spots.filter {
+                $0.label.contains("% used") || $0.label.contains("usage windows")
+            }
+            XCTAssertFalse(drawn.isEmpty, "\(spots.map(\.label))", file: file, line: line)
+            for ring in drawn {
+                XCTAssertGreaterThanOrEqual(plus.minX, ring.frame.maxX - 0.5, file: file, line: line)
+                XCTAssertGreaterThanOrEqual(ring.frame.minX, 0, file: file, line: line)
+            }
+        }
+    }
+
+    func testThePlusIsWholeInTheNarrowestBar() throws {
+        let width = PanelPlacement.minWidth
+        try checkPlus(try bar(width: width, accounts: 3), width: width, rings: true)
+    }
+
+    func testThePlusIsWholeInTheNarrowestBarWithNoRings() throws {
+        let width = PanelPlacement.minWidth
+        try checkPlus(try bar(width: width, accounts: 0), width: width, rings: false)
+    }
+
+    func testThePlusIsWholeInTheNarrowestBarWithRebuildShowing() throws {
+        let width = PanelPlacement.minWidth
+        let spots = try bar(width: width, accounts: 3, rebuild: true)
+        try checkPlus(spots, width: width, rings: true)
+        let rebuild = try spot(spots, "Rebuild")
+        XCTAssertGreaterThanOrEqual(rebuild.minX, try spot(spots, "New terminal").maxX)
+    }
+
+    func testAWideBarKeepsEveryViewSegment() throws {
+        let spots = try bar(width: 1600, accounts: 3)
+        for segment in ["Dashboard", "Board", "Terminals", "Reports", "Autopilot",
+                        "History", "Scouting"] {
+            XCTAssertLessThanOrEqual(try spot(spots, segment).maxX, 1600)
+        }
+        XCTAssertFalse(spots.contains { $0.label.hasPrefix("View:") })
+    }
+
+    func testANarrowBarFoldsTheViewsIntoOneMenu() throws {
+        let spots = try bar(width: PanelPlacement.minWidth, accounts: 3)
+        XCTAssertTrue(spots.contains { $0.label.hasPrefix("View") },
+                      "\(spots.map(\.label))")
+    }
+
+    func testABusyNarrowBarKeepsThePlusAndSettingsWithBackAndRebuild() throws {
+        for width in [PanelPlacement.minWidth, 640] {
+            let spots = try bar(width: width, accounts: 3, rebuild: true,
+                                back: true, busy: true)
+            try checkPlus(spots, width: width, rings: false)
+            XCTAssertGreaterThanOrEqual(try spot(spots, "Back to").minX, 0)
+            let rebuild = try spot(spots, "Rebuild")
+            XCTAssertGreaterThanOrEqual(rebuild.minX, try spot(spots, "New terminal").maxX - 0.5)
+            XCTAssertLessThanOrEqual(rebuild.maxX, try spot(spots, "Fleet rail").minX + 0.5)
+        }
+    }
+
+    func testASpeedUpNeverPushesThePlusOrSettingsOffANarrowBar() throws {
+        for width in [PanelPlacement.minWidth, 640] {
+            for terminals in [false, true] {
+                let spots = try bar(width: width, accounts: 3, rebuild: true, back: true,
+                                    busy: true, speedUp: true, terminals: terminals)
+                try checkPlus(spots, width: width, rings: false)
+                XCTAssertLessThanOrEqual(try spot(spots, "Stop the speed-up").maxX,
+                                         try spot(spots, "New terminal").minX)
+            }
+        }
+    }
+
+    func testABusyTallyNeverFoldsTheViewsWhereTheyFit() throws {
+        for width in [CGFloat(1280), 1440] {
+            let spots = try bar(width: width, accounts: 3, busy: true)
+            XCTAssertFalse(spots.contains { $0.label.hasPrefix("View:") }, "\(width)")
+            XCTAssertLessThanOrEqual(try spot(spots, "Scouting").maxX, width)
+            XCTAssertLessThanOrEqual(try spot(spots, "Settings").maxX, width)
+        }
+    }
 }
