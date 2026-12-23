@@ -17,6 +17,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable
 
+from . import chief
+from .work_mark import split_work
+
 from .ai_title import _SYNTHETIC_PROMPT_PREFIXES, _first_text
 from .codex_rollouts import _is_synthetic_prompt, _text, _tool_input
 from .grok_chat import _USER_QUERY_RE, _genuine_user_prompt, _user_content
@@ -751,6 +754,25 @@ class ConversationReader:
         # Re-entrant: a page's shape reader searches another journal through
         # `reply_containing` while the page holds it.
         self._lock = threading.RLock()
+        #: `{path: (turns scanned, newest work mark's seq, journal key)}`.
+        self._work_marks: dict = {}
+
+    def _newest_mark(self, path: str, key: str, turns: list) -> int:
+        """The `seq` of the newest agent turn that raises the work card, -1
+        where there is none. Only turns not seen before are scanned. The
+        caller holds the lock and passes the turns its page serves."""
+        seen, found, scanned = self._work_marks.get(path, (0, -1, ""))
+        if seen > len(turns) or scanned != key:
+            seen, found = 0, -1
+        for turn in turns[seen:]:
+            if (turn.kind == "agent" and not turn.truncated
+                    and split_work(turn.text) is not None
+                    and chief.ask_block(turn.text.strip()) is None):
+                found = turn.seq
+        self._work_marks[path] = (len(turns), found, key)
+        while len(self._work_marks) > CACHE_FILES:
+            self._work_marks.pop(next(iter(self._work_marks)))
+        return found
 
     def reply_containing(self, provider: str, path: str, quote: str) -> str:
         """The newest agent message in ``path`` that ``quote`` is, verbatim,
@@ -794,13 +816,19 @@ class ConversationReader:
         return ""
 
     def page(self, provider: str, path: str, since: int, key: str,
-             *, sidechain: bool = False, shape: Callable | None = None) -> dict:
+             *, sidechain: bool = False, shape: Callable | None = None,
+             work=None) -> dict:
         """``sidechain`` reads a Claude Code helper's own journal; the page
         still says ``provider: "claude"``.
 
         ``shape(kind, text, truncated)`` (`chat_cards.shape_of`) is applied to
         each turn before its JSON is measured; a result is the turn's
-        ``shape`` and None adds no key. A helper's journal gets none."""
+        ``shape`` and None adds no key. A helper's journal gets none.
+
+        ``work(newest)`` is called where the journal holds a mark, with the
+        newest one's `seq` among the turns this page was cut from, and answers
+        a `work_in_hand.PageWork`: it rewrites the marked turns and adds the
+        page's ``work`` key, both inside the byte bound."""
         provider = provider or "claude"
         if not path:
             return {
@@ -829,48 +857,63 @@ class ConversationReader:
             start = 0 if reset else max(int(since or 0), 0)
             window = [turn.to_dict()
                       for turn in acc.turns[start:start + PAGE_TURNS]]
-            # The byte bound is met in one pass: each turn is serialised
-            # once for its length, the envelope once with the turns out,
-            # and the page is the longest prefix that fits. Dropping a turn
-            # and re-serialising the whole page cost 0.65 s per page on a
-            # transcript of long turns. The envelope is measured with the
-            # full window's `next_seq` and `more`, which is never shorter
-            # than a prefix's, so the bound errs by a byte, never over.
-            envelope = len(json.dumps(
-                self._page_body(provider, acc, reset, start, [], len(window)),
-                allow_nan=False))
-            keep = 0
-            total = envelope
-            for index, turn in enumerate(window):
-                if shape is not None and not sidechain:
-                    got = shape(turn["kind"], turn["text"], turn["truncated"])
-                    if got:
-                        turn["shape"] = got
-                        if index == 0:
-                            _fit_shape(turn, total)
-                # `json.dumps` joins list items with ", ": two bytes each.
-                total += len(json.dumps(turn, allow_nan=False)) + (2 if keep else 0)
-                if total > PAGE_BYTES:
-                    break
-                keep += 1
-            # One turn always goes, however large: a page that never
-            # advances would pin the cursor for good.
-            kept = window[:max(keep, 1)]
-            return self._page_body(provider, acc, reset, start, kept, len(kept))
+            key, total_turns = acc.key, len(acc.turns)
+            newest = (self._newest_mark(path, key, acc.turns)
+                      if work is not None else -1)
+        # Outside the lock, so composing the card never holds up a reader.
+        marked = work(newest) if newest >= 0 else None
+        # The byte bound is met in one pass: each turn is serialised
+        # once for its length, the envelope once with the turns out,
+        # and the page is the longest prefix that fits. Dropping a turn
+        # and re-serialising the whole page cost 0.65 s per page on a
+        # transcript of long turns. The envelope is measured with the
+        # full window's `next_seq` and `more`, which is never shorter
+        # than a prefix's, so the bound errs by a byte, never over.
+        envelope = len(json.dumps(
+            self._page_body(provider, key, total_turns, reset, start, [],
+                            len(window)),
+            allow_nan=False))
+        extra = getattr(marked, "extra", None)
+        if extra is not None:
+            envelope += len(json.dumps({"work": extra}, allow_nan=False))
+        keep = 0
+        total = envelope
+        for index, turn in enumerate(window):
+            if shape is not None and not sidechain:
+                got = shape(turn["kind"], turn["text"], turn["truncated"])
+                if got:
+                    turn["shape"] = got
+                    if marked is not None:
+                        marked.apply(key, turn)
+                    if index == 0:
+                        _fit_shape(turn, total)
+            # `json.dumps` joins list items with ", ": two bytes each.
+            total += len(json.dumps(turn, allow_nan=False)) + (2 if keep else 0)
+            if total > PAGE_BYTES:
+                break
+            keep += 1
+        # One turn always goes, however large: a page that never
+        # advances would pin the cursor for good.
+        kept = window[:max(keep, 1)]
+        body = self._page_body(provider, key, total_turns, reset, start, kept,
+                               len(kept))
+        if extra is not None:
+            body["work"] = extra
+        return body
 
     @staticmethod
-    def _page_body(provider: str, acc: _Accum, reset: bool,
+    def _page_body(provider: str, key: str, total: int, reset: bool,
                    start: int, turns: list, shown: int) -> dict:
         """``shown`` is how far the cursor moves — the turns on the page,
         except when the envelope is being measured with none on it."""
         return {
             "available": True,
             "provider": provider,
-            "key": acc.key,
+            "key": key,
             "reset": reset,
             "turns": turns,
             "next_seq": start + shown,
-            "total": len(acc.turns),
-            "more": start + shown < len(acc.turns),
+            "total": total,
+            "more": start + shown < total,
             "generated_at": time.time(),
         }

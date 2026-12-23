@@ -114,7 +114,7 @@ def _post(body: dict, token: str):
         data=json.dumps(body).encode(),
         headers={"X-Bob-Token": token}, method="POST")
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()

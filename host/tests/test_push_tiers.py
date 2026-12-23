@@ -71,7 +71,7 @@ def _tiered_daemon(monkeypatch, probe, *, real_reconcile=False, during=None):
 async def _settle(d):
     """Until no push and no roster refresh is in flight or pending."""
     quiet = 0
-    for _ in range(500):
+    for _ in range(3000):
         task = d.__dict__.get("_agents_push_task")
         roster = d._roster_refresh_task
         busy = ((task is not None and not task.done())
@@ -289,12 +289,12 @@ async def test_overlapping_roster_triggers_run_one_load(monkeypatch):
 
     def slow_load():
         counts["rosters"] += 1
-        release.wait(2.0)
+        release.wait(30)
         return None, None
     d._load_rosters = slow_load
     d._session_states["s1"] = _working()
     push = asyncio.ensure_future(d._push_agents_snapshot())
-    for _ in range(100):
+    for _ in range(3000):
         if counts["rosters"]:
             break
         await asyncio.sleep(0.01)
@@ -320,7 +320,7 @@ async def test_a_read_older_than_an_inline_refresh_is_not_applied(monkeypatch):
     release = threading.Event()
 
     def slow_load():
-        release.wait(2.0)
+        release.wait(30)
         return ["old grok"], ["old codex"]
     d._load_rosters = slow_load
     real_codex = d._refresh_codex_records

@@ -267,7 +267,7 @@ class _Stub:
     def run_pass(self, live_ids, idle_seconds=sw.IDLE_SECONDS, recent_owners=()):
         self.passes.append((idle_seconds, tuple(recent_owners)))
         if self.gate is not None:
-            self.gate.wait(5)
+            self.gate.wait(30)
         if self.boom:
             raise RuntimeError("boom")
         return [("/x/a", "idle 5 min", 12), ("/x/b", "idle 5 min", 8)]

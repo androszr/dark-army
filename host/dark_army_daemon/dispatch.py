@@ -2224,15 +2224,33 @@ def goal_check_orders(card: dict) -> str:
     return "\n".join(lines)
 
 
+#: When the Review & merge helper tests, in words that hold for any project:
+#: the commands themselves live in that project's CLAUDE.md. Both rounds carry
+#: it (`docs/card-worktrees.md`, *Review & merge*).
+REVIEW_TEST_ORDERS = (
+    "Tests: use the commands the project's CLAUDE.md names for what "
+    "changed. Read them again once the main line is in: the copy this "
+    "session opened with may be older. While you fix, run only the test "
+    "files that cover the fix. When every fix and every new test is "
+    "committed, run each of those suites whole, once, one after another, "
+    "on that last commit, exactly as CLAUDE.md writes the command, with "
+    "its workers and its queue. Anything you commit after that, a repair "
+    "of a red run included, makes that run stale: run the covering files, "
+    "commit, then run the whole suites again. Answer SHIP only for a "
+    "commit whose own whole run passed. A run that only waited for its "
+    "turn did not run: start it again, and STOP if a third wait runs out "
+    "too. ")
+
+
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
                         worktree: str, retry_note: str = "",
                         plan_rubric=None) -> str:
     """The prompt the Review & merge helper opens with: the main line brought
     into the card branch first (so the review judges what will land and the
     merge that follows a SHIP has nothing left to conflict on), the review
-    routine, every BLOCK and FIX repaired on the card branch, the project's
-    tests, commits, and a verdict on the first line of the one answer. The
-    standing orders repeat last.
+    routine, every BLOCK and FIX repaired on the card branch, commits, the
+    project's tests on the last of them (`REVIEW_TEST_ORDERS`), and a verdict
+    on the first line of the one answer. The standing orders repeat last.
 
     `retry_note`, when given, is the stop that sent the card back: an earlier
     round said SHIP and the main line moved before the merge landed. That
@@ -2254,16 +2272,17 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "other way round). Where it conflicts, keep what both sides meant, "
         "and commit the merge on the card branch. ")
     answer = (
-        "Run the tests the project's CLAUDE.md names for what changed. When "
-        "the project's packages are missing from this folder, restore them "
+        "Commit the fixes on the card branch with real messages and leave "
+        "the folder clean. "
+        + REVIEW_TEST_ORDERS +
+        "When the project's packages are missing from this folder, restore them "
         "first, exactly as its lockfile pins them — `pnpm install "
         "--frozen-lockfile`, `npm ci`, `uv sync --frozen` or the project's "
         "own equivalent, through `npx --yes <manager>@<version>` when the "
         "package manager itself is not on PATH. Restoring the locked set is "
         "expected; adding, removing or upgrading a package is not. A test "
-        "you could not run is a STOP, never a SHIP. Commit "
-        "the fixes on the card branch with real messages and leave the folder "
-        f"clean. Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
+        "you could not run is a STOP, never a SHIP. "
+        f"Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
         "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
         "pass, ready to merge) or `VERDICT: STOP — <the reason in a few "
         "words>`, then a short account of the findings and the fixes. "

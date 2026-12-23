@@ -22,7 +22,7 @@ def _fast(monkeypatch):
     monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0))
 
 
-async def _until(cond, tries: int = 400):
+async def _until(cond, tries: int = 20000):
     for _ in range(tries):
         if cond():
             return

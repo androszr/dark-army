@@ -846,5 +846,5 @@ def test_the_ledger_first_load_waits_for_the_record_lock(daemon):
             target=lambda: (daemon._loop_readings_now(), done.set()))
         t.start()
         assert not done.wait(0.2)
-    t.join(2)
+    t.join(30)
     assert done.is_set()

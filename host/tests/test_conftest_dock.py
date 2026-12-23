@@ -57,7 +57,7 @@ def test_pytest_process_is_never_a_foreground_app():
         time.sleep(0.5)
     finally:
         listener.terminate()
-        events, _ = listener.communicate(timeout=10)
+        events, _ = listener.communicate(timeout=60)
 
     asn_line, type_line = child.stdout.strip().splitlines()[-2:]
     asn = asn_line.split("=", 1)[1].strip().rstrip(":")

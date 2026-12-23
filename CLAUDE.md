@@ -71,10 +71,18 @@ flags, phone job and asset pipelines in
 `docs/context-development.md`.
 
 ```bash
-cd panel && swift build --build-tests && swift test   # check the panel (debug); build.sh makes the release
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider   # the host suite, whole: once, on finished code, whatever changed
+cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'   # a panel/ change (debug)
+cd host && .venv/bin/pytest -q tests/test_<name>.py     # while fixing: the covering files only
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged
-cd host && .venv/bin/pytest -q                          # the host suite (venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt)
 ```
+
+Run a whole suite exactly as written, never in one process (15 minutes
+against 4), and one suite after another: they share a queue. Exit 75: the
+wait ran out and nothing ran, so run it again. A card folder without
+`host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
+`python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
+Phone tests, for an `ios/` change only: `docs/machine-load.md`.
 
 `--allow-untagged` bypasses the version gate only; panel
 freshness stays strict, and `--dev` / `--install` are never a gate. Cast art
@@ -223,7 +231,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`; each pair's pinning test is in `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`; each pair's pinning test is in `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   the board tile's rule, byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;

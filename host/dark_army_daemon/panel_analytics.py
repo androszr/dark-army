@@ -84,8 +84,10 @@ CHIEF_CHIP_KEYS = ("go", "fix", "leads", "lineup")
 COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge",
                    "account", "opening")
 #: The chat cards and what may be pressed on one (`ChatCardView.swift`).
-COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report")
-COMM_CARD_ACTIONS = ("option", "undo", "open_card", "copy_hash", "show_all", "raw")
+COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report",
+                   "work")
+COMM_CARD_ACTIONS = ("option", "undo", "open_card", "copy_hash", "show_all", "raw",
+                     "answer", "open_board", "open_agent")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
@@ -239,6 +241,10 @@ PANEL_EVENTS: dict = {
     "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
     "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
+    # A picture in a chat opened large, or in Preview. No name, path or count.
+    "comm_picture_opened": {"surface": _set(("mac",)),
+                            "from": _set(("person", "agent")),
+                            "action": _set(("large", "preview"))},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
                           "what": _set(COMM_COPIES)},
     # A folded line of Dark Army's own opened in a chat (21 Dec 2026).

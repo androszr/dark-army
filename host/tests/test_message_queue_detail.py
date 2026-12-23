@@ -137,7 +137,7 @@ def _row(w, sid="s1"):
     raise AssertionError("no row for " + sid)
 
 
-async def _until_typing(w, sid="s1", limit=2.0):
+async def _until_typing(w, sid="s1", limit=30.0):
     """The row's queue once its first item is being typed, or the last
     reading after `limit` seconds — a bounded wait, never a fixed sleep a
     loaded worker can lose."""
