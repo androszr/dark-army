@@ -41,10 +41,12 @@ EXIT_TIMEOUT = 75
 EXIT_STUCK = 76
 #: Seconds the queue is waited on: less than the whole check's 1,800 s.
 LOCK_WAIT_SECONDS = 900
-#: The lines the queue prints when it, and not the tests, ended a run. An exit
+#: The lines the queue, or the simulator's watch, prints when it, and not the
+#: tests, ended a run. An exit
 #: code alone is not proof: `xcodebuild` has a 75 of its own.
 _QUEUE_LINES = {
-    EXIT_TIMEOUT: (b"suite lock: gave up", b"suite lock: left the line"),
+    EXIT_TIMEOUT: (b"suite lock: gave up", b"suite lock: left the line",
+                   b"SIMULATOR LOOPING"),
     EXIT_STUCK: (b"suite lock: this run proved nothing",),
 }
 #: What `lockf` says when another run kept the simulator the whole wait.
@@ -154,8 +156,22 @@ def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool]":
     return code, code in seen
 
 
-def iphone(env: dict) -> str:
-    """An available iPhone's name, a booted one first; `""` with none."""
+def iphone(env: dict, root: "Path | None" = None) -> str:
+    """The iPhone to test on, `""` with none. The gate helper names it, since
+    it leaves out a phone that keeps crashing; its refusal is final. Without
+    the helper: an available one, a booted one first."""
+    gate = root / ".claude/skills/buildidea/gate.sh" if root else None
+    if gate is not None and gate.is_file():
+        try:
+            picked = subprocess.run(
+                ["/bin/bash", str(gate), "simulator-pick"], env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        if picked.returncode != 0:
+            print("merge check: %s" % picked.stderr.decode(errors="replace").strip())
+            return ""
+        return picked.stdout.decode(errors="replace").strip()
     try:
         done = subprocess.run(
             ["xcrun", "simctl", "list", "devices", "available", "--json"],
@@ -185,7 +201,7 @@ def check(key: str, root: Path, main_root: str, env: dict,
         return runner(queued(root, "", [
             "sh", "-c", "swift build --build-tests && swift test --skip-build"
         ]), root / "panel", env)
-    name = iphone(env)
+    name = iphone(env, root)
     if not name:
         print("merge check: no iPhone simulator is available")
         return EXIT_RED, False

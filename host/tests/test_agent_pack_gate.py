@@ -719,3 +719,35 @@ def test_a_simulator_crash_from_before_this_runs_turn_is_not_its_own(run, sim_ru
         done = waiting.result()
     assert done.returncode == 1, done.stdout + done.stderr
     assert "SIMULATOR CRASHED" not in done.stdout and "CRASH REPORT" not in done.stdout
+
+
+def _poster_twice(folder: Path, udid: str = "UDID-16") -> None:
+    folder.mkdir(exist_ok=True)
+    for stem in ("a", "b"):
+        (folder / f"PosterBoard-{stem}.ips").write_text(
+            json.dumps({"app_name": "PosterBoard"}) + "\n" + json.dumps({
+                "procName": "PosterBoard",
+                "procPath": "/x/PosterBoard.app/PosterBoard",
+                "bundleInfo": {"CFBundleIdentifier": "com.apple.PosterBoard"},
+                "coalitionName": f"com.apple.CoreSimulator.SimDevice.{udid}"}))
+
+
+def test_a_looping_run_is_not_an_attempt_and_the_second_is_counted(sim_run):
+    go, reports, scratch = sim_run
+    _poster_twice(reports)
+    done = go()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "SIMULATOR LOOPING: Apple's PosterBoard on iPhone 16" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists()
+    done = go()
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert [r["exit"] for r in _rows(scratch)] == [70]
+
+
+def test_a_looping_run_beside_our_own_crash_is_counted_at_once(sim_run):
+    go, reports, scratch = sim_run
+    _poster_twice(reports)
+    _ips(reports, "BobPhone", "com.robertandrosz.bobphone", "UDID-16")
+    done = go()
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert len(_rows(scratch)) == 1
