@@ -1,16 +1,27 @@
 #!/usr/bin/env python3
 """suite_lock.py: one whole test run at a time on this Mac.
 
-    python3 tools/suite_lock.py [--timeout SECONDS] [--label NAME] -- <command...>
+    python3 tools/suite_lock.py [--timeout SECONDS] [--label NAME]
+        [--idle-limit S] [--run-limit S] [--memory-limit GB] -- <command...>
 
 Takes an exclusive ``fcntl.flock`` on ``~/.dark-army/heavy-suite.lock``
 (``$DARK_ARMY_SUITE_LOCK`` overrides it), writes a holder line, runs the
 command and exits with its code. A second run waits, says which run it is
-waiting for and since when, and starts the moment the first ends. The kernel
+waiting for and since when and how many are ahead, and starts in its turn:
+first come, first served, by a ticket in ``<lock>.queue/``. The kernel lock
+decides who runs; a ticket only decides who may ask for it. The kernel
 releases a flock when its holder dies, so a killed run never strands the queue.
 
-Exit 75 means the wait ran out (default 900 s): nothing ran and it is not a
-test failure. A lock that cannot be opened at all runs the command unlocked.
+While the command runs its own programs are watched: a run doing no processor
+work, running too long or holding too much memory in one program is ended
+(only the programs it started, matched by pid and start time). A stuck
+``xcodebuild test`` is tried once more on another booted iPhone. One line per
+run or wait goes to ``suite-runs.jsonl`` beside the lock.
+
+Exit 75 means the wait ran out (default 3600 s) or the waiter was told to
+leave: nothing ran. Exit 76 means the run was ended: not a pass and not a
+failure. Neither is a test failure. A lock that cannot be opened at all runs
+the command unlocked.
 
 Stdlib only and Python 3.9-compatible: it runs under whatever ``python3`` the
 agent's shell has. The contract is ``docs/machine-load.md``, *One suite at a
@@ -20,22 +31,54 @@ time*.
 from __future__ import annotations
 
 import argparse
+import collections
+import ctypes
 import fcntl
 import json
 import os
+import re
 import signal
+import struct
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
-DEFAULT_TIMEOUT = 900.0
+DEFAULT_TIMEOUT = 3600.0
 LOCK_ENV = "DARK_ARMY_SUITE_LOCK"
 HELD_ENV = "DARK_ARMY_SUITE_LOCK_HELD"
 TIMEOUT_ENV = "DARK_ARMY_SUITE_LOCK_TIMEOUT"
 EXIT_TIMEOUT = 75
+EXIT_STUCK = 76
 REPEAT_EVERY = 60.0
+#: A ticket not touched for this long belongs to a suspended waiter.
+STALE_TICKET = 60.0
+
+CHECK_EVERY = 10.0
+IDLE_LIMIT = 300.0
+IDLE_CPU = 1.0
+RUN_LIMIT = 900.0
+PYTEST_RUN_LIMIT = 1800.0
+#: Tools that build the phone app from nothing, or several times over. Past
+#: `phone_archive_check.BUILD_TIMEOUT`, so that tool's own limit speaks first.
+LONG_RUN_LIMIT = 3000.0
+LONG_TOOLS = ("phone_archive_check.py", "phone_look_pictures.py")
+#: GB (1024**3) of physical footprint in one program, on two looks running.
+MEMORY_LIMIT = 12.0
+END_GRACE = 15.0
+SIMCTL_TIMEOUT = 20.0
+
+RECORD_NAME = "suite-runs.jsonl"
+RECORD_KEEP = 2000
+RECORD_TRIM_PAST = 3000
+
+LEAVE_SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP")
+XCODEBUILD_TEST = re.compile(r"\bxcodebuild\b.*\btest\b", re.S)
+DESTINATION = "platform=iOS Simulator,"
+DESTINATION_NAME = re.compile(DESTINATION + r"""name=([^,"'\n]+)""")
+
+Table = Dict[int, Tuple[int, str, float]]
 
 
 def lock_path() -> Path:
@@ -106,29 +149,420 @@ def _waiting_line(fd: int, path: Path, again: bool) -> str:
     return "suite lock: %s (pid %s, %s, since %s) — %s" % (lead, pid, label, when, path)
 
 
+class _Left(Exception):
+    """A waiter was told to stop waiting."""
+
+
+class Ticket:
+    """One waiter's place: a file it holds an exclusive flock on for as long
+    as it waits. It is made under a dot name and renamed once locked, so
+    nobody ever sees a live ticket unlocked."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.name = "%020d-%d" % (time.time_ns(), os.getpid())
+        self.fd: Optional[int] = None
+
+    def write(self) -> None:
+        hidden = self.folder / ("." + self.name)
+        fd = os.open(str(hidden), os.O_RDWR | os.O_CREAT, 0o600)  # not inherited
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            os.rename(str(hidden), str(self.folder / self.name))
+        except OSError:
+            os.close(fd)
+            raise
+        self.fd = fd
+
+    def touch(self) -> None:
+        try:
+            os.utime(str(self.folder / self.name))
+        except FileNotFoundError:
+            self.close()
+            try:
+                self.write()  # under the same name: the place is kept
+            except OSError:
+                pass  # no folder any more; the kernel lock still decides
+        except OSError:
+            pass
+
+    def ahead(self) -> int:
+        """Live waiters before this one. A dead one's ticket is removed; a
+        suspended one is passed over and left where it is."""
+        try:
+            names = sorted(os.listdir(str(self.folder)))
+        except OSError:
+            return 0
+        count = 0
+        for name in names:
+            if name.startswith(".") or name >= self.name:
+                continue
+            other = str(self.folder / name)
+            try:
+                fd = os.open(other, os.O_RDONLY)
+            except OSError:
+                continue
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except OSError:
+                    if time.time() - os.fstat(fd).st_mtime <= STALE_TICKET:
+                        count += 1
+                    continue
+                try:
+                    os.unlink(other)
+                except OSError:
+                    pass
+            finally:
+                os.close(fd)
+        return count
+
+    def close(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+    def remove(self) -> None:
+        try:
+            os.unlink(str(self.folder / self.name))
+        except OSError:
+            pass
+        self.close()
+
+
+def join_line(path: Path) -> "Optional[Ticket]":
+    folder = Path(str(path) + ".queue")
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        ticket = Ticket(folder)
+        ticket.write()
+    except OSError as err:
+        print("suite lock: no queue folder (%s); taking turns as before"
+              % (err.strerror or err), file=sys.stderr, flush=True)
+        return None
+    return ticket
+
+
 def acquire(fd: int, path: Path, timeout: float, label: str) -> "Optional[float]":
-    """Wait for the lock. Returns the seconds waited, or None on timeout."""
+    """Wait for this run's turn. Returns the seconds waited, or None on
+    timeout; raises `_Left` when a signal tells the waiter to go."""
     started = time.monotonic()
     deadline = started + timeout
     announced: Optional[float] = None
+    ticket: Optional[Ticket] = None
+
+    def leave(_signum, _frame):
+        raise _Left()
+
+    previous = {}
+    try:
+        for name in LEAVE_SIGNALS:
+            signum = getattr(signal, name)
+            if signal.getsignal(signum) == signal.SIG_IGN:
+                continue  # started under `nohup`: it keeps its place
+            previous[signum] = signal.signal(signum, leave)
+        ticket = join_line(path)
+        while True:
+            ahead = 0
+            if ticket is not None:
+                ticket.touch()
+                ahead = ticket.ahead()
+            if ahead == 0:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return time.monotonic() - started
+                except OSError:
+                    pass
+            now = time.monotonic()
+            if announced is None or now - announced >= REPEAT_EVERY:
+                line = _waiting_line(fd, path, announced is not None)
+                if ticket is not None:
+                    head, _, tail = line.rpartition(" — ")
+                    line = "%s, %d ahead of you — %s" % (head, ahead, tail)
+                print(line, file=sys.stderr, flush=True)
+                announced = now
+            if now >= deadline:
+                info = holder(fd)
+                print("suite lock: gave up after %s waiting for pid %s (%s); nothing ran — "
+                      "not a test failure" % (_span(now - started), info.get("pid", "unknown"),
+                                              info.get("label", "unknown")),
+                      file=sys.stderr, flush=True)
+                return None
+            time.sleep(1.0)
+    finally:
+        if ticket is not None:
+            ticket.remove()
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+# --- the watch -------------------------------------------------------------------
+
+
+def _cpu_seconds(text: str) -> float:
+    days, _, clock = text.rpartition("-")
+    seconds = 0.0
+    for part in clock.split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds + 86400 * int(days or 0)
+
+
+def read_ps() -> "Optional[Table]":
+    """pid -> (ppid, start time, processor seconds), or None when `ps` is
+    refused."""
+    try:
+        done = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,lstart=,time="],
+                              capture_output=True, text=True, timeout=10,
+                              env=dict(os.environ, LC_ALL="C"))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    table: Table = {}
+    for line in done.stdout.splitlines():
+        words = line.split()
+        if len(words) != 8:
+            continue
+        try:
+            table[int(words[0])] = (int(words[1]), " ".join(words[2:7]), _cpu_seconds(words[7]))
+        except ValueError:
+            continue
+    return table if done.returncode == 0 and table else None
+
+
+def footprint(pid: int) -> "Optional[int]":
+    """A program's physical footprint in bytes. `ps` says far less than a
+    program really holds, so this asks `proc_pid_rusage` (RUSAGE_INFO_V2)."""
+    try:
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+        buf = ctypes.create_string_buffer(512)
+        if lib.proc_pid_rusage(ctypes.c_int(pid), ctypes.c_int(2), buf) != 0:
+            return None
+        return struct.unpack_from("=Q", buf.raw, 72)[0]  # ri_phys_footprint
+    except (OSError, AttributeError, ValueError, struct.error, ctypes.ArgumentError):
+        return None
+
+
+class Watch:
+    """What one run's own programs are doing: everything below the child by
+    parent, plus any program seen there before, known by pid and start time."""
+
+    def __init__(self, root_pid: int, idle_limit: float, run_limit: float,
+                 memory_limit: float, started: float, born: "Optional[float]" = None) -> None:
+        self.root_pid = root_pid
+        self.idle_limit = idle_limit
+        self.run_limit = run_limit
+        self.memory_limit = memory_limit
+        #: When the turn began (the time limit) and when this try did.
+        self.started = started
+        self.known: Dict[int, str] = {}
+        self.quiet_s = 0.0
+        self.peak_gb = 0.0
+        self.held_gb = 0.0
+        self._seconds: Dict[Tuple[int, str], float] = {}
+        self._work = 0.0
+        self._samples = collections.deque([(started if born is None else born, 0.0)])
+        self._over: set = set()
+
+    def members(self, table: Table, root_alive: bool = True) -> "Dict[int, str]":
+        children: Dict[int, List[int]] = {}
+        for pid, row in table.items():
+            children.setdefault(row[0], []).append(pid)
+        todo = [pid for pid, start in self.known.items()
+                if pid in table and table[pid][1] == start]
+        if root_alive and self.root_pid in table:
+            todo.append(self.root_pid)
+        found: Dict[int, str] = {}
+        while todo:
+            pid = todo.pop()
+            if pid in found or pid <= 1 or pid == os.getpid():
+                continue
+            found[pid] = table[pid][1]
+            todo.extend(children.get(pid, []))
+        self.known = found
+        return found
+
+    def look(self, table: "Optional[Table]", now: float) -> "Optional[str]":
+        """One look: `over_time`, `memory`, `stuck` or None."""
+        over_time = bool(self.run_limit) and now - self.started >= self.run_limit
+        if table is None:
+            # Nothing is known: neither rule may fire across the gap.
+            self._samples = collections.deque([(now, self._work)])
+            self._over = set()
+            return "over_time" if over_time else None
+        over = set()
+        for pid, start in self.members(table).items():
+            seconds = table[pid][2]
+            self._work += max(0.0, seconds - self._seconds.get((pid, start), 0.0))
+            self._seconds[(pid, start)] = seconds
+            size = footprint(pid)
+            if size is None:
+                continue
+            gb = size / 1024.0 ** 3
+            self.peak_gb = max(self.peak_gb, round(gb, 2))
+            if self.memory_limit and gb > self.memory_limit:
+                over.add((pid, start))
+                if (pid, start) in self._over:
+                    self.held_gb = gb
+        runaway = bool(over & self._over)
+        self._over = over
+        self._samples.append((now, self._work))
+        while self._work - self._samples[0][1] >= IDLE_CPU:
+            self._samples.popleft()
+        quiet = now - self._samples[0][0]
+        self.quiet_s = max(self.quiet_s, quiet)
+        if over_time:
+            return "over_time"
+        if runaway:
+            return "memory"
+        if self.idle_limit and quiet >= self.idle_limit:
+            return "stuck"
+        return None
+
+    def why(self, reason: str) -> str:
+        if reason == "stuck":
+            return "no processor work for %s" % _span(self.idle_limit)
+        if reason == "over_time":
+            return "ran past %s" % _span(self.run_limit)
+        return "one program held %.1f GB" % self.held_gb
+
+
+def signal_known(known: "Dict[int, str]", signum: int) -> None:
+    """Signal the listed programs, each only while its start time still
+    matches: `ps` is read again right before, since a pid comes round."""
+    table = read_ps()
+    if table is None:
+        return
+    for pid, start in known.items():
+        if pid in table and table[pid][1] == start:
+            try:
+                os.kill(pid, signum)
+            except OSError:
+                pass  # gone, or no longer ours to signal
+
+
+def end_run(proc: "subprocess.Popen", watch: Watch) -> None:
+    """SIGTERM to the run's own programs, then SIGKILL to those left. With
+    `ps` refused, only the direct child, which is ours until it is reaped."""
+    table = read_ps()
+    if table is not None:
+        watch.members(table, proc.poll() is None)
+        signal_known(watch.known, signal.SIGTERM)
+    else:
+        proc.terminate()
+    deadline = time.monotonic() + END_GRACE
+    while time.monotonic() < deadline:
+        table = read_ps()
+        left = watch.members(table, proc.poll() is None) if table is not None else {}
+        if not left and proc.poll() is not None:
+            break
+        time.sleep(0.2)
+    signal_known(watch.known, signal.SIGKILL)
+    if proc.poll() is None:
+        proc.kill()
+    proc.wait()
+
+
+def watch_run(proc: "subprocess.Popen", watch: Watch,
+              label: str = "") -> "Tuple[int, Optional[str]]":
+    """Wait for the child, looking every `CHECK_EVERY` seconds (sooner under a
+    short limit). Returns (its return code, why it was ended or None)."""
+    limits = [v for v in (watch.idle_limit, watch.run_limit) if v]
+    every = min([CHECK_EVERY] + [max(0.2, v / 4.0) for v in limits])
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return time.monotonic() - started
-        except OSError:
+            return proc.wait(timeout=every), None
+        except subprocess.TimeoutExpired:
             pass
-        now = time.monotonic()
-        if announced is None or now - announced >= REPEAT_EVERY:
-            print(_waiting_line(fd, path, announced is not None), file=sys.stderr, flush=True)
-            announced = now
-        if now >= deadline:
-            info = holder(fd)
-            print("suite lock: gave up after %s waiting for pid %s (%s); nothing ran — "
-                  "not a test failure" % (_span(now - started), info.get("pid", "unknown"),
-                                          info.get("label", "unknown")),
-                  file=sys.stderr, flush=True)
-            return None
-        time.sleep(1.0)
+        reason = watch.look(read_ps(), time.monotonic())
+        # A child that ended by itself keeps its own code.
+        if reason is None or proc.poll() is not None:
+            continue
+        print("suite lock: ended a stuck run (%s, pid %d) after %s: %s — not a test failure"
+              % (label, proc.pid, _span(time.monotonic() - watch.started), watch.why(reason)),
+              file=sys.stderr, flush=True)
+        end_run(proc, watch)
+        return proc.returncode, reason
+
+
+# --- the repeat on another iPhone ------------------------------------------------
+
+
+def iphone_of(command: "List[str]") -> str:
+    """The simulator a phone test names by `name=`, or ''."""
+    for word in command:
+        found = DESTINATION_NAME.search(word)
+        if found:
+            return found.group(1)
+    return ""
+
+
+def retryable(command: "List[str]") -> bool:
+    text = " ".join(command)
+    return bool(XCODEBUILD_TEST.search(text)) and DESTINATION + "id=" not in text
+
+
+def another_iphone(name: str) -> "Optional[str]":
+    """A booted iPhone of another name in the newest runtime holding `name`.
+    One that is off is never used: a cold start crashes the home screen."""
+    try:
+        done = subprocess.run(["xcrun", "simctl", "list", "devices", "available", "-j"],
+                              capture_output=True, text=True, timeout=SIMCTL_TIMEOUT)
+        runtimes = json.loads(done.stdout)["devices"] if done.returncode == 0 else {}
+        newest = sorted((key for key in runtimes if ".iOS-" in key), reverse=True,
+                        key=lambda key: [int(n) for n in re.findall(r"\d+", key.split(".iOS-")[-1])])
+        for key in newest:
+            devices = runtimes[key]
+            if not any(d.get("name") == name for d in devices):
+                continue
+            for device in devices:
+                other = str(device.get("name", ""))
+                if other != name and other.startswith("iPhone") and device.get("state") == "Booted":
+                    return other
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return None
+
+
+def renamed(command: "List[str]", old: str, new: str) -> "List[str]":
+    pattern = re.compile("(%sname=)%s(?=[,\"'\\n]|$)" % (re.escape(DESTINATION), re.escape(old)))
+    return [pattern.sub(lambda m: m.group(1) + new, word) for word in command]
+
+
+# --- the record ------------------------------------------------------------------
+
+
+def record(lock: Path, row: dict, trim: bool = False) -> None:
+    """One line per run or per waiter that left, never the command. `trim` is
+    for the run holding the lock. The record is never why a run fails."""
+    try:
+        path = lock.parent / RECORD_NAME
+        fd = os.open(str(path), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, (json.dumps(row) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+        if not trim:
+            return
+        lines = path.read_bytes().splitlines(True)
+        if len(lines) > RECORD_TRIM_PAST:
+            spare = path.with_name(RECORD_NAME + ".tmp")
+            out = os.open(str(spare), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(out, "wb") as handle:
+                handle.write(b"".join(lines[-RECORD_KEEP:]))
+            os.replace(str(spare), str(path))
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: float = 0.0,
+         device: str = "", tries: int = 0, quiet_s: float = 0.0, peak_gb: float = 0.0) -> dict:
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = ""
+    return {"v": 1, "at": round(at, 1), "label": label, "cwd": cwd,
+            "wait_s": round(wait_s, 1), "held_s": round(held_s, 1), "device": device,
+            "ended": ended, "tries": tries, "code": code,
+            "quiet_s": round(quiet_s, 1), "peak_gb": peak_gb}
 
 
 def child_argv(argv: List[str]) -> List[str]:
@@ -154,7 +588,10 @@ def _already_held() -> bool:
     return raw.isdigit() and int(raw) > 0 and _alive(int(raw))
 
 
-def run_child(argv: List[str], holder_pid: Optional[int]) -> int:
+def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
+              started: float = 0.0, label: str = ""):
+    """(exit code, why it was ended or None, the watch or None, was it
+    signalled). Without `limits` the child is only waited for."""
     env = dict(os.environ)
     if holder_pid is not None:
         env[HELD_ENV] = str(holder_pid)
@@ -162,24 +599,69 @@ def run_child(argv: List[str], holder_pid: Optional[int]) -> int:
         proc = subprocess.Popen(child_argv(argv), env=env)
     except OSError as err:
         print("suite lock: cannot run %s: %s" % (argv[0], err.strerror or err), file=sys.stderr)
-        return 127
+        return 127, None, None, False
     previous = {}
+    signalled = []
 
     def forward(signum, _frame):
+        signalled.append(signum)
         try:
             proc.send_signal(signum)
         except OSError:
             pass
 
-    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+    for name in LEAVE_SIGNALS:
         signum = getattr(signal, name)
         previous[signum] = signal.signal(signum, forward)
+    watch, reason = None, None
     try:
-        code = proc.wait()
+        if limits is None:
+            code = proc.wait()
+        else:
+            watch = Watch(proc.pid, *limits, started=started, born=time.monotonic())
+            code, reason = watch_run(proc, watch, label)
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
-    return 128 - code if code < 0 else code
+    return (128 - code if code < 0 else code), reason, watch, bool(signalled)
+
+
+def run_limit_for(command: "List[str]") -> float:
+    if any(tool in word for word in command for tool in LONG_TOOLS):
+        return LONG_RUN_LIMIT
+    return PYTEST_RUN_LIMIT if any("pytest" in word for word in command) else RUN_LIMIT
+
+
+def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
+              path: Path, at: float, waited: float, locked: bool) -> int:
+    """Run the command under its turn: watched, tried once more when a phone
+    test is stuck, and written down."""
+    run_limit = run_limit_for(command) if args.run_limit is None else args.run_limit
+    limits = (max(0.0, args.idle_limit), max(0.0, run_limit), max(0.0, args.memory_limit))
+    started = time.monotonic()
+    device = iphone_of(command)
+    tries, quiet, peak = 0, 0.0, 0.0
+    while True:
+        tries += 1
+        code, reason, watch, signalled = run_child(command, holder_pid, limits, started, label)
+        if watch is not None:
+            quiet, peak = max(quiet, watch.quiet_s), max(peak, watch.peak_gb)
+        out_of_time = limits[1] and time.monotonic() - started >= limits[1]
+        if reason != "stuck" or tries > 1 or signalled or out_of_time:
+            break
+        other = another_iphone(device) if device and retryable(command) else None
+        if other is None:
+            break
+        print("suite lock: trying once more on %s instead of %s" % (other, device),
+              file=sys.stderr, flush=True)
+        command, device = renamed(command, device, other), other
+    if reason is not None:
+        print("suite lock: this run proved nothing — not a pass and not a failure; "
+              "start it again once", file=sys.stderr, flush=True)
+        code = EXIT_STUCK
+    record(path, _row(label, at, waited, reason or "own", code, time.monotonic() - started,
+                      device, tries, quiet, peak), trim=locked)
+    return code
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -192,8 +674,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     except ValueError:
         default_timeout = DEFAULT_TIMEOUT
     parser.add_argument("--timeout", type=float, default=default_timeout,
-                        help="seconds to wait for another suite (default 900)")
+                        help="seconds to wait for another suite (default 3600)")
     parser.add_argument("--label", default=None, help="name written on the holder line")
+    parser.add_argument("--idle-limit", type=float, default=IDLE_LIMIT,
+                        help="end a run with no processor work for this long (0: off)")
+    parser.add_argument("--run-limit", type=float, default=None,
+                        help="end a run after this long (default 900, pytest 1800, "
+                             "a phone release build 3000; 0: off)")
+    parser.add_argument("--memory-limit", type=float, default=MEMORY_LIMIT,
+                        help="end a run when one program holds this many GB (0: off)")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -202,22 +691,32 @@ def main(argv: Optional[List[str]] = None) -> int:
     label = args.label or os.path.basename(command[0])
 
     if _already_held():
-        return run_child(command, None)
+        return run_child(command, None)[0]
 
     path = lock_path()
+    at = time.time()
     fd, writable = open_lock(path)
     if fd is None:
-        return run_child(command, None)
+        return take_turn(command, None, label, args, path, at, 0.0, False)
     try:
-        waited = acquire(fd, path, args.timeout, label)
+        joined = time.monotonic()
+        try:
+            waited = acquire(fd, path, args.timeout, label)
+        except _Left:
+            gone = time.monotonic() - joined
+            print("suite lock: left the line after %s; nothing ran — not a test failure"
+                  % _span(gone), file=sys.stderr, flush=True)
+            record(path, _row(label, at, gone, "left", EXIT_TIMEOUT))
+            return EXIT_TIMEOUT
         if waited is None:
+            record(path, _row(label, at, time.monotonic() - joined, "gave_up", EXIT_TIMEOUT))
             return EXIT_TIMEOUT
         if waited >= 1.0:
             print("suite lock: acquired (%s) after %s" % (label, _span(waited)),
                   file=sys.stderr, flush=True)
         if writable:
             write_holder(fd, label)
-        return run_child(command, os.getpid())
+        return take_turn(command, os.getpid(), label, args, path, at, waited, True)
     finally:
         os.close(fd)
 

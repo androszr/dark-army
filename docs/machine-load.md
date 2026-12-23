@@ -76,7 +76,7 @@ like CI (`8.91`, never `8,91`); `test_machine_load_probe.py` pins it.
 
 Whole test runs take turns on one Mac: `tools/suite_lock.py` holds an exclusive
 `flock` on `~/.dark-army/heavy-suite.lock` while a suite runs and lets the next
-one in the moment it ends.
+in line in when it ends.
 
 ```bash
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
@@ -97,16 +97,62 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `$TMPDIR`, which a sandboxed session can see differently, splitting the
   machine-wide lock into per-session ones). The descriptor is not inherited, so
   the suite's own processes never hold it.
+- **Turns: first come, first served.** The kernel lock still decides who runs;
+  a ticket only decides who may ask for it, so a bug in the tickets can cost
+  order and never lets two runs in. A waiter holds a `flock`ed file
+  `<time_ns>-<pid>` in `<lock>.queue/`, touches it each second, and only the
+  first live one tries the lock, once a second. A dead waiter's ticket is
+  removed; one silent for 60 s (a suspended process) is passed over. A newcomer
+  finding a free lock and live tickets queues behind them. No folder or no
+  permission: one line says so and turns are taken without order. A card folder
+  cut before this keeps its old copy of the tool: it shares the lock safely, but
+  its runs are not watched and it may give up after 15 min.
 - **The wait line.** A run that has to wait prints
-  `suite lock: waiting for another suite (pid N, label, since HH:MM:SS, Nm Ns ago)`
+  `suite lock: waiting for another suite (pid N, label, since HH:MM:SS, Nm Ns ago), N ahead of you`
   on stderr, repeats it every 60 s as `still waiting for ...`, and says
   `acquired (label) after Nm Ns` when it gets in.
-- **The timeout.** 900 s (`--timeout`, or `DARK_ARMY_SUITE_LOCK_TIMEOUT`). Past
-  it the wrapper prints `gave up after ... nothing ran - not a test failure` and
-  exits **75**. `gate.sh run` reads exit 75 with no failing ids as
-  `LOCK TIMEOUT` and appends no ledger row: a wait is not an attempt. A wait
-  also counts against the agent's shell-call timeout, so whole-suite calls get
-  the tool's longest one.
+- **The timeout.** 3600 s (`--timeout`, or `DARK_ARMY_SUITE_LOCK_TIMEOUT`).
+  Past it, or on `SIGTERM`, `SIGINT` or `SIGHUP` while waiting (one ignored at
+  the start, as under `nohup`, stays ignored), the wrapper says
+  `nothing ran - not a test failure` and exits **75**. `gate.sh run` reads exit
+  75 with no failing ids as `LOCK TIMEOUT` and appends no ledger row: a wait is
+  not an attempt. A wait also counts against the agent's shell-call timeout, so
+  whole-suite calls get the tool's longest one. *A caller with a time limit of
+  its own passes `--timeout` below it, and treats 75 and 76 alike: nothing was
+  tested.*
+- **A stuck or runaway run is ended** (22 Dec 2026). Every 10 s the holder looks
+  at its own programs: everything below the command by parent, plus any seen
+  there before and since left to `launchd`, known by pid and start time.
+
+  | Limit | Ends the run when | Flag (0 is off) |
+  |---|---|---|
+  | Stuck | under 1.0 s of processor time in 300 s, all its programs together | `--idle-limit` |
+  | Too long | 900 s since its turn began, 1800 when the command says `pytest`, 3000 for `phone_archive_check.py` (its own limit is 45 min) and `phone_look_pictures.py` | `--run-limit` |
+  | Memory | one program holds over 12 GB of physical footprint on two looks | `--memory-limit` |
+
+  Only those programs are signalled (`SIGTERM`, then `SIGKILL` after 15 s), each
+  only while its start time still matches; never by name or group, so
+  simulators, the pty broker and other cards' runs are not touched. The wrapper
+  says `ended a stuck run (...) - not a test failure` and exits **76**: not a
+  pass and not a failure, start it again once. `gate.sh run` appends no row,
+  keeps the log as `...stuck<j>.log`, and two for one gate in one dispatch end
+  the dispatch (exit 3). A stuck `xcodebuild test` is first tried once more,
+  under the same turn, on another iPhone that is already `Booted` in the same
+  runtime (none, or an `id=` destination: no repeat). If `ps` is refused only
+  the time limit holds, and ends the direct child alone.
+
+  *Why processor time and not silence:* output is often hidden behind `tail`.
+  Measured 22 Dec: frozen phone runs used 6.7 s in 40 min, 5.9 s in 963 s and
+  5.2 s in 947 s (at most about 0.9 s per 5 min); a good traced run used 0.5 to
+  1.6 s a minute. A good phone run is 2.3 to 4.6 min. The memory limit comes
+  from one Swift test that grew past 58 GB.
+- **The record.** `suite-runs.jsonl` beside the lock (0600): one line a run or a
+  waiter that left, with `at`, `label`, `cwd`, `wait_s`, `held_s`, `device`,
+  `ended` (`own`, `stuck`, `over_time`, `memory`, `gave_up`, `left`), `tries`,
+  `code`, `quiet_s` and `peak_gb`; never the command. Kept to 2,000 lines past
+  3,000. `python3 tools/suite_line_report.py --since <ISO> --builds 10` reads it
+  with the board and answers `test line: MET | NOT MET | TOO FEW` (median wait
+  at most 30 min, median build at most 80, no ended or retried hold over 16).
 - **A dead holder.** The kernel drops a `flock` when its process dies, so a
   killed run never strands the queue; the next waiting run starts at once.
   `SIGKILL` on the wrapper alone leaves its pytest running unlocked, which is
@@ -115,11 +161,12 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   waited on.
 - **Re-entry.** The child runs with `DARK_ARMY_SUITE_LOCK_HELD=<wrapper pid>`.
   A wrapper that starts with that variable naming a live pid runs its command
-  directly, because a suite whose tests call `gate.sh run pytest-full` must not
-  wait on itself. A dead pid is ignored.
+  directly and unwatched (the outer wrapper watches it), because a suite whose
+  tests call `gate.sh run pytest-full` must not wait on itself. A dead pid is
+  ignored.
 - **What is locked.** Whole-suite runs and the panel's build-and-test, and
   `gate.sh run` wraps its `pytest-full`, `swift` and `phone` gates itself unless the argv
-  already names `suite_lock.py`; the phone's simulator tests are locked too, whoever runs them. Not locked: a single test file, `gate.sh`'s
+  already names `suite_lock.py` (the gate finds the tool from its own folder, however it was called, and warns when it is missing); the phone's simulator tests are locked too, whoever runs them. Not locked: a single test file, `gate.sh`'s
   baseline replay and `classify` (by id), and CI. A lock that cannot be opened
   at all (a sandbox that refuses `~/.dark-army`) runs the command unlocked with
   a line saying so; the lock is never the reason a run cannot happen.
@@ -437,7 +484,8 @@ answers `PHONE: later` (exit 1): permission to wait, never proof. The finished
 code is settled by the final run (`gate.sh phone --final`, which never answers
 `later`; `references/implement.md`, *Phase 6.10*). Outside `gate.sh`, run it as
 `python3 tools/suite_lock.py --label phone -- ...`. `bootstatus` stays outside
-the lock.
+the lock. A run that freezes is ended and repeated as *One suite at a time*
+says.
 
 **What stays on.** The `swiftc`-based phone checks are not gated further:
 `host/tests/swift_build.py` keys every build on every input byte and caches

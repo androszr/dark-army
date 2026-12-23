@@ -2177,3 +2177,98 @@ def test_reuse_phone_is_reached_by_the_checkers_first_pass_chain(phone_env):
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert any(line.startswith("REUSE ") for line in done.stdout.splitlines()), done.stdout
+
+
+# --- exit 76: a run the test line ended is not an attempt ------------------------
+
+ENDED = 'echo "error: something in a build setting"; echo "suite lock: ended a stuck run"; exit 76'
+
+
+@pytest.mark.parametrize("gate", ["swift", "pytest-full"])
+def test_an_ended_run_is_not_an_attempt_and_keeps_its_log_aside(run, gate):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", gate, "1", "--", "sh", "-c", ENDED)
+    assert done.returncode == 76, done.stdout + done.stderr
+    assert "STUCK: the run was ended by the test line" in done.stdout
+    assert "not an attempt" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
+    assert (scratch / f"gate-{gate}-d1-a0.stuck1.log").exists()
+    assert not (scratch / f"gate-{gate}-d1-a0.log").exists()
+    green = _gate(repo, scratch, "run", gate, "1", "--", "sh", "-c", "echo ok")
+    assert green.returncode == 0 and "attempt 0" in green.stdout
+
+
+def test_two_ended_runs_of_a_gate_stop_the_dispatch(run):
+    repo, scratch = run
+    ended = ["run", "swift", "1", "--", "sh", "-c", ENDED]
+    assert _gate(repo, scratch, *ended).returncode == 76
+    second = _gate(repo, scratch, *ended)
+    assert second.returncode == 3 and "STUCK TWICE" in second.stdout
+    assert "STATUS: partial" in second.stdout
+    marker = scratch / "ran"
+    third = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", f"touch {marker}")
+    assert third.returncode == 3 and "STUCK TWICE" in third.stdout and not marker.exists()
+    # another dispatch, and another gate, start clean
+    assert _gate(repo, scratch, "run", "swift", "2", "--", "sh", "-c", "echo ok").returncode == 0
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ok").returncode == 0
+
+
+def test_reuse_phone_accepts_a_frozen_then_green_log(phone_env):
+    repo, scratch, env = phone_env
+    frozen_then_green = ("suite lock: ended a stuck run (phone, pid 1) after 5m 0s: x — not a test failure\n"
+                         "suite lock: trying once more on iPhone 18 instead of iPhone 18 Pro\n" + PHONE_LOG)
+    assert _phone_run(repo, scratch, env, STUB_PHONE_LOG=frozen_then_green).returncode == 0
+    done = _phone_reuse(repo, scratch, env)
+    assert done.returncode == 0 and _first(done).startswith("REUSE "), done.stdout
+
+
+def test_reuse_phone_refuses_a_run_the_line_ended(phone_env):
+    repo, scratch, env = phone_env
+    ended = _phone_run(repo, scratch, env, STUB_PHONE_EXIT="76")
+    assert ended.returncode == 76 and "STUCK:" in ended.stdout
+    done = _phone_reuse(repo, scratch, env)
+    assert done.returncode == 1 and _first(done).startswith("RERUN "), done.stdout
+
+
+# --- called by the relative path, as the briefs write it -------------------------
+
+
+def _own_helper(repo: Path, *tools: str) -> None:
+    """A copy of the helper inside the throwaway repo, with the named tools."""
+    skill = repo / ".claude/skills/buildidea"
+    skill.mkdir(parents=True)
+    for name in ("gate.sh", "low-priority.sh"):
+        shutil.copy2(GATE.parent / name, skill / name)
+    (repo / "tools").mkdir()
+    for name in tools:
+        shutil.copy2(REPO / "tools" / name, repo / "tools" / name)
+
+
+def _relative_run(repo: Path, scratch: Path, gate: str) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k != "DARK_ARMY_SUITE_LOCK_HELD"}
+    env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
+               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
+    return subprocess.run(["bash", ".claude/skills/buildidea/gate.sh", "run", gate, "1", "--",
+                           "sh", "-c", "echo ok"], cwd=repo, env=env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("gate", ["pytest-full", "swift"])
+def test_a_relative_path_call_still_takes_the_suite_lock(run, gate):
+    repo, scratch = run
+    _own_helper(repo, "suite_lock.py")
+    (repo / "panel").mkdir()
+    done = _relative_run(repo, scratch, gate)
+    assert done.returncode == 0, done.stdout + done.stderr
+    argv = _argv_line(scratch, f"gate-{gate}-d1-a0.log")
+    assert f"tools/suite_lock.py --label {gate} --" in argv
+    assert (scratch / "suite.lock").exists()
+    assert "WARNING" not in done.stdout + done.stderr
+
+
+def test_a_relative_path_call_warns_when_the_lock_tool_is_missing(run):
+    repo, scratch = run
+    _own_helper(repo)
+    done = _relative_run(repo, scratch, "pytest-full")
+    assert done.returncode == 0, done.stdout + done.stderr
+    warned = [l for l in (done.stdout + done.stderr).splitlines() if l.startswith("WARNING:")]
+    assert len(warned) == 1 and "suite_lock.py" in warned[0] and "without" in warned[0]
