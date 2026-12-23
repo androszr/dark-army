@@ -832,7 +832,9 @@ def test_tools_list_names_exactly_the_twenty_seven_verbs():
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
         # The Chief Agent's cancel (`daemon_chief_cancel.py`).
-        "dark_army_cancel_card"]
+        "dark_army_cancel_card",
+        # The Chief Agent's /waiting (`daemon_chief_waiting.py`).
+        "dark_army_waiting"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

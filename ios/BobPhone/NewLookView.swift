@@ -182,7 +182,8 @@ struct NewLookView: View {
                 }
             }
             .padding(.horizontal, Look.Size.edge)
-            .padding(.vertical, Look.Size.gap)
+            // The top's space is the bar's own (`LookTopBar.fadeTail`).
+            .padding(.bottom, Look.Size.gap)
         }
     }
 

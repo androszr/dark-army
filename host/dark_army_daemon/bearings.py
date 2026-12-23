@@ -15,7 +15,7 @@ Worst case `MAX_ITEMS` × 4 × `MAX_WORDS` is well under `CARD_SYNC_MAX_BYTES`
 
 from __future__ import annotations
 
-from . import inbox_ack, live_activity, merges
+from . import chief, inbox_ack, live_activity, merges
 
 SECTIONS = (
     ("needs_your_call", "Needs your call", "Nobody needs your call."),
@@ -48,8 +48,10 @@ _BUCKET_STATE = {
 
 def compose(*, snapshot, prompts, notified, cards, acks, events,
             diary_available, since=None, now, skip_sessions=(),
-            queue=(), chief_on=False) -> dict:
-    """One digest. Equal inputs produce equal dicts and equal ``text``."""
+            queue=None, chief_on=False) -> dict:
+    """One digest. Equal inputs produce equal dicts and equal ``text``.
+    ``queue`` is the awake question queue; None where it could not be read,
+    and then no number of decisions is stated."""
     skip = _skip_set(skip_sessions)
     tally_counts = tally(snapshot, cards)
     sections = [
@@ -68,18 +70,21 @@ def compose(*, snapshot, prompts, notified, cards, acks, events,
         "diary_available": bool(diary_available),
         "tally": tally_counts,
         "sections": sections,
-        "text": render(sections, tally=tally_counts),
+        "text": render(sections, tally=tally_counts,
+                       waiting="" if queue is None
+                       else chief.waiting_line(queue)),
     }
 
 
-def render(sections, tally=None) -> str:
+def render(sections, tally=None, waiting: str = "") -> str:
     """``## <title>`` then items or the empty sentence, trailing newline.
 
-    Given a ``tally``, its line and a blank line come before the first section.
+    Given a ``tally``, its line, then ``waiting``'s where given, and a blank
+    line come before the first section.
     """
     blocks = []
     if tally is not None:
-        blocks.append(tally_line(tally))
+        blocks.append("\n".join(filter(None, (tally_line(tally), waiting))))
     for section in sections or ():
         title = str(section.get("title") or "")
         items = section.get("items") or []

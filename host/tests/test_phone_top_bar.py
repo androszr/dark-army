@@ -1,6 +1,6 @@
 """The phone's top bar: a plus for new cards, a profile screen holding un-pair.
 
-Pins for `plans/2026-08-31-phone-top-bar-plus-and-profile.md`. The top bar's
+Pins for `plans/2026-08-31-phone-top-bar-plus-and-profile.md`. Originally the top bar's
 `⋯` menu is gone and with it the bar's own forget dialog; two buttons sit at
 the trailing end of every tab's bar — plus first, person rightmost — each a
 44×44 target; the board's `+ NEW` chip is gone so the composer has exactly one
@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 BRAND_BAR = ROOT / "ios" / "BobPhone" / "BrandBar.swift"
 APP = ROOT / "ios" / "BobPhone" / "BobPhoneApp.swift"
+TOP_BAR = ROOT / "ios" / "BobPhone" / "PhoneTopBar.swift"
+MENU = ROOT / "ios" / "BobPhone" / "MenuView.swift"
 BOARD = ROOT / "ios" / "BobPhone" / "BoardView.swift"
 PROFILE = ROOT / "ios" / "BobPhone" / "ProfileView.swift"
 PHONE_DIR = ROOT / "ios" / "BobPhone"
@@ -53,7 +55,7 @@ def _content_view_segment() -> str:
 
 
 def test_the_ellipsis_menu_is_gone_from_the_bar():
-    text = _read(BRAND_BAR)
+    text = _read(TOP_BAR)
     assert "ellipsis" not in text
     assert "Menu {" not in text
     assert "confirmingForget" not in text
@@ -61,109 +63,64 @@ def test_the_ellipsis_menu_is_gone_from_the_bar():
 
 
 def test_the_bar_no_longer_knows_how_to_forget():
-    text = _read(BRAND_BAR)
+    text = _read(TOP_BAR)
     assert "Forget this Mac" not in text
-    assert "onForget" not in text
+    # It only hands `onForget` to the composer it pushes.
+    assert "onForget()" not in text
 
 
-def test_the_bar_has_exactly_one_plus_and_one_person():
-    text = _read(BRAND_BAR)
-    assert text.count('systemName: "plus"') == 1
-    assert text.count('systemName: "person"') == 1
+def test_the_bar_has_the_mask_one_label_and_one_button():
+    # The mask, the label and a plus, or a refresh while the Mac is silent.
+    # Settings moved behind the mask and usage into the Dashboard.
+    text = _read(TOP_BAR)
+    assert "LookTopBar(lead: .menu(onMask)," in text
+    assert "pill: LookPill(kind:" in text
+    assert text.count('symbol: "plus"') == 1
+    assert text.count('symbol: "arrow.clockwise"') >= 1
+    assert '"person"' not in text
+    assert "UsageRing" not in text
+    # The plus goes away when the away window has lapsed, or unpaired.
+    assert "guard state != .unpaired, away.canAct else { return [] }" in text
 
 
-def test_the_title_is_the_tab_path_plus_a_state_word():
-    # `~/needs all quiet`, `~/fleet 2 need you`, `~/board offline`: the
-    # prompt is the tab's path followed by one state word, and the idle word
-    # is a state ("all quiet"), never the product's old name.
-    text = _read(BRAND_BAR)
-    assert 'return "all quiet"' in text
-    assert 'return "offline"' in text
-    assert 'return "\\(needsYouCount) need you"' in text
-    assert '"Companion"' not in text
-    # The prompt and the state word are two lines (Dec 2026): a one-line
-    # prompt beside the buttons cut the state to `1 n…`.
-    assert "PromptLine(path: path, size: 10)" in text
-    assert "Text(subtitle)" in text
-
-
-def test_plus_sits_left_of_person():
-    # Source order inside one HStack is screen order: the plus is emitted
-    # first, so it sits immediately left; the person button is rightmost.
-    text = _read(BRAND_BAR)
-    assert text.index('systemName: "plus"') < text.index('systemName: "person"')
-
-
-def test_both_buttons_are_finger_sized():
-    # Full 44×44 targets — the fixed frames never compress; the
-    # `PromptLine`'s own `.lineLimit(1)` is what gives on a crowded bar.
-    # Three fixed: plus, person and the usage sheet's close. The usage button
-    # holds one or two rings, so it has a 44-point minimum, not a fixed size.
-    text = _read(BRAND_BAR)
-    assert len(re.findall(r"width: 44, height: 44", text)) == 3
-    assert "minWidth: 44, minHeight: 44" in text
-
-
-def test_the_usage_ring_sits_between_plus_and_person():
-    text = _read(BRAND_BAR)
-    assert (text.index('systemName: "plus"')
-            < text.index("ringFace(headline?.percent)")
-            < text.index('systemName: "person"'))
-    assert "UsageRing(percent:" in text
-    assert "var onUsage: () -> Void" in text
-
-
-def test_the_bar_navigates_nothing_itself():
-    # The bar takes two closures and flips no navigation state of its own —
-    # the per-tab booleans live in PhoneTabRoot, never in bar chrome.
-    text = _read(BRAND_BAR)
-    assert "let onCompose: () -> Void" in text
-    assert "let onProfile: () -> Void" in text
+def test_the_bar_is_the_shared_look_bar():
+    # The finger-sized targets are `LookTopBar`'s own.
+    text = _read(TOP_BAR)
+    assert ".lookBars(top: { bar }, bottom: { EmptyView() })" in text
     assert "NavigationLink" not in text
-    assert "navigationDestination" not in text
 
 
 # ---------------------------------------------------------------- the tabs
 
 
-def test_the_tab_root_owns_both_destinations():
-    segment = _tab_root_segment()
-    assert segment.count(".navigationDestination(isPresented:") == 2
-    # The composer has gained arguments twice now — the offline outbox, then
-    # the tab a banked draft reopens on. What this pin cares about is that the
-    # tab root is what builds it, so it matches the call's head, not its full
-    # signature.
-    assert "ComposerView(client: client, outbox: outbox" in segment
-    assert "ProfileView(client: client, pairing: pairing" in segment
-
-
-def test_the_booleans_are_per_tab_not_shared():
-    # `@State` on ContentView would be one switch shared by four stacks —
+def test_the_bar_owns_its_destinations_per_page():
+    # `@State` on ContentView would be one switch shared by every stack —
     # setting it would push the destination in every tab at once.
-    segment = _tab_root_segment()
-    assert "@State private var composing = false" in segment
-    assert "@State private var showingProfile = false" in segment
+    text = _read(TOP_BAR)
+    assert "@State private var composing = false" in text
+    assert "@State private var showingNeedsYou = false" in text
+    assert "ComposerView(client: client, outbox: outbox" in text
+    assert "NeedsYouView(client: client, page: pushes ?? tab)" in text
     content_view = _content_view_segment()
-    # Named rather than blanket: `ContentView` legitimately owns the tab
-    # selection now, so that a resumed draft can bring its own tab forward.
-    # These two specifically must not live there.
     assert "composing" not in content_view
-    assert "showingProfile" not in content_view
     assert "navigationDestination" not in content_view
+    # Settings is the Menu's push.
+    assert "ProfileView(client: client, pairing: pairing" in _read(MENU)
 
 
 def test_every_tab_gets_the_same_chrome():
     content_view = _content_view_segment()
-    for path in ("~/dashboard", "~/board", "~/chief", "~/menu"):
-        assert f'PhoneTabRoot(path: "{path}"' in content_view, path
-    # Fleet left the bar on 21 Dec 2026; it is a Menu section.
-    assert 'PhoneTabRoot(path: "~/fleet"' not in content_view
+    for tab in (".dashboard", ".board", ".chief", ".fleet"):
+        assert f"page({tab})" in content_view, tab
+    assert "PhoneTabRoot(tab: tab," in content_view
+    assert ".modifier(PhoneTopBar(tab: tab, answersSignals: true" in _tab_root_segment()
+    assert ".modifier(PhoneTopBar(tab: host," in _read(MENU)
     app = _read(APP)
     match = re.search(r"enum PhoneTab.*?\n\}", app, re.S)
     assert match, "no enum PhoneTab"
     chunk = match.group(0)
     # `comm` stays a case so an old name lands on the Menu's Comm.
-    assert chunk.count("case ") == 2
+    assert chunk.count("case ") == 3
     assert "case dashboard, fleet, board, chief, menu" in chunk
 
 
@@ -260,9 +217,12 @@ def test_no_manual_poll_button_appeared():
     # Twenty-three since 13 Dec 2026: the Accounts page pulls to refresh too.
     # Twenty-four since 20 Dec 2026: the Chief Agent tab's closed state
     # pulls to refresh like every other tab; still no button.
+    # Twenty-five since the top bar replaced the identity bar: its one retry
+    # (the refresh button while the Mac is silent and the link panel's
+    # `Check again`), drawn beside the tab root's connecting `retryNow`.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 24, f"refreshNow appears {count} times; the frozen count is 24"
+    assert count == 25, f"refreshNow appears {count} times; the frozen count is 25"

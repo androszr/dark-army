@@ -108,7 +108,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
-         "handoff_action", "speed_up", "cancel_card")
+         "handoff_action", "speed_up", "cancel_card", "waiting")
 
 
 def _known_name(name) -> str:
@@ -1217,6 +1217,30 @@ CANCEL_CARD_TOOL = {
     },
 }
 
+#: **The Chief Agent's /waiting.** One field, the action: Dark Army draws the
+#: list from the queue and reads the person's own typed reply from the chat,
+#: so there is no field in which a model could put an answer.
+WAITING_TOOL_NAME = "dark_army_waiting"
+WAITING_TOOL = {
+    "name": WAITING_TOOL_NAME,
+    "description": (
+        "The person's question queue, in this chat. The Chief Agent's alone. "
+        "'show' returns the open questions, numbered; 'more' the next ones; "
+        "print that text exactly as returned, add nothing and end your turn. "
+        "After the person types their reply, call 'answer': Dark Army reads "
+        "their own typed line and answers the queue, then you report what it "
+        "says. Risky ones are listed but answered only on the Mac or phone. "
+        "Never answer, suggest or reword for them."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["show", "more", "answer"]},
+        },
+        "required": ["action"],
+    },
+}
+
 #: **This hands one message down**: to Lead Agents' main conversation
 #: or to Support Agents, as that conversation's own person. Only the Chief
 #: Agent may call it; the answer comes back to him in a briefing.
@@ -2089,7 +2113,7 @@ def _tools_for_host(host: str) -> list[dict]:
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
-            SPEED_UP_TOOL, CANCEL_CARD_TOOL]
+            SPEED_UP_TOOL, CANCEL_CARD_TOOL, WAITING_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2821,6 +2845,8 @@ class ChannelServer:
             return self._call_handoff_action(args)
         if verb == "speed_up":
             return self._call_speed_up(args)
+        if verb == "waiting":
+            return self._call_waiting(args)
         if verb == "cancel_card":
             return self._call_cancel_card(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
@@ -3095,6 +3121,32 @@ class ChannelServer:
                 is_error=True)
         return self._tool_result(
             f"{reply.get('detail')} Tell the person in one line.")
+
+    def _call_waiting(self, args: dict) -> dict:
+        """`dark_army_waiting`. See `WAITING_TOOL`: the action is the only
+        thing sent, so a model can put no choice on the wire."""
+        action = str(args.get("action") or "").strip().lower()
+        if action not in ("show", "more", "answer"):
+            return self._tool_result(
+                "action is 'show', 'more' or 'answer'", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_waiting_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "action": action,
+        }, self.CANCEL_CALL_TIMEOUT)
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer in time. Ask the person to type "
+                "/waiting again and show the list before saying what was "
+                "sent.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or ""))
 
     def _call_review_merge(self, args: dict) -> dict:
         """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""

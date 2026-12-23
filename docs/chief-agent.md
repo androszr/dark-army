@@ -930,15 +930,15 @@ prompt keeps its name.
     (`handoff_action` start / start_new_tab, ok, its diary detail
     `handoff` not false: a start the person typed to the Lead directly is
     not his). Never a session id or the person's word.
-- **Phone.** The bottom bar is Dashboard, **Chief Agent** (a briefcase,
-  `ChiefAgent.tabSymbol`), Board, Menu (`PhoneTab.chief`). The Chief Agent tab is
+- **Phone.** The bottom bar is Dashboard, **Chief** (a briefcase,
+  `ChiefAgent.tabSymbol`), Board, Agents, Search (`PhoneTab.chief`). His tab is
   `CommView(chief: true)`: his one conversation with his header, opened
   once per visit with `chief_open`, and a **Queue · N | Chat** switch under
   the header (`ChiefQueuePane`; Queue when anything waits at the visit's
   start).
   - Comm moved into the Menu (`MenuSection.comm`).
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
-    `comm` lands on the Menu's Comm (`landComm`).
+    `comm` lands on the Menu's Comm (`PhoneLanding`).
 - **Voice (21 Dec 2026).** The Mac's talk key goes to him by default
   (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
   phone; the phone has a *Talk to Chief Agent* control and widget that open
@@ -1144,7 +1144,7 @@ Status and opening briefing carries them.
 read, a damaged file reads empty). Read once when `_chief_state()` is first
 built; written by `_queue_save()` after every change, on the executor.
 
-**Answering** (`chief_queue_answer`, `surface` `mac` or `phone`): exactly one
+**Answering** (`chief_queue_answer`, `surface` `mac`, `phone` or `chat`): exactly one
 of `option` (1-based) or `text` (1 to 1000 characters, one line), or a `group`
 (each `group_bulk` item with option 1). The item is taken out and the file
 saved **before** it is routed, then `_queue_route`, **the one routing point**,
@@ -1237,3 +1237,115 @@ True (and then in `state["told"]`); the baseline after a restart carries one not
 (`chief_ask_carried`, `via: after_restart`), never one he has, and a first run
 with no file carries nothing. A tab whose turn ended **parked** on background
 work is finished for the answers, asks and sweep (`_turn_parked_over`).
+
+## Typing /waiting
+
+The person often talks to him from the Claude app, where the queue is not
+drawn (`plans/2026-12-22-waiting-command.md`). `/waiting`
+(`.claude/skills/waiting/SKILL.md`, `disable-model-invocation: true`, this
+checkout only, never in the agent pack), or any line asking what waits, makes
+him call `dark_army_waiting` with `action` `show`, `more` or `answer`.
+**There is no field for an answer.** `ChiefWaitingMixin`
+(`daemon_chief_waiting.py`, the pure half in `chief_waiting.py`) serves his
+session alone, proved by the channel's secret.
+
+**The list.** `show` numbers the awake items of `chief_asks_snapshot()` in
+its order and returns five (`chief_waiting.PAGE`) as text to print word for
+word: the question, RISKY where so, who asks, `about`, what it holds up (its
+card's `dependents_line`, else who waits), the link, then every option whole,
+A marked recommended. `more` returns the next five of the same list; the end
+says how many are left, how many are snoozed and how to reply. Both are
+refused until the person has typed something after the last list, so numbers
+never move under a reply. The list, with a digest of each stored question,
+options and parts, is memory only: after a restart a reply is refused with
+"type /waiting again".
+
+**Whose words.** `answer` reads his whole transcript on the executor (up to
+256 MB), found by session id (`session_stats.resolve_transcript`), never by
+a path a hook claimed. The person's line is the newest prompt with
+`origin.kind == "human"`, mid-turn `queued_command` included: not `isMeta`,
+not a sidechain, not one of Dark Army's own openings
+(`chief_waiting.DARK_ARMY_OPENINGS`; a briefing between list and reply
+changes nothing), and newer than the list. An unknown line counts as the
+person's, so the reading fails closed.
+
+**Whether the chat can be believed.** An answer is refused unless the reply
+is written after the size the transcript had when the list was shown, the
+bytes before that are unchanged, and it is not dated ahead of the clock. A
+transcript that cannot be read, or is over the size limit, refuses. The
+refusal names two ways out: the queue, or reopening the Chief Agent's tab.
+
+**Risky ones are never answered from the chat.** `chief.chat_risky` marks an
+item that wears the queue's `risky` lane, or whose words or any part's would
+by `chief.lane_for`'s reading (so a later part, and a card's decision, which
+the queue files as `blocking`, count too). It reads the question's words and
+the filed lane, not option labels or a part's header, and takes no card titles, so a quoted name
+does not switch the reading off. `chief_queue_answer` refuses such an item
+for `surface="chat"`, on the live item as the answer is applied
+(`chief.CHAT_RISKY_REFUSAL`), whether by number, own words or
+`all recommended`; the ordinary answers in the same reply still go through,
+and the result names the ones left. `/waiting` still lists them, marked
+RISKY, with no reply invited. The Mac and the phone still answer them one by
+one; a marked item sits in the risky lane, outside the bulk press.
+
+**A mark is not lost while the question is open.** `chief.hold_risky` is the
+one place: run on every queue save, on every card sweep and before the chat is
+served, it records each risky item's keys in `risky_marks` (kept in
+`chief-queue.json`, empty by default, ignored by an older build) and raises any
+item that matches one. The keys are the card (`card:<id>`) and, for a filed
+item, its asker with the folded question (options left out), so a card item
+rebuilt after a restart or a Lead letting go, a re-ask and a reworded copy
+stay risky; a card's copy of an open risky question does too. A card's mark
+goes once a board that was read says it no longer asks and no open risky item
+names it; a card that asks something new before then stays risky. Question
+keys are dropped only by the cap (1000, far above what can be open, and every
+open item's key is refreshed on each pass).
+
+**The paired bot** is refused, on his session and on any session whose
+process runs under his terminal, every sealed action that types into it or
+answers its dialog (`ApiServer.BOT_NEVER_INTO_CHIEF`, and the home
+terminal stream's keys, `BOT_CHIEF_REFUSAL`): what reaches that terminal
+reads as the person's.
+
+**The risk that is left, accepted.** Nothing proves the line in the
+transcript was typed by the person. The Chief Agent's own shell, or any
+process of this macOS user, can write a fake one into his transcript or send
+keys down the pty broker's socket, and under a permission mode that runs
+commands without asking (`auto`) nobody is asked about it. A faked reply can
+affect ordinary decisions only. The person accepted this on 23 Dec 2026:
+"Typed answers for ordinary decisions only (recommended): risky ones still
+show in the list but are answered on the Mac or phone. The strict check goes,
+the other checks stay, and a follow-up card is filed for stronger proof. A
+faked reply could then only affect ordinary decisions." A stronger proof that
+a reply is the person's own is that follow-up card.
+
+**Reading it.** The whole line must be picks: `1A 2B` (any case; spaces,
+commas or "and"), `3AB` for several parts, `2: own words` to the end of its
+line, a bare letter when one question was listed, or `all recommended`
+(option 1 of every question shown that has options and is not risky; the rest
+are named). Anything else, a number twice, an unknown number or a missing
+option answers nothing and shows one example. A number counts only if what he
+wrote between the list and the reply holds its numbered question line and
+every option line, whole and in order (white space and Markdown aside). A line is used once, by its transcript id, marked before the first
+delivery.
+
+**Delivering.** Each pick in turn: the item must still be open ("already
+answered elsewhere, nothing was done") and match its digest of question, options, parts and lane ("this question
+changed, type /waiting again"), then goes through `chief_queue_answer(...,
+surface="chat")`, the one writer and routing point, so no typing site is
+added. A refusal is reported as still in the queue. The channel waits
+`CANCEL_CALL_TIMEOUT`; with no reply it says to show the list again.
+
+**The number.** `chief.waiting_line(chief_queue_awake())` ("3 decisions wait
+for you: 2 merges, 1 design. Type /waiting to answer."; `ready` names the
+kind, the rest are questions) is put in **the head** of every briefing, full
+and short, as a line to open the update with, so neither app's fold counts it
+as a change; a changed number alone sends no briefing. The Bearings text
+carries it under the Tally. He never states a number himself.
+`chief_queue_file` refuses a question whose folded words are already open
+(`chief.ALREADY_OPEN_REFUSAL`; two named cards or links are two decisions; a
+risky second filing raises the open item's lane to `risky` first),
+so the number matches the queue.
+
+Events: `waiting_list_shown`, `waiting_reply_read`, and `queue_item_answered`
+with `surface: chat`.
