@@ -45,7 +45,15 @@ executable is resolved:
 
 1. **Reuses** the worktree recorded on the head card when it is still under
    `.worktrees/`, a directory, and named by `git worktree list --porcelain` —
-   a reset or a second Start keeps the folder and the branch. When the
+   a reset or a second Start keeps the folder and the branch. A reused
+   folder with a live session in it or below it (the agents snapshot,
+   `_session_id_inside`, or Dark Army's own helper receipt in its bind
+   window: `_folder_occupant_sync`) is refused with
+   `dispatch.FOLDER_OCCUPIED_REFUSAL`, read before anything touches the
+   folder, so one agent works there at a time. The refusal is **hard**, never
+   transient: a queued or goal start is dequeued and carries the words as
+   `dispatch_error`, because a stray terminal can sit idle there for good and
+   a held queue would park the card silently behind it. When the
    reused folder holds earlier work — commits the trunk lacks, or anything
    `git status` lists — the Start prompt ends with `dispatch.resume_block`,
    telling the session to read that work and continue it, never redo or
@@ -988,6 +996,23 @@ a skipped gate keeps its place; a script that prints no total reads
 "running check 3, …"). The board is published only when the line changes,
 and the line falls back to `MERGING_NOTE` when the checks end.
 
+**Dark Army's own checkout has its own check** (23 Dec 2026,
+`plans/2026-12-22-merge-side-by-side.md`). `project_scripts.ensure_landing`
+writes `LANDING_TEXT` there as `.dark-army/merge-check.sh`, only where no file
+is; `ensure_all` still skips the checkout, and the text is Dark Army's own
+(run without a trust answer) in that root alone. It runs
+`tools/landing_check.py` **of the merge commit**: the whole host suite, always,
+and the Mac and phone suites when `panel/`/`ios/` differ between the reviewed
+branch (`HEAD^2`) and the merge commit (the phone's when `ios/` does), each at
+low priority through `tools/suite_lock.py --timeout 900`, the phone's also
+under its simulator's lock (`docs/machine-load.md`, *One simulator at a time*).
+Every merge of the
+checkout runs it, a plain MERGE and the batch included. No failing test is run
+again. Exit 75 means nothing was proved (the queue gave up or ended a stuck
+run, or another run held the simulator); anything else non-zero is `checks_failed`. A plain MERGE that meets 75
+stops as `blocked` (`CHECK_UNTESTED_NOTE`). Each check that ran writes a
+`card_merge_check` diary line (status, mode, seconds).
+
 While the Chief Agent's or the person's Rebuild & restart builds or
 restarts, no merge starts: a press waits in the line, keeping its place, and
 reads *Waiting for Dark Army's restart* (`daemon_rebuild.py`,
@@ -1156,7 +1181,8 @@ helper, one holding a question and one ending `## Merge needs you` stay open.
 **The spawn receipt lets go once the helper is seen** (`_bind_merge_helpers`,
 each reconcile, marks the entry `bound` and records its `session_id` — a row
 stamped for the receipt's kind first, else the first live session in the
-folder, as a helper only starts with nobody there; `_helper_receipt_holds` is
+folder, as a helper only starts with nobody there, and so does the card's
+own Start; `_helper_receipt_holds` is
 the one reading). From then on the recorded session, still live in the folder,
 is what holds, and a helper that finishes inside the 120 s window settles the
 card on its end instead of reading FIXING… with no verb until the window runs
@@ -1239,15 +1265,10 @@ verdict and tip in one `record_review_verdict` only when complete. **Gates**:
 a Review & merge SHIP that left a field out (or out of its closed set) arms
 nothing and stops with `REVIEW_RUBRIC_MISSING_NOTE` naming it, the terminal
 left as a STOP leaves it; the next press starts over. A plain Run review
-stores a complete rubric and never gates. **One-way**: a complete one-way
-SHIP closes the helper's terminal and arms no `_review_merge_pending` (so the
-project's line moves on and Review & merge all counts it finished); the card
-then reads `REVIEW_ONE_WAY_LINE`, publishes `review_merge_offered: false`
-with MERGE still offered (Done outlines nothing; the verb the person presses
-is MERGE), and `review_merge_card` refuses `REVIEW_ONE_WAY_REFUSAL` while the
-branch is still the reviewed tip — a moved branch may be reviewed again. The
-snapshot cannot see a moved branch, so `review_merge_offered` stays false
-until Run review refreshes the verdict. **The merge commit**: every merge
+stores a complete rubric and never gates. **One-way**: since 13 Dec 2026 the
+press merges a one-way SHIP as it merges a two-way one (no second MERGE
+press), and a stored one-way SHIP left unmerged (its card reads
+`REVIEW_ONE_WAY_LINE`) is merged at its reviewed tip without a second review. **The merge commit**: every merge
 `_merge_run` builds passes `merges.merge_body(card, branch_tip)` as a second
 `-m` after the unchanged subject: for a verdict given at that tip, the
 Intent and System recap paragraphs, then the trailers `Card`, `Review`,
@@ -1318,6 +1339,51 @@ waits in `_card_press_waiting`; `_flush_card_press_waiting` presses again. A
 link still `live` only because its session left inside `BOARD_SESSION_GRACE`
 (`_card_link_gone_sync`: no live own session, none in the folder, no launch)
 waits the same way with nothing to close.
+
+**Two unrelated cards side by side, in Dark Army's own checkout** (23 Dec
+2026, `daemon_merge_lanes.py`). Where the project is that checkout **and** its
+merge check is the landing text unedited (`_side_by_side_sync`), the line below
+changes in four ways; every other project, and this one once somebody edits the
+script, takes the paragraph after this one unchanged.
+*Who may start*: up to `REVIEW_LANES` (2) helpers review at once. A press
+waits while a card in flight has no `lanes` marker (it began on an older
+build), while two are reviewing, or while it is **related** to a card that is
+reviewing, waiting to land, landing or ahead of it in the line, so an
+unrelated card may pass a waiting one and a related one never does. Another
+card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
+still waits. These reviews run only what their change touches
+(`dispatch.LANDING_TEST_ORDERS`).
+*Related* (`merge_overlap.py`): the same file (`docs/`, `plans/`,
+`analytics/events.md`, the root `*.md` files and the test registries do not
+count); a changed function one card has that the code map says is used in a
+file the other changed; or such a name of 8 letters or more in the other's
+added lines. No map, no node, a timeout, an unreadable answer or an odd path
+all mean related. It is read before `_dispatch_lock` and remembered.
+*Who lands next*: the SHIPs land one at a time, a card another unfinished card
+waits for first, then in SHIP order; one whose terminal will not close holds
+nobody, and only that wait is timed (`held_since`, forgotten once nothing of
+its own holds it), never a landing ahead.
+*Landing*: if something that landed since the review is related to the card,
+the card gets a narrow second round before any test runs. Exit 75, or main
+moving during the check, returns the SHIP to the line with its place, and stops
+in words the third time. A red check records `checks_failed` and starts the
+next round itself, told the check and the log (unless git would not put the
+folder back on its branch: that `blocked` stop stands); all rounds share
+`REVIEW_MERGE_MAX_ROUNDS`, past which the stop stands. No other card is
+touched by any of these. A second look that is refused stands as `blocked`
+with the reason, and a stored one-way SHIP skips its review only on a person's
+press, never on that automatic round.
+*No landing check, no landing*: a card whose reviewer left the whole suite to
+the landing (`suite_skipped` in `review-merge.json`, until it merges or a
+review that ran every test ships it) moves the main line only while the check
+is the landing text, asked before it runs and again after; otherwise any
+merge, a plain MERGE included, stops as `blocked`.
+*Restart*: `review-merge.json` keeps `landing` (written before the merge
+starts, taken back as a pending SHIP at the next start) and `meta`; an entry
+with no `lanes` holds the line alone until it has merged or stopped.
+`card_merged` carries `beside`, `rounds`, `ready_seconds` and
+`review_seconds`; the app log has a `landing timing:` line per merge of this
+checkout, and `python3 tools/review_timing.py --landing --last 20` reads both.
 
 **One Review & merge per project at a time, in a line** (6 Dec 2026).
 Several presses — one by one or *Review & merge all*, Mac or phone — form a

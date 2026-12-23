@@ -17,8 +17,12 @@ time between two readings over the wall time between them, as a percent of
 200%). The graphics figure is the same delta over the GPU time each client
 has submitted, from `ioreg -c AGXDeviceUserClient` (`AppUsage` →
 `accumulatedGPUTime`, nanoseconds; Apple silicon only — an Intel Mac reads
-none and says so). Memory is resident size, which counts shared pages once
-per process and so errs high.
+none and says so). A process's memory is the smaller of its resident size and
+its physical footprint (`process_memory.py`). The two sides of the memory
+meter are not both sums: Dark Army's share is measured, held at what the Mac
+says is used, and the other part is the rest of the used figure (other apps
+and macOS), unknown when the used figure is. A row can still count a shared
+page again, so app rows may add up to more than that part.
 
 **Cost.** Read only when asked, on the executor, at most once per
 `MIN_INTERVAL` (a second asker gets the memo). A first reading, or one after
@@ -37,6 +41,8 @@ import subprocess
 import threading
 import time
 from typing import Callable, Iterable, Mapping, Optional
+
+from .process_memory import fair_memory
 
 PS_ARGV = ("/bin/ps", "-axo", "pid=,ppid=,rss=,time=,comm=")
 IOREG_ARGV = ("/usr/sbin/ioreg", "-r", "-d", "1", "-c", "AGXDeviceUserClient")
@@ -175,17 +181,19 @@ def compose(now_procs: Mapping, before: Mapping, span: float,
             gpu_now: Mapping, gpu_before: Mapping, gpu_ok: bool,
             roots: Mapping, own_pids: Iterable[int], cores: int,
             mem_total_mb: Optional[int], mem_used_mb: Optional[int],
-            at: float) -> dict:
+            at: float, mem_of: Optional[Mapping] = None) -> dict:
     """The reply, from two `parse_ps` samples `span` seconds apart. Pure.
 
     A pid counts against its previous sample only with the same path and a
     time that did not go backwards (a reused pid starts over); a pid born
-    since counts all of its time.
+    since counts all of its time. `mem_of` is each pid's memory in bytes; a
+    pid absent from it counts its resident size.
     """
     own_pids = set(own_pids)
     owner_of = owners(now_procs, roots, own_pids)
     span = max(1e-6, float(span))
     span_ns = span * 1e9
+    mem_of = mem_of or {}
     rows = []
     for pid, (ppid, rss_kb, cpu_s, path) in now_procs.items():
         prev = before.get(pid)
@@ -210,7 +218,9 @@ def compose(now_procs: Mapping, before: Mapping, span: float,
         if own is None and "/Dark Army.app/" in path:
             own = OWN_KEY  # the pty broker and anything else of the app's
         rows.append({"pid": pid, "path": path, "name": process_name(path),
-                     "cpu": cpu, "ram_mb": rss_kb / 1024.0, "gpu": gpu,
+                     "cpu": cpu,
+                     "ram_mb": mem_of.get(pid, rss_kb * 1024) / (1024.0 * 1024.0),
+                     "gpu": gpu,
                      "owner": own})
 
     groups: dict = {}
@@ -268,6 +278,11 @@ def compose(now_procs: Mapping, before: Mapping, span: float,
 
     every_inside = [g for g in groups.values() if g["kind"] != "app"]
     sum_cpu = total(rows, "cpu") or 0.0
+    inside_mb = int(round(total(every_inside, "ram_mb") or 0))
+    outside_mb = None
+    if mem_used_mb is not None:
+        inside_mb = min(inside_mb, mem_used_mb)
+        outside_mb = mem_used_mb - inside_mb
     return {
         "available": True,
         "at": round(at, 3),
@@ -279,10 +294,10 @@ def compose(now_procs: Mapping, before: Mapping, span: float,
         "processes": len(rows),
         "machine_cpu_pct": _round1(min(100.0, sum_cpu / max(1, cores))),
         "dark_army": {"cpu": _round1(total(every_inside, "cpu")),
-                      "ram_mb": int(round(total(every_inside, "ram_mb") or 0)),
+                      "ram_mb": inside_mb,
                       "gpu": _round1(total(every_inside, "gpu"))},
         "outside": {"cpu": _round1(total(apps, "cpu")),
-                    "ram_mb": int(round(total(apps, "ram_mb") or 0)),
+                    "ram_mb": outside_mb,
                     "gpu": _round1(total(apps, "gpu"))},
         "groups": inside + outside,
     }
@@ -308,8 +323,10 @@ class ProcessCensus:
 
     def __init__(self, run: Optional[Callable] = None,
                  clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep,
+                 footprint: Optional[Callable] = None) -> None:
         self._run = run or _run
+        self._footprint = footprint
         self._clock = clock
         self._sleep = sleep
         self._before: dict = {}
@@ -357,7 +374,11 @@ class ProcessCensus:
         span = wall - (self._wall if self._wall is not None else wall)
         reply = compose(procs, self._before, span,
                         gpu, self._gpu_before, gpu_ok, roots, own_pids,
-                        cores, mem_total, mem_used, wall)
+                        cores, mem_total, mem_used, wall,
+                        mem_of=fair_memory(
+                            {pid: entry[1] * 1024
+                             for pid, entry in procs.items()},
+                            self._footprint))
         self._before, self._gpu_before, self._wall = procs, gpu, wall
         self._memo = reply
         return reply

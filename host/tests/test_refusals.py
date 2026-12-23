@@ -19,6 +19,7 @@ from dark_army_daemon.api_server import ApiServer
 
 # (constant's text, expected code)
 _CONSTANTS = [
+    (dispatch.FOLDER_OCCUPIED_REFUSAL, "busy"),
     (board.CARD_CHANGED_REFUSAL, "stale"),
     (board.DECISION_CHANGED_REFUSAL, "stale"),
     (board.MANUAL_CHECK_CHANGED_REFUSAL, "stale"),

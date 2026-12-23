@@ -29,8 +29,8 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, lead_fresh, lead_permission, mission, paths
-from .board_queue import CLAIMING_LINK_STATES
+from . import channel_server, lead_fresh, lead_permission, merges, mission, paths
+from .board_queue import CLAIMING_LINK_STATES, in_open_projects
 
 #: The person-facing role and the persona.
 NAME = "Chief Agent"
@@ -74,6 +74,36 @@ ASK_RULE = (
     "or stand-by offer, never re-ask what was answered or handed off, "
     "never use AskUserQuestion.")
 
+#: Whether a finished card is merged is his to decide (the person's standing
+#: permission, 22 Dec 2026). A constant of its own: `ASK_RULE` is at its cap,
+#: and a STOP, a conflict or a failed check stay real decisions there. It
+#: outranks the brief of a chat opened before the rule.
+MERGE_RULE = (
+    "Review & merge is yours to decide, whatever an older brief says: have a "
+    "Lead press it on each finished card, or hold it and say why in one line. "
+    "Never ask the person, except to show a card they asked to see first.")
+
+#: Why a filed question about merging is turned away (`chief_queue_file`).
+MERGE_ASK_REFUSAL = (
+    "Review & merge is yours to decide, not a question for the person. Hand "
+    "the card to a Lead with dark_army_delegate, or hold it and tell the "
+    "person why in one line. If they asked to see it first, file it with "
+    "ready 'merge', card_id and their words in persons_word. If its review "
+    "said STOP, or it has a conflict or a failed check, file the question "
+    "again with its card_id.")
+#: Why a ready merge without the person's words is turned away.
+READY_MERGE_WORD_REFUSAL = (
+    "a ready merge is only for a card the person asked to see before it "
+    "merges: quote their words in persons_word. Otherwise hand the card to a "
+    "Lead for Review & merge, or hold it. If your tool has no persons_word, "
+    "tell the person this chat must be closed and opened once.")
+
+#: What a briefing says of a finished card no Lead follows, and the head of
+#: the line when it becomes pressable after it finished.
+UNFOLLOWED_WORDS = ("no Lead follows it: hand it to a Lead for Review & "
+                    "merge, or hold it")
+READY_HEAD = "\u2713 Ready for Review & merge: "
+
 #: Said in a briefing that carries a delegate's question: it is already in
 #: the person's queue, so he adds context and never asks it again.
 ABOUT_RULE = (
@@ -96,9 +126,25 @@ OPENING_INTRO = "Introduce yourself as Bob, the Chief Agent, in one line"
 OPENING_PROMPT = (
     OPENING_INTRO + ", then give "
     "the person a short briefing of what is happening right now from the "
-    "Bearings digest. " + ASK_RULE + " Delegate every piece of work; "
+    "Bearings digest. " + ASK_RULE + " " + MERGE_RULE
+    + " Delegate every piece of work; "
     "never write code yourself."
 )
+
+#: The opening prompt of the chat that replaces him after a clear on old
+#: rules (`daemon_rules`). It starts as every opening does, so his row name
+#: skips it.
+REOPEN_PROMPT = (
+    OPENING_INTRO + ", then say in one sentence that you run on the current "
+    "rules, and nothing else.")
+
+#: One briefing line, once a daemon run, while he runs on old rules: a clear
+#: is what completes the change, so he says so.
+RULES_LINE = (
+    "\u26a0 Your rules changed since this chat was opened: read "
+    "docs/chief-agent-brief.md whole now; it wins over the older one you "
+    "hold. Never use AskUserQuestion. Tell the person in one line that "
+    "pressing Clear in your chat completes the change.")
 
 #: The line his chat's **Status & next** phrase sends, Mac and phone
 #: (`CommRules.chiefStatus`, pinned word for word by `test_comm_rules.py`).
@@ -249,7 +295,10 @@ MIN_CLIPPED_LINE = 120
 #: The class of a briefing line, by its opening mark (`wake_class`). A mark
 #: not named here is `now`: an unknown line must never wait.
 _SOON_MARK = "\u21a9"
-_DIGEST_MARKS = ("\u2934", "\u2713", "\U0001f4c4")
+#: Cards a full Lead let go (`⇠`, the mirror of `⇢`): his to act on, but
+#: quiet, so it is not a rank mark and waits with landed work.
+LET_GO_MARK = "\u21e0"
+_DIGEST_MARKS = ("\u2934", "\u2713", "\U0001f4c4", LET_GO_MARK)
 _RIDE_MARKS = ("\uff0b", "\u25b8", "\u21c4", "\u2212", "\u22ef",
                "\U0001f50d", "\u2714", "\u21e2", "\u23f8")
 #: A removed card rides; the other `\u2212` line, a question taken back, does
@@ -346,8 +395,10 @@ _COORDINATION_WHAT = {
                 "it (action \"start\") if the hand-off asked for the build, "
                 "else report it is ready"),
     "finished": ("its agent finished and it moved to Done \u2014 press "
-                 "Review & merge (dark_army_review_merge) if the hand-off "
-                 "asked for it, else report that it is ready to merge"),
+                 "Review & merge (dark_army_review_merge) now; it needs "
+                 "nobody's word. Only if you were told to hold it, or to show "
+                 "it to the person first, do not press: report that it is "
+                 "held and why"),
     "stopped": ("its run stopped without finishing \u2014 read the card and "
                 "its thread, then report what happened; start it again only "
                 "if the hand-off asked for the build and the cause is gone"),
@@ -765,9 +816,9 @@ def needs_plan(card) -> bool:
 
 def card_marks(cards) -> dict:
     """`{id: (column, link_state, health, title, project, review_phase,
-    merge_state, review_verdict, needs_plan)}` for every card the board
-    snapshot carries. Positions 5–7 follow a Review & merge press step by
-    step; the last is `needs_plan`."""
+    merge_state, review_verdict, needs_plan, awaits_press)}` for every card
+    the board snapshot carries. Positions 5–7 follow a Review & merge press
+    step by step; then `needs_plan` and `merges.awaits_press`."""
     out = {}
     for card in cards or ():
         if not isinstance(card, dict):
@@ -784,8 +835,28 @@ def card_marks(cards) -> dict:
                     str(card.get("review_merge_phase") or ""),
                     str(card.get("merge_state") or ""),
                     str(card.get("review_verdict") or ""),
-                    needs_plan(card))
+                    needs_plan(card),
+                    merges.awaits_press(card))
     return out
+
+def latch_pressable(prev, cards: dict) -> dict:
+    """`cards` (`card_marks`) with "may be pressed" held while a card stays in
+    Done with the same merge state and verdict, so another card's merge, which
+    withdraws every offer for its length, names nothing twice. `prev` None is
+    the first look: every finished card with neither counts as seen, so older
+    ones are not swept up. Memory only; pure."""
+    out = {}
+    for cid, mark in cards.items():
+        if prev is None:
+            seen = (mark[0] == "done" and not mark[6] and mark[7] != "stop")
+        else:
+            before = prev.get(cid)
+            seen = bool(before and len(before) > 9 and before[9]
+                        and mark[0] == "done" and before[0] == "done"
+                        and mark[6] == before[6] and mark[7] == before[7])
+        out[cid] = mark[:9] + (True,) if seen else mark
+    return out
+
 
 #: What a briefing says of a Prep card Start would refuse for want of a
 #: plan, and when the plan arrives.
@@ -854,9 +925,11 @@ def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
 
 
 def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
-         cur_wait: dict) -> tuple[list, bool]:
+         cur_wait: dict, followed=()) -> tuple[list, bool]:
     """`(lines, urgent)`: what changed between two looks, in the person's
-    words, and whether any of it waits on the person. Pure."""
+    words, and whether any of it waits on the person. `followed` are the card
+    ids a Lead coordinates; a card outside it that becomes pressable is named
+    as the Chief Agent's to hand on. Pure."""
     lines: list = []
     urgent = False
     for sid, (name, project, ask) in cur_wait.items():
@@ -878,9 +951,16 @@ def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
         if (len(before) > 8 and before[8] and not unplanned
                 and column in ("prep", "backlog")):
             lines.append(f"{PLAN_ATTACHED_PREFIX}{title}{where}")
+        unfollowed = (len(before) > 9 and len(mark) > 9 and bool(mark[9])
+                      and not before[9] and cid not in followed)
+        if unfollowed and before[0] == column:
+            lines.append(f"{READY_HEAD}{title}{where} \u2014 "
+                         f"{UNFOLLOWED_WORDS}")
         if before[0] != column:
             if column == "done":
-                lines.append(f"\u2713 Done: {title}{where}")
+                tail = (f" \u2014 not merged and {UNFOLLOWED_WORDS}"
+                        if unfollowed else "")
+                lines.append(f"\u2713 Done: {title}{where}{tail}")
             elif column == "in_progress":
                 lines.append(f"\u25b8 Started: {title}{where}")
             else:
@@ -1169,8 +1249,307 @@ _PERSONS_RE = re.compile(
     r"|[$\u20ac\u00a3\u00a5]", re.I)
 
 
-def question_owner(words, refused: bool = False) -> str:
-    """Whose a report's closing block is: `person` or `chief`. A block that
+_REVIEW_MERGE = r"review\s*(?:&|and)\s*merge"
+_REVIEW_MERGE_OPTION_RE = re.compile(r"^\W*" + _REVIEW_MERGE + r"\b", re.I)
+
+# A merge question is the Chief Agent's only when every part of it is known.
+# The question, its options and the block's own lines are cut into clauses,
+# and each clause must be, whole, one of the two closed lists below: a way of
+# asking to merge, or a statement that nothing is wrong. Any other word, or a
+# second act joined on, keeps it with the person.
+_WHO = (r"(?:i|we|you|alpha|bravo|charlie|delta|(?:the )?lead(?: agents)?|"
+        r"(?:the )?chief agent|dark army)")
+#: Words that keep a name from being just a name: a second act, a condition,
+#: or a card that is not finished.
+_NOT_A_NAME = (r"(?!(?:and|or|not|no|nor|then|to|with|but|without|despite|"
+               r"after|before|if|unless|also|too|into|two|unreviewed|unfinished|"
+               r"half|halfway|half-finished|half-done|untested|unchecked|"
+               r"unverified|incomplete|partial|draft|wip|experimental|broken|"
+               r"duplicate|other|release|production)(?![\w-]))")
+_WORD = _NOT_A_NAME + r"[\w'-]+"
+_PRONOUN = r"(?:all(?: of them)?|it|this|that|them|both|these|those)"
+#: A card or its work, as a Lead names it in a statement.
+_NAME = (r"(?:(?:the|this|that|both|these|those) (?:" + _WORD + r" ){0,4}"
+         r"(?:cards?|fix|work|changes?|branch)|" + _PRONOUN + r")")
+#: What is merged: a name, or "the <up to four words>".
+_OBJECT = (r"(?:(?:the|this|that) (?:" + _WORD + r" ){0,3}" + _WORD + r"|"
+           + _NAME + r")")
+_ACT = r"(?:(?:(?:press|run) (?:the )?)?review & merge|merge)"
+_OBJ = (r"(?: (?:on )?" + _OBJECT + r")?(?: (?:in)?to (?:main|trunk))?")
+_ASK_TAIL = r"(?: (?:now|today))?(?: or (?:wait|not|hold(?: it)?))?"
+_ASK_LEAD = r"(?:(?:so|then|ok|okay|yes|finally) )?"
+_MERGE_ASK_RE = re.compile(
+    _ASK_LEAD + r"(?:"
+    r"(?:should|shall|may|can|could) " + _WHO
+    + r" (?:(?:now|just|go ahead) )?" + _ACT + _OBJ
+    + r"|(?:do you )?(?:want|would you like) (?:me|us) to " + _ACT + _OBJ
+    + r"|is it (?:ok|okay|fine) (?:to|if (?:i|we)) " + _ACT + _OBJ
+    + r"|is " + _OBJECT + r" ready to " + _ACT
+    + r"|(?:ok|okay|ready|safe|clear) to " + _ACT + _OBJ
+    + r"|go ahead (?:(?:with|to) )?" + _ACT + _OBJ
+    + r"|" + _ACT + _OBJ
+    + r")" + _ASK_TAIL)
+_CLEAN_RE = re.compile(_ASK_LEAD + r"(?:"
+    r"(?:" + _NAME + r" (?:(?:is|are|has been) )?)?(?:now )?"
+    r"(?:all )?(?:finished|done|complete|completed|ready(?: to merge)?|"
+    r"in done|committed(?: on (?:its|the) branch)?|"
+    r"(?:waiting for|awaiting|ready for) review)"
+    r"|(?:all )?(?:(?:the|its) )?(?:\d+ )?(?:checks|tests|ci|suite|build)"
+    r"(?: (?:are|is|all|have|has))*(?: (?:green|passing|passed|pass|clean))"
+    r"(?: with no (?:errors|failures|conflicts))?"
+    r"|all green"
+    r"|(?:the )?review (?:is )?(?:clean|green)"
+    r"|(?:(?:the )?review (?:said|says|verdict is|is) )?(?:verdict )?ship"
+    r"|(?:the )?(?:review )?verdict"
+    r"|no (?:(?:merge|open) )?(?:conflicts?|blockers?|problems?|issues?|"
+    r"errors?|findings?|concerns?)(?: found)?"
+    r"|no (?:failed|failing) (?:checks?|tests?)"
+    r"|not blocked|conflict[- ]free|without (?:any )?conflicts?"
+    r"|(?:it )?(?:merged|merges) cleanly(?: without (?:any )?conflicts?)?"
+    r"|nothing (?:(?:is|was|gets|will be) )?(?:blocked|failed|failing|broken|"
+    r"red|pushed|deleted|published|released|deployed|removed|spent)"
+    r"|(?:it )?(?:pushes|deletes|publishes|releases|deploys|removes|spends) "
+    r"nothing"
+    r"|(?:should|shall|may) (?:i|we)"
+    r"|or (?:wait|not|hold(?: it)?)"
+    r"|(?:what|which)(?: card)?(?: is)? next(?: for " + _NAME + r")?"
+    r"|hold(?: it)?(?: for now)?|leave it(?: in done)?(?: for now)?"
+    r"|recommended|yes|no|not yet|wait|later|now"
+    r")")
+_CLAUSE_SPLIT_RE = re.compile(
+    r"[.?!;:,()\[\]\n]+|\s+-+\s+|\s*[\u2013\u2014]\s*|\s+and\s+")
+#: Longer words than this are not a plain merge question.
+_CLEAN_CHARS = 600
+
+#: What a clean card's words deny, removed before the check below: "no
+#: conflicts", "nothing is blocked", "pushes nothing". Not when the sentence
+#: goes on to take it back ("nothing failed except the phone tests").
+_DENIAL_RE = re.compile(
+    r"(?:\b(?:no|without(?:\s+any)?)\s+(?:(?:merge|open)\s+)?"
+    r"(?:conflicts?|blockers?|problems?|issues?|errors?|findings?|concerns?|"
+    r"(?:failed|failing)\s+(?:checks?|tests?))(?:\s+found)?\b"
+    r"|\bconflict[- ]free\b|\bnot\s+blocked\b"
+    r"|\bnot\s+(?:yet\s+)?(?:pushed|released|published|deployed)\b"
+    r"|\bno\s+(?:test\s+)?failures?\b|\b(?:0|zero)\s+(?:failed|failing|"
+    r"failures|errors)\b|\b(?:0|zero)\s+fail\b"
+    r"|\bno\s+longer\s+(?:fail\w*|red|broken|blocked)\b"
+    r"|\bno\s+(?:checks?|tests?)\s+(?:have\s+)?fail\w*"
+    r"|\bnothing\s+(?:(?:is|was|has\s+been)\s+)?(?:blocked|blocking|failing|"
+    r"failed|broken|red)\b"
+    r"|\b(?:push|delet|publish|releas|deploy|remov|spend)(?:es|s|ing)\s+"
+    r"nothing\b"
+    r"|\bnothing\s+(?:is|gets|will\s+be|was)\s+(?:pushed|deleted|published|"
+    r"released|deployed|removed|spent)\b)"
+    r"(?![^.?!\n]{0,80}\b(?:except|but|apart|aside|besides|other\s+than|"
+    r"save\s+for|only)\b)", re.I)
+#: What keeps a merge question with the person wherever it stands, the report
+#: above the block included: a review that did not say SHIP, a check that is
+#: not green, a merge that could not be made, something they said or want to
+#: see, or an act that needs their own word.
+_MERGE_STOP_RE = re.compile(
+    r"\b(?:stop(?:s|ped)?|conflict\w*|clash\w*|fail(?:s|ed|ing|ure|ures)?|"
+    r"block\w*|red|broke|broken|breaks|breaking|crash\w*|error\w*|problems?|"
+    r"issues?|concerns?|findings?|flak\w*|timeouts?|tim(?:ed|es|ing)[- ]out|"
+    r"refus\w*|reject\w*|declin\w*|unmet|unresolved|regress\w*|iterate|"
+    r"anyway|despite|overrid\w*|irreversibl\w*|rewrit\w*|history|bump\w*|"
+    r"approve|approving|e-?mail\w*|send(?:s|ing)?|testers?|customers?|"
+    r"vulnerab\w*|cancel\w*|install\w*|tag(?:s|ging)?|on\s+hold|wait\s+for|"
+    r"still\s+open|hand[- ]?checks?|said\s+no|turned\s+(?:it\s+)?down|"
+    r"permission\s+prompt|security\s+(?:hole|flaw|risk)|ships?\s+(?:it\s+)?to|"
+    r"changes?\s+(?:requested|needed)|(?:asks?|request\w*)\s+(?:for\s+)?changes|"
+    r"(?:himself|herself|myself|yourself|themselves))\b"
+    r"|\b(?:verdict|review)\b[^.?!\n]{0,30}\b(?:hold|fix|iterate|block)\b"
+    r"|\b(?:you|person|user|they)\b[^.?!\n]{0,20}\b(?:said|says|asked|asks|"
+    r"told|wants?|wanted|wished)\b(?!\s+(?:me|us)\s+to\s+(?:merge|press|run))"
+    r"|\b(?:ask(?:s|ed)?|want(?:s|ed)?|told)\b[^.?!\n]{0,60}"
+    r"\b(?:see|look|check|view|show|hold)\b"
+    r"|\b(?:see|show|look)\b[^.?!\n]{0,40}\b(?:first|before)\b"
+    r"|(?:n['\u2019]t|\bnot)\s+(?:\w+\s+){0,2}(?:pass\w*|green|met|working)\b",
+    re.I)
+
+
+# The report above the block is free prose about work already done, where
+# "error", "removed" or "installed" are ordinary. Only a plain sign that the
+# card may not be merged counts there; the card's recorded verdict and merge
+# state are read beside it.
+_REPORT_STOP_RE = re.compile(
+    r"(?-i:\b(?:STOP|STOPPED|BLOCK|BLOCKED|ITERATE|HOLD|FAIL)\b)"
+    r"|\b(?:review\w*|verifier|auditor)\b[^.?!\n]{0,40}\b(?:stopped|blocked)\b"
+    r"|\bmerge\b[^.?!\n]{0,30}\b(?:blocked|failed)\b|\bblocked\s+(?:by|on)\b"
+    r"|\bnot\s+(?:been\s+)?met\b"
+    r"|\b(?:could\s+not|couldn['\u2019]t|cannot|can['\u2019]t|did\s+not|"
+    r"didn['\u2019]t|unable\s+to)\s+(?:be\s+)?(?:run|finish|complete)\b"
+    r"[^.?!\n]{0,30}\b(?:tests?|checks?|suite|build|gates?)\b"
+    r"|\b(?:tests?|checks?|suite|build|gates?)\b[^.?!\n]{0,30}"
+    r"(?:\bnot|\bnever|n['\u2019]t)\s+(?:been\s+)?(?:run|ran|finish\w*|"
+    r"complete\w*)\b"
+    r"|\bhand[- ]?check\w*\b[^.?!\n]{0,30}\b(?:open|failed|outstanding)\b"
+    r"|\bheld\s*:|\bheld\s+(?:for|back|until)\b"
+    r"|\b(?:it|this|card|merge)\s+(?:is|was|stays|remains)\s+held\b"
+    r"|\b(?:show|see)\b[^.?!\n]{0,40}\bperson\b[^.?!\n]{0,20}\bfirst\b"
+    r"|\b(?:told|asked|hand-?off|held)\b[^.?!\n]{0,60}\b(?:show|see)\b"
+    r"[^.?!\n]{0,40}\bfirst\b"
+    r"|\bverdict\b[^.?!\n]{0,30}\b(?:stop|hold|block|iterate|fix)\b"
+    r"|\b(?:stop|hold|block|iterate|fix)\s+verdict\b"
+    r"|\breview(?:er)?\b[^.?!\n]{0,30}\b(?:said|says|answered|returned|"
+    r"came\s+back)\b[^.?!\n]{0,20}\b(?:stop|hold|block|iterate|no)\b"
+    r"|\b(?:turned\s+(?:it\s+)?down|declined|came\s+back\s+negative|unmet)\b"
+    r"|\b(?:review\w*|merge)\b[^.?!\n]{0,40}\b(?:rejected|refused)\b"
+    r"|\b(?:rejected|refused)\b[^.?!\n]{0,20}\b(?:merge|review\w*)\b"
+    r"|\b(?:conflicts?|conflicted|conflicting|clash\w*)\b"
+    r"|\b(?:branch\w*|changes)\b[^.?!\n]{0,30}\boverlap\w*"
+    r"|\boverlap\w*\b[^.?!\n]{0,30}\bbranch\w*"
+    r"|(?:n['\u2019]t|\bnot|\bno\s+longer)\s+(?:\w+\s+){0,2}"
+    r"(?:pass(?:es|ed|ing)?|green|compil\w*)\b"
+    r"|\breview\w*\b[^.?!\n]{0,40}\b(?:doubts?|concerns?|worr\w+|unsure|"
+    r"not\s+convinced|blockers?|security\s+(?:hole|flaw|risk))\b"
+    r"|\b(?:asks?|asked|request\w*)\s+(?:for\s+)?changes\b"
+    r"|\bchanges\s+(?:requested|needed)\b"
+    r"|\b(?:you|the\s+person|they)\b[^.?!\n]{0,20}\b(?:ask\w*|said|says|told|"
+    r"want\w*|wish\w*)\b[^.?!\n]{0,60}\b(?:see|look|check|view|show|hold|"
+    r"wait)\w*"
+    # Asked to try it themselves, or a word of theirs still wanted.
+    r"|\b(?:you|the\s+person|they)\s+(?:have\s+|had\s+)?(?:asked|want(?:s|ed)?|"
+    r"wish(?:es|ed)?)\s+to\s+(?:try|test)\b"
+    r"|\bplease\s+(?:try|test|check|look|see)\b[^.?!\n]{0,40}\bbefore\b"
+    r"[^.?!\n]{0,20}\bmerg\w*"
+    r"|\b(?:needs?|requires?|wait(?:s|ing)?\s+(?:for|on))\s+(?:your|the\s+"
+    r"person['\u2019]s)\s+(?:approval|sign[- ]?off|go[- ]ahead|ok(?:ay)?)\b"
+    r"|\b(?:see|look\s+at|show\s+(?:you|them|me))\b[^.?!\n]{0,20}\bfirst\b"
+    r"|\bon\s+hold\b|\b(?:told|asked)\b[^.?!\n]{0,30}\bhold\b"
+    r"|\bhold\s+the\s+merge\b"
+    r"|\b(?:do\s+not|don['\u2019]t|must\s+not|should\s+not|shouldn['\u2019]t|"
+    r"cannot|can['\u2019]t|never|not\s+to)\s+(?:\w+\s+){0,3}merge\b"
+    r"|\b(?:before|until)\s+(?:you|they|he|she|the\s+person)\b[^.?!\n]{0,40}"
+    r"\b(?:look|see|check|approv)\w*"
+    r"|\b(?:look|see)\w*\b[^.?!\n]{0,30}\bbefore\b[^.?!\n]{0,20}\bmerg\w*",
+    re.I)
+#: Checks or tests that are not green. A sentence saying it was fixed is not
+#: one, unless it goes on to say something still is.
+_REPORT_RED_RE = re.compile(
+    r"\b(?:checks?|tests?|pytest\S*|suite|ci|build|gates?)\b[^.?!\n]{0,40}"
+    r"\b(?:red|fail(?:s|ed|ing|ures?)?|errored|timed\s+out|flaky|broken)\b"
+    r"|\b(?:red|fail(?:s|ed|ing)?|flaky|broken)\b[^.?!\n]{0,30}"
+    r"\b(?:checks?|tests?|suite|build)\b"
+    r"|\b[1-9]\d*\s+(?:failed|failing|failures)\b"
+    r"|\breview(?:er)?\b[^.?!\n]{0,40}\b(?:problems?|unhappy|fail(?:s|ed)?)\b"
+    r"|\breview(?:er)?\b[^.?!\n]{0,30}\bfound\b[^.?!\n]{0,30}"
+    r"\b(?:bugs?|flaws?|holes?)\b"
+    r"|\bsecurity\s+(?:hole|flaw)\b",
+    re.I)
+_FIXED_RE = re.compile(
+    r"\b(?:fixed|repaired|resolved|now\s+(?:pass\w*|green)|"
+    r"(?:without|before)\s+the\s+fix)\b", re.I)
+_STILL_RE = re.compile(r"\b(?:but|still|except|however|although)\b", re.I)
+
+
+def _report_stops(report: str, titles=()) -> bool:
+    """Whether the report above a merge question says the card may not be
+    merged."""
+    text = _DENIAL_RE.sub(" ", _drop_titles(report, titles))
+    if _REPORT_STOP_RE.search(text):
+        return True
+    return any(
+        _REPORT_RED_RE.search(line)
+        and not (_FIXED_RE.search(line) and not _STILL_RE.search(line))
+        for line in re.split(r"[.?!\n]+", text))
+
+
+def _option_words(option) -> list:
+    if isinstance(option, dict):
+        return [str(option.get("label") or ""), str(option.get("detail") or "")]
+    return [str(option or "")]
+
+
+def _persons_merge(text: str, titles=()) -> bool:
+    """Whether the words name what stays the person's whatever is asked."""
+    text = _DENIAL_RE.sub(" ", _drop_titles(text, titles))
+    return any(rx.search(text) for rx in (
+        _MERGE_STOP_RE, _RISKY_RE, _RISKY_PASSIVE_RE, _PERSONS_RE))
+
+
+def _clean_clauses(text, titles=()):
+    """The clauses of `text`, lowercased, a named card's title read as "the
+    card"; None when any clause is not on the two closed lists."""
+    text = _QUOTED_RE.sub(
+        lambda m: " the card " if _names_title(
+            next(g for g in m.groups() if g is not None), titles)
+        else m.group(0), str(text or ""))
+    text = " ".join(text.lower().split(" "))
+    if len(text) > _CLEAN_CHARS:
+        return None
+    for title in titles or ():
+        whole = " ".join(str(title or "").split()).lower()
+        if len(whole) >= TITLE_PREFIX_CHARS:
+            text = text.replace(whole, " the card ")
+    for marker in BLOCK_MARKERS:
+        text = text.replace(marker.lower(), " ")
+    text = re.sub(r"[*_`#>]+", " ", text)
+    text = re.sub(r"\breview and merge\b", "review & merge", text)
+    text = re.sub(r"\bgo ahead and\b", "go ahead", text)
+    out = []
+    for part in _CLAUSE_SPLIT_RE.split(text):
+        clause = " ".join(part.split())
+        if not clause:
+            continue
+        if not (_MERGE_ASK_RE.fullmatch(clause)
+                or _CLEAN_RE.fullmatch(clause)):
+            return None
+        out.append(clause)
+    return out
+
+
+def merge_question(question, options=(), titles=()) -> bool:
+    """Whether this asks only whether to merge, which is the Chief Agent's to
+    decide: the question asks it, or the first option is "Review & merge".
+    True only when every clause of the question and its options is known and
+    clean; an unknown word, a second act or bad news is False, as is doubt.
+    Pure; never raises."""
+    try:
+        titles = list(titles or ())
+        text = " ".join(str(question or "").split())
+        options = list(options or ())
+        words = [w for o in options for w in _option_words(o)]
+        if _persons_merge(" . ".join([text, *words]), titles):
+            return False
+        asked = _clean_clauses(text, titles)
+        if asked is None or any(_clean_clauses(w, titles) is None
+                                for w in words):
+            return False
+        if options and _REVIEW_MERGE_OPTION_RE.search(
+                _option_words(options[0])[0]):
+            return True
+        return any(_MERGE_ASK_RE.fullmatch(c) for c in asked)
+    except Exception:
+        return False
+
+
+def merge_owned(words, titles=()) -> bool:
+    """Whether a report's closing block is a merge question of the Chief
+    Agent's. Every line of the block must be known and clean, and the report
+    around it must not say the card may not be merged (`_report_stops`)."""
+    text = str(words or "")
+    b = ask_block(text)
+    if b is None:
+        return False
+    rows = text[b.start:b.end].splitlines()
+    options = [m.group(1) for m in map(_OPTION_RE.match, rows) if m]
+    said = "\n".join(row for row in rows if not _OPTION_RE.match(row))
+    return (merge_question(parse_ask(text)["question"], options, titles)
+            and _clean_clauses(said, list(titles or ())) is not None
+            and not _report_stops(text[:b.start] + "\n" + text[b.end:],
+                                  titles))
+
+
+_MERGE_WORD_RE = re.compile(r"\bmerg\w*", re.I)
+
+
+def question_owner(words, refused: bool = False, titles=(),
+                   stopped: bool = False) -> str:
+    """Whose a report's closing block is: `person` or `chief`. A question only
+    about merging is the Chief Agent's (`merge_owned`), unless the card it is
+    about is `stopped` (a STOP, a conflict or a failed check); a block about
+    merging with any of those is the person's whatever its marker. A block that
     names spending, deleting or publishing is the person's whatever marker it
     carries. One under `SETTLE_MARKER` is the Chief Agent's; so is one about
     a hand-off or a permission from a tab Dark Army itself refused
@@ -1180,6 +1559,13 @@ def question_owner(words, refused: bool = False) -> str:
     if b is None:
         return "person"
     block = text[b.start:b.end]
+    if not stopped and merge_owned(text, titles):
+        return "chief"
+    if _MERGE_WORD_RE.search(block) and (
+            stopped or _MERGE_STOP_RE.search(
+                _DENIAL_RE.sub(" ", _drop_titles(block, titles)))
+            or _report_stops(text[:b.start] + "\n" + text[b.end:], titles)):
+        return "person"
     if _RISKY_RE.search(block) or _PERSONS_RE.search(block):
         return "person"
     if SETTLE_MARKER.lower() in text[b.start:b.after].lower():
@@ -1389,14 +1775,18 @@ def _names_title(span: str, titles) -> bool:
     return False
 
 
+def _drop_titles(text, titles=()) -> str:
+    """The text without any quoted part that names one of `titles`."""
+    return _QUOTED_RE.sub(
+        lambda m: " " if _names_title(
+            next(g for g in m.groups() if g is not None), titles)
+        else m.group(0), str(text or ""))
+
+
 def _is_risky(question: str, titles=()) -> bool:
     """Whether the question asks to spend, delete or publish: a card's title
     in quotes and a risky word used as a name are not asks."""
-    text = " ".join(str(question or "").split())
-    text = _QUOTED_RE.sub(
-        lambda m: " " if _names_title(
-            next(g for g in m.groups() if g is not None), titles)
-        else m.group(0), text)
+    text = _drop_titles(" ".join(str(question or "").split()), titles)
     text = _RISKY_NAME_RE.sub(r"\1", text)
     return bool(_RISKY_RE.search(text) or _RISKY_PASSIVE_RE.search(text))
 #: Why a `next` filing is turned away (`chief_queue_file`).
@@ -2033,6 +2423,52 @@ def fold_progress(lines: list) -> list:
             if keys[i] is None or last[keys[i]] == i]
 
 
+#: Only a count `fold_equal` writes, 2 or more: a Lead's own "(0 times)" stays.
+_TIMES_RE = re.compile(r"\A(.*) \(([2-9]|[1-9][0-9]{1,5}) times\)\Z", re.S)
+
+
+def split_times(line) -> tuple:
+    """`(words, n)`: a line without its ` (N times)`, and the count."""
+    text = str(line)
+    found = _TIMES_RE.match(text)
+    if found is None:
+        return text, 1
+    return found.group(1), int(found.group(2))
+
+
+def fold_equal(lines: list) -> list:
+    """One line per exact words, where the last of them was, ` (N times)`
+    when said more than once. Folding again adds up. A `Riding` line stays
+    one and never mixes with a plain line. Pure."""
+    keys = []
+    counts: dict = {}
+    last: dict = {}
+    for i, raw in enumerate(lines):
+        base, n = split_times(raw)
+        key = (isinstance(raw, Riding), base)
+        keys.append(key)
+        counts[key] = counts.get(key, 0) + n
+        last[key] = i
+    out = []
+    for i, raw in enumerate(lines):
+        riding, base = key = keys[i]
+        if last[key] != i:
+            continue
+        total = counts[key]
+        line = f"{base} ({total} times)" if total > 1 else base
+        out.append(Riding(line) if riding else line)
+    return out
+
+
+def _clip_counted(line: str, limit: int) -> str:
+    """`_clip` that cuts the words and keeps the ` (N times)`."""
+    base, n = split_times(line)
+    if n == 1:
+        return _clip(line, limit)
+    suffix = f" ({n} times)"
+    return _clip(base, max(1, limit - len(suffix))) + suffix
+
+
 def _shares(lines: list, room: int, cap: int = MAX_LINES,
             first: bool = True) -> tuple:
     """`(shown, left, room left)` for the needs-you lines: each gets an equal
@@ -2057,7 +2493,7 @@ def _shares(lines: list, room: int, cap: int = MAX_LINES,
         share[i] = min(len(taking[i]) + 1, spare // (len(order) - n))
         spare -= share[i]
     shown = [line if share[i] >= len(line) + 1
-             else _clip(line, max(1, share[i] - 1))
+             else _clip_counted(line, max(1, share[i] - 1))
              for i, line in enumerate(taking)]
     return shown, lines[count:], spare
 
@@ -2097,11 +2533,12 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     progress with none is counted as "… and N more". `rules` False says the
     head's short form. `waiting` is `waiting_line`'s sentence, put in the
     head (both apps' folds count the lines below it)."""
-    ordered = sorted(fold_progress([str(x) for x in lines]), key=_rank)
+    ordered = sorted(fold_equal(fold_progress([str(x) for x in lines])),
+                     key=_rank)
     asked = any(line.startswith("\u2753") for line in ordered)
     if rules:
         words = ("tell the person what changed, formatted for reading, "
-                 "needs-you first. " + ASK_RULE
+                 "needs-you first. " + ASK_RULE + " " + MERGE_RULE
                  + ((" " + ABOUT_RULE) if asked else ""))
     else:
         words = SHORT_HEAD + (SHORT_ABOUT if asked else "")
@@ -2113,7 +2550,8 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
         by_class[wake_class(line)].append(line)
     rest = by_class["digest"] + by_class["ride"]
     # Room for the lines: the header, and a counted tail should one be needed.
-    room = limit - len(head) - len(f"\n\u2026 and {len(rest)} more")
+    tail = sum(split_times(x)[1] for x in rest)
+    room = limit - len(head) - len(f"\n\u2026 and {tail} more")
     shown, left, room = _shares(by_class["now"], room)
     answers, waiting, room = _shares(by_class["soon"], room,
                                      cap=MAX_LINES - len(shown),
@@ -2130,9 +2568,9 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
                 if landed:
                     left.append(line)
                 else:
-                    counted += 1
+                    counted += split_times(line)[1]
                 continue
-            line = _clip(line, max(1, room - 1))
+            line = _clip_counted(line, max(1, room - 1))
         shown.append(line)
         room -= len(line) + 1
     if counted:
@@ -2464,16 +2902,6 @@ def queued_count(cards, project=None) -> int:
                and str(card.get("queue_state") or "") == "queued"
                and (project is None
                     or str(card.get("project") or "") == str(project)))
-
-
-def in_open_projects(cards, projects) -> list:
-    """The cards filed in one of `projects` (the board's published
-    `[{name, root}]`), by root string. No list, or a card with no root,
-    gives nothing. Pure."""
-    roots = {str(p.get("root") or "") for p in projects or ()
-             if isinstance(p, dict)} - {""}
-    return [card for card in cards or ()
-            if isinstance(card, dict) and str(card.get("root") or "") in roots]
 
 
 def queue_full(cards, projects, limit: int) -> bool:

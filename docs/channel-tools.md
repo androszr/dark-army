@@ -369,15 +369,19 @@ they did not have:
   `chief.OPTION_CHARS`); a longer one is refused by number, never cut by the
   channel. `queue_ask` also takes
   `ready` (`design`, `plan`, `merge`), `link` (https) and `card_id` for
-  something finished that waits on the person's pick, accepted once.
+  something finished that waits on the person's pick, accepted once. A ready
+  `merge` also needs `persons_word` (at most 300): the person's words for
+  asking to see that card first; whether to merge is otherwise the Chief
+  Agent's, and a question asking it is refused.
   `delegate` also takes `answers_question` (a queued question's first words):
   the message carries the person's answer and that one item leaves; no match
   sends nothing. `cards` (required: ids, `[]` for none) names what the Lead
   may press until each is finished or taken back, and `takes_back` (ids, or
   `["all"]` with `tab`) takes them back. `new_job` (required in the schema)
   starts a named Lead in a fresh conversation; a call without it, from an older
-  session, continues (`docs/chief-agent.md`, *A new job starts afresh*). No
-  delegation settles a question otherwise; an asker takes one
+  session, continues (`docs/chief-agent.md`, *A new job starts afresh*). A
+  hand-off a Lead has no room for is refused whole, naming the cards it would
+  let go and who has room. No delegation settles a question otherwise; an asker takes one
   back by writing `Question withdrawn: <why>` in its report.
 - `dark_army_handoff_action` — Lead Agents' presses on a Chief Agent
   hand-off (`docs/chief-agent.md`, *What a hand-off may do*). Two of its

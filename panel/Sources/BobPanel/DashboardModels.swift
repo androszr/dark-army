@@ -81,7 +81,8 @@ struct VitalsSection: Decodable, Equatable {
 /// decimal, nil before a second reading; `corePct` the same busy time as a
 /// percent of one core (`cpu_core_pct`, Activity Monitor's convention —
 /// a whole-machine share rounds an ordinary assistant to 0.0 on a many-core
-/// Mac); `ramMb` the resident size.
+/// Mac); `ramMb` the daemon's per-process memory measure, summed (the smaller
+/// of resident size and physical footprint).
 struct VitalsOwner: Decodable, Equatable, Identifiable {
     var sessionId = ""
     var cpuPct: Double? = nil
@@ -133,7 +134,8 @@ struct VitalsOwner: Decodable, Equatable, Identifiable {
     /// from a daemon that does not send one yet.
     var rowPct: Double? { corePct ?? cpuPct }
 
-    /// "840 MB" / "2.4 GB": resident memory as the box prints it.
+    /// "840 MB" / "2.4 GB": the row's memory (the smaller of resident size and
+    /// physical footprint) as the box prints it.
     static func ramText(_ mb: Int) -> String {
         mb >= 1000 ? String(format: "%.1f GB", Double(mb) / 1024) : "\(mb) MB"
     }
