@@ -74,3 +74,10 @@ def test_a_large_folded_tail_stays_within_the_limit():
     ride = "\uff0b " + "z" * 3000
     text = chief.render([now] + [ride] * 100)
     assert "and 100 more" in text and len(text) <= chief.BRIEFING_CHARS
+
+
+def test_a_leads_own_zero_or_one_times_is_never_dropped():
+    for own in ("(0 times)", "(1 times)", "(03 times)"):
+        line = f"\u21a9 Lead Agents (Delta): the check failed {own}"
+        assert chief.split_times(line) == (line, 1)
+        assert line in chief.render([line])

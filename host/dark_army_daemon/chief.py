@@ -2405,7 +2405,8 @@ def fold_progress(lines: list) -> list:
             if keys[i] is None or last[keys[i]] == i]
 
 
-_TIMES_RE = re.compile(r"\A(.*) \((\d+) times\)\Z", re.S)
+#: Only a count `fold_equal` writes, 2 or more: a Lead's own "(0 times)" stays.
+_TIMES_RE = re.compile(r"\A(.*) \(([2-9]|[1-9][0-9]{1,5}) times\)\Z", re.S)
 
 
 def split_times(line) -> tuple:
@@ -2414,7 +2415,7 @@ def split_times(line) -> tuple:
     found = _TIMES_RE.match(text)
     if found is None:
         return text, 1
-    return found.group(1), max(1, int(found.group(2)))
+    return found.group(1), int(found.group(2))
 
 
 def fold_equal(lines: list) -> list:
