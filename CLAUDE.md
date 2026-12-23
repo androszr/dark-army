@@ -198,7 +198,10 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   chore, one Prep card a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel and
-  speed-up are the person's own presses, guards and all; only Lead
+  speed-up are the person's own presses, guards and all (Review & merge
+  needs no word of the person's: he decides, a Lead presses, and a STOP, a
+  conflict or failed check, or a card they asked to see first stays theirs);
+  only Lead
   Agents shares one (Review & merge), plus, on cards he handed,
   `dark_army_done_card` and `dark_army_handoff_action` (its Start also on
   the person's word typed into a Lead tab), and its Rebuild & restart on the
