@@ -7,7 +7,7 @@ top to bottom (it was the rail's **Map** tab until 21 Dec 2026):
 card titles, and the **six stations** along the bottom. Scope: the selected
 project tab's live agents (all with no tab) plus Lead Agents' own sessions.
 The panel's dashboard (`DashboardView.mapPanel`, with an **expand** that fills
-the wide pane) and the phone's Dashboard and Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
+the wide pane) and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
 
 **Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
 (chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
@@ -65,9 +65,8 @@ The same chart at the screen's width (`FleetMap.layout`, its column counts and
 portrait sizes the panel's), one `Canvas` in a `TimelineView` paused when the
 screen is not in front, under Reduce Motion or with nothing in flight. A
 portrait press opens that agent's sheet. Counted as `phone_screen_viewed`
-with `screen: menu_map`. On the Dashboard it is `embedded`:
-no scroll of its own, its natural height in the page's scroll; the Menu's Map
-page keeps its scroll.
+with `screen: menu_map`. The Menu's Map page is the phone's one way to it, with
+its own scroll; the phone's Dashboard holds no map.
 
 **Faces and spacing.** You is Androll's portrait (`FleetMap.youSlug`); every face is
 centred on its layout point (`portraitDrop`), the Chief's name ends above the

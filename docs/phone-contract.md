@@ -417,7 +417,7 @@ through `post`, the Mac's refusal in words under it; the line goes on the next
 refresh (`docs/card-worktrees.md`, *Merges that keep stopping pause a project's
 automatic starts*).
 
-**The dashboard's speed-up strip** (`docs/speed-up.md`): `PhoneSpeedUpStrip` (in `BrandBar.swift`, mounted once on `DashboardView`) draws `board.speed_up[0].line` verbatim and, behind `speed_up_stop_writable`, a **Stop** that posts `board_speed_up_stop` with the entry's `root`. Absent when the list is empty; the phone cannot start one.
+**The dashboard's speed-up strip** (`docs/speed-up.md`): `PhoneSpeedUpStrip` (in `BrandBar.swift`, mounted once on `DashboardView`, a card per project) draws every entry of `board.speed_up`, one card each with its `line` verbatim and, behind `speed_up_stop_writable`, a **Stop** that posts `board_speed_up_stop` with that entry's `root`. Absent when the list is empty; the phone cannot start one.
 
 ## The Board tab draws one line per card
 
@@ -711,17 +711,16 @@ the length of that list: every entry blocks somebody. "nobody needs you"
 appears only when the list is empty. A refreshed snapshot recomputes both
 the rows and the count.
 
-**The rows are short and clip nothing** (`InboxRow`): face, the kind's word,
-title and how long it has waited (from the frame's stamp and the row's idle
-figure; a card entry is undated, the phone carrying no card clock), then
-the detail in full — the ask, the question, the agent's own one-line
-summary or the tool it stopped on, a card's summary or steps — and Dark Army's
+**Each entry is an ask card or a row** (*The answer comes first*, below),
+in the list's own order with no headings, and nothing is clipped. A row
+(`AskRow`) draws a face whose ring says it needs you (a glyph for an entry
+with no live agent), the title, the project, how long it has waited (from
+the frame's stamp and the row's idle figure; a card entry is undated, the
+phone carrying no card clock), the detail in full — the question, the
+agent's own one-line summary, a card's summary or steps — and Dark Army's
 own line only where it has one (a card's `dispatchError`, then
-`queueReason`; the orphan line for a permission with no row). The kind's
-word is spelled next to the red accent, never colour alone. A session entry
-also draws the agent's state mark (`AgentStateMark`) beside the kind's word,
-from the same fleet row as its face; the red accent stays, because it marks
-the list and not one agent's state.
+`queueReason`; the orphan line for a permission with no row). VoiceOver
+reads `PhoneInbox.spokenLabel`, which names the kind.
 
 **The Fleet row wears the state mark** (`PhoneProcessRow`): `!`, `▸` or `◦` in
 its own slot before the STATE word (and before the value on the stacked
@@ -730,50 +729,32 @@ the mark says it. The mark is hidden from VoiceOver; the row's one sentence
 already names the state. The long form is `docs/panel-window-contract.md`,
 *One state mark*.
 
-**The tab routes, and answers one thing: a permission ask** (14 Nov 2026,
-`plans/2026-11-14-phone-permission-from-needs-you-row.md`). A permission row
-carries **Allow** and **Deny** beneath the full ask (`PhoneInboxVerdict`,
-`NeedsYouView.verdictRow`). **The press fires** (UI audit B2): no verb takes
-a verdict back, so `VerdictHold` (keyed by request id, shared with Comm)
-holds it 5 s client-side — the pressed half reads "Allowing…" / "Denying…",
-the other half Undo, which drops it unsent; an ask answered elsewhere drops
-its held verdict — then sends the `permission_verdict` the banner sends,
-queued under the session, judged
-`.permissionGone`, and the Mac refuses in words ("That prompt has already been
-answered.") when the ask was answered at the desk first. **The pair is one
-geometry and one hold on Needs you, in Comm and on the agent screen** (UI
-audit Q2, `PermissionVerdictRow`; no "Really allow?" second press anywhere):
-Deny `.danger` leading, Allow `.primary` trailing, each label filling an
-equal half of the row so "Allowing…" never moves the other button, 48pt
-through `AlarmOutline`'s floor, 12pt apart. A prompt the Mac marks
-unanswerable (`answerable` false) shows its `answer_note` instead, and an
-orphan prompt with no agent row still gets the buttons. The daemon refuses a
-second answer by id. Allow is allow-once, never "always allow", and the
-verdict is never a swipe. The whole row is one press and opens the agent or
-card sheet, where the question and the answer box,
-Mark done / Send back and Mark checked / Mark reviewed (`board_manual_clear`
-/ `board_review`, with Passed / Failed as `board_manual_outcome`, each chosen on its own line of both phone tuples, each
-carrying a current-state echo) live; outcome accept/revise are not phone
-verbs. Navigation posts no action. **An agent's row also carries that
-agent's own verbs** (`InboxAgentVerb`, 23 Sep 2026): after Dismiss, the
-swipe offers **Close** (Acknowledge & close terminal, `close_terminal` with
-`by_person`, confirmed in a dialog) and **More** (Hide, Low priority, Stop, and Switch to local model where the Mac offers it),
-each gated on the same `can_*` flag the agent screen reads and queued under
-the session — so a finished agent is acknowledged and closed without
-opening it; the answer stays on the agent screen. **One verb, one meaning: Dismiss** — the
-trailing swipe on any row but a permission ask (`PhoneInboxAck.showsDismiss`
-over the reducer's `dismissable`; the row leaves at once behind a 5 s Undo
-and `inbox_ack` is queued only when it lapses, `holdDismiss`), and **Dismiss all** above the list, armed
-against the exact id set and disarmed by a changed list — both `inbox_ack`,
-a daemon-shared hide published on snapshot section `inbox` until the
-question changes, the kind changes, or the session or card goes; snooze
-stays forbidden and there is no phone-side UserDefaults hide list. A
-*session* dismissal also drops the row's notification card and demotes a
-`confused` / `error` state to `idle`, so the widget, the Fleet row and the
-Mac's strip go quiet with the list; a card dismissal is the hide alone. An
-older Mac (`inbox.available` false) draws no Dismiss control. A refused
-dismiss is the Mac's own words under the row, in refusal colour. There is
-no Delete on the list.
+**The page answers asks and routes everything else.** A permission or a
+question is answered on the page (*The answer comes first*); a row is one
+press that opens the agent or card sheet, where the answer box, Mark done /
+Send back and Mark checked / Mark reviewed (`board_manual_clear` /
+`board_review`, with Passed / Failed as `board_manual_outcome`, each on its
+own line of both phone tuples and carrying a current-state echo) live;
+outcome accept/revise are not phone verbs. Navigation posts no action.
+**An agent's entry also carries that agent's own verbs** (`InboxAgentVerb`):
+a long press offers Chat, Open its card, Show the terminal, Dismiss and the
+verbs in `menuOrder` (Hide, Low priority, Wrap up, Switch to local model,
+Close, Stop), and the swipe offers Dismiss and **Close** alone, each gated on
+the same `can_*` flag the agent screen reads and queued under the session. A verb that cannot be taken back asks once (`lookAsk`).
+**One verb, one meaning: Dismiss** — the trailing swipe on any entry but a
+permission ask (`PhoneInboxAck.showsDismiss` over the reducer's
+`dismissable`), and **Dismiss all** in the bar's "…" menu. Either way the
+entry leaves at once behind a 5 s Undo and `inbox_ack` is queued only when
+it lapses (`AskPress.dismiss`; a batch is one Undo and one haptic) — a
+daemon-shared hide published on snapshot section `inbox` until the question
+changes, the kind changes, or the session or card goes; snooze stays
+forbidden and there is no phone-side UserDefaults hide list. A *session*
+dismissal also drops the row's notification card and demotes a `confused` /
+`error` state to `idle`, so the widget, the Fleet row and the Mac's strip go
+quiet with the list; a card dismissal is the hide alone. An older Mac
+(`inbox.available` false) draws no Dismiss control. A refused dismiss is the
+Mac's own words under the row, in the warning colour. There is no Delete on
+the list.
 
 Pinned by `host/tests/test_phone_inbox.py`, `host/tests/test_phone_needs_you.py`,
 `PhoneInboxTests.swift` (`testOnlyAnAnswerablePermissionOffersAVerdict`,
@@ -1114,38 +1095,65 @@ It also lists Accounts (*The Menu tab's Accounts page*).
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
 **The Dashboard is the first tab** (`DashboardView.swift`; a fresh launch
-opens it, `PhoneTab.launch`), in Needs you's place since 6 Dec 2026: the panel's dashboard on a phone's
-width and the app's gateway — the live headline and last-change clock, the
-Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
-now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
-the live fleet (Lead Agents left out, `FleetView.rows`), Lead Agents'
-own sessions, the limits, the pipeline and a jump grid onto the Needs you
-list, the Board, New card, Catch up and every lit Menu section (Comm among
-them, so it is written once). It follows the
-shared project choice (`DashboardRules.inScope`), carrying Fleet's chip strip
-under its prompt and narrowing the resources rows too
-(`DashboardRules.scopedOwners`), and says "N more waiting in
-other projects" rather than hide a waiting person. The **full Needs you list**
-is pushed on the Dashboard's own stack ("needs you ›", the needs-you tile);
-a buzz or `bobphone://needs` lands on the Dashboard, Decide now at its top.
-It decides nothing itself (`DashboardRules`, `DashboardRulesTests`) and the
-limits box opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`).
-With two Claude accounts connected the limits box lists each account's bars,
-every line ending with the account's name (`UsageChipText.accountCaption`,
-byte-equal with the panel's) — never an email, which the phone is never
-sent. The phone draws no ring in its top bar; the
-composer's figures and the widget stay Main's
-(`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
-bars name their account, never its email*).
+opens it, `PhoneTab.launch`), and it is one column: a headline, what waits,
+who is working, the limits and the Mac (*The answer comes first*, below). It
+follows no project choice: a waiting agent is never hidden. The **full
+Needs you list** is pushed on the Dashboard's own stack; a buzz or
+`bobphone://needs` lands on the Dashboard with the first ask at its top. It
+decides nothing itself (`DashboardRules`, `AskRules`) and the limits row
+opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`). The
+Mac row pushes `MacNowView`: the machine's figures, the resources and the
+local model. The phone draws no ring in its top bar; the composer's figures
+and the widget stay Main's (`ComposerUsageRule.isMainAccount`;
+`docs/transport-contract.md`, *Usage bars name their account, never its
+email*). With two Claude accounts connected the usage sheet lists each
+account's bars, every line ending with the account's name
+(`UsageChipText.accountCaption`, byte-equal with the panel's) — never an
+email, which the phone is never sent.
+
+## The answer comes first
+
+The first thing on the Dashboard is the oldest ask, answerable where it is
+read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
+
+- **Shapes** (`AskRules.shape`): a permission the Mac marks answerable draws
+  **Deny** (plain, left) and **Allow** (filled, right); an unanswerable one
+  says the Mac's `answer_note`; a single-choice question draws its options;
+  several questions or several picks are a card in Needs you with **Answer N
+  questions** / **Choose answers**, which opens the agent, and a row on the
+  Dashboard; free text is a row. Every other kind is a row.
+- **One sender.** `AskPress` is the only writer of an answer, a verdict or a
+  dismissal from these two pages; the agent screen's `AnswerBox` posts its
+  own. A press is held five seconds (`VerdictHold`, keyed by request id and
+  shared with Comm, so a verdict pressed on any surface is one verdict) and
+  only then written to the queue, synchronously, so leaving the app flushes
+  it before the lock. Undo drops it unsent. An ask answered elsewhere drops
+  its hold. A refusal shows the Mac's words on the card and frees it.
+- **Face ID** is taken at the press when the phone is away, on these two
+  pages, the held notification and Comm's permission card; the agent screen's
+  Allow and Deny still ask when their hold ends (step 4). Leaving the app,
+  `RemoteAuth.passedAtLeaving` keeps the pass for a held press that goes
+  through `enqueue`; `enqueueHeld` needs none.
+- **The Dashboard** shows the pressed asks, the lead ask's card, then up to
+  five rows and "All in Needs you"; with nothing waiting it offers the
+  finished cards to decide on. While the Mac is silent the last picture is
+  dimmed, with what is being retried and **Try now**. Needs you says the
+  same with the same card, on the list and on the empty page, and a silent
+  Mac is never "All clear". Both pages count what they draw
+  (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
+- **A held notification** (Catch up) whose ask is a permission or a single
+  question draws that card at once, its buttons off and "Getting the
+  latest…" under the name until the first try ends; a failed try says "This
+  notification did not load", offers **Try again** and turns the buttons on.
+  An answer held there keeps the card until its Undo lapses. Any other ask
+  keeps the held agent view.
 
 **Five tabs** (the redesign, step 2): **Dashboard** (first; badged
 `needsYouCount`), **Chief** (a briefcase), **Board**, **Agents** (`FleetView`,
 `PhoneTab.fleet`) and **Search**. On iOS 26 and later they are `Tab(value:)`
 with Search in the search role, its field up on selection; before that they are
 `.tabItem`s with Search last (`liquidTabs` / `classicTabs`, one page builder
-each). The Dashboard itself is the tiles, then the **Map**
-(`FleetMapScreen`, a face press opens its sheet), the limits and the jumps: no
-Decide now, live fleet, Lead Agents or pipeline. `menu` and `comm` stay readable and are never tab items. The tab bar is
+each). The Map is the Menu's page alone. `menu` and `comm` stay readable and are never tab items. The tab bar is
 the system's glass, and solid by `LookRules.solid`. The floating bar of iOS 26
 and later does not draw its toolbar background, so solid is made two ways:
 `signalTabBarBackground` on the `TabView` (older systems) and
@@ -1236,8 +1244,8 @@ key. The project choice does not narrow the search.
 **Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
 last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
 section says `available` or carries a reason, so Dark Army starting and a
-damaged store still show the tile and an older Mac with no section hides it,
-here and in the Dashboard's jump grid (`bobphone://flags` lands on a page
+damaged store still show the tile and an older Mac with no section hides it
+(`bobphone://flags` lands on a page
 saying what the Mac lacks). `FlagsView` reads `client.snapshot.flags`, which
 the check-in already carries at the 4 s home and 8 s mailbox cadence, and
 pulling asks `client.refreshNow()`. It draws each switch's `summary`, notes and
@@ -1945,8 +1953,7 @@ nothing else is noted. At home the live stream is untouched.
 
 **Dismiss all** on Needs you is the Mac's `Inbox.dismissable` rung for
 rung (`PhoneInbox.dismissable`: every entry but a permission ask), one
-`inbox_ack` per row, armed against the exact id set and disarmed by a
-changed list. **A photo picked away stays on the phone** (`local = offline ||
+`inbox_ack` per row, behind one 5 s Undo. **A photo picked away stays on the phone** (`local = offline ||
 knowsItIsAway`) and a card holding one is banked whatever the route; the
 outbox reads `photosNeedHome` as "wait for home", never as a refusal. **The
 lease reminder** (`LeaseReminder.swift`) books one local notification
@@ -3041,7 +3048,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
 - **Row actions without opening the row.** A Fleet row swipes (trailing,
   `allowsFullSwipe: false`) to Close terminal and More, and long-presses to
   Open, Open card and the agent's own verbs (`AgentRowActions`); Needs you
-  rows and Terminals rows long-press to their own verbs. The
+  entries and Terminals rows long-press to their own verbs. The
   verbs are `InboxAgentVerb.offered(for:)` — the same `can_*`-gated set Needs
   you swipes — queued through `client.enqueue` under the agent. Every
   destructive item **arms**: a menu or swipe item only opens the confirmation
@@ -3050,7 +3057,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   Needs you filters it out (`inbox_ack` is its Dismiss). Finished rows age
   from `finished_at` (`FleetAge.anchor`). Board card lines have no context menu: a long hold there
   is select mode (`CardHold.swift`).
-- **Search on the long lists.** Fleet, Needs you and Terminals carry the
+- **Search on the long lists.** Fleet and Terminals carry the
   Board's `>` line (`ListSearchLine`), filtering live
   over what the row shows through `ListSearch` — trimmed, case- and
   diacritic-insensitive, an empty line matches everything — and saying
@@ -3061,8 +3068,9 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
 
 ## Quick decisions walks Done and planned cards one at a time
 
-On 4 Dec 2026 the Needs you tab gained one 44pt line above its list,
-**Quick decisions · n**, drawn only while `n > 0`; it pushes
+Needs you offers **Decide on N** in its "…" menu and on its empty page, and
+a Dashboard with nothing waiting offers the same, drawn only while there is a
+card to decide (`AskRules.decideTitle`); it pushes
 `QuickDecisionsView` on that tab's own stack. `QuickDecisions.swift`
 (Foundation only, no request) holds the rules and
 `QuickDecisionsTests.swift` and `test_phone_quick_decisions.py` pin them.
@@ -3312,11 +3320,11 @@ where the Mac sends nothing** (an older Mac decodes `local_model.state == ""`,
   ignore `model` on `spawn_terminal` and start on Claude); the press sends
   `model` (the Ollama tag, `PhoneAdhocTerminal.model`) only when a local choice
   is picked. The arm key includes the choice.
-- **The dashboard's local-model box** (`DashboardView`) draws the section's
-  `headline`, `context_warning`, the two blocks' `words`, the last speed test's
+- **The local-model box** (`MacNowView`, off the Dashboard's Mac row) draws
+  the section's `headline`, `context_warning`, the two blocks' `words`, the last speed test's
   words and the savings note. No Test speed button: the Mac measures it.
 - **A LOCAL chip** (`LocalMark`, byte-equal with the panel's) on a fleet row
-  whose agent carries `local_model`, in the dashboard and in `PhoneProcessRow`.
+  whose agent carries `local_model`, in `PhoneProcessRow`.
 - **A card that ran locally** states `local_line` beside `account_line`.
 - A goal-wide "Steps run on" choice is the Mac's alone; the phone sets one
   step's model through its existing card picker.

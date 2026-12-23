@@ -173,6 +173,16 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertEqual(notes.queued, 0)
     }
 
+    func testAnUndoIsNotedWithItsKind() {
+        let notes = PhoneAnalytics(url: tempURL(), now: { Date() })
+        notes.adopt("token-a")
+        notes.noteCollecting(true)
+        notes.setForeground(true)
+        notes.undoPressed("answer")
+        let undone = notes.store.file.events.first { $0.name == "phone_undo_pressed" }
+        XCTAssertEqual(undone?.props, ["action": .word("answer")])
+    }
+
     func testALockIsNotASheetClose() {
         var clock = Date(timeIntervalSince1970: 1_700_000_000)
         let notes = PhoneAnalytics(url: tempURL(), now: { clock })
