@@ -9201,7 +9201,10 @@ class BoardVerbsMixin:
         than a card's `title[:40]` and its session wears a card stamp."""
         extra = {str(e.get("handle") or "") for e in self._mission_extras()}
         for term in self._pty.terminals():
-            if term.handle in extra:
+            # A replacement not yet on the record (`daemon_rules`) is nobody's
+            # to adopt.
+            if (term.handle in extra
+                    or term.handle in self.__dict__.get("_rules_spawned", ())):
                 continue
             if self._is_mission_terminal(term):
                 return term
@@ -9298,6 +9301,8 @@ class BoardVerbsMixin:
                     "ended_at": 0.0,
                     "brief_digest": await loop.run_in_executor(
                         None, self._current_brief_digest),
+                    # What an adopted terminal was opened with is unknown.
+                    "rules_digest": "",
                 }
                 await loop.run_in_executor(None, self._save_mission)
                 logger.info("adopted a live Lead Agents terminal (%s)",
@@ -9308,6 +9313,7 @@ class BoardVerbsMixin:
             if not ok:
                 return False, detail
             handle, canonical, label, digest, pinned = spawned_at
+            rules = self._rules_digest_for("lead", digest, canonical)
             now = time.time()
             # A prior record whose terminal has exited is replaced whole:
             # the exited terminal is left for `PtyHost.reap`.
@@ -9319,6 +9325,7 @@ class BoardVerbsMixin:
                 "ended": False,
                 "ended_at": 0.0,
                 "brief_digest": digest,
+                "rules_digest": rules,
                 # Extra tabs outlive a fresh main terminal: they are their
                 # own terminals (`open_mission_tab`).
                 "extras": list((self._mission or {}).get("extras") or []),
@@ -9654,12 +9661,14 @@ class BoardVerbsMixin:
                     least_used=True, extra_tab=True)
             if not ok:
                 return False, detail
-            handle, canonical, label, _digest, pinned = spawned
+            handle, canonical, label, digest, pinned = spawned
             tab_id = secrets.token_hex(4)
             now = time.time()
             entry = {"id": tab_id, "handle": handle, "root": canonical,
                      "opened_at": now, "session_id": pinned,
-                     "local_model": tag}
+                     "local_model": tag,
+                     "rules_digest": self._rules_digest_for(
+                         "chief" if chief else "lead", digest, canonical)}
             if router:
                 entry["router_model"] = router
             if chief:

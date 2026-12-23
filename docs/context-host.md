@@ -469,7 +469,9 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     or a record with no digest (written by a daemon that compared
     nothing), closes the terminal and spawns the brief on disk; an
     unconfirmed close keeps what runs. An adopted terminal is stamped
-    current. **So is the folder**, on both rungs: a root that is not `_find_own_checkout()`
+    current. A clear on any Chief, Lead or Support terminal opened with older
+    rules replaces it (`daemon_rules`; `docs/chief-agent.md`, *New rules at a
+    clear*). **So is the folder**, on both rungs: a root that is not `_find_own_checkout()`
     (the main checkout, never a card's side folder) is replaced.
     `end_mission()` closes the terminal
     alone: the record is blanked only on a confirmed close
