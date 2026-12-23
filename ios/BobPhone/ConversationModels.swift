@@ -13,6 +13,9 @@ struct ConversationTurn: Codable, Identifiable, Equatable {
     /// The card this turn is drawn as (`CommChat.Shape`); nil from an older
     /// Mac, for any turn that is no card and for a shape this build cannot read.
     var shape: CommChat.Shape? = nil
+    /// What the codes in the words stand for; empty from an older Mac and on
+    /// turns kept before there were any.
+    var names: [CommChat.NameRef] = []
 
     var id: Int { seq }
 
@@ -20,12 +23,13 @@ struct ConversationTurn: Codable, Identifiable, Equatable {
         case seq, kind, ts, text, tool, brief
         case callId = "call_id"
         case resultBytes = "result_bytes"
-        case truncated, shape
+        case truncated, shape, names
     }
 
     init(seq: Int = 0, kind: String = "", ts: Double = 0, text: String = "",
          tool: String = "", brief: String = "", callId: String = "",
-         resultBytes: Int = 0, truncated: Bool = false, shape: CommChat.Shape? = nil) {
+         resultBytes: Int = 0, truncated: Bool = false, shape: CommChat.Shape? = nil,
+         names: [CommChat.NameRef] = []) {
         self.seq = seq
         self.kind = kind
         self.ts = ts
@@ -36,6 +40,7 @@ struct ConversationTurn: Codable, Identifiable, Equatable {
         self.resultBytes = resultBytes
         self.truncated = truncated
         self.shape = shape
+        self.names = names
     }
 
     init(from decoder: Decoder) throws {
@@ -50,6 +55,7 @@ struct ConversationTurn: Codable, Identifiable, Equatable {
         resultBytes = c.value(.resultBytes, 0)
         truncated = c.value(.truncated, false)
         shape = try? c.decodeIfPresent(CommChat.Shape.self, forKey: .shape)
+        names = c.value(.names, [])
     }
 }
 

@@ -1426,6 +1426,18 @@ sentence. `CommRules` is byte-pinned to the panel's copy
 
 **Lead Agents' helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
 
+**Codes read as names in the phone's chat** (23 Dec 2026). A turn may carry
+`names` and a card shape `cards`; both are optional on the wire and in the
+phone's kept copy (turns held from before have none and draw as sent). The rule
+is `CommChat`'s, shared with the Mac (`docs/comm-composer.md`, *Names instead
+of codes*). The names pass both sealed doors: a code already in the text, a
+kind, a card id and a name, which is a card's title, a plan's words, a commit's
+first line or an agent's tab name; never a path, session id, key or token. A
+press on a card's name or button opens the card from the board the phone holds,
+else reads it from the Mac (an older finished card); when neither has it the
+chat says the card could not be read. Raw, Copy and everything sent use the
+words as sent.
+
 ## The phone does what the Mac does: six verbs, one marker
 
 On 3 Dec 2026 six verbs the panel already drove joined both phone tuples,

@@ -79,8 +79,8 @@ ASK_RULE = (
 ABOUT_RULE = (
     "A \u2753 question is already in the person's queue: add one plain "
     "sentence saying what that card or task was about (the line's "
-    "\"about:\"), never only a tab id, a commit hash or a branch, and "
-    "never ask it again.")
+    "\"about:\"), naming the card by its title, never only a card id, a "
+    "tab id, a commit hash or a branch, and never ask it again.")
 
 #: The head's words once the rules above have been said to his session
 #: (`render(rules=False)`): his brief states both.
