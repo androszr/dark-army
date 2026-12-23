@@ -344,7 +344,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-23 the new look: one in the shared press chrome every new
     # control wears (`LookControls.swift`) and one on the New look page's
     # switch: 362 to 364.
-    assert 80 <= count <= 364, (
+    # 2026-12-23 the top bar's view menu, which stands in for the segments on
+    # a bar too narrow for them (`BrandBar.viewMenu`): 364 to 365. The same
+    # bar's glyph form of Rebuild (`RebuildButton.compact`): 365 to 366.
+    assert 80 <= count <= 366, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
