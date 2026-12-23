@@ -165,9 +165,12 @@ class ChiefMixin:
         """Whether a terminal handle, or a session, is the Chief Agent's.
         A session is also placed by its process, the way the typing verbs
         place it (`ptyhost.owns`): one he spawned runs under his terminal,
-        and words sent to it land on his input line."""
+        and words sent to it land on his input line. A chat being opened to
+        replace one, or a replaced one not yet closed (`_rules_spawned`),
+        counts too: it is not on the record, and may be his."""
         held = {str(e.get("handle") or "") for e in self._mission_extras()
                 if e.get("chief")} - {""}
+        held |= self.__dict__.get("_rules_spawned") or set()
         if handle:
             return handle in held
         if not session_id:
@@ -4527,8 +4530,9 @@ class ChiefMixin:
         lines += notes + reread
         state["cards"], state["wait"] = cards, wait
         self._chief_gather(state, lines, now)
-        if not state["lines"] or bob in self.__dict__.get(
-                "_rules_reopening", ()):
+        if (not state["lines"]
+                or bob in self.__dict__.get("_rules_reopening", ())
+                or self._rules_still_opening(bob)):
             return
         due, made_due = self._chief_due(state, now)
         if due > now:

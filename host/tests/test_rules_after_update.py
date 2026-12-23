@@ -633,3 +633,61 @@ async def test_a_waiting_line_is_not_typed_before_the_opening_turn_ends(world):
         assert sent == [(new_sid, "waiting work")]
     finally:
         await _close_all(w.d)
+
+
+@pytest.mark.asyncio
+async def test_a_briefing_waits_for_the_new_chiefs_opening_turn(world):
+    w = world
+    try:
+        tab = await w.open()
+        told: list = []
+        row: dict = {}
+
+        async def deliver(bob, text):
+            told.append((bob, text))
+            return True
+
+        w.mp.setattr(w.d, "_chief_deliver", deliver)
+        w.mp.setattr(w.d, "_chief_row", lambda sid: (dict(row), ""))
+        w.mp.setattr(w.d, "_chief_due", lambda state, now: (0.0, "urgent"))
+        await w.d._chief_pass(1_800_000_000.0)
+        w.edit()
+        await w.clear(tab)
+        assert w.outcomes() == ["reopened"]
+        new_sid = w.entry(tab)["session_id"]
+        state = w.d._chief_state()
+        state["held_notes"] = ["a note for him"]
+        await w.d._chief_pass(1_800_000_100.0)
+        assert told == []
+        row["last_text"] = "I run on the current rules."
+        await w.d._chief_pass(1_800_000_200.0)
+        assert [sid for sid, _ in told] == [new_sid]
+        assert "a note for him" in told[0][1]
+    finally:
+        await _close_all(w.d)
+
+
+@pytest.mark.asyncio
+async def test_a_chief_still_opening_is_already_his_to_the_paired_bot(world):
+    """The bot is refused the Chief Agent's terminals; the one opened to
+    replace him is on no record until it reports in."""
+    w = world
+    try:
+        tab = await w.open()
+        w.edit()
+        seen: list = []
+
+        def look():
+            handle = next(t.handle for t in w.live()
+                          if t.handle != w.entry(tab)["handle"])
+            asyncio.get_running_loop().call_later(
+                0.1, lambda: seen.append(w.d.chief_owns(handle=handle)))
+
+        w.during_spawn = look
+        await w.clear(tab)
+        assert w.outcomes() == ["reopened"]
+        assert seen == [True]
+        assert w.d.chief_owns(handle=w.entry(tab)["handle"])
+        assert not w.d.chief_owns(handle="another")
+    finally:
+        await _close_all(w.d)
