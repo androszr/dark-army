@@ -113,6 +113,14 @@ extension AppDelegate {
                 || self.settingsWindow?.isKey == true {
                 return event
             }
+            // **A large picture over the panel owns every key** (`ChatPictureViewer`):
+            // Escape closes it and reaches nothing else, not the chat's Stop,
+            // the terminal or the panel.
+            if event.window == nil || event.window === self.panel,
+               ChatPictureViewer.shared.handle(keyCode: event.keyCode,
+                                               modifiers: event.modifierFlags) {
+                return nil
+            }
             // **A focused native terminal owns every key it is sent** — not
             // Escape alone. Space, Tab, ↑ ↓ ← →, Return and the letter verbs
             // are all keys the agent on the other end of the pty reads, and
@@ -127,14 +135,6 @@ extension AppDelegate {
             // the shape the window guards above use: the published flag, and
             // the floor that cannot lag — AppKit's own answer about who holds
             // the caret at the instant of the press.
-            // **A large picture over the panel owns every key** (`ChatPictureViewer`):
-            // Escape closes it and reaches nothing else, not the chat's Stop,
-            // the terminal or the panel.
-            if event.window == nil || event.window === self.panel,
-               ChatPictureViewer.shared.handle(keyCode: event.keyCode,
-                                               modifiers: event.modifierFlags) {
-                return nil
-            }
             let terminalWindow = event.window ?? NSApp.keyWindow
             if self.keys.terminalFocused || TerminalFocus.holdsCaret(terminalWindow) {
                 // …and a handful of them AppKit will not carry there by

@@ -15,6 +15,8 @@ final class ChatPicturesTests: XCTestCase {
     private var savedDir = CardAttachments.dir
     private var windows: [NSWindow] = []
     private var sessions: [String] = []
+    /// How many looks the window server answered in this test.
+    private var composites = 0
 
     override func setUp() async throws {
         try await super.setUp()
@@ -118,6 +120,7 @@ final class ChatPicturesTests: XCTestCase {
         let rep: NSBitmapImageRep
         if let window = view.window, Self.createImage != nil {
             guard let composited = Self.windowImage(window) else { return nil }
+            composites += 1
             rep = NSBitmapImageRep(cgImage: composited)
         } else {
             rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -205,8 +208,17 @@ final class ChatPicturesTests: XCTestCase {
             last = box
             return found != nil
         }
+        if found == nil { try skipWhereNoWindowIsDrawn() }
         return try XCTUnwrap(found, "\(name): no picture was drawn (\(looks) looks, \(without) "
             + "without one, words \(textViews(view).map(\.string)))", file: file, line: line)
+    }
+
+    /// A machine whose window server never hands a window's image back (a CI
+    /// runner with no screen session) cannot be asked what was drawn.
+    private func skipWhereNoWindowIsDrawn() throws {
+        if Self.createImage != nil, composites == 0 {
+            throw XCTSkip("The window server gave no image of the test's window")
+        }
     }
 
     private func textViews(_ view: NSView) -> [NSTextView] {
@@ -346,7 +358,9 @@ final class ChatPicturesTests: XCTestCase {
         let a = try drawn("a.png", 900, 600)
         ChatPictureViewer.shared.open([a], at: 0, from: "person", guarded: [a])
         let (host, _) = mount(ChatPictureLayer())
-        XCTAssertTrue(PumpWait.until { (try? self.redBox(host, "large")) != nil })
+        let drew = PumpWait.until { (try? self.redBox(host, "large")) != nil }
+        if !drew { try skipWhereNoWindowIsDrawn() }
+        XCTAssertTrue(drew)
     }
 
     /// The viewer reads the key before the composer (whose Escape stops a
