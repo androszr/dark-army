@@ -702,9 +702,97 @@ final class ChatHoldsStillTests: XCTestCase {
         settle(chat.host, 30)
         scrollUp(chat, 150)
         XCTAssertNotNil(button(chat))
+        let before = gap(chat.scroll)
         chat.above.below = 0
-        XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "still held at the end")
+        XCTAssertTrue(PumpWait.until { self.button(chat) == nil },
+                      "still held at the end: \(numbers(chat.scroll, before: before))")
         assertFollows(chat, "after release") { adopt(plus(turns(45), 1)) }
+    }
+
+    /// What a failure needs said, so another machine's log explains it.
+    private func numbers(_ scroll: NSScrollView, before: CGFloat) -> String {
+        "gap before \(before), after \(gap(scroll)), clip height \(scroll.contentView.bounds.height), "
+            + "document height \(scroll.documentView?.frame.height ?? 0), "
+            + "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }
+
+    // MARK: - The order the screen settles in
+
+    private final class Flipped: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    /// A keeper over a bare scroll view: 1000 pt of content, 400 pt of it
+    /// in view, the reader 150 pt short of the end.
+    private func heldScroll() -> (CommPlaceKeeper, NSScrollView) {
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 800))
+        let window = NSWindow(contentRect: content.frame, styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = content
+        windows.append(window)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        scroll.documentView = Flipped(frame: NSRect(x: 0, y: 0, width: 300, height: 1000))
+        content.addSubview(scroll)
+        window.orderFront(nil)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 450))
+        let keeper = CommPlaceKeeper()
+        keeper.attach(scroll)
+        addTeardownBlock { @MainActor in keeper.detach() }
+        PumpWait.turn(0.05)
+        XCTAssertEqual(gap(scroll), 150, accuracy: 1)
+        return (keeper, scroll)
+    }
+
+    /// The end is asked about while the scroll view still has its old size,
+    /// and the size that brings the end into view arrives afterwards.
+    func testAnArrivalAskedBeforeTheNewSizeIsStillHeard() {
+        let (keeper, scroll) = heldScroll()
+        var arrived = false
+        // The geometry already reads the taller view; the scroll view does not.
+        keeper.whenSettled(content: 1000, frame: 600) { arrived = true }
+        PumpWait.turn(0.1)
+        XCTAssertFalse(arrived, "the end is not in view yet")
+        let before = gap(scroll)
+        scroll.setFrameSize(NSSize(width: 300, height: 600))
+        XCTAssertTrue(PumpWait.until(timeout: 2) { arrived },
+                      "the arrival was lost: \(numbers(scroll, before: before))")
+    }
+
+    /// The scroll view has the sizes the end was read from and the end is
+    /// out of reach: nothing is left waiting for a later change.
+    func testAnArrivalTheSettledShapeRefusesIsDropped() {
+        let (keeper, scroll) = heldScroll()
+        var arrived = false
+        keeper.whenSettled(content: 1000, frame: 400) { arrived = true }
+        PumpWait.turn(0.1)
+        scroll.setFrameSize(NSSize(width: 300, height: 600))
+        PumpWait.turn(0.3)
+        XCTAssertFalse(arrived)
+    }
+
+    func testAnArrivalIsDroppedWhenTheReaderScrolls() {
+        let (keeper, scroll) = heldScroll()
+        var arrived = false
+        keeper.whenSettled(content: 1000, frame: 600) { arrived = true }
+        PumpWait.turn(0.1)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
+        PumpWait.turn(0.1)
+        scroll.setFrameSize(NSSize(width: 300, height: 800))
+        PumpWait.turn(0.3)
+        XCTAssertLessThanOrEqual(gap(scroll), CGFloat(CommChat.bottomSlack))
+        XCTAssertFalse(arrived)
+    }
+
+    func testAnArrivalIsDroppedByRelease() {
+        let (keeper, scroll) = heldScroll()
+        var arrived = false
+        keeper.whenSettled(content: 1000, frame: 600) { arrived = true }
+        PumpWait.turn(0.1)
+        keeper.release()
+        scroll.setFrameSize(NSSize(width: 300, height: 600))
+        PumpWait.turn(0.3)
+        XCTAssertFalse(arrived)
     }
 
     func testAnotherConversationOpensOnItsNewest() {
