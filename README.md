@@ -168,7 +168,7 @@ prerequisites are not built yet, and refuses one whose prerequisite names
 no card or branch at all, rather than building on missing work.
 
 Nothing starts without a press. *Agents per project* (Settings → **Board**,
-1 by default, up to 4) sets how many agents may work in one project at once; a
+1 by default, up to 8) sets how many agents may work in one project at once; a
 press beyond that queues the card and says what it is waiting for. *Start
 queued cards automatically* (on by default) starts the next one when a place
 frees.

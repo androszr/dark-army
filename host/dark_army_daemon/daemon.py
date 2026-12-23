@@ -1013,15 +1013,14 @@ ATTACH_AUTHOR_WINDOW_SECONDS = 10 * 60.0
 # preference is allowed to say. The **floor is 1, not 0**: a 0 would park
 # every project's queue for ever, which is `board_autostart` off wearing a
 # number's clothes, and two spellings of one switch is not a switch. The
-# **ceiling is 4** because the accepted risk — two agents in one tree — grows
-# pairwise (one chance-pair at 2, six at 4), and a longer line
-# (`MAX_QUEUED_PER_PROJECT`) is the answer to more work, not more places; past
-# 4 the dial is asking for a different product. It sits deliberately *above*
-# `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
+# **ceiling is 8** (`board_queue.PARALLEL_CHOICES`): card worktrees contain
+# two agents in one tree, and places above `PARALLEL_FREE_PLACES` (4) wait on
+# the Mac's load and the usage limits, so 8 means "up to 8". It sits
+# deliberately *above* `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
 # rather than running: slots above that fill one at a time as each card binds,
 # which is the designed shape and not a stall.
 BOARD_PARALLEL_MIN = 1
-BOARD_PARALLEL_MAX = 4
+BOARD_PARALLEL_MAX = board_queue.PARALLEL_CHOICES[-1]
 
 
 def _queue_reason(count: int, autostart: bool) -> str:
@@ -11904,7 +11903,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # and this feature exists for a session that is *running*. The
             # cost argument still holds: the membership test comes first, so
             # `can_send_text` is asked only for card-bound rows — at most the
-            # sum of the projects' `parallel_limit`s, each capped at 4 — and
+            # sum of the projects' `parallel_limit`s, each capped at 8 — and
             # `_can_send_cache`'s 5s TTL absorbs the repeats.
             #
             # The prompt gate is the safety half, not tidiness: `send_text`
