@@ -42,10 +42,13 @@ enum CommChat {
         /// The card this turn is drawn as (`CommChat.Shape`), nil for the
         /// plain bubble and from an older Mac.
         var shape: Shape? = nil
+        /// What the codes in this turn stand for (`chat_names.py`); empty
+        /// from an older Mac.
+        var names: [NameRef] = []
 
         init(seq: Int, kind: String, ts: Double, text: String,
              tool: String = "", brief: String = "", files: [String] = [],
-             shape: Shape? = nil) {
+             shape: Shape? = nil, names: [NameRef] = []) {
             self.seq = seq
             self.kind = kind
             self.ts = ts
@@ -54,6 +57,7 @@ enum CommChat {
             self.brief = brief
             self.files = files
             self.shape = shape
+            self.names = names
         }
     }
 
@@ -88,6 +92,8 @@ enum CommChat {
         /// For `.person`: set when the words are a line Dark Army typed
         /// itself (`CommChat.fold`). The role stays `.person`.
         var fold: Fold? = nil
+        /// The turns' `names`: what the drawn words are renamed from.
+        var names: [NameRef] = []
     }
 
     /// The journal as bubbles, oldest first: empty turns dropped, results
@@ -104,29 +110,31 @@ enum CommChat {
                 guard !words.isEmpty || !turn.files.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .person, text: words, shape: turn.shape,
                                   ts: turn.ts, lastSeq: turn.seq, files: turn.files,
-                                  fold: fold(words)))
+                                  fold: fold(words), names: turn.names))
             case "agent":
                 guard !words.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .agent, text: words, shape: turn.shape,
-                                  ts: turn.ts, lastSeq: turn.seq, files: turn.files))
+                                  ts: turn.ts, lastSeq: turn.seq, files: turn.files,
+                                  names: turn.names))
             case "tool":
                 let name = turn.tool.isEmpty ? "tool" : turn.tool
                 let brief = turn.brief.trimmingCharacters(in: .whitespacesAndNewlines)
                 if var last = out.last, last.role == .steps {
                     last.tools.append(name)
                     last.briefs.append(brief)
+                    last.names += turn.names
                     last.lastSeq = turn.seq
                     last.ts = turn.ts
                     out[out.count - 1] = last
                 } else {
                     out.append(Bubble(id: turn.seq, role: .steps, text: "",
                                       ts: turn.ts, lastSeq: turn.seq,
-                                      tools: [name], briefs: [brief]))
+                                      tools: [name], briefs: [brief], names: turn.names))
                 }
             case "note":
                 guard !words.isEmpty else { continue }
                 out.append(Bubble(id: turn.seq, role: .note, text: words,
-                                  ts: turn.ts, lastSeq: turn.seq))
+                                  ts: turn.ts, lastSeq: turn.seq, names: turn.names))
             default:
                 continue
             }
@@ -682,7 +690,8 @@ enum CommChat {
                 line = ""
             } else if turn.kind == "tool" {
                 count += 1
-                line = stepWords(tool: turn.tool, brief: turn.brief)
+                line = stepWords(tool: turn.tool,
+                                 brief: named(turn.brief, names: turn.names))
             }
         }
         return LiveStep(line: line, count: count, since: since)
@@ -1226,6 +1235,23 @@ extension CommChat {
         }
     }
 
+    /// One card a row or a report names, drawn as a button.
+    struct ShapeCard: Codable, Equatable {
+        var id = ""
+        var title = ""
+
+        init(id: String = "", title: String = "") {
+            self.id = id
+            self.title = title
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+            title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        }
+    }
+
     struct ShapeRow: Codable, Equatable {
         var mark = ""
         var needs = false
@@ -1239,6 +1265,8 @@ extension CommChat {
         var cardId = ""
         var cardTitle = ""
         var commits: [ShapeCommit] = []
+        /// Every card the row names; empty from an older Mac.
+        var cards: [ShapeCard] = []
         /// An asking row's numbered options, `ask` being the question alone.
         var options: [ShapeOption] = []
         /// The daemon cut the options short; absent reads false.
@@ -1247,7 +1275,7 @@ extension CommChat {
         enum CodingKeys: String, CodingKey {
             case options
             case optionsCut = "options_cut"
-            case mark, needs, text, lead, who, about, ask, quote, full, commits
+            case mark, needs, text, lead, who, about, ask, quote, full, commits, cards
             case cardId = "card_id"
             case cardTitle = "card_title"
         }
@@ -1271,6 +1299,7 @@ extension CommChat {
             cardId = try s(.cardId)
             cardTitle = try s(.cardTitle)
             commits = try c.decodeIfPresent([ShapeCommit].self, forKey: .commits) ?? []
+            cards = try c.decodeIfPresent([ShapeCard].self, forKey: .cards) ?? []
             options = try c.decodeIfPresent([ShapeOption].self, forKey: .options) ?? []
             optionsCut = try c.decodeIfPresent(Bool.self, forKey: .optionsCut) ?? false
         }
@@ -1297,10 +1326,12 @@ extension CommChat {
         var commits: [ShapeCommit] = []
         var verdicts: [String] = []
         var checks: [String] = []
+        /// A report's cards; empty from an older Mac.
+        var cards: [ShapeCard] = []
 
         enum CodingKeys: String, CodingKey {
             case kind, rows, more, title, tasks, body, rules, step, ask, above, about
-            case who, question, options, commits, verdicts, checks
+            case who, question, options, commits, verdicts, checks, cards
             case cardId = "card_id"
         }
 
@@ -1332,6 +1363,7 @@ extension CommChat {
             commits = try list(.commits)
             verdicts = try list(.verdicts)
             checks = try list(.checks)
+            cards = try list(.cards)
         }
     }
 
@@ -1630,6 +1662,390 @@ extension CommChat {
         case "merged": return "merged"
         case "pushed": return "pushed"
         case "local": return "local only"
+        default: return ""
+        }
+    }
+}
+
+// MARK: - Names instead of codes
+
+/// A card, its branch, its plan, a commit and an agent's tab read as a name
+/// (`chat_names.py` works out which codes stand for what; the daemon sends them
+/// beside the turn as `names`). The words themselves are never changed: these
+/// rules run on what is drawn, after the markdown is parsed, so a title can
+/// never become formatting. Raw, Copy reply, the queue match and everything
+/// sent use the original words.
+extension CommChat {
+    /// What one code stands for.
+    struct NameRef: Codable, Equatable {
+        var code = ""
+        /// `card`, `branch`, `plan`, `commit` or `tab`.
+        var kind = ""
+        /// The card a press opens; "" for none.
+        var id = ""
+        var name = ""
+
+        init(code: String = "", kind: String = "card", id: String = "", name: String = "") {
+            self.code = code
+            self.kind = kind
+            self.id = id
+            self.name = name
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            code = try c.decodeIfPresent(String.self, forKey: .code) ?? ""
+            kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
+            id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+            name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        }
+    }
+
+    /// The turn's `names` as `JSONSerialization` read it; a bad one is none.
+    static func names(fromJSON object: Any?) -> [NameRef] {
+        guard let object, JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object),
+              let list = try? JSONDecoder().decode([NameRef].self, from: data) else { return [] }
+        return list
+    }
+
+    /// Every name the turns carry, one per code: what a helper's line, which
+    /// has no turn of its own, is renamed with.
+    static func allNames(_ turns: [Turn]) -> [NameRef] {
+        var seen: Set<String> = []
+        var out: [NameRef] = []
+        for turn in turns {
+            for name in turn.names where seen.insert(name.code).inserted { out.append(name) }
+        }
+        return out
+    }
+
+    /// One change to a paragraph's drawn text, in UTF-16 units.
+    struct NameEdit: Equatable {
+        var location: Int
+        var length: Int
+        /// "" removes: the title already stands beside the code.
+        var text: String
+        /// The card a press on the name opens; "" is no press.
+        var cardId: String
+    }
+
+    /// The longest name drawn; a screen reader is given the whole one.
+    static let nameLimit = 60
+    /// Said when a pressed card is off the board and cannot be read.
+    static let cardUnreadLine = "That card could not be read from the Mac."
+    static let goneName = "a card that is gone"
+
+    static func clippedName(_ name: String, limit: Int = nameLimit) -> String {
+        guard name.count > limit else { return name }
+        return String(name.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "\u{2026}"
+    }
+
+    /// A title as one plain line: no control characters or line breaks.
+    static func plainName(_ name: String) -> String {
+        let kept = name.unicodeScalars.map { scalar -> Character in
+            CharacterSet.controlCharacters.contains(scalar)
+                || CharacterSet.newlines.contains(scalar) ? " " : Character(scalar)
+        }
+        return String(kept).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static let gapMarks = CharacterSet(charactersIn:
+        " \t\"'\u{201C}\u{201D}\u{2018}\u{2019}\u{AB}\u{BB}*_`:,;\u{2014}\u{2013}-()[]{}")
+
+    /// Whether the title, or its first three words or more, stands directly
+    /// before or after the span, so the code adds nothing.
+    private static func titleBeside(_ ns: NSString, start: Int, end: Int, titles: [String]) -> Bool {
+        let before = ns.substring(to: start).trimmingCharacters(in: gapMarks)
+        let after = ns.substring(from: end).trimmingCharacters(in: gapMarks)
+        let head = words(before)
+        let tail = words(after)
+        for title in titles {
+            let want = words(title)
+            guard !want.isEmpty else { continue }
+            // The whole title, then the shortened forms, longest first.
+            var sizes = [want.count]
+            if want.count > 3 { sizes += (3..<want.count).reversed() }
+            for size in sizes {
+                let part = Array(want.prefix(size))
+                if head.count >= size, Array(head.suffix(size)) == part,
+                   let last = before.last, !".!?".contains(last) || title.hasSuffix(String(last)) {
+                    return true
+                }
+                if tail.count >= size, Array(tail.prefix(size)) == part,
+                   let first = after.first, first.isLetter || first.isNumber {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// The literal backtick spans and fenced blocks of a paragraph that was
+    /// never parsed as markdown: the contents are inline code.
+    private static func literalCode(_ ns: NSString) -> (inline: [NSRange], fenced: [NSRange]) {
+        var inline: [NSRange] = []
+        var fenced: [NSRange] = []
+        let text = ns as String
+        if let fence = try? NSRegularExpression(pattern: "(?m)^[ \\t]*```[\\s\\S]*?(^[ \\t]*```[ \\t]*$|\\z)") {
+            fence.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
+                if let m { fenced.append(m.range) }
+            }
+        }
+        if let span = try? NSRegularExpression(pattern: "`([^`\\n]+)`") {
+            span.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
+                if let m { inline.append(m.range(at: 1)) }
+            }
+        }
+        return (inline, fenced)
+    }
+
+    private static func isWordUnit(_ ns: NSString, _ at: Int) -> Bool {
+        guard at >= 0, at < ns.length, let scalar = Unicode.Scalar(ns.character(at: at)) else {
+            return false
+        }
+        return CharacterSet.alphanumerics.contains(scalar) || scalar == "_"
+    }
+
+    private static func unit(_ ns: NSString, _ at: Int) -> String {
+        at >= 0 && at < ns.length ? ns.substring(with: NSRange(location: at, length: 1)) : ""
+    }
+
+    /// Given one paragraph's drawn text, its inline-code ranges (nil when the
+    /// text was never parsed: the backticks are then in it) and the names, the
+    /// edits to make, in reading order and not overlapping. `titles` is the
+    /// app's own title per card id, which wins over the one sent.
+    static func nameEdits(_ text: String, code: [NSRange]? = nil, names: [NameRef],
+                          titles: [String: String] = [:], limit: Int = nameLimit) -> [NameEdit] {
+        guard !names.isEmpty, !text.isEmpty else { return [] }
+        let ns = text as NSString
+        var inline = code ?? []
+        var fenced: [NSRange] = []
+        if code == nil { (inline, fenced) = literalCode(ns) }
+        var taken: [NSRange] = []
+        var edits: [NameEdit] = []
+        for name in names.sorted(by: { $0.code.count > $1.code.count }) where !name.code.isEmpty {
+            var from = 0
+            while from < ns.length {
+                let found = ns.range(of: name.code, options: .literal,
+                                     range: NSRange(location: from, length: ns.length - from))
+                if found.location == NSNotFound { break }
+                from = found.location + max(found.length, 1)
+                if let edit = nameEdit(ns, found, name: name, inline: inline, fenced: fenced,
+                                       literal: code == nil, titles: titles, limit: limit) {
+                    let range = NSRange(location: edit.location, length: edit.length)
+                    if !taken.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
+                        taken.append(range)
+                        edits.append(edit)
+                    }
+                }
+            }
+        }
+        return edits.sorted { $0.location < $1.location }
+    }
+
+    private static func nameEdit(_ ns: NSString, _ found: NSRange, name: NameRef,
+                                 inline: [NSRange], fenced: [NSRange], literal: Bool,
+                                 titles: [String: String], limit: Int) -> NameEdit? {
+        var start = found.location
+        var end = NSMaxRange(found)
+        let path = name.kind == "branch" || name.kind == "plan"
+        // Never inside a longer word or a file name.
+        if isWordUnit(ns, start - 1) || isWordUnit(ns, end) { return nil }
+        if unit(ns, start - 1) == "-" || unit(ns, end) == "-" { return nil }
+        if unit(ns, start - 1) == "." && isWordUnit(ns, start - 2) { return nil }
+        if unit(ns, end) == "." && isWordUnit(ns, end + 1) { return nil }
+        if path {
+            if unit(ns, start - 1) == "/" || unit(ns, end) == "/" { return nil }
+        } else {
+            // Never inside a web address or a path.
+            var left = start
+            var right = end
+            let space = CharacterSet.whitespacesAndNewlines
+            while left > 0, unit(ns, left - 1).rangeOfCharacter(from: space) == nil { left -= 1 }
+            while right < ns.length, unit(ns, right).rangeOfCharacter(from: space) == nil { right += 1 }
+            let chunk = ns.substring(with: NSRange(location: left, length: right - left))
+            if chunk.contains("/") || chunk.contains("\\") { return nil }
+        }
+        if fenced.contains(where: { NSIntersectionRange($0, found).length > 0 }) { return nil }
+        // Longer inline code is left alone; backticks around only the code
+        // count as text.
+        if let span = inline.first(where: { NSIntersectionRange($0, found).length > 0 }) {
+            guard span == found else { return nil }
+            if literal { start -= 1; end += 1 }
+        }
+        let before = ns.substring(to: start)
+        let afterCard = before.range(of: "\\bcard[ \\t]+[`*]*$",
+                                     options: [.regularExpression, .caseInsensitive])
+        if name.kind == "card" {
+            if matches(before, "\\b(commits?|merged as)[\\s:`*\"'(\\[]*$") { return nil }
+            if name.code.count == 8, afterCard == nil,
+               !(name.code.contains(where: \.isNumber) && name.code.contains(where: \.isLetter)) {
+                return nil
+            }
+        }
+        let sent = plainName(name.name)
+        let own = plainName(titles[name.id] ?? "")
+        let shown = own.isEmpty || name.id.isEmpty ? sent : own
+        guard !shown.isEmpty else { return nil }
+        var unitStart = start
+        if let afterCard { unitStart = before.utf16.distance(from: before.startIndex, to: afterCard.lowerBound) }
+        if name.kind == "card", name.id.isEmpty {
+            // Only said where the text calls it a card.
+            guard afterCard != nil else { return nil }
+            return NameEdit(location: unitStart, length: end - unitStart,
+                            text: clippedName(shown, limit: limit), cardId: "")
+        }
+        var unitEnd = end
+        let pairs = ["(": ")", "[": "]", "{": "}"]
+        if unitStart > 0, let close = pairs[unit(ns, unitStart - 1)], unit(ns, unitEnd) == close {
+            unitStart -= 1
+            unitEnd += 1
+        }
+        if name.kind != "tab",
+           titleBeside(ns, start: unitStart, end: unitEnd, titles: [shown, sent]) {
+            var head = unitStart
+            var rest = unitEnd
+            if " \t\n.,;:!?)]}".contains(unit(ns, rest)) || rest >= ns.length {
+                while head > 0, " \t".contains(unit(ns, head - 1)) { head -= 1 }
+            }
+            if head == 0 || "\n([{".contains(unit(ns, head - 1)) {
+                if ":\u{2014}\u{2013}-".contains(unit(ns, rest)), rest < ns.length { rest += 1 }
+                while rest < ns.length, " \t".contains(unit(ns, rest)) { rest += 1 }
+            }
+            return NameEdit(location: head, length: rest - head, text: "", cardId: "")
+        }
+        return NameEdit(location: start, length: end - start,
+                        text: clippedName(shown, limit: limit), cardId: name.id)
+    }
+
+    /// `text` with the edits made: for a plain string (a tool line, a label
+    /// read aloud). `full` keeps the whole name.
+    static func named(_ text: String, names: [NameRef], titles: [String: String] = [:],
+                      full: Bool = false) -> String {
+        let edits = nameEdits(text, names: names, titles: titles,
+                              limit: full ? Int.max : nameLimit)
+        guard !edits.isEmpty else { return text }
+        let out = NSMutableString(string: text)
+        for edit in edits.reversed() {
+            out.replaceCharacters(in: NSRange(location: edit.location, length: edit.length),
+                                  with: edit.text)
+        }
+        return out as String
+    }
+
+    // MARK: the pressable name
+
+    /// The scheme of a name's press. The markdown parser strips every address
+    /// that is not a web one, and `named` strips this one too, so only a name
+    /// Dark Army drew carries it.
+    static let cardScheme = "darkarmy-card"
+
+    static func cardLink(_ id: String) -> URL? {
+        guard !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else {
+            return nil
+        }
+        return URL(string: "\(cardScheme):\(id)")
+    }
+
+    static func linkedCard(_ url: URL) -> String? {
+        guard url.scheme == cardScheme else { return nil }
+        let id = String(url.absoluteString.dropFirst(cardScheme.count + 1))
+        return id.isEmpty ? nil : id
+    }
+
+    /// Parsed words (a `Text`) with the names put in and a card's name made a
+    /// link. A code block never comes here.
+    static func named(_ attributed: AttributedString, names: [NameRef],
+                      titles: [String: String] = [:]) -> AttributedString {
+        var out = attributed
+        let written = out.runs.compactMap { run in
+            run.link?.scheme == cardScheme ? run.range : nil
+        }
+        for range in written { out[range].link = nil }
+        guard !names.isEmpty else { return out }
+        let text = String(out.characters)
+        var code: [NSRange] = []
+        var at = 0
+        for run in out.runs {
+            let length = String(out[run.range].characters).utf16.count
+            if run.inlinePresentationIntent?.contains(.code) == true {
+                code.append(NSRange(location: at, length: length))
+            }
+            at += length
+        }
+        for edit in nameEdits(text, code: code, names: names, titles: titles).reversed() {
+            guard let range = Range(NSRange(location: edit.location, length: edit.length),
+                                    in: out) else { continue }
+            var piece = AttributedString(edit.text)
+            // Bold and italic stay; a code span's face and tint go with it.
+            piece.inlinePresentationIntent = out[range].runs.first?
+                .inlinePresentationIntent?.subtracting(.code)
+            piece.link = cardLink(edit.cardId)
+            out.replaceSubrange(range, with: piece)
+        }
+        return out
+    }
+
+    /// What `named` would read: equal keys draw the same words.
+    static func namingKey(_ names: [NameRef], titles: [String: String]) -> String {
+        names.map { "\($0.code)\u{1F}\($0.name)\u{1F}\($0.id)\u{1F}\(titles[$0.id] ?? "")" }
+            .joined(separator: "\u{1E}")
+    }
+
+    /// A plain string (never parsed) with the names put in as links.
+    static func linked(_ text: String, names: [NameRef],
+                       titles: [String: String] = [:]) -> AttributedString {
+        var out = AttributedString()
+        let ns = text as NSString
+        var at = 0
+        for edit in nameEdits(text, names: names, titles: titles) {
+            out += AttributedString(ns.substring(with: NSRange(location: at,
+                                                              length: edit.location - at)))
+            var piece = AttributedString(edit.text)
+            piece.link = cardLink(edit.cardId)
+            out += piece
+            at = edit.location + edit.length
+        }
+        out += AttributedString(ns.substring(from: at))
+        return out
+    }
+
+    /// The name a commit button shows, "" when none is known.
+    static func commitName(_ hash: String, names: [NameRef],
+                           titles: [String: String] = [:]) -> String {
+        guard let found = names.first(where: { $0.code == hash && $0.kind == "commit" })
+        else { return "" }
+        let own = plainName(titles[found.id] ?? "")
+        return found.id.isEmpty || own.isEmpty ? plainName(found.name) : own
+    }
+
+    /// The buttons under a row or a report: every card it names, with the
+    /// older single card when the list does not hold it.
+    static func cardButtons(_ cards: [ShapeCard], cardId: String = "",
+                            cardTitle: String = "") -> [ShapeCard] {
+        var out = cards
+        if !cardId.isEmpty, !out.contains(where: { $0.id == cardId }) {
+            out.insert(ShapeCard(id: cardId, title: cardTitle), at: 0)
+        }
+        return out
+    }
+
+    /// A card's state word on its button, from the app's own board.
+    static func cardState(_ column: String) -> String {
+        switch column {
+        case "prep": return "Prep"
+        case "backlog": return "Backlog"
+        case "in_progress": return "In progress"
+        case "done": return "Done"
         default: return ""
         }
     }

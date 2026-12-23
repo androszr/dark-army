@@ -50,6 +50,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -58,6 +59,7 @@ from . import (background_watch, bearings, board_queue, chat_names, chief, ident
                limit_resume, live_activity, mission, paths, session_io)
 from . import lead_permission
 from .board import LIVE_RUN_STATES
+from .work_record import argv_subjects, git_env
 
 logger = logging.getLogger("dark-army.chief")
 
@@ -105,6 +107,13 @@ READY_MERGE_REFUSAL = (
 MAX_HELD_NOTES = 10
 #: Card names read for the queue's words that are kept in memory.
 MAX_CARD_NAMES = 500
+#: How long the one read-only `git log` for a page's commit codes may take.
+GIT_NAMES_SECONDS = 2.0
+#: The most commit codes one `git log` is asked, and the answers kept.
+GIT_NAMES_CODES = 100
+MAX_COMMIT_NAMES = 500
+#: The longest a banner's words grow by when a code becomes a name.
+ALERT_WORDS_CHARS = 200
 #: The classes of a briefing line, most pressing first, and what the diary
 #: calls a briefing each one made due.
 _CLASS_ORDER = ("now", "soon", "digest", "ride")
@@ -3216,10 +3225,7 @@ class ChiefMixin:
         share or None for an unknown one, from memory only: the published
         board, then the cards read earlier. Built on the loop (the
         board is copied), so the chat's shape may call it on the executor."""
-        board = {str(c.get("id") or ""): c for c in self._board_cards()}
-        starts: dict = {}
-        for cid, card in board.items():
-            starts.setdefault(cid[:8], []).append(card)
+        board, starts, _plans = self._card_index()
         read = self._card_names_read_map()
 
         def find(code):
@@ -3234,6 +3240,26 @@ class ChiefMixin:
             return known
 
         return find
+
+    def _card_index(self) -> tuple:
+        """`(by id, by id8, by plan file)` over the published board, built
+        once per board change: a chat page is asked about once a second."""
+        cards = (getattr(self, "_board_state", None) or {}).get("cards")
+        stamp = (cards, len(cards or ()))
+        held = self.__dict__.get("_card_index_held")
+        if held is not None and held[0][0] is stamp[0] and held[0][1] == stamp[1]:
+            return held[1]
+        board = {str(c.get("id") or ""): c for c in self._board_cards()}
+        starts: dict = {}
+        plans: dict = {}
+        for cid, card in board.items():
+            starts.setdefault(cid[:8], []).append(card)
+            path = str(card.get("plan_path") or "")
+            if path:
+                plans.setdefault(path.rsplit("/", 1)[-1], card)
+        index = (board, starts, plans)
+        self.__dict__["_card_index_held"] = (stamp, index)
+        return index
 
     def _card_titles(self, find=None):
         """`code -> title` or None, the lookup `chat_names` takes. The first
@@ -3283,6 +3309,139 @@ class ChiefMixin:
             return title_of(code)
 
         return chat_title
+
+    def _chat_cards_of(self, fresh: list):
+        """`code -> card`, False for a shared code or None, read from the
+        store once per code. Built on the loop, **called on the executor**."""
+        find = self._card_finder()
+        store = self._board
+        read = self._card_names_read_map()
+
+        def card_of(code):
+            if store is not None and code not in read:
+                try:
+                    found = store.cards_by_codes([code])
+                except Exception:
+                    logger.warning("could not read a chat's card",
+                                   exc_info=True)
+                    return False        # unsure: never "gone", never a name
+                else:
+                    self._card_names_keep([code], found)
+                    if code in found:
+                        fresh.append(code)
+            return find(code)
+
+        return card_of
+
+    def _chat_tab_names(self) -> dict:
+        """`{code: agent's name}` for a Lead's or the Chief's tab id or the
+        first eight characters of its session, and "New session" for any
+        other session nothing has named. Read on the loop."""
+        out: dict = {}
+        try:
+            for rows in (getattr(self, "_agents_snapshot_cache", None)
+                         or {}).values():
+                for row in rows if isinstance(rows, list) else ():
+                    sid = str((row or {}).get("session_id") or "")
+                    if len(sid) >= 8 and str(row.get("name") or "") \
+                            in ("", sid[:8], "New session"):
+                        out[sid[:8]] = "New session"
+            for target in chief.DELEGATES:
+                for entry in self._delegate_pool(target):
+                    label = str(entry.get("label") or "")
+                    if not label or label == "main tab" \
+                            or label.startswith("tab "):
+                        label = chief.who_of(target)
+                    for code in (str(entry.get("tab") or ""),
+                                 str(entry.get("session_id") or "")[:8]):
+                        if len(code) >= 8:
+                            out[code] = label
+            for code in self._chief_session_ids():
+                if len(code) >= 8:
+                    out[code[:8]] = "the Chief Agent"
+            for entry in self._mission_extras():
+                if entry.get("chief"):
+                    out[str(entry.get("id") or "")] = "the Chief Agent"
+        except Exception:
+            logger.debug("could not list the agents' tabs", exc_info=True)
+        return out
+
+    def _commit_names(self) -> dict:
+        """`{(root, code): first line or None}`. Executor only."""
+        return self.__dict__.setdefault("_commit_names_read", {})
+
+    def _read_commit_names(self, root: str, codes: list) -> None:
+        """One read-only `git log` for the codes not yet asked about. A code
+        git does not know has no name from then on; a missing, slow or failing
+        git is not remembered, so the next page asks again."""
+        held = self._commit_names()
+        wanted = [c for c in codes if (root, c) not in held][:GIT_NAMES_CODES]
+        if not wanted or not root:
+            return
+        found: dict = {}
+        try:
+            done = subprocess.run(
+                argv_subjects(root, wanted),
+                env=git_env(), capture_output=True,
+                stdin=subprocess.DEVNULL, timeout=GIT_NAMES_SECONDS,
+                check=True)
+            lines = done.stdout.decode("utf-8", "replace").splitlines()
+        except Exception:
+            logger.debug("could not read commit names", exc_info=True)
+            return
+        for line in lines:
+            full, _, subject = line.partition("\x1f")
+            for code in wanted:
+                if full.startswith(code):
+                    found[code] = subject
+        for code in wanted:
+            held[(root, code)] = found.get(code)
+        while len(held) > MAX_COMMIT_NAMES:
+            del held[next(iter(held))]
+
+    def _chat_namer(self, sid: str, fresh: list):
+        """What puts `names` beside a chat page's turns (`chat_names`), built
+        on the loop and **called on the executor**; None if it cannot be."""
+        try:
+            row, _ = self._inbox_session_entry(sid)
+            root = str((row or {}).get("cwd") or "")
+            tabs = self._chat_tab_names()
+            card_of = self._chat_cards_of(fresh)
+            board_plans = self._card_index()[2]
+        except Exception:
+            logger.debug("could not build the chat's names", exc_info=True)
+            return None
+        return _ChatNamer(self, root, tabs, card_of, board_plans)
+
+    def _named_alerts(self, pending: list) -> list:
+        """The alerts with card codes as names, copies, from memory alone: a
+        banner and a buzz read like the chat. Unknown codes stay. A tool
+        approval's (`kind == "permission"`) `body` and `need` are the preview
+        of what is being approved, so they stay byte for byte; a relayed
+        question, raised by the same rule, is named."""
+        try:
+            title_of = self._card_titles()
+            out = []
+            for alert in pending:
+                alert = dict(alert or {})
+                keys = ("title", "subtitle")
+                if str(alert.get("kind") or "") != "permission":
+                    keys += ("body", "need")
+                for key in keys:
+                    words = str(alert.get(key) or "")
+                    if not words:
+                        continue
+                    named = chat_names.card_names(words, title_of)
+                    if named != words:
+                        limit = max(len(words), ALERT_WORDS_CHARS)
+                        if len(named) > limit:
+                            named = named[:limit - 1].rstrip() + "\u2026"
+                        alert[key] = named
+                out.append(alert)
+            return out
+        except Exception:
+            logger.warning("could not name an alert's cards", exc_info=True)
+            return pending
 
     def _queue_shown(self):
         """A stored question's words as they read on screen."""
@@ -4260,3 +4419,71 @@ class ChiefMixin:
                 await asyncio.sleep(chief.WAKE_SETTLE_SECONDS)
             except asyncio.TimeoutError:
                 pass
+
+
+class _ChatNamer:
+    """One page's namer: `prepare` asks git once for the page's commit codes,
+    then the call answers one turn's `names`."""
+
+    def __init__(self, daemon, root: str, tabs: dict, card_of,
+                 board_plans: dict) -> None:
+        self._daemon = daemon
+        self._root = root
+        self._tabs = tabs
+        self._card_of = card_of
+        self._board_plans = board_plans
+        self._plans = None
+
+    def prepare(self, values: list) -> None:
+        """One git read for every commit code in `values`: words, and card
+        shapes whose strings are read too."""
+        try:
+            texts: list = []
+            _strings(values, texts)
+            wanted = [
+                code for code in chat_names.commit_codes(*texts)
+                if not (len(code) in (8, 32) and self._card_of(code))
+                and code not in self._tabs]
+            self._daemon._read_commit_names(self._root, wanted)
+        except Exception:
+            logger.debug("could not read a page's commits", exc_info=True)
+
+    def _plan(self, name: str):
+        card = self._board_plans.get(name)
+        if card is not None:
+            return card
+        if self._plans is None:
+            self._plans = {}
+            store = self._daemon._board
+            if store is not None:
+                for row in store.plans_index_rows():
+                    path = str(row.get("plan_path") or "")
+                    self._plans.setdefault(path.rsplit("/", 1)[-1], row)
+        return self._plans.get(name)
+
+    def _commit(self, code: str):
+        # What `prepare` read, never another git: one process per page.
+        return self._daemon._commit_names().get((self._root, code))
+
+    def __call__(self, turn: dict) -> list:
+        try:
+            texts = [turn.get("text"), turn.get("brief")]
+            _strings(turn.get("shape"), texts)
+            return chat_names.names_in(texts, chat_names.Lookup(
+                card=self._card_of, plan=self._plan, commit=self._commit,
+                tabs=self._tabs))
+        except Exception:
+            logger.debug("could not name a turn's codes", exc_info=True)
+            return []
+
+
+def _strings(value, out: list) -> None:
+    """Every string a shape holds: a card draws more than the turn's words."""
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, dict):
+        for item in value.values():
+            _strings(item, out)
+    elif isinstance(value, list):
+        for item in value:
+            _strings(item, out)

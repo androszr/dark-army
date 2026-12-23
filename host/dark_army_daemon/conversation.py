@@ -794,13 +794,19 @@ class ConversationReader:
         return ""
 
     def page(self, provider: str, path: str, since: int, key: str,
-             *, sidechain: bool = False, shape: Callable | None = None) -> dict:
+             *, sidechain: bool = False, shape: Callable | None = None,
+             namer=None) -> dict:
         """``sidechain`` reads a Claude Code helper's own journal; the page
         still says ``provider: "claude"``.
 
         ``shape(kind, text, truncated)`` (`chat_cards.shape_of`) is applied to
         each turn before its JSON is measured; a result is the turn's
-        ``shape`` and None adds no key. A helper's journal gets none."""
+        ``shape`` and None adds no key. A helper's journal gets none.
+
+        ``namer`` puts what a turn's codes stand for beside it, as ``names``
+        (`chat_names`): ``namer.prepare(values)`` once for the window's
+        words and its card shapes, then ``namer(turn)``. Counted in the byte bound, and dropped before a
+        message is."""
         provider = provider or "claude"
         if not path:
             return {
@@ -841,13 +847,30 @@ class ConversationReader:
                 allow_nan=False))
             keep = 0
             total = envelope
+            if sidechain:
+                namer = None
+            # The window's shapes come first: a card draws words the turn's
+            # own text does not hold, and the namer reads them all at once.
+            shapes = [None] * len(window)
+            if shape is not None and not sidechain:
+                shapes = [shape(turn["kind"], turn["text"], turn["truncated"])
+                          for turn in window]
+            if namer is not None:
+                namer.prepare([turn.get("text") or "" for turn in window]
+                              + [turn.get("brief") or "" for turn in window]
+                              + [got for got in shapes if got])
             for index, turn in enumerate(window):
-                if shape is not None and not sidechain:
-                    got = shape(turn["kind"], turn["text"], turn["truncated"])
+                if shapes[index]:
+                    turn["shape"] = shapes[index]
+                    if index == 0:
+                        _fit_shape(turn, total)
+                if namer is not None:
+                    got = namer(turn)
                     if got:
-                        turn["shape"] = got
-                        if index == 0:
-                            _fit_shape(turn, total)
+                        turn["names"] = got
+                        if total + len(json.dumps(turn, allow_nan=False)) + 2 \
+                                > PAGE_BYTES:
+                            del turn["names"]
                 # `json.dumps` joins list items with ", ": two bytes each.
                 total += len(json.dumps(turn, allow_nan=False)) + (2 if keep else 0)
                 if total > PAGE_BYTES:

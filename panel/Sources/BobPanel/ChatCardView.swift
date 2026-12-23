@@ -64,6 +64,27 @@ struct ChatCardEnv {
     let openCard: (String) -> Void
     let live: @MainActor () -> [String]
     let answer: @MainActor (String, Int) async -> String
+    /// What the turn's codes stand for, the panel's own titles and each
+    /// card's column, for the names in the card and its buttons.
+    var names: [CommChat.NameRef] = []
+    var titles: [String: String] = [:]
+    var columns: [String: String] = [:]
+
+    func linked(_ text: String) -> AttributedString {
+        CommChat.linked(text, names: names, titles: titles)
+    }
+
+    var naming: MarkdownNaming {
+        let names = self.names, titles = self.titles
+        return MarkdownNaming(key: CommChat.namingKey(names, titles: titles)) {
+            CommChat.named($0, names: names, titles: titles)
+        }
+    }
+
+    func buttonTitle(_ card: CommChat.ShapeCard) -> String {
+        let own = CommChat.plainName(titles[card.id] ?? "")
+        return own.isEmpty ? CommChat.plainName(card.title) : own
+    }
 
     static func entries(_ asks: [ChiefAsk]) -> [CommChat.QueueEntry] {
         asks.map { ask in
@@ -134,6 +155,24 @@ private struct ChatFace: View {
     }
 }
 
+/// Every card a row or a report names, one button under another.
+private struct ChatCardList: View {
+    let cards: [CommChat.ShapeCard]
+    let kind: String
+    let env: ChatCardEnv
+
+    var body: some View {
+        if !cards.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                    ChatCardChip(title: env.buttonTitle(card), kind: kind,
+                                 cardId: card.id, env: env)
+                }
+            }
+        }
+    }
+}
+
 private struct ChatCardChip: View {
     let title: String
     let kind: String
@@ -142,19 +181,26 @@ private struct ChatCardChip: View {
 
     var body: some View {
         ChatCardButton {
-            trackCard(kind, "open_card")
+            if env.columns[cardId] != nil { trackCard(kind, "open_card") }
             env.openCard(cardId)
         } label: {
-            Text(title)
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.dim)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .multilineTextAlignment(.leading)
+                let state = CommChat.cardState(env.columns[cardId] ?? "")
+                if !state.isEmpty {
+                    Text(state).font(Theme.mono(9)).foregroundStyle(Theme.faint)
+                }
+            }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line, lineWidth: 1))
         }
-        .accessibilityLabel("Open card \(title)")
+        .accessibilityLabel("Open card \(title)\(CommChat.cardState(env.columns[cardId] ?? "").isEmpty ? "" : ", " + CommChat.cardState(env.columns[cardId] ?? ""))")
     }
 }
 
@@ -175,6 +221,7 @@ private struct ChatTag: View {
 private struct ChatCommitChip: View {
     let commit: CommChat.ShapeCommit
     let kind: String
+    var name = ""
 
     var body: some View {
         let local = commit.state == "local"
@@ -184,8 +231,16 @@ private struct ChatCommitChip: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(commit.hash, forType: .string)
         } label: {
-            HStack(spacing: 5) {
-                Text(commit.hash).font(Theme.mono(11))
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if name.isEmpty {
+                    Text(commit.hash).font(Theme.mono(11))
+                } else {
+                    Text(CommChat.clippedName(name))
+                        .font(Theme.mono(11))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(commit.hash).font(Theme.mono(8)).foregroundStyle(Theme.faint)
+                }
                 if !word.isEmpty {
                     Text(word).font(Theme.mono(9)).foregroundStyle(Theme.dim)
                 }
@@ -197,7 +252,7 @@ private struct ChatCommitChip: View {
                 .stroke(commit.state == "merged" ? Theme.accent : Theme.control,
                         style: StrokeStyle(lineWidth: 1, dash: local ? [3, 2] : [])))
         }
-        .accessibilityLabel("Copy commit \(commit.hash)\(word.isEmpty ? "" : ", \(word)")")
+        .accessibilityLabel("Copy commit \(name.isEmpty ? "" : name + ", ")\(commit.hash)\(word.isEmpty ? "" : ", \(word)")")
     }
 }
 
@@ -254,7 +309,7 @@ struct ChatQuestionBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(entry?.question ?? question)
+            Text(env.linked(entry?.question ?? question))
                 .font(Theme.prose(13, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -312,10 +367,10 @@ struct ChatQuestionBox: View {
         } else {
             ForEach(Array(written.enumerated()), id: \.offset) { index, option in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(index + 1). \(option.label)")
+                    Text(env.linked("\(index + 1). \(option.label)"))
                         .font(Theme.prose(12, weight: .semibold))
                     if !option.detail.isEmpty {
-                        Text(option.detail).font(Theme.prose(11))
+                        Text(env.linked(option.detail)).font(Theme.prose(11))
                     }
                 }
                 .foregroundStyle(Theme.dim)
@@ -387,11 +442,31 @@ struct ChatCardView: View {
     @State private var shownAll: Set<Int> = []
 
     var body: some View {
+        Group {
+            switch shape.kind {
+            case .briefing: briefing
+            case .question: question
+            case .report: report
+            case .handoff, .milestone: titled
+            }
+        }
+        .tint(Theme.accent)
+        .environment(\.markdownNaming, env.naming)
+        .environment(\.openURL, OpenURLAction { url in
+            guard let id = CommChat.linkedCard(url) else { return .systemAction }
+            if env.columns[id] != nil { trackCard(kindWord, "open_name") }
+            env.openCard(id)
+            return .handled
+        })
+    }
+
+    private var kindWord: String {
         switch shape.kind {
-        case .briefing: briefing
-        case .question: question
-        case .report: report
-        case .handoff, .milestone: titled
+        case .briefing: return "briefing"
+        case .question: return "question"
+        case .report: return "report"
+        case .handoff: return "handoff"
+        case .milestone: return "milestone"
         }
     }
 
@@ -494,17 +569,19 @@ struct ChatCardView: View {
     }
 
     private func updateRow(_ row: CommChat.ShapeRow) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: CommChat.markSymbol(row.mark))
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.faint)
-            Text(row.text)
-                .font(Theme.prose(11))
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-            if !row.cardId.isEmpty {
-                ChatCardChip(title: row.cardTitle, kind: "briefing", cardId: row.cardId, env: env)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: CommChat.markSymbol(row.mark))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+                Text(env.linked(row.text))
+                    .font(Theme.prose(11))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            ChatCardList(cards: CommChat.cardButtons(row.cards, cardId: row.cardId,
+                                                     cardTitle: row.cardTitle),
+                         kind: "briefing", env: env)
         }
     }
 
@@ -517,16 +594,16 @@ struct ChatCardView: View {
                     .font(Theme.mono(11, weight: .semibold))
                     .foregroundStyle(Theme.needsYou)
                 if !row.lead.isEmpty { ChatFace(lead: row.lead) }
-                if !row.cardId.isEmpty {
-                    ChatCardChip(title: row.cardTitle, kind: kind, cardId: row.cardId, env: env)
-                }
                 Spacer(minLength: 0)
                 let tag = CommChat.markTag(row.mark)
                 if !tag.isEmpty { ChatTag(word: tag) }
             }
+            ChatCardList(cards: CommChat.cardButtons(row.cards, cardId: row.cardId,
+                                                     cardTitle: row.cardTitle),
+                         kind: kind, env: env)
             if row.mark == "\u{2753}" && !row.who.isEmpty {
                 if !row.about.isEmpty {
-                    Text(row.about)
+                    Text(env.linked(row.about))
                         .font(Theme.prose(11))
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
@@ -542,7 +619,7 @@ struct ChatCardView: View {
             } else if row.mark == "\u{21A9}" && !row.who.isEmpty {
                 answer(row, index: index)
             } else {
-                Text(row.text)
+                Text(env.linked(row.text))
                     .font(Theme.prose(12))
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
@@ -571,7 +648,7 @@ struct ChatCardView: View {
                     .foregroundStyle(Theme.accent)
             }
         }
-        if !row.commits.isEmpty { chips(row.commits, kind: "answer") }
+        if !row.commits.isEmpty { commitList(row.commits, kind: "answer") }
     }
 
     private func chips(_ commits: [CommChat.ShapeCommit], kind: String) -> some View {
@@ -583,6 +660,23 @@ struct ChatCardView: View {
         }
     }
 
+    private func commitName(_ commit: CommChat.ShapeCommit) -> String {
+        CommChat.commitName(commit.hash, names: env.names, titles: env.titles)
+    }
+
+    /// Commits that have a name stand one under another; bare codes in a grid.
+    @ViewBuilder
+    private func commitList(_ commits: [CommChat.ShapeCommit], kind: String) -> some View {
+        let named = commits.filter { !commitName($0).isEmpty }
+        let bare = commits.filter { commitName($0).isEmpty }
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(named.enumerated()), id: \.offset) { _, commit in
+                ChatCommitChip(commit: commit, kind: kind, name: commitName(commit))
+            }
+            if !bare.isEmpty { chips(bare, kind: kind) }
+        }
+    }
+
     // MARK: question
 
     private var question: some View {
@@ -591,7 +685,11 @@ struct ChatCardView: View {
                 ChatProseView(source: shape.above, base: 13, messageId: bubble.id,
                               selection: env.selection, onCopyCode: {
                     PanelAnalytics.track("comm_copy_pressed", ["surface": "mac", "what": "code"])
-                })
+                }, names: env.names, titles: env.titles,
+                   onOpenCard: {
+                              if env.columns[$0] != nil { trackCard("question", "open_name") }
+                              env.openCard($0)
+                          })
                     .equatable()
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -611,7 +709,7 @@ struct ChatCardView: View {
                     rawText
                 } else {
                     if !shape.about.isEmpty {
-                        Text(shape.about)
+                        Text(env.linked(shape.about))
                             .font(Theme.prose(11))
                             .foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
@@ -650,7 +748,7 @@ struct ChatCardView: View {
                     ForEach(Array(shape.commits.filter { !$0.title.isEmpty }.enumerated()),
                             id: \.offset) { _, commit in
                         HStack(spacing: 8) {
-                            Text(commit.title)
+                            Text(env.linked(commit.title))
                                 .font(Theme.prose(12))
                                 .foregroundStyle(Theme.text)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -659,17 +757,19 @@ struct ChatCardView: View {
                                 ChatTag(word: commit.verdict.uppercased(),
                                         tint: commit.verdict == "SHIP" ? Theme.accent : Theme.needsYou)
                             }
-                            ChatCommitChip(commit: commit, kind: "report")
+                            ChatCommitChip(commit: commit, kind: "report",
+                                           name: commitName(commit))
                         }
                     }
                     let bare = shape.commits.filter { $0.title.isEmpty }
-                    if !bare.isEmpty { chips(bare, kind: "report") }
+                    if !bare.isEmpty { commitList(bare, kind: "report") }
+                    ChatCardList(cards: shape.cards, kind: "report", env: env)
                     ForEach(Array(shape.checks.enumerated()), id: \.offset) { _, check in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Image(systemName: "checkmark")
                                 .font(Theme.mono(9, weight: .bold))
                                 .foregroundStyle(Theme.accent)
-                            Text(check)
+                            Text(env.linked(check))
                                 .font(Theme.prose(11))
                                 .foregroundStyle(Theme.dim)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -684,7 +784,11 @@ struct ChatCardView: View {
                 prose
             } else {
                 ChatProseView(source: bubble.text, base: 13, messageId: bubble.id,
-                              selection: env.selection)
+                              selection: env.selection, names: env.names, titles: env.titles,
+                              onOpenCard: {
+                                  if env.columns[$0] != nil { trackCard("report", "open_name") }
+                                  env.openCard($0)
+                              })
                     .equatable()
                     .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -698,7 +802,8 @@ struct ChatCardView: View {
         let handoff = shape.kind == .handoff
         let kind = handoff ? "handoff" : "milestone"
         let fold = bubble.fold ?? CommChat.Fold(kind: handoff ? .handoff : .milestone, changes: 0)
-        let line = CommChat.titledLine(fold, title: shape.title)
+        let line = CommChat.named(CommChat.titledLine(fold, title: shape.title),
+                                  names: env.names, titles: env.titles)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 ChatCardButton(action: toggleOpen) {
@@ -747,7 +852,7 @@ struct ChatCardView: View {
                 ChatTag(word: CommChat.rulesWord, tint: Theme.dim)
             }
             if rulesOpen {
-                Text(shape.rules)
+                Text(env.linked(shape.rules))
                     .font(Theme.prose(11))
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)

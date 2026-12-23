@@ -15,6 +15,10 @@ import UIKit
 /// question or a permission ask is answered with `AnswerBox`'s buttons right
 /// under the turns. The composer and every write stay `CommView`'s.
 struct CommChatView: View {
+    @EnvironmentObject private var sheets: PhoneSheetRouter
+    /// A pressed card the board no longer holds and the Mac did not answer for.
+    @State private var cardUnread = false
+
     @ObservedObject var client: PhoneClient
     /// The Lead Agents session this tab shows: main, or an extra tab's.
     let session: String
@@ -92,7 +96,9 @@ struct CommChatView: View {
     /// The speaker's live subagents, each drawn as its own working line.
     private var helpers: [CommChat.Helper] {
         (row?.0.subagentRows ?? []).map {
-            CommChat.Helper(id: $0.agentId, kind: $0.subagentType, work: $0.description,
+            CommChat.Helper(id: $0.agentId, kind: $0.subagentType,
+                            work: CommChat.named($0.description, names: allNames,
+                                                 titles: titles(for: allNames), full: true),
                             model: $0.model, activity: $0.activity, depth: $0.depth,
                             card: $0.cardTitle)
         }
@@ -101,7 +107,41 @@ struct CommChatView: View {
 
     private var chatTurns: [CommChat.Turn] {
         turns.map { CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text,
-                                  tool: $0.tool, brief: $0.brief, shape: $0.shape) }
+                                  tool: $0.tool, brief: $0.brief, shape: $0.shape,
+                                  names: $0.names) }
+    }
+
+    private var allNames: [CommChat.NameRef] { CommChat.allNames(chatTurns) }
+
+    /// The phone's own title for each card the names point at.
+    private func titles(for names: [CommChat.NameRef]) -> [String: String] {
+        guard !names.isEmpty else { return [:] }
+        let ids = Set(names.map(\.id))
+        var out: [String: String] = [:]
+        for card in client.snapshot.board.cards where ids.contains(card.id) {
+            out[card.id] = card.title
+        }
+        return out
+    }
+
+    /// A press on a card's name inside the words.
+    private func openName(_ url: URL) -> OpenURLAction.Result {
+        guard let id = CommChat.linkedCard(url) else { return .systemAction }
+        openCard(id, kind: "message", action: "open_name")
+        return .handled
+    }
+
+    /// Opens a pressed card, from the Mac when the board no longer holds it;
+    /// a press that opens nothing is said and not counted.
+    private func openCard(_ id: String, kind: String, action: String) {
+        Task {
+            if await sheets.openCard(named: id, board: client.boardCard(id: id),
+                                     fetch: { await client.fetchCard($0)?.card }) {
+                PhoneAnalytics.shared.chatCardAction(kind: kind, action: action)
+            } else {
+                cardUnread = true
+            }
+        }
     }
 
     private var bubbles: [CommChat.Bubble] { CommChat.chatBubbles(chatTurns) }
@@ -140,7 +180,9 @@ struct CommChatView: View {
     }
 
     var body: some View {
+        // With no actions of its own the alert draws the system's OK.
         page.picturePopup($picture, client: client)
+            .alert(CommChat.cardUnreadLine, isPresented: $cardUnread) {}
     }
 
     private var page: some View {
@@ -555,7 +597,8 @@ struct CommChatView: View {
             cardView(bubble, shape: bubble.shape!, chat: run?.bubbles ?? [])
         case .person where bubble.fold != nil:
             ChatFoldRow(fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
-                        open: unfolded.contains(bubble.id)) {
+                        open: unfolded.contains(bubble.id),
+                        names: bubble.names, titles: titles(for: bubble.names)) {
                 if unfolded.contains(bubble.id) {
                     unfolded.remove(bubble.id)
                 } else {
@@ -563,10 +606,13 @@ struct CommChatView: View {
                     PhoneAnalytics.shared.chatFoldExpanded(kind: bubble.fold!.kind.rawValue)
                 }
             }
+            .environment(\.openURL, OpenURLAction { openName($0) })
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
                 ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text),
-                                 label: CommRules.chipLabel(for: bubble.text))
+                                 label: CommRules.chipLabel(for: bubble.text),
+                                 names: bubble.names, titles: titles(for: bubble.names))
+                    .environment(\.openURL, OpenURLAction { openName($0) })
                     .contentShape(Rectangle())
                     .onTapGesture { revealTime(bubble.id) }
                 timeFoot(bubble, trailing: true)
@@ -590,7 +636,7 @@ struct CommChatView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .modifier(CommPhoneSpoken(label: "\(name): \(bubble.text)",
+                .modifier(CommPhoneSpoken(label: "\(name): \(CommChat.named(bubble.text, names: bubble.names, titles: titles(for: bubble.names), full: true))",
                                           combine: bubble.shape == nil))
                 .contentShape(Rectangle())
                 .onTapGesture { revealTime(bubble.id) }
@@ -692,7 +738,8 @@ struct CommChatView: View {
                         PhoneAnalytics.shared.chatFoldExpanded(kind: fold.kind.rawValue)
                     }
                 }
-            }, prose: prose)
+            }, prose: prose,
+            openCard: { openCard($0, kind: $1, action: $2) })
     }
 
     /// The pictures a message names — the photos the person sent, and any
@@ -711,7 +758,13 @@ struct CommChatView: View {
     /// blocks still mono — whole and selectable from its first frame; a new
     /// one fades in (`CommPhoneArrival`).
     private func agentText(_ bubble: CommChat.Bubble, edged: Bool) -> some View {
-        MarkdownText(source: bubble.text, base: 15).equatable()
+        let names = bubble.names, own = titles(for: bubble.names)
+        return MarkdownText(source: bubble.text, base: 15).equatable()
+            .environment(\.markdownNaming,
+                         MarkdownNaming(key: CommChat.namingKey(names, titles: own)) {
+                             CommChat.named($0, names: names, titles: own)
+                         })
+            .environment(\.openURL, OpenURLAction { openName($0) })
             .lineSpacing(4)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
@@ -1438,6 +1491,8 @@ struct ChatFoldRow: View {
     let text: String
     let ts: Double
     let open: Bool
+    var names: [CommChat.NameRef] = []
+    var titles: [String: String] = [:]
     let toggle: () -> Void
 
     var body: some View {
@@ -1458,7 +1513,7 @@ struct ChatFoldRow: View {
             .accessibilityLabel("\(CommChat.foldLabel(fold.kind)), from Dark Army, "
                                 + (open ? "open" : "folded"))
             if open {
-                Text(text)
+                Text(CommChat.linked(text, names: names, titles: titles))
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
                     .textSelection(.enabled)
@@ -1554,6 +1609,12 @@ struct ChatPersonBubble: View {
     /// One of the Chief Agent's buttons (`CommRules.chipLabel`): its name is
     /// drawn, small, in place of the long line that went to him.
     var label: String? = nil
+    var names: [CommChat.NameRef] = []
+    var titles: [String: String] = [:]
+
+    private var spoken: String {
+        CommChat.named(text, names: names, titles: titles, full: true)
+    }
 
     var body: some View {
         HStack {
@@ -1574,7 +1635,7 @@ struct ChatPersonBubble: View {
                     // A person's words are sentences: prose at body size, the
                     // Claude app's own bubble (UI audit Q6). Mono stays for the
                     // agent's replies, which quote paths and commands.
-                    Text(text)
+                    Text(CommChat.linked(text, names: names, titles: titles))
                         .font(Theme.Text.body.prose())
                         .foregroundStyle(Theme.text.opacity(pending ? 0.7 : 1))
                         .textSelection(.enabled)
@@ -1599,7 +1660,7 @@ struct ChatPersonBubble: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label.map { mark.isEmpty ? "You pressed \($0)" : "You pressed \($0), \(mark)" }
-            ?? (mark.isEmpty ? "You: \(text)" : "You, \(mark): \(text)"))
+            ?? (mark.isEmpty ? "You: \(spoken)" : "You, \(mark): \(spoken)"))
     }
 }
 
@@ -1923,5 +1984,19 @@ private struct CommPhoneSpoken: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension PhoneSheetRouter {
+    /// A press on a card's name or button in the chat: opens the board's copy,
+    /// else (an older finished card) the one the Mac answers with. False opens
+    /// nothing, and the caller says so.
+    func openCard(named id: String, board: BoardCard?,
+                  fetch: (String) async -> BoardCard?) async -> Bool {
+        var card = board
+        if card == nil { card = await fetch(id) }
+        guard let card, card.id == id else { return false }
+        show(.card(card))
+        return true
     }
 }

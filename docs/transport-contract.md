@@ -636,7 +636,9 @@ Clamped to `PUSH_NEED_CHARS` (120, trailing `…`) on the Mac and again by
 `push.js`'s `MAX_NEED_CHARS` (pinned equal), joined only in `push_alert`'s
 allow-list, and rendered as `aps.alert.body` only when non-empty, on the
 alert leg; the live card carries no `need`. The agent's own summary now
-transits Apple in plaintext (2026-09-20). What still never rides is the
+transits Apple in plaintext (2026-09-20). A card code in those words is sent as
+the card's title, so `need` may hold the title of a card the text named; a tool
+approval's words are left as they were. What still never rides is the
 command preview, the tool's `description`, a path, the project and the
 branch (one exception, the person's decision of 3 Oct 2026: a `picks` buzz and card with no nickname known — e.g. an unbound review run — name the project in the plaintext title and card nickname) — those stay on `body` / `subtitle`, which `_compose_push_need`
 never reads (`test_alert_delivery.py` bans the keys). The phone reads none
