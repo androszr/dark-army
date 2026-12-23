@@ -1004,10 +1004,12 @@ is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 `tools/landing_check.py` **of the merge commit**: the whole host suite, always,
 and the Mac and phone suites when `panel/`/`ios/` differ between the reviewed
 branch (`HEAD^2`) and the merge commit (the phone's when `ios/` does), each at
-low priority through `tools/suite_lock.py --timeout 900`. Every merge of the
+low priority through `tools/suite_lock.py --timeout 900`, the phone's also
+under its simulator's lock (`docs/machine-load.md`, *One simulator at a time*).
+Every merge of the
 checkout runs it, a plain MERGE and the batch included. No failing test is run
-again. Exit 75 means nothing was proved (the queue gave up, or ended a stuck
-run); anything else non-zero is `checks_failed`. A plain MERGE that meets 75
+again. Exit 75 means nothing was proved (the queue gave up or ended a stuck
+run, or another run held the simulator); anything else non-zero is `checks_failed`. A plain MERGE that meets 75
 stops as `blocked` (`CHECK_UNTESTED_NOTE`). Each check that ran writes a
 `card_merge_check` diary line (status, mode, seconds).
 
@@ -1365,7 +1367,8 @@ its own holds it), never a landing ahead.
 the card gets a narrow second round before any test runs. Exit 75, or main
 moving during the check, returns the SHIP to the line with its place, and stops
 in words the third time. A red check records `checks_failed` and starts the
-next round itself, told the check and the log; all rounds share
+next round itself, told the check and the log (unless git would not put the
+folder back on its branch: that `blocked` stop stands); all rounds share
 `REVIEW_MERGE_MAX_ROUNDS`, past which the stop stands. No other card is
 touched by any of these. A second look that is refused stands as `blocked`
 with the reason, and a stored one-way SHIP skips its review only on a person's

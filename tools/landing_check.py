@@ -12,9 +12,13 @@ card's folder, detached at the merge commit, before the main line moves
   runs all three.
 
 It says which check is running in the words `merges.CheckProgress` reads.
+The phone's suite also takes its simulator's own lock, once it has its turn
+(`docs/machine-load.md`, *One simulator at a time*).
+
 No failing test is run again. Exit 0 is green; 75 means nothing was proved
-(the test queue gave up, or ended a stuck run) and only the queue can cause
-it; anything else is red, and red wins over a 75.
+(the test queue gave up or ended a stuck run, or another run held the
+simulator) and only those locks can cause it; anything else is red, and red
+wins over a 75.
 
 Stdlib only and Python 3.9-compatible: it runs under whatever `python3` the
 app's shell has.
@@ -23,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -42,6 +47,8 @@ _QUEUE_LINES = {
     EXIT_TIMEOUT: (b"suite lock: gave up", b"suite lock: left the line"),
     EXIT_STUCK: (b"suite lock: this run proved nothing",),
 }
+#: What `lockf` says when another run kept the simulator the whole wait.
+_SIMULATOR_BUSY = re.compile(rb"^lockf: .*simulator-.*: already locked\s*$")
 #: Where `node`, `git` and friends live when the app's PATH is launchd's.
 _TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin")
 
@@ -106,9 +113,17 @@ def queued(root: Path, label: str, command: list) -> list:
     return ["/bin/bash", str(low), *argv] if low.is_file() else argv
 
 
+def on_simulator(root: Path, command: list) -> list:
+    """`command` under the lock of the simulator it names. It goes inside the
+    test queue, so a run still in line holds no iPhone."""
+    gate = root / ".claude/skills/buildidea/gate.sh"
+    return ["/bin/bash", str(gate), "simulator", "--", *command] \
+        if gate.is_file() else command
+
+
 def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool]":
-    """Run one check, its output passed straight on. `(exit, the queue said
-    it was the one that ended it)`."""
+    """Run one check, its output passed straight on. `(exit, the queue or the
+    simulator's lock said it was the one that ended it)`."""
     sys.stdout.flush()
     try:
         proc = subprocess.Popen(argv, cwd=str(cwd), env=env,
@@ -126,6 +141,8 @@ def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool]":
             for code, words in _QUEUE_LINES.items():
                 if line.startswith(words):
                     seen.add(code)
+            if _SIMULATOR_BUSY.match(line):
+                seen.add(EXIT_TIMEOUT)
             out.write(line)
             out.flush()
 
@@ -176,12 +193,12 @@ def check(key: str, root: Path, main_root: str, env: dict,
     runner(["xcrun", "simctl", "bootstatus", name, "-b"], root / "ios", env)
     build = tempfile.mkdtemp(prefix="dark-army-landing-phone-")
     try:
-        return runner(queued(root, "phone", [
+        return runner(queued(root, "phone", on_simulator(root, [
             "xcodebuild", "test", "-project", "BobPhone.xcodeproj",
             "-scheme", "BobPhone", "-destination",
             "platform=iOS Simulator,name=" + name,
             "-skipPackagePluginValidation", "-derivedDataPath", build,
-        ]), root / "ios", env)
+        ])), root / "ios", env)
     finally:
         shutil.rmtree(build, ignore_errors=True)
 
@@ -201,8 +218,8 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
             continue
         if queue_ended and code in (EXIT_TIMEOUT, EXIT_STUCK):
             untested = True
-            print("merge check: %s not run: the test queue did not let it "
-                  "finish" % key, flush=True)
+            print("merge check: %s not run: the test queue or the simulator's "
+                  "lock did not let it finish" % key, flush=True)
         else:
             red = True
             print("merge check: %s failed (exit %d)" % (key, code), flush=True)
