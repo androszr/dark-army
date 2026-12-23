@@ -130,6 +130,105 @@ final class TabsPicturesTests: XCTestCase {
         XCTAssertLessThanOrEqual(large.gap, Look.Size.edge + inset + 24)
     }
 
+    // MARK: - the solid tab bar's ground
+
+    /// The app's two tab shapes over a list of full-width stripes that runs
+    /// under the bar.
+    private struct Striped: View {
+        let floating: Bool
+        let glass: Bool
+
+        var body: some View {
+            Group {
+                if #available(iOS 26, *), floating {
+                    TabView {
+                        Tab("One", systemImage: "square") { page }
+                        Tab("Two", systemImage: "circle") { page }
+                    }
+                } else {
+                    TabView {
+                        page.tabItem { Label("One", systemImage: "square") }
+                        page.tabItem { Label("Two", systemImage: "circle") }
+                    }
+                }
+            }
+            .signalTabBarBackground()
+            .environment(\.signalGlassAllowed, glass)
+        }
+
+        private var page: some View {
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(0..<400, id: \.self) { line in
+                            Rectangle()
+                                .fill(line.isMultiple(of: 2) ? Look.text : Look.canvas)
+                                .frame(height: 4)
+                        }
+                    }
+                }
+            }
+            .signalTabBarGround()
+        }
+    }
+
+    /// The furthest any point of the strip behind the tabs stands from `bar`,
+    /// sampled beside the floating bar and under it, where no icon or word is.
+    private func strayUnderTheBar(floating: Bool, glass: Bool,
+                                  scheme: UIUserInterfaceStyle) throws -> Int {
+        let window = try show(Striped(floating: floating, glass: glass), scheme: scheme)
+        defer { close(window) }
+        wait(1.5)
+        let image = picture(window)
+        let want = rgb(Look.bar.color(scheme == .light ? .light : .dark,
+                                      moreContrast: UIAccessibility.isDarkerSystemColorsEnabled))
+        let bounds = window.bounds
+        var furthest = 0
+        // Down the left and right margins across the bar's own height, and
+        // along the row just above the screen's lower edge.
+        var points: [CGPoint] = []
+        for y in stride(from: bounds.maxY - 70, to: bounds.maxY - 2, by: 1) {
+            points.append(CGPoint(x: 6, y: y))
+            points.append(CGPoint(x: bounds.maxX - 7, y: y))
+        }
+        for x in stride(from: 40, to: bounds.maxX * 0.25, by: 3) {
+            points.append(CGPoint(x: x, y: bounds.maxY - 4))
+            points.append(CGPoint(x: bounds.maxX - x, y: bounds.maxY - 4))
+        }
+        for point in points {
+            let found = sample(image, x: point.x, y: point.y)
+            furthest = max(furthest, zip(found, want).map { abs($0 - $1) }.max() ?? 0)
+        }
+        return furthest
+    }
+
+    func testTheSolidTabBarHidesTheListUnderIt() throws {
+        // The pictures' `contrast` run makes every bar solid, so there is no
+        // glass to see the stripes through.
+        let glassCanShow = Glass.systemHasGlass
+            && !UIAccessibility.isDarkerSystemColorsEnabled
+            && !UIAccessibility.isReduceTransparencyEnabled
+        for floating in [true, false] {
+            for scheme in [UIUserInterfaceStyle.dark, .light] {
+                let solid = try strayUnderTheBar(floating: floating, glass: false, scheme: scheme)
+                XCTAssertLessThanOrEqual(solid, 8,
+                    "floating \(floating) \(scheme.rawValue): the list shows under the solid bar")
+                // With glass the same stripes show through: the sampling sees them.
+                if glassCanShow {
+                    let through = try strayUnderTheBar(floating: floating, glass: true, scheme: scheme)
+                    XCTAssertGreaterThan(through, 8,
+                        "floating \(floating) \(scheme.rawValue): the stripes were not seen")
+                }
+            }
+        }
+    }
+
+    private func rgb(_ color: Color) -> [Int] {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded())]
+    }
+
     // MARK: - a lock on the Search tab
 
     private final class Gate: ObservableObject { @Published var unlocked = true }

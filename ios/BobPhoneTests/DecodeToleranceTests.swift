@@ -750,6 +750,21 @@ extension DecodeToleranceTests {
         XCTAssertTrue(thin.mergeTrips[0].cards.isEmpty)
     }
 
+    // MARK: - agents at once
+
+    func testTheParallelChoicesDecodeWithAFallback() throws {
+        let listed = try decode(
+            Board.self, #"{"parallel_choices": [1, 2, 3, 4, 6, 8]}"#)
+        XCTAssertEqual(listed.parallelChoices, [1, 2, 3, 4, 6, 8])
+        for json in ["{}", #"{"parallel_choices": []}"#,
+                     #"{"parallel_choices": "nope"}"#] {
+            let board = try decode(Board.self, json)
+            XCTAssertEqual(board.parallelChoices, [1, 2, 3, 4], json)
+        }
+        let zeroed = try decode(Board.self, #"{"parallel_choices": [0, 2, 8]}"#)
+        XCTAssertEqual(zeroed.parallelChoices, [2, 8])
+    }
+
     // MARK: - the speed-up strip
 
     func testABoardWithoutASpeedUpOrTheMarkerDecodesToNoneAndFalse() throws {

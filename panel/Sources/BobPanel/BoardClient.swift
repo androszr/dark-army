@@ -252,7 +252,7 @@ extension DaemonClient {
     }
 
     /// Open an assistant terminal in `root` with **no card behind it** —
-    /// + TERMINAL on the Agents rail.
+    /// the top bar's "+" (+ Terminal).
     ///
     /// `boardDispatch`'s shape and the same door, but not a board write: the
     /// daemon creates no card and moves nothing. Every bound is the daemon's

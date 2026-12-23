@@ -548,80 +548,103 @@ struct PressQueueRows: View {
     /// afterwards: `retryReceipt` mints a fresh id, so the row's identity
     /// changes on completion and a lookup would never match.
     @State private var retryingReceipt = ""
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The Discard being asked about, by receipt id.
+    @State private var ask: LookAsk?
+    /// Why a Discard did nothing.
+    @State private var kept = ""
 
     var body: some View {
         let rows = receipts.queueRows
             ForEach(rows) { receipt in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(receipt.statusWord)
-                            .font(Theme.mono(9, weight: .semibold))
-                            .tracking(0.8)
-                            .foregroundStyle(
-                                receipt.statusWord == "REFUSED"
-                                    || receipt.statusWord == "STUCK"
-                                    ? Theme.amber : Theme.faint)
-                        Text(receipt.wording)
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.phosphor)
-                        if !receipt.subject.isEmpty {
-                            Text(receipt.subject)
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.faint)
-                        }
-                    }
-                    if !receipt.line.isEmpty {
-                        Text(receipt.line)
-                            .font(Theme.mono(11))
-                            .foregroundStyle(receipt.state == .stuck
-                                             ? Theme.amber : Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    HStack(spacing: 12) {
-                        DecryptButton(retryingReceipt == receipt.id
-                               ? "SENDING…" : "Retry") {
-                            let id = receipt.id
-                            // A queued press needs no RETRY: it has not
-                            // gone yet, and a fresh one-time mark here
-                            // would be a second copy of it. A press still
-                            // going out keeps its mark too: re-minting it
-                            // mid-transmit would make the in-flight answer
-                            // a no-op and send the press twice.
-                            guard receipt.state != .queued,
-                                  receipt.state != .sending else { return }
-                            Task {
-                                retryingReceipt = id
-                                defer { retryingReceipt = "" }
-                                PhoneAnalytics.shared.retryPressed(refusal: receipt.refusalCode)
-                                await client.retryReceipt(id)
+                let stopped = receipt.state == .refused || receipt.state == .stuck
+                LookCard {
+                    VStack(alignment: .leading, spacing: Look.Size.gap) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(receipt.subject.isEmpty
+                                 ? receipt.wording
+                                 : "\(receipt.wording) · \(receipt.subject)")
+                                .lookFont(.strong)
+                                .foregroundStyle(Look.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(receipt.statusWord)
+                                .lookFont(.fine, .semibold)
+                                .foregroundStyle(stopped ? Look.warning : Look.muted)
+                            if !receipt.line.isEmpty {
+                                Text(receipt.line)
+                                    .lookFont(.detail)
+                                    .foregroundStyle(stopped ? Look.warning : Look.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        .buttonStyle(AlarmOutline())
-                        // Every RETRY, not just the pressed one:
-                        // `flushReceipts` is a serialized sweep, so a second
-                        // press cannot start a second send.
-                        .disabled(!retryingReceipt.isEmpty)
-                        .accessibilityLabel(
-                            retryingReceipt == receipt.id
-                            ? "Sending \(receipt.wording) again"
-                            : "Send \(receipt.wording) again")
-                        DecryptButton("Discard") {
-                            client.discardPress(receipt.id)
-                        }
-                        .buttonStyle(AlarmOutline(color: Theme.alarm))
-                        // Off while a RETRY is out, and while **this** press
-                        // is going out: forgetting a record mid-transmit
-                        // loses the answer to a press that may still land.
-                        .disabled(!retryingReceipt.isEmpty
+                        .accessibilityElement(children: .combine)
+                        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize,
+                                      spacing: Look.Size.gap) {
+                            if stopped {
+                                DecryptButton(retryingReceipt == receipt.id
+                                       ? "Sending…" : "Retry") {
+                                    let id = receipt.id
+                                    // A queued press needs no RETRY: it has not
+                                    // gone yet, and a fresh one-time mark here
+                                    // would be a second copy of it. A press still
+                                    // going out keeps its mark too: re-minting it
+                                    // mid-transmit would make the in-flight answer
+                                    // a no-op and send the press twice.
+                                    guard receipt.state != .queued,
+                                  receipt.state != .sending else { return }
+                                    Task {
+                                        retryingReceipt = id
+                                        defer { retryingReceipt = "" }
+                                        PhoneAnalytics.shared.retryPressed(refusal: receipt.refusalCode)
+                                        await client.retryReceipt(id)
+                                    }
+                                }
+                                .buttonStyle(.look(.main, wide: true))
+                                // Every RETRY, not just the pressed one:
+                                // `flushReceipts` is a serialized sweep, so a
+                                // second press cannot start a second send.
+                                .disabled(!retryingReceipt.isEmpty)
+                                .accessibilityLabel(
+                                    retryingReceipt == receipt.id
+                                    ? "Sending \(receipt.wording) again"
+                                    : "Send \(receipt.wording) again")
+                            }
+                            DecryptButton("Discard") {
+                                let id = receipt.id
+                                let asked = receipt.state
+                                ask = LookAsk(
+                                    id: id, title: "Discard this press?",
+                                    detail: "\(receipt.wording) will not be sent.",
+                                    act: "Discard", keep: "Keep it",
+                                    perform: {
+                                        kept = client.discardUnlessGone(id, asked: asked) ?? ""
+                                    })
+                            }
+                            .buttonStyle(.look(.plain, wide: true))
+                            // Off while a RETRY is out, and while **this** press
+                            // is going out: forgetting a record mid-transmit
+                            // loses the answer to a press that may still land.
+                            .disabled(!retryingReceipt.isEmpty
                                   || receipt.state == .sending)
-                        // Names its receipt: a list of pending presses is a
-                        // list of identical DISCARD buttons otherwise.
-                        .accessibilityLabel("Throw away \(receipt.wording)")
+                            // Names its receipt: a list of pending presses is a
+                            // list of identical Discard buttons otherwise.
+                            .accessibilityLabel("Throw away \(receipt.wording)")
+                        }
                     }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
+                .lookAsk(Binding(get: { ask?.id == receipt.id ? ask : nil },
+                                 set: { ask = $0 }))
                 .profileRow(rowGround)
+            }
+            if !kept.isEmpty {
+                Text(kept)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .profileRow(rowGround)
             }
     }
 }
