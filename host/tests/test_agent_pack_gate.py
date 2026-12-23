@@ -521,6 +521,17 @@ def test_untracked_is_found_and_ignored_is_not(run):
     assert "ignored/" not in out.stdout and "node_modules" not in out.stdout
 
 
+def test_a_path_is_read_from_the_callers_folder(run):
+    _write(run.repo, "web/chrome.mjs", _launcher())
+    _write(run.repo, "other/chrome.mjs", _launcher())
+    for args, count in ((["chrome.mjs"], 1), ([], 2)):
+        out = subprocess.run(["bash", str(GATE), "chrome", *args],
+                             cwd=run.repo / "web", capture_output=True, text=True)
+        assert out.returncode == 1, out.stdout + out.stderr
+        assert "CHROME KEYCHAIN: web/chrome.mjs:2 " in out.stdout
+        assert out.stdout.count("CHROME KEYCHAIN:") == count
+
+
 def test_playwright_defaults_pass_and_dropping_them_does_not(run):
     body = ("import { chromium } from 'playwright';\n"
             "await chromium.launch({ args: ['--user-data-dir=/x'] });\n")
