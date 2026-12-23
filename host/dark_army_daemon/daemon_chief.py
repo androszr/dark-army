@@ -4140,6 +4140,7 @@ class ChiefMixin:
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])
             return
+        self._standing_briefed([x for x in batch if x not in left])
         if rules:
             state["ruled"] = {bob: now}
         try:

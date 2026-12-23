@@ -771,6 +771,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     reads it back **verified, not trusted**: no `host/build.sh` there means no
     repo. An installed bundle's rebuild passes **`--install`**; the phone and
     an agent's button reach `_on_rebuild` via `BobDaemon.request_rebuild`.
+    The Chief Agent's decision instead builds with `--hold-install`, installs
+    with `--install-built` at a quiet moment and restarts
+    (`daemon_rebuild.py`, `docs/chief-agent.md`, *He decides on Rebuild &
+    restart*).
   - Restart spawns a **fresh detached process** rather than `os.execv`: a
     re-exec'd process keeps its PID and macOS will not re-register the
     `NSStatusItem`. The teardown (`_restart_now`) runs on a **worker thread**

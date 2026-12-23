@@ -255,6 +255,41 @@ def rebuild_title(repo_root: Optional[Path], suffix: str = "") -> str:
     return f"{verb}{suffix}"
 
 
+def _run_build(cmd: list, repo_root: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        cmd,
+        cwd=str(repo_root / "host"),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=900,
+        env=_clean_env(),
+    )
+
+
+def build_held(repo_root: Path) -> subprocess.CompletedProcess:
+    """The Chief Agent's build: everything `rebuild` does but the copy to
+    /Applications, which `install_built` makes at the moment of the restart.
+    A source checkout builds the panel, as `rebuild` does."""
+    if not is_frozen():
+        return rebuild(repo_root)
+    cmd = ["./build.sh", "--allow-untagged"]
+    if deploys_on_rebuild(repo_root):
+        cmd += ["--install", "--hold-install"]
+    return _run_build(cmd, repo_root)
+
+
+def install_built(repo_root: Path,
+                  commit: str) -> subprocess.CompletedProcess:
+    """Put the held build in place, only when it names `commit`. Nothing to
+    do where the running copy is the build's own output."""
+    if not (is_frozen() and deploys_on_rebuild(repo_root)):
+        return subprocess.CompletedProcess([], 0, "", "")
+    return _run_build(["./build.sh", "--install-built", str(commit)],
+                      repo_root)
+
+
 def rebuild(repo_root: Path) -> subprocess.CompletedProcess:
     """Rebuild the artifact the running mode actually uses.
 

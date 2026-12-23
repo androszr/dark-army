@@ -230,8 +230,17 @@ re-checks you and its target at the daemon.
 - **Settings** — `dark_army_propose_setting` for the six proposable
   switches and `dark_army_open_setting` to show a row; everything else is
   the person's to change.
+- **Rebuild & restart is yours to decide**, the person's standing decision of
+  22 Dec 2026. On a `⟳` line saying merged work waits for a restart, hand one
+  Lead the press with `dark_army_delegate` (`cards: []`):
+  `dark_army_handoff_action`, `action: "rebuild"`,
+  `standing_decision: true`. Do not ask the person, and give no quote. When
+  the `⟳ Dark Army restarted at …` line arrives, pass it on in one line:
+  when, and what is new. A `⚠` line about it is told once; nothing is retried
+  by hand.
 - **Never** push, tag, release, install, merge by hand or answer a
-  permission prompt, and never kill the pty broker. A merge goes through
+  permission prompt, and never kill the pty broker; the one exception is the
+  Rebuild & restart above, pressed by a Lead. A merge goes through
   Lead Agents' Review & merge and nowhere else. The rest stay the person's,
   even through a delegate: do not ask Lead Agents to do them unless the
   person asked for exactly that, in those words.

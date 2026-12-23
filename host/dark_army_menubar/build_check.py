@@ -658,6 +658,18 @@ def fold_strip_warnings(lines: Iterable[str], out) -> int:
     return folded
 
 
+def built_commit(app: str) -> str:
+    """The short commit in a built bundle's release manifest, or `""` when it
+    cannot be read. `build.sh --install-built` installs nothing on `""`."""
+    path = Path(app) / "Contents" / "Resources" / RELEASE_MANIFEST_NAME
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            value = json.load(handle).get("commit")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return value if isinstance(value, str) else ""
+
+
 # --- CLI -------------------------------------------------------------------
 
 
@@ -679,6 +691,9 @@ def _parser() -> argparse.ArgumentParser:
     release.add_argument("--manifest")
     release.add_argument("--version")
     release.add_argument("--panel-version")
+    built = sub.add_parser(
+        "built-commit", help="print the commit a built bundle names")
+    built.add_argument("--app", required=True)
     home = sub.add_parser(
         "home", help="refuse a bundle that carries the builder's home folder")
     home.add_argument("--app", required=True)
@@ -701,6 +716,9 @@ def main(argv: Sequence[str]) -> int:
             print(f"==> py2app's strip step warned {folded} times that it "
                   "invalidates code signatures; expected — the bundle is "
                   "re-signed below", file=sys.stderr)
+        return 0
+    if args.command == "built-commit":
+        print(built_commit(args.app))
         return 0
     if args.command == "panel":
         verdict = panel_freshness(args.repo_root, args.binary, args.bundle)

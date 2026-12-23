@@ -348,8 +348,11 @@ connected (one `⚠` line naming the cards still open).
 
 **Verbs that name no card** (`deploy`, `rebuild`, `enroll`, `unenroll`,
 `setting`, `delete_done`, `hide_live`) never read the records: they need a
-hand-off being worked on now (`_carries_chief_handoff`), and deploys, clears
-and the guarded settings the person's quoted word as well.
+hand-off being worked on now (`_carries_chief_handoff`), and deploys, clears,
+the guarded settings and the `send:restart` / `send:quit_app` rows the
+person's quoted word as well. `rebuild` alone also takes
+`standing_decision: true` in the word's place (*He decides on Rebuild &
+restart*).
 
 A refusal says what is missing and what to do. For a card never handed, Dark
 Army asks **Bob**, not the person: one `⚠ … tried … without holding it` line,
@@ -370,11 +373,11 @@ has been handed work. The ask grants nothing.
 | `request_start` | `ask_start` as Lead Agents' main conversation |
 | `unqueue` | the board's *take out of the queue*: `unqueue_card`, start queue only (a card not queued, including one waiting in the Review & merge line, is refused); hand-off only |
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
-| `rebuild` | Rebuild & restart: `request_rebuild` (refused mid-merge; installs and restarts) |
+| `rebuild` | Rebuild & restart: with `persons_word`, `request_rebuild` (refused mid-merge; installs and restarts); with `standing_decision: true`, `request_standing_rebuild` (*He decides on Rebuild & restart*) |
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
 | `delete_done` | Clear done in one project: `clear_done_cards(count, token, root)`. Deletes for good; needs `root`, `persons_word`, `expected_count` and `expected_token`, and a call without the true ones is refused with the project, the count, the number under Live and the current token. No every-project form |
 | `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
-| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, a removal) arms on the first press and fires on a second; a submenu heading and the desk key are refused |
+| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, a removal) arms on the first press and fires on a second; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
 
 `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
 Devices and Advanced pages also need
@@ -647,6 +650,67 @@ any Lead or card session and start, move, close and free nothing.
 
 His brief turns each briefing into a formatted update, needs-you first.
 
+## He decides on Rebuild & restart
+
+The person's standing decision of 22 Dec 2026: once meaningful work is merged
+into main, Dark Army is rebuilt and restarted without being asked for, and he
+says in one line when and what is new. Settings' **The Chief Agent may rebuild
+and restart Dark Army** (preference `chief_rebuilds`, on by default) turns it
+off; only the person can change it: not a hand-off's Settings press, not a
+proposal, not the phone. The rules are `chief_rebuild.py`, the daemon's half
+`daemon_rebuild.StandingRebuildMixin`, the build and install the menu-bar
+app's.
+
+**Meaningful** means a first-parent commit on main, newer than the running
+build, touching a path the app is made of (`chief_rebuild.APP_PATHS`: host
+packages and packaging, `panel/`, the portraits, `close-out.sh`). `docs/`,
+tests, plans and `ios/` do not count.
+
+**The offer.** A merge marks the facts stale. Once none has landed for ten
+minutes (thirty at the latest) the daemon reads git and, when nothing refuses,
+tells him one `⟳` line, once per tip of main, counted as told only when a
+briefing carrying it is delivered; until then it is kept and said again. He decides, and hands a Lead
+`dark_army_handoff_action`, `action: "rebuild"`, `standing_decision: true`.
+No quote is ever made up; a quoted `persons_word` beside it makes it the
+person's own press. Nothing starts a restart nobody decided on.
+
+**Refusals**, the first that holds (`chief_rebuild.verdict`): not a source
+checkout; switched off; a rebuild under way; the running version unknown; the
+folder not on main's tip, or the running build not behind it; nothing new in
+the app's paths; the same work already failed to build; under an hour since
+the last attempt; unsaved edits in the app's paths; a permission prompt open.
+A passing one is offered again.
+
+**The press**, accepted and not yet done:
+
+1. The Review & merge line is held: no new one starts, the merges under way
+   (card, branch, Merge all, a reviewer's) finish (up to thirty minutes, else no restart this time).
+2. The app builds beside the running copy (`build.sh --install
+   --hold-install`). From here no merge starts, a branch merge and Merge all
+   included; presses made meanwhile wait and keep their places; a
+   waiting SHIP is given the held time back, so the hold times nothing out.
+3. Main must still be the built commit and clean, else nothing is installed.
+4. It waits up to five minutes for a quiet moment: no permission prompt, no
+   answer being typed, no launch under way, no merge; then the app's own last
+   look (no dictation held, and not in front with input in the last minute).
+5. `build.sh --install-built <commit>` copies the build, only when its seal
+   verifies and it names that commit, and the app restarts. The terminals live
+   in the pty broker, which is never touched.
+
+The person's own **Rebuild & restart** ends a waiting or a ready one and runs
+as before.
+
+**Afterwards** `chief-rebuild.json` says what happened. The new process tells
+him `⟳ Dark Army restarted at HH:MM. New: …`, the titles of the merged cards,
+and he passes it on in one line. The old version still running, a failed build
+or install, or a restart that cut the press short is one `⚠` line, told once;
+a failed commit is not tried again until something new is merged or the person
+rebuilds. A line never delivered is owed again after a restart. The diary
+keeps `app_rebuilt`, saying whose decision it was.
+
+Pushing, tagging, releases, the iPhone upload, other projects and the program
+that keeps your terminals alive stay the person's.
+
 ## Only Bob asks the person
 
 Lead Agents, Support Agents and their helpers never interview the person
@@ -820,6 +884,8 @@ prompt keeps its name.
   (`why`, `minutes`, `count`).
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
   (`count`).
+- `app_rebuild_ended` (`decided_by`, `outcome`, `reason`, `cards`,
+  `wait_minutes`, `oldest_hours`).
 - `chief_briefing_sent` (`state`, `count`).
 - `agent_wakes_counted` (`role`, `cause`, `count`, `calls`, `read_m`,
   `shortened`): once a day, what woke the Chief Agent and the Leads and what

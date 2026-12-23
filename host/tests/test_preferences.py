@@ -359,3 +359,7 @@ def test_helper_account_choice_default_cleaning_and_a_gone_id(prefs_file, tmp_pa
         prefs_file.write_text(json.dumps({
             "launch_accounts": accounts, "helper_account_choice": stored}))
         assert _read_back(prefs_file)["helper_account_choice"] == want
+
+
+def test_the_chiefs_rebuild_switch_is_on_by_default():
+    assert DEFAULTS["chief_rebuilds"] is True
