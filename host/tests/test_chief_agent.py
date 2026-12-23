@@ -9,7 +9,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import analytics, cast, channel_server, chief, identity
+from dark_army_daemon import (analytics, cast, channel_server, chief, identity,
+                              lead_fresh)
 from dark_army_daemon.api_server import ApiServer
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     _close_all, _enrol, _real_spawn, checkout, daemon)
@@ -245,6 +246,15 @@ def _pool(d, monkeypatch, tabs, cats, names=None):
     d._agents_snapshot_cache = {"sleeping": [
         {"session_id": sid, "name": (names or {}).get(sid, "Lead Agents - Ready"),
          "last_text": ""} for sid in tabs.values()]}
+    handed_before(d, tabs)
+
+
+def handed_before(d, tabs):
+    """Dark Army handed each tab work before, so none reads as the person's
+    (`docs/chief-agent.md`, *A new job starts afresh*)."""
+    d._chief_state()["leads"] = {
+        t: dict(lead_fresh.new_record(""), handed_at=1.0, conv=sid)
+        for t, sid in tabs.items()}
 
 
 @pytest.mark.asyncio

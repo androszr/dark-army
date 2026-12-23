@@ -148,6 +148,7 @@ from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
 from .daemon_lead_permission import LeadPermissionMixin
+from .daemon_lead_fresh import TIMER_TOOLS, LeadFreshMixin
 from .daemon_rules import RulesMixin
 from .daemon_chief_cancel import ChiefCancelMixin
 from .daemon_chief_waiting import ChiefWaitingMixin
@@ -2103,6 +2104,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
+                LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin,
                 StandingRebuildMixin, RulesMixin):
     def __init__(
@@ -4335,6 +4337,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         self._track_pending_question(event, session_id, msg)
         self._note_fleet_call(event, hook, session_id, msg.get("tool_name", ""))
+        if (event == "tool_use" and msg.get("tool_name") in TIMER_TOOLS
+                and not msg.get("agent_id")):
+            self._lead_timer_set(session_id)
 
         # A SessionStart on a pid that a fresh session already holds is that
         # process's `/clear`, and the earlier session is over.
@@ -5650,7 +5655,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     session_id[:12], where, len(text))
         return True, ""
 
-    async def wrap_up_session(self, session_id: str) -> tuple[bool, str]:
+    async def wrap_up_session(self, session_id: str,
+                              still=None) -> tuple[bool, str]:
         """Acknowledge a finished turn and clear the session for the next one.
 
         Two acts, in this order and only together: `/clear` is typed onto the
@@ -5682,10 +5688,19 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         Retire carry. The board's Done leg no longer clears, it closes
         (`_wrap_up_for_done`).
         """
-        return await self._steer("wrap_up", session_id, {})
+        if still is None:
+            return await self._steer("wrap_up", session_id, {})
+        # `still` is a question only this process can ask, so the entry is
+        # memory-only and asked again at its turn in the lane.
+        return await self._steer(
+            "wrap_up", session_id, {},
+            work=lambda: self._wrap_up_session_now(session_id, still))
 
-    async def _wrap_up_session_now(self, session_id: str) -> tuple[bool, str]:
+    async def _wrap_up_session_now(self, session_id: str,
+                                   still=None) -> tuple[bool, str]:
         """The body of `wrap_up_session`, run in the session's steering lane at its turn."""
+        if still is not None and not still():
+            return False, "That tab has something to do now."
         if (self._session_provider(session_id) == "grok"
                 or session_id in self._grok_records):
             return False, GROK_WRAP_UP_REFUSAL
@@ -5707,7 +5722,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + WRAP_UP_COMMAND,
-            still_clear=lambda: session_id not in self._prompts_by_session())
+            still_clear=lambda: (session_id not in self._prompts_by_session()
+                                 and (still is None or still())))
         if not (result and result.get("sent")):
             return False, _typed_nothing_refusal(result) or NO_TYPING_WINDOW_REFUSAL
 
@@ -12415,9 +12431,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if transcript:
             try:
                 request = first_user_prompt(
-                    transcript, skip_prefixes=mission.OPENING_PROMPTS)
+                    transcript, skip_prefixes=(*mission.OPENING_PROMPTS,
+                                               chief.HANDOVER_HEAD))
             except Exception:                       # a transcript we cannot read
                 request = ""
+        if request.startswith(f"From {chief.PERSONA}, the Chief Agent"):
+            # The job, not the standing words around it.
+            request = chief.delegation_body(request)
         if request:
             self._short_title_sids.add(sid)
             self._consider_title(sid, transcript, stub, request=request)
@@ -12993,6 +13013,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         pane restating anything. Applied on the loop: the pty is the loop's.
         """
         before = self._panel_focused_sessions()
+        for seen in before:
+            self._lead_note_look(seen)
         self._panel_terminal_sid = str(session_id or "")
         self._panel_terminal_at = time.time()
         sid = self._panel_terminal_sid
@@ -13341,6 +13363,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if not sid:
             return {"available": False,
                     "reason": conversation.UNKNOWN_SESSION_REFUSAL}
+        # A conversation somebody is reading keeps a Lead open.
+        look = getattr(self, "_lead_note_look", None)
+        if look is not None:
+            look(sid)
         sidechain = False
         if agent:
             if not re.fullmatch(conversation.AGENT_ID_RE, agent):
@@ -13489,6 +13515,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         term = self._pty.get(handle) if handle else None
         if term is None:
             return empty
+        self._lead_note_look(session_id)
         if resize and cols and rows:
             self._pty.resize(handle, int(cols), int(rows))
         resized_for_phone = False
@@ -13672,6 +13699,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         """An `I` frame. Desk rules: see `_terminal_raw_input`. Written at
         once on an idle terminal; behind a queued line it waits its turn in
         the terminal's lane (`docs/steering-queue.md`)."""
+        self.note_person_typed(handle=handle, data=blob)
         return self._steer_raw(
             "pty:" + handle, lambda: self._terminal_raw_input(handle, blob))
 

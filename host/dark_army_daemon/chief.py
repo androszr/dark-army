@@ -29,7 +29,7 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, lead_permission, merges, mission, paths
+from . import channel_server, lead_fresh, lead_permission, merges, mission, paths
 from .board_queue import CLAIMING_LINK_STATES, in_open_projects
 
 #: The person-facing role and the persona.
@@ -235,6 +235,21 @@ CLEAR_CONFIRM_SECONDS = 20
 QUEUED_WAIT_SECONDS = 3 * 3600
 #: The most hand-offs one tab's line holds.
 MAX_QUEUED_PER_TAB = 6
+#: How long a new job for a named Lead waits for something that passes (a
+#: background watch, a rebuild, an account move) before it goes into the old
+#: conversation after all (`docs/chief-agent.md`, *A new job starts afresh*).
+FRESH_WAIT_SECONDS = 600
+#: How long a Lead has to write its note before a fresh start.
+NOTE_WAIT_SECONDS = 120
+#: How long the hand-over's own turn has to show itself before the job is
+#: typed anyway.
+HANDOVER_SETTLE_SECONDS = 20
+#: A conversation or screen read this recent keeps a Lead open.
+LOOKING_SECONDS = 60
+#: A timer a Lead set for itself keeps it open this long.
+LEAD_TIMER_SECONDS = 2 * 3600
+#: The hand-over's first words (`lead_fresh.handover_text`).
+HANDOVER_HEAD = lead_fresh.HANDOVER_HEAD
 #: How a delegate asks the person anything: never `AskUserQuestion` (only
 #: Bob interviews the person), but a block at the end of its report that
 #: starts with this, which Dark Army carries to Bob as an urgent line. Only a
@@ -676,6 +691,9 @@ HELD_LINE_MARK = "\u29d7"
 HELD_WHY_WORDS = {
     "clearing": ("it is being cleared for a hand-off", "being cleared"),
     "gone": ("its tab is closed", "tab closed"),
+    "note": ("it is writing down where things stand before a fresh start",
+             "writing its note"),
+    "fresh": ("it is not ready to start afresh yet", "waiting to start afresh"),
     "prompt": ("it is waiting on a permission prompt", "permission prompt"),
     "question": ("it is waiting on an open question", "open question"),
     "limit": ("it is stopped on its usage limit", "usage limit"),
@@ -2612,9 +2630,9 @@ def report_digest(words) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
-def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
-    """The start of what a waiting hand-off said: the Chief's own message
-    without the standing preamble `delegation_text` put around it."""
+def delegation_body(text) -> str:
+    """The Chief's own message out of a hand-off, without the standing
+    preamble `delegation_text` put around it, on one line."""
     body = " ".join(str(text or "").split())
     body = _DELEGATION_HEAD_RE.sub("", body, count=1)
     if body.startswith(REPLACES_LINE):
@@ -2622,7 +2640,12 @@ def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
     cut = body.find(_DELEGATION_TAIL)
     if cut > 0:
         body = body[:cut]
-    return _one_line(body, limit)
+    return body
+
+
+def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
+    """The start of what a waiting hand-off said (`delegation_body`)."""
+    return _one_line(delegation_body(text), limit)
 
 
 _HELD_WHY = {
@@ -2680,6 +2703,9 @@ def _clean_entry(raw):
              [:lead_permission.MAX_HANDED_CARDS]
              if isinstance(cards, list) else None)
     return {"kind": kind, "card": str(raw.get("card") or "")[:64],
+            "new_job": raw.get("new_job") is True,
+            "handover": str(raw.get("handover") or "")
+            [:lead_fresh.HANDOVER_CHARS],
             "cards": cards,
             "now": raw.get("now") is True, "withdrawn": withdrawn,
             "text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
@@ -2717,7 +2743,8 @@ def load_lines(path) -> dict:
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
-           "cancelled": {}, "grants": {}, "work": {}, "fresh": True}
+           "cancelled": {}, "grants": {}, "work": {}, "leads": {},
+           "rested": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -2729,6 +2756,8 @@ def load_lines(path) -> dict:
     out["cancelled"] = clean_cancelled(raw.get("cancelled"))
     out["grants"] = lead_permission.clean_grants(raw.get("grants"))
     out["work"] = lead_permission.clean_work(raw.get("work"))
+    out["leads"] = lead_fresh.clean_leads(raw.get("leads"))
+    out["rested"] = lead_fresh.clean_rested(raw.get("rested"))
     queued = raw.get("queued")
     if isinstance(queued, dict):
         for tab, items in queued.items():
@@ -2739,6 +2768,9 @@ def load_lines(path) -> dict:
                 # Cancel notices sit over the cap (`_delegate_queue`).
                 over = sum(1 for e in kept
                            if e["now"] and e["kind"] == "milestone")
+                # A job that was on its way through a clear sits first and
+                # beside a full line.
+                over += 1 if kept[0]["new_job"] else 0
                 out["queued"][tab[:32]] = kept[:MAX_QUEUED_PER_TAB + over]
     delivered = raw.get("delivered")
     if isinstance(delivered, dict):
@@ -2775,7 +2807,9 @@ def save_lines(path, data: dict) -> None:
         "coordinating": _clean_coordinated(data.get("coordinating")),
         "cancelled": clean_cancelled(data.get("cancelled")),
         "grants": lead_permission.clean_grants(data.get("grants")),
-        "work": lead_permission.clean_work(data.get("work"))})
+        "work": lead_permission.clean_work(data.get("work")),
+        "leads": lead_fresh.clean_leads(data.get("leads")),
+        "rested": lead_fresh.clean_rested(data.get("rested"))})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------
