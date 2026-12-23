@@ -512,13 +512,30 @@ class LeadRouteMixin:
     def _lead_own_untyped(self, session_id: str) -> None:
         self._lead_own_lines.pop(session_id, None)
 
+    def _lead_person_words(self, session_id: str) -> None:
+        """The person's own words are on their way in: the turn they start is
+        theirs, however lately a Lead or Dark Army typed there."""
+        self._lead_acts.pop(session_id, None)
+        self._lead_own_untyped(session_id)
+
+    def _lead_person_entered(self, session_id: str, data,
+                             handle: str = "") -> None:
+        """The person pressed Enter in a terminal Dark Army hosts. Only the
+        sessions a Lead or Dark Army lately typed into are looked at."""
+        raw = data.encode() if isinstance(data, str) else bytes(data or b"")
+        if b"\r" not in raw and b"\n" not in raw:
+            return
+        for sid in {*self._lead_acts, *self._lead_own_lines}:
+            if sid == session_id or (
+                    handle and self._pty_handle_for(sid) == handle):
+                self._lead_person_words(sid)
+
     def note_person_reply(self, session_id: str) -> None:
         """The person sent words from Dark Army's reply box."""
         state = self._session_states.get(session_id)
         if state is None:
             return
-        self._lead_acts.pop(session_id, None)
-        self._lead_own_untyped(session_id)
+        self._lead_person_words(session_id)
         state["asked_since"] = False
         self._lead_note_started(session_id, "person")
         self._persist_sessions()

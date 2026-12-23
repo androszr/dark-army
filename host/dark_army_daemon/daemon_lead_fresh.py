@@ -86,6 +86,7 @@ class LeadFreshMixin:
         try:
             if not lead_fresh.is_person_typing(data):
                 return
+            self._lead_person_entered(session_id, data, handle)
             tab, sid = self._lead_tab_by(session_id, handle)
             if not tab:
                 return

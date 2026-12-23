@@ -498,3 +498,47 @@ async def test_r6_four_long_questions_can_be_answered_by_quote(
     cap = channel_server.HANDOFF_TOOL["inputSchema"]["properties"][
         "question"]["maxLength"]
     assert cap == lr.MAX_QUOTED_CHARS >= 4 * session_stats.MAX_QUESTION_CHARS + 3
+
+
+# --- the person's words from the card are the person's turn --------------------
+
+
+@pytest.mark.asyncio
+async def test_a_card_message_just_after_a_leads_is_the_persons_turn(words):
+    ok, detail = await words.send("The check is in the second folder.")
+    assert ok, detail
+    ok, detail = await words.d.message_card("c1", "Make it blue instead.")
+    assert ok, detail
+    assert words.state["turn_by"] == "person"
+    _prompt(words.d)
+    assert words.state["turn_by"] == "person"
+
+
+@pytest.mark.asyncio
+async def test_the_persons_answer_just_after_a_leads_word_is_their_turn(
+        words, monkeypatch):
+    monkeypatch.setattr(words.d, "push_channel_event",
+                        AsyncMock(return_value=True))
+    words.park()
+    words.d._lead_acts["s-card"] = time.time()
+    words.d._lead_own_typed("s-card")
+    ok, detail = await words.d.answer_card_decision("c1", "Blue", COLOUR)
+    assert ok, detail
+    assert words.state["turn_by"] == "person"
+    _prompt(words.d)
+    assert words.state["turn_by"] == "person"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("data,who", [
+    (b"\r", "person"), (b"x", "lead"), (b"\x1b[I", "lead")])
+async def test_the_persons_enter_in_a_hosted_terminal_is_their_turn(
+        words, monkeypatch, data, who):
+    d = words.d
+    monkeypatch.setattr(d, "_pty_handle_for", lambda sid: (
+        "h-card" if sid == "s-card" else None))
+    d._lead_acts["s-card"] = d._lead_acts["other"] = time.time()
+    d.note_person_typed(handle="h-card", data=data)
+    _prompt(d)
+    assert words.state["turn_by"] == who
+    assert "other" in d._lead_acts
