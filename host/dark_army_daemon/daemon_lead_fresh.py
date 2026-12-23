@@ -328,6 +328,15 @@ class LeadFreshMixin:
                 self._lead_job(how, why, named, tab, since))
 
         if not self._delegate_has_history(sid):
+            if item.get("handover"):
+                # A restart fell between the `/clear` and the hand-over.
+                line.remove(item)
+                self._chief_state().setdefault("holds", {}).pop(tab, None)
+                self._delegate_later(
+                    session_id, "mission", tab, "", item["text"], fresh=False,
+                    cards=item.get("cards"), handover=item["handover"],
+                    job=self._lead_job("fresh", "none", named, tab, since))
+                return
             await send("fresh", "none")
             return
         item.setdefault("ready_at", now)
@@ -355,6 +364,8 @@ class LeadFreshMixin:
                 self._chief_note_hold(tab, "note")
                 if await self._lead_line(sid, lead_fresh.NOTE_ASK):
                     return
+                if not line or line[0] is not item:
+                    return                    # taken back meanwhile
                 note = words
             elif words and words != item.get("note_before"):
                 answered = True
@@ -440,6 +451,11 @@ class LeadFreshMixin:
             for other in line:
                 other["conv"] = other.get("conv") or sid
             line.insert(0, item)
+            if (self._lead_block(tab, sid) in lead_fresh.PASSING
+                    and time.time() - item.get("ready_at", 0.0)
+                    < chief.FRESH_WAIT_SECONDS):
+                self._chief_save_lines()
+                return                        # it passes: the next tick asks
         finally:
             taking.discard(tab)
             clearing.discard(tab)

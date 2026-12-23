@@ -747,3 +747,87 @@ async def test_a_clear_that_raises_leaves_the_job_first_in_line(world):
     assert line[0] is item and "main" not in state["pending_meta"]
     assert "main" not in state["clearing"] and "main" not in state["taking"]
     await d._chief_saves_done()
+
+
+@pytest.mark.asyncio
+async def test_a_jobs_cards_count_against_the_limit_during_its_clear(world):
+    """Its `/clear` is being typed and no delivery task exists yet: a second
+    hand-off must still see the first one's cards coming."""
+    d = world.d
+    card = world.card("cardnew1", coordinate=False)
+    seen = []
+
+    async def board_call(verb, *args):
+        return d._board_state["cards"]
+
+    d._board_call = board_call
+
+    async def act():
+        assert "main" not in d._chief_state()["pending"]
+        seen.append((d._permission_incoming("main"),
+                     d._permission_incoming("main", replaces=True)))
+
+    _during_clear(world, act)
+    ok, detail = await world.hand(cards=[card])
+    assert ok, detail
+    await world.done()
+    assert seen == [([card], [])]
+
+
+@pytest.mark.asyncio
+async def test_restart_after_the_clear_still_types_the_handover(
+        world, monkeypatch, tmp_path):
+    async def hang(*a, **k):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(world.d, "_delegate_when_ready", hang)
+    world.card("cardaaa1")
+    await world.hand()
+    for _ in range(400):
+        await asyncio.sleep(0)
+        if world.d._chief_state()["pending"]:
+            break
+    await world.d._chief_saves_done()
+    assert NOTE in _saved()["main"][0]["handover"]
+    await world.stop()
+    w = _restart(tmp_path, monkeypatch, sid="l1b")
+    w.d._chief_resume_lines("bob")
+    await w.done()
+    said = [t for _, t in w.texts()]
+    assert len(said) == 2
+    assert said[0].startswith(chief.HANDOVER_HEAD) and NOTE in said[0]
+    assert _is_job(said[1])
+
+
+@pytest.mark.parametrize("carries", [True, False])
+@pytest.mark.asyncio
+async def test_an_account_move_keeps_whose_tab_it_is(world, carries):
+    """The conversation goes along with an account hand-off; a chat replaced
+    after the person's own `/clear` is theirs."""
+    d = world.d
+    assert not d._lead_person("main", "l1")
+    d._permission_move("main", "h-main", "h-next", "l2", carries=carries)
+    d._mission.update(handle="h-next", session_id="l2")
+    assert d._lead_person("main", "l2") is not carries
+
+
+@pytest.mark.asyncio
+async def test_a_watch_started_while_the_clear_waits_its_turn_is_waited_for(
+        world, monkeypatch):
+    parked = []
+    monkeypatch.setattr(world.d, "_delegate_parked", lambda sid: bool(parked))
+
+    async def late(sid, still=None):
+        parked.append(sid)
+        return await Fresh._wrap(world, sid, still)
+
+    world.d.wrap_up_session = late
+    await world.hand()
+    await world.spin()
+    assert world.texts() == [] and world.wrapped == []
+    assert len(world.d._chief_state()["queued"]["main"]) == 1
+    parked.clear()
+    world.d.wrap_up_session = world._wrap
+    await world.done()
+    assert world.wrapped == ["l1"]
+    assert [_is_job(t) for _, t in world.texts()][-1] is True

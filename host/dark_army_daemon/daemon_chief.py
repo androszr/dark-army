@@ -1103,6 +1103,7 @@ class ChiefMixin:
                         deadline = handed_over + chief.DELIVERY_WAIT_SECONDS
                         if held:
                             held["handover"] = ""
+                            self._chief_save_lines()
                         continue
                     handover = ""            # the job is typed anyway
                 if held:
@@ -2047,7 +2048,7 @@ class ChiefMixin:
                 "target": meta["target"], "label": meta.get("label", ""),
                 "tied": True, "kind": "handoff", "card": "", "now": False,
                 "cards": meta.get("cards"), "withdrawn": 0,
-                "new_job": True}))
+                "new_job": True, "handover": meta.get("handover") or ""}))
         return {"leads": {t: dict(r) for t, r in
                           (state.get("leads") or {}).items()},
                 "rested": dict(state.get("rested") or {}),

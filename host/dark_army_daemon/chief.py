@@ -2704,6 +2704,8 @@ def _clean_entry(raw):
              if isinstance(cards, list) else None)
     return {"kind": kind, "card": str(raw.get("card") or "")[:64],
             "new_job": raw.get("new_job") is True,
+            "handover": str(raw.get("handover") or "")
+            [:lead_fresh.HANDOVER_CHARS],
             "cards": cards,
             "now": raw.get("now") is True, "withdrawn": withdrawn,
             "text": text[:MAX_DELEGATION_CHARS * 2], "at": at,

@@ -632,8 +632,10 @@ person's tab stays. A closed Lead's last report is kept (`rested`), and a
 hand-off naming it opens a tab with the same name and that report.
 
 The record per tab (`leads`, `rested`) and a job on its way (`new_job` on its
-waiting line) are in `chief-lines.json`, so a restart before, during or after
-the clear types the job once.
+waiting line, with its `handover` once the tab is cleared) are in
+`chief-lines.json`, so a restart before, during or after the clear types the
+job once, after its hand-over. An account hand-off carries the record along
+(`_permission_move`, `carries`).
 
 ## The briefing
 
