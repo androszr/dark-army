@@ -1146,7 +1146,12 @@ with Search in the search role, its field up on selection; before that they are
 each). The Dashboard itself is the tiles, then the **Map**
 (`FleetMapScreen`, a face press opens its sheet), the limits and the jumps: no
 Decide now, live fleet, Lead Agents or pipeline. `menu` and `comm` stay readable and are never tab items. The tab bar is
-the system's glass, and solid by `LookRules.solid`. A fresh launch, or a saved
+the system's glass, and solid by `LookRules.solid`. The floating bar of iOS 26
+and later does not draw its toolbar background, so solid is made two ways:
+`signalTabBarBackground` on the `TabView` (older systems) and
+`signalTabBarGround` on each page builder, which lays `bar` over the page's
+bottom safe area under the system's bar, keyboard excluded, taking no press
+(`testTheSolidTabBarHidesTheListUnderIt`). A fresh launch, or a saved
 place naming an unknown tab, lands on Dashboard. Pinned by
 `test_phone_tabs_and_search.py` and `test_phone_menu.py`.
 
