@@ -99,6 +99,11 @@ and quote `gate.sh fingerprint pytest-full` from before and after.
      `device`, `judgement`, `outside`, `no-driver` saying what was tried),
      that a named driver could make here, or that lacks **numbered or arrowed
      steps** or a line beginning `Why not automated:` — say what is missing.
+   - If it compares with `main` (`main...HEAD` and `origin/main` too) → run it
+     with `$(git merge-base main HEAD)` in that place, quoting both commands:
+     main moves during a build. A path only main's newer commits touch is no
+     failure, one in this card's delta is; a conflict with the moved main is a
+     note for Review & merge.
 4. Then run the standing convention checks below regardless of what the plan
    says, through the same table.
 

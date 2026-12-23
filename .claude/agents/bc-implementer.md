@@ -70,14 +70,14 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    criteria to pass — otherwise list it under `Follow-ups` in your report.
 5. Read the ledger, then run the gates in the order `## Gates` states. On
    failure, fix and re-run. **Three attempts per
-   gate per dispatch** (attempt 0, 1 and 2), a run red only on PRE-EXISTING ids
-   **not counted** (two a gate); on the third failure report
-   `STATUS: partial` with the exact failing ids and **never start a fourth**.
-   **The same test id red on two consecutive attempts stops at once** with the
-   same report — do not relabel a retry as a new phase to reset the count. A
-   failure in a file the delta did not touch goes through the PRE-EXISTING
-   check in `## Gates` before it is treated as yours. `gate.sh` prints
-   `OPERATOR` and spends no attempt on a missing pytest; fix cwd/argv.
+   gate per dispatch** (attempt 0, 1 and 2; a green targeted or touched run, or
+   one red only on PRE-EXISTING ids, is not counted); on the third failure
+   report `STATUS: partial` with the failing ids and **never start a fourth**.
+   The same ids red on two consecutive attempts (`gate.sh` exit 4) stop it the
+   same way. **After either stop, with the fix written, start the gate once
+   more**: the helper decides whether that is its one confirming run, and a red
+   one ends it. A red file the delta did not touch takes the PRE-EXISTING check
+   first. On `OPERATOR` (no attempt spent) fix cwd/argv.
 
 ## Delegating big reads and boilerplate
 
@@ -105,6 +105,10 @@ is evidence for you, never for the verifier, which runs its own gates.
 
 ## Gates
 
+After editing `CLAUDE.md`, `AGENTS.md`, a brief, a skill reference or a
+`docs/context-*.md`, and after a merge of main, run `python3
+tools/ship_efficiency.py inventory --root . --check` before any test.
+
 Run the ones your diff reaches, and say which you skipped and why. **In this
 order**: the targeted tests first, then byte-compile, panel and
 bundle as the diff reaches them, and the touched run (`pytest-touched`) last. The
@@ -131,8 +135,8 @@ still require the strict tagged, clean version gate.
 .claude/skills/buildidea/gate.sh run <gate> <dispatch> -- <the command>` runs the
 command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
-(exit 3) and stops on the same ids red twice running (exit 4) — both mean
-report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run` takes
+(exit 3) and stops on the same ids red twice running (exit 4): report
+`STATUS: partial`, unless *Method* step 5's confirming run applies. Never write a ledger row by hand. `gate.sh run` takes
 the suite lock itself for `pytest-full`, `swift` and `phone`; give those calls the tool's
 longest timeout, since a wait counts against it. It runs every gate at low
 priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
@@ -196,7 +200,7 @@ next attempt. A row carries exactly:
 
 - `gate` — one of `pytest-targeted`, `pytest-touched`, `pytest-full`, `compileall`, `swift`,
   `bundle`, `phone`
-- `attempt` — integer; `0`, `1`, `2`
+- `attempt` — integer, the runs before this one
 - `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
   error line; a PRE-EXISTING id is excluded
 - `all_failing_ids` — every id named
@@ -206,7 +210,7 @@ next attempt. A row carries exactly:
 - `dispatch` — from the input
 
 The budget is **three attempts per gate per dispatch** (`pytest-full` has
-two). The count is per dispatch: a re-dispatch starts at attempt 0 again, and
+two, and no confirming run; a confirming row carries `confirm`). Per dispatch: a re-dispatch starts at attempt 0 again, and
 the orchestrator's dispatch rows bound how many of those there are.
 
 ## Hard rules

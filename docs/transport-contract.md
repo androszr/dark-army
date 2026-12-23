@@ -1327,3 +1327,43 @@ the answer waits, `docs/steering-queue.md`); `question_answered_own_words` carri
 `outcome` and `chars_bucket` only; `door` is the entry's `source`. The fixtures under
 `host/tests/fixtures/ask_own_words/` were written by hand from the installed
 client's label and pointer (2.1.352), not recorded.
+
+## The panel's terminal pane is one socket
+
+**The pane is one socket, not
+requests** (`terminal_stream.py`, `TerminalStream.swift`): `GET
+/api/terminal/stream?session=` with the write token is answered `200` and
+held open as a framed stream both ways — `D` bytes / `X` exit / `E` refusal
+down, `I` keys / `S` size up, `kind + u32 length + payload`. The opening
+paint is `Screen.paint()` — the emulator's own drawing, scrollback and DEC
+modes included — **never the raw ring**, which starts mid-sequence — as
+**one or more `D` frames** under `PAINT_CHUNK_BYTES` / the codec's
+`max_plain`, so a picture past `MAX_FRAME_BYTES` arrives whole; a send
+failing for anything but a hang-up logs and sends
+`STREAM_SEND_FAILED_REFUSAL`, held by `TerminalNoteHold`. Keys go up in
+order with no drain wait and **no permission-prompt refusal** (the dialog
+is on this screen; the phone's line route keeps every refusal). SwiftTerm
+is fed straight from the socket, never through `@State` (hidden, it buffers
+in `HiddenTerminalBuffer`), and owns the pty size (`sizeChanged`, debounced; a repeated size is not sent). The look is VS
+Code's Dark Modern (`TerminalLook`; *The hosted terminal wears the cyber cursor*,
+`docs/panel-window-contract.md`). The emulator parses on *read*
+(`Screen.defer`, `LAG_SYNC_BYTES`) — the loop's pty reader parses nothing
+— and the broker carries bytes as `b64`, so the two counters agree across a split. **The phone draws the same emulator** (SwiftTerm in
+`ios/BobPhone/TerminalPane.swift`): at home on the same stream, sealed
+per frame on the phone door (`POST /api/terminal/stream`, `SealedCodec`,
+a kind on `_home_open` and never an action); away fed by the sealed
+`terminal` read's `since_bytes` leg — bounded by `TERMINAL_POLL_RAW_BYTES`
+with `data_more`, the paint on `-1` or a fallen-off cursor too
+(`_terminal_paint_tail` holds the rest), `grid=0` skipping the rows — and
+typing raw `bytes` on `terminal_input`
+under the desk's rules. **The width has one owner at a time**: the Mac
+while the pane is showing the session (`_panel_focused_sessions()`, whose
+one input is the pane's own `panel_terminal` heartbeat — it states the
+session id only while the panel can be seen, so nothing is anded onto
+it), the
+phone once it is not (`terminal_phone_resize`, the hand-back
+`_panel_pane_size`).
+`terminal_stream_supported` on `_pipeline_writable()` is the marker; long
+form `docs/transport-contract.md`, `docs/phone-contract.md`. Pinned by
+`test_terminal_socket.py`,
+`test_terminal_stream.py` and `test_phone_terminal.py`.

@@ -207,3 +207,17 @@ awk '/^## Interview record/{f=1;next} /^## /{f=0} f && /^- / && !/^- none/' "$PL
   | sed 's/^/  /' | grep -q . \
   && echo "WARN: an ## Interview record line lacks one of Asked / Options / Chose / By / Why (lines above) — it will not reach the card"
 ```
+
+## 17. A criterion compares with a moving main — WARN
+
+`main` moves while a card is built, so a criterion written against it fails for
+other cards' work.
+
+```bash
+awk '/^## Acceptance criteria/{f=1;next} /^## /{f=0} f' "$PLAN" \
+  | grep -E 'git (diff|log|rev-list)[^`|]*[ .](origin/)?main([ .`]|$)' \
+  | grep -vF 'merge-base' \
+  && echo "WARN: criteria above compare with main, which moves during a build — use \$(git merge-base main HEAD)"
+```
+
+*Fix:* write `$(git merge-base main HEAD)` where the command names `main`.
