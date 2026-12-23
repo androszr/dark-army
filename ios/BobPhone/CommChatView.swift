@@ -1709,8 +1709,8 @@ struct ChatPersonMessage: View {
             if label != nil || !sent.words.isEmpty || !mark.isEmpty {
                 ChatPersonBubble(text: sent.words, mark: mark, refused: refused,
                                  pending: pending, label: label,
-                                 pictures: sent.words.isEmpty ? 0 : sent.pictures.count,
-                                 names: names, titles: titles)
+                                 names: names, titles: titles,
+                                 pictures: sent.words.isEmpty ? 0 : sent.pictures.count)
                     .contentShape(Rectangle())
                     .onTapGesture { onTapWords() }
             }
