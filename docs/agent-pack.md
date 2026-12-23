@@ -213,6 +213,10 @@ after a confirmed press per project.
   worktree it borrows the main checkout's runner and index, the same block as
   Dark Army's own helper, pinned by `test_agent_pack_gate.py`
   (`docs/card-worktrees.md`, *What a card run borrows from the main checkout*).
+  `simulator -- <cmd>` and every `run` take a per-device lock on a command
+  naming an iPhone simulator, through a second shared block, pinned by
+  `test_simulator_lock.py`
+  (`docs/machine-load.md`, *One simulator at a time*).
   Failing ids are read from pytest, XCTest, Jest/Vitest output or
   `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
   under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row
