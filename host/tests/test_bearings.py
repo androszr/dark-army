@@ -486,3 +486,14 @@ def test_underway_words_unchanged_by_the_refactor():
         "Ledger is on Ship the digest in beta — working, large run",
         "Cipher is working in alpha on unbound work",
     ]
+
+
+def test_a_mergeable_card_is_under_way_while_the_chief_runs():
+    card = {"id": "m", "title": "Card m", "column_name": "done",
+            "closed_by": "s", "review_merge_offered": True}
+    his = _compose(cards=[card], chief_on=True)["sections"]
+    assert [i["kind"] for s in his if s["key"] == "underway"
+            for i in s["items"]] == ["merging"]
+    theirs = _compose(cards=[card])["sections"]
+    assert [i["kind"] for s in theirs if s["key"] == "needs_your_call"
+            for i in s["items"]] == ["awaiting_review"]

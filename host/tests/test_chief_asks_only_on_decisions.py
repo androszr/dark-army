@@ -75,7 +75,7 @@ async def test_a_decision_is_filed_without_stand_by_or_expiry(
     _as_bob(d, monkeypatch)
     seen = _events(d, monkeypatch)
     ok, _ = d.chief_queue_file(
-        "bob", "Merge it?", [{"label": "Merge it"}, {"label": chief.STAND_BY}],
+        "bob", "Which first?", [{"label": "Merge it"}, {"label": chief.STAND_BY}],
         lane="")
     assert ok
     item = d.chief_asks_snapshot()[0]
