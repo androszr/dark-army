@@ -56,7 +56,8 @@ struct SpeedUpPill: View {
             line()
             if SpeedUpPillRules.showsStop(writable: stopWritable) {
                 stopping(Button(busy ? "Stopping…" : "Stop", action: stop)
-                    .buttonStyle(AlarmOutline(color: Theme.attention, size: 10)))
+                    .buttonStyle(AlarmOutline(color: Theme.attention, size: 10))
+                    .clickable(!busy))
                 if showsRefusal, !refusal.isEmpty {
                     // The daemon's refusal, in its words, beside the button;
                     // the short form keeps it in the hover text.
@@ -73,6 +74,16 @@ struct SpeedUpPill: View {
             .stroke(Theme.attention.opacity(0.6), lineWidth: 1))
     }
 
+    private func stopping(_ button: some View) -> some View {
+        button
+            .fixedSize()
+            .disabled(busy)
+            .accessibilityLabel("Stop the speed-up on \(speedUp.project)")
+            .accessibilityHint("Every agent that is working keeps working")
+            .accessibilityValue(refusal)
+            .reportsKeyboardFocus()
+    }
+
     /// The narrowest form: Stop's own glyph, or the hare where Stop is not offered.
     @ViewBuilder
     private var glyph: some View {
@@ -85,24 +96,14 @@ struct SpeedUpPill: View {
                     .frame(width: 20, height: SettingsButton.hit)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain))
+            .buttonStyle(.plain)
+            .clickable(!busy))
         } else {
             Image(systemName: "hare")
                 .font(.system(size: 11))
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
         }
-    }
-
-    private func stopping(_ button: some View) -> some View {
-        button
-            .fixedSize()
-            .disabled(busy)
-            .clickable(!busy)
-            .accessibilityLabel("Stop the speed-up on \(speedUp.project)")
-            .accessibilityHint("Every agent that is working keeps working")
-            .accessibilityValue(refusal)
-            .reportsKeyboardFocus()
     }
 
     private func stop() {
