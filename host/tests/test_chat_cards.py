@@ -97,6 +97,12 @@ def test_a_briefing_from_the_composer_is_a_briefing():
     assert got["more"] == 0
 
 
+def test_the_number_of_decisions_adds_no_change_to_the_fold():
+    lines = ["\u25b8 Started: A (p)", "\u2713 Done: B (p)"]
+    with_line = chief.render(lines, waiting=chief.waiting_line([{}]))
+    assert shape("user", with_line) == shape("user", briefing(*lines))
+
+
 def test_the_counted_tail_is_carried_as_more():
     text = briefing(*[f"\uff0b New card in Prep: c{i}" for i in range(40)])
     got = shape("user", text)

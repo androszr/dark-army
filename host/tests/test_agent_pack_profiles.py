@@ -450,3 +450,21 @@ def test_verifier_output_names_na_and_keeps_it_out_of_the_verdict():
         text = _verifier(profile)
         assert "PASS/FAIL/MANUAL/N/A" in text
         assert "never moves\n`VERIFY VERDICT`" in text
+
+
+# --- a Chrome started by hand carries the keychain flags ------------------------
+
+
+@pytest.mark.parametrize("profile", ["web", "both"])
+def test_web_briefs_carry_the_keychain_sentence(profile):
+    mapping = pack_render.render(profile, "xx", "app")
+    for key in (_IMPLEMENTER, _VERIFIER):
+        text = " ".join(mapping[key].decode().split())
+        assert "`--use-mock-keychain --password-store=basic`" in text, key
+        assert "Never change the person's keychain" in text, key
+
+
+def test_ios_briefs_carry_no_keychain_paragraph():
+    mapping = pack_render.render("ios", "xx", "app")
+    for key in (_IMPLEMENTER, _VERIFIER):
+        assert "Never change the person's keychain" not in mapping[key].decode()

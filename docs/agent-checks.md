@@ -26,7 +26,7 @@ whose observation a driver below could make here is `FAIL` against the plan.
 
 | Surface | Driver |
 |---|---|
-| A website | `pnpm exec playwright test`, or `pnpm exec playwright screenshot <url> <file>`, against `pnpm dev` on a spare port, where the project already depends on `@playwright/test`; the dev server is stopped afterwards |
+| A website | `pnpm exec playwright test`, or `pnpm exec playwright screenshot <url> <file>`, against `pnpm dev` on a spare port, where the project already depends on `@playwright/test`; the dev server is stopped afterwards; a Chrome started by hand passes `--use-mock-keychain --password-store=basic`, or macOS can show a keychain message |
 | Dark Army's panel | the `DemoShotsTests` offscreen render (`BOB_DEMO_SHOTS_OUT`, `tools/demo_shots.py panel`); its live port is hard-wired to 19874, so it cannot be pointed at a sandbox |
 | Dark Army's daemon | `tools/first_run_walkthrough.py`, the in-process seams of the suite |
 | A phone screen | `xcrun simctl io booted screenshot`, and the project's UI-test scheme through `xcodebuild test` |

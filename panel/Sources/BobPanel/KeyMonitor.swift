@@ -69,6 +69,12 @@ extension AppDelegate {
                 || self.flagsWindow?.isKey == true {
                 return event
             }
+            // **And the New look window** and its pop-up question: its
+            // digits, Return and Esc are the sample's own.
+            if self.newLookWindow?.owns(event.window) == true
+                || self.newLookWindow?.isKey == true {
+                return event
+            }
             // **And the Hard rules window**, same two-test shape as the
             // Checks window's: it is a read-only list, but a press there must
             // never fire a triage key on the board behind it.

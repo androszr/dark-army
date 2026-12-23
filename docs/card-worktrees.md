@@ -45,7 +45,15 @@ executable is resolved:
 
 1. **Reuses** the worktree recorded on the head card when it is still under
    `.worktrees/`, a directory, and named by `git worktree list --porcelain` —
-   a reset or a second Start keeps the folder and the branch. When the
+   a reset or a second Start keeps the folder and the branch. A reused
+   folder with a live session in it or below it (the agents snapshot,
+   `_session_id_inside`, or Dark Army's own helper receipt in its bind
+   window: `_folder_occupant_sync`) is refused with
+   `dispatch.FOLDER_OCCUPIED_REFUSAL`, read before anything touches the
+   folder, so one agent works there at a time. The refusal is **hard**, never
+   transient: a queued or goal start is dequeued and carries the words as
+   `dispatch_error`, because a stray terminal can sit idle there for good and
+   a held queue would park the card silently behind it. When the
    reused folder holds earlier work — commits the trunk lacks, or anything
    `git status` lists — the Start prompt ends with `dispatch.resume_block`,
    telling the session to read that work and continue it, never redo or
@@ -1171,7 +1179,8 @@ helper, one holding a question and one ending `## Merge needs you` stay open.
 **The spawn receipt lets go once the helper is seen** (`_bind_merge_helpers`,
 each reconcile, marks the entry `bound` and records its `session_id` — a row
 stamped for the receipt's kind first, else the first live session in the
-folder, as a helper only starts with nobody there; `_helper_receipt_holds` is
+folder, as a helper only starts with nobody there, and so does the card's
+own Start; `_helper_receipt_holds` is
 the one reading). From then on the recorded session, still live in the folder,
 is what holds, and a helper that finishes inside the 120 s window settles the
 card on its end instead of reading FIXING… with no verb until the window runs
@@ -1254,15 +1263,10 @@ verdict and tip in one `record_review_verdict` only when complete. **Gates**:
 a Review & merge SHIP that left a field out (or out of its closed set) arms
 nothing and stops with `REVIEW_RUBRIC_MISSING_NOTE` naming it, the terminal
 left as a STOP leaves it; the next press starts over. A plain Run review
-stores a complete rubric and never gates. **One-way**: a complete one-way
-SHIP closes the helper's terminal and arms no `_review_merge_pending` (so the
-project's line moves on and Review & merge all counts it finished); the card
-then reads `REVIEW_ONE_WAY_LINE`, publishes `review_merge_offered: false`
-with MERGE still offered (Done outlines nothing; the verb the person presses
-is MERGE), and `review_merge_card` refuses `REVIEW_ONE_WAY_REFUSAL` while the
-branch is still the reviewed tip — a moved branch may be reviewed again. The
-snapshot cannot see a moved branch, so `review_merge_offered` stays false
-until Run review refreshes the verdict. **The merge commit**: every merge
+stores a complete rubric and never gates. **One-way**: since 13 Dec 2026 the
+press merges a one-way SHIP as it merges a two-way one (no second MERGE
+press), and a stored one-way SHIP left unmerged (its card reads
+`REVIEW_ONE_WAY_LINE`) is merged at its reviewed tip without a second review. **The merge commit**: every merge
 `_merge_run` builds passes `merges.merge_body(card, branch_tip)` as a second
 `-m` after the unchanged subject: for a verdict given at that tip, the
 Intent and System recap paragraphs, then the trailers `Card`, `Review`,

@@ -23,12 +23,16 @@
 #   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
 #   gate.sh lane [<path regex>…]           fast or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
+#   gate.sh simulator -- <cmd…>            run once the simulator the command names is free; needs no SCRATCH (`run` does this itself)
 #   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI, needs no SCRATCH; in a card worktree, main's runner and index (reads only)
+#   gate.sh chrome [<path>…]               files starting Chrome without the keychain flags (exit 1), needs no SCRATCH
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
 # both mean stop and report `STATUS: partial`, never a fourth try; a failed run
 # red only on PRE-EXISTING ids is not counted (two per gate per dispatch).
+# Exit 5: `chrome` found a launch without the flags; nothing ran, no row and
+# no attempt spent. Add them on the line it names and run again.
 set -u
 
 # --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
@@ -78,6 +82,187 @@ gitnexus_route() {
 }
 # --- end gitnexus route ---
 if [ "${1:-}" = gitnexus ]; then shift; gitnexus_route "$@"; exit $?; fi
+
+# --- simulator lock (shared with the pack's gate.sh; test_simulator_lock.py pins it) ---
+# One test run per iPhone simulator at a time. A command whose words name a
+# `platform=<OS> Simulator` destination takes a lock keyed by that text
+# (macOS's lockf, which the kernel releases when its holder dies) before it
+# runs. Exit 75: the wait ran out and nothing ran. The lock is never the reason
+# a run cannot happen. `docs/machine-load.md`, *One simulator at a time*.
+SIMULATOR_SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/$(basename "${BASH_SOURCE[0]}")"
+
+# simulator_device <words…>: the destination's id, else its name; `unnamed`
+# for a simulator with neither; empty for no simulator.
+simulator_device() {
+    # -I: a project file named like a stdlib module must never be imported.
+    python3 -I - "$@" <<'PY'
+import re, shlex, sys
+# `generic/platform=...` builds for no device in particular: it drives none.
+destination = re.compile(r"""(?<!generic/)platform=[A-Za-z]+ Simulator((?:,[^,"'\n]*)*)""")
+simulator = False
+for word in sys.argv[1:]:
+    try:
+        tokens = shlex.split(word)
+    except ValueError:
+        tokens = []
+    for text in tokens + [word]:
+        for found in destination.finditer(text):
+            simulator = True
+            fields = {}
+            for field in found.group(1).split(","):
+                key, _, value = field.partition("=")
+                fields[key.strip()] = value.strip().rstrip("\\").strip()
+            device = fields.get("id") or fields.get("name")
+            if device:
+                print(device)
+                sys.exit(0)
+if simulator:
+    print("unnamed")
+PY
+}
+
+# simulator_prefix <words…>: sets SIM_DEVICE, SIM_LOCK and SIM_PREFIX (empty
+# when no lock is to be taken).
+simulator_prefix() {
+    SIM_DEVICE="" SIM_LOCK="" SIM_PREFIX=()
+    SIM_DEVICE="$(simulator_device "$@")"
+    [ -n "$SIM_DEVICE" ] || return 0
+    local slug dir wait=1800
+    slug="$(printf '%s' "$SIM_DEVICE" | LC_ALL=C tr '[:upper:]' '[:lower:]' \
+        | LC_ALL=C sed -e 's/[^a-z0-9][^a-z0-9]*/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-64)"
+    [ -n "$slug" ] || slug=unnamed
+    # Re-entry: a run that already holds this device never waits on itself.
+    [ "${DARK_ARMY_SIMULATOR_LOCK_HELD:-}" != "$slug" ] || return 0
+    dir="${DARK_ARMY_SIMULATOR_LOCK_DIR:-$HOME/.dark-army}"
+    SIM_LOCK="$dir/simulator-$slug.lock"
+    if [ ! -x /usr/bin/lockf ]; then
+        echo "simulator lock: unavailable (no /usr/bin/lockf); running without it" >&2
+        return 0
+    fi
+    if ! mkdir -p "$dir" 2>/dev/null || ! ( : >> "$SIM_LOCK" ) 2>/dev/null; then
+        echo "simulator lock: unavailable (cannot write $SIM_LOCK); running without it" >&2
+        return 0
+    fi
+    # A run that has its turn in the test line waits briefly: everybody stands
+    # behind it, and a run doing nothing for long is ended as stuck.
+    [ -z "${DARK_ARMY_SUITE_LOCK_HELD:-}" ] || wait=120
+    wait="${DARK_ARMY_SIMULATOR_LOCK_TIMEOUT:-$wait}"
+    SIM_PREFIX=(env "DARK_ARMY_SIMULATOR_LOCK_HELD=$slug" /usr/bin/lockf -k -t "$wait" "$SIM_LOCK")
+}
+
+simulator_busy_line() {
+    [ ${#SIM_PREFIX[@]} -gt 0 ] || return 0
+    /usr/bin/lockf -s -k -t 0 "$SIM_LOCK" true 2>/dev/null
+    [ $? -ne 75 ] || echo "simulator lock: waiting for another run on $SIM_DEVICE — $SIM_LOCK" >&2
+}
+
+# simulator_exec [--] <cmd…>: run the command once its simulator is free.
+simulator_exec() {
+    [ "${1:-}" != "--" ] || shift
+    if [ $# -eq 0 ]; then
+        echo "gate.sh simulator: no command" >&2
+        return 2
+    fi
+    simulator_prefix "$@"
+    [ -z "$SIM_DEVICE" ] || echo "simulator-lock: $SIM_DEVICE $SIM_LOCK" >&2
+    simulator_busy_line
+    exec ${SIM_PREFIX[@]+"${SIM_PREFIX[@]}"} "$@"
+}
+
+# simulator_timed_out <log> <exit code>: whether a wrapped run ended because the
+# wait for the simulator ran out, so nothing ran.
+simulator_timed_out() {
+    [ "$2" = 75 ] && grep -q 'lockf:' "$1" && grep -q 'already locked' "$1"
+}
+# --- end simulator lock ---
+if [ "${1:-}" = simulator ]; then shift; simulator_exec "$@"; exit $?; fi
+
+# chrome [<path>…]: refuse a project file that would start a Chrome without the
+# stand-in password store, which puts a "Keychain not found" message on the
+# person's screen. Exit 1 with a `CHROME KEYCHAIN:` line per finding; it fails
+# open (exit 0) outside git and on any git or read error. Needs no SCRATCH.
+chrome_route() {
+    # -I: a project file named like a stdlib module must never be imported.
+    python3 -I - "$@" <<'PY'
+import os, re, subprocess, sys
+
+SUFFIXES = (".mjs", ".cjs", ".js", ".jsx", ".ts", ".tsx", ".py", ".sh", ".rb", ".json")
+FLAGS = ("--use-mock-keychain", "--password-store=basic")
+# A comment opener, then the marker with a reason, on one line. Two searches:
+# one regex would rescan the rest of the line from every opener (quadratic).
+OPENER = re.compile(r"#|//|/\*|^\s*\*")
+REASON = re.compile(r"real-keychain:[ \t]*(?!\*/)\S")
+DRIVER_DEFAULTS_OFF = re.compile(r"ignoreDefaultArgs['\"]?\s*:\s*true")
+BROWSER = re.compile(r"chrome|chromium|microsoft edge|msedge|brave", re.I)
+SWITCH = re.compile(r"""(?<=["'` \t=(\[])--(?:headless|remote-debugging-port|remote-debugging-pipe|user-data-dir)""")
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, check=True).stdout
+
+
+def marked(text):
+    if "real-keychain:" not in text:
+        return False
+    for line in text.split("\n"):
+        if "real-keychain:" in line:
+            opener = OPENER.search(line)
+            if opener and REASON.search(line, opener.end()):
+                return True
+    return False
+
+
+def launch_at(text):
+    """Where an unflagged launch starts in `text`, or None."""
+    if all(flag in text for flag in FLAGS) or marked(text):
+        return None
+    lower = text.lower()
+    if "playwright" in lower or "puppeteer" in lower:
+        hit = DRIVER_DEFAULTS_OFF.search(text)
+    else:
+        hit = SWITCH.search(text) if BROWSER.search(text) else None
+    return None if hit is None else hit.start()
+
+
+def findings(paths):
+    repo = os.fsdecode(git("rev-parse", "--show-toplevel")).rstrip("\n")
+    # A path means what it means in the caller's folder; none is the whole project.
+    listed = git("ls-files", "-z", "-co", "--full-name", "--exclude-standard", "--", *(paths or [":/"]))
+    for name in sorted(set(os.fsdecode(listed).split("\0"))):
+        if not name.endswith(SUFFIXES) or "node_modules" in name.split("/"):
+            continue
+        full = os.path.join(repo, name)
+        try:
+            if os.path.islink(full) or not os.path.isfile(full) or os.path.getsize(full) > 1 << 20:
+                continue
+            with open(full, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        at = launch_at(text)
+        if at is not None:
+            yield name, text.count("\n", 0, at) + 1
+
+
+def say(line):
+    sys.stdout.buffer.write((line + "\n").encode("utf-8", "replace"))
+
+
+try:
+    found = list(findings(sys.argv[1:]))
+except Exception:  # fail open: only a finding refuses
+    sys.exit(0)
+if not found:
+    sys.exit(0)
+for name, line in found:
+    say("CHROME KEYCHAIN: %s:%d starts Chrome without --use-mock-keychain and "
+        "--password-store=basic, so macOS may show a \"Keychain not found\" "
+        "message on the person's screen" % (name, line))
+say("Adding those two flags on each line named is in scope for any run: add them and run again.")
+sys.exit(1)
+PY
+}
+if [ "${1:-}" = chrome ]; then shift; chrome_route "$@"; exit $?; fi
 
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
@@ -301,6 +486,9 @@ cmd_run() {
     if [ "${1:-}" = "--budget" ]; then budget="$2"; shift 2; fi
     [ "${1:-}" = "--" ] && shift
     [ $# -gt 0 ] || { echo "gate.sh run: no command after --" >&2; exit 2; }
+    # Only a finding (1) refuses: the check itself fails open.
+    chrome_route
+    [ $? -ne 1 ] || exit 5
     if [ -z "$budget" ]; then
         case "$gate" in *-full) budget=2 ;; *) budget=3 ;; esac
     fi
@@ -318,8 +506,15 @@ cmd_run() {
     cd "$REPO" || exit 2
     echo "argv: $*" > "$log"
     echo "cwd: $(pwd)" >> "$log"
+    local sim_device
+    sim_device="$(simulator_device "$@")"
+    [ -z "$sim_device" ] || set -- bash "$SIMULATOR_SELF" simulator -- "$@"
     "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
+    if [ -n "$sim_device" ] && simulator_timed_out "$log" "$code"; then
+        echo "LOCK TIMEOUT: another run held the $sim_device simulator; nothing ran — not an attempt"
+        exit 75
+    fi
     local ids="" id raw=""
     while IFS= read -r id; do
         [ -n "$id" ] || continue
@@ -540,7 +735,9 @@ cmd_baseline() {
     for id in "$@"; do
         echo "=== $id" >> "$log"
         local cmd="${SHIP_BASELINE_CMD//\{id\}/$id}"
-        (cd "$SCRATCH/baseline" && bash -c "$cmd") > "$part" 2>&1
+        # Through the `simulator` verb: a replayed simulator test waits its
+        # turn too. A wait that runs out ran no test: UNAVAILABLE, never red.
+        (cd "$SCRATCH/baseline" && bash "$SIMULATOR_SELF" simulator -- bash -c "$cmd") > "$part" 2>&1
         local code=$?
         cat "$part" >> "$log"
         local verdict
@@ -726,5 +923,5 @@ case "${1:-}" in
     classify) shift; cmd_classify "$@" ;;
     lane) shift; cmd_lane "$@" ;;
     digest) delta_digest ;;
-    *) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

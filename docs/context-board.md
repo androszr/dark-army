@@ -1144,7 +1144,8 @@ real columns and to what the prompt builders send.
   The switch is `board_isolation_by_root`. Dead registrations are forgotten once per
   process per enrolled git project, never a present folder
   (`docs/card-worktrees.md`, *Stale registrations*). In full:
-  `docs/card-worktrees.md`.
+  `docs/card-worktrees.md`. A folder a live session still works in refuses the
+  start (`docs/card-worktrees.md`, *Prepare, then dispatch*).
 
   **A Done card can be reviewed and merged** (v31, `merges.py`): MERGE
   builds the merge commit in the card's folder, runs the checks, then

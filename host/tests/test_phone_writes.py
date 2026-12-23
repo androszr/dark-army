@@ -172,7 +172,7 @@ def test_the_outbox_rows_controls_are_real_tap_targets():
     apart with one of them destroying a card. `BrandBar`'s 44pt hit area is
     the app's own rule; these are the rows that were missing it."""
     board = _read(PHONE / "BoardView.swift")
-    outbox_row = board[board.index("private struct OutboxRow"):]
+    outbox_row = board[board.index("struct OutboxRow"):]
     assert outbox_row.count(".frame(minWidth: 44, minHeight: 44)") == 2
     assert outbox_row.count(".contentShape(Rectangle())") >= 2
     composer = _read(PHONE / "ComposerView.swift")

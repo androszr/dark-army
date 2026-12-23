@@ -6377,6 +6377,20 @@ class BoardVerbsMixin:
                 return False, merges.START_WHILE_MERGING_REFUSAL
             reuse = await self._reusable_worktree(head)
             if reuse:
+                # One agent per folder, read before anything below touches
+                # it: a refused start leaves the folder as the other session
+                # sees it.
+                occupant = await loop.run_in_executor(
+                    None, self._folder_occupant_sync,
+                    str(head.get("id") or ""), reuse)
+                if occupant:
+                    logger.info(
+                        "card %s: start refused, session %s is in its folder",
+                        str(card_id)[:8], occupant[:8])
+                    if batch is not None:
+                        return False, dispatch.FOLDER_OCCUPIED_REFUSAL
+                    return await self._queue_hard_refusal(
+                        card, dispatch.FOLDER_OCCUPIED_REFUSAL, queued_replay)
                 cwd = reuse
                 # A card moved back and started again reopens a folder that
                 # may hold the earlier run's work; the new session is told
@@ -9201,7 +9215,10 @@ class BoardVerbsMixin:
         than a card's `title[:40]` and its session wears a card stamp."""
         extra = {str(e.get("handle") or "") for e in self._mission_extras()}
         for term in self._pty.terminals():
-            if term.handle in extra:
+            # A replacement not yet on the record (`daemon_rules`) is nobody's
+            # to adopt.
+            if (term.handle in extra
+                    or term.handle in self.__dict__.get("_rules_spawned", ())):
                 continue
             if self._is_mission_terminal(term):
                 return term
@@ -9298,6 +9315,8 @@ class BoardVerbsMixin:
                     "ended_at": 0.0,
                     "brief_digest": await loop.run_in_executor(
                         None, self._current_brief_digest),
+                    # What an adopted terminal was opened with is unknown.
+                    "rules_digest": "",
                 }
                 await loop.run_in_executor(None, self._save_mission)
                 logger.info("adopted a live Lead Agents terminal (%s)",
@@ -9308,6 +9327,7 @@ class BoardVerbsMixin:
             if not ok:
                 return False, detail
             handle, canonical, label, digest, pinned = spawned_at
+            rules = self._rules_digest_for("lead", digest, canonical)
             now = time.time()
             # A prior record whose terminal has exited is replaced whole:
             # the exited terminal is left for `PtyHost.reap`.
@@ -9319,6 +9339,7 @@ class BoardVerbsMixin:
                 "ended": False,
                 "ended_at": 0.0,
                 "brief_digest": digest,
+                "rules_digest": rules,
                 # Extra tabs outlive a fresh main terminal: they are their
                 # own terminals (`open_mission_tab`).
                 "extras": list((self._mission or {}).get("extras") or []),
@@ -9654,12 +9675,14 @@ class BoardVerbsMixin:
                     least_used=True, extra_tab=True)
             if not ok:
                 return False, detail
-            handle, canonical, label, _digest, pinned = spawned
+            handle, canonical, label, digest, pinned = spawned
             tab_id = secrets.token_hex(4)
             now = time.time()
             entry = {"id": tab_id, "handle": handle, "root": canonical,
                      "opened_at": now, "session_id": pinned,
-                     "local_model": tag}
+                     "local_model": tag,
+                     "rules_digest": self._rules_digest_for(
+                         "chief" if chief else "lead", digest, canonical)}
             if router:
                 entry["router_model"] = router
             if chief:
@@ -17815,6 +17838,18 @@ class BoardVerbsMixin:
             return ""
         return str(rows[0].get("session_id") or "") or "?"
 
+    def _folder_occupant_sync(self, card_id: str, path: str) -> str:
+        """The start's reading of "somebody already works here": the session
+        working in the card's folder or below it, else `"helper"` while Dark
+        Army's own helper receipt for the card is in its bind window, else
+        `""`. The merge gate's busy rung for one folder. Blocking (realpaths);
+        executor."""
+        sid = self._session_id_inside(path)
+        if sid:
+            return sid
+        entry = (getattr(self, "_merge_helpers", None) or {}).get(card_id)
+        return "helper" if self._helper_receipt_holds(entry) else ""
+
     def _merge_fixer(self, card_id: str, path: str) -> tuple:
         """`(at_work, session_id)`: whether Dark Army's own Fix helper for
         this card is at work, and its session when known (else `""`). A
@@ -18377,7 +18412,8 @@ class BoardVerbsMixin:
         """Mark each helper receipt whose card's folder now has a live
         session in it as `bound`. A helper is only ever started with nobody
         in the folder, so the first session seen there after the receipt is
-        the helper. **Executor** (realpaths); replaced, never mutated."""
+        the helper. Start keeps the same promise now
+        (`_folder_occupant_sync`). **Executor** (realpaths); replaced, never mutated."""
         held = getattr(self, "_merge_helpers", None) or {}
         if not held:
             return

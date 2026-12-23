@@ -111,6 +111,49 @@ final class NotificationRoutingTests: XCTestCase {
     }
 
     @MainActor
+    func testALaterDestinationRetiresAnEarlierLinksSection() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let router = PhoneRouter(storageURL: url)
+        let link = try XCTUnwrap(URL(string: "bobphone://terminals"))
+        router.open(link)
+        XCTAssertEqual(router.takeSection(), .terminals)
+        router.open(link)
+        router.go(.board)
+        XCTAssertNil(router.takeSection())
+        router.open(link)
+        router.openComposer()
+        XCTAssertNil(router.takeSection())
+    }
+
+    /// Every old word through the real router, then the landing table the
+    /// root applies.
+    @MainActor
+    func testEveryOldLinkLandsOnItsPage() throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let router = PhoneRouter(storageURL: file)
+        let sections = Set(MenuSection.allCases.map(\.rawValue))
+        let landings: [(String, PhoneLanding.Spot)] = [
+            ("fleet", .init(tab: "fleet")),
+            ("needs", .init(tab: "dashboard")),
+            ("usage", .init(tab: "dashboard")),
+            ("scouting", .init(menu: true, section: "scouting")),
+            ("comm", .init(menu: true, section: "comm")),
+            ("board", .init(tab: "board")),
+        ]
+        for (link, want) in landings {
+            router.open(try XCTUnwrap(URL(string: "bobphone://" + link)))
+            let tab = try XCTUnwrap(router.take(), link)
+            let word = router.takeSection()?.rawValue ?? tab.rawValue
+            XCTAssertEqual(PhoneLanding.link(word, sections: sections), want, link)
+            // The usage sheet rides the router's own slot.
+            XCTAssertEqual(router.takeUsage(for: tab), link == "usage", link)
+        }
+    }
+
+    @MainActor
     func testTheQueueLinkOpensHisTabOnTheQueueSide() {
         XCTAssertEqual(FleetLinks.chiefQueueURL.absoluteString,
                        "bobphone://chief?pane=queue&from=live_activity")
