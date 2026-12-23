@@ -25,6 +25,8 @@ final class CommTranscriptSelection: ObservableObject {
 
     /// What the chat holds now; set by the pane when it appears.
     var source: () -> (bubbles: [CommChat.Bubble], name: String) = { ([], "") }
+    /// The board's title per card id, which the drawn names prefer.
+    var titles: () -> [String: String] = { [:] }
     /// Where a copy goes (a test seam).
     var write: (String) -> Void = CommClipboard.copy
 
@@ -123,7 +125,8 @@ final class CommTranscriptSelection: ObservableObject {
             ($0.role == .person || $0.role == .agent) && range.contains($0.id)
         }.count
         guard count > 0 else { return }
-        write(CommTranscript.copyText(held.bubbles, in: range, name: held.name))
+        write(CommTranscript.copyText(held.bubbles, in: range, name: held.name,
+                                      titles: titles()))
         PanelAnalytics.track("comm_selection_copied",
                              ["surface": "mac", "messages": count, "via": via.rawValue])
     }
@@ -137,7 +140,7 @@ enum CommTranscript {
     /// or shortened message is copied from its full text, and the steps and
     /// notes between messages are left out.
     static func copyText(_ bubbles: [CommChat.Bubble], in range: ClosedRange<Int>,
-                         name: String) -> String {
+                         name: String, titles: [String: String] = [:]) -> String {
         var parts: [String] = []
         var speaker: CommChat.Role?
         for bubble in bubbles.sorted(by: { $0.id < $1.id }) where range.contains(bubble.id) {
@@ -148,7 +151,10 @@ enum CommTranscript {
                 let at = CommChat.clock(bubble.ts)
                 parts.append(at.isEmpty ? who : "\(who) · \(at)")
             }
-            parts.append(bubble.role == .person ? bubble.text : CommChat.plainText(bubble.text))
+            // What is on screen: the names, whole (`CommChat.named`).
+            let words = CommChat.named(bubble.text, names: bubble.names,
+                                       titles: titles, full: true)
+            parts.append(bubble.role == .person ? words : CommChat.plainText(words))
         }
         return parts.joined(separator: "\n\n")
     }

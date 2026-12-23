@@ -333,6 +333,21 @@ final class ChatHoldsStillTests: XCTestCase {
         assertHolds(chat, "a card") { hold(chat.client, list) }
     }
 
+    func testANameLongerThanItsCodeLeavesTheWordsWhereTheyAre() throws {
+        let chat = try open()
+        var list = turns(45)
+        for i in list.indices { list[i].text += "\n\nStart 3c4112cd and 3c4112cd." }
+        hold(chat.client, list, reset: true)
+        settle(chat.view, 40)
+        scrollUp(chat)
+        let name = String(repeating: "A much longer card name ", count: 2) + "here"
+        for i in list.indices {
+            list[i].names = [CommChat.NameRef(code: "3c4112cd", kind: "card",
+                                              id: "full", name: name)]
+        }
+        assertHolds(chat, "names arriving") { hold(chat.client, list, reset: true) }
+    }
+
     func testTheWorkingLineComingAndGoingLeavesTheWordsWhereTheyAre() throws {
         let chat = try open()
         scrollUp(chat)

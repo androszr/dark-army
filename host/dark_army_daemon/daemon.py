@@ -13291,15 +13291,17 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return {"available": False, "provider": provider,
                         "reason": conversation.NO_HELPER_REASON}
             path, sidechain = str(helper), True
-        shape = context = None
+        shape = context = namer = None
         if not sidechain:
             context = self._chat_card_context(sid)
             shape = functools.partial(chat_cards.shape_of, context=context)
+            namer = self._chat_namer(sid, getattr(context, "fresh", []))
         loop = asyncio.get_running_loop()
         page = await loop.run_in_executor(
             None,
             functools.partial(self._conversations.page, provider, path,
-                              since, key, sidechain=sidechain, shape=shape))
+                              since, key, sidechain=sidechain, shape=shape,
+                              namer=namer))
         if getattr(context, "fresh", None):
             # A card the chat had to read: the queue shows its name too.
             try:
@@ -13318,6 +13320,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         context = chat_cards.Context(reply=self._conversations.reply_containing)
         try:
             context.names = self._chat_card_names(context.fresh)
+            context.cards_of = self._chat_cards_of(context.fresh)
             context.cards = [
                 {"id": c.get("id"), "title": c.get("title"),
                  "project": c.get("project")} for c in self._board_cards()]
@@ -14726,6 +14729,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         banner (`on_alerts`, the whole batch at once) and the phone leg.
         `_deliver_alerts` hands it the drain; `_raise_access_alert` its own
         row alone, leaving `_undelivered` untouched."""
+        pending = self._named_alerts(pending)
         observers = self._observers_implementing("on_alerts")
         if observers:
             self._notify_observers("on_alerts", pending)

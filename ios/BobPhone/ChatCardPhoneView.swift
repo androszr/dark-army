@@ -149,8 +149,10 @@ struct ChatCardPhoneView: View {
     var toggleOpen: () -> Void = {}
     /// A report's own words as the chat draws every reply, below its card.
     var prose: AnyView? = nil
+    /// A press on a card's name or button: the chat opens it (`id`, the
+    /// shape's kind and the press counted).
+    var openCard: (String, String, String) -> Void = { _, _, _ in }
 
-    @EnvironmentObject private var sheets: PhoneSheetRouter
     @ObservedObject private var holds = ChatAnswerHold.shared
     @State private var raw = false
     @State private var updatesOpen = false
@@ -158,12 +160,57 @@ struct ChatCardPhoneView: View {
     @State private var shownAll: Set<Int> = []
 
     var body: some View {
-        switch shape.kind {
-        case .briefing: briefing
-        case .question: question
-        case .report: report
-        case .handoff, .milestone: titled
+        Group {
+            switch shape.kind {
+            case .briefing: briefing
+            case .question: question
+            case .report: report
+            case .handoff, .milestone: titled
+            }
         }
+        .environment(\.markdownNaming, naming)
+        .environment(\.openURL, OpenURLAction { url in
+            guard let id = CommChat.linkedCard(url) else { return .systemAction }
+            openBoardCard(id, kind: kindWord, action: "open_name")
+            return .handled
+        })
+    }
+
+    private var kindWord: String {
+        switch shape.kind {
+        case .briefing: return "briefing"
+        case .question: return "question"
+        case .report: return "report"
+        case .handoff: return "handoff"
+        case .milestone: return "milestone"
+        }
+    }
+
+    /// The phone's own title for each card the names and buttons point at.
+    private var titles: [String: String] {
+        var ids = Set(bubble.names.map(\.id))
+        ids.formUnion(shape.cards.map(\.id))
+        for row in shape.rows { ids.formUnion(row.cards.map(\.id)) }
+        var out: [String: String] = [:]
+        for card in client.snapshot.board.cards where ids.contains(card.id) {
+            out[card.id] = card.title
+        }
+        return out
+    }
+
+    private var naming: MarkdownNaming {
+        let names = bubble.names, own = titles
+        return MarkdownNaming(key: CommChat.namingKey(names, titles: own)) {
+            CommChat.named($0, names: names, titles: own)
+        }
+    }
+
+    private func linked(_ text: String) -> AttributedString {
+        CommChat.linked(text, names: bubble.names, titles: titles)
+    }
+
+    private func openBoardCard(_ id: String, kind: String, action: String) {
+        openCard(id, kind, action)
     }
 
     private func count(_ kind: String, _ action: String) {
@@ -178,7 +225,7 @@ struct ChatCardPhoneView: View {
     }
 
     private func words(_ text: String, _ color: Color = Theme.text) -> some View {
-        Text(text)
+        Text(linked(text))
             .font(Theme.Text.meta.prose())
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
@@ -210,34 +257,58 @@ struct ChatCardPhoneView: View {
     @ViewBuilder
     private func cardChip(_ title: String, id: String, kind: String) -> some View {
         if !id.isEmpty {
+            let own = CommChat.plainName(titles[id] ?? "")
+            let shown = own.isEmpty ? CommChat.plainName(title) : own
+            let state = CommChat.cardState(
+                client.snapshot.board.cards.first(where: { $0.id == id })?.column ?? "")
             ChatPhoneButton {
-                guard let card = client.snapshot.board.cards.first(where: { $0.id == id })
-                else { return }
-                count(kind, "open_card")
-                sheets.show(.card(card))
+                openBoardCard(id, kind: kind, action: "open_card")
             } label: {
-                Text(title)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.dim)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line, lineWidth: 1))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(shown)
+                        .font(Theme.Text.micro.mono())
+                        .foregroundStyle(Theme.dim)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !state.isEmpty {
+                        Text(state).font(Theme.Text.micro.mono()).foregroundStyle(Theme.faint)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line, lineWidth: 1))
             }
-            .accessibilityLabel("Open card \(title)")
+            .accessibilityLabel("Open card \(shown)\(state.isEmpty ? "" : ", " + state)")
+        }
+    }
+
+    /// Every card a row or a report names, one button under another.
+    private func cardList(_ cards: [CommChat.ShapeCard], kind: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                cardChip(card.title, id: card.id, kind: kind)
+            }
         }
     }
 
     private func commitChip(_ commit: CommChat.ShapeCommit, kind: String) -> some View {
         let state = CommChat.commitState(commit.state)
         let local = commit.state == "local"
+        let name = commitName(commit)
         return ChatPhoneButton {
             count(kind, "copy_hash")
             CommClipboard.copy(commit.hash)
         } label: {
-            HStack(spacing: 6) {
-                Text(commit.hash).font(Theme.Text.micro.mono(.semibold))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if name.isEmpty {
+                    Text(commit.hash).font(Theme.Text.micro.mono(.semibold))
+                } else {
+                    Text(CommChat.clippedName(name))
+                        .font(Theme.Text.micro.mono(.semibold))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(commit.hash).font(Theme.Text.micro.mono()).foregroundStyle(Theme.faint)
+                }
                 if !state.isEmpty {
                     Text(state).font(Theme.Text.micro.mono()).foregroundStyle(Theme.dim)
                 }
@@ -249,10 +320,26 @@ struct ChatCardPhoneView: View {
                 .stroke(commit.state == "merged" ? Theme.accent : Theme.control,
                         style: StrokeStyle(lineWidth: 1, dash: local ? [3, 2] : [])))
         }
-        .accessibilityLabel("Copy commit \(commit.hash)\(state.isEmpty ? "" : ", \(state)")")
+        .accessibilityLabel("Copy commit \(name.isEmpty ? "" : name + ", ")\(commit.hash)\(state.isEmpty ? "" : ", \(state)")")
+    }
+
+    private func commitName(_ commit: CommChat.ShapeCommit) -> String {
+        CommChat.commitName(commit.hash, names: bubble.names, titles: titles)
     }
 
     private func chips(_ commits: [CommChat.ShapeCommit], kind: String) -> some View {
+        // Commits that have a name stand one under another; bare codes in a grid.
+        let named = commits.filter { !commitName($0).isEmpty }
+        let bare = commits.filter { commitName($0).isEmpty }
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(named.enumerated()), id: \.offset) { _, commit in
+                commitChip(commit, kind: kind)
+            }
+            if !bare.isEmpty { grid(bare, kind: kind) }
+        }
+    }
+
+    private func grid(_ commits: [CommChat.ShapeCommit], kind: String) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), alignment: .leading)],
                   alignment: .leading, spacing: 6) {
             ForEach(Array(commits.enumerated()), id: \.offset) { _, commit in
@@ -277,7 +364,7 @@ struct ChatCardPhoneView: View {
                              cut: Bool = false,
                              entry: CommChat.QueueEntry?, note: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(entry?.question ?? question)
+            Text(linked(entry?.question ?? question))
                 .font(Theme.Text.body.prose())
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -522,7 +609,8 @@ struct ChatCardPhoneView: View {
                     .foregroundStyle(Theme.faint)
                 words(row.text, Theme.dim)
             }
-            cardChip(row.cardTitle, id: row.cardId, kind: "briefing")
+            cardList(CommChat.cardButtons(row.cards, cardId: row.cardId,
+                                          cardTitle: row.cardTitle), kind: "briefing")
         }
     }
 
@@ -540,7 +628,8 @@ struct ChatCardPhoneView: View {
                 let tag = CommChat.markTag(row.mark)
                 if !tag.isEmpty { ChatPhoneTag(word: tag) }
             }
-            cardChip(row.cardTitle, id: row.cardId, kind: kind)
+            cardList(CommChat.cardButtons(row.cards, cardId: row.cardId,
+                                          cardTitle: row.cardTitle), kind: kind)
             if row.mark == "\u{2753}" && !row.who.isEmpty {
                 if !row.about.isEmpty { words(row.about, Theme.dim) }
                 questionBox(
@@ -641,6 +730,7 @@ struct ChatCardPhoneView: View {
                     }
                     let bare = shape.commits.filter { $0.title.isEmpty }
                     if !bare.isEmpty { chips(bare, kind: "report") }
+                    cardList(shape.cards, kind: "report")
                     ForEach(Array(shape.checks.enumerated()), id: \.offset) { _, check in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Image(systemName: "checkmark")
@@ -673,7 +763,8 @@ struct ChatCardPhoneView: View {
         let handoff = shape.kind == .handoff
         let kind = handoff ? "handoff" : "milestone"
         let fold = bubble.fold ?? CommChat.Fold(kind: handoff ? .handoff : .milestone, changes: 0)
-        let line = CommChat.titledLine(fold, title: shape.title)
+        let line = CommChat.named(CommChat.titledLine(fold, title: shape.title),
+                                  names: bubble.names, titles: titles)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 ChatPhoneButton(action: toggleOpen) {

@@ -94,6 +94,9 @@ class Context:
     who: str = ""
     names: Optional[Callable] = None
     fresh: list = field(default_factory=list)
+    #: ``code -> {"id", "title"}`` or None: a code that is a card is no commit,
+    #: and a briefing row or a report carries every card it names.
+    cards_of: Optional[Callable] = None
 
 
 def shape_of(kind: str, text: str, truncated: bool = False,
@@ -101,12 +104,47 @@ def shape_of(kind: str, text: str, truncated: bool = False,
     """The card shape of one turn, or None for today's drawing."""
     try:
         shape = _shape(kind, str(text or "").strip(), truncated, context)
+        if shape is not None and context is not None and context.cards_of:
+            _card_buttons(shape, str(text or ""), context.cards_of)
         if shape is not None and context is not None and context.names:
             _name_cards(shape, context.names)
         return shape
     except Exception:
         logger.debug("could not read a turn's shape", exc_info=True)
         return None
+
+
+def _cards_named(cards_of: Callable, *texts) -> tuple:
+    """`(the cards the texts name, the codes that named them)`."""
+    cards: dict = {}
+    codes: set = set()
+    for code in chat_names.codes_in(*texts):
+        card = cards_of(code)
+        if not isinstance(card, dict):
+            continue
+        ident = str(card.get("id") or "")
+        title = chat_names.plain_title(card.get("title"))
+        if not ident or not title:
+            continue
+        codes.add(code)
+        cards.setdefault(ident, {"id": ident, "title": title})
+    return list(cards.values()), codes
+
+
+def _card_buttons(shape: dict, text: str, cards_of: Callable) -> None:
+    """A code that is a card leaves `commits`; rows and reports gain `cards`.
+    Run before the question's words are renamed."""
+    if shape["kind"] == "report":
+        cards, codes = _cards_named(cards_of, text)
+        shape["commits"] = [c for c in shape["commits"] if c["hash"] not in codes]
+        if cards:
+            shape["cards"] = cards
+    for row in shape.get("rows") or ():
+        cards, codes = _cards_named(
+            cards_of, row["text"], row["full"], row["quote"], row["ask"])
+        row["commits"] = [c for c in row["commits"] if c["hash"] not in codes]
+        if cards:
+            row["cards"] = cards
 
 
 def _name_cards(shape: dict, names: Callable) -> None:

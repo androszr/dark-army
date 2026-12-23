@@ -47,10 +47,12 @@ enum ChatProse {
         return cache
     }()
 
-    /// The message as segments, memoised per `(base, plain, source)`: a
+    /// The message as segments, memoised per `(base, plain, source, names)`: a
     /// settled message is never parsed or styled twice.
-    static func segments(_ source: String, base: CGFloat, plain: Bool) -> [Segment] {
-        let key = ("\(base)|\(plain)|" + source) as NSString
+    static func segments(_ source: String, base: CGFloat, plain: Bool,
+                         names: [CommChat.NameRef] = [],
+                         titles: [String: String] = [:]) -> [Segment] {
+        let key = ("\(base)|\(plain)|\(nameKey(names, titles))|" + source) as NSString
         if let held = memo.object(forKey: key) {
             #if DEBUG
             hits += 1
@@ -60,9 +62,87 @@ enum ChatProse {
         #if DEBUG
         builds += 1
         #endif
-        let built = plain ? plainSegments(source, base: base) : build(source, base: base)
+        var built = plain ? plainSegments(source, base: base) : build(source, base: base)
+        if !names.isEmpty {
+            built = built.map { segment in
+                guard case .text(let text, let codes) = segment,
+                      let mutable = text.mutableCopy() as? NSMutableAttributedString
+                else { return segment }
+                let shifted = applyNames(mutable, codes: codes, plain: plain,
+                                         names: names, titles: titles)
+                return .text(mutable, codes: shifted)
+            }
+        }
         memo.setObject(Box(built), forKey: key)
         return built
+    }
+
+    // MARK: - Names
+
+    static func nameKey(_ names: [CommChat.NameRef], _ titles: [String: String]) -> String {
+        names.map { "\($0.code)=\($0.name)=\($0.id)=\(titles[$0.id] ?? "")" }.joined(separator: ";")
+    }
+
+    /// The names put into one run of text, in place of their codes. Edits are
+    /// applied from the end backwards, so a selection or link range before one
+    /// stays where it was; a fence's range moves with what was cut above it.
+    static func applyNames(_ text: NSMutableAttributedString, codes: [Code], plain: Bool,
+                           names: [CommChat.NameRef], titles: [String: String]) -> [Code] {
+        let ns = text.string as NSString
+        var edits: [CommChat.NameEdit] = []
+        if plain {
+            edits = CommChat.nameEdits(text.string, names: names, titles: titles)
+        } else {
+            ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length),
+                                   options: [.byParagraphs]) { line, range, _, _ in
+                guard let line,
+                      !codes.contains(where: { NSIntersectionRange($0.range, range).length > 0 })
+                else { return }
+                var inline: [NSRange] = []
+                text.enumerateAttribute(.chatCode, in: range) { value, at, _ in
+                    if value != nil {
+                        inline.append(NSRange(location: at.location - range.location, length: at.length))
+                    }
+                }
+                for var edit in CommChat.nameEdits(line, code: inline, names: names, titles: titles) {
+                    edit.location += range.location
+                    edits.append(edit)
+                }
+            }
+        }
+        var moved = codes
+        for edit in edits.reversed() {
+            let range = NSRange(location: edit.location, length: edit.length)
+            var attrs = text.attributes(at: edit.location, effectiveRange: nil)
+            // A name that was a code span reads in the face of the words
+            // beside it.
+            if attrs[.chatCode] != nil {
+                for at in [edit.location - 1, NSMaxRange(range)]
+                where at >= 0 && at < text.length
+                    && text.attribute(.chatCode, at: at, effectiveRange: nil) == nil {
+                    attrs[.font] = text.attribute(.font, at: at, effectiveRange: nil)
+                    break
+                }
+            }
+            attrs[.chatCode] = nil
+            attrs[.backgroundColor] = nil
+            if let url = CommChat.cardLink(edit.cardId) {
+                attrs[.link] = url
+                attrs[.chatCard] = edit.cardId
+                attrs[.foregroundColor] = NSColor(Theme.accent)
+            }
+            text.replaceCharacters(in: range,
+                                   with: NSAttributedString(string: edit.text, attributes: attrs))
+            let delta = (edit.text as NSString).length - edit.length
+            moved = moved.map { code in
+                guard code.range.location > edit.location else { return code }
+                return Code(range: NSRange(location: code.range.location + delta,
+                                           length: code.range.length),
+                            text: code.text, lang: code.lang, block: code.block,
+                            fallback: code.fallback)
+            }
+        }
+        return moved
     }
 
     // MARK: - Faces and colours
@@ -279,6 +359,7 @@ enum ChatProse {
         var attrs = body.attributes(at: body.length - 1, effectiveRange: nil)
         attrs[.link] = nil
         attrs[.backgroundColor] = nil
+        attrs[.chatCode] = nil
         return attrs
     }
 
@@ -301,6 +382,7 @@ enum ChatProse {
                 if intent.contains(.emphasized) { look.italic = true }
                 if intent.contains(.code) {
                     look.mono = true
+                    attrs[.chatCode] = true
                     attrs[.backgroundColor] = NSColor(Theme.muted.opacity(0.18))
                 }
                 if intent.contains(.strikethrough) {
@@ -435,21 +517,28 @@ struct ChatProseView: View, Equatable {
     let selection: CommTranscriptSelection
     var onCopyCode: (() -> Void)? = nil
     var onOpenBanner: ((AgentBanner.Live) -> Void)? = nil
+    /// What the codes stand for, the app's own titles, and a name's press.
+    var names: [CommChat.NameRef] = []
+    var titles: [String: String] = [:]
+    var onOpenCard: ((String) -> Void)? = nil
 
     static func == (a: ChatProseView, b: ChatProseView) -> Bool {
         a.source == b.source && a.base == b.base && a.plain == b.plain
             && a.messageId == b.messageId && a.selection === b.selection
+            && a.names == b.names && a.titles == b.titles
     }
 
     var body: some View {
-        let segments = ChatProse.segments(source, base: base, plain: plain)
+        let segments = ChatProse.segments(source, base: base, plain: plain,
+                                          names: names, titles: titles)
+        let naming = ChatProse.nameKey(names, titles)
         VStack(alignment: .leading, spacing: 7) {
             ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 switch segment {
                 case .text(let text, let codes):
-                    ChatProseRun(key: "\(base)|\(plain)|\(index)|" + source, text: text,
+                    ChatProseRun(key: "\(base)|\(plain)|\(index)|\(naming)|" + source, text: text,
                                  codes: codes, messageId: messageId, selection: selection,
-                                 onCopyCode: onCopyCode)
+                                 onCopyCode: onCopyCode, onOpenCard: onOpenCard)
                 case .wall(_, let banners):
                     AgentBannerWall(banners: banners, base: base, mono: false,
                                     onCopy: onCopyCode, onOpen: onOpenBanner)
@@ -489,6 +578,8 @@ struct ChatProseRun: NSViewRepresentable {
     var onPressing: ((Bool) -> Void)? = nil
     var pressIsLocal = false
     var pressSubject = ""
+    /// A press on a card's name.
+    var onOpenCard: ((String) -> Void)? = nil
 
     /// Widest the chat's column gets; an unproposed width is laid out at it.
     static let widest: CGFloat = 860
@@ -496,6 +587,7 @@ struct ChatProseRun: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var key = ""
+        var onOpenCard: ((String) -> Void)?
         var sizes: [CGFloat: CGSize] = [:]
         #if DEBUG
         /// Layouts this view ran for a size (tests).
@@ -504,7 +596,13 @@ struct ChatProseRun: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
-            // Only a web address opens, whatever the attribute says.
+            // A name Dark Army drew carries its own attribute; otherwise only
+            // a web address opens, whatever the attribute says.
+            if let storage = textView.textStorage, charIndex < storage.length,
+               let card = storage.attribute(.chatCard, at: charIndex, effectiveRange: nil) as? String {
+                onOpenCard?(card)
+                return true
+            }
             if let url, Markdown.isWebLink(url) { ChatProseTextView.open(url) }
             return true
         }
@@ -557,6 +655,7 @@ struct ChatProseRun: NSViewRepresentable {
     }
 
     func updateNSView(_ view: ChatProseTextView, context: Context) {
+        context.coordinator.onOpenCard = onOpenCard
         view.messageId = messageId
         view.selection = selection
         view.onCopyCode = onCopyCode
@@ -577,6 +676,7 @@ struct ChatProseRun: NSViewRepresentable {
 
     @MainActor
     private func apply(to view: ChatProseTextView, context: Context) {
+        context.coordinator.onOpenCard = onOpenCard
         context.coordinator.key = key
         context.coordinator.sizes.removeAll()
         view.messageId = messageId
@@ -989,4 +1089,11 @@ final class ChatProseTextView: NSTextView {
         if menuItem.action == #selector(NSText.copy(_:)), selection?.range != nil { return true }
         return super.validateMenuItem(menuItem)
     }
+}
+
+extension NSAttributedString.Key {
+    /// Inline code as markdown parsed it: a name only replaces the whole span.
+    static let chatCode = NSAttributedString.Key("darkarmy.chat.code")
+    /// The card a drawn name opens; only Dark Army's own names carry it.
+    static let chatCard = NSAttributedString.Key("darkarmy.chat.card")
 }
