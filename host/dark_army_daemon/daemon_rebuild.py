@@ -283,6 +283,11 @@ class StandingRebuildMixin:
                         + chief_rebuild.MIN_BETWEEN_SECONDS))
                 return False, words
             titles = await self._standing_titles(facts["changes"])
+            # The person may have pressed while the facts were read. From
+            # here to the task there is no await: a later press of theirs
+            # finds this one waiting and ends it.
+            if self._standing_app_rebuilding():
+                return False, chief_rebuild.WORDS["busy"]
             now = self._standing_now()
             self._standing_record().update(
                 state="waiting", outcome="", decided_by="chief",
@@ -291,18 +296,20 @@ class StandingRebuildMixin:
                 oldest_at=min(c["at"] for c in facts["changes"]),
                 told=False, line="")
             self._rb_offer = ()
-            await self._standing_save()
-            # The person may have pressed while the facts were read.
-            rebuild = getattr(self, "_rebuild", None) or {}
-            if rebuild.get("rebuilding") or rebuild.get("restarting"):
-                return False, chief_rebuild.WORDS["busy"]
             self._rb_phase = "waiting"
             self._rb_root = facts["root"]
+            # Queued before the task's own writes, so it lands first.
+            self._standing_save()
             self._rb_task = asyncio.ensure_future(
                 self._standing_task(facts["root"]))
         finally:
             self._rb_pressing = False
         return True, chief_rebuild.ACCEPTED
+
+    def _standing_app_rebuilding(self) -> bool:
+        """Whether the app reports a rebuild or a restart under way."""
+        rebuild = getattr(self, "_rebuild", None) or {}
+        return bool(rebuild.get("rebuilding") or rebuild.get("restarting"))
 
     def _standing_cancel(self) -> None:
         task, self._rb_task = self._rb_task, None
@@ -593,6 +600,10 @@ class StandingRebuildMixin:
                         return
                     if answer == "switched_off":
                         await self._standing_off()
+                        return
+                    if answer == "busy" and self._standing_app_rebuilding():
+                        # The person's own press got there first: the record
+                        # is theirs already (`_standing_note_rebuild`).
                         return
                     if answer not in ("typing", "busy"):
                         await self._standing_end(

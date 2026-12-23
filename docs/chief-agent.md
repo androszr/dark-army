@@ -678,7 +678,7 @@ build, touching a path the app is made of (`chief_rebuild.APP_PATHS`: host
 packages and packaging, `panel/`, the portraits, `close-out.sh`). `docs/`,
 tests, plans and `ios/` do not count.
 
-**The offer.** A merge marks the facts stale. Once none has landed for ten
+**The offer.** A merge, a card's or a branch with no card, marks the facts stale. Once none has landed for ten
 minutes (thirty at the latest) the daemon reads git and, when nothing refuses,
 tells him one `⟳` line, once per tip of main, counted as told only when a
 briefing carrying it is delivered; until then it is kept and said again. He decides, and hands a Lead
