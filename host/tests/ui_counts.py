@@ -121,7 +121,9 @@ HELP_SITES = {
 #: (ScoutingScreen, 16 Dec 2026); -3 ConversationScreen's fetching line,
 #: catching-up caret and "now doing" line, which left with the agent chat
 #: becoming `CommChatView` (20 Dec 2026).
-CHATTER_CALL_SITES = {"panel": 10, "phone": 43}
+#: phone 43 to 40 (23 Dec 2026, the redesign's step 3): the Dashboard's
+#: typed line, Needs you's and the usage sheet's left with the new pages.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 40}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -158,7 +160,7 @@ PHONE_NAVIGATION_TITLES = {
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
     '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"needs you"', '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"', '"fleet"'}
+    '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"', '"fleet"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced
