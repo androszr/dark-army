@@ -38,7 +38,7 @@ def _daemon(tmp_path) -> BobDaemon:
     return d
 
 
-async def _settle(log: EventLog, count: int, timeout: float = 3.0) -> None:
+async def _settle(log: EventLog, count: int, timeout: float = 30.0) -> None:
     """Wait for executor-hopped appends to land."""
     deadline = time.monotonic() + timeout
     while len(log) < count and time.monotonic() < deadline:

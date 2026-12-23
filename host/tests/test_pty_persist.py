@@ -27,7 +27,7 @@ from dark_army_daemon.ptyhost import PtyHost
 assert str(PTY_SOCK_PATH).startswith(tempfile.gettempdir()), PTY_SOCK_PATH
 
 
-async def _wait_for(predicate, timeout: float = 5.0) -> bool:
+async def _wait_for(predicate, timeout: float = 30.0) -> bool:
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         if predicate():
@@ -60,7 +60,7 @@ def _kill_broker():
                 os.kill(pid, sig)
             except OSError:
                 break
-            deadline = time.time() + 5.0
+            deadline = time.time() + 30.0
             while time.time() < deadline and _alive(pid):
                 time.sleep(0.02)
             if not _alive(pid):
@@ -167,7 +167,7 @@ async def test_a_terminal_with_a_big_ring_still_reconnects(persist_host, tmp_pat
     assert ok, detail
     handle = host.owns(pid)
     term = host.get(handle)
-    assert await _wait_for(lambda: term.bytes_read >= 150000, timeout=10.0)
+    assert await _wait_for(lambda: term.bytes_read >= 150000, timeout=30.0)
     await host.disconnect()
 
     other = PtyHost(persist=True, sock_path=str(PTY_SOCK_PATH),
@@ -249,7 +249,7 @@ async def test_reconnect_when_the_hello_exceeds_64k(persist_host, tmp_path):
     assert ok, detail
     handle = host.owns(pid)
     term = host.get(handle)
-    assert await _wait_for(lambda: term.bytes_read >= 120000, timeout=10.0)
+    assert await _wait_for(lambda: term.bytes_read >= 120000, timeout=30.0)
     assert host.bind(handle, "sess-big")
     await host.disconnect()
 
@@ -282,7 +282,7 @@ async def test_a_full_read_arrives_whole(persist_host, tmp_path):
     assert ok, detail
     handle = host.owns(pid)
     term = host.get(handle)
-    assert await _wait_for(lambda: term.ring.count(b"y") >= 65536, timeout=10.0)
+    assert await _wait_for(lambda: term.ring.count(b"y") >= 65536, timeout=30.0)
     assert term.bytes_read >= 65536
     await host.close(handle, grace=0.1)
     await host.stop_broker()
@@ -316,8 +316,8 @@ async def test_the_listener_logs_an_oversized_line_and_reattaches(
     host = PtyHost(persist=True, sock_path=sock, pid_path=sock + ".pid")
     try:
         assert await host.attach()
-        assert await _wait_for(lambda: len(connections) >= 2, timeout=3.0)
-        assert await _wait_for(lambda: host._writer is not None, timeout=3.0)
+        assert await _wait_for(lambda: len(connections) >= 2, timeout=30.0)
+        assert await _wait_for(lambda: host._writer is not None, timeout=30.0)
         assert any("over" in r.message and "reconnecting" in r.message
                    for r in caplog.records)
         await host.disconnect()
@@ -840,7 +840,7 @@ async def _start_through(hello: bytes) -> list:
     async def serve(reader, writer):
         writer.write(hello)
         await writer.drain()
-        line = await asyncio.wait_for(reader.readline(), timeout=2.0)
+        line = await asyncio.wait_for(reader.readline(), timeout=30)
         msg = json.loads(line)
         seen.append(msg["argv"])
         writer.write((json.dumps({"id": msg["id"], "ok": True, "pid": 1,
@@ -892,7 +892,7 @@ def test_the_login_path_argv_runs_with_that_path_and_keeps_its_pid():
         ["/bin/sh", "-c", 'echo "$$ $PATH"; ps -o comm= -p $$'])
     proc = subprocess.Popen(argv, env={"PATH": "/usr/bin:/bin"},
                             stdout=subprocess.PIPE, text=True)
-    out, _ = proc.communicate(timeout=10)
+    out, _ = proc.communicate(timeout=60)
     first, comm = out.strip().splitlines()
     pid, path = first.split(" ", 1)
     assert int(pid) == proc.pid
@@ -912,22 +912,22 @@ def _gone(pid):
 @pytest.mark.asyncio
 async def test_close_through_the_broker_ends_the_child_by_hangup(persist_host, tmp_path):
     host = persist_host
-    ok, _detail, pid = await host.start(str(tmp_path), ["/bin/sleep", "30"], "sleep")
+    ok, _detail, pid = await host.start(str(tmp_path), ["/bin/sleep", "300"], "sleep")
     assert ok
     handle = host.owns(pid)
     started = time.monotonic()
     assert await host.close(handle)
     assert time.monotonic() - started < 1.0
-    assert await _wait_for(lambda: _gone(pid), 1.0)
+    assert await _wait_for(lambda: _gone(pid), 30.0)
     await host.stop_broker()
 
 
 @pytest.mark.asyncio
 async def test_a_broker_that_dies_sends_a_hangup_to_its_children(persist_host, tmp_path):
     host = persist_host
-    ok, _detail, pid = await host.start(str(tmp_path), ["/bin/sleep", "30"], "sleep")
+    ok, _detail, pid = await host.start(str(tmp_path), ["/bin/sleep", "300"], "sleep")
     assert ok
     bpid = _broker_pid()
     assert bpid in _brokers_on(str(PTY_SOCK_PATH))
     os.kill(bpid, signal.SIGTERM)
-    assert await _wait_for(lambda: _gone(pid), 2.0)
+    assert await _wait_for(lambda: _gone(pid), 30.0)

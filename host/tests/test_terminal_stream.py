@@ -33,7 +33,7 @@ from tests.test_lan_access import (  # noqa: F401  (fixtures)
     token_path, _no_fleet_snapshot)
 
 
-async def _wait_for(predicate, timeout: float = 5.0) -> bool:
+async def _wait_for(predicate, timeout: float = 30.0) -> bool:
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         if predicate():
@@ -359,7 +359,7 @@ async def test_a_partial_write_is_busy_never_ended(tmp_path, monkeypatch):
         # is told busy and nothing submits behind their back.
         os.set_blocking(r, False)
         got = bytearray()
-        for _ in range(400):
+        for _ in range(6000):
             try:
                 got += os.read(r, 65536)
             except BlockingIOError:

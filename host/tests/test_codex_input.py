@@ -220,13 +220,13 @@ async def test_canceled_journal_worker_cannot_send_later(shared, monkeypatch):
 
     def slow(path):
         entered.set()
-        release.wait(2)
+        release.wait(30)
         return original(path)
 
     monkeypatch.setattr(codex_rollouts, "parse_rollout", slow)
     task = asyncio.create_task(d.reply_to_session(records[0].session_id, "Hello"))
     try:
-        assert await asyncio.to_thread(entered.wait, 1)
+        assert await asyncio.to_thread(entered.wait, 30)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

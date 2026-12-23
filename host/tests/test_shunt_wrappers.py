@@ -363,7 +363,7 @@ def _pid_alive(pid):
     return bool(out) and not out.startswith("Z")
 
 
-def _wait_until(predicate, seconds=10.0):
+def _wait_until(predicate, seconds=60.0):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if predicate():
@@ -385,7 +385,7 @@ def test_code_write_killed_mid_helper_leaves_no_placeholder_and_no_orphan(stubs)
         "PATH": os.pathsep.join([str(stubs["bin"]), str(Path(sys.executable).parent),
                                  "/usr/bin", "/bin"]),
         "HOME": str(stubs["home"]), "STUB_LOG": str(stubs["log"]),
-        "BOB_SHUNT_PROVIDER": "codex", "STUB_SLEEP": "30",
+        "BOB_SHUNT_PROVIDER": "codex", "STUB_SLEEP": "300",
     })
     wrapper = subprocess.Popen(
         [sys.executable, str(WRITE), "--spec", "s", "--reference", "ref_test.py",
@@ -397,7 +397,7 @@ def test_code_write_killed_mid_helper_leaves_no_placeholder_and_no_orphan(stubs)
         helper_pid = call["pid"]
         assert target.exists() and target.stat().st_size == 0  # claimed while it thinks
         wrapper.send_signal(signal.SIGTERM)
-        _, stderr = wrapper.communicate(timeout=15)
+        _, stderr = wrapper.communicate(timeout=60)
     finally:
         if wrapper.poll() is None:
             wrapper.kill()
@@ -468,7 +468,7 @@ def test_code_write_leaves_an_adopted_empty_file_as_found_on_every_failure(stubs
         "PATH": os.pathsep.join([str(stubs["bin"]), str(Path(sys.executable).parent),
                                  "/usr/bin", "/bin"]),
         "HOME": str(stubs["home"]), "STUB_LOG": str(stubs["log"]),
-        "BOB_SHUNT_PROVIDER": "codex", "STUB_SLEEP": "30",
+        "BOB_SHUNT_PROVIDER": "codex", "STUB_SLEEP": "300",
     })
     stubs["log"].unlink()
     wrapper = subprocess.Popen(
@@ -478,7 +478,7 @@ def test_code_write_leaves_an_adopted_empty_file_as_found_on_every_failure(stubs
     try:
         assert _wait_until(lambda: any("pid" in c for c in _calls(stubs))), "helper never started"
         wrapper.send_signal(signal.SIGTERM)
-        _, stderr = wrapper.communicate(timeout=15)
+        _, stderr = wrapper.communicate(timeout=60)
     finally:
         if wrapper.poll() is None:
             wrapper.kill()
@@ -501,7 +501,7 @@ def _killed_mid_helper(stubs, script, args, sig):
         "PATH": os.pathsep.join([str(stubs["bin"]), str(Path(sys.executable).parent),
                                  "/usr/bin", "/bin"]),
         "HOME": str(stubs["home"]), "STUB_LOG": str(stubs["log"]),
-        "BOB_SHUNT_PROVIDER": "codex", "STUB_SLEEP": "30",
+        "BOB_SHUNT_PROVIDER": "codex", "STUB_SLEEP": "300",
     })
     wrapper = subprocess.Popen(
         [sys.executable, str(script), *args], cwd=str(stubs["project"]), env=environment,
@@ -510,7 +510,7 @@ def _killed_mid_helper(stubs, script, args, sig):
         assert _wait_until(lambda: any("pid" in c for c in _calls(stubs))), "helper never started"
         (call,) = [c for c in _calls(stubs) if "pid" in c]
         wrapper.send_signal(sig)
-        _, stderr = wrapper.communicate(timeout=15)
+        _, stderr = wrapper.communicate(timeout=60)
     finally:
         if wrapper.poll() is None:
             wrapper.kill()

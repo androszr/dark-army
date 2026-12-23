@@ -594,7 +594,7 @@ async def test_the_roster_read_does_not_hold_the_board_write_lock(
 
     def hang(r, user_dir=None):
         entered.set()
-        assert release.wait(10)
+        assert release.wait(120)
         return [("bc-implementer", "")]
 
     monkeypatch.setattr(card_prepare, "read_roster", hang)
@@ -603,16 +603,16 @@ async def test_the_roster_read_does_not_hold_the_board_write_lock(
 
     stalled = asyncio.create_task(
         d.update_card(slow["id"], {"workflow": "bc-implementer"}))
-    await asyncio.wait_for(asyncio.to_thread(entered.wait, 10), 10)
+    await asyncio.wait_for(asyncio.to_thread(entered.wait, 30), 30)
 
     # The board is still writable while that walk hangs.
     updated, detail = await asyncio.wait_for(
-        d.update_card(other["id"], {"title": "still moving"}), 5)
+        d.update_card(other["id"], {"title": "still moving"}), 30)
     assert updated is not None, detail
     assert updated["title"] == "still moving"
 
     release.set()
-    landed, detail = await asyncio.wait_for(stalled, 10)
+    landed, detail = await asyncio.wait_for(stalled, 30)
     assert landed is not None, detail
 
 

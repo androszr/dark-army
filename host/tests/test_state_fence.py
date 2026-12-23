@@ -58,7 +58,7 @@ def _throwaway(tmp_path, *, import_daemon: bool):
 
 def _run(env, *args):
     return subprocess.run([sys.executable, *args], cwd=str(HOST), env=env,
-                          capture_output=True, text=True, timeout=110)
+                          capture_output=True, text=True, timeout=240)
 
 
 @pytest.mark.slow

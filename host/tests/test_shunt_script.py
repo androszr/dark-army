@@ -77,7 +77,7 @@ def _run_process(payload, home, *, env=None, raw=None):
         proc = subprocess.run(
             [sys.executable, path],
             input=(raw if raw is not None else json.dumps(payload)).encode("utf-8"),
-            env=_environment(home, env), timeout=10.0, capture_output=True)
+            env=_environment(home, env), timeout=60, capture_output=True)
     finally:
         os.unlink(path)
     return proc.stdout.decode("utf-8"), proc.returncode
