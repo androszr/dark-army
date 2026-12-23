@@ -806,6 +806,12 @@ PROJECT_BUSY_REFUSAL = "another card in this project is already starting"
 WORKTREE_PREPARING_REFUSAL = ("Dark Army is still preparing this card's own "
                               "branch and folder — it starts by itself when "
                               "that is done")
+#: A live session is still working in the card's own folder, so a second one
+#: may not be opened there. Deliberately **not** in `_TRANSIENT_REFUSALS`: a
+#: stray terminal can sit idle in the folder for good, and holding the queue
+#: would park the card silently behind a terminal nobody looks at.
+FOLDER_OCCUPIED_REFUSAL = ("A session is still open in this card's folder — "
+                           "close it, then start the card again.")
 _TRANSIENT_REFUSALS = frozenset(
     {COOLDOWN_REFUSAL, MACHINE_BUSY_REFUSAL, PROJECT_BUSY_REFUSAL,
      WORKTREE_PREPARING_REFUSAL})
@@ -2242,9 +2248,27 @@ REVIEW_TEST_ORDERS = (
     "too. ")
 
 
+#: In place of `REVIEW_TEST_ORDERS` where Dark Army itself runs the whole
+#: host suite on the merge commit (`tools/landing_check.py`, Dark Army's own
+#: checkout): the review runs only what its change touches.
+LANDING_TEST_ORDERS = (
+    "Tests: never run the whole host suite, in any round — Dark Army runs it "
+    "on the merge commit itself before anything lands. While you fix, run "
+    "only the test files that cover the fix. When every fix and every new "
+    "test is committed, write `git merge-base main HEAD` to "
+    "`pre-ship-head.txt` in your session's scratch folder, run "
+    "`python3 tools/touched_tests.py --root . --scratch <that folder>` and "
+    "run the files it picks; when it says full, run the guard set (the same "
+    "command with `--guard`) and the changed test files instead. When the "
+    "change touches panel/ or ios/, run that app's suite as CLAUDE.md writes "
+    "it. Anything you commit after that makes the run stale: run it again. "
+    "A test you could not run is a STOP. ")
+
+
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
                         worktree: str, retry_note: str = "",
-                        plan_rubric=None) -> str:
+                        plan_rubric=None, landing_runs_all: bool = False,
+                        red_note: str = "") -> str:
     """The prompt the Review & merge helper opens with: the main line brought
     into the card branch first (so the review judges what will land and the
     merge that follows a SHIP has nothing left to conflict on), the review
@@ -2256,7 +2280,11 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     round said SHIP and the main line moved before the merge landed. That
     round's orders are narrower — bring the main line in, repair what the
     meeting broke, re-check only that. Both rounds order the rubric block
-    under the verdict (`rubric_orders`, with what `plan_rubric` proposed)."""
+    under the verdict (`rubric_orders`, with what `plan_rubric` proposed).
+
+    `landing_runs_all` puts `LANDING_TEST_ORDERS` in place of
+    `REVIEW_TEST_ORDERS`; `red_note`, when given, is the check that failed on
+    the merge commit of an earlier SHIP, for this round to repair."""
     card = card or {}
     title = str(card.get("title") or "").strip()
     parts = [REVIEW_MERGE_PREAMBLE.rstrip(), ""]
@@ -2274,7 +2302,7 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     answer = (
         "Commit the fixes on the card branch with real messages and leave "
         "the folder clean. "
-        + REVIEW_TEST_ORDERS +
+        + (LANDING_TEST_ORDERS if landing_runs_all else REVIEW_TEST_ORDERS) +
         "When the project's packages are missing from this folder, restore them "
         "first, exactly as its lockfile pins them — `pnpm install "
         "--frozen-lockfile`, `npm ci`, `uv sync --frozen` or the project's "
@@ -2287,7 +2315,16 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "pass, ready to merge) or `VERDICT: STOP — <the reason in a few "
         "words>`, then a short account of the findings and the fixes. "
         + rubric_orders(plan_rubric))
-    if retry_note:
+    if red_note:
+        parts.append(
+            "This branch was already reviewed and said SHIP, but "
+            f"{red_note.strip()}")
+        parts.append("")
+        parts.append(
+            "Orders: " + bring_in + "Then read that log, find why the check "
+            f"failed and fix it on the card branch ({branch}) in this folder, "
+            "with any BLOCK or FIX finding in what you changed. " + answer)
+    elif retry_note:
         parts.append(
             "This branch was already reviewed and said SHIP, but the main "
             f"line moved before it could land: {retry_note.strip()}")

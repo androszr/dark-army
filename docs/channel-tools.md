@@ -369,7 +369,10 @@ they did not have:
   `chief.OPTION_CHARS`); a longer one is refused by number, never cut by the
   channel. `queue_ask` also takes
   `ready` (`design`, `plan`, `merge`), `link` (https) and `card_id` for
-  something finished that waits on the person's pick, accepted once.
+  something finished that waits on the person's pick, accepted once. A ready
+  `merge` also needs `persons_word` (at most 300): the person's words for
+  asking to see that card first; whether to merge is otherwise the Chief
+  Agent's, and a question asking it is refused.
   `delegate` also takes `answers_question` (a queued question's first words):
   the message carries the person's answer and that one item leaves; no match
   sends nothing. `cards` (required: ids, `[]` for none) names what the Lead

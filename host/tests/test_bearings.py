@@ -488,6 +488,17 @@ def test_underway_words_unchanged_by_the_refactor():
     ]
 
 
+def test_a_mergeable_card_is_under_way_while_the_chief_runs():
+    card = {"id": "m", "title": "Card m", "column_name": "done",
+            "closed_by": "s", "review_merge_offered": True}
+    his = _compose(cards=[card], chief_on=True)["sections"]
+    assert [i["kind"] for s in his if s["key"] == "underway"
+            for i in s["items"]] == ["merging"]
+    theirs = _compose(cards=[card])["sections"]
+    assert [i["kind"] for s in theirs if s["key"] == "needs_your_call"
+            for i in s["items"]] == ["awaiting_review"]
+
+
 def test_the_number_of_decisions_sits_under_the_tally():
     from dark_army_daemon import chief
     ask = {"id": "a", "who": "Chief Agent", "question": "Merge?",
