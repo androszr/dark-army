@@ -8,8 +8,8 @@ the app leaves the foreground.
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -78,13 +78,44 @@ def _picture_tool():
     return module
 
 
-@pytest.mark.parametrize("state, refused", [("Booted", True), ("Shutdown", False)])
-def test_the_picture_tool_refuses_a_booted_simulator(monkeypatch, state, refused):
+def _argv(tmp_path):
+    return ["--device", "iPhone 17", "--derived-data", str(tmp_path / "derived"),
+            "--drawings", str(tmp_path / "drawings"), "--out", str(tmp_path / "out")]
+
+
+def test_the_picture_tool_asks_the_helper_for_a_phone_of_its_own(
+        monkeypatch, tmp_path):
     tool = _picture_tool()
-    listing = {"devices": {"iOS": [{"name": "iPhone 17", "udid": "u1", "state": state}]}}
-    monkeypatch.setattr(tool, "read", lambda *args: json.dumps(listing))
-    if refused:
-        with pytest.raises(SystemExit, match="already booted"):
-            tool.find_device("iPhone 17")
-    else:
-        assert tool.find_device("iPhone 17")["udid"] == "u1"
+    monkeypatch.delenv("DARK_ARMY_SIMULATOR_OWN", raising=False)
+    asked = []
+
+    def fake(argv, **kwargs):
+        asked.append(argv)
+        return subprocess.CompletedProcess(argv, 7)
+
+    monkeypatch.setattr(tool.subprocess, "run", fake)
+    assert tool.main(_argv(tmp_path)) == 7
+    [argv] = asked
+    assert argv[:2] == ["bash", str(ROOT / ".claude/skills/buildidea/gate.sh")]
+    assert argv[2:6] == ["simulator-own", "--like", "iPhone 17", "--"]
+    assert argv[-len(_argv(tmp_path)):] == _argv(tmp_path)
+    assert argv[-len(_argv(tmp_path)) - 1].endswith("phone_look_pictures.py")
+
+
+def test_the_picture_tool_uses_the_phone_it_was_given(monkeypatch, tmp_path):
+    tool = _picture_tool()
+    monkeypatch.setenv("DARK_ARMY_SIMULATOR_OWN", "OWN-9")
+    ran = []
+
+    def fake(argv, **kwargs):
+        ran.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, stdout="large\n")
+
+    monkeypatch.setattr(tool.subprocess, "run", fake)
+    assert tool.main(_argv(tmp_path)[2:]) == 0
+    tests = [a for a in ran if "test-without-building" in a]
+    assert len(tests) == len(tool.VARIANTS)
+    assert all("platform=iOS Simulator,id=OWN-9" in a for a in tests)
+    words = [w for a in ran for w in a]
+    for verb in ("boot", "bootstatus", "shutdown", "create", "delete"):
+        assert verb not in words, verb
