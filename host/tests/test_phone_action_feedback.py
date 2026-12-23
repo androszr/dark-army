@@ -520,7 +520,7 @@ def test_the_outbox_sweep_is_observable():
     assert _read(OUTBOX).count("@Published private(set) var syncing") == 1
     board = _read(BOARD_VIEW)
     assert board.count("sending: outbox.syncing") == 1
-    row = board[board.index("private struct OutboxRow"):]
+    row = board[board.index("struct OutboxRow"):]
     assert "SENDING…" in row
     assert row.count(".disabled(sending)") == 2, (
         "RETRY and its conflicting sibling REMOVE must both dim")

@@ -38,11 +38,6 @@ struct ProfileView: View {
     /// draws from this rather than asking the Keychain on every redraw.
     @State private var keySuffix = AnthropicKeyStore.suffix
     @State private var replacingKey = false
-    /// The receipt id whose RETRY is out. Keyed on the id *pressed* and
-    /// cleared unconditionally, never compared against the ledger
-    /// afterwards: `retryReceipt` mints a fresh id, so the row's identity
-    /// changes on completion and a lookup would never match.
-    @State private var retryingReceipt = ""
     /// The bot's two positions as the menus hold them, seeded from the
     /// Mac's published grant and re-seeded whenever it moves, so a change
     /// made at the desk wins. A differing choice is what posts.
@@ -459,22 +454,8 @@ struct ProfileView: View {
             .profileRow()
     }
 
-    /// **QUEUE** — every press in play or stuck, **oldest first** so the
-    /// order the presses will go in can be read, plus a refusal the person
-    /// read while it is fresh (`ReceiptLedger.queueRows`).
-    ///
-    /// Absent at zero, `RecentlyView`'s rule: a section that is always there
-    /// saying nothing is noise. A `stuck` press **stays listed** — that is
-    /// the whole point of the state, and the thing this section exists to
-    /// stop being a control that quietly stopped looking busy.
-    ///
-    /// Each row leads with its status word — QUEUED, SENDING…, SENT, LANDING,
-    /// REFUSED, STUCK; the word is the signal, the amber on a refusal never
-    /// the only one — then says the Mac's own words wherever it has spoken,
-    /// and offers exactly two presses: RETRY, which resets the backoff and
-    /// mints a fresh one-time mark (a no-op on a press still queued, which
-    /// will go in turn anyway), and DISCARD, which forgets the record and
-    /// sends nothing. Neither shows anything of the pairing itself.
+    /// The queue under its own header, absent at zero (`RecentlyView`'s
+    /// rule: a section that is always there saying nothing is noise).
     @ViewBuilder
     private var pendingSection: some View {
         let rows = receipts.queueRows
@@ -482,6 +463,94 @@ struct ProfileView: View {
             PhoneSectionHeader(title: "QUEUE (\(rows.count))")
                 .accessibilityLabel("PENDING (\(rows.count)) — the queue, oldest first")
                 .profileRow()
+            PressQueueRows(client: client, receipts: receipts)
+        }
+    }
+
+    private func row(label: String, value: String, faint: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(Theme.mono(12))
+                .foregroundStyle(faint ? Theme.dim : Theme.phosphor)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+    }
+
+    /// "last heard Ns ago", ticking on the phone's own clock. Only this text
+    /// sits inside the `TimelineView`, so the tick redraws nothing else —
+    /// `StaleBanner`'s rule, the one clock the design system allows.
+    private func lastHeardRow(_ heard: Date) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("last heard")
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text("\(max(0, Int(context.date.timeIntervalSince(heard))))s ago")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.phosphor)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        // The label and its ticking figure are one reading, not two.
+        .accessibilityElement(children: .combine)
+    }
+
+    private var forgetButton: some View {
+        DecryptButton("Forget this Mac") {
+            confirmingForget = true
+        }
+        .accessibilityHint("Asks first; the phone then has to be paired again")
+        .buttonStyle(AlarmOutline(color: Theme.alarm))
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.top, 24)
+        .padding(.bottom, 14)
+    }
+}
+
+/// **QUEUE** — every press in play or stuck, **oldest first** so the
+/// order the presses will go in can be read, plus a refusal the person
+/// read while it is fresh (`ReceiptLedger.queueRows`).
+///
+/// Absent at zero, `RecentlyView`'s rule: a section that is always there
+/// saying nothing is noise. A `stuck` press **stays listed** — that is
+/// the whole point of the state, and the thing this section exists to
+/// stop being a control that quietly stopped looking busy.
+///
+/// Each row leads with its status word — QUEUED, SENDING…, SENT, LANDING,
+/// REFUSED, STUCK; the word is the signal, the amber on a refusal never
+/// the only one — then says the Mac's own words wherever it has spoken,
+/// and offers exactly two presses: RETRY, which resets the backoff and
+/// mints a fresh one-time mark (a no-op on a press still queued, which
+/// will go in turn anyway), and DISCARD, which forgets the record and
+/// sends nothing. Neither shows anything of the pairing itself.
+struct PressQueueRows: View {
+    let client: PhoneClient
+    @ObservedObject var receipts: ReceiptLedger
+    /// The ground a row stands on: the Profile list's canvas, or the
+    /// not-sent sheet's own.
+    var rowGround: Color = Theme.bg
+    /// The receipt id whose RETRY is out. Keyed on the id *pressed* and
+    /// cleared unconditionally, never compared against the ledger
+    /// afterwards: `retryReceipt` mints a fresh id, so the row's identity
+    /// changes on completion and a lookup would never match.
+    @State private var retryingReceipt = ""
+
+    var body: some View {
+        let rows = receipts.queueRows
             ForEach(rows) { receipt in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
@@ -552,73 +621,19 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
-                .profileRow()
+                .profileRow(rowGround)
             }
-        }
-    }
-
-    private func row(label: String, value: String, faint: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label)
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(Theme.mono(12))
-                .foregroundStyle(faint ? Theme.dim : Theme.phosphor)
-                .multilineTextAlignment(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
-                .monospacedDigit()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-    }
-
-    /// "last heard Ns ago", ticking on the phone's own clock. Only this text
-    /// sits inside the `TimelineView`, so the tick redraws nothing else —
-    /// `StaleBanner`'s rule, the one clock the design system allows.
-    private func lastHeardRow(_ heard: Date) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("last heard")
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("\(max(0, Int(context.date.timeIntervalSince(heard))))s ago")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.phosphor)
-                    .monospacedDigit()
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        // The label and its ticking figure are one reading, not two.
-        .accessibilityElement(children: .combine)
-    }
-
-    private var forgetButton: some View {
-        DecryptButton("Forget this Mac") {
-            confirmingForget = true
-        }
-        .accessibilityHint("Asks first; the phone then has to be paired again")
-        .buttonStyle(AlarmOutline(color: Theme.alarm))
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 14)
-        .padding(.top, 24)
-        .padding(.bottom, 14)
     }
 }
 
 private extension View {
     /// `UsageView`'s row dressing: no insets, no separator, the theme's own
     /// background.
-    func profileRow() -> some View {
+    func profileRow(_ ground: Color = Theme.bg) -> some View {
         self
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
-            .listRowBackground(Theme.bg)
+            .listRowBackground(ground)
     }
 }
 

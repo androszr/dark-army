@@ -182,6 +182,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The one reused Hard rules window (`HardRulesWindow.swift`), opened by
     /// Settings' rows and by `requestHardRules` through `.panelOpenHardRules`.
     var hardRulesWindow: HardRulesWindowController!
+    /// The one reused New look window (`NewLookWindow.swift`), opened from
+    /// Settings, General. It shows made-up data, so it joins no SSE gate.
+    var newLookWindow: NewLookWindowController!
     /// The scaled AppKit host wrapping the SwiftUI tree. The window's
     /// `contentView`; its `factor` is the panel's size dial.
     private var scaleHost: ScaleHostView!
@@ -362,6 +365,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hardRulesWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
         settingsWindow.actions.onHardRules = { [weak self] root, via in
             self?.hardRulesWindow.present(root: root, via: via)
+        }
+        newLookWindow = NewLookWindowController(client: client)
+        newLookWindow.screenHint = { [weak self] in self?.panel?.screen }
+        newLookWindow.setAlwaysDark = { [weak self] value in
+            self?.settingsWindow.actions.sendToggle(action: "set_always_dark", wanted: value)
+        }
+        settingsWindow.actions.onNewLook = { [weak self] in
+            self?.newLookWindow.present()
         }
         applyScale(PanelScale.defaultPercent)
 
@@ -660,6 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         manualChecksWindow?.applyScale(percent)
         accessLogWindow?.applyScale(percent)
         hardRulesWindow?.applyScale(percent)
+        newLookWindow?.applyScale(percent)
     }
 
     /// Put the window away without ending anything. `yield` is false only on
@@ -700,6 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         manualChecksWindow?.forceClose()
         accessLogWindow?.forceClose()
         hardRulesWindow?.forceClose()
+        newLookWindow?.forceClose()
         // Never the app-wide hide here: on a `.regular` app it takes every
         // window down, including the card window this path already closed.
         yieldActivation(toRemembered: yieldToRemembered)
@@ -759,6 +772,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         manualChecksWindow?.forceClose()
         accessLogWindow?.forceClose()
         hardRulesWindow?.forceClose()
+        newLookWindow?.forceClose()
         client.visible = false
         client.boardOpen = false
         yieldActivation(toRemembered: true)

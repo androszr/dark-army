@@ -333,8 +333,9 @@ final class CommPlaceKeeper {
     private var shape = Shape()
     private var correcting = false
     /// A reader the geometry says has reached the end, to be asked again
-    /// once the place is put back (`whenSettled`).
-    private var arrival: (() -> Void)?
+    /// once the place is put back, with the sizes that were read from
+    /// (`whenSettled`).
+    private var arrival: (content: CGFloat, frame: CGFloat, then: () -> Void)?
     /// What the last capture saw: at the bottom an idle turn with nothing
     /// moved does no work.
     private var seen: [CGFloat] = []
@@ -370,6 +371,7 @@ final class CommPlaceKeeper {
         commitWatch = nil
         scroll = nil
         held = []
+        arrival = nil
     }
 
     /// Forget the place: the pane is about to scroll on purpose.
@@ -380,25 +382,34 @@ final class CommPlaceKeeper {
 
     /// The geometry says a reader who was not following has reached the
     /// end. It is read before the place is put back, so content folding
-    /// above them reads the same: `arrived` runs after the next settle, and
-    /// only if the end is still within reach.
-    func whenSettled(_ arrived: @escaping () -> Void) {
-        arrival = arrived
+    /// above them reads the same: `arrived` runs after a settle, and only if
+    /// the end is still within reach. `content` and `frame` are the heights
+    /// that geometry was read with. The scroll view can take them after the
+    /// next settle, so the arrival waits until it has them; it is dropped
+    /// when it has them and the end is out of reach, when the reader
+    /// scrolls, and by `release`.
+    func whenSettled(content: CGFloat, frame: CGFloat, _ arrived: @escaping () -> Void) {
+        arrival = (content, frame, arrived)
         // A turn of the run loop, in case this one has already settled.
         DispatchQueue.main.async {}
     }
 
     private func scrolled() {
         guard !correcting, measure() == shape else { return }
+        arrival = nil
         capture()
     }
 
     private func confirmArrival() {
-        guard let arrived = arrival, let scroll, let document = scroll.documentView else { return }
-        arrival = nil
+        guard let waiting = arrival, let scroll, let document = scroll.documentView else { return }
         let clip = scroll.contentView.bounds
-        guard document.frame.height - clip.maxY <= CommChat.bottomSlack else { return }
-        DispatchQueue.main.async { arrived() }
+        if document.frame.height - clip.maxY <= CommChat.bottomSlack {
+            arrival = nil
+            DispatchQueue.main.async { waiting.then() }
+        } else if abs(document.frame.height - waiting.content) < 1,
+                  abs(clip.height - waiting.frame) < 1 {
+            arrival = nil
+        }
     }
 
     private func settle() {
@@ -552,7 +563,7 @@ struct CommFollowsBottom: ViewModifier {
                     follow()
                 case .reader(let bottom):
                     if bottom, !atBottom {
-                        keeper.whenSettled {
+                        keeper.whenSettled(content: new.height, frame: new.frame) {
                             atBottom = true
                             if unseen != 0 { unseen = 0 }
                         }
