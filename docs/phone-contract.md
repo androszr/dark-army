@@ -1356,6 +1356,9 @@ of its own above the chat); a permission or the keyboard no longer scrolls, and 
 over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
 (`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
 reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
+On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
+a lazy column guesses the height of unbuilt rows and can leave the chat empty;
+iOS 17 keeps the lazy one.
 
 The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
 also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
@@ -1422,6 +1425,18 @@ sentence. `CommRules` is byte-pinned to the panel's copy
 (`test_comm_rules.py`).
 
 **Lead Agents' helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
+
+**Codes read as names in the phone's chat** (23 Dec 2026). A turn may carry
+`names` and a card shape `cards`; both are optional on the wire and in the
+phone's kept copy (turns held from before have none and draw as sent). The rule
+is `CommChat`'s, shared with the Mac (`docs/comm-composer.md`, *Names instead
+of codes*). The names pass both sealed doors: a code already in the text, a
+kind, a card id and a name, which is a card's title, a plan's words, a commit's
+first line or an agent's tab name; never a path, session id, key or token. A
+press on a card's name or button opens the card from the board the phone holds,
+else reads it from the Mac (an older finished card); when neither has it the
+chat says the card could not be read. Raw, Copy and everything sent use the
+words as sent.
 
 ## The phone does what the Mac does: six verbs, one marker
 
@@ -1950,7 +1965,10 @@ closed pair in `PushRoute`) goes through `PhoneRouter.open` as
 **A buzz about one agent may wear that agent's portrait.** The notification
 service extension (`ios/BobPhoneNotification`) wakes only when the payload
 carries `mutable-content`. It reads `userInfo["face"]` and loads one
-portrait from the appex's own `portraits` folder. When the signed
+portrait from the appex's own bundle, from the folder `FaceFile`
+(`ios/Shared/FaceFile.swift`) names: `portraits` for the roster, `brand` for
+the Lead Agents and the Chief Agent. The app, the widget and the Lock Screen
+card read the same rule. When the signed
 entitlements include the communication capability it builds an
 `INSendMessageIntent` and applies `updating(from:)`, then writes the
 original title, subtitle and body back if those three were rewritten, so

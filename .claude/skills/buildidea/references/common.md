@@ -69,29 +69,18 @@ it suggests an area without changing a person's existing card selection.
 
 ## What every agent reads, and how much
 
-`CLAUDE.md` and `AGENTS.md` are the compact root contract and are read
-**completely** by every role, every run. Beyond them a role reads its own brief
-whole and the subject documents `docs/agent-context.json` selects — the union
-of what the plan's `Surfaces:` header selects, what every changed or planned
-path selects and the map's cross-cutting additions. **Uncertainty never selects
-less**: an unmapped path, an unknown surface, an empty scope, conflicting
-instructions or a boundary discovered mid-work selects the fallback, every
-subject document. The planner starts from the idea and its surfaces and
-widens on discovery; each reviewer derives the union from the plan and the
-delta by itself, never from the implementer's selection. An unavailable
-graph result (`UNKNOWN`, stale index, a Python name `impact` cannot
-resolve) does **not** widen a verifier, auditor or door reviewer that
-already holds `$SCRATCH/ship-delta-paths.txt` — those paths plus the
-plan's surfaces are the union. A selected document is read whole; the map
-chooses documents, never paragraphs.
+`CLAUDE.md`, *What to read*, is the rule for every role: the compact root whole,
+then the union `docs/agent-context.json` selects, and uncertainty never selects
+less. A verifier, auditor or door reviewer that already holds
+`$SCRATCH/ship-delta-paths.txt` is **not** widened by an unavailable graph
+result (`UNKNOWN`, stale index, a Python name `impact` cannot resolve): those
+paths plus the plan's surfaces are the union.
 
 The orchestrator does **not** pre-read the subject documents. It puts the
 selected paths in the packet; the helper reads them.
 
-Keep every full-file read bounded, record the
-path, digest and ranges completed, and reread only the ranges that are missing
-or the bytes that changed. A truncated tool output is an incomplete read, never
-permission to assume the rest.
+A truncated tool output is an incomplete read, never permission to assume the
+rest.
 
 Pass the same rule to every helper you spawn, in the packet.
 

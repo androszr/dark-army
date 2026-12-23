@@ -43,7 +43,9 @@ prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages
 navigation and leaves a ‹ at the bar's leading edge
 (`BrandBarRules.showsBackToDashboard`). The wide pane stays mounted beneath
 (opacity 0, no hits, no VoiceOver); long form `docs/panel-window-contract.md`.
-Two Claude accounts draw one limits run each (`UsageAccountRules`). Page
+Two Claude accounts draw one limits run each (`UsageAccountRules`;
+`docs/transport-contract.md`, *Usage bars name their account, never its
+email*). Page
 links: `PageCopies.swift`, `docs/launch-accounts.md`.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
@@ -139,43 +141,11 @@ empties and the pty's width goes to the phone; returning re-attaches, and
 `Screen.paint()` opens every connection, so leaving loses nothing. `alerts.py` re-arms this session's banners while Details shows,
 because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
 (`docs/panel-window-contract.md`).
-**The pane is one socket, not
-requests** (`terminal_stream.py`, `TerminalStream.swift`): `GET
-/api/terminal/stream?session=` with the write token is answered `200` and
-held open as a framed stream both ways — `D` bytes / `X` exit / `E` refusal
-down, `I` keys / `S` size up, `kind + u32 length + payload`. The opening
-paint is `Screen.paint()` — the emulator's own drawing, scrollback and DEC
-modes included — **never the raw ring**, which starts mid-sequence — as
-**one or more `D` frames** under `PAINT_CHUNK_BYTES` / the codec's
-`max_plain`, so a picture past `MAX_FRAME_BYTES` arrives whole; a send
-failing for anything but a hang-up logs and sends
-`STREAM_SEND_FAILED_REFUSAL`, held by `TerminalNoteHold`. Keys go up in
-order with no drain wait and **no permission-prompt refusal** (the dialog
-is on this screen; the phone's line route keeps every refusal). SwiftTerm
-is fed straight from the socket, never through `@State` (hidden, it buffers
-in `HiddenTerminalBuffer`), and owns the pty size (`sizeChanged`, debounced; a repeated size is not sent). The look is VS
-Code's Dark Modern (`TerminalLook`; *The hosted terminal wears the cyber cursor*,
-`docs/panel-window-contract.md`). The emulator parses on *read*
-(`Screen.defer`, `LAG_SYNC_BYTES`) — the loop's pty reader parses nothing
-— and the broker carries bytes as `b64`, so the two counters agree across a split. **The phone draws the same emulator** (SwiftTerm in
-`ios/BobPhone/TerminalPane.swift`): at home on the same stream, sealed
-per frame on the phone door (`POST /api/terminal/stream`, `SealedCodec`,
-a kind on `_home_open` and never an action); away fed by the sealed
-`terminal` read's `since_bytes` leg — bounded by `TERMINAL_POLL_RAW_BYTES`
-with `data_more`, the paint on `-1` or a fallen-off cursor too
-(`_terminal_paint_tail` holds the rest), `grid=0` skipping the rows — and
-typing raw `bytes` on `terminal_input`
-under the desk's rules. **The width has one owner at a time**: the Mac
-while the pane is showing the session (`_panel_focused_sessions()`, whose
-one input is the pane's own `panel_terminal` heartbeat — it states the
-session id only while the panel can be seen, so nothing is anded onto
-it), the
-phone once it is not (`terminal_phone_resize`, the hand-back
-`_panel_pane_size`).
-`terminal_stream_supported` on `_pipeline_writable()` is the marker; long
-form `docs/transport-contract.md`, `docs/phone-contract.md`. Pinned by
-`test_terminal_socket.py`,
-`test_terminal_stream.py` and `test_phone_terminal.py`. The table is three
+**The pane is one framed socket, not requests** (`TerminalStream.swift`):
+the opening paint is `Screen.paint()`, **never the raw ring**, and **the
+width has one owner at a time**, the Mac while its pane shows the session,
+else the phone; sealed on the phone door, never an action. In full: `docs/transport-contract.md`, *The panel's terminal
+pane is one socket*. The table is three
 `processBand`s — Active, Recently finished, Abandoned — each a `PanelSection`
 under the shared `SectionHeader` with its own count and fold, in a 7.5-row
 viewport, absent rather than empty. **The viewport is measured, not

@@ -6,7 +6,9 @@ Read completely when `references/implement.md` sends a run here; the rules aroun
 
 When the implementer reports `partial` with a spent gate budget (three attempts
 on one gate, or the same test red on two consecutive attempts — its `LEDGER:`
-line says which), **or** a seventh dispatch would be needed, **stop and ask the
+line says which) **and the confirming run was red or refused, or no fix is written for one** (`gate.sh` gives a
+stopped gate one more run when the tree changed since the red one, never
+`pytest-full`), **or** a seventh dispatch would be needed, **stop and ask the
 person**. Choose the route from the tools actually callable, exactly as Phase 1
 states: Claude `AskUserQuestion`; Grok `ask_user_question`; Codex
 `request_user_input` where the current collaboration mode permits it, or

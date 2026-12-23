@@ -970,7 +970,9 @@ of the 2,000-character reply line.
 
 **Card names, never codes** (22 Dec 2026,
 `plans/2026-12-22-queue-names-cards.md`). `chief_asks_snapshot` and
-`chief_queue_awake` hand out copies in which a card's code (`chat_names`:
+`chief_queue_awake` (a chat's other codes are named beside its words,
+`docs/comm-composer.md`, *Names instead of codes*) hand out copies in which a
+card's code (`chat_names`:
 exactly 8 or 32 characters of a known card's id) is its title in quotes, in
 the question, every option and every part; where the title already stands
 beside the code, only the code goes. Left alone: an unknown code, one two

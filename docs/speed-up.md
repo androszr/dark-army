@@ -62,7 +62,8 @@ no `queued_replay`), so every gate runs and a full project queues it.
 
 A Claude card started while sped up carries `dispatch.SPEED_UP_LINE`
 (`Speed-up: on. …`) after the partner line. `implement.md` turns it into
-`speed_up: on` in the packet and describes *Splitting a sped-up card*: only
+`speed_up: on` in the packet and sends the run to
+`references/implement-speed-up.md`, *Splitting a sped-up card*: only
 when the plan's `## Files to change` partitions its steps into disjoint
 groups, up to `SPLIT_MAX` (3) `bc-implementer` agents run in one message with
 `isolation: "worktree"`, their diffs are brought back one at a time, and the
