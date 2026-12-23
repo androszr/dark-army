@@ -104,27 +104,15 @@ def test_away_keys_flush_on_a_committing_key_or_a_pause_under_the_budget():
 # --- clear all ------------------------------------------------------------------
 
 def test_dismiss_all_covers_exactly_the_macs_dismissable_rows():
-    """One verb, one meaning, on both surfaces: every entry but the
-    permission ask, through `inbox_ack` — never the old `dismiss`."""
-    inbox = _read("Inbox.swift")
-    rule = _block(inbox, "static func dismissable(_ items: [PhoneInboxItem])")
-    assert "$0.wire.dismissable" in rule
-    assert "var dismissable: Bool { self != .permission }" in inbox
-    mac = (ROOT / "panel" / "Sources" / "BobPanel" / "Inbox.swift").read_text()
-    assert "var dismissable: Bool { self != .permission }" in mac
     view = _read("NeedsYouView.swift")
-    row = _block(view, "private var dismissAllRow: some View")
-    assert "PhoneInbox.dismissable(client.decisionItems)" in row
-    assert "dismissAllArmed == ids" in row
-    assert "if dismissAllArmed != fresh { dismissAllArmed = [] }" in row
-    clear = _block(view, "private func dismissAll(_ rows: [PhoneInboxItem])")
-    assert "PhoneActions.inboxAck" in clear
-    assert not re.search(r"PhoneActions\.dismiss\b", view)  # not `dismissFinished`
-    # A press is queued, not awaited (20 Sep 2026): each row's ack is
-    # written into the queue under its own subject, and no refresh is
-    # forced behind it.
-    assert "client.enqueue(" in clear
-    assert "refreshAfterWrite" not in clear
+    rows = _block(view, "private var dismissableRows: [PhoneInboxItem]")
+    assert "guard snapshot.inbox.available else { return [] }" in rows
+    assert "PhoneInbox.dismissable(client.decisionItems)" in rows
+    assert 'title: "Dismiss all"' in view
+    assert "press.dismiss(rows, client: client)" in view
+    # One tap for the whole batch, not one per row.
+    batch = _block(_read("AskPress.swift"), "private func send(_ batch: [Dismissal]")
+    assert batch.count("Haptics.success()") == 1
 
 
 # --- photos away are kept, not refused --------------------------------------

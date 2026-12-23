@@ -222,7 +222,7 @@ def test_no_new_shared_part():
 def test_a_project_press_pushes_on_the_page_that_shows_it():
     """Behaviour is driven by `TabsPicturesTests`; these are its wires."""
     needs = _code(PHONE / "NeedsYouView.swift")
-    assert needs.count("choice: projectChoice, on: page)") == 2
+    assert needs.count("choice: projectChoice, on: page)") == 1
     assert "push(project: trip.project, on: page)" in needs
     assert "NeedsYouView(client: client, page: pushes ?? tab)" in _code(TOP_BAR)
     assert "pushes: .menu" in _code(PHONE / "MenuView.swift")

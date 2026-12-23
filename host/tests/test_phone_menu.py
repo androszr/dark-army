@@ -73,19 +73,11 @@ def test_the_places_are_rows_in_three_groups():
     assert "LazyVGrid" not in view
 
 
-def test_no_place_is_in_the_dashboards_jump_list_twice():
+def test_the_dashboard_keeps_no_jump_list():
+    """The Menu and the tabs are the way everywhere (the redesign's step 3)."""
     dash = _read(PHONE / "DashboardView.swift")
-    jumps = dash[dash.index("private var jumps"):dash.index("private func lit(")]
-    assert "ForEach(MenuSection.onGrid.filter(lit))" in jumps
-    menu = _enum(_read(MENU), "MenuSection")
-    titles = menu[menu.index("var title: String"):menu.index("var symbol: String")]
-    off_grid = set(re.findall(r"\$0 != \.(\w+)", menu))
-    on_grid = [title for case, title in re.findall(r'case \.(\w+): return "([^"]+)"', titles)
-               if case not in off_grid]
-    assert "Comm" in on_grid
-    written = re.findall(r'DashJump\(title: "([^"]+)"', jumps)
-    assert not set(written) & set(on_grid)
-    assert len(written) == len(set(written))
+    assert "DashJump" not in dash
+    assert "MenuSection" not in dash
 
 
 def test_every_row_has_an_icon_a_name_and_a_line():

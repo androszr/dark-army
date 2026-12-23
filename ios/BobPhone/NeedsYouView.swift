@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A tab root pushes the project screen itself. Under the Menu nothing below
 /// Needs you can, so Needs you pushes from its own page.
@@ -19,182 +20,175 @@ private struct MenuProjectPush: ViewModifier {
 }
 
 /// One decision list: the Mac Inbox's three kinds, projected by
-/// `PhoneInbox`, drawn as short rows.
+/// `PhoneInbox`, every ask answered where it is read
+/// (`docs/phone-contract.md`, *One decision list*).
 ///
-/// Classification lives in that reducer. This view draws one grouped list
-/// of compact rows — face, the kind's word, title, how long it has waited,
-/// the detail in full, Dark Army's own line where it has one — and opens the
-/// agent or card screen through `PhoneInboxRoute`, never a second
-/// presenter. **The tab routes, and answers one thing** (14 Nov 2026): a
-/// permission ask carries Allow / Deny on its row beneath the full ask
-/// (`verdictRow`): the press fires, held five seconds client-side behind an
-/// Undo (`VerdictHold`, UI audit B2), keyed by request id so Comm draws the
-/// same hold, and the daemon refuses a second answer by id. The question's answer, the answer box, Mark done and
-/// the rest still live on the screen a row opens. The swipe carries **Dismiss** (and Dismiss all above the list),
-/// which hides an entry until it changes — held five seconds behind an Undo
-/// before the `inbox_ack` is queued (`holdDismiss`) — and — on an agent's row — that
-/// agent's own verbs from its screen (`InboxAgentVerb`: Close terminal,
-/// Hide, Low priority, Stop — the words are `Verbs`), each gated on the same `can_*` flag, so a
-/// finished agent is acknowledged and closed without opening it.
+/// Classification lives in that reducer and the order is
+/// `client.decisionItems`: one entry per row, no headings. A question or a
+/// permission is its `AskCard`, pressed through `AskPress` with its five
+/// seconds of Undo; everything else is a row that opens its page through
+/// `PhoneInboxRoute`, never a second presenter. Swipe hides an entry until
+/// it changes (held behind one Undo for all of them), and a verb that cannot
+/// be taken back asks once first.
 struct NeedsYouView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var projectChoice: PhoneProjectChoice
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var client: PhoneClient
     /// The page showing this list: a paused project's screen is pushed there.
     var page: PhoneTab = .dashboard
-    /// A refused dismiss, in the Mac's words, under the row it was about.
-    @State private var notes: [String: String] = [:]
-    /// Dismiss all is armed against the exact set of rows it would hide,
-    /// and a changed list disarms it — the Mac's own rule.
-    @State private var dismissAllArmed: Set<String> = []
-    @State private var dismissingAll = false
-    /// A swiped Close terminal, waiting on its confirmation.
-    @State private var closing: PhoneInboxItem?
-    /// The row whose More was pressed: its other agent verbs, in a dialog.
-    @State private var moreFor: PhoneInboxItem?
-    /// Allow / Deny, held five seconds behind Undo, keyed by request id.
+    @ObservedObject private var press = AskPress.shared
+    /// Allow and Deny, held behind Undo, keyed by request id.
     @ObservedObject private var verdicts = VerdictHold.shared
-    /// Dismiss's five-second Undo (the Mac's `InboxView.holdDismiss`): the
-    /// rows hidden while their `inbox_ack` waits, the one offering Undo, and
-    /// the holds Undo cancelled.
-    @State private var heldDismisses: Set<String> = []
-    @State private var dismissUndo: (itemId: String, seq: Int)?
-    @State private var dismissSeq = 0
-    @State private var cancelledDismisses: Set<Int> = []
-    /// request id -> the behavior whose verdict is on its way.
-    @State private var verdictInPlay: [String: String] = [:]
-    /// The `>` line's words (`ListSearch`), over the rows already held.
-    @State private var query = ""
+    /// A refused row verb, in the Mac's words, under the row it was about.
+    @State private var notes: [String: String] = [:]
+    /// The one question asked before a verb that cannot be taken back.
+    @State private var ask: LookAsk?
     /// Quick decisions is pushed on this tab's stack.
     @State private var quickOpen = false
 
-    private var snapshot: Snapshot { client.snapshot }
-    /// The groups drawn: the projected list, cut by the search line to the
-    /// rows whose title, detail, project, kind word or card title match.
-    private var groups: [PhoneInboxGroup] {
-        let all = PhoneInbox.groups(client.decisionItems)
-        guard ListSearch.isSearching(query) else { return all }
-        return all.compactMap { group in
-            let kept = group.items.filter { item in
-                ListSearch.matches(query: query, fields: [
-                    item.title, item.detail, item.project, item.kind.word,
-                    item.card(in: snapshot)?.title ?? ""])
-            }
-            return kept.isEmpty ? nil
-                : PhoneInboxGroup(project: group.project, items: kept)
-        }
-    }
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.lookOptions) private var lookOptions
 
-    /// How many rows the search line removed from view.
-    private func hiddenBySearch(_ groups: [PhoneInboxGroup]) -> Int {
-        guard ListSearch.isSearching(query) else { return 0 }
-        return client.decisionItems.count - groups.reduce(0) { $0 + $1.items.count }
-    }
+    private var snapshot: Snapshot { client.snapshot }
 
     var body: some View {
-        // The groups are folded once per body, not once per read.
-        let groups = self.groups
-        let hidden = hiddenBySearch(groups)
-        List {
-            if client.refreshing {
-                AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                 spoken: "Checking with the Mac")
-                    .id("refresh")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            quickDecisionsRow
-            dismissAllRow
-            if !client.decisionItems.isEmpty {
-                ListSearchLine(query: $query, label: "Search Needs you",
-                               hint: "Narrows the list to rows whose title, detail, project, kind or card contain the words")
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            if client.decisionItems.isEmpty {
-                CommentLine(text: "nobody needs you")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            } else if groups.isEmpty {
-                CommentLine(text: ListSearch.noMatchLine(query: query))
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            if hidden > 0 {
-                CommentLine(text: "\(hidden) more hidden by the search")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            ForEach(groups) { group in
-                // A heading only where there is something to tell apart.
-                if groups.count > 1 {
-                    PhoneSectionHeader(title: group.heading.uppercased())
-                }
-                ForEach(group.items) { item in
-                    Group {
-                        if heldDismisses.contains(item.id) {
-                            if dismissUndo?.itemId == item.id { dismissUndoLine }
-                        } else {
-                            entry(item)
-                        }
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-                }
+        ClockReader(clock: client.clock) {
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                page(silent: MacSilent.now(client, at: context.date))
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .tint(Theme.phosphor)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Look.canvas)
+        .lookBars(top: { topBar }, bottom: { EmptyView() })
+        .safeAreaInset(edge: .bottom, spacing: 0) { dismissBar }
+        .toolbar(.hidden, for: .navigationBar)
+        .background(SwipeBackKeeper())
+        .lookAsk($ask)
         .navigationDestination(isPresented: $quickOpen) {
             QuickDecisionsView(client: client)
         }
         .modifier(MenuProjectPush(active: page == .menu, client: client))
-        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
-        // Leaving the tab ends the search, so a return shows the whole list.
         .onAppear { PhoneAnalytics.shared.pushOverlay("needs_you") }
-        .onDisappear { query = "" }
         .onDisappear { PhoneAnalytics.shared.popOverlay("needs_you") }
         .onChange(of: snapshot.permissions.map(\.requestId)) { _, ids in
             // A changed list drops a held verdict for an ask answered
-            // elsewhere and forgets answered asks.
+            // elsewhere.
             verdicts.keep(only: ids)
-            verdictInPlay = verdictInPlay.filter { ids.contains($0.key) }
-        }
-        .confirmationDialog(
-            Verbs.closeTerminal.noUndo ?? "",
-            isPresented: Binding(get: { closing != nil },
-                                 set: { if !$0 { closing = nil } }),
-            titleVisibility: .visible,
-            presenting: closing
-        ) { item in
-            DecryptButton(InboxAgentVerb.close.label, role: .destructive) {
-                press(.close, on: item)
-            }
-            DecryptButton("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog(
-            moreFor.map { "More for \($0.title)" } ?? "More",
-            isPresented: Binding(get: { moreFor != nil },
-                                 set: { if !$0 { moreFor = nil } }),
-            titleVisibility: .visible,
-            presenting: moreFor
-        ) { item in
-            ForEach(agentVerbs(item).filter { $0 != .close }) { verb in
-                DecryptButton(verb.label, role: verb.destructive ? .destructive : nil) {
-                    press(verb, on: item)
-                }
-            }
-            DecryptButton("Cancel", role: .cancel) {}
         }
     }
+
+    /// The list, or the empty page. While the Mac is silent both say so,
+    /// keep what was held and dim it.
+    private func page(silent: Bool) -> some View {
+        let items = client.decisionItems.filter { !press.isHidden($0, client: client) }
+        let increased = contrast == .increased || lookOptions.moreContrast
+        let opacity = silent && !increased ? (scheme == .dark ? 0.8 : 0.9) : 1.0
+        return Group {
+            if items.isEmpty {
+                empty(silent: silent)
+            } else {
+                List {
+                    if silent { row(MacSilentCard(client: client)) }
+                    ForEach(items) { item in
+                        row(entry(item).opacity(opacity))
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
+            }
+        }
+    }
+
+    private func row(_ content: some View) -> some View {
+        content
+            .listRowInsets(EdgeInsets(top: 6, leading: Look.Size.edge,
+                                      bottom: 6, trailing: Look.Size.edge))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+
+    // MARK: - the bar
+
+    private var decide: (title: String, open: () -> Void)? {
+        let items = QuickDecisions.items(
+            board: snapshot.board,
+            needsYouIds: Set(client.decisionItems.compactMap {
+                $0.cardId.isEmpty ? nil : $0.cardId }))
+        let done = items.filter { $0.group == .done }.count
+        let title = AskRules.decideTitle(done: done, planned: items.count - done)
+        return title.isEmpty ? nil : (title, { quickOpen = true })
+    }
+
+    /// The rows Dismiss all would hide: every dismissable entry, only where
+    /// the Mac keeps a hide list. A permission ask stays.
+    private var dismissableRows: [PhoneInboxItem] {
+        guard snapshot.inbox.available else { return [] }
+        return PhoneInbox.dismissable(client.decisionItems)
+            .filter { !press.isHidden($0, client: client) }
+    }
+
+    private var menu: [LookVerb] {
+        var verbs: [LookVerb] = []
+        if let decide {
+            verbs.append(LookVerb(id: "decide", title: decide.title,
+                                  symbol: "rectangle.stack", role: .plain,
+                                  action: decide.open))
+        }
+        let rows = dismissableRows
+        if !rows.isEmpty {
+            verbs.append(LookVerb(id: "dismiss-all", title: "Dismiss all",
+                                  symbol: "eye.slash", role: .plain,
+                                  action: { Task { await press.dismiss(rows, client: client) } }))
+        }
+        return verbs
+    }
+
+    private var topBar: some View {
+        let count = client.needsYouCount
+        let verbs = menu
+        return LookTopBar(
+            lead: .back { dismiss() }, title: "Needs you",
+            detail: count > 0 ? "\(count) waiting" : nil,
+            buttons: verbs.isEmpty ? [] : [LookBarButton(
+                id: "more", symbol: "ellipsis", label: "More", menu: verbs)])
+    }
+
+    @ViewBuilder
+    private var dismissBar: some View {
+        if press.presses.current?.id == PressID.dismiss, let held = press.presses.current {
+            LookBarShell {
+                LookUndoBar(words: held.words, since: held.since) { press.undoDismiss() }
+            }
+        }
+    }
+
+    // MARK: - nothing waiting
+
+    private func empty(silent: Bool) -> some View {
+        let words = AskRules.emptyPage(
+            offline: silent,
+            working: FleetView.rows(snapshot: snapshot)
+                .filter { $0.category == .running }.count)
+        return ScrollView {
+            VStack(spacing: 0) {
+                if silent { MacSilentCard(client: client).padding(Look.Size.edge) }
+                LookEmptyPage(symbol: words.symbol, title: words.title,
+                              detail: words.detail,
+                              verb: decide.map { found in
+                                  LookVerb(id: "decide", title: found.title,
+                                           symbol: "rectangle.stack", role: .plain,
+                                           action: found.open)
+                              })
+                    .containerRelativeFrame(silent ? .horizontal : [.horizontal, .vertical])
+            }
+        }
+        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
+    }
+
+    // MARK: - an entry
 
     /// The agent verbs this row offers — the agent screen's own, read off
     /// the same row the fleet draws, and none where there is no such row.
@@ -210,497 +204,233 @@ struct NeedsYouView: View {
             .filter { $0 != .dismissFinished }
     }
 
-    /// Queued under the agent, like the agent screen's own press, so the
-    /// row wears the same mark and a refusal lands under it.
-    private func press(_ verb: InboxAgentVerb, on item: PhoneInboxItem) {
-        Task {
-            let result = await client.enqueue(
-                action: verb.action, fields: verb.fields(session: item.sessionId),
-                scope: scope(item))
-            notes[item.id] = result.ok ? "" : result.detail
-        }
-    }
-
-    /// The way into Quick decisions: one 44pt line, drawn only while there is
-    /// something to walk (`QuickDecisions.items`). It opens a screen pushed on
-    /// this tab's own stack.
-    @ViewBuilder
-    private var quickDecisionsRow: some View {
-        let count = QuickDecisions.items(
-            board: snapshot.board,
-            needsYouIds: Set(client.decisionItems.compactMap {
-                $0.cardId.isEmpty ? nil : $0.cardId })).count
-        if count > 0 {
-            DecryptButton { quickOpen = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "rectangle.stack")
-                        .accessibilityHidden(true)
-                    Text(QuickDecisions.entryLine(count: count))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .accessibilityHidden(true)
-                }
-                .font(Theme.Text.meta.mono(.medium))
-                .foregroundStyle(Theme.phosphor)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .accessibilityLabel("Quick decisions, \(count) waiting")
-            .accessibilityHint("Walks finished and planned cards one at a time")
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Theme.bg)
-        }
-    }
-
-    /// **Dismiss all**: `inbox_ack` per dismissable row, armed then
-    /// confirmed. Absent when nothing is dismissable or the Mac keeps no
-    /// hide list; the armed label names the count. A permission ask stays.
-    @ViewBuilder
-    private var dismissAllRow: some View {
-        let rows = snapshot.inbox.available
-            ? PhoneInbox.dismissable(client.decisionItems) : []
-        let ids = Set(rows.map(\.id))
-        // Never while a search narrows the list: it would act on rows the
-        // person cannot see.
-        if !rows.isEmpty && !ListSearch.isSearching(query) {
-            let armed = !dismissAllArmed.isEmpty && dismissAllArmed == ids
-            DecryptButton(dismissingAll ? "HIDING…"
-                          : armed ? "Dismiss \(rows.count)?" : "Dismiss all") {
-                if armed {
-                    dismissAllArmed = []
-                    Task { await dismissAll(rows) }
-                } else {
-                    dismissAllArmed = ids
-                }
-            }
-            .buttonStyle(AlarmOutline())
-            .disabled(dismissingAll)
-            .accessibilityLabel(armed ? "Dismiss \(rows.count) rows, press again to confirm"
-                                : "Dismiss all; asks first. A permission ask stays.")
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Theme.bg)
-            .onChange(of: ids) { _, fresh in
-                // A changed list disarms: the press was about *these* rows.
-                if dismissAllArmed != fresh { dismissAllArmed = [] }
-            }
-        }
-    }
-
-    /// One `inbox_ack` per row, each written into the queue under its own
-    /// subject and gone in turn; the poll brings the list back. Nothing is
-    /// awaited on the transport and no refresh is forced: a press is
-    /// queued, not awaited.
-    private func dismissAll(_ rows: [PhoneInboxItem]) async {
-        dismissingAll = true
-        defer { dismissingAll = false }
-        var anyOk = false
-        for row in rows {
-            let result = await client.enqueue(
-                action: PhoneActions.inboxAck,
-                fields: ackFields(row), scope: scope(row))
-            if !result.ok { notes[row.id] = result.detail }
-            anyOk = anyOk || result.ok
-        }
-        // One tap for the whole batch, not one per row.
-        if anyOk { Haptics.success() }
-    }
-
-    /// A refusal under the row: the immediate one `enqueue` answered (a
-    /// duplicate, the Face ID sentence), else the Mac's own words about the
-    /// queued dismiss, arriving later on the receipt.
-    private func rowNote(_ item: PhoneInboxItem) -> String? {
-        if let own = notes[item.id], !own.isEmpty { return own }
-        return client.queueNote(for: scope(item))?.text
-    }
-
-    /// The subject a dismiss is queued under — the agent, else the card —
-    /// so it wears the same mark on the agent or card screen and queues
-    /// behind that subject's earlier presses. Never the bare verb: every
-    /// row's dismiss would then wait behind, and be refused as a copy of,
-    /// every other row's.
+    /// The subject a press is queued under — the agent, else the card — so it
+    /// wears the same mark on the agent or card screen and queues behind that
+    /// subject's earlier presses.
     private func scope(_ item: PhoneInboxItem) -> String {
         item.sessionId.isEmpty ? item.cardId : item.sessionId
     }
 
-    /// One row: the whole thing is the press that opens the subject's
-    /// screen; the swipe is Dismiss where the Mac would honour it.
+    /// A verb that cannot be taken back asks once, with keeping as the filled
+    /// button.
+    private func choose(_ verb: InboxAgentVerb, on item: PhoneInboxItem) {
+        let name = AskWho(item, snapshot: snapshot).name
+        if verb.destructive {
+            ask = LookAsk(
+                id: "\(verb.id):\(item.id)",
+                title: "\(verb.label) \(name)?",
+                detail: verb.warning,
+                act: verb.label, keep: "Keep it running",
+                perform: { send(verb, on: item) })
+        } else {
+            send(verb, on: item)
+        }
+    }
+
+    /// Queued under the agent, like the agent screen's own press, so the
+    /// row wears the same mark and a refusal lands under it.
+    private func send(_ verb: InboxAgentVerb, on item: PhoneInboxItem) {
+        let key = press.noteKey(item, snapshot: snapshot)
+        Task {
+            let result = await client.enqueue(
+                action: verb.action, fields: verb.fields(session: item.sessionId),
+                scope: scope(item))
+            notes[key] = result.ok ? "" : result.detail
+        }
+    }
+
+    private func open(_ item: PhoneInboxItem) {
+        PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
+                             choice: projectChoice, on: page)
+    }
+
+    /// The agent's sheet on its chat page.
+    private func chat(_ item: PhoneInboxItem, terminal: Bool) {
+        guard let (agent, category) = PhoneInbox.uniqueAgent(
+            session: item.sessionId, agents: snapshot.agents) else { return }
+        if terminal {
+            // The Terminals list's own request: the chat, its raw screen one
+            // press away.
+            sheets.terminalRequest = item.sessionId
+        } else {
+            PhonePlaceStore.shared.notePage(AgentScreen.conversation.rawValue,
+                                            session: item.sessionId)
+        }
+        sheets.show(.agent(agent, category))
+    }
+
+    /// A refusal under the row: the immediate one `enqueue` answered (a
+    /// duplicate, the Face ID sentence), else the Mac's own words about the
+    /// queued press, arriving later on the receipt.
+    private func rowNote(_ item: PhoneInboxItem) -> String? {
+        if let own = notes[press.noteKey(item, snapshot: snapshot)], !own.isEmpty {
+            return own
+        }
+        return press.rowNote(item, client: client)
+    }
+
+    private func isOpen(_ item: PhoneInboxItem) -> Bool {
+        if case .open = press.state(item, client: client) { return true }
+        return false
+    }
+
     @ViewBuilder
     private func entry(_ item: PhoneInboxItem) -> some View {
         let opens = PhoneInboxRoute.opens(item, snapshot: snapshot)
+        let shape = AskPress.shape(item, snapshot: snapshot)
+        let verbs = agentVerbs(item)
+        let dismissable = PhoneInboxAck.showsDismiss(wire: item.wire,
+                                                     available: snapshot.inbox.available)
         VStack(alignment: .leading, spacing: 4) {
-            if opens {
-                DecryptButton(action: {
-                    PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
-                                     choice: projectChoice, on: page)
-                }) {
-                    InboxRow(item: item, face: face(item), mark: mark(item))
+            if shape == .row {
+                LookCard {
+                    AskRow(item: item, client: client, inFull: true,
+                           opens: opens ? { open(item) } : nil)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(PhoneInbox.spokenLabel(for: item, card: item.card(in: snapshot)))
-                .accessibilityAddTraits(.isButton)
+                .accessibilityElement(children: .contain)
             } else {
-                // An orphan permission: a published prompt with no agent
-                // row behind it, so nothing to open. Read where it is.
-                InboxRow(item: item, face: nil)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(PhoneInbox.spokenLabel(for: item))
+                AskCard(item: item, client: client, press: press,
+                        open: opens ? { open(item) } : nil)
+                let orphan = PhoneInbox.sentence(
+                    for: item, refusal: item.card(in: snapshot)?.dispatchError ?? "",
+                    queueReason: item.card(in: snapshot)?.queueReason ?? "")
+                if !orphan.isEmpty { line(orphan, ink: Look.muted) }
             }
-            bobsLine(item)
-            verdictRow(item)
-            if let mark = client.queueMark(for: scope(item)) {
-                Text(mark)
-                    .font(Theme.Text.micro.mono(.semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(Theme.faint)
-                    .padding(.horizontal, 12)
+            // An ask with its buttons up has no answer in play, so a mark
+            // there is a row verb's.
+            if let mark = client.queueMark(for: scope(item)),
+               shape == .row || isOpen(item) {
+                line(mark, ink: Look.muted)
             }
             if let note = rowNote(item), !note.isEmpty {
-                Text(note)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.attention)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    // Drawn is read: the queued dismiss's refusal ages off
-                    // the QUEUE list as finished business.
+                line(note, ink: Look.warning)
+                    // Drawn is read: the queued press's refusal ages off the
+                    // QUEUE list as finished business.
                     .onAppear { client.readQueueNote(for: scope(item)) }
                     .onChange(of: note) { _, _ in
                         client.readQueueNote(for: scope(item))
                     }
             }
         }
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .contain)
-        // Long press: Open, Open card and the row's own verbs. Close and
-        // More only open the same confirmation dialogs the swipe opens, so
-        // nothing destructive fires on one press.
+        // Long press: the row's own verbs. A verb that cannot be taken back
+        // asks first, so nothing destructive fires on one press.
         .contextMenu {
-            if opens {
-                DecryptButton("Open") {
-                    PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
-                                     choice: projectChoice, on: page)
+            if !item.sessionId.isEmpty,
+               PhoneInbox.uniqueAgent(session: item.sessionId, agents: snapshot.agents) != nil {
+                DecryptButton { chat(item, terminal: false) } label: {
+                    Label("Chat", systemImage: "text.bubble")
                 }
+            } else if opens {
+                DecryptButton("Open") { open(item) }
             }
             if let card = item.card(in: snapshot) {
-                DecryptButton("Open card") { sheets.show(.card(card)) }
-            }
-            if snapshot.inbox.available,
-               PhoneInboxAck.showsDismiss(wire: item.wire, available: true) {
-                DecryptButton(Verbs.dismiss.label) { dismiss(item) }
-            }
-            let verbs = agentVerbs(item)
-            if verbs.contains(.close) {
-                DecryptButton(InboxAgentVerb.close.label, role: .destructive) {
-                    closing = item
+                DecryptButton { sheets.show(.card(card)) } label: {
+                    Label("Open its card", systemImage: "rectangle.stack")
                 }
             }
-            if verbs.contains(where: { $0 != .close }) {
-                DecryptButton("More…") { moreFor = item }
+            if let (agent, _) = PhoneInbox.uniqueAgent(session: item.sessionId,
+                                                       agents: snapshot.agents),
+               agent.ownTerminal, snapshot.board.terminalSupported {
+                DecryptButton { chat(item, terminal: true) } label: {
+                    Label("Show the terminal", systemImage: "terminal")
+                }
+            }
+            Divider()
+            if dismissable {
+                DecryptButton { Task { await press.dismiss([item], client: client) } } label: {
+                    Label(Verbs.dismiss.label, systemImage: "eye.slash")
+                }
+            }
+            ForEach(InboxAgentVerb.menuOrder.filter { verbs.contains($0) }) { verb in
+                DecryptButton(role: verb.destructive ? .destructive : nil) {
+                    choose(verb, on: item)
+                } label: {
+                    Text(verb.destructive ? verb.label + "…" : verb.label)
+                }
             }
         }
         .modifier(InboxSwipeModifier(
-            item: item,
-            available: snapshot.inbox.available,
-            verbs: agentVerbs(item),
-            onDismiss: { dismiss(item) },
-            onClose: { closing = item },
-            onMore: { moreFor = item }))
+            dismissable: dismissable, closes: verbs.contains(.close),
+            onDismiss: { Task { await press.dismiss([item], client: client) } },
+            onClose: { choose(.close, on: item) },
+            others: InboxAgentVerb.menuOrder.filter { verbs.contains($0) && $0 != .close },
+            onVerb: { choose($0, on: item) }))
     }
 
-    /// Allow and Deny beneath a permission ask, or the Mac's note where it
-    /// cannot be answered from the phone. Siblings of the row's own button,
-    /// never nested in its label.
-    @ViewBuilder
-    private func verdictRow(_ item: PhoneInboxItem) -> some View {
-        if PhoneInboxVerdict.offered(item) {
-            // In play only while the verdict is still in the queue: a Mac
-            // refusal that leaves the ask published frees the row to retry.
-            let inPlay = client.queuedAction(for: scope(item))
-                == PhoneActions.permissionVerdict
-                ? verdictInPlay[item.requestId] : nil
-            // Deny leading, Allow trailing (UI audit Q2): two equal halves of
-            // the row, 48pt each through the chrome, 12pt apart. Each label
-            // fills its half, so an armed label never moves the other button.
-            GlassGroup(spacing: PermissionVerdictRow.spacing) {
-            HStack(spacing: PermissionVerdictRow.spacing) {
-                verdictButton("deny", on: item, inPlay: inPlay)
-                    .buttonStyle(AlarmOutline(variant: .danger))
-                verdictButton("allow", on: item, inPlay: inPlay)
-                    .buttonStyle(AlarmOutline(variant: .primary))
-            }
-            }
-            // Large Allow / Deny on glass (Allow accent-tinted, Deny plain);
-            // `AlarmOutline` draws the glass itself where this is set.
-            .environment(\.signalVerbOnGlassBar, true)
-            .padding(.horizontal, 12)
-        } else {
-            let note = PhoneInboxVerdict.note(item)
-            if !note.isEmpty {
-                Text(note)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-            }
-        }
-    }
-
-    /// One half of the pair. Unheld it is the verdict; while a verdict is
-    /// held, the pressed half says so ("Allowing…", inert) and the other half
-    /// is Undo — the same two equal halves, so nothing moves, and a second
-    /// tap on the pressed half lands on nothing.
-    private func verdictButton(_ behavior: String, on item: PhoneInboxItem,
-                               inPlay: String?) -> some View {
-        let held = verdicts.behavior(for: item.requestId)
-        let label: String
-        let spoken: String
-        if inPlay == behavior, let mark = client.queueMark(for: scope(item)) {
-            label = mark
-            spoken = mark
-        } else if let held {
-            label = held == behavior ? PhoneInboxVerdict.heldLabel(behavior)
-                : PhoneInboxVerdict.undoLabel
-            spoken = held == behavior ? PhoneInboxVerdict.heldSpoken(behavior)
-                : PhoneInboxVerdict.undoSpoken(held)
-        } else {
-            label = PhoneInboxVerdict.pressLabel(behavior)
-            spoken = PhoneInboxVerdict.pressSpoken(behavior)
-        }
-        return DecryptButton(action: { pressVerdict(behavior, on: item) }) {
-            Text(label).frame(maxWidth: .infinity)
-        }
-        .disabled(inPlay != nil || held == behavior)
-        .accessibilityLabel(spoken)
-    }
-
-    /// A press holds the verdict five seconds (`VerdictHold`), then sends
-    /// the one `permission_verdict` the agent screen and the banner send,
-    /// aimed at the request id this row drew. Pressed while the other half
-    /// is held, it is that half's Undo.
-    private func pressVerdict(_ behavior: String, on item: PhoneInboxItem) {
-        let requestId = item.requestId
-        if let held = verdicts.behavior(for: requestId) {
-            if held != behavior { verdicts.undo(requestId: requestId) }
-            return
-        }
-        verdicts.hold(requestId: requestId, behavior: behavior) {
-            verdictInPlay[requestId] = behavior
-            Task {
-                let result = await client.enqueue(
-                    action: PhoneActions.permissionVerdict,
-                    fields: ["request_id": requestId, "behavior": behavior],
-                    scope: scope(item))
-                if result.ok {
-                    notes[item.id] = ""
-                } else {
-                    verdictInPlay[requestId] = nil
-                    notes[item.id] = result.detail
-                }
-            }
-        }
-    }
-
-    /// The face the fleet's own row wears for this session — never a
-    /// hashed stranger for a session the fleet has forgotten.
-    private func face(_ item: PhoneInboxItem) -> (character: String, state: Cast.State)? {
-        guard !item.sessionId.isEmpty,
-              let (agent, category) = PhoneInbox.uniqueAgent(
-                  session: item.sessionId, agents: snapshot.agents)
-        else { return nil }
-        return (Cast.character(for: agent), Cast.state(for: agent, category: category))
-    }
-
-    /// The state mark of the agent an entry is about — the same unique fleet
-    /// row the face reads, so the two cannot disagree.
-    private func mark(_ item: PhoneInboxItem) -> AgentStateMark? {
-        guard !item.sessionId.isEmpty,
-              let (_, category) = PhoneInbox.uniqueAgent(
-                  session: item.sessionId, agents: snapshot.agents)
-        else { return nil }
-        return AgentStateMark(bucket: category.rawValue)
-    }
-
-    /// Dark Army's own words, drawn only where it has some: a refusal in orange,
-    /// a queued wait or the orphan line in the quiet tone.
-    @ViewBuilder
-    private func bobsLine(_ item: PhoneInboxItem) -> some View {
-        let card = item.card(in: snapshot)
-        let refusal = card?.dispatchError ?? ""
-        let line = PhoneInbox.sentence(for: item, refusal: refusal,
-                                       queueReason: card?.queueReason ?? "")
-        if !line.isEmpty {
-            Text(line)
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(refusal.isEmpty ? Theme.dim : Theme.attention)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-        }
-    }
-
-    private func ackFields(_ item: PhoneInboxItem) -> [String: String] {
-        [
-            "key": item.target.key,
-            "kind": item.wire.name,
-            "fingerprint": PhoneInbox.fingerprint(item, snapshot: snapshot),
-        ]
-    }
-
-    /// Dismiss's one press (UI audit B2, the Mac's `InboxView.holdDismiss`):
-    /// the row leaves at once and its Undo stands five seconds; the
-    /// `inbox_ack` is queued only when they are up, unless Undo cancelled
-    /// it. A second Dismiss replaces the offer; the first still goes on its
-    /// own clock.
-    private func dismiss(_ item: PhoneInboxItem) {
-        dismissSeq += 1
-        let seq = dismissSeq
-        heldDismisses.insert(item.id)
-        dismissUndo = (item.id, seq)
-        // Stamped at the press: what the person dismissed, not what is live
-        // five seconds later (a newer question stays shown).
-        let fields = ackFields(item)
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(PhoneUndo.seconds * 1_000_000_000))
-            if dismissUndo?.seq == seq { dismissUndo = nil }
-            if cancelledDismisses.remove(seq) != nil { return }
-            sendDismiss(item, fields: fields)
-            // Hidden until the refreshed list drops it; a refused row comes
-            // back with the Mac's words under it.
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            heldDismisses.remove(item.id)
-        }
-    }
-
-    /// Undo: the held Dismiss is cancelled and the row comes straight back.
-    private func undoDismiss() {
-        guard let offer = dismissUndo else { return }
-        cancelledDismisses.insert(offer.seq)
-        heldDismisses.remove(offer.itemId)
-        dismissUndo = nil
-    }
-
-    /// Where a dismissed row was, for five seconds: the words and Undo.
-    private var dismissUndoLine: some View {
-        HStack(spacing: 8) {
-            Text("Dismissed")
-                .font(Theme.Text.meta.prose())
-                .foregroundStyle(Theme.dim)
-            Spacer(minLength: 0)
-            DecryptButton(PhoneInboxVerdict.undoLabel) { undoDismiss() }
-                .buttonStyle(AlarmOutline(variant: .quiet))
-                .accessibilityLabel("Undo dismiss")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-    }
-
-    /// The queued `inbox_ack` itself, once the hold is up.
-    private func sendDismiss(_ item: PhoneInboxItem, fields: [String: String]) {
-        Task {
-            let result = await client.enqueue(
-                action: PhoneActions.inboxAck, fields: fields,
-                scope: scope(item))
-            notes[item.id] = result.ok ? "" : result.detail
-        }
+    private func line(_ words: String, ink: LookColor) -> some View {
+        Text(words)
+            .lookFont(.detail)
+            .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 6)
     }
 }
 
-/// One compact entry: face, the kind's word, title and age on the first
-/// line; the detail in full beneath. Nothing here is clipped — a truncated
-/// question is a walk to the desk, which is the thing this tab exists to
-/// save — and nothing here is a second control.
-struct InboxRow: View {
-    let item: PhoneInboxItem
-    let face: (character: String, state: Cast.State)?
-    /// The agent's state mark, from the same fleet row as the face; nil for
-    /// an entry with no live agent. The red edge below stays — it marks the
-    /// list, not one agent's state.
-    var mark: AgentStateMark? = nil
+/// The system bar is hidden here for the shared one, which would switch off
+/// the edge swipe back; this puts it back while the page stands, and hands
+/// the gesture back to the system's own delegate when the page is left.
+struct SwipeBackKeeper: UIViewControllerRepresentable {
+    final class Keeper: UIViewController, UIGestureRecognizerDelegate {
+        private weak var gesture: UIGestureRecognizer?
+        private weak var system: UIGestureRecognizerDelegate?
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            if let face {
-                PixelMark(character: face.character, state: face.state, size: 24)
-            } else {
-                Color.clear.frame(width: 24, height: 24)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    StateMarkView(mark: mark, size: 11)
-                    Text(item.kind.word)
-                        .font(Theme.Text.micro.mono(.semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(Theme.faint)
-                    Text(item.title)
-                        .font(Theme.Text.title.prose(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    age
-                }
-                if !item.detail.isEmpty {
-                    Text(item.detail)
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            if parent == nil { restore() } else { keep() }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .overlay(alignment: .leading) {
-            Rectangle().fill(Theme.needsYou).frame(width: 2)
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            keep()
         }
-        .accessibilityHidden(true)
+
+        /// Only once the page has really gone: a swipe let go half way
+        /// never gets here.
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            restore()
+        }
+
+        private func keep() {
+            guard let found = navigationController?.interactivePopGestureRecognizer
+            else { return }
+            gesture = found
+            if !(found.delegate is Keeper) { system = found.delegate }
+            found.delegate = self
+        }
+
+        private func restore() {
+            guard let gesture, gesture.delegate === self else { return }
+            gesture.delegate = system
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
     }
 
-    /// How long this has waited, on the fleet's own clock; undated draws
-    /// nothing rather than a dash that would read as "no time".
-    @ViewBuilder
-    private var age: some View {
-        if item.since > 0 {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let now = context.date.timeIntervalSince1970
-                Text(FleetAge.text(startedAt: item.since, now: now))
-                    .font(Theme.Text.micro.mono().monospacedDigit())
-                    .foregroundStyle(Theme.dim)
-            }
-        }
-    }
+    func makeUIViewController(context: Context) -> Keeper { Keeper() }
+    func updateUIViewController(_ controller: Keeper, context: Context) {}
 }
 
 /// Trailing swipe on Needs you: **Dismiss**, on every row the Mac would
 /// honour it for — never a permission ask, and nothing against a Mac that
-/// keeps no hide list — then the agent's own verbs: **Close terminal**
-/// (confirmed in a dialog) and **More** for the rest.
+/// keeps no hide list — then **Close terminal**, which asks first. The rest
+/// of the row's verbs are in its long-press menu and as accessibility actions.
 private struct InboxSwipeModifier: ViewModifier {
-    let item: PhoneInboxItem
-    let available: Bool
-    let verbs: [InboxAgentVerb]
+    let dismissable: Bool
+    let closes: Bool
     let onDismiss: () -> Void
     let onClose: () -> Void
-    let onMore: () -> Void
-
-    private var dismissable: Bool {
-        PhoneInboxAck.showsDismiss(wire: item.wire, available: available)
-    }
-    private var closes: Bool { verbs.contains(.close) }
-    private var more: Bool { verbs.contains { $0 != .close } }
+    let others: [InboxAgentVerb]
+    let onVerb: (InboxAgentVerb) -> Void
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if dismissable || closes || more {
+        if dismissable || closes || !others.isEmpty {
             content
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    if PhoneInboxAck.showsDismiss(wire: item.wire, available: available) {
+                    if dismissable {
                         DecryptButton(action: onDismiss) {
                             Label(Verbs.dismiss.label, systemImage: "checkmark")
                         }
@@ -712,17 +442,13 @@ private struct InboxSwipeModifier: ViewModifier {
                         }
                         .tint(SwipeInk.close)
                     }
-                    if more {
-                        DecryptButton(action: onMore) {
-                            Label("More", systemImage: "ellipsis")
-                        }
-                        .tint(SwipeInk.more)
-                    }
                 }
                 .accessibilityActions {
                     if dismissable { DecryptButton(Verbs.dismiss.label, action: onDismiss) }
                     if closes { DecryptButton(InboxAgentVerb.close.label, action: onClose) }
-                    if more { DecryptButton("More actions", action: onMore) }
+                    ForEach(others) { verb in
+                        DecryptButton(verb.label) { onVerb(verb) }
+                    }
                 }
         } else {
             content
@@ -787,6 +513,21 @@ enum InboxAgentVerb: String, Identifiable, CaseIterable {
     }
 
     var destructive: Bool { self == .close || self == .wrapUp || self == .stop || self == .switchLocal }
+
+    /// The order a row's menu lists them in.
+    static let menuOrder: [InboxAgentVerb] = [
+        .hide, .lowPriority, .wrapUp, .switchLocal, .close, .stop, .dismissFinished]
+
+    /// What is said before a verb that cannot be taken back.
+    var warning: String {
+        switch self {
+        case .close: return Verbs.closeTerminal.noUndo ?? ""
+        case .switchLocal: return Verbs.switchLocal.noUndo ?? ""
+        case .wrapUp: return PhoneWrapUp.hint + ". There is no undo."
+        case .stop: return "Stops the agent where it is. There is no undo."
+        case .hide, .lowPriority, .dismissFinished: return ""
+        }
+    }
 }
 
 /// Typed destination adapter onto the existing `PhoneSheet` factories.
@@ -876,8 +617,8 @@ enum SwipeInk {
     static let more = Color(red: 70 / 255, green: 70 / 255, blue: 70 / 255)
 }
 
-/// The Allow / Deny pair's one geometry, shared by Needs you and Comm (UI
-/// audit Q2): Deny (`.danger`) leading, Allow (`.primary`) trailing, each
+/// The Allow / Deny pair's one geometry, shared by the agent screen and Comm
+/// (UI audit Q2): Deny (`.danger`) leading, Allow (`.primary`) trailing, each
 /// label filling an equal half of the row so a changed label never changes a
 /// width, 48pt tall through `AlarmOutline`'s own floor, this far apart.
 enum PermissionVerdictRow {
@@ -901,10 +642,21 @@ enum PhoneUndo {
 @MainActor
 final class VerdictHold: ObservableObject {
     static let shared = VerdictHold()
+    /// Held answers to questions, apart from `.shared`: the screens that
+    /// call `keep(only:)` there compare request ids and would drop these.
+    static let answers = VerdictHold()
 
     private struct Held: Equatable {
         let behavior: String
         let seq: Int
+        let since: Date
+    }
+
+    /// How long a press waits: five seconds, shorter only in tests.
+    let seconds: Double
+
+    init(seconds: Double = PhoneUndo.seconds) {
+        self.seconds = seconds
     }
 
     @Published private var held: [String: Held] = [:]
@@ -915,15 +667,24 @@ final class VerdictHold: ObservableObject {
     /// The behavior held for this ask, or nil.
     func behavior(for requestId: String) -> String? { held[requestId]?.behavior }
 
+    /// When the held press was made, or nil.
+    func since(for requestId: String) -> Date? { held[requestId]?.since }
+
+    /// Drops, unsent, every held press whose id starts with `prefix`.
+    func drop(prefix: String) {
+        held = held.filter { !$0.key.hasPrefix(prefix) }
+    }
+
     /// Holds `behavior` for `requestId`; `send` runs when the five seconds
     /// are up, unless Undo (or the ask leaving the list) cancelled it.
     func hold(requestId: String, behavior: String, send: @escaping @MainActor () -> Void) {
         seq += 1
-        let mine = Held(behavior: behavior, seq: seq)
+        let mine = Held(behavior: behavior, seq: seq, since: Date())
         held[requestId] = mine
         sends[mine.seq] = send
+        let wait = seconds
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(PhoneUndo.seconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             let due = self.sends.removeValue(forKey: mine.seq)
             guard self.held[requestId] == mine else { return }
             self.held[requestId] = nil
