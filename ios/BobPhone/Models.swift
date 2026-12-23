@@ -1451,9 +1451,13 @@ struct StateAnswer: Decodable {
     /// One fingerprint per section of the picture this answer describes,
     /// quoted back as `sections` on the next poll. Empty against an older Mac.
     var sectionDigests: [String: String] = [:]
+    /// The Mac's own time on this answer, the short one included
+    /// (`PictureOrder`). `0` from a Mac that sends none.
+    var generatedAt: Double = 0
 
     enum CodingKeys: String, CodingKey {
         case unchanged
+        case generatedAt = "generated_at"
         case stateDigest = "state_digest"
         case sectionsUnchanged = "sections_unchanged"
         case sectionDigests = "section_digests"
@@ -1465,6 +1469,7 @@ struct StateAnswer: Decodable {
         stateDigest = c.value(.stateDigest, "")
         sectionsUnchanged = c.value(.sectionsUnchanged, [])
         sectionDigests = c.value(.sectionDigests, [:])
+        generatedAt = c.value(.generatedAt, 0)
     }
 
     init() {}
@@ -5693,8 +5698,10 @@ enum ImagePreviewWords {
         return "\(s / 86400)d ago"
     }
 
-    static func spoken(_ p: ImagePreview) -> String {
-        var words = "Picture \(p.name.isEmpty ? (p.path as NSString).lastPathComponent : p.name)"
+    /// A picture the person sent is read out with no name.
+    static func spoken(_ p: ImagePreview, sent: Bool = false) -> String {
+        var words = sent ? "Picture you sent"
+            : "Picture \(p.name.isEmpty ? (p.path as NSString).lastPathComponent : p.name)"
         if p.width > 0, p.height > 0 { words += ", \(p.width) by \(p.height)" }
         return words
     }

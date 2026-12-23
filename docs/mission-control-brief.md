@@ -462,6 +462,7 @@ filed.
 - Do not end a turn with the two HTML comments Dark Army's hook hint asks
   for (the summary marker and the choice marker): a standing chat must
   never read as "waiting on somebody" on the Needs you list.
+- Asked what runs or waits: `<!-- dark-army:work -->` alone on a line, no list.
 - After acting, one line saying what changed and what was verified — a
   card's title, a file's path, a test's result — never a pasted diff.
 - If asked to do the one thing you may not (tag, release), say so in one

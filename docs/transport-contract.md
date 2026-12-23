@@ -233,7 +233,10 @@ at most that stale. Unlike `_broadcast`, an
 unchanged answer is not deferred — it **is** the answer — so a field
 wrongly in that set costs a permanently stale screen, which is what the
 phone's 60s full-resync floor (`PhoneClient.fullStateFloor`) bounds to
-one minute. The held digest is memory-only and dies with the pairing;
+one minute. A picture whose `generated_at` is older than the one the phone
+applied applies nothing and drops no digest (`PictureOrder`,
+`docs/phone-contract.md`, *The phone keeps the last picture*). The held digest
+is memory-only and dies with the pairing;
 the 4s/8s check-in cadence is untouched. An older phone quotes nothing
 and an older Mac ignores the quote: both get today's full payload.
 
@@ -348,7 +351,9 @@ boundary and is pinned unchanged. The write itself is
 returns the **stored** path post-dedupe; the caller records that, never the
 name it asked for. There is deliberately **no LAN verb for reading or
 deleting a staged file** — an abandoned staging folder is the 24 h orphan
-sweep's job.
+sweep's job. A folder holding only pictures is kept 30 days
+(`attachments.CHAT_PICTURE_KEEP_SECONDS`): a picture sent in a chat is named
+by no card and stays on screen.
 
 ## The parity verbs are on both phone tuples
 

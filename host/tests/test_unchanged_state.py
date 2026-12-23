@@ -46,6 +46,20 @@ async def _paired(server):
 
 
 @pytest.mark.asyncio
+async def test_the_full_and_the_short_answer_both_carry_the_pictures_time(server):
+    """The phone orders pictures by this stamp (`PictureOrder`)."""
+    _srv, _daemon, lan_port, key = await _paired(server)
+    _status, first = await _home_post(lan_port, key, "state", {}, 1)
+    first = json.loads(first)
+    assert first["generated_at"] > 0
+    _status, second = await _home_post(
+        lan_port, key, "state", {"digest": first["state_digest"]}, 2)
+    second = json.loads(second)
+    assert second["unchanged"] is True
+    assert second["generated_at"] >= first["generated_at"]
+
+
+@pytest.mark.asyncio
 async def test_a_state_read_without_a_digest_carries_one(server):
     _srv, _daemon, lan_port, key = await _paired(server)
     status, body = await _home_post(lan_port, key, "state", {}, 1)
