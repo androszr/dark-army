@@ -8,7 +8,7 @@ rules:
   message: A shell runs a command built from text, so text from outside could add commands of its own.
   languages: [python]
   pattern-either:
-  - patterns: [{pattern: "subprocess.$F($C, ..., shell=True, ...)"}, {pattern-not: "subprocess.$F(\"...\", ..., shell=True, ...)"}]
+  - patterns: [{pattern: "subprocess.$F(..., shell=True, ...)"}, {pattern-not: "subprocess.$F(\"...\", ..., shell=True, ...)"}, {pattern-not: "subprocess.$F(..., args=\"...\", ...)"}]
   - patterns: [{pattern-either: [{pattern: "os.system($C)"}, {pattern: "os.popen($C, ...)"}, {pattern: "asyncio.create_subprocess_shell($C, ...)"}]}, {pattern-not: "os.system(\"...\")"}, {pattern-not: "os.popen(\"...\", ...)"}, {pattern-not: "asyncio.create_subprocess_shell(\"...\", ...)"}]
 - id: python-runs-data-as-code
   severity: ERROR
@@ -30,11 +30,18 @@ rules:
   message: A secret is compared with == or !=, which leaks it through timing; use hmac.compare_digest.
   languages: [python]
   paths: {include: ["**/dark_army_daemon/api_server.py", "**/dark_army_daemon/channel_server.py", "**/dark_army_daemon/devices.py", "**/dark_army_daemon/enrollment.py", "**/dark_army_daemon/relay*.py", "**/dark_army_daemon/srp.py", "**/samples/*"]}
+  # The secret may stand on either side, and may be a call such as hexdigest().
+  # A fixed value on either side asks "is there one", so it leaks nothing.
   patterns:
-  - pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]
-  - metavariable-regex: {metavariable: $A, regex: "(?i).*(token|secret|passw|hmac|digest|signature)\\w*$"}
+  - pattern-either:
+    - patterns: [{pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]}, {metavariable-regex: {metavariable: $A, regex: "(?i).*(token|secret|passw|hmac|digest|signature)\\w*(\\(\\))?$"}}]
+    - patterns: [{pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]}, {metavariable-regex: {metavariable: $B, regex: "(?i).*(token|secret|passw|hmac|digest|signature)\\w*(\\(\\))?$"}}]
   - pattern-not: "$A == \"...\""
   - pattern-not: "$A != \"...\""
+  - pattern-not: "\"...\" == $B"
+  - pattern-not: "\"...\" != $B"
+  - pattern-not: "$A == None"
+  - pattern-not: "$A != None"
 - id: python-listens-to-every-network
   severity: ERROR
   message: This opens a port to every network the Mac is on, not only to this Mac.
@@ -44,7 +51,7 @@ rules:
   severity: ERROR
   message: The app accepts whatever certificate the server shows, so anyone on the network can pose as it.
   languages: [swift]
-  pattern: "$H(.useCredential, URLCredential(trust: $T))"
+  pattern: "URLCredential(trust: $T)"
 - id: swift-secret-readable-while-locked
   severity: ERROR
   message: A saved secret stays readable while the device is locked.
