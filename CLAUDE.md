@@ -197,7 +197,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
-  delegate while he runs: his start, Review & merge, delegate, cancel and
+  delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge
   needs no word of the person's: he decides, a Lead presses, and a STOP, a
   conflict or failed check, or a card they asked to see first stays theirs);
