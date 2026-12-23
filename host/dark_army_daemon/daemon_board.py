@@ -2502,6 +2502,9 @@ class BoardVerbsMixin:
         if compose is not None:
             self._card_leads = compose()
         await loop.run_in_executor(None, self._refresh_board_state)
+        prune = getattr(self, "_prune_queue_wanted", None)
+        if prune is not None:
+            prune()
         self._notify_board()
         # A board change is an event the Chief Agent's briefer looks at.
         nudge = getattr(self, "_chief_nudge", None)
@@ -7271,6 +7274,13 @@ class BoardVerbsMixin:
             # The store refused — `MAX_QUEUED_PER_PROJECT`, almost always.
             # Refused rather than queued, and said in words: a queue that
             # silently drops an enqueue is a card nobody will ever start.
+            # A full queue leaves no trace on the card, so it is remembered
+            # for the work card's *Ready to queue* (`daemon_work.py`).
+            if await asyncio.get_running_loop().run_in_executor(
+                    None, self._queue_is_full,
+                    str(card.get("project") or "")):
+                self.__dict__.setdefault("_queue_wanted", {})[
+                    str(card.get("id") or "")] = time.time()
             return False, detail
         await self._publish_board()
         if unmet:

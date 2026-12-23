@@ -705,7 +705,7 @@ struct PanelView: View {
     }
 
     var body: some View {
-        watchSelection(watchOpening(scaffold))
+        watchSelection(watchOpening(scaffold.modifier(ChatPictureCover())))
     }
 
     /// The frame, without the watchers. Split from `body` so the modifier

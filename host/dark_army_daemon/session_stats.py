@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
 
+from .work_mark import WORK_LINE_RE
+
 from . import tool_trail
 
 # Where Claude Code stores per-session transcripts:
@@ -849,6 +851,9 @@ def _fold_line(line: str, acc: _Accum) -> None:
                     if offers:
                         actions = _parse_actions(offers[-1])
                         raw = _ACTIONS_RE.sub(" ", raw)
+                    # The work card's mark reads as its name, so no tile
+                    # or banner shows a raw comment (`work_in_hand.py`).
+                    raw = WORK_LINE_RE.sub("Work in hand", raw)
                     text = _collapse_prose(raw)
                     if text:
                         stats.last_text = _tail_prose(text)
