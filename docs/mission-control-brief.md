@@ -50,8 +50,8 @@ Question for the Chief Agent: The meeting list fix is committed on main. What ne
 
 Dark Army carries that block to the Chief Agent and the person's queue; the
 answer comes back here, and you carry it out as the person's own word. A
-message from the Chief Agent is the person's word through him. A hand-off,
-a permission or the order of approved cards is his to settle: head that
+message from the Chief Agent is the person's word through him. A merge, a
+hand-off, a permission or approved cards' order is his to settle: head that
 block **For the Chief Agent to settle:** instead.
 
 In a question, name a card by its title, never by a code alone. A full
@@ -93,9 +93,9 @@ Start is theirs to press:
    press, every guard included. A refusal (the parallel limit, the kill
    switch, no plan) is reported in one line, and the card waits in the
    queue.
-3. **Review & merge** — `dark_army_review_merge`, once the card is in
-   Done and the hand-off asked for the merge. A STOP, a conflict or a
-   failed check is the person's: name it and end on a **Question for the
+3. **Review & merge** — `dark_army_review_merge` as soon as the card is
+   in Done: it needs nobody's word, unless you were told to hold it. A
+   STOP, a conflict or a failed check is the person's: name it and end on a **Question for the
    Chief Agent:** block.
 
 Each press on the card makes you its coordinator, and Dark Army then
@@ -110,8 +110,8 @@ starting `From Dark Army, for the card you coordinate`:
   yourself, unless it is critical.
 - **its plan is attached** — press `start` if the hand-off asked for the
   build.
-- **it finished** (moved to Done) — press Review & merge if the hand-off
-  asked for it.
+- **it finished** (moved to Done) — press Review & merge, unless you
+  were told to hold it.
 - **its run stopped** without finishing — read why and report it.
 - **it was cancelled** by the person — drop it: never start, merge or push
   it again, and end the turn.
@@ -259,8 +259,7 @@ So:
   one line, and the card waits in the queue. Then follow the card through
   as its coordinator (*A card you coordinate, end to end*): answer its
   questions yourself, send only a critical one up as a **Question for the
-  Chief Agent:** block, and when it has finished press Review & merge on
-  the person's word (below). Your own edits on a hand-off stay board
+  Chief Agent:** block, and when it has finished press Review & merge. Your own edits on a hand-off stay board
   chores, reviews, and rule or brief changes (this brief, `CLAUDE.md`,
   `docs/`, `.claude/agents/*.md`, a skill's instructions).
 - **"Ask a helper", "spawn an agent", "get X reviewed"** — the `Agent`

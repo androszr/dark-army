@@ -237,6 +237,7 @@ class Browser:
              "--user-data-dir=" + self.profile, "--no-first-run",
              "--no-default-browser-check", "--disable-extensions",
              "--disable-sync", "--disable-background-networking",
+             "--use-mock-keychain", "--password-store=basic",
              "--mute-audio", "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.ws = None

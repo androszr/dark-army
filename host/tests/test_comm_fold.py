@@ -24,10 +24,13 @@ PHONE = REPO / "ios" / "BobPhone"
 
 BRIEFING_TWO = chief.render(["\uff0b a", "\u21a9 b"])
 BRIEFING_LONG = chief.render([f"\uff0b line {i}" for i in range(40)])
+BRIEFING_WAITING = chief.render(
+    ["\uff0b a", "\u21a9 b"], waiting=chief.waiting_line([{}]))
 TAIL = int(re.search(r"\u2026 and (\d+) more$", BRIEFING_LONG).group(1))
 KINDS = [
     ("briefing", BRIEFING_TWO),
     ("briefing", BRIEFING_LONG),
+    ("briefing", BRIEFING_WAITING),
     ("handoff", chief.delegation_text("mission", "x")),
     ("handoff", chief.delegation_text("support", "x")),
     ("milestone", chief.coordination_text("question", "T", "abcd1234", ask="q")),
@@ -95,6 +98,10 @@ def test_every_line_the_host_types_folds_to_its_kind(ran, index):
 
 def test_a_briefing_reads_briefing_and_its_change_count(ran):
     assert ran["folds"][0] == ["briefing", 2, "Briefing \u00b7 2 changes"]
+
+
+def test_the_number_of_decisions_is_not_counted_as_a_change(ran):
+    assert ran["folds"][2] == ran["folds"][0]
 
 
 def test_the_counted_tail_adds_its_own_number(ran):

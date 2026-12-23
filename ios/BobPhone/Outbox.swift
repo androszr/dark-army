@@ -597,7 +597,8 @@ final class OutboxStore: ObservableObject {
         pendingResumeTab = nil
         resumeTab = nil
         guard let d = draft, d.open, d.worthKeeping else { return }
-        let tab = PhoneTab(stored: d.tab) ?? .dashboard
+        // A draft stamped with a tab that has no root would never reopen.
+        let tab = PhoneTab(rawValue: PhoneLanding.composerTab(d.tab)) ?? .dashboard
         pendingResumeTab = tab
         resumeTab = tab
         resumeSignal &+= 1

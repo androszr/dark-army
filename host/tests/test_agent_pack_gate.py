@@ -469,3 +469,147 @@ def _route(path: Path) -> str:
 
 def test_gitnexus_block_matches_the_local_helper():
     assert _route(GATE) == _route(LOCAL_GATE)
+
+
+# --- the keychain check (`gate.sh chrome`, exit 5) ---------------------------
+
+_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+_MOCK = "--use-mock-keychain"
+_BASIC = "--password-store=basic"
+_PACK = ROOT / "host/dark_army_menubar/agent_pack"
+
+
+def _launcher(*flags: str) -> str:
+    args = ", ".join(f"'{f}'" for f in ("--headless=new", *flags))
+    return f"const exe = '{_CHROME}';\nspawn(exe, [{args}]);\n"
+
+
+def _write(repo: Path, name: str, text: str) -> None:
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def test_run_refuses_an_unflagged_launcher_and_spends_nothing(run):
+    _write(run.repo, "tests/lib/chrome.mjs", _launcher())
+    out = run("run", "pytest", "1", "--", "touch", "ran.marker")
+    assert out.returncode == 5, out.stdout + out.stderr
+    assert "CHROME KEYCHAIN: tests/lib/chrome.mjs:2 " in out.stdout
+    assert "in scope for any run" in out.stdout
+    assert not (run.repo / "ran.marker").exists()
+    assert not (run.scratch / "ship-attempts.json").exists()
+    _write(run.repo, "tests/lib/chrome.mjs", _launcher(_MOCK, _BASIC))
+    done = run("run", "pytest", "1", "--", "touch", "ran.marker")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (run.repo / "ran.marker").exists()
+
+
+@pytest.mark.parametrize("flag", [_MOCK, _BASIC])
+def test_one_flag_alone_is_a_finding(run, flag):
+    _write(run.repo, "tests/lib/chrome.mjs", _launcher(flag))
+    out = run("chrome")
+    assert out.returncode == 1 and "tests/lib/chrome.mjs:2" in out.stdout
+
+
+def test_untracked_is_found_and_ignored_is_not(run):
+    _write(run.repo, ".gitignore", "ignored/\n")
+    _write(run.repo, "ignored/chrome.mjs", _launcher())
+    _write(run.repo, "node_modules/x/chrome.js", _launcher())
+    assert run("chrome").returncode == 0
+    _write(run.repo, "new/chrome.mjs", _launcher())
+    out = run("chrome")
+    assert out.returncode == 1 and "new/chrome.mjs:2" in out.stdout
+    assert "ignored/" not in out.stdout and "node_modules" not in out.stdout
+
+
+def test_a_path_is_read_from_the_callers_folder(run):
+    _write(run.repo, "web/chrome.mjs", _launcher())
+    _write(run.repo, "other/chrome.mjs", _launcher())
+    for args, count in ((["chrome.mjs"], 1), ([], 2)):
+        out = subprocess.run(["bash", str(GATE), "chrome", *args],
+                             cwd=run.repo / "web", capture_output=True, text=True)
+        assert out.returncode == 1, out.stdout + out.stderr
+        assert "CHROME KEYCHAIN: web/chrome.mjs:2 " in out.stdout
+        assert out.stdout.count("CHROME KEYCHAIN:") == count
+
+
+def test_playwright_defaults_pass_and_dropping_them_does_not(run):
+    body = ("import { chromium } from 'playwright';\n"
+            "await chromium.launch({ args: ['--user-data-dir=/x'] });\n")
+    _write(run.repo, "e2e.mjs", body)
+    assert run("chrome").returncode == 0
+    _write(run.repo, "e2e.mjs",
+           body + "await chromium.launch({ ignoreDefaultArgs: true });\n")
+    out = run("chrome")
+    assert out.returncode == 1 and "e2e.mjs:3" in out.stdout
+
+
+@pytest.mark.parametrize("name, text", [
+    ("real.py", "# real-keychain: reads the saved password under test\n"
+                f"exe = '{_CHROME}'\nargs = ['--headless']\n"),
+    ("fox.sh", "firefox --headless https://example.com\n"),
+    ("cookies.py", "BROWSER = 'chrome'  # for cookies\n"),
+])
+def test_launches_that_are_left_alone(run, name, text):
+    _write(run.repo, name, text)
+    out = run("chrome")
+    assert out.returncode == 0, out.stdout
+
+
+def test_a_marker_without_a_reason_is_still_a_finding(run):
+    _write(run.repo, "real.py", "# real-keychain:\nargs = ['chrome', '--headless']\n")
+    assert run("chrome").returncode == 1
+
+
+def test_chrome_needs_no_scratch_and_fails_open_outside_git(run, tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
+    _write(run.repo, "c.mjs", _launcher())
+    out = subprocess.run(["bash", str(GATE), "chrome"], cwd=run.repo, env=env,
+                         capture_output=True, text=True)
+    assert out.returncode == 1 and "c.mjs:2" in out.stdout
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _write(plain, "c.mjs", _launcher())
+    env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)
+    out = subprocess.run(["bash", str(GATE), "chrome"], cwd=plain, env=env,
+                         capture_output=True, text=True)
+    assert out.returncode == 0 and out.stdout == ""
+
+
+def test_nothing_the_pack_or_the_tools_ship_starts_chrome_without_the_flags():
+    env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
+    out = subprocess.run(
+        ["bash", str(GATE), "chrome", "host/dark_army_menubar/agent_pack", "tools"],
+        cwd=ROOT, env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_the_sweep_catches_the_measuring_script_without_its_flags(run):
+    source = (_PACK / "template/.claude/skills/taste/taste_measure.py").read_text()
+    line = '             "--use-mock-keychain", "--password-store=basic",\n'
+    assert line in source
+    _write(run.repo, "taste_measure.py", source.replace(line, ""))
+    out = run("chrome")
+    assert out.returncode == 1 and "taste_measure.py:" in out.stdout
+
+
+def test_the_marker_search_stays_quick_on_a_huge_file(run):
+    """One line full of `//` and a long run of blank lines: a marker regex that
+    rescans from every opener takes minutes here."""
+    urls = "// http://a.example/b " * 22000
+    _write(run.repo, "big.js", urls + "real-keychain: */\n" + "\n" * 200000
+           + "spawn('chrome', ['--headless']);\n")
+    _write(run.repo, "blank.js", "\n" * 200000)
+    assert (run.repo / "big.js").stat().st_size < 1 << 20
+    out = subprocess.run(["bash", str(GATE), "chrome"], cwd=run.repo,
+                         capture_output=True, text=True, timeout=30)
+    assert out.returncode == 1 and "big.js:200002 " in out.stdout, out.stdout
+
+
+def test_a_project_file_shadowing_the_stdlib_does_not_refuse(run):
+    _write(run.repo, "selectors.py", "raise ImportError(1)\n")
+    out = run("run", "pytest", "1", "--", "true")
+    assert out.returncode == 0, out.stdout + out.stderr
+    _write(run.repo, "c.mjs", _launcher())
+    found = run("chrome")
+    assert found.returncode == 1 and "CHROME KEYCHAIN: c.mjs:2 " in found.stdout

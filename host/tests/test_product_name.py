@@ -635,6 +635,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "helpers_local_model",
     "cyber_cursor",
     "classic_look",
+    "always_dark",
     "comm_chat",
     "board_compact",
     "magpie_enabled",

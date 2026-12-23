@@ -748,17 +748,21 @@ extension View {
 }
 
 /// The tab bar: on iOS 26 with glass on, the system's floating glass tab bar
-/// shows through; otherwise the opaque `bar` it always had.
+/// shows through; otherwise the opaque `bar`, by the new look's one rule
+/// (`LookRules.solid`).
 private struct SignalTabBarBackground: ViewModifier {
     @Environment(\.signalGlassAllowed) private var allowed
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        if Glass.isOn(allowed: allowed, reduceTransparency: reduceTransparency) {
+        if !LookRules.solid(systemHasGlass: Glass.systemHasGlass,
+                            reduceTransparency: reduceTransparency,
+                            moreContrast: contrast == .increased, classic: !allowed) {
             content
         } else {
             content
-                .toolbarBackground(Theme.bar, for: .tabBar)
+                .toolbarBackground(Look.bar, for: .tabBar)
                 .toolbarBackground(.visible, for: .tabBar)
         }
     }
