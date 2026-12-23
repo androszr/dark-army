@@ -119,8 +119,11 @@ def test_away_is_the_same_field_the_badge_draws():
     client = _read(CLIENT)
     # Internal rather than private since the terminal pane's coordinator
     # reads it to choose its feed (`TerminalPane.swift`); still one field.
-    assert "var knowsItIsAway: Bool { via == .relay && channel != nil }" \
-        in client
+    # `awayForTests` is an XCTest's stand-in, set by `standForTests` alone.
+    assert ("var knowsItIsAway: Bool "
+            "{ awayForTests || (via == .relay && channel != nil) }") in client
+    assert client.count("awayForTests = ") == 2
+    assert "awayForTests = away" in client
     assert client.count("knowsItIsAway: Bool") == 1
     assert "via == .relay" in _read(BRAND)
 

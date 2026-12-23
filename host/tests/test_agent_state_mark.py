@@ -26,7 +26,8 @@ PHONE = ROOT / "ios" / "BobPhone"
 MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane",
                 "FleetMapView", "AgentDetailPane", "BoardCardView", "BoardCardSheet",
                 "FleetTileView")
-PHONE_SURFACES = ("ProcessTable", "NeedsYouView", "AgentDetailView", "BoardView")
+# Needs you draws faces whose ring says the state since the redesign's step 3.
+PHONE_SURFACES = ("ProcessTable", "AgentDetailView", "BoardView")
 
 
 def _text(path: Path) -> str:
@@ -185,9 +186,6 @@ def test_removal_of_the_signals_that_only_repeated_the_mark():
 
 
 def test_keeps_the_list_accents_and_the_hidden_mark():
-    needs = _text(PHONE / "NeedsYouView.swift")
-    row = needs[needs.index("struct InboxRow: View"):]
-    assert "Rectangle().fill(Theme.needsYou).frame(width: 2)" in row
     assert ".accessibilityHidden(true)" in _text(MAC / "StateMarkView.swift")
 
 

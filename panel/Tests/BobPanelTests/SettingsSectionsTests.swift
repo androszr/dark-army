@@ -317,7 +317,7 @@ final class SettingsSectionsTests: XCTestCase {
         }
         XCTAssertEqual(heading?.id, "submenu:agents-per-project")
         XCTAssertEqual(action, "set_board_parallel")
-        XCTAssertEqual(run.count, SettingsMenuModel.parallelOptions.count)
+        XCTAssertEqual(run.count, SettingsMenuModel.parallelOptions().count)
         XCTAssertLessThanOrEqual(run.count, SettingsControls.segmentedLimit)
         XCTAssertEqual(lines.dropFirst().map(\.id),
                        ["toggle:set_board_autostart", "submenu:board-launcher",
