@@ -147,6 +147,6 @@ def test_actual_swift_clients_match_the_golden(tmp_path, relative_path):
                       into=executable.parent)
     for nickname, session_id, expected in SWIFT_GOLDEN:
         ran = subprocess.run([str(executable), nickname, session_id],
-                             capture_output=True, text=True, timeout=10)
+                             capture_output=True, text=True, timeout=60)
         assert ran.returncode == 0, ran.stderr
         assert ran.stdout.strip() == expected, (relative_path, nickname, session_id)

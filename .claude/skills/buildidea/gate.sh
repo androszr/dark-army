@@ -42,7 +42,9 @@
 # both mean stop and report `STATUS: partial`, never a fourth try; a pytest run
 # red only on PRE-EXISTING ids is not counted (two per gate per dispatch). `pytest-full`,
 # `pytest-fast`, `swift` and `phone` queue on the machine-wide suite lock (tools/suite_lock.py); exit
-# 75 is that wait running out — nothing ran, and it is not an attempt.
+# 75 is that wait running out — nothing ran, and it is not an attempt. Exit
+# 76 is the lock ending a stuck run: not an attempt either; two of them for one
+# gate end the dispatch (3).
 set -u
 
 # --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
@@ -124,9 +126,14 @@ resolve_venv() {
 }
 resolve_venv
 PYTEST="${SHIP_PYTEST:-${VENV:-$REPO/host/.venv}/bin/pytest}"
+# This script's own folder and checkout, resolved once before any `cd`: a
+# relative ${BASH_SOURCE[0]} stops resolving after `run` moves into host/ or
+# panel/, and the suite lock was then skipped without a word.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOOLS_ROOT="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd)"
 # The priority policy lives in low-priority.sh, found beside this script
 # (never through $REPO, which is the cwd's repository, not this checkout).
-LOW_PRIORITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/low-priority.sh"
+LOW_PRIORITY="$SCRIPT_DIR/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
 # A pytest run red only on PRE-EXISTING ids is not counted, this many per gate per dispatch.
@@ -567,7 +574,7 @@ cmd_dispatch() {
 # is missing, fails or says nothing usable is the whole suite.
 pick_tests() {
     local picker out
-    picker="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." 2>/dev/null && pwd)/tools/touched_tests.py"
+    picker="$TOOLS_ROOT/tools/touched_tests.py"
     if [ -f "$picker" ] \
         && out="$(python3 "$picker" --root "$REPO" --scratch "$SCRATCH" "$@" 2>&1)" \
         && printf '%s\n' "$out" | grep -q '^argv: ' \
@@ -592,6 +599,15 @@ cpu_seconds() {
 lock_wait() {
     sed -n 's/^suite lock: acquired .* after \([0-9][0-9]*\)m \([0-9][0-9]*\)s$/\1 \2/p' "$1" |
         awk '{ n += $1 * 60 + $2 } END { printf "%d", n }'
+}
+
+# stuck_logs <gate> <dispatch>: how many runs the test line has ended.
+stuck_logs() {
+    local f n=0
+    for f in "$SCRATCH/gate-$1-d$2"-a*.stuck*.log; do
+        [ -e "$f" ] && n=$(( n + 1 ))
+    done
+    echo "$n"
 }
 
 cmd_run() {
@@ -645,6 +661,11 @@ cmd_run() {
         echo "BUDGET SPENT: $gate has used its $budget counted attempt(s) in dispatch $dispatch — stop and report STATUS: partial"
         exit 3
     fi
+    # Two runs of one gate ended by the test line stop the dispatch.
+    if [ "$(stuck_logs "$gate" "$dispatch")" -ge 2 ]; then
+        echo "STUCK TWICE: the test line ended $gate twice in dispatch $dispatch — stop and report STATUS: partial"
+        exit 3
+    fi
     local log="$SCRATCH/gate-$gate-d$dispatch-a$attempt.log"
     local venv_line=""
     echo "gate $gate · dispatch $dispatch · attempt $attempt · log $log"
@@ -663,10 +684,12 @@ cmd_run() {
     case "$gate" in
         pytest-full|pytest-fast|swift|phone)
             local suite_lock w named=""
-            suite_lock="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." 2>/dev/null && pwd)/tools/suite_lock.py"
+            suite_lock="$TOOLS_ROOT/tools/suite_lock.py"
             for w in "$@"; do case "$w" in *suite_lock.py*) named=1 ;; esac; done
             if [ -z "$named" ] && [ -f "$suite_lock" ]; then
                 set -- python3 "$suite_lock" --label "$gate" -- "$@"
+            elif [ -z "$named" ] && [ -d "$TOOLS_ROOT/tools" ]; then
+                echo "WARNING: $suite_lock is missing — this run goes without the suite lock"
             fi
             ;;
     esac
@@ -720,6 +743,19 @@ cmd_run() {
     fi
     # Recorded only when ios/ held still for the whole run.
     if [ -n "$ios0" ] && [ "$ios0" = "$(fingerprint ios)" ]; then ios_digest="$ios0"; fi
+    # Exit 76: the test line ended the run, so it proved nothing. Asked before
+    # any failing id or error line is read, since a phone log always holds one.
+    if [ "$code" = "76" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [ "$gate" = "phone" ]; }; then
+        local ended
+        ended=$(( $(stuck_logs "$gate" "$dispatch") + 1 ))
+        mv "$log" "${log%.log}.stuck$ended.log"
+        if [ "$ended" -ge 2 ]; then
+            echo "STUCK TWICE: the test line ended $gate twice in dispatch $dispatch; nothing was proved — stop and report STATUS: partial"
+            exit 3
+        fi
+        echo "STUCK: the run was ended by the test line; nothing was proved — not an attempt; run it once more"
+        exit 76
+    fi
     local ids="" id raw=""
     case "$gate" in
         pytest*)
@@ -1346,5 +1382,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) shift; cmd_phone "$@" ;;
     venv) cmd_venv ;;
-    *) sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

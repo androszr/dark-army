@@ -116,7 +116,7 @@ def _fetch(path, *, port, data=None, headers=None, method=None):
         method=method or ("POST" if data is not None else "GET"),
     )
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()

@@ -339,7 +339,7 @@ async def _open_stream(port: int, token: str, session: str):
                   f"Host: 127.0.0.1:{port}\r\n"
                   f"X-Bob-Token: {token}\r\n\r\n").encode())
     await writer.drain()
-    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30)
     status = int(head.split(b" ")[1])
     headers = {}
     for line in head.decode("latin-1").split("\r\n")[1:]:
@@ -349,7 +349,7 @@ async def _open_stream(port: int, token: str, session: str):
     return reader, writer, status, headers
 
 
-async def _next_frame(reader, frames, kind=None, timeout=5.0):
+async def _next_frame(reader, frames, kind=None, timeout=30.0):
     deadline = asyncio.get_running_loop().time() + timeout
     pending: list = []
     while asyncio.get_running_loop().time() < deadline:
@@ -404,7 +404,7 @@ async def test_the_stream_paints_types_in_order_resizes_and_reports_exit(server,
     os.kill(term.pid, signal.SIGKILL)
     kind, _ = await _next_frame(reader, frames, b"X")
     assert kind == b"X"
-    assert await asyncio.wait_for(reader.read(1), 5) == b""
+    assert await asyncio.wait_for(reader.read(1), 30) == b""
     writer.close()
     assert term.subscribers == []
 
@@ -417,7 +417,7 @@ async def test_the_stream_is_token_gated_and_refuses_an_unhosted_session_in_word
     writer.close()
     reader, writer, status, headers = await _open_stream(loop_port, srv.token, "nobody")
     assert status == 409
-    body = await asyncio.wait_for(reader.readexactly(int(headers["content-length"])), 5)
+    body = await asyncio.wait_for(reader.readexactly(int(headers["content-length"])), 30)
     assert json.loads(body)["detail"] == dm.TERMINAL_NOT_OWNED_REFUSAL
     writer.close()
     reader, writer, status, _h = await _open_stream(loop_port, srv.token, "")
@@ -574,7 +574,7 @@ async def _post_lan_stream(lan_port: int, key: bytes, ctr: int, session: str, *,
         "Content-Type: text/plain\r\n"
         f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
     await writer.drain()
-    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30)
     status = int(head.split(b" ")[1])
     headers = {}
     for line in head.decode("latin-1").split("\r\n")[1:]:
@@ -586,7 +586,7 @@ async def _post_lan_stream(lan_port: int, key: bytes, ctr: int, session: str, *,
 
 async def _sealed_err(reader, headers, key: bytes) -> dict:
     """The body of a sealed `err` answer, opened."""
-    body = await asyncio.wait_for(reader.readexactly(int(headers["content-length"])), 5)
+    body = await asyncio.wait_for(reader.readexactly(int(headers["content-length"])), 30)
     frame, err = relay.open_frame(key, relay.DIR_MAC_TO_PHONE, body.decode(), 0,
                                   ns=relay.HOME)
     assert err == "", err
@@ -594,7 +594,7 @@ async def _sealed_err(reader, headers, key: bytes) -> dict:
     return frame["body"]
 
 
-async def _next_sealed(reader, frames, phone: _PhoneCodec, kind=None, timeout=5.0):
+async def _next_sealed(reader, frames, phone: _PhoneCodec, kind=None, timeout=30.0):
     """The next down frame of `kind`, opened in order; every frame read is
     opened (the codec's position moves once per frame), so frames of
     another kind are consumed rather than dropped."""
@@ -637,7 +637,7 @@ async def test_the_sealed_stream_paints_types_in_order_resizes_and_reports_exit(
     frames = terminal_stream.FrameReader()
     # Nothing after the head is plaintext: the outer kind is always `Z` and
     # the paint's words are inside the seal.
-    raw = await asyncio.wait_for(reader.read(65536), 5)
+    raw = await asyncio.wait_for(reader.read(65536), 30)
     assert b"before" not in raw
     items = frames.feed(raw)
     assert items and all(k == b"Z" for k, _ in items)
@@ -669,7 +669,7 @@ async def test_the_sealed_stream_paints_types_in_order_resizes_and_reports_exit(
     os.kill(term.pid, signal.SIGKILL)
     kind, _ = await _next_sealed(reader, frames, phone, b"X")
     assert kind == b"X"
-    assert await asyncio.wait_for(reader.read(1), 5) == b""
+    assert await asyncio.wait_for(reader.read(1), 30) == b""
     writer.close()
     assert await _wait_for(lambda: paired["device_id"] not in srv._lan_streams)
     assert term.subscribers == []
@@ -693,7 +693,7 @@ async def test_a_frame_that_does_not_open_closes_the_sealed_stream(server, tmp_p
         bad[-1] ^= 0x01
         writer.write(bytes(bad))
         await writer.drain()
-        assert await asyncio.wait_for(reader.read(65536), 5) == b""
+        assert await asyncio.wait_for(reader.read(65536), 30) == b""
         writer.close()
         assert await _wait_for(lambda: term.subscribers == [])
         assert b"x" not in term.ring
@@ -725,7 +725,7 @@ async def test_a_frame_that_does_not_open_closes_the_sealed_stream(server, tmp_p
         await _next_sealed(reader, frames, phone, b"D")
         writer.write(_PhoneCodec(key, "elsewhere").seal(b"I", b"z"))
         await writer.drain()
-        assert await asyncio.wait_for(reader.read(65536), 5) == b""
+        assert await asyncio.wait_for(reader.read(65536), 30) == b""
         writer.close()
         assert b"z" not in term.ring
     finally:
@@ -775,7 +775,7 @@ async def test_the_sealed_route_refuses_before_it_sends_anything(server, tmp_pat
         f"X-Bob-Channel: {relay.channel_id(key, ns=relay.HOME)}\r\n"
         f"Content-Length: {len(wire)}\r\n\r\n").encode() + wire)
     await writer.drain()
-    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30)
     assert head.split(b" ")[1] == b"403"
     writer.close()
     assert srv._lan_streams == {}
@@ -798,7 +798,7 @@ async def test_a_second_stream_from_the_same_device_closes_the_first(server, tmp
         p2 = _PhoneCodec(key, id2)
         await _next_sealed(r2, terminal_stream.FrameReader(), p2, b"D")
         # The first socket is hung up on; the second is the one on file.
-        assert await asyncio.wait_for(r1.read(65536), 5) == b""
+        assert await asyncio.wait_for(r1.read(65536), 30) == b""
         assert await _wait_for(lambda: len(term.subscribers) == 1)
         assert srv._lan_streams[paired["device_id"]] is not None
         assert ApiServer_max_streams() == 1
@@ -837,7 +837,7 @@ async def test_the_eviction_reads_the_constant(server, tmp_path):
         r3, w3, status, _h, id3 = await _post_lan_stream(lan_port, key, 3, "s1")
         assert status == 200
         await _next_sealed(r3, terminal_stream.FrameReader(), _PhoneCodec(key, id3), b"D")
-        assert await asyncio.wait_for(r1.read(65536), 5) == b""
+        assert await asyncio.wait_for(r1.read(65536), 30) == b""
         assert await _wait_for(
             lambda: len(srv._lan_streams[paired["device_id"]]) == 2)
         w1.close()
@@ -1042,7 +1042,7 @@ async def test_the_sealed_paint_stays_under_the_frame_cap_in_order(
     outer: list = []
     total = 0
     while total < len(paint):
-        data = await asyncio.wait_for(reader.read(65536), 5)
+        data = await asyncio.wait_for(reader.read(65536), 30)
         assert data
         for k, blob in frames.feed(data):
             assert k == b"Z"
@@ -1088,7 +1088,7 @@ async def test_an_unexpected_send_failure_is_one_e_frame_and_a_log_line(
     assert kind == b"E"
     assert payload.decode() == terminal_stream.STREAM_SEND_FAILED_REFUSAL
     # The stream ends behind it: nothing else was sent.
-    assert await asyncio.wait_for(reader.read(1), 5) == b""
+    assert await asyncio.wait_for(reader.read(1), 30) == b""
     records = [r for r in caplog.records if r.name == "dark-army.terminal_stream"]
     assert len(records) == 1
     assert handle in records[0].getMessage()

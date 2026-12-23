@@ -251,7 +251,7 @@ Each row points at the reference section that states the rule in full; that sect
 | Attach refuses, or replies with something unknown (plan.md, Phase 5) | Report it and leave the existing card alone. Never create a duplicate. |
 | `close-out.sh` prints a `close-out:` line (plan.md, Phase 5b) | End the turn on that line, verbatim. Never `/clear`, and never repeat a refused close. |
 | A gate is red on an id outside the delta (implement.md, Gates) | Run `gate.sh classify` once: the answer is `PRE-EXISTING`, `IN-FLIGHT` or `YOURS`. |
-| The suite lock times out (exit 75) | It is not an attempt. Run it through `gate.sh run` once the other suite has finished. |
+| The suite lock times out (exit 75) | Not an attempt; nor is exit 76 (a stuck run the line ended). Run it through `gate.sh run` once more; `STUCK TWICE` is `partial`. |
 | The verifier says `FAIL` (implement.md, Phase 6f) | Re-dispatch the implementer with the FAIL list as gaps. After two verify cycles, surface it to the person. |
 | The full run is red after the reviews (Phase 6.10) | `gate.sh classify`; a `YOURS` id is a verify `FAIL`. |
 | A door review returns `BLOCK` | Send it back to the implementer, then rerun the affected verification and the blocking review. |

@@ -71,10 +71,19 @@ flags, phone job and asset pipelines in
 `docs/context-development.md`.
 
 ```bash
-cd panel && swift build --build-tests && swift test   # check the panel (debug); build.sh makes the release
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider   # the host suite, whole: once, on finished code, whatever changed
+cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'   # a panel/ change (debug)
+cd host && .venv/bin/pytest -q tests/test_<name>.py     # while fixing: the covering files only
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged
-cd host && .venv/bin/pytest -q                          # the host suite (venv: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt)
 ```
+
+Run a whole suite exactly as written, never in one process (15 minutes
+against 4), and one suite after another: they share a queue. Exit 75: the
+wait ran out and nothing ran, so run it again. Exit 76: the queue ended a
+stuck run, neither pass nor failure; run it once more. A card folder without
+`host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
+`python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
+Phone tests, for an `ios/` change only: `docs/machine-load.md`.
 
 `--allow-untagged` bypasses the version gate only; panel
 freshness stays strict, and `--dev` / `--install` are never a gate. Cast art
