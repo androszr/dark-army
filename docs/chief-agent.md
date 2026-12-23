@@ -226,9 +226,8 @@ clear replaces him (*New rules at a clear*).
   branch, repairs BLOCK and FIX findings and merges on `VERDICT: SHIP`; a
   STOP, a conflict or a failed check stays the person's. The verb stays
   his, but his brief does not press it: by design he hands Review & merge
-  to Lead Agents with `dark_army_delegate`, only on the person's word (their
-  pick on one of his questions, or a numbered step they chose, counts), and reports that hand-off as the
-  normal route, never as a missing tool. **Lead Agents presses it**: the
+  to Lead Agents with `dark_army_delegate` (*He decides on Review & merge*).
+  **Lead Agents presses it**: the
   daemon's gate (`_may_review_merge`) lets Bob and every Lead Agents tab on
   Claude through and refuses Support Agents and every other session (20 Dec
   2026: the gate once let only Bob through, so the hand-off had no hands).
@@ -435,7 +434,7 @@ plans and coordinates: it writes the plan (`/buildidea`), files it or
 attaches it (`attach_plan`), presses `start` itself on the person's behalf
 so the build runs as its own card session in its own worktree
 (`dispatch.guard` under `_dispatch_lock`, as the person's Start), answers
-the card's questions and, on the person's word, presses Review & merge. It
+the card's questions and presses Review & merge when it is done. It
 never edits product code in its own tab on Bob's hand-off; its own edits
 there stay board chores, reviews and rule or brief changes. It says "I'll
 start it and follow it through", never that Start is the person's press; a
@@ -474,7 +473,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `decision` | a question parked on the card (`decision_question`, unanswered); the tab answers with `answer` |
 | `waiting` | the card's session waits on a person with neither; the tab answers with `message` |
 | `planned` | a coordinated Prep or Backlog card's plan arrived; the tab presses `start` if its hand-off asked for the build |
-| `finished` | the card moved to Done, not yet merged; the tab presses Review & merge if its hand-off asked for it |
+| `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
 | `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
@@ -697,6 +696,78 @@ any Lead or card session and start, move, close and free nothing.
 
 His brief turns each briefing into a formatted update, needs-you first.
 
+## He decides on Review & merge
+
+The person's standing permission of 22 Dec 2026, for **Review & merge only**:
+whether a finished card is reviewed and merged is the Chief Agent's decision.
+It needs nobody's word. The review is the same review, with the same guards
+and tests, and merges only on `VERDICT: SHIP`. It covers every enrolled
+project and one-way changes too. Push, tag, release, install, delete,
+spending and permission prompts stay the person's.
+
+**Who presses.** The Lead following a card gets the `finished` milestone and
+presses at once. A finished card no Lead follows reaches him in a briefing:
+the `✓ Done` line ends "not merged and no Lead follows it: hand it to a Lead
+for Review & merge, or hold it", and a card that becomes pressable later is
+named once more (`✓ Ready for Review & merge:`). Another card's merge
+withdraws every offer for its length; a card already seen pressable is not
+named again until it leaves Done or its merge state or verdict changes
+(`chief.latch_pressable`, memory only). A running goal's card is Dark Army's
+to merge: its Lead gets no `finished` milestone for it. "Pressable" is one rule,
+`merges.awaits_press`: in Done, Review & merge offered, no merge recorded, no
+STOP, no hand check open (the press would record it as not checked; the Lead
+is told once the person settles it), not a running goal's card. The first look is a baseline, so older
+unmerged cards are not swept up. He does not press it himself.
+
+**Holding.** He may hold a card for a stated reason: order of work, a restart
+about to happen, or the person asked to see it first. A hand-off that holds
+starts `Hold the merge:`, and he tells the person why in one line, never as a
+question.
+
+**What stays the person's.** A STOP, a conflict or a failed check the review
+helper could not repair, and a card they asked to see first. A Lead does not
+press such a card again by itself.
+
+**Whose question it is.** A Lead's closing block that only asks whether to
+merge is his (`chief.merge_owned`, asked first by `chief.question_owner`;
+counted as `why: merge`): an urgent settle line, no queue item. Two readings:
+
+- **The question, its options and the block's own lines** are a closed list.
+  Each clause must be, whole, a way of asking to merge (the card named as
+  "the <up to four words>") or a known statement that nothing is wrong. An
+  unknown word, a second act joined on, a card called unreviewed, unfinished
+  or untested, or bad news keeps it with the person.
+- **The report above** is free prose about finished work, so only strong
+  signs count (`chief._report_stops`): a STOP, HOLD, BLOCK, ITERATE or FIX
+  verdict, a merge or review turned down, declined or negative, a conflict or
+  clashing branches, checks or tests red or not passing, a build that does not
+  compile, a reviewer's doubts, being asked or told to see it first, and "do
+  not merge" or "until you have seen it". A sentence saying a failure was
+  fixed is not one. Ordinary words ("error", "removed", "not pushed") do not
+  count.
+
+A STOP, conflict or failed check recorded on the card the words name (else
+the cards that Lead follows) keeps it with the person too, and a block about
+merging with such news is theirs whatever its marker. A denial that goes on
+to "except" or "but" is not a denial. A Lead's `finished` milestone never goes
+out for a card whose review said STOP.
+
+**His own filing.** A question or a part that asks whether to merge is
+refused (`chief.MERGE_ASK_REFUSAL`), unless the card it names (by `card_id` or
+title) has a STOP, a conflict or a failed check. A ready `merge` needs the person's words
+in `persons_word` (`chief.READY_MERGE_WORD_REFUSAL` without them), checked for
+being there, never stored, logged or sent. A refusal stores nothing.
+
+**The digest.** While he runs, a pressable card leaves *Needs your call* and
+is listed under *Underway* as waiting for him to have it merged. A STOP,
+conflict, failed check, open hand check or filed ready merge stays where it
+was; the chat's work card reads the same way. With him closed the digest reads as before. The Tally is unchanged.
+
+**An open chat.** His brief is fixed at launch, so the rule also travels in
+the briefing head (`chief.MERGE_RULE`, which outranks an older brief), the
+tool texts, the refusals and the Lead's milestones. Closing and opening his
+chat once gives him the whole new brief.
+
 ## He decides on Rebuild & restart
 
 The person's standing decision of 22 Dec 2026: once meaningful work is merged
@@ -821,7 +892,8 @@ the opening prompt and in every `BRIEFING` head (`chief.render`); the brief
 states it. He files a question with `dark_army_queue_ask` (lane `blocking`,
 or `risky` for spending, deleting or publishing, his recommendation first)
 only when the person must decide: a STOP, a conflict or failed check, or a
-question a card or delegate cannot settle. He also files, with `ready`,
+question a card or delegate cannot settle. Whether to merge is not one (*He
+decides on Review & merge*). He also files, with `ready`,
 something the person asked for that is finished and waits on their pick
 (*The question queue*, *Ready items*). He never files next steps or a
 stand-by offer, never asks again about what was answered or handed off, and
@@ -1078,7 +1150,9 @@ call is refused unless he names a `tab`. Without it the result names that
 Lead's questions still open.
 
 **Ready items.** `dark_army_queue_ask` takes `ready` (`design`, `plan`,
-`merge`), `link` and `card_id`. A design needs a link; a plan a card in Prep
+`merge`), `link` and `card_id`; a `merge` is only for a card the person asked
+to see first, with their words in `persons_word` (*He decides on Review &
+merge*). A design needs a link; a plan a card in Prep
 or Backlog with a plan, not queued or running; a merge a Done card with its
 own branch, not merged and with no Review & merge under way. `chief.clean_link`
 allows https with a host (no `%`), no user part, no control character or space,
@@ -1107,7 +1181,7 @@ Status and opening briefing carries them.
 read, a damaged file reads empty). Read once when `_chief_state()` is first
 built; written by `_queue_save()` after every change, on the executor.
 
-**Answering** (`chief_queue_answer`, `surface` `mac` or `phone`): exactly one
+**Answering** (`chief_queue_answer`, `surface` `mac`, `phone` or `chat`): exactly one
 of `option` (1-based) or `text` (1 to 1000 characters, one line), or a `group`
 (each `group_bulk` item with option 1). The item is taken out and the file
 saved **before** it is routed, then `_queue_route`, **the one routing point**,
@@ -1200,3 +1274,115 @@ True (and then in `state["told"]`); the baseline after a restart carries one not
 (`chief_ask_carried`, `via: after_restart`), never one he has, and a first run
 with no file carries nothing. A tab whose turn ended **parked** on background
 work is finished for the answers, asks and sweep (`_turn_parked_over`).
+
+## Typing /waiting
+
+The person often talks to him from the Claude app, where the queue is not
+drawn (`plans/2026-12-22-waiting-command.md`). `/waiting`
+(`.claude/skills/waiting/SKILL.md`, `disable-model-invocation: true`, this
+checkout only, never in the agent pack), or any line asking what waits, makes
+him call `dark_army_waiting` with `action` `show`, `more` or `answer`.
+**There is no field for an answer.** `ChiefWaitingMixin`
+(`daemon_chief_waiting.py`, the pure half in `chief_waiting.py`) serves his
+session alone, proved by the channel's secret.
+
+**The list.** `show` numbers the awake items of `chief_asks_snapshot()` in
+its order and returns five (`chief_waiting.PAGE`) as text to print word for
+word: the question, RISKY where so, who asks, `about`, what it holds up (its
+card's `dependents_line`, else who waits), the link, then every option whole,
+A marked recommended. `more` returns the next five of the same list; the end
+says how many are left, how many are snoozed and how to reply. Both are
+refused until the person has typed something after the last list, so numbers
+never move under a reply. The list, with a digest of each stored question,
+options and parts, is memory only: after a restart a reply is refused with
+"type /waiting again".
+
+**Whose words.** `answer` reads his whole transcript on the executor (up to
+256 MB), found by session id (`session_stats.resolve_transcript`), never by
+a path a hook claimed. The person's line is the newest prompt with
+`origin.kind == "human"`, mid-turn `queued_command` included: not `isMeta`,
+not a sidechain, not one of Dark Army's own openings
+(`chief_waiting.DARK_ARMY_OPENINGS`; a briefing between list and reply
+changes nothing), and newer than the list. An unknown line counts as the
+person's, so the reading fails closed.
+
+**Whether the chat can be believed.** An answer is refused unless the reply
+is written after the size the transcript had when the list was shown, the
+bytes before that are unchanged, and it is not dated ahead of the clock. A
+transcript that cannot be read, or is over the size limit, refuses. The
+refusal names two ways out: the queue, or reopening the Chief Agent's tab.
+
+**Risky ones are never answered from the chat.** `chief.chat_risky` marks an
+item that wears the queue's `risky` lane, or whose words or any part's would
+by `chief.lane_for`'s reading (so a later part, and a card's decision, which
+the queue files as `blocking`, count too). It reads the question's words and
+the filed lane, not option labels or a part's header, and takes no card titles, so a quoted name
+does not switch the reading off. `chief_queue_answer` refuses such an item
+for `surface="chat"`, on the live item as the answer is applied
+(`chief.CHAT_RISKY_REFUSAL`), whether by number, own words or
+`all recommended`; the ordinary answers in the same reply still go through,
+and the result names the ones left. `/waiting` still lists them, marked
+RISKY, with no reply invited. The Mac and the phone still answer them one by
+one; a marked item sits in the risky lane, outside the bulk press.
+
+**A mark is not lost while the question is open.** `chief.hold_risky` is the
+one place: run on every queue save, on every card sweep and before the chat is
+served, it records each risky item's keys in `risky_marks` (kept in
+`chief-queue.json`, empty by default, ignored by an older build) and raises any
+item that matches one. The keys are the card (`card:<id>`) and, for a filed
+item, its asker with the folded question (options left out), so a card item
+rebuilt after a restart or a Lead letting go, a re-ask and a reworded copy
+stay risky; a card's copy of an open risky question does too. A card's mark
+goes once a board that was read says it no longer asks and no open risky item
+names it; a card that asks something new before then stays risky. Question
+keys are dropped only by the cap (1000, far above what can be open, and every
+open item's key is refreshed on each pass).
+
+**The paired bot** is refused, on his session and on any session whose
+process runs under his terminal, every sealed action that types into it or
+answers its dialog (`ApiServer.BOT_NEVER_INTO_CHIEF`, and the home
+terminal stream's keys, `BOT_CHIEF_REFUSAL`): what reaches that terminal
+reads as the person's.
+
+**The risk that is left, accepted.** Nothing proves the line in the
+transcript was typed by the person. The Chief Agent's own shell, or any
+process of this macOS user, can write a fake one into his transcript or send
+keys down the pty broker's socket, and under a permission mode that runs
+commands without asking (`auto`) nobody is asked about it. A faked reply can
+affect ordinary decisions only. The person accepted this on 23 Dec 2026:
+"Typed answers for ordinary decisions only (recommended): risky ones still
+show in the list but are answered on the Mac or phone. The strict check goes,
+the other checks stay, and a follow-up card is filed for stronger proof. A
+faked reply could then only affect ordinary decisions." A stronger proof that
+a reply is the person's own is that follow-up card.
+
+**Reading it.** The whole line must be picks: `1A 2B` (any case; spaces,
+commas or "and"), `3AB` for several parts, `2: own words` to the end of its
+line, a bare letter when one question was listed, or `all recommended`
+(option 1 of every question shown that has options and is not risky; the rest
+are named). Anything else, a number twice, an unknown number or a missing
+option answers nothing and shows one example. A number counts only if what he
+wrote between the list and the reply holds its numbered question line and
+every option line, whole and in order (white space and Markdown aside). A line is used once, by its transcript id, marked before the first
+delivery.
+
+**Delivering.** Each pick in turn: the item must still be open ("already
+answered elsewhere, nothing was done") and match its digest of question, options, parts and lane ("this question
+changed, type /waiting again"), then goes through `chief_queue_answer(...,
+surface="chat")`, the one writer and routing point, so no typing site is
+added. A refusal is reported as still in the queue. The channel waits
+`CANCEL_CALL_TIMEOUT`; with no reply it says to show the list again.
+
+**The number.** `chief.waiting_line(chief_queue_awake())` ("3 decisions wait
+for you: 2 merges, 1 design. Type /waiting to answer."; `ready` names the
+kind, the rest are questions) is put in **the head** of every briefing, full
+and short, as a line to open the update with, so neither app's fold counts it
+as a change; a changed number alone sends no briefing. The Bearings text
+carries it under the Tally. He never states a number himself.
+`chief_queue_file` refuses a question whose folded words are already open
+(`chief.ALREADY_OPEN_REFUSAL`; two named cards or links are two decisions; a
+risky second filing raises the open item's lane to `risky` first),
+so the number matches the queue.
+
+Events: `waiting_list_shown`, `waiting_reply_read`, and `queue_item_answered`
+with `surface: chat`.
