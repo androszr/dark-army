@@ -113,6 +113,9 @@ KINDS = (
     # Words are never in the entry.
     "steer_not_delivered",
     "steer_replayed",
+    # A person took a waiting message back, or sent an undelivered one again.
+    "steer_cancelled",
+    "steer_resent",
     # Autopilot's own trouble and acts (`autopilot_view.py`): a pilot swapped
     # for a fresh one, a Review & merge it pressed and was refused, one it
     # started. The goal's card or the goal card itself; words only.
@@ -560,6 +563,15 @@ def sentence(kind: str, **fields) -> str:
                 "Army restarted before typing it")
         why = str(merged.get("why") or "").strip()
         return f"{text} ({why})" if why else text
+    if kind in ("steer_cancelled", "steer_resent"):
+        from .steering import WORDS
+        what = WORDS.get(str(merged.get("kind") or ""), "a message")
+        source = "the phone" if str(merged.get("source") or "") == "phone" \
+            else "the Mac"
+        who = str(merged.get("nickname") or "").strip() or "a session"
+        did = ("was cancelled before it was typed"
+               if kind == "steer_cancelled" else "was sent again")
+        return f"{who}: {what} from {source} {did}"
     if kind in ("autopilot_pilot_swapped", "autopilot_merge_refused",
                 "autopilot_merge_started", "autopilot_card_superseded",
                 "autopilot_pilot_woken", "autopilot_route_filed"):
