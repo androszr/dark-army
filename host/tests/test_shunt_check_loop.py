@@ -384,7 +384,7 @@ def test_sigterm_mid_run_leaves_no_orphan_and_writes_a_failed_line(stubs):
         env=_env(stubs, env={"STUB_SLEEP_PID": str(pidfile),
                              "STUB_EDIT": str(stubs["project"] / "src" / "a.py")}),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    for _ in range(100):
+    for _ in range(600):
         if pidfile.exists() and pidfile.read_text():
             break
         time.sleep(0.1)

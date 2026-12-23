@@ -242,6 +242,10 @@ PANEL_EVENTS: dict = {
     "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
     "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
+    # A picture in a chat opened large, or in Preview. No name, path or count.
+    "comm_picture_opened": {"surface": _set(("mac",)),
+                            "from": _set(("person", "agent")),
+                            "action": _set(("large", "preview"))},
     "comm_copy_pressed": {"surface": _set(COMM_SURFACES),
                           "what": _set(COMM_COPIES)},
     # A folded line of Dark Army's own opened in a chat (21 Dec 2026).

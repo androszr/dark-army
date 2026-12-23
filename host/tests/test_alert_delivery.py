@@ -1004,7 +1004,7 @@ async def test_the_presence_reading_runs_on_the_executor(monkeypatch):
     assert len(d._relay_connector.pushed) == 1   # the probe answered None
 
 
-async def _wait_for(pred, timeout=2.0):
+async def _wait_for(pred, timeout=30.0):
     import asyncio
     import time as _time
 

@@ -190,6 +190,7 @@ def rules_binary(tmp_path_factory):
     (folder / "shim.swift").write_text(SHIM)
     return swift_build.build([PHONE / "PhoneSheet.swift",
                               PHONE / "ConversationModels.swift", RULES,
+                              PHONE / "SentPictures.swift",
                               PHONE / "CommChat.swift",
                               PHONE / "WorkInHand.swift",
                               folder / "shim.swift"],

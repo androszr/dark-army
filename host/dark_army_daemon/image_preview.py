@@ -613,6 +613,46 @@ def attachment(path: str, *, folder: Path | None = None):
     return real, root
 
 
+def gone_attachment(path: str, *, folder: Path | None = None) -> bool:
+    """True when ``path`` is written inside ``paths.ATTACHMENTS_DIR``, in the
+    shape `attachment` opens, and nothing is there. It answers for no other
+    folder, and a `..` or a link (to the file or on the way) is not "gone":
+    those are refused by the rules that follow."""
+    text = str(path or "").strip()
+    if not text or len(text) > PATH_MAX_CHARS or "\x00" in text:
+        return False
+    if text.startswith("file://"):
+        text = text[len("file://"):]
+    given = Path(os.path.expanduser(text)) if text.startswith("~") \
+        else Path(text)
+    if not given.is_absolute() or ".." in given.parts \
+            or given.suffix.lower() not in IMAGE_EXTENSIONS \
+            or given.suffix.lower() == ".svg":
+        return False
+    from . import attachments as _attachments
+    from . import paths as _paths
+    from .enrollment import LEGACY_KEY_DIR_NAME
+    base = folder or _paths.ATTACHMENTS_DIR
+    try:
+        root = base.resolve()
+        real = given.resolve()
+        rel = real.relative_to(root)
+        # Written inside it, not merely leading there (the state folder's old
+        # name is a link to it on a migrated Mac).
+        written = Path(os.path.normpath(str(given)))
+        # The old state folder has the old key folder's name.
+        spellings = (base, root,
+                     Path.home() / LEGACY_KEY_DIR_NAME / "attachments")
+        if not any(_inside(written, spelled) for spelled in spellings):
+            return False
+        if os.path.lexists(given) or os.path.lexists(real):
+            return False
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return len(rel.parts) == 1 or (
+        len(rel.parts) == 2 and _attachments.folder_name_ok(rel.parts[0]))
+
+
 def preview(cwd: str, path: str, *, home: Path | None = None,
             projects=None) -> dict:
     """The whole read: `locate`, then `render`. Blocking; run it off the
@@ -621,7 +661,9 @@ def preview(cwd: str, path: str, *, home: Path | None = None,
     opens that folder alone, before the project rule."""
     file, root = attachment(path)
     reason = ""
-    if file is None:
+    if file is None and gone_attachment(path):
+        reason = MISSING
+    elif file is None:
         file, root, reason = locate(cwd, path, home=home, projects=projects)
     if file is None:
         return {"available": False, "path": str(path or "")[:PATH_MAX_CHARS],

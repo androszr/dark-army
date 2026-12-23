@@ -1270,6 +1270,22 @@ takes its turn in the suite queue, and a repair outside `ios/` waits for the
 final run. A repaired phone card still builds twice. The contract is
 `docs/machine-load.md`, *The phone's simulator tests*.
 
+*22 Dec 2026: the review's run.* Over 24 merged cards (11:19 to 19:48) a
+Review & merge took a median 16.2 minutes, 15.3 of them tests (356 of 379
+minutes); 7 reviews finished a whole host run in one process (median 921 s
+against 203 s on several workers), and 37 whole runs finished for the 24
+cards, 1.5 each. The reviewer's orders now ask for one whole run, on the last
+commit, written as `CLAUDE.md` writes it
+(`dispatch.REVIEW_TEST_ORDERS`). The aim, over the next 20 merged cards: a
+median of at most 10 minutes and no one-process run.
+`python3 tools/review_timing.py --last 20 --since <the restart that carried
+this>` answers MET, NOT MET or TOO FEW from the reviewers' own transcripts;
+`--last 24 --until 2026-12-22T19:55` repeats the baseline. It counts commands
+as written (an abandoned or waited-out one too), so its run counts read higher
+than the finished runs above, and its lock wait is a floor. The orders reach a
+review once the app is rebuilt and restarted; one already running keeps the
+orders it opened with.
+
 ## Weekly retrospective
 
 Observed crew figures are no longer kept by hand. `tools/retro.py` reads a

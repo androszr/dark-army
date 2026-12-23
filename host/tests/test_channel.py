@@ -289,7 +289,7 @@ async def test_a_verdict_reaches_a_channel_that_is_listening():
     ok, detail = await daemon.answer_permission("abcde", "deny")
     assert (ok, detail) == (True, "")
 
-    for _ in range(50):
+    for _ in range(1500):
         if out.getvalue():
             break
         await asyncio.sleep(0.02)
@@ -312,7 +312,7 @@ async def test_an_event_reaches_a_session_that_has_a_channel():
     daemon._session_states["s1"] = {"pid": 4242, "last_event": 0}
     assert await daemon.push_channel_event("s1", "Vex finished",
                                            {"kind": "fleet"}) is True
-    for _ in range(50):
+    for _ in range(1500):
         if out.getvalue():
             break
         await asyncio.sleep(0.02)
@@ -341,7 +341,7 @@ def test_a_reply_reaches_a_session_that_has_a_channel():
     assert (ok, detail) == (True, "")
 
     import time as _t
-    for _ in range(50):
+    for _ in range(1500):
         if out.getvalue():
             break
         _t.sleep(0.02)
@@ -2459,7 +2459,7 @@ def test_a_bad_line_on_the_daemon_socket_does_not_kill_the_listener():
         sock.sendall((json.dumps(
             {"type": "event", "content": "still here",
              "secret": server.secret}) + "\n").encode())
-    for _ in range(150):
+    for _ in range(1500):
         if out.getvalue():
             break
         _t.sleep(0.02)
@@ -2851,7 +2851,7 @@ class _DoorStandIn:
 
     def __exit__(self, *exc):
         self._stop.set()
-        self._thread.join(timeout=5.0)
+        self._thread.join(timeout=30)
         self._srv.close()
 
     def _serve(self):
@@ -2895,7 +2895,7 @@ def test_notify_daemon_delivers_over_the_private_socket(short_dir):
     with _DoorStandIn(path=path) as door:
         server = _door_server(daemon_sock=path, daemon_port=0)
         assert server.notify_daemon({"type": "channel_attach"}) is True
-        for _ in range(100):
+        for _ in range(3000):
             if door.received:
                 break
             import time

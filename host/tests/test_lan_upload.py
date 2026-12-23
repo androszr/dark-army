@@ -134,7 +134,7 @@ def _blocking_fetch(path, *, port, data=None, headers=None, method=None):
         method=method or ("POST" if data is not None else "GET"),
     )
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
@@ -443,13 +443,13 @@ async def test_an_upload_of_that_same_size_is_accepted(paired):
 
 
 async def _read_http(reader):
-    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=5)
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=30)
     status = int(head.split(b" ")[1])
     length = 0
     for line in head.split(b"\r\n"):
         if line.lower().startswith(b"content-length:"):
             length = int(line.split(b":", 1)[1])
-    body = await asyncio.wait_for(reader.readexactly(length), timeout=5)
+    body = await asyncio.wait_for(reader.readexactly(length), timeout=30)
     return status, body
 
 

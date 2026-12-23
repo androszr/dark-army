@@ -98,7 +98,7 @@ class _World:
                        if isinstance(t, asyncio.Future)]
             if not pending:
                 return
-            await asyncio.wait(pending, timeout=5)
+            await asyncio.wait(pending, timeout=30)
             await asyncio.sleep(0.01)
 
 

@@ -2311,6 +2311,24 @@ def queued_count(cards, project=None) -> int:
                     or str(card.get("project") or "") == str(project)))
 
 
+def in_open_projects(cards, projects) -> list:
+    """The cards filed in one of `projects` (the board's published
+    `[{name, root}]`), by root string. No list, or a card with no root,
+    gives nothing. Pure."""
+    roots = {str(p.get("root") or "") for p in projects or ()
+             if isinstance(p, dict)} - {""}
+    return [card for card in cards or ()
+            if isinstance(card, dict) and str(card.get("root") or "") in roots]
+
+
+def queue_full(cards, projects, limit: int) -> bool:
+    """True when any of `projects` has `limit` cards queued, counted by
+    project name as the board store counts its queue. Pure."""
+    return any(queued_count(cards, p.get("name")) >= limit
+               for p in projects or ()
+               if isinstance(p, dict) and p.get("name"))
+
+
 def _waits(n: int) -> str:
     return f"{n} card waits" if n == 1 else f"{n} cards wait"
 

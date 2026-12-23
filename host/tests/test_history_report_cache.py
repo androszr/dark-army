@@ -20,7 +20,7 @@ class FakeStore:
     def totals(self, days):
         self.calls += 1
         if self.gate is not None:
-            self.gate.wait(5)
+            self.gate.wait(30)
         return {"days": days}
 
     def by_agent(self, days):

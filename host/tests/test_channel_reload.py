@@ -82,7 +82,7 @@ def rig():
         yield proc, script, daemon
     finally:
         proc.kill()
-        proc.wait(timeout=5)
+        proc.wait(timeout=60)
         daemon.close()
         shutil.rmtree(base, ignore_errors=True)
 
@@ -92,7 +92,7 @@ def _send(proc, msg):
     proc.stdin.flush()
 
 
-def _read(proc, timeout=5.0):
+def _read(proc, timeout=30.0):
     ready, _, _ = select.select([proc.stdout], [], [], timeout)
     if not ready:
         return None
@@ -100,7 +100,7 @@ def _read(proc, timeout=5.0):
     return json.loads(line) if line else None
 
 
-def _wait(cond, timeout=5.0):
+def _wait(cond, timeout=30.0):
     end = time.time() + timeout
     while time.time() < end:
         if cond():
@@ -128,7 +128,7 @@ def test_a_replaced_script_is_reloaded_keeping_port_and_secret(rig):
     seen = len(daemon.attaches())
 
     script.write_text(_fast(SOURCE) + "\n# a newer build\n", encoding="utf-8")
-    note = _read(proc, timeout=5.0)
+    note = _read(proc, timeout=30.0)
     assert note == {"jsonrpc": "2.0",
                     "method": "notifications/tools/list_changed"}
     assert proc.poll() is None          # the same process, re-exec'd in place

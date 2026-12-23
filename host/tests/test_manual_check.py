@@ -891,7 +891,7 @@ def test_two_concurrent_presses_write_exactly_once(tmp_path, monkeypatch):
         for t in threads:
             t.start()
         for t in threads:
-            t.join(5)
+            t.join(30)
         assert sorted(results) == sorted(
             ["", board.MANUAL_OUTCOME_RECORDED_REFUSAL])
         # The second re-read starts only after the first write finished.

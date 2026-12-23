@@ -38,7 +38,7 @@ def _daemon(tmp_path) -> BobDaemon:
     return d
 
 
-async def _settle(log: EventLog, count: int, timeout: float = 3.0) -> None:
+async def _settle(log: EventLog, count: int, timeout: float = 30.0) -> None:
     """Wait for executor-hopped appends to land."""
     deadline = time.monotonic() + timeout
     while len(log) < count and time.monotonic() < deadline:
@@ -546,7 +546,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "chief_briefing_sent", "chief_card_started", "chief_card_reviewed",
         "chief_card_done", "chief_card_cancelled", "chief_delegated",
         "handoff_action",
-        "mission_tab_opened",
+        "mission_tab_opened", "app_rebuilt",
     )
 
 

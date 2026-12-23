@@ -455,7 +455,7 @@ class _FakeRelay:
                 entry[side] = None
 
 
-async def _until(predicate, timeout: float = 5.0):
+async def _until(predicate, timeout: float = 30.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():

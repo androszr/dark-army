@@ -875,6 +875,16 @@ swapped after the cover has gone, never while it is up). The rules are
 
 **A picture an agent names opens in a sheet.** `ImageLinks.paths` finds each picture path in an agent's message (a bare name right after a path takes that folder; web addresses and hidden folders never match; at most twelve) and `ConversationImageChips` draws them as chips under the message, outside its combined accessibility element. A tap opens **that one picture** in its own sheet (`PicturePopup`, `.picturePopup` on `ConversationScreen` and `HelperConversationPane`) presented over the conversation, never a rung on the sheet trail — a rung replaced the agent screen, which came back rebuilt on Main at the top — so Close or a drag down returns to the same tab at the same scroll position; and only a tapped picture is ever asked of the Mac, which serves it only from Dark Army's own checkout or an onboarded project, never Documents, Desktop or elsewhere at home (the sealed `image` read, `docs/sealed-reads-contract.md`) — no prefetch, no neighbours, no filmstrip. The sheet draws it with pinch and double-tap zoom (`ZoomablePicture`, a `UIScrollView`, so a GIF still moves), the Mac's facts about the file and what was shrunk, and offers **no way to save it**: no Share, no Photos. The phone's only copy is `ImageMemo` — memory only, never disk, sixteen at most, each dropped a day after it arrived (pruned on every applied state) and all of them with the pairing.
 
+**A picture the person sent is drawn above their words** (22 Dec 2026).
+`SentPictures.split`, the Mac's rule byte for byte (`docs/comm-composer.md`),
+takes the paths out of the message; `ChatPersonMessage` and the agent's
+Conversation tab draw the pictures as 104 pt tiles above the bubble, and no
+bubble when no words are left. A sent picture carries no path and no file
+name, seen or spoken: the tile, the full-screen sheet (`PicturePick.sent`) and
+VoiceOver say *a picture you sent*. A picture the Mac no longer holds reads
+*This picture is no longer on the Mac*. A picture an agent names keeps its
+name and the rule above. Pinned by `ChatPicturesTests`.
+
 **Main carries the card's journey** (`CardJourney`, `JourneyRail` in
 `AgentDetailView.swift`, 26 Sep 2026): under the lead, on a session working
 or planning a card, five stops — Idea, Plan, Build, Check, Done. The current

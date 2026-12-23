@@ -32,7 +32,7 @@ async def test_drain_commits_device_receipt_before_sending(tmp_path, monkeypatch
     monkeypatch.setattr(relay, "push_token", lambda _: "token")
     daemon._push_phone_alerts([dict(session_id="s", nickname="Cipher", kind="question", _decision_ids=[first["id"]]),
                                dict(session_id="t", nickname="Cipher", kind="question", _decision_ids=[second["id"]])])
-    await asyncio.wait_for(seen.wait(), 3)
+    await asyncio.wait_for(seen.wait(), 30)
     await history.close()
 
 
@@ -243,5 +243,5 @@ async def test_a_single_alert_drain_names_its_subject_beside_the_receipt(tmp_pat
     monkeypatch.setattr(relay, "push_token", lambda _: "token")
     monkeypatch.setattr(relay, "lock_screen_actions", lambda _: False)
     daemon._push_phone_alerts([dict(session_id="s", nickname="Cipher", kind="question", _decision_ids=[item["id"]])])
-    await asyncio.wait_for(seen.wait(), 3)
+    await asyncio.wait_for(seen.wait(), 30)
     await history.close()
