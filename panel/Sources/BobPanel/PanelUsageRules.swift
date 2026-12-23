@@ -144,6 +144,16 @@ enum SettingControl: String {
     case action = "action"
 }
 
+/// What a press held for its undo window, then taken back, was for.
+enum UndoAction: String {
+    case answer = "answer"
+    case start = "start"
+    case done = "done"
+    case merge = "merge"
+    case clear = "clear"
+    case other = "other"
+}
+
 enum PanelReadKind: String {
     case state = "state"
     case events = "events"

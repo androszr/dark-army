@@ -48,7 +48,8 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    be stated that way. Then run
    `python3 .claude/skills/buildidea/tests_first.py red --scratch "$SCRATCH" --
    <the project's own test command for those files>` (a compile failure is a
-   legitimate red). Exit 4: the tests already pass, so
+   legitimate red; a command naming a simulator goes after `--` as `bash
+   .claude/skills/buildidea/gate.sh simulator -- bash -c '<command>'`). Exit 4: the tests already pass, so
    sharpen them. A plan with nothing a test can check gets `tests_first.py none
    --scratch "$SCRATCH" --reason '…'`. On a re-dispatch the record exists and is
    never redone. It is not a gate and never runs once product code exists.
@@ -117,11 +118,19 @@ retries are.
 
 **Every gate goes through the helper.** `.claude/skills/buildidea/gate.sh` runs a
 gate, keeps its log under `$SCRATCH`, appends the ledger row, refuses a run
-past the budget (exit 3) and stops on the same ids red twice running (exit 4):
+past the budget (exit 3) and stops on the same ids red twice running (exit 4);
+exit 5 means a file starts Chrome without the keychain flags: add them on the
+line it names and run again:
 
 ```bash
-SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh run <ledger key> <dispatch> -- <the table's command>
+SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh run <ledger key> <dispatch> -- bash -c '<the table's command>'
 ```
+
+The whole row goes to one shell, in single quotes, with each `'` inside it
+written `'\''` (the same quoting for `SHIP_BASELINE_CMD` below): handed over
+bare, the shell splits it at `&&` and its second half runs outside the ledger
+and the simulator's lock. Give the call the tool's longest timeout or run it
+in the background: a wait for a simulator counts against it.
 
 Exit 3 or 4 means stop and report `STATUS: partial` with the ids the helper
 printed. Never write a ledger row by hand.

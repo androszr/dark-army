@@ -39,6 +39,25 @@ def test_the_briefing_never_exceeds_the_typed_line():
     assert chief.ABOUT_RULE in text
 
 
+@pytest.mark.parametrize("rules", [True, False])
+def test_both_heads_open_with_the_number_of_decisions(rules):
+    line = chief.waiting_line([{"ready": "merge"}, {}])
+    text = chief.render(["\u2713 Done: x"], rules=rules, waiting=line)
+    head = text.split("\n")[0]
+    assert f'Open your update with this line, word for word: "{line}"' in head
+    assert len(text.split("\n")) == 2
+
+
+def test_the_number_leaves_room_for_a_question_beside_the_full_rules():
+    line = chief.waiting_line(
+        [{"ready": r} for r in ("merge", "design", "plan", "")] * 30)
+    lines = [chief.answer_line("mission", "word " * 2000, "main"),
+             chief.ask_line("mission", REPORT, "main")]
+    text = chief.render(lines, waiting=line)
+    assert len(text) <= chief.BRIEFING_CHARS
+    assert any(ln.startswith("\u2753") for ln in text.split("\n")[1:])
+
+
 def test_a_short_briefing_is_unchanged_but_ordered_needs_you_first():
     text = chief.render(["\u2713 Done: x", "\u23f3 NEEDS YOU: fixer"])
     assert text.split("\n")[1:] == ["\u23f3 NEEDS YOU: fixer", "\u2713 Done: x"]
@@ -80,6 +99,8 @@ async def test_a_delegates_answer_is_typed_on_the_pass_that_sees_it(
     await d._chief_pass(1010.0)
     assert len(typed) == 1 and len(typed[0]) <= chief.BRIEFING_CHARS
     assert "What should happen to it?" in typed[0]
+    head = typed[0].split("\n")[0]
+    assert chief.waiting_line(d.chief_queue_awake()) in head
     assert state["lines"] == []
 
 

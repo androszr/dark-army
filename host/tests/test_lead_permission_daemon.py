@@ -656,6 +656,15 @@ async def test_never_in_the_queue_a_renewal_after_a_refusal(world):
 
 
 @pytest.mark.asyncio
+async def test_never_in_the_queue_a_merge_question(world):
+    await world.hand(world.card())
+    lines = world.report(words=_block(chief.ASK_MARKER, "Merge it now?"))
+    assert not world.d._chief_state()["open_asks"]
+    assert any(chief.SETTLE_WORDS in ln for ln in lines)
+    assert ("lead_question_settled", {"why": "merge"}) in world.events
+
+
+@pytest.mark.asyncio
 async def test_never_in_the_queue_a_settle_block(world):
     await world.hand(world.card())
     lines = world.report(words=_block(chief.SETTLE_MARKER, "Which goes first?"))

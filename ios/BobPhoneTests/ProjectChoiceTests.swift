@@ -88,7 +88,7 @@ final class ProjectChoiceTests: XCTestCase {
 
     func testTheTabParsesComm() {
         XCTAssertEqual(PhoneTab(stored: "comm"), .comm)
-        XCTAssertEqual(PhoneTab.allCases.count, 6)
+        XCTAssertEqual(PhoneTab.allCases.count, 7)
         XCTAssertEqual(MenuSection(rawValue: "comm"), .comm)
     }
 

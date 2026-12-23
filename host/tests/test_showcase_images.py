@@ -163,3 +163,22 @@ def test_the_tools_own_check_passes():
     lines = result.stdout.splitlines()
     assert len(lines) == len(EXPECTED)
     assert all(line.endswith("flag pixels 0") for line in lines), result.stdout
+
+
+def test_the_slide_render_never_asks_for_the_keychain(tmp_path, monkeypatch):
+    module = _tool()
+    seen = []
+
+    class Recorded(Exception):
+        pass
+
+    def recorder(argv, *args, **kwargs):
+        seen.append(argv)
+        raise Recorded
+
+    (tmp_path / "one.html").write_text("<head></head>", encoding="utf-8")
+    monkeypatch.setattr(module.subprocess, "run", recorder)
+    with pytest.raises(Recorded):
+        module._render(tmp_path, "one", tmp_path, "chrome")
+    (argv,) = seen
+    assert "--use-mock-keychain" in argv and "--password-store=basic" in argv

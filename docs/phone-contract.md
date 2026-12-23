@@ -1107,9 +1107,9 @@ record's `partner_words` is drawn verbatim under `shuntWords`, only where
 `partner_handoffs` is above zero. Tests: `test_phone_work_record.py`,
 `test_api_server.py -k partner`.
 
-## The Menu tab gathers Usage, Scouting and Manual checks
+## The Menu gathers the sections that have no tab
 
-Its grid also lights Accounts (*The Menu tab's Accounts page*).
+It also lists Accounts (*The Menu tab's Accounts page*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
@@ -1132,34 +1132,99 @@ limits box opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`)
 With two Claude accounts connected the limits box lists each account's bars,
 every line ending with the account's name (`UsageChipText.accountCaption`,
 byte-equal with the panel's) — never an email, which the phone is never
-sent. The top bar draws **two rings** then, as the Mac's strip does: Main's
-headline ring, then the first other account's live five-hour ring
-(`UsageWords.otherAccountRing`), spoken with that account's name; the
+sent. The phone draws no ring in its top bar; the
 composer's figures and the widget stay Main's
 (`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
 bars name their account, never its email*).
 
-Four tabs (22 Dec 2026): **Dashboard** (first;
-tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
-limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), **Chief
-Agent** (badged `needsYouCount`, a briefcase), Board and
-**Menu** (`MenuView.swift`). A fresh launch, or a saved place naming an
-unknown tab, lands on Dashboard. **Fleet** is a Menu
-tile (`MenuSection.fleet`); `PhoneTab.fleet` stays decodable and a link, draft or
-saved place naming it lands there (`landFleet`), as `comm` does. The Menu is a grid **two across at every size** of
-`MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
-restart, Terminals, Files, Flags — with no Comm, Usage or Design system tile (the
-bundled Design system opens from Profile's ABOUT row), each pushed on the
-Menu's own stack with a back button. **A tile the Mac does not light is
-hidden, never dimmed** (`MenuView.visible`, 6 Dec 2026); a link naming one
-still lands on its page, which says what the Mac lacks (below). `PhoneTab(stored:)` tries `PhoneTab(rawValue:)` first, so an old `comm`
-draft, `bobphone://comm` and a saved place with `tab: "comm"` land on the Comm
-tab, and a section name still reads as `.menu`, so `bobphone://usage` lands. A
-saved place with `tab: "menu"` and `menuSection: "comm"` lands on the grid,
-the section being gone. Five is the tab bar's ceiling; a sixth would fold into
-More (four are drawn; `PhoneTab.allCases` still lists `fleet` and `comm`, which
-are never tab items). Pinned by
-`host/tests/test_phone_menu.py`.
+**Five tabs** (the redesign, step 2): **Dashboard** (first; badged
+`needsYouCount`), **Chief** (a briefcase), **Board**, **Agents** (`FleetView`,
+`PhoneTab.fleet`) and **Search**. On iOS 26 and later they are `Tab(value:)`
+with Search in the search role, its field up on selection; before that they are
+`.tabItem`s with Search last (`liquidTabs` / `classicTabs`, one page builder
+each). The Dashboard itself is the tiles, then the **Map**
+(`FleetMapScreen`, a face press opens its sheet), the limits and the jumps: no
+Decide now, live fleet, Lead Agents or pipeline. `menu` and `comm` stay readable and are never tab items. The tab bar is
+the system's glass, and solid by `LookRules.solid`. A fresh launch, or a saved
+place naming an unknown tab, lands on Dashboard. Pinned by
+`test_phone_tabs_and_search.py` and `test_phone_menu.py`.
+
+### Where a word lands
+
+`PhoneLanding` (Foundation only) is the one table every link, widget,
+notification, saved place and banked draft goes through; `ContentView` applies
+it behind the face check.
+
+| Word | Lands on |
+|---|---|
+| `dashboard`, `needs`, `review` | Dashboard |
+| `chief`, `board`, `search` | that tab; `worktrees` the Board |
+| `compose` | the composer over the Board |
+| `fleet` | the Agents tab |
+| `usage` | the Dashboard, its usage sheet open |
+| `menu` | the Menu over the Dashboard |
+| `comm` or a Menu section | that page of the Menu, over the tab in front |
+
+A saved place with `tab: "menu"` opens the Menu over its `menuHost`; a section
+`fleet` there opens the Agents tab, and `push: "profile"` opens Settings. A
+draft stamped with a tab that has no root (`menu`, `comm`, `search`) reopens on
+the Dashboard (`composerTab`). Any link closes an open Menu.
+
+### The top bar
+
+`PhoneTopBar`, one modifier over the shared `LookTopBar`, stands on Dashboard,
+Chief, Board, Agents and the Menu page: the **mask** (opens or closes the
+Menu), one **label** and a **plus**. It holds that page's composer and Needs
+you pushes, and a paused-project entry pushes the project screen on the page
+showing the list (under the Menu the Needs you list and Terminals push from
+their own page: a page underneath cannot). The label's order is `PillRule`'s: not paired, then
+not answering (with the
+picture's age), needs you, not sent, away, all clear; before the first picture
+it says `Connecting…`, never that the Mac is silent. A press counts as not
+sent when it was refused, is a waiting card, or has been in play more than 15
+seconds.
+
+- Needs you and All clear push the Needs you list.
+- Not sent opens a half-height sheet: the Profile's queue rows with Retry and
+  Discard, and the cards waiting for the Mac. Its words follow the state:
+  waiting presses go out by themselves; refused and given-up ones are counted
+  too but are said not to be sent again; emptied while open, it says *Nothing
+  left to send*.
+- Away, Connecting and not answering hang a panel over the page: one sentence
+  (the Mac's or the relay's own words where there are some), when it was last
+  heard, the `AwaySpan` line, how many presses wait, and **Check again**.
+- The plus hides when `away.canAct` is false; while the Mac is not answering a
+  refresh button takes its place. A lost pairing keeps `UnpairedBanner`, on
+  the tab roots, the Menu page and Search; the label says `Not paired`, with
+  no plus, and its panel no **Check again**.
+
+The bar's height never follows the link, so the page never moves. Its fade
+hangs `LookTopBar.fadeTail` below it, and `.lookBars` starts every page that
+far down, so the fade never lies on the first line.
+
+### The Menu
+
+The Menu (`MenuView.swift`) is the page behind the mask, pushed on the tab in
+front, one at a time: the headline, three unnamed groups of rows (Plans,
+Scouting, Files, Autopilot, Manual checks, Magpie; Comm, Map, Terminals,
+History; Accounts, Maintenance, Flags, Rebuild & restart, **Settings** and
+**Classic look**), each with one plain line and no live count. Settings is
+`ProfileView`; the bundled Design system opens from its ABOUT row. **A section
+the Mac does not light is hidden, never dimmed** (`MenuView.visible`); a link
+naming one still lands on its page, which says what the Mac lacks (below).
+
+### Search
+
+`SearchView` over `SearchRules`: one field over cards, agents, plans and
+reports, with four chips (Everything, Waiting for me, Mine, This week). Each
+group shows eight rows, then *Show all N*; a plan or report held from before
+draws first, then a fresh read; a report's text is searched from three
+characters after a pause, only where the Mac supports it. A failed read says so
+in its own group with Retry. A card names its column as the Board does, Queue
+included (`SearchRules.column`). Nothing on the phone
+stores or counts the typed words; from three characters they also go, sealed,
+to the Mac as `q` on `scout_reports` and are kept in memory as that read's memo
+key. The project choice does not narrow the search.
 
 **Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
 last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
@@ -1802,7 +1867,9 @@ offline line or a fresh relay round trip. Pinned by
 ## The phone comes back where you left it
 
 Every lock tears the hierarchy down, so the app keeps a small note of where
-the person was (26 Sep 2026): the tab, the Menu section, the profile push,
+the person was (26 Sep 2026): the tab, the Menu section and the tab the Menu stood on (`menuHost`, `""` in an
+older file; while the Menu is in front `tab` is `menu`, so an older build still
+restores it), the Settings push (`push: "profile"`),
 the sheet trail, the link typed on the Magpie screen and not yet sent
 (`magpieLink`, `""` in an older file) and, per rung, the agent page and the text typed into it —
 an agent reply, a card's touched editors with the revision they were typed
@@ -3070,8 +3137,8 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   prose at the body role; Lead Agents' replies are prose too
   (`MarkdownText`, base 15).
 - **Wayfinding.** Board's tab icon is `rectangle.split.3x1`, Menu's
-  `line.3.horizontal`. The brand bar's prompt is the tab's path plus one state
-  word: `N need you`, `offline`, or `all quiet` (never the old product name).
+  none (the Menu is behind the mask). The top bar's one label carries the state
+  (*The top bar*, above).
 - **Pairing.** The screen scrolls. One line names where the QR is on the
   Mac — Dark Army › Settings… (⌘,) › Devices › Phone access on, then
   *Pair a device…* (`SettingsMenuModel.deviceRows`). A camera that is denied,
@@ -3080,7 +3147,8 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   again when the app returns to the front. Each field is at least 44pt; the
   button is the primary `Pair`.
 - **One link banner.** `ConnectivityBanner` (`BrandBar.swift`) is the one
-  shape for every link state: an icon, the line at the `meta` role (13pt,
+  shape for a banner (a lost pairing; the link's standing is the top bar's label
+  and panel): an icon, the line at the `meta` role (13pt,
   scaled), a tinted fill, one action. `StaleBanner`, `HeldPictureBanner` and
   `ReconnectBar` offer **Retry now** (`PhoneClient.refreshNow`, one check-in;
   the poll loop's schedule is untouched); the unpaired status bar is
@@ -3343,7 +3411,7 @@ that keeps things; swiping the sheet away keeps. Nothing real uses
 `LookPresses.shared` before step 3. Allow, Deny and the existing dialogs are
 unchanged.
 
-**Still to come:** the tab bar and search (step 2), the message field in a
+**Still to come:** the message field in a
 `LookBarShell` (step 7), the widgets and Lock Screen (step 11) and light across
 the whole app (step 12).
 

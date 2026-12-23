@@ -195,6 +195,8 @@ def test_neither_read_rides_the_poll_or_the_background_refresh():
                 callers[(path.name, name)] = count
     assert callers == {
         ("PlansView.swift", "plansIndex("): 1,
+        # The Search tab's own load.
+        ("SearchView.swift", "plansIndex("): 1,
         ("PlanReaderView.swift", "planBody("): 1,
     }, callers
     widget = ROOT / "ios" / "BobPhoneWidget"
