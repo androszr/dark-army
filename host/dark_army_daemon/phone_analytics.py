@@ -98,6 +98,9 @@ PHONE_EVENTS: dict = {
         "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
         "prepared": bool, "duration_seconds": (0, 3600)},
     "phone_refreshed": {"screen": _SCREENS},
+    # Undo stopped a held press before it left the phone.
+    "phone_undo_pressed": {"action": frozenset({"allow", "deny", "answer",
+                                                "dismiss"})},
     "phone_retry_pressed": {"screen": _SCREENS,
                             "refusal": frozenset(REFUSAL_CODES)},
     "phone_connection_lost": {"door": _DOORS},

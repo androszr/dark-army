@@ -47,8 +47,8 @@ final class RemoteAuth {
     /// counter would guard a case that cannot lock.
     private(set) var prompting = false
 
-    /// Whether a write may go without asking: `authorize()`'s own two early
-    /// answers. It never prompts.
+    /// Whether a remote write may proceed without asking: the opening's
+    /// grant, or a prompt inside the grace. Never prompts.
     var hasPass: Bool {
         if sessionGranted { return true }
         if let last = lastSuccess,
@@ -56,6 +56,23 @@ final class RemoteAuth {
             return true
         }
         return false
+    }
+
+    /// True only inside `whileLeaving`, and only if `hasPass` was true there.
+    /// Read by `PhoneClient.enqueue` alone, so a task a flush starts that
+    /// ends in `enqueue` (a held verdict on the chat or agent screen) goes on
+    /// the unlock in force when the app left; `enqueueHeld` needs no task.
+    /// A held press that calls `post` itself is not covered and asks again.
+    @TaskLocal nonisolated static var passedAtLeaving = false
+
+    /// Runs the flush of the held presses, just before the app locks. The
+    /// check is read here and nowhere handed in.
+    func whileLeaving(_ flush: () -> Void) {
+        Self.$passedAtLeaving.withValue(hasPass) { flush() }
+    }
+
+    static func whileLeaving(_ flush: () -> Void) {
+        shared.whileLeaving(flush)
     }
 
     /// Whether a remote write may proceed. Prompts when the grace has

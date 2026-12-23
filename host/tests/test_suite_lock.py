@@ -649,6 +649,7 @@ def phone_fakes(lock, tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", "%s%s%s" % (bin_dir, os.pathsep, os.environ["PATH"]))
     monkeypatch.setenv("CALLS", str(calls))
     monkeypatch.setenv("DEVICES", str(devices))
+    monkeypatch.setenv("DARK_ARMY_SIMULATOR_LOCK_DIR", str(tmp_path / "sim-locks"))
     monkeypatch.delenv("SIMCTL_SILENT", raising=False)
 
     def go(mode, *command, **env):
@@ -716,19 +717,23 @@ def test_a_stuck_pytest_is_never_retried(lock, tmp_path):
     assert _rows(lock)[-1]["tries"] == 1
 
 
-def test_the_other_iphone_is_read_from_the_newest_runtime_holding_the_named_one(monkeypatch):
+def test_the_other_iphone_is_read_from_the_newest_runtime_holding_the_named_one(phone_fakes):
     tool = _load()
-    listing = {"devices": {
+    phone_fakes.devices.write_text(json.dumps({"devices": {
         "com.apple.CoreSimulator.SimRuntime.iOS-9-0": [
             {"name": "iPhone 17", "state": "Booted"}, {"name": "iPhone old", "state": "Booted"}],
         "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
             {"name": "iPad Pro", "state": "Booted"}, {"name": "iPhone 17", "state": "Booted"},
             {"name": "iPhone off", "state": "Shutdown"}, {"name": "iPhone new", "state": "Booted"}],
-    }}
-    monkeypatch.setattr(tool.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
-        a, 0, json.dumps(listing), ""))
+    }}))
     assert tool.another_iphone("iPhone 17") == "iPhone new"
     assert tool.another_iphone("iPhone missing") is None
+
+
+def test_a_missing_helper_means_no_other_iphone(monkeypatch, tmp_path):
+    tool = _load()
+    monkeypatch.setattr(tool, "SIMULATOR_HELPER", tmp_path / "gate.sh")
+    assert tool.another_iphone("iPhone 17") is None
 
 
 # --- the record -----------------------------------------------------------------

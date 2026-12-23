@@ -94,12 +94,16 @@ struct LookBarButton: Identifiable {
     var symbol: String
     var label: String
     let action: () -> Void
+    /// With entries the button opens a menu of them instead of acting.
+    var menu: [LookVerb]
 
-    init(id: String, symbol: String, label: String, action: @escaping () -> Void) {
+    init(id: String, symbol: String, label: String, menu: [LookVerb] = [],
+         action: @escaping () -> Void = {}) {
         self.id = id
         self.symbol = symbol
         self.label = label
         self.action = action
+        self.menu = menu
     }
 }
 
@@ -210,8 +214,12 @@ struct LookTopBar: View {
                     Spacer(minLength: 0)
                     if !stacked, let pill { LookPillView(pill: pill) }
                     ForEach(buttons) { button in
-                        LookRoundButton(symbol: button.symbol, label: button.label,
-                                        action: button.action)
+                        if button.menu.isEmpty {
+                            LookRoundButton(symbol: button.symbol, label: button.label,
+                                            action: button.action)
+                        } else {
+                            menuButton(button)
+                        }
                     }
                     if !menu.isEmpty { LookMoreMenu(more: menu, round: true) }
                 }
@@ -220,6 +228,23 @@ struct LookTopBar: View {
         }
         .padding(.horizontal, Look.Size.edge)
         .padding(.vertical, Self.verticalPadding)
+    }
+
+    /// The same round face, opening a menu.
+    private func menuButton(_ button: LookBarButton) -> some View {
+        Menu {
+            ForEach(button.menu) { verb in
+                DecryptButton(role: verb.role == .destructive ? .destructive : nil,
+                              action: verb.action) {
+                    Label(verb.title, systemImage: verb.symbol ?? "circle")
+                }
+                .accessibilityLabel(verb.spoken ?? verb.title)
+            }
+        } label: {
+            LookRoundFace(symbol: button.symbol)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(button.label)
     }
 
     private var leadButton: some View {

@@ -8,6 +8,8 @@ going red exactly as it would in the real suite.
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from tests import slow_tier
@@ -172,3 +174,23 @@ def test_b():
     pass
 """)
     result.assert_outcomes(passed=2)
+
+
+def test_every_copied_git_template_keeps_maintenance_off():
+    """`core.checkStat` marks a repository built once and copied per test. A
+    commit there may start a detached `git maintenance run`, whose lock file
+    can vanish under the copy and fail an unrelated test."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    marked, missing = [], []
+    for name in sorted(os.listdir(here)):
+        if not name.startswith("test_") or not name.endswith(".py"):
+            continue
+        with open(os.path.join(here, name), encoding="utf-8") as handle:
+            text = handle.read()
+        templates = text.count('"config", "core.' + 'checkStat"')
+        if templates:
+            marked.append(name)
+            if text.count('"config", "maintenance.' + 'auto", "false"') < templates:
+                missing.append(name)
+    assert "test_merge_card.py" in marked
+    assert missing == []

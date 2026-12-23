@@ -488,9 +488,8 @@ read, is `RERUN`. While `ios/` is unchanged since a green run, `gate.sh phone`
 answers `PHONE: later` (exit 1): permission to wait, never proof. The finished
 code is settled by the final run (`gate.sh phone --final`, which never answers
 `later`; `references/implement.md`, *Phase 6.10*). Outside `gate.sh`, run it as
-`python3 tools/suite_lock.py --label phone -- ...`. `bootstatus` stays outside
-the lock. A run that freezes is ended and repeated as *One suite at a time*
-says.
+the command below, which starts the phone inside both locks; so does the merge
+check. A run that freezes is ended and repeated as *One suite at a time* says.
 
 **What stays on.** The `swiftc`-based phone checks are not gated further:
 `host/tests/swift_build.py` keys every build on every input byte and caches
@@ -498,16 +497,112 @@ green builds, so with `ios/` untouched `test_every_phone_source_parses` took
 0.09 s and `test_phone_card_hold.py` 14 tests in 0.26 s. They are the always-on
 floor the `host` job and the verifier rely on.
 
-**The command.** `xcrun simctl bootstatus '<an available iPhone>' -b`, then
-`cd ios && xcodebuild test -project BobPhone.xcodeproj
--scheme BobPhone -destination 'platform=iOS Simulator,name=<the same
-iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`.
-**Boot the simulator first and leave it booted.** `xcodebuild test` shuts down
-a simulator it booted itself, so every run is a cold boot; the iOS 27.2
-simulator's SpringBoard aborts when a cold boot is cut short in its first
-wallpaper snapshot, and macOS puts "SpringBoard quit unexpectedly" in front of
-the person. A simulator already booted is one `xcodebuild` leaves alone. Never
-`simctl shutdown` it afterwards.
+**The command.** `python3 tools/suite_lock.py --label phone -- bash
+.claude/skills/buildidea/gate.sh simulator -- sh -c 'cd ios && xcodebuild test
+-project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS
+Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath
+"$SCRATCH/build/phone"'`, where the name is what `gate.sh simulator-pick`
+prints (`gate.sh run phone` queues and boots by itself). This project's
+`.claude/settings.json` refuses a direct `xcodebuild test`,
+`test-without-building` and `xcrun simctl shutdown`; Codex and Grok do not read
+it.
+
+**Why the helper boots** (22 Dec 2026). `xcodebuild test` shuts down a
+simulator it booted itself, so every run that finds it off is another cold
+start, and the iOS 27.2 simulator's SpringBoard sometimes aborts in its first
+wallpaper snapshot, 9 to 15 s after it started, before the tests or during
+them; macOS puts "SpringBoard quit unexpectedly" in front of the person. The
+crash is Apple's and no frame is ours. Four crashes that day, one day's
+evidence, so a strong hint and not a proof:
+
+| Group | Crashes / boots |
+|---|---|
+| iPhone 18 Pro | 4 / 43 |
+| every other simulator | 0 / 59 |
+| rebooted within 60 s of its last boot | 3 / 12 |
+| every other boot | 1 / 90 |
+| another simulator booting within 60 s | 0 / 6 |
+| no other simulator booting within 60 s | 4 / 96 |
+
+**Booted once, settled, left on.** Inside the device's lock, `gate.sh
+simulator-boot` starts a phone that is off (`bootstatus -b`), then waits until
+`com.apple.SpringBoard` has kept one process for 20 s, at most 90 s, the
+start and that wait together within 150 s (under the line's 300 s idle limit
+after a 120 s wait for the phone); a phone
+already on costs one look at the device list. A failure is one line and the run
+goes ahead. The helper never shuts a healthy simulator down, and nobody else
+should; it switches off only a phone that keeps crashing, and removes only one
+it made (below). `gate.sh simulator-pick` names a phone that is on and free,
+else one that is on, else any; the test line's repeat asks it for another one that is
+already on.
+
+**A home screen crash is not an attempt.** Only `gate.sh run` judges crashes,
+from the moment the run got its phone (`simulator-since:` in its log). A red
+run whose phone left a new SpringBoard report, and no report of ours or of the test runner from that
+phone, prints `SIMULATOR CRASHED` and exits 75 with no ledger row, once per
+gate and dispatch; the second time it counts. A report that cannot be read
+counts as ours, a green run is never touched, and a run the test line ended
+(exit 76) is answered as that. After any such gate, `CRASH REPORT:` lines name what
+crashed while it ran; they change no exit code.
+
+The `gate.sh simulator --` form judges no single crash and prints neither line
+(a phone that keeps crashing it does end, below): on a
+red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more.
+
+### A phone that keeps crashing
+
+23 Dec 2026: one simulator crashed 28 times in 17 minutes (`PosterBoard`
+reading back its own saved wallpapers), a Mac message each time. The crash is
+Apple's; the helper stops the flood.
+
+**The rule.** Two crash reports of the same Apple app (`procPath` holds
+`.app/`) from one device within 60 s. Our own app and the test runner never
+count, nor does a service outside an app, nor `SIGTERM_TIMEOUT` (a service
+slow to stop at a switch-off).
+
+**When.** While the command runs, and once at its end. `simulator-boot` keeps
+the command as its child and sleeps in one `kqueue` wait on the report folder
+and the command's exit; if the watch fails it only waits. A loop during the
+wait for the home screen means the command never starts.
+
+**What happens.** The command and what descends from it are ended (SIGTERM,
+SIGKILL 10 s later). The phone is switched off only if this run holds its lock
+and nobody holds its other key (name or id), or the run made it; otherwise it
+is only named. `simulator-looped-<udid>` in the lock folder makes
+`simulator-pick` leave it out for 12 hours, for every run. The run prints
+`SIMULATOR LOOPING: …` and exits 75. A loop seen only after a green end
+switches the phone off and leaves the run green. When our own app or test
+runner also crashed on that phone during the run, it prints
+`SIMULATOR LOOP, COUNTED: …` instead and a run that was not green exits 70.
+The merge check asks `simulator-pick` too.
+
+**Not an attempt, once.** Under `gate.sh run` such a run shares the home
+screen's one free repeat per gate and dispatch (`SIMULATOR CRASHED`); the next
+is counted, as exit 70. A crash of our own always counts. Run it again on the
+phone `simulator-pick` names. A phone no run is using is not watched, and
+crashes minutes apart are not seen as a loop.
+
+### A phone of your own
+
+`bash .claude/skills/buildidea/gate.sh simulator-own [--like <iPhone>] --
+<command>` (no `SCRATCH`) makes a phone of that model (default `iPhone 17`),
+boots, settles and watches it, gives the command its id in
+`DARK_ARMY_SIMULATOR_OWN`, and deletes it at the end (10 s after a normal end,
+at once when told to stop). Never `simctl create` one by hand: this project's
+`.claude/settings.json` refuses it.
+
+The phone is named `own-<card folder>-<8 hex>`, never `iPhone …`, so
+`simulator-pick` cannot offer it. Before the phone exists a record
+`simulator-own-<name>.json` is written in the lock folder and `flock`ed for as
+long as its maker lives. A cut-off run leaves a free record; the next
+`simulator-own`, or `gate.sh baseline --remove` (which `close-out.sh` runs),
+in the same checkout deletes that phone. An unrecorded phone, another
+checkout's record and a live maker's are left alone.
+
+**The day's figure.** `python3 tools/crash_tally.py --day 2026-12-22` counts
+that day's reports by cause, ours or Apple's, and the simulator boots. Names
+and counts only.
+
 Before the orchestrator writes `ship-delta-paths.txt`, `gate.sh phone` reads
 the tree against the Phase 0 snapshot; an `ios/` file already dirty before the
 run with an unchanged status line reads as the person's and answers skip, which

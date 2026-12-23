@@ -41,15 +41,15 @@ def test_pin_files_exist(path):
 
 
 def test_the_tab_draws_the_projected_decision_list():
-    """Short rows that route (20 Sep 2026): the tab draws its own compact
-    row and opens the agent or card screen; it reuses neither the fleet's
-    row nor the board's tile, and offers no answer of its own."""
+    """One entry per row, no headings: an ask is its card with its buttons,
+    everything else a row that opens the agent or card screen; it reuses
+    neither the fleet's row nor the board's tile."""
     source = _read(NEEDS)
-    assert "PhoneInbox.groups" in source
     assert "client.decisionItems" in source
-    assert "ForEach(groups)" in source
-    assert "ForEach(group.items)" in source
-    assert "struct InboxRow" in source
+    assert "ForEach(items)" in source
+    assert "PhoneInbox.groups" not in source
+    assert "AskCard(item: item" in source
+    assert "AskRow(item: item" in source
     assert "PhoneProcessRow" not in source
     assert "PhoneBoardCard" not in source
     assert "AnswerBox(" not in source
@@ -58,9 +58,6 @@ def test_the_tab_draws_the_projected_decision_list():
     assert "return .agent(agent, category)" in source
     assert "sheets.show(sheet)" in source
     assert "swipeActions(edge: .trailing" in source
-    assert "allowsFullSwipe: false" in source
-    assert "UserDefaults" not in source
-    assert "UserDefaults" not in _read(PHONE / "Inbox.swift")
 
 
 def test_the_dashboard_tab_is_first_in_the_bar_and_badged():
@@ -199,71 +196,57 @@ def test_a_chosen_toggle_tells_voiceover_it_is_selected():
 # ── the blocked row says what it is blocked on ───────────────────────────────
 
 def test_a_blocked_row_names_the_tool_and_what_it_wants_to_touch():
-    """A bare "waiting" is what the incident's phone showed. The row's
-    detail is the ask itself — the reducer reads the snapshot's own
-    `permissions` list for this agent, never a second definition of
-    blocked — and the list draws that detail in full."""
+    """A bare "waiting" is what the incident's phone showed. A permission
+    entry is a card saying the ask itself — the reducer reads the snapshot's
+    own `permissions` list, never a second definition of blocked — and it is
+    drawn in full."""
     inbox = _read(PHONE / "Inbox.swift")
     assert "promptsBySession[prompt.sessionId" in inbox
     assert "prompt.toolName" in inbox
     assert "prompt.detail" in inbox
     assert "requestId: prompt.requestId" in inbox
-    source = _read(NEEDS)
-    assert "Text(item.detail)" in source
-    assert "snapshot.permissions.filter" not in source
+    cards = _read(PHONE / "AskCards.swift")
+    assert "detail: prompt?.detail ?? item.detail" in cards
+    assert "block(words.block)" in cards
+    assert ".lineLimit(" not in cards
+    assert "snapshot.permissions.filter" not in _read(NEEDS) + cards
 
 
 def test_the_verdict_is_held_on_the_row_and_aimed_by_request_id():
-    """A permission ask answers on its own row (14 Nov 2026), and since the
-    UI audit's one confirmation rule (B2, 6 Dec 2026) the press fires: it is
-    held five seconds client-side behind an Undo (`VerdictHold`, keyed by
-    request id, shared with Comm) and only then sent as the one write the
-    agent screen and the banner already send. The agent screen holds its
-    verdict on the same `VerdictHold` (no arm, no "Really allow?" second
-    press). The verdict is never a swipe."""
-    source = _read(NEEDS)
-    detail = _read(DETAIL)
-    inbox = _read(PHONE / "Inbox.swift")
-    assert "arm.confirm(.permission" not in source
-    assert "@ObservedObject private var verdicts = VerdictHold.shared" in source
-    block = source.split("private func pressVerdict(", 1)[1].split("\n    }\n", 1)[0]
+    """A permission ask answers where it is read: the press is held five
+    seconds behind an Undo (`VerdictHold`, keyed by request id, shared with
+    Comm and the agent screen) and only then written, synchronously. The
+    verdict is never a swipe."""
+    needs = _read(NEEDS)
+    press = _read(PHONE / "AskPress.swift")
+    assert "arm.confirm(.permission" not in needs + press
+    assert "@ObservedObject private var verdicts = VerdictHold.shared" in needs
+    block = press.split("func verdict(", 1)[1].split("\n    }\n", 1)[0]
     assert '"request_id": requestId' in block
-    assert "scope: scope(item)" in block
-    # The send sits inside the hold's closure; a press while the other half
-    # is held is that half's Undo, and never a second verdict.
+    assert "scope: scope)" in block
     assert block.index("verdicts.hold(requestId: requestId") < block.index(
         "PhoneActions.permissionVerdict")
-    assert "if held != behavior { verdicts.undo(requestId: requestId) }" in block
-    hold = source.split("final class VerdictHold", 1)[1]
-    assert "PhoneUndo.seconds * 1_000_000_000" in hold
+    assert "guard verdicts.behavior(for: requestId) == nil" in block
+    hold = needs.split("final class VerdictHold", 1)[1]
+    assert "wait * 1_000_000_000" in hold
+    assert "seconds: Double = PhoneUndo.seconds" in hold
     assert hold.index("Task.sleep(") < hold.index("due?()")
-    # Leaving the foreground sends what is held (the timer pauses there).
     assert "func flush()" in hold
     assert "VerdictHold.shared.flush()" in _read(PHONE / "BobPhoneApp.swift")
     assert "guard self.held[requestId] == mine else { return }" in hold
-    assert "static let seconds: Double = 5" in source
-    assert "verdicts.keep(only: ids)" in source
-    button = source.split("private func verdictButton(", 1)[1].split("\n    }\n", 1)[0]
-    assert ".disabled(inPlay != nil || held == behavior)" in button
-    assert "PhoneInboxVerdict.offered(item)" in source
-    assert "VerdictHold.shared" in detail
-    assert "PhoneInboxVerdict.armId(" not in detail
+    assert "static let seconds: Double = 5" in needs
+    assert "verdicts.keep(only: ids)" in needs
+    assert "VerdictHold.shared" in _read(DETAIL)
+    inbox = _read(PHONE / "Inbox.swift")
     assert '"Allowing…"' in inbox and '"Denying…"' in inbox
-    assert '"Really allow?"' not in inbox
-    assert '"Really allow?"' not in source
-    assert '"Really allow?"' not in detail
-    mod = source.split("private struct InboxSwipeModifier", 1)[1].split("\n}\n", 1)[0]
+    assert '"Really allow?"' not in inbox + needs + _read(DETAIL)
+    mod = needs.split("private struct InboxSwipeModifier", 1)[1].split("\n}\n", 1)[0]
     assert "permissionVerdict" not in mod
-    # In play only while the verdict is in the queue, so a Mac refusal that
-    # leaves the ask published frees the row to retry; the mark is spoken.
-    assert "client.queuedAction(for: scope(item))" in source
-    assert "== PhoneActions.permissionVerdict" in source
-    assert "spoken = mark" in source
 
 
 def test_classification_lives_in_the_reducer_not_the_view():
     source = _read(NEEDS)
-    assert "private var groups: [PhoneInboxGroup]" in source
+    assert "client.decisionItems" in source
     inbox = (PHONE / "Inbox.swift").read_text()
     assert "enum PhoneInbox" in inbox
     assert 'linkState == "ended"' not in inbox
@@ -272,14 +255,12 @@ def test_classification_lives_in_the_reducer_not_the_view():
 
 def test_cards_read_the_published_flag_and_keep_the_empty_state_honest():
     source = _read(NEEDS)
-    assert "client.decisionItems.isEmpty" in source
-    assert 'CommentLine(text: "nobody needs you")' in source
+    assert "let items = client.decisionItems.filter" in source
+    assert "AskRules.emptyPage(" in source
+    assert '"All clear"' in _read(PHONE / "AskRules.swift")
     assert "PhoneInboxRoute.open" in source
-    # The list draws no tile and no note of the tile's: a card entry is the
-    # same compact row a session entry is, and opens the card screen.
     assert "PhoneBoardCard" not in source
     assert "notice:" not in source
-    assert 'PhoneSectionHeader(title: "CARDS WITHOUT A SESSION")' not in source
     inbox = _read(PHONE / "Inbox.swift")
     assert "if card.needsYou {" in inbox
     assert "} else if card.manualCheckDue {" in inbox
@@ -345,15 +326,15 @@ def test_an_agent_row_offers_its_own_verbs_beside_dismiss():
     # One word list for both apps (`Verbs.swift`, 25 Sep 2026).
     assert "Verbs.closeTerminal.label" in verbs
     assert "Verbs.closeTerminal.label" in detail
-    # Close is confirmed before it is sent; the swipe only opens the dialog.
-    assert "onClose: { closing = item }" in source
+    # A verb that cannot be taken back asks once; the swipe only asks.
+    assert 'onClose: { choose(.close, on: item) }' in source
     assert "Verbs.closeTerminal.noUndo" in source
-    assert "press(.close, on: item)" in source
+    assert 'keep: "Keep it running"' in source
     mod = source.split("private struct InboxSwipeModifier", 1)[1].split("\n}\n", 1)[0]
-    assert 'Label(Verbs.closeTerminal.label' in mod and 'Label("More"' in mod
+    assert 'Label(Verbs.closeTerminal.label' in mod
     assert "accessibilityActions" in mod
-    press = source.split("private func press(_ verb: InboxAgentVerb", 1)[1].split("\n    }\n", 1)[0]
-    assert "client.enqueue(" in press and "scope: scope(item)" in press
+    send = source.split("private func send(_ verb: InboxAgentVerb", 1)[1].split("\n    }\n", 1)[0]
+    assert "client.enqueue(" in send and "scope: scope(item)" in send
     # Never the verdict, the answer or Delete from this list.
     assert "deleteAgent" not in source
     swipe = source.split("private struct InboxSwipeModifier", 1)[1].split("\n}\n", 1)[0]

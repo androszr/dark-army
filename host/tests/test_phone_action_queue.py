@@ -368,11 +368,11 @@ def _block(text: str, header: str, span: int = 2400) -> str:
 
 
 def _enqueue(client: str) -> str:
-    """`enqueue` with the record it writes (`writeDown`), which the held
+    """`enqueue` with the record it writes (`write`), which the held
     press shares."""
     return (_block(client, "    func enqueue(action: String", 2400)
-            .split("\n    /// The send for a press held")[0]
-            + _block(client, "    private func writeDown(action: String", 3200))
+            .split("\n    /// Same subject, same verb")[0]
+            + _block(client, "    private func write(action: String", 3200))
 
 
 @pytest.fixture(scope="module")
@@ -689,7 +689,7 @@ def test_enqueue_takes_no_lock_and_awaits_no_transport():
     assert "ReceiptLedger.duplicate(" in twice
     assert "Self.queuedTwiceRefusal" in twice
     # Face ID before the record exists, and remembered on it.
-    assert body.index("RemoteAuth.shared.authorize()") < body.index("writeDown(action: action")
+    assert body.index("RemoteAuth.shared.authorize()") < body.index("write(action: action")
     assert "authorised: knowsItIsAway" in body
     assert "receipts.enqueue(" in body
     # The held press: no wait, no prompt, and never sent without a pass.
@@ -1026,7 +1026,7 @@ def test_duplicate_reads_the_payload_so_a_different_press_queues(queue_bin):
                                "receipts": rows})
         assert out["DUP"] == "false", (action, "another dialog")
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _block(client, "    func enqueue(action: String", 4200)
     assert "fields: fields, in: receipts.receipts" in body
     # The queue controls surface the queue's answer rather than dropping it.
     view = _text("PipelineView.swift")
@@ -1106,7 +1106,7 @@ def test_the_card_delete_label_wears_the_mark_while_queued():
 def test_the_scope_is_resolved_in_one_place_for_both_routes():
     client = _text("Client.swift")
     assert len(re.findall(r"\bfunc scopeKey\(", client)) == 1
-    assert "Self.scopeKey(" in _block(client, "    func enqueue(action: String", 3600)
+    assert "Self.scopeKey(" in _block(client, "    func enqueue(action: String", 4200)
     assert "Self.scopeKey(" in client[client.index("func post(action: String"):client.index("func quietPost(")]
 
 
@@ -1204,12 +1204,13 @@ def test_the_agent_and_card_screens_send_through_the_queue():
 
 
 def test_needs_you_queues_each_dismiss_under_its_own_subject():
-    view = _text("NeedsYouView.swift")
-    clear = _block(view, "    private func dismissAll(_ rows: [PhoneInboxItem])", 700)
-    assert "client.enqueue(" in clear
-    assert "refreshAfterWrite" not in clear
-    assert "scope: scope(row)" in clear
-    assert "client.post(" not in view
+    press = _text("AskPress.swift")
+    send = _block(press, "    private func send(_ batch: [Dismissal]", 700)
+    assert "client.enqueueHeld(action: PhoneActions.inboxAck" in send
+    assert "scope: row.scope" in send
+    assert "refreshAfterWrite" not in press
+    for name in ("AskPress.swift", "NeedsYouView.swift"):
+        assert "client.post(" not in _text(name)
 
 
 def test_the_pipeline_screen_queues_its_presses_and_reads_the_queue_note():
@@ -1569,7 +1570,7 @@ def test_both_surfaces_answer_under_the_questions_own_scope():
     assert "ReceiptLedger.queueScope(" in key
     assert "ReceiptLedger.queueScope(" in _text("ChatCardPhoneView.swift")
     assert "ReceiptLedger.queueBaseline(" in _block(
-        client, "private func writeDown(action: String", 4200)
+        client, "private func write(action: String", 4200)
 
 
 # --- a group press: partly refused, grown, or overtaken ------------------------
@@ -1658,9 +1659,9 @@ def test_a_group_names_its_questions_before_face_id_is_asked():
     body = _block(client, "    func enqueue(action: String", 3600)
     assert body.index("let atTap = snapshot") \
         < body.index("RemoteAuth.shared.authorize()") \
-        < body.index("writeDown(action: action")
+        < body.index("write(action: action")
     assert "atTap: atTap" in body
-    written = _block(client, "private func writeDown(action: String", 4200)
+    written = _block(client, "private func write(action: String", 4200)
     assert "ReceiptLedger.queueBaseline(" in written
     assert "fields: fields, in: atTap)" in written
 

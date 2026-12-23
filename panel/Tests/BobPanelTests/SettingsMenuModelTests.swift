@@ -524,6 +524,33 @@ final class SettingsMenuModelTests: XCTestCase {
             .contains("1 (one at a time)"))
     }
 
+    /// Six published choices make six rows; a stored 8 is ticked, and a
+    /// hand-edited 5 is listed and ticked.
+    func testTheDialListsThePublishedChoices() {
+        func dial(_ stored: Int) -> (all: [String], ticked: [String]) {
+            var settings = DaemonClient.Settings()
+            settings.boardParallel = stored
+            let flat = SettingsMenuModel.flattened(SettingsMenuModel.rows(
+                settings: settings, context: DaemonClient.PanelContext(),
+                enrollment: Enrollment(), recordingShortcut: false,
+                unenrolArmed: nil, parallelChoices: [1, 2, 3, 4, 6, 8]))
+            var all: [String] = []
+            var ticked: [String] = []
+            for row in flat {
+                guard case .pick(let act, _, let selected) = row.kind,
+                      act == "set_board_parallel" else { continue }
+                all.append(row.title)
+                if selected { ticked.append(row.title) }
+            }
+            return (all, ticked)
+        }
+        XCTAssertEqual(dial(8).all, ["1 (one at a time)", "2", "3", "4", "6", "8"])
+        XCTAssertEqual(dial(8).ticked, ["8"])
+        XCTAssertEqual(dial(5).all,
+                       ["1 (one at a time)", "2", "3", "4", "5", "6", "8"])
+        XCTAssertEqual(dial(5).ticked, ["5"])
+    }
+
     func testBuildLineIsDisabledAndRebuildIsOmittedByDefault() {
         var context = DaemonClient.PanelContext()
         context.build = "Build stale (built Aug 30 15:06)"

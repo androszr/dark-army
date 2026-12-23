@@ -57,6 +57,22 @@ def test_load_reason_names_what_is_over():
 # --- the meter, with a stand-in psutil --------------------------------------
 
 
+def test_rows_use_the_fair_measure_and_ram_pct_stays_resident_size(monkeypatch):
+    mb = 1024 * 1024
+    fake = _FakePsutil({900: (1, 0.0, 1.0, 100 * mb),
+                        100: (1, 0.0, 10.0, 200 * mb)}, total=1000 * mb)
+    monkeypatch.setattr(fleet_load, "psutil", fake)
+    monkeypatch.setattr(fleet_load.os, "getpid", lambda: 900)
+    meter = fleet_load.FleetLoad(
+        footprint=lambda pid: fake.procs[pid][3] // 2)
+    reading = meter.read({"a": 100})
+    rows = {r["session_id"]: r for r in meter.owners}
+    assert rows["a"]["ram_mb"] == 100
+    assert rows[fleet_load.OWN_ROW]["ram_mb"] == 50
+    # The ceiling keeps its more careful count: 300 of 1000 MB.
+    assert reading["ram_pct"] == 30
+
+
 class _FakePsutil:
     def __init__(self, procs, cores=4, total=1000):
         # procs: {pid: (ppid, create_time, cpu_seconds, rss)}

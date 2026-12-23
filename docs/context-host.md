@@ -360,7 +360,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     core, GPU from each client's `accumulatedGPUTime` — grouped into each
     session's tree, Dark Army's own and every other app by its outermost
     `.app`; awaited on the executor, memoised 2 s, a first reading waits a
-    second for its delta). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
+    second for its delta). A process's memory is the smaller of resident size
+    and physical footprint (`process_memory.py`); the outside share is used
+    memory minus Dark Army's (itself held at used), `null` when used is
+    unknown. `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
     route is on a sealed door, so process names never leave the Mac.
 
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,
@@ -844,7 +847,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   text, into a running goal's own card session that Dark Army started, only
   when it has stopped; `docs/session-state-contract.md`, *A goal's thread
   wakes a card by name*), and the Chief Agent's briefing
-  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_permission.py`).
+  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_permission.py`). A Lead's
+  fresh start before a new job and the close of a Lead with nothing left are
+  part of it (`daemon_lead_fresh.py`, rules in `lead_fresh.py`;
+  `docs/chief-agent.md`, *A new job starts afresh*).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same

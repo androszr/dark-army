@@ -192,11 +192,15 @@ class HandoffVerbsMixin:
         elif standing:
             ok, detail = await self.request_standing_rebuild(session_id)
             title = ""
+            if ok:
+                self._lead_pressed(session_id)
         elif action in DEPLOY_ACTIONS:
             if not word:
                 return False, (REBUILD_WORD_REFUSAL if action == "rebuild"
                                else WORD_REFUSAL), ""
             ok, detail, title = await self._handoff_deploy(action, args)
+            if ok:
+                self._lead_pressed(session_id)
         elif action in PROJECT_ACTIONS:
             ok, detail, title = await self._handoff_project(action, args)
         elif action in CLEAR_ACTIONS:
@@ -238,6 +242,7 @@ class HandoffVerbsMixin:
                 and grant["tab"] == lead[0]:
             return
         self._permission_give(card_id, lead[0], lead[1], lead[2], "pressed")
+        self._permission_cap(lead[0], lead[2])
         self._chief_save_lines()
 
     def _woken_by_dark_army(self, session_id: str) -> bool:

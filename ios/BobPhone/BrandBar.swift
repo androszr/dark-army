@@ -70,7 +70,6 @@ enum LinkStanding: Equatable {
 /// Pull to refresh, never a refresh button (`test_no_manual_poll_button_appeared`).
 struct UsageSheet: View {
     @ObservedObject var client: PhoneClient
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -80,34 +79,10 @@ struct UsageSheet: View {
                       refreshing: client.refreshing) {
                 await client.refreshNow()
             }
-            .background(Theme.bg)
-            .navigationTitle("usage")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.bg, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    DecryptButton(action: { dismiss() }) {
-                        Image(systemName: "xmark")
-                            .font(Theme.Text.body.mono(.medium))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Close")
-                }
-                ToolbarItem(placement: .principal) {
-                    Text("Usage")
-                        .font(Theme.Text.title.prose(.semibold))
-                        .foregroundStyle(Theme.phosphor)
-                        .accessibilityAddTraits(.isHeader)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .tint(Theme.phosphor)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .signalSheetBackground()
-        .presentationCornerRadius(28)
+        .lookSheet()
     }
 }
 
@@ -233,86 +208,73 @@ struct ConnectivityBanner<Line: View>: View {
     }
 }
 
-/// `// last heard 14s ago`, amber, under the bar, in the one banner.
-///
-/// Amber by the panel's own semantics: not an alarm and not a refusal, a held
-/// state a person should know about. It ticks inside its own `TimelineView`
-/// so nothing else on the screen re-renders once a second — the one clock the
-/// design system allows, because it measures a real elapsed time rather than
-/// decorating anything.
-struct StaleBanner: View {
-    let lastHeard: Date
-    /// `Retry now`: one check-in at once, handed in by the tab root.
-    var onRetry: (() -> Void)? = nil
-
-    var body: some View {
-        ConnectivityBanner(icon: "clock.badge.exclamationmark", action: onRetry) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("// last heard \(Int(context.date.timeIntervalSince(lastHeard)))s ago")
-            }
-        }
-    }
-}
-
-/// The dashboard's speed-up strip (`docs/speed-up.md`): the Mac's `line`
-/// verbatim and, behind `speed_up_stop_writable`, a **Stop**. Absent with no
-/// speed-up, and Stop is absent (never inert) against an older Mac. The press
-/// goes through `post`, which reads the refusal, never banked; stopping
-/// narrows only, so every agent that was working keeps working.
+/// The dashboard's speed-up cards (`docs/speed-up.md`), one for each project
+/// on full speed: the Mac's `line` verbatim and, behind
+/// `speed_up_stop_writable`, a **Stop**. Absent with no speed-up, and Stop is
+/// absent (never inert) against an older Mac. The press goes through `post`,
+/// which reads the refusal, never banked; stopping narrows only, so every
+/// agent that was working keeps working.
 struct PhoneSpeedUpStrip: View {
     @ObservedObject var client: PhoneClient
-    @State private var busy = false
-    @State private var refusal = ""
+    @State private var busy: Set<String> = []
+    @State private var refusals: [String: String] = [:]
 
     private var board: Board { client.snapshot.board }
 
     var body: some View {
-        if let sped = board.speedUp.first {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(sped.line)
-                    .font(Theme.mono(12, weight: .semibold))
-                    .foregroundStyle(Theme.attention)
-                    .fixedSize(horizontal: false, vertical: true)
-                if board.speedUpStopWritable {
-                    DecryptButton(action: { stop(sped) }) {
-                        Text(busy ? "Stopping…" : "Stop")
-                            .font(Theme.mono(13, weight: .semibold))
-                            .foregroundStyle(Theme.phosphor)
-                            .frame(minHeight: 44)
+        ForEach(board.speedUp) { sped in
+            LookCard {
+                VStack(alignment: .leading, spacing: Look.Size.gap) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(sped.project) is on full speed")
+                            .lookFont(.strong)
+                            .foregroundStyle(Look.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(sped.line)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .disabled(busy)
-                    .accessibilityLabel("Stop the speed-up on \(sped.project)")
-                }
-                if !refusal.isEmpty {
-                    Text(refusal)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Dark Army says: \(refusal)")
+                    .accessibilityElement(children: .combine)
+                    if board.speedUpStopWritable {
+                        LookVerbButton(verb: LookVerb(
+                            id: "stop:" + sped.root,
+                            title: busy.contains(sped.root) ? "Stopping…" : "Stop",
+                            role: .plain,
+                            action: { stop(sped) }), wide: true)
+                            .accessibilityLabel("Stop the speed-up on \(sped.project)")
+                            .disabled(busy.contains(sped.root))
+                    }
+                    if let refusal = refusals[sped.root], !refusal.isEmpty {
+                        Text(refusal)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("Dark Army says: \(refusal)")
+                    }
                 }
             }
-            .accessibilityElement(children: .contain)
         }
     }
 
     private func stop(_ sped: SpeedUp) {
-        guard !busy else { return }
-        busy = true
-        refusal = ""
+        guard !busy.contains(sped.root) else { return }
+        busy.insert(sped.root)
+        refusals[sped.root] = nil
         Task { @MainActor in
             let result = await client.post(
                 action: PhoneActions.boardSpeedUpStop,
                 fields: ["root": sped.root])
-            if !result.ok { refusal = result.detail }
-            busy = false
+            if !result.ok { refusals[sped.root] = result.detail }
+            busy.remove(sped.root)
         }
     }
 }
 
 /// "// as of 5m ago · the Mac is out of reach": the age of a held picture,
-/// on the phone's own clock, ticking. `StaleBanner`'s one-clock
-/// `TimelineView` pattern; the figure is `FleetAge`'s compact age, spoken in
-/// full for VoiceOver.
+/// on the phone's own clock, ticking inside its own `TimelineView` so nothing
+/// else redraws once a second; the figure is `FleetAge`'s compact age, spoken
+/// in full for VoiceOver.
 struct HeldPictureBanner: View {
     let asOf: Date
     /// The tail of the line: the Mac has not answered yet on this launch,
@@ -363,10 +325,8 @@ struct UnpairedBanner: View {
 /// counts, times or composes anything: a view that ran its own clock would
 /// drift from the loop the moment iOS suspended the app.
 ///
-/// The `TimelineView` is the same justification `StaleBanner` has — it
-/// measures a real elapsed time rather than decorating anything — and the two
-/// are mutually exclusive on screen, since that one needs `.live` and this one
-/// only ever appears while the link is down.
+/// The `TimelineView` is there because it measures a real elapsed time rather
+/// than decorating anything.
 struct ReconnectBar: View {
     /// The failure in the Mac's or the relay's own words — passed in from
     /// `lastError` and rendered verbatim. Nothing here composes, shortens

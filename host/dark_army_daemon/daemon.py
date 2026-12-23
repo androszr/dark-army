@@ -148,9 +148,11 @@ from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
 from .daemon_lead_permission import LeadPermissionMixin
+from .daemon_lead_fresh import TIMER_TOOLS, LeadFreshMixin
 from .daemon_rules import RulesMixin
 from .daemon_chief_cancel import ChiefCancelMixin
 from .daemon_chief_waiting import ChiefWaitingMixin
+from .daemon_chief_waits import ChiefWaitsMixin
 from .daemon_speed_up import SpeedUpMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
@@ -1012,15 +1014,14 @@ ATTACH_AUTHOR_WINDOW_SECONDS = 10 * 60.0
 # preference is allowed to say. The **floor is 1, not 0**: a 0 would park
 # every project's queue for ever, which is `board_autostart` off wearing a
 # number's clothes, and two spellings of one switch is not a switch. The
-# **ceiling is 4** because the accepted risk — two agents in one tree — grows
-# pairwise (one chance-pair at 2, six at 4), and a longer line
-# (`MAX_QUEUED_PER_PROJECT`) is the answer to more work, not more places; past
-# 4 the dial is asking for a different product. It sits deliberately *above*
-# `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
+# **ceiling is 8** (`board_queue.PARALLEL_CHOICES`): card worktrees contain
+# two agents in one tree, and places above `PARALLEL_FREE_PLACES` (4) wait on
+# the Mac's load and the usage limits, so 8 means "up to 8". It sits
+# deliberately *above* `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
 # rather than running: slots above that fill one at a time as each card binds,
 # which is the designed shape and not a stall.
 BOARD_PARALLEL_MIN = 1
-BOARD_PARALLEL_MAX = 4
+BOARD_PARALLEL_MAX = board_queue.PARALLEL_CHOICES[-1]
 
 
 def _queue_reason(count: int, autostart: bool) -> str:
@@ -1678,6 +1679,9 @@ CHANNEL_MESSAGE_TYPES = (
     # The Chief Agent cancels a card at the person's word
     # (`ChiefCancelMixin`, `docs/chief-agent.md`).
     "chief_cancel_request",
+    # The Chief Agent changes what a card waits on, at the person's word
+    # (`ChiefWaitsMixin`, `docs/chief-agent.md`).
+    "chief_waits_request",
     # The Chief Agent's /waiting: the queue listed in his chat and the
     # person's typed reply to it (`ChiefWaitingMixin`).
     "chief_waiting_request",
@@ -2103,8 +2107,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
+                LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin,
-                StandingRebuildMixin, RulesMixin):
+                StandingRebuildMixin, RulesMixin,
+                ChiefWaitsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3285,6 +3291,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         prompts = self._prompts_by_session()
         notified = [n["session_id"] for n in self._notification_snapshot()]
         cards = (self._board_state or {}).get("cards")
+        projects = (self._board_state or {}).get("projects") or ()
         acks = self.inbox_snapshot()["acks"]
         diary = getattr(self, "_event_log", None)
         if diary is None:
@@ -3304,6 +3311,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             prompts=prompts,
             notified=notified,
             cards=cards,
+            projects=projects,
             acks=acks,
             events=events,
             diary_available=diary_available,
@@ -3793,7 +3801,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "chief_start_request", "chief_delegate_request",
                         "chief_review_request", "chief_done_request",
                         "chief_queue_request", "chief_cancel_request",
-                        "chief_waiting_request",
+                        "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
@@ -3892,6 +3900,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_done_request(msg)
         if msg.get("type") == "chief_cancel_request":
             return await self._handle_chief_cancel_request(msg)
+        if msg.get("type") == "chief_waits_request":
+            return await self._handle_chief_waits_request(msg)
         if msg.get("type") == "chief_queue_request":
             return await self._handle_chief_queue_request(msg)
         if msg.get("type") == "chief_waiting_request":
@@ -4333,6 +4343,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         self._track_pending_question(event, session_id, msg)
         self._note_fleet_call(event, hook, session_id, msg.get("tool_name", ""))
+        if (event == "tool_use" and msg.get("tool_name") in TIMER_TOOLS
+                and not msg.get("agent_id")):
+            self._lead_timer_set(session_id)
 
         # A SessionStart on a pid that a fresh session already holds is that
         # process's `/clear`, and the earlier session is over.
@@ -5648,7 +5661,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     session_id[:12], where, len(text))
         return True, ""
 
-    async def wrap_up_session(self, session_id: str) -> tuple[bool, str]:
+    async def wrap_up_session(self, session_id: str,
+                              still=None) -> tuple[bool, str]:
         """Acknowledge a finished turn and clear the session for the next one.
 
         Two acts, in this order and only together: `/clear` is typed onto the
@@ -5680,10 +5694,19 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         Retire carry. The board's Done leg no longer clears, it closes
         (`_wrap_up_for_done`).
         """
-        return await self._steer("wrap_up", session_id, {})
+        if still is None:
+            return await self._steer("wrap_up", session_id, {})
+        # `still` is a question only this process can ask, so the entry is
+        # memory-only and asked again at its turn in the lane.
+        return await self._steer(
+            "wrap_up", session_id, {},
+            work=lambda: self._wrap_up_session_now(session_id, still))
 
-    async def _wrap_up_session_now(self, session_id: str) -> tuple[bool, str]:
+    async def _wrap_up_session_now(self, session_id: str,
+                                   still=None) -> tuple[bool, str]:
         """The body of `wrap_up_session`, run in the session's steering lane at its turn."""
+        if still is not None and not still():
+            return False, "That tab has something to do now."
         if (self._session_provider(session_id) == "grok"
                 or session_id in self._grok_records):
             return False, GROK_WRAP_UP_REFUSAL
@@ -5705,7 +5728,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + WRAP_UP_COMMAND,
-            still_clear=lambda: session_id not in self._prompts_by_session())
+            still_clear=lambda: (session_id not in self._prompts_by_session()
+                                 and (still is None or still())))
         if not (result and result.get("sent")):
             return False, _typed_nothing_refusal(result) or NO_TYPING_WINDOW_REFUSAL
 
@@ -11886,7 +11910,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # and this feature exists for a session that is *running*. The
             # cost argument still holds: the membership test comes first, so
             # `can_send_text` is asked only for card-bound rows — at most the
-            # sum of the projects' `parallel_limit`s, each capped at 4 — and
+            # sum of the projects' `parallel_limit`s, each capped at 8 — and
             # `_can_send_cache`'s 5s TTL absorbs the repeats.
             #
             # The prompt gate is the safety half, not tidiness: `send_text`
@@ -12413,9 +12437,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if transcript:
             try:
                 request = first_user_prompt(
-                    transcript, skip_prefixes=mission.OPENING_PROMPTS)
+                    transcript, skip_prefixes=(*mission.OPENING_PROMPTS,
+                                               chief.HANDOVER_HEAD))
             except Exception:                       # a transcript we cannot read
                 request = ""
+        if request.startswith(f"From {chief.PERSONA}, the Chief Agent"):
+            # The job, not the standing words around it.
+            request = chief.delegation_body(request)
         if request:
             self._short_title_sids.add(sid)
             self._consider_title(sid, transcript, stub, request=request)
@@ -12991,6 +13019,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         pane restating anything. Applied on the loop: the pty is the loop's.
         """
         before = self._panel_focused_sessions()
+        for seen in before:
+            self._lead_note_look(seen)
         self._panel_terminal_sid = str(session_id or "")
         self._panel_terminal_at = time.time()
         sid = self._panel_terminal_sid
@@ -13339,6 +13369,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if not sid:
             return {"available": False,
                     "reason": conversation.UNKNOWN_SESSION_REFUSAL}
+        # A conversation somebody is reading keeps a Lead open.
+        look = getattr(self, "_lead_note_look", None)
+        if look is not None:
+            look(sid)
         sidechain = False
         if agent:
             if not re.fullmatch(conversation.AGENT_ID_RE, agent):
@@ -13487,6 +13521,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         term = self._pty.get(handle) if handle else None
         if term is None:
             return empty
+        self._lead_note_look(session_id)
         if resize and cols and rows:
             self._pty.resize(handle, int(cols), int(rows))
         resized_for_phone = False
@@ -13670,6 +13705,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         """An `I` frame. Desk rules: see `_terminal_raw_input`. Written at
         once on an idle terminal; behind a queued line it waits its turn in
         the terminal's lane (`docs/steering-queue.md`)."""
+        self.note_person_typed(handle=handle, data=blob)
         return self._steer_raw(
             "pty:" + handle, lambda: self._terminal_raw_input(handle, blob))
 

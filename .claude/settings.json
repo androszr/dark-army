@@ -60,7 +60,11 @@
       "Bash(cat ~/.dark-army/grok-bot*)",
       "Bash(cat .dark-army/key*)",
       "Edit(**/.dark-army/worktree-setup.sh)",
-      "Edit(**/.dark-army/worktree-copy.txt)"
+      "Edit(**/.dark-army/worktree-copy.txt)",
+      "Bash(xcodebuild test:*)",
+      "Bash(xcodebuild test-without-building:*)",
+      "Bash(xcrun simctl shutdown:*)",
+      "Bash(xcrun simctl create:*)"
     ]
   }
 }

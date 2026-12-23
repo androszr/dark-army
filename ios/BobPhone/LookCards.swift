@@ -47,35 +47,69 @@ struct LookRow: View {
     private let title: String
     private let detail: String
     private let opens: (() -> Void)?
+    private let face: (slug: String, state: LookFace.State)?
+    private let tone: LookTag.Tone
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(symbol: String, title: String, detail: String, opens: (() -> Void)? = nil) {
+    /// `face` stands in the symbol's place; `tone` colours the symbol.
+    init(symbol: String, title: String, detail: String, opens: (() -> Void)? = nil,
+         face: (slug: String, state: LookFace.State)? = nil,
+         tone: LookTag.Tone = .good) {
         self.symbol = symbol
         self.title = title
         self.detail = detail
         self.opens = opens
+        self.face = face
+        self.tone = tone
+    }
+
+    private var ink: LookColor {
+        switch tone {
+        case .plain: return Look.muted
+        case .good: return Look.accent
+        case .needsYou: return Look.needsYou
+        case .warning: return Look.warning
+        }
+    }
+
+    private var ground: LookColor {
+        switch tone {
+        case .plain: return Look.raised
+        case .good: return Look.accentSoft
+        case .needsYou: return Look.needsSoft
+        case .warning: return Look.warningSoft
+        }
     }
 
     var body: some View {
         if let opens {
-            DecryptButton(action: opens) { face }
+            DecryptButton(action: opens) { content }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens")
         } else {
-            face
+            content
         }
     }
 
-    private var face: some View {
-        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: Look.Size.gap) {
+    @ViewBuilder
+    private var lead: some View {
+        if let face {
+            LookFace(slug: face.slug, state: face.state, size: 36)
+        } else {
             Image(systemName: symbol)
                 .accessibilityHidden(true)
                 .lookFont(.body, .semibold)
-                .foregroundStyle(Look.accent)
+                .foregroundStyle(ink)
                 .padding(4)
                 .frame(minWidth: Self.iconSide, minHeight: Self.iconSide)
                 .background(RoundedRectangle(cornerRadius: Look.Radius.icon, style: .continuous)
-                    .fill(Look.accentSoft))
+                    .fill(ground))
+        }
+    }
+
+    private var content: some View {
+        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: Look.Size.gap) {
+            lead
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .lookFont(.strong)
@@ -205,11 +239,14 @@ struct LookQuestionCard: View {
     private let chosen: String?
     private let pick: (LookOption) -> Void
     private let writeOwn: (() -> Void)?
+    private let open: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// `open`: the header opens the agent; the answers are never inside it.
     init(face: String, who: String, place: String, question: String,
          options: [LookOption], other: String = "Something else…", chosen: String? = nil,
-         pick: @escaping (LookOption) -> Void, writeOwn: (() -> Void)? = nil) {
+         pick: @escaping (LookOption) -> Void, writeOwn: (() -> Void)? = nil,
+         open: (() -> Void)? = nil) {
         self.face = face
         self.who = who
         self.place = place
@@ -219,25 +256,13 @@ struct LookQuestionCard: View {
         self.chosen = chosen
         self.pick = pick
         self.writeOwn = writeOwn
+        self.open = open
     }
 
     var body: some View {
         LookCard(needsYou: true) {
             VStack(alignment: .leading, spacing: Look.Size.gap) {
-                AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 10) {
-                    LookFace(slug: face, state: .needsYou)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(who)
-                            .lookFont(.strong)
-                            .foregroundStyle(Look.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(place)
-                            .lookFont(.detail)
-                            .foregroundStyle(Look.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+                LookAskHeader(face: face, who: who, place: place, open: open)
                 Text(question)
                     .lookFont(.lead)
                     .foregroundStyle(Look.text)
@@ -260,6 +285,45 @@ struct LookQuestionCard: View {
                 }
             }
         }
+    }
+}
+
+/// Who asks and where, on top of an ask card; a press opens the agent.
+struct LookAskHeader: View {
+    let face: String
+    let who: String
+    let place: String
+    var open: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if let open {
+            DecryptButton(action: open) { row }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the agent")
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 10) {
+            LookFace(slug: face, state: .needsYou)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(who)
+                    .lookFont(.strong)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(place)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+        .contentShape(Rectangle())
     }
 }
 
