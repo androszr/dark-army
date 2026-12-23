@@ -436,10 +436,6 @@ IGNORE_SITES = {
         (1, "a run's own rail (Prep, Review & merge, Deploy) — drawn stops "
             "with no press anywhere in it, spoken as one sentence "
             "(`CardJourney.spoken(rail)`) rather than fifteen fragments"),
-    ("NeedsYouView.swift", "NeedsYouView"):
-        (1, "the orphan permission entry — a published prompt with no agent "
-            "row behind it, so nothing to open: a text-only row spoken as "
-            "one sentence, with no button or other press to preserve"),
     ("ProcessTable.swift", "PhoneProcessRow"):
         (1, "on the row, drawn as a DecryptButton's label; the button presses"),
     ("BoardView.swift", "PhoneBoardCard"):
@@ -466,6 +462,8 @@ IGNORE_SITES = {
         (1, "the spender line; a reading, not a control"),
     ("UsageView.swift", "UsageWindowRow"):
         (1, "the budget window row; a reading, not a control"),
+    ("UsageView.swift", "UsageBigFigure"):
+        (1, "one of the two big figures; a reading, not a control"),
     ("ComposerView.swift", "ComposerUsageLine"):
         (1, "the usage figures under the assistant tiles; a reading, not a control"),
     ("Specialists.swift", "CrewBand"):
@@ -619,10 +617,17 @@ def test_the_column_headings_are_absent_and_silent_at_accessibility_sizes():
 
 def test_nothing_announces_itself():
     """Announcements were considered and rejected as noisy — nothing should be
-    spoken that the person did not swipe to. The rejection lives here."""
+    spoken that the person did not swipe to. The rejection lives here.
+
+    One exception (22 Dec 2026, the redesign's step 3): an ask card says when
+    its press is held or refused, because the buttons it was made on are
+    replaced under the finger."""
     for path in SOURCES:
         text = _read(path)
         assert "UIAccessibility.post(" not in text, path.name
+        if path.name == "AskCards.swift":
+            assert text.count("AccessibilityNotification") == 1
+            continue
         assert "AccessibilityNotification" not in text, path.name
 
 

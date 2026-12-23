@@ -9,9 +9,12 @@ repo with a fake test runner, exactly as an enrolled project would run it.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -60,7 +63,10 @@ def run(tmp_path):
     (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"))
 
     def _run(*args: str, env: dict | None = None):
-        full = {**os.environ, "SCRATCH": str(scratch), **(env or {})}
+        # Never the Mac's own crash reports.
+        full = {**os.environ, "SCRATCH": str(scratch),
+                "DARK_ARMY_CRASH_DIR": str(scratch / "crashes"),
+                "DARK_ARMY_CRASH_WAIT": "0", **(env or {})}
         return subprocess.run(["bash", str(GATE), *args], cwd=repo, env=full,
                               capture_output=True, text=True)
 
@@ -613,3 +619,135 @@ def test_a_project_file_shadowing_the_stdlib_does_not_refuse(run):
     _write(run.repo, "c.mjs", _launcher())
     found = run("chrome")
     assert found.returncode == 1 and "CHROME KEYCHAIN: c.mjs:2 " in found.stdout
+
+
+# --- a run the simulator's own home screen spoiled ----------------------------
+
+
+def _ips(folder: Path, proc: str, bundle: str, udid: str) -> None:
+    folder.mkdir(exist_ok=True)
+    (folder / f"{proc}-2026-12-22-083000.ips").write_text(
+        json.dumps({"app_name": proc}) + "\n" + json.dumps({
+            "procName": proc, "bundleInfo": {"CFBundleIdentifier": bundle},
+            "coalitionName": f"com.apple.CoreSimulator.SimDevice.{udid}"}))
+
+
+@pytest.fixture
+def sim_run(run, tmp_path):
+    """A red command naming iPhone 16, leaving the reports of `reports`."""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    devices = tmp_path / "devices.json"
+    devices.write_text(json.dumps({"devices": {
+        "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+            {"name": "iPhone 16", "udid": "UDID-16", "state": "Booted"},
+            {"name": "iPhone 17", "udid": "UDID-17", "state": "Booted"}]}}))
+    (stubs / "xcrun").write_text(f"#!/bin/sh\ncat '{devices}'\n")
+    (stubs / "xcrun").chmod(0o755)
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    env = {"PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+           "DARK_ARMY_SIMULATOR_LOCK_DIR": str(tmp_path / "sim-locks")}
+
+    def _go(said: str = "", code: int = 1):
+        script = (': xcodebuild test -destination "platform=iOS Simulator,name=iPhone 16"\n'
+                  f'mkdir -p "$DARK_ARMY_CRASH_DIR"; cp {reports}/*.ips "$DARK_ARMY_CRASH_DIR"/ 2>/dev/null\n'
+                  f'echo "{said}"; exit {code}')
+        return run("run", "ios_test_gate", "1", "--", "bash", "-c", script, env=env)
+
+    return _go, reports, run.scratch
+
+
+def test_a_simulator_crash_is_not_an_attempt_the_first_time(sim_run):
+    go, reports, scratch = sim_run
+    _ips(reports, "SpringBoard", "com.apple.springboard", "UDID-16")
+    done = go()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED: Apple's home screen on iPhone 16 crashed" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists()
+    assert go().returncode == 1 and len(_rows(scratch)) == 1
+
+
+@pytest.mark.parametrize("beside", ["our-app", "another-device", "unreadable"])
+def test_a_simulator_crash_beside_anything_else_is_counted(sim_run, beside):
+    go, reports, scratch = sim_run
+    udid = "UDID-17" if beside == "another-device" else "UDID-16"
+    _ips(reports, "SpringBoard", "com.apple.springboard", udid)
+    if beside == "our-app":
+        _ips(reports, "MyApp", "com.example.app", "UDID-16")
+    elif beside == "unreadable":
+        (reports / "MyApp-2026-12-22-083001.ips").write_text("{")
+    done = go()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert len(_rows(scratch)) == 1
+
+
+def test_a_simulator_crash_leaves_a_green_run_green(sim_run):
+    go, reports, scratch = sim_run
+    _ips(reports, "SpringBoard", "com.apple.springboard", "UDID-16")
+    done = go(code=0)
+    assert done.returncode == 0 and "SIMULATOR CRASHED" not in done.stdout, done.stdout
+    assert "CRASH REPORT: SpringBoard" in done.stdout
+
+
+def test_a_simulator_crash_is_asked_of_the_retried_iphone(sim_run):
+    go, reports, scratch = sim_run
+    _ips(reports, "SpringBoard", "com.apple.springboard", "UDID-17")
+    done = go(said="suite lock: trying once more on iPhone 17 instead of iPhone 16")
+    assert done.returncode == 75, done.stdout + done.stderr
+
+
+def test_a_simulator_crash_from_before_this_runs_turn_is_not_its_own(run, sim_run):
+    """The report lands while another run still holds the iPhone."""
+    go, reports, scratch = sim_run
+    locks = reports.parent / "sim-locks"
+    locks.mkdir()
+    held = open(locks / "simulator-iphone-16.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    log = scratch / "gate-ios_test_gate-d1-a0.log"
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            waiting = pool.submit(go)
+            deadline = time.time() + 30
+            while not (log.exists() and "waiting for another run" in log.read_text()):
+                assert time.time() < deadline, "the run never waited for the iPhone"
+                time.sleep(0.05)
+            _ips(scratch / "crashes", "SpringBoard", "com.apple.springboard", "UDID-16")
+            time.sleep(1.1)
+        finally:
+            held.close()
+        done = waiting.result()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout and "CRASH REPORT" not in done.stdout
+
+
+def _poster_twice(folder: Path, udid: str = "UDID-16") -> None:
+    folder.mkdir(exist_ok=True)
+    for stem in ("a", "b"):
+        (folder / f"PosterBoard-{stem}.ips").write_text(
+            json.dumps({"app_name": "PosterBoard"}) + "\n" + json.dumps({
+                "procName": "PosterBoard",
+                "procPath": "/x/PosterBoard.app/PosterBoard",
+                "bundleInfo": {"CFBundleIdentifier": "com.apple.PosterBoard"},
+                "coalitionName": f"com.apple.CoreSimulator.SimDevice.{udid}"}))
+
+
+def test_a_looping_run_is_not_an_attempt_and_the_second_is_counted(sim_run):
+    go, reports, scratch = sim_run
+    _poster_twice(reports)
+    done = go()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "SIMULATOR LOOPING: Apple's PosterBoard on iPhone 16" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists()
+    done = go()
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert [r["exit"] for r in _rows(scratch)] == [70]
+
+
+def test_a_looping_run_beside_our_own_crash_is_counted_at_once(sim_run):
+    go, reports, scratch = sim_run
+    _poster_twice(reports)
+    _ips(reports, "BobPhone", "com.robertandrosz.bobphone", "UDID-16")
+    done = go()
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert len(_rows(scratch)) == 1

@@ -197,7 +197,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
-  delegate while he runs: his start, Review & merge, delegate, cancel and
+  delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge
   needs no word of the person's: he decides, a Lead presses, and a STOP, a
   conflict or failed check, or a card they asked to see first stays theirs);
@@ -249,7 +249,8 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
   goal's own card session) and the Chief Agent's briefing
-  (`daemon_chief.py`, Dark Army's lines into his and Lead tabs)
+  (`daemon_chief.py`, Dark Army's lines into his and Lead tabs, a Lead's
+  fresh start and its close)
   — each decided on the executor and performed on the loop, and every
   eviction routes through `_forget_session`
   (`docs/session-state-contract.md`).

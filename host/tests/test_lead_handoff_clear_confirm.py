@@ -79,7 +79,7 @@ class _World:
         real_sleep = asyncio.sleep
         monkeypatch.setattr(asyncio, "sleep", lambda s: real_sleep(0.005))
 
-    async def _wrap(self, sid):
+    async def _wrap(self, sid, still=None):
         self.wrapped.append(sid)
         tab = next(t for t, s in self.tabs.items() if s == sid)
         if tab in self.clears:
@@ -137,7 +137,8 @@ async def test_a_confirmed_clear_delivers_to_the_successor_only(
     assert ok, detail
     await w.settle()
     assert w.typed_to() == ["l1b"]
-    assert d._pty.writes == [] and w.events == []
+    assert d._pty.writes == []
+    assert [e for e, _ in w.events] == ["lead_job_started"]
 
 
 @pytest.mark.asyncio
@@ -222,7 +223,7 @@ async def test_an_unconfirmed_clear_over_a_dialog_is_not_wiped(
                history=["l1", "l2"], clears=["t2"])
     real = w._wrap
 
-    async def wrap(sid):
+    async def wrap(sid, still=None):
         if sid == "l1":
             w.prompts["l1"] = {"tool": "Bash"}      # a dialog opens meanwhile
         return await real(sid)

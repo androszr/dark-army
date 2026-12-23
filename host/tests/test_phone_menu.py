@@ -73,6 +73,13 @@ def test_the_places_are_rows_in_three_groups():
     assert "LazyVGrid" not in view
 
 
+def test_the_dashboard_keeps_no_jump_list():
+    """The Menu and the tabs are the way everywhere (the redesign's step 3)."""
+    dash = _read(PHONE / "DashboardView.swift")
+    assert "DashJump" not in dash
+    assert "MenuSection" not in dash
+
+
 def test_every_row_has_an_icon_a_name_and_a_line():
     view = _read(MENU)
     assert ("LookRow(symbol: section.symbol, title: section.title, "

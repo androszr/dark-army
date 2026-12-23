@@ -135,7 +135,9 @@ def test_set_board_autostart_hands_a_bool_over(wire, want):
     {"limit": "1"},                       # no root
     {"root": " ", "limit": "1"},          # blank root
     {"root": "/x"},                       # no limit
-    {"root": "/x", "limit": "5"},         # out of range
+    {"root": "/x", "limit": "5"},         # not a published choice
+    {"root": "/x", "limit": "7"},
+    {"root": "/x", "limit": "9"},
     {"root": "/x", "limit": "-1"},
     {"root": "/x", "limit": "two"},
 ])
@@ -146,7 +148,7 @@ def test_set_board_parallel_root_400s_on_a_malformed_payload(payload):
     assert daemon.asked == []
 
 
-@pytest.mark.parametrize("wire", ["0", "1", "2", "3", "4"])
+@pytest.mark.parametrize("wire", ["0", "1", "2", "3", "4", "6", "8"])
 def test_set_board_parallel_root_hands_a_root_and_an_int_over(wire):
     daemon = _StubDaemon()
     status, _, _ = _run(_server(daemon), "set_board_parallel_root",
@@ -183,6 +185,7 @@ def test_the_board_decodes_each_new_key_with_the_stated_default():
         'case autostartEnabled = "autostart_enabled"',
         'case parallelLimit = "parallel_limit"',
         'case parallelOverrides = "parallel_overrides"',
+        'case parallelChoices = "parallel_choices"',
         'case queueWritable = "queue_writable"',
         'case preferencesWritable = "preferences_writable"',
         # Absent must read as "the control is not there", never as one that
@@ -194,6 +197,16 @@ def test_the_board_decodes_each_new_key_with_the_stated_default():
         "autostartEnabled = c.value(.autostartEnabled, true)",
     ):
         assert line in models, line
+
+
+def test_both_clients_read_the_published_choices_with_one_fallback():
+    """The two pickers are not byte-pinned; this keeps them together."""
+    mac = _read(PHONE.parent.parent / "panel/Sources/BobPanel/BoardModels.swift")
+    phone = _read(PHONE / "Models.swift")
+    for text in (mac, phone):
+        assert "static let fallbackParallelChoices = [1, 2, 3, 4]" in text
+        assert 'case parallelChoices = "parallel_choices"' in text
+        assert "c.value(.parallelChoices, [])" in text
 
 
 def test_the_card_decodes_the_new_fields_and_uses_maybe_for_the_two_clocks():

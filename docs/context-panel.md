@@ -290,7 +290,8 @@ swipe-to-delete are gone; snooze stays absent. **Every entry draws the
 agent's own face** (never a hashed stranger) and **how
 long it has waited** from an absolute `since` stamped once in
 `Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (off its Dashboard tab) is
-the same list as **compact rows** (`InboxRow`; a card entry is undated),
+the same list as **ask cards and rows** (`AskCard`, `AskRow`; a card entry is
+undated; `docs/phone-contract.md`, *The answer comes first*),
 **Catch up across projects** sits on the Agents tab
 (`docs/phone-contract.md`), and its session entries come from the live
 buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.

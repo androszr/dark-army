@@ -18,6 +18,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -47,7 +49,10 @@ def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
     env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
                DARK_ARMY_SIMULATOR_LOCK_DIR=str(scratch / "simulator-locks"),
                PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
+               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"),
+               # Never the Mac's own crash reports.
+               DARK_ARMY_CRASH_DIR=str(scratch / "crashes"),
+               DARK_ARMY_CRASH_WAIT="0")
     env.update(extra_env or {})
     return subprocess.run(["bash", str(GATE), *args], cwd=cwd or repo,
                           env=env, capture_output=True, text=True)
@@ -65,6 +70,8 @@ def _template_repo(tmp_path_factory) -> tuple[Path, str]:
     _git(repo, "init", "-q", ".")
     _git(repo, "config", "core.trustctime", "false")
     _git(repo, "config", "core.checkStat", "minimal")
+    # No detached `git maintenance run` racing the copy (`test_merge_card`).
+    _git(repo, "config", "maintenance.auto", "false")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "init")
     return repo, _git(repo, "rev-parse", "HEAD")
@@ -1927,6 +1934,7 @@ PHONE_STUBS = {
     "xcodebuild": (
         "#!/bin/sh\n"
         'if [ "$1" = "-version" ]; then echo "${STUB_XCODE:-Xcode 27.0}"; exit "${STUB_XCODE_EXIT:-0}"; fi\n'
+        '[ -n "$STUB_REPORTS" ] && mkdir -p "$DARK_ARMY_CRASH_DIR" && cp "$STUB_REPORTS"/*.ips "$DARK_ARMY_CRASH_DIR"/\n'
         'printf "%s\\n" "$STUB_PHONE_LOG"\n'
         'exit "${STUB_PHONE_EXIT:-0}"\n'
     ),
@@ -1937,6 +1945,7 @@ PHONE_STUBS = {
     ),
     "xcrun": (
         "#!/bin/sh\n"
+        '[ "$2 $3" = "list devices" ] && [ -n "$STUB_DEVICES" ] && { cat "$STUB_DEVICES"; exit 0; }\n'
         'echo "${STUB_RUNTIMES:-iOS 27.0}"\n'
         'exit "${STUB_XCRUN_EXIT:-0}"\n'
     ),
@@ -2430,3 +2439,202 @@ def _confirm_run(repo: Path, scratch: Path, gate: str, cmd: list[str]):
     return subprocess.run(
         ["bash", str(repo / ".claude/skills/buildidea/gate.sh"), "run", gate, "1"],
         cwd=repo, env=env, capture_output=True, text=True)
+
+
+# --- a run the simulator's own home screen spoiled ----------------------------
+
+SIM_18_PRO, SIM_18 = "UDID-18-PRO", "UDID-18"
+RED_PHONE = {"STUB_PHONE_EXIT": "65"}
+
+
+def _report(folder: Path, proc: str, bundle: str, udid: str = "", asi: str = "",
+            stem: str = "", path: str = "") -> None:
+    body = {"procName": proc, "bundleInfo": {"CFBundleIdentifier": bundle},
+            "coalitionName": (f"com.apple.CoreSimulator.SimDevice.{udid}"
+                              if udid else "com.bob-companion.menubar"),
+            "termination": {"indicator": "Abort trap: 6"}}
+    if asi:
+        body["asi"] = {"libsystem_c.dylib": [asi]}
+    if path:
+        body["procPath"] = path
+    folder.mkdir(exist_ok=True)
+    (folder / f"{stem or proc}-2026-12-22-083000.ips").write_text(
+        json.dumps({"app_name": proc, "bundleID": bundle}) + "\n" + json.dumps(body, indent=2))
+
+
+def _home_screen(folder: Path, udid: str = SIM_18_PRO) -> None:
+    _report(folder, "SpringBoard", "com.apple.springboard", udid)
+
+
+@pytest.fixture
+def sim(phone_env, tmp_path):
+    repo, scratch, env = phone_env
+    devices = tmp_path / "devices.json"
+    devices.write_text(json.dumps({"devices": {
+        "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+            {"name": "iPhone 18 Pro", "udid": SIM_18_PRO, "state": "Booted"},
+            {"name": "iPhone 18", "udid": SIM_18, "state": "Booted"}]}}))
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    env.update(STUB_DEVICES=str(devices), STUB_REPORTS=str(reports))
+    return repo, scratch, env, reports
+
+
+def _rows_of(scratch: Path, gate: str = "phone") -> list[dict]:
+    path = scratch / "ship-attempts.json"
+    return [r for r in _ledger(scratch) if r["gate"] == gate] if path.exists() else []
+
+
+def test_a_simulator_crash_is_not_an_attempt_and_says_so(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert ("SIMULATOR CRASHED: Apple's home screen on iPhone 18 Pro crashed during "
+            "this run \u2014 not an attempt; run it again") in done.stdout
+    assert _rows_of(scratch) == []
+
+
+def test_a_second_simulator_crash_in_the_dispatch_is_counted(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    assert _phone_run(repo, scratch, env, **RED_PHONE).returncode == 75
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 65, done.stdout + done.stderr
+    assert "crashed again" in done.stdout.lower()
+    assert [r["exit"] for r in _rows_of(scratch)] == [65]
+    # A new dispatch has its one free repeat again.
+    assert _phone_run(repo, scratch, env, dispatch="2", **RED_PHONE).returncode == 75
+
+
+@pytest.mark.parametrize("beside", ["our-app", "test-runner", "another-device",
+                                    "unreadable"])
+def test_a_red_run_is_counted_when_the_simulator_crash_is_not_the_whole_story(sim, beside):
+    repo, scratch, env, reports = sim
+    if beside == "another-device":
+        _home_screen(reports, SIM_18)
+    else:
+        _home_screen(reports)
+    if beside == "our-app":
+        _report(reports, "BobPhone", "com.robertandrosz.bobphone", SIM_18_PRO)
+    elif beside == "test-runner":
+        _report(reports, "xctest", "com.apple.dt.xctest.tool", SIM_18_PRO)
+    elif beside == "unreadable":
+        (reports / "BobPhone-2026-12-22-083001.ips").write_text("{half a rep")
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 65, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def _poster_twice(folder: Path, udid: str = SIM_18_PRO) -> None:
+    for stem in ("PosterBoard", "PosterBoard-again"):
+        _report(folder, "PosterBoard", "com.apple.PosterBoard", udid, stem=stem,
+                path="/x/PosterBoard.app/PosterBoard")
+
+
+def test_a_looping_run_is_not_an_attempt_and_the_second_is_counted(sim):
+    repo, scratch, env, reports = sim
+    _poster_twice(reports)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "SIMULATOR LOOPING: Apple's PosterBoard on iPhone 18 Pro" in done.stdout
+    assert ("SIMULATOR CRASHED: Apple's PosterBoard on iPhone 18 Pro crashed during "
+            "this run") in done.stdout
+    assert _rows_of(scratch) == []
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED AGAIN" in done.stdout
+    assert [r["exit"] for r in _rows_of(scratch)] == [70]
+    assert "exit: 70" in (scratch / "gate-phone-d1-a0.log").read_text()
+
+
+def test_a_looping_run_beside_our_own_crash_is_counted_at_once(sim):
+    repo, scratch, env, reports = sim
+    _poster_twice(reports)
+    _report(reports, "BobPhone", "com.robertandrosz.bobphone", SIM_18_PRO)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def test_a_home_screen_crash_and_then_a_looping_run_share_one_free_repeat(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    assert _phone_run(repo, scratch, env, **RED_PHONE).returncode == 75
+    (reports / "SpringBoard-2026-12-22-083000.ips").unlink()
+    _poster_twice(reports)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert len(_rows_of(scratch)) == 1
+
+
+def test_a_green_run_beside_a_simulator_crash_is_untouched(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    done = _phone_run(repo, scratch, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert "CRASH REPORT: SpringBoard \u00d71" in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def test_a_forked_python_crash_prints_a_notice_and_leaves_the_simulator_crash_rules_alone(run, tmp_path):
+    repo, scratch = run
+    reports = tmp_path / "reports"
+    _report(reports, "Python", "com.apple.python3",
+            asi="crashed on child side of fork pre-exec", stem="Python")
+    # A service inside a simulator that is not the home screen is not listed.
+    _report(reports, "tccd", "com.apple.tccd", SIM_18)
+    script = (f'mkdir -p "$DARK_ARMY_CRASH_DIR"; cp {reports}/*.ips '
+              '"$DARK_ARMY_CRASH_DIR"/; exit 0')
+    done = _gate(repo, scratch, "run", "bundle", "1", "--", "sh", "-c", script)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ("CRASH REPORT: Python \u00d71 \u2014 Abort trap: 6; a forked child; start a "
+            "fresh interpreter instead (may belong to another run on this Mac)") in done.stdout
+    assert "tccd" not in done.stdout
+    assert "CRASH REPORT" not in (scratch / "gate-bundle-d1-a0.log").read_text()
+
+
+@pytest.mark.parametrize("crashed,code", [(SIM_18, 75), (SIM_18_PRO, 65)],
+                         ids=["the-new-iphone", "the-old-iphone"])
+def test_a_simulator_crash_is_asked_of_the_iphone_the_retry_used(sim, crashed, code):
+    repo, scratch, env, reports = sim
+    _home_screen(reports, crashed)
+    done = _phone_run(repo, scratch, env, **RED_PHONE, STUB_PHONE_LOG=(
+        "suite lock: trying once more on iPhone 18 instead of iPhone 18 Pro\n" + PHONE_LOG))
+    assert done.returncode == code, done.stdout + done.stderr
+
+
+def test_an_ended_run_is_never_called_a_simulator_crash(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    done = _phone_run(repo, scratch, env, STUB_PHONE_EXIT="76")
+    assert done.returncode == 76 and "STUCK" in done.stdout, done.stdout
+    assert "SIMULATOR CRASHED" not in done.stdout
+
+
+def test_a_simulator_crash_from_an_earlier_run_in_the_line_is_not_this_runs(sim):
+    """The report lands while this run is still waiting its turn."""
+    repo, scratch, env, reports = sim
+    held = open(scratch / "suite.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    log = scratch / "gate-phone-d1-a0.log"
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            waiting = pool.submit(_phone_run, repo, scratch, env, **RED_PHONE)
+            deadline = time.time() + 30
+            while not (log.exists() and "suite lock: waiting" in log.read_text()):
+                assert time.time() < deadline, "the run never stood in the line"
+                time.sleep(0.05)
+            _home_screen(scratch / "crashes")
+            time.sleep(1.1)     # the clock the run reads is whole seconds
+        finally:
+            held.close()
+        done = waiting.result()
+    assert "simulator-since: " in log.read_text()
+    assert done.returncode == 65, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert "CRASH REPORT" not in done.stdout
+    assert len(_rows_of(scratch)) == 1

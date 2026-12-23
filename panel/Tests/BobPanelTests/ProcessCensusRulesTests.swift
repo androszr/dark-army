@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 @testable import BobPanel
 
@@ -84,5 +86,95 @@ final class ProcessCensusRulesTests: XCTestCase {
                        + "llama-server holds 18.0 GB of memory")
         c.groups = [group("app", "Finder", cpu: 1, ram: 100)]
         XCTAssertEqual(ProcessCensusRules.verdict(c), "nothing is straining this Mac right now")
+    }
+
+    private func census(used: Int?, total: Int? = 36864, inside: Int?,
+                        outside: Int?) -> ProcessCensus {
+        var c = ProcessCensus()
+        c.memUsedMb = used
+        c.memTotalMb = total
+        c.darkArmy = ProcessCensus.Share(ramMb: inside)
+        c.outside = ProcessCensus.Share(ramMb: outside)
+        return c
+    }
+
+    func testTheMemoryBarPartsAddUpToTheUsedLength() {
+        let m = ProcessCensusRules.memoryMeter(
+            census(used: 23552, inside: 4181, outside: 19371))
+        XCTAssertEqual(m.figure, "23.0 GB")
+        XCTAssertEqual(m.caption, "of 36.0 GB used")
+        XCTAssertEqual(m.inside + m.outside, 23552.0 / 36864.0, accuracy: 1e-9)
+        XCTAssertEqual(m.insideText, "4.1 GB")
+        XCTAssertEqual(m.outsideText, "18.9 GB")
+    }
+
+    /// Two figures rounded on their own can read a tenth away from the
+    /// total above them; the box must not.
+    func testThePrintedPartsAddUpToThePrintedTotal() {
+        // 27298 MB prints 26.7. On their own 4126 MB prints 4.0 and
+        // 23172 MB prints 22.6, which reads 26.6.
+        let one = ProcessCensusRules.memoryMeter(
+            census(used: 27298, inside: 4126, outside: 23172))
+        XCTAssertEqual(one.figure, "26.7 GB")
+        XCTAssertEqual(one.insideText, "4.0 GB")
+        XCTAssertEqual(one.outsideText, "22.7 GB")
+        var needed = 0
+        for inside in stride(from: 500, through: 9000, by: 37) {
+            let m = ProcessCensusRules.memoryMeter(
+                census(used: 27298, inside: inside, outside: 27298 - inside))
+            let part: Double
+            if m.insideText.hasSuffix(" GB") {
+                part = Double(m.insideText.dropLast(3))!
+            } else {
+                part = (Double(m.insideText.dropLast(3))! / 1024 * 10).rounded() / 10
+            }
+            let rest = Double(m.outsideText.dropLast(3))!
+            XCTAssertEqual(part + rest, 26.7, accuracy: 0.001, "inside \(inside)")
+            if m.outsideText != ProcessCensusRules.ramText(27298 - inside) {
+                needed += 1
+            }
+        }
+        // The cases do include figures that would read a tenth off alone.
+        XCTAssertGreaterThan(needed, 0)
+    }
+
+    func testAnUnknownUsedFigureIsADashWithNoOtherPart() {
+        let m = ProcessCensusRules.memoryMeter(
+            census(used: nil, inside: 4181, outside: nil))
+        XCTAssertEqual(m.figure, "—")
+        XCTAssertEqual(m.caption, "")
+        XCTAssertEqual(m.outsideText, "—")
+        XCTAssertEqual(m.outside, 0)
+        XCTAssertEqual(m.insideText, "4.1 GB")
+        XCTAssertEqual(ProcessCensusRules.ramText(nil), "—")
+    }
+
+    func testAMissingAndANullMemoryFigureBothDecodeAsUnknown() throws {
+        let json = #"{"dark_army": {"cpu": 1}, "outside": {"ram_mb": null}}"#
+        let c = try JSONDecoder().decode(ProcessCensus.self, from: Data(json.utf8))
+        XCTAssertNil(c.darkArmy.ramMb)
+        XCTAssertNil(c.outside.ramMb)
+    }
+
+    @MainActor
+    private func legendSize(width: CGFloat? = nil) -> NSSize {
+        let legend = MeterLegend(outsideLabel: MeterLegend.memoryOutsideLabel,
+                                 insideText: "14.1 GB", outsideText: "18.9 GB")
+        let root = width.map { AnyView(legend.frame(width: $0, alignment: .leading)) }
+            ?? AnyView(legend.fixedSize())
+        let host = NSHostingView(rootView: root)
+        host.layoutSubtreeIfNeeded()
+        return host.fittingSize
+    }
+
+    @MainActor
+    func testTheMemoryLegendIsOneLineWideAndTwoLinesNarrow() {
+        _ = NSApplication.shared
+        XCTAssertEqual(MeterLegend.memoryOutsideLabel, "other apps and macOS")
+        let oneLine = legendSize()
+        XCTAssertLessThanOrEqual(oneLine.width, 292)
+        XCTAssertGreaterThan(oneLine.width, 220)
+        XCTAssertEqual(legendSize(width: 292).height, oneLine.height, accuracy: 0.5)
+        XCTAssertGreaterThan(legendSize(width: 220).height, oneLine.height * 1.6)
     }
 }

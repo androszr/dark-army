@@ -807,7 +807,7 @@ async def test_a_tab_is_clearing_while_the_clear_is_typed(
     monkeypatch.setattr(d, "_delegate_has_history", lambda sid: True)
     seen = []
 
-    async def wrap(sid):
+    async def wrap(sid, still=None):
         seen.append(d._asker_clearing("main"))
         return False, "no"
 

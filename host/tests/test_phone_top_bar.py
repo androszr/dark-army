@@ -90,6 +90,19 @@ def test_the_bar_is_the_shared_look_bar():
     assert "NavigationLink" not in text
 
 
+def test_the_unpaired_panel_is_broken_and_promises_nothing():
+    text = _read(TOP_BAR)
+    panel = text[text.index("private func panel(at"):text.index("private func line(")]
+    assert "let broken = silent || state == .unpaired" in panel
+    assert 'Image(systemName: broken ? "wifi.slash"' in panel
+    assert ".foregroundStyle(broken ? Look.warning : Look.accent)" in panel
+    # Nothing is sent without a pairing, so no line says it will be; a
+    # stopped press did stop, and is still said.
+    assert ("if waiting > 0, state != .unpaired "
+            "{ line(PillRule.waitingLine(waiting)) }") in panel
+    assert "if stopped > 0 { line(PillRule.stoppedLine(stopped)) }" in panel
+
+
 # ---------------------------------------------------------------- the tabs
 
 
@@ -164,7 +177,7 @@ def test_the_profile_shows_the_live_address_and_identity():
 
 
 def test_the_last_heard_line_ticks_alone():
-    # StaleBanner's rule: the one clock wraps only the text that changes.
+    # The one clock wraps only the text that changes.
     text = _read(PROFILE)
     assert "TimelineView(.periodic" in text
     assert "client.lastHeard" in text
@@ -220,9 +233,11 @@ def test_no_manual_poll_button_appeared():
     # Twenty-five since the top bar replaced the identity bar: its one retry
     # (the refresh button while the Mac is silent and the link panel's
     # `Check again`), drawn beside the tab root's connecting `retryNow`.
+    # Twenty-seven since the redesign's step 3: the Dashboard's `Try now` on
+    # its not-answering card, and Needs you's empty page pulls like its list.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 25, f"refreshNow appears {count} times; the frozen count is 25"
+    assert count == 27, f"refreshNow appears {count} times; the frozen count is 27"

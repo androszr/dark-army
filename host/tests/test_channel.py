@@ -831,6 +831,8 @@ def test_tools_list_names_exactly_the_twenty_seven_verbs():
         "dark_army_handoff_action",
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
+        # The Chief Agent's change of waits (`daemon_chief_waits.py`).
+        "dark_army_change_waits",
         # The Chief Agent's cancel (`daemon_chief_cancel.py`).
         "dark_army_cancel_card",
         # The Chief Agent's /waiting (`daemon_chief_waiting.py`).

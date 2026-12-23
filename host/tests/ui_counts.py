@@ -56,6 +56,8 @@ FOLDERS = {
 #: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
+    # The top bar's "+" says "+ Terminal" (22 Dec 2026).
+    "AdhocTerminal.swift": 1,
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
@@ -81,6 +83,9 @@ HELP_SITES = {
     "SettingsSection.swift": 6,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
+    # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
+    # the hover text keeps the whole of it (23 Dec 2026).
+    "SpeedUpPill.swift": 1,
     # 2026-12-23 the new look's quiet icon buttons say what they do.
     "LookToolbar.swift": 1,
 }
@@ -116,7 +121,9 @@ HELP_SITES = {
 #: (ScoutingScreen, 16 Dec 2026); -3 ConversationScreen's fetching line,
 #: catching-up caret and "now doing" line, which left with the agent chat
 #: becoming `CommChatView` (20 Dec 2026).
-CHATTER_CALL_SITES = {"panel": 10, "phone": 43}
+#: phone 43 to 40 (23 Dec 2026, the redesign's step 3): the Dashboard's
+#: typed line, Needs you's and the usage sheet's left with the new pages.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 40}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -153,7 +160,7 @@ PHONE_NAVIGATION_TITLES = {
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"history"', '"rebuild"',
     '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"needs you"', '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"', '"fleet"'}
+    '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"', '"fleet"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

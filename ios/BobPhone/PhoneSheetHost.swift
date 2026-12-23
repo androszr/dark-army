@@ -470,7 +470,7 @@ struct PhoneSheetFrame: View {
     /// The session ids Needs you draws, in drawn order, keeping the ones that
     /// open an agent sheet. Read at the moment of use, never cached.
     private var waitingOrder: [String] {
-        AgentSheetSwipe.order(PhoneInbox.groups(client.decisionItems).map(\.items)) { item in
+        AgentSheetSwipe.order([client.decisionItems]) { item in
             guard case .session(let id) = item.target,
                   PhoneInbox.uniqueAgent(session: id, agents: client.snapshot.agents) != nil
             else { return nil }
@@ -818,6 +818,16 @@ extension View {
     func signalSheetBackground() -> some View { modifier(SignalSheetBackground()) }
 }
 
+private enum SignalTabBar {
+    /// The one question both of the tab bar's modifiers ask.
+    static func solid(allowed: Bool, reduceTransparency: Bool,
+                      contrast: ColorSchemeContrast) -> Bool {
+        LookRules.solid(systemHasGlass: Glass.systemHasGlass,
+                        reduceTransparency: reduceTransparency,
+                        moreContrast: contrast == .increased, classic: !allowed)
+    }
+}
+
 /// The tab bar: on iOS 26 with glass on, the system's floating glass tab bar
 /// shows through; otherwise the opaque `bar`, by the new look's one rule
 /// (`LookRules.solid`).
@@ -827,9 +837,8 @@ private struct SignalTabBarBackground: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        if !LookRules.solid(systemHasGlass: Glass.systemHasGlass,
-                            reduceTransparency: reduceTransparency,
-                            moreContrast: contrast == .increased, classic: !allowed) {
+        if !SignalTabBar.solid(allowed: allowed, reduceTransparency: reduceTransparency,
+                               contrast: contrast) {
             content
         } else {
             content
@@ -839,8 +848,37 @@ private struct SignalTabBarBackground: ViewModifier {
     }
 }
 
+/// The floating bar of iOS 26 and later does not draw its toolbar background,
+/// so a solid bar also needs `Look.bar` laid over the strip of the page under
+/// it: the page's bottom safe area, below the system's bar. Goes on each tab's
+/// page, not on the `TabView`. The keyboard's inset is ignored, so the strip
+/// never climbs the page; the page itself is left as it was.
+private struct SignalTabBarGround: ViewModifier {
+    @Environment(\.signalGlassAllowed) private var allowed
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if SignalTabBar.solid(allowed: allowed, reduceTransparency: reduceTransparency,
+                                  contrast: contrast) {
+                GeometryReader { page in
+                    Rectangle()
+                        .fill(Look.bar)
+                        .frame(height: page.safeAreaInsets.bottom)
+                        .offset(y: page.size.height)
+                }
+                .ignoresSafeArea(.keyboard)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 extension View {
     func signalTabBarBackground() -> some View { modifier(SignalTabBarBackground()) }
+    func signalTabBarGround() -> some View { modifier(SignalTabBarGround()) }
 }
 
 /// A filter chip's edge: a glass capsule on Liquid Glass, the hairline box it

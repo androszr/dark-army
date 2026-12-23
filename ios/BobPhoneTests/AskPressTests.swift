@@ -1,0 +1,402 @@
+import SwiftUI
+import XCTest
+@testable import BobPhone
+
+/// A press on the Dashboard or in Needs you: held for Undo, then written
+/// down once (`AskPress.swift`). Sample data only; the client is never
+/// started and has no channel to the Mac.
+@MainActor
+final class AskPressTests: XCTestCase {
+    private var client: PhoneClient!
+    private var asks = 0
+
+    override func setUp() async throws {
+        client = PhoneClient()
+        client.receipts.forget()
+        client.standForTests(record: try record())
+        RemoteAuth.shared.reset()
+        asks = 0
+    }
+
+    override func tearDown() async throws {
+        client.receipts.forget()
+        client = nil
+        RemoteAuth.shared.reset()
+    }
+
+    private func record() throws -> PairingRecord {
+        try JSONDecoder().decode(PairingRecord.self, from: Data(
+            #"{"token":"t","host":"127.0.0.1","port":1,"deviceId":"d"}"#.utf8))
+    }
+
+    /// Short holds, so a case can wait one out.
+    private func press(allow: Bool = true) -> AskPress {
+        let hold = VerdictHold(seconds: 0.05)
+        return AskPress(verdicts: VerdictHold(seconds: 0.05),
+                        answers: VerdictHold(seconds: 0.05),
+                        presses: LookPresses(hold: hold),
+                        authorize: { [weak self] in
+                            self?.asks += 1
+                            if allow { RemoteAuth.shared.grantForSession() }
+                            return allow
+                        })
+    }
+
+    private func wait() async {
+        try? await Task.sleep(nanoseconds: 300_000_000)
+    }
+
+    /// Waits for the screen, however slow the machine.
+    private func until(_ met: () -> Bool) async {
+        for _ in 0..<200 where !met() {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    private func show(questionA: String = "qa", permissions: [String] = []) throws {
+        let prompts = permissions.map {
+            #"{"request_id":"\#($0)","session_id":"p-\#($0)","tool_name":"Bash","description":"ls"}"#
+        }.joined(separator: ",")
+        let blocked = permissions.map {
+            #"{"session_id":"p-\#($0)","nickname":"Ledger","project":"P"}"#
+        }
+        let asking = [("a", questionA), ("b", "qb")].map {
+            #"{"session_id":"\#($0.0)","nickname":"Ask","project":"P","can_type":true,"question":{"id":"\#($0.1)","text":"Which?","options":["One","Two"]},"questions":[{"id":"\#($0.1)","text":"Which?","options":["One","Two"]}]}"#
+        }
+        let waiting = (blocked + asking).joined(separator: ",")
+        client.snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(
+            #"{"agents":{"waiting":[\#(waiting)]},"permissions":[\#(prompts)],"inbox":{"available":true}}"#.utf8))
+    }
+
+    private func item(_ session: String) throws -> PhoneInboxItem {
+        try XCTUnwrap(client.decisionItems.first { $0.sessionId == session })
+    }
+
+    private func question(_ session: String) throws -> AgentQuestion {
+        try XCTUnwrap(AskPress.question(session: session, snapshot: client.snapshot))
+    }
+
+    private func written(_ action: String) -> [Receipt] {
+        client.receipts.receipts.filter { $0.action == action }
+    }
+
+    func testTheLeadQuestionIsAnsweredWithOnePress() async throws {
+        try show()
+        let press = press()
+        let lead = try XCTUnwrap(AskRules.lead(client.decisionItems) {
+            AskPress.shape($0, snapshot: client.snapshot)
+        })
+        await press.answer(lead, question: try question(lead.sessionId), index: 0,
+                           client: client)
+        XCTAssertTrue(written(PhoneActions.answerQuestion).isEmpty, "held, not sent")
+        await wait()
+        let sent = written(PhoneActions.answerQuestion)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.fields["option_index"], "0")
+    }
+
+    func testUndoSendsNothingAndTheAskIsOfferedAgain() async throws {
+        try show()
+        let press = press()
+        let asked = try item("a")
+        await press.answer(asked, question: try question("a"), index: 1, client: client)
+        press.undo(asked, client: client)
+        await wait()
+        XCTAssertTrue(client.receipts.receipts.isEmpty)
+        XCTAssertEqual(press.state(asked, client: client), .open(note: ""))
+    }
+
+    func testThreeAsksAreHeldAtOnce() async throws {
+        try show(permissions: ["r1"])
+        let press = press()
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        await press.answer(try item("b"), question: try question("b"), index: 1, client: client)
+        await press.verdict(try item("p-r1"), behavior: "allow", client: client)
+        await wait()
+        XCTAssertEqual(client.receipts.receipts.count, 3)
+    }
+
+    func testTwoAllowRequestsBothGo() async throws {
+        try show(permissions: ["r1", "r2"])
+        let press = press()
+        await press.verdict(try item("p-r1"), behavior: "allow", client: client)
+        await press.verdict(try item("p-r2"), behavior: "allow", client: client)
+        press.verdicts.flush()
+        XCTAssertEqual(written(PhoneActions.permissionVerdict).count, 2)
+    }
+
+    /// Two presses under one id within the wait: the later one takes the
+    /// earlier one's place, so one record leaves.
+    func testTheSameIdHeldTwiceSendsOnlyTheSecond() async throws {
+        try show()
+        let press = press()
+        let id = PressID.answer(session: "a", question: "qa")
+        let target = client!
+        for option in [0, 1] {
+            press.answers.hold(requestId: id, behavior: String(option)) {
+                _ = AnswerBox.sendHeld(index: option, question: "qa",
+                                       session: "a", client: target)
+            }
+        }
+        await wait()
+        XCTAssertEqual(written(PhoneActions.answerQuestion)
+            .map { $0.fields["option_index"] }, ["1"])
+    }
+
+    func testTwoQuestionsOfOneSessionBothSend() async throws {
+        try show()
+        let press = press()
+        await press.answer(try item("a"), question: try question("a"), index: 0,
+                           client: client)
+        await wait()
+        try show(questionA: "next")
+        await press.answer(try item("a"), question: try question("a"), index: 1,
+                           client: client)
+        await wait()
+        XCTAssertEqual(written(PhoneActions.answerQuestion)
+            .map { $0.fields["question_id"] }, ["qa", "next"])
+    }
+
+    /// No timer makes an answered ask active again: past the 45 second
+    /// deadline, a picture asked for before the Mac accepted, still listing
+    /// the question, leaves the card without buttons.
+    func testAnAcceptedAnswerKeepsItsButtonsAway() async throws {
+        try show()
+        let press = press()
+        let asked = try item("a")
+        await press.answer(asked, question: try question("a"), index: 0, client: client)
+        press.answers.flush()
+        let sent = try XCTUnwrap(written(PhoneActions.answerQuestion).first)
+        let now = Date().timeIntervalSince1970
+        client.receipts.accept(sent.id, now: now - 60)
+        client.receipts.settled(against: client.snapshot, askedAt: now - 90, now: now)
+        XCTAssertEqual(press.state(asked, client: client),
+                       .sent(words: AskRules.heldAnswer(label: "One"),
+                             line: AskRules.sentWaiting))
+    }
+
+    func testAChangedQuestionGetsNoAnswer() async throws {
+        try show()
+        let press = press()
+        let asked = try item("a")
+        await press.answer(asked, question: try question("a"), index: 0, client: client)
+        try show(questionA: "other")
+        press.answers.flush()
+        XCTAssertTrue(client.receipts.receipts.isEmpty)
+    }
+
+    func testAnAnswerSentFromTheSheetDropsTheHeldOne() async throws {
+        try show()
+        let press = AskPress()
+        let asked = try item("a")
+        await press.answer(asked, question: try question("a"), index: 0, client: client)
+        _ = await AnswerBox.queue(client: client, action: PhoneActions.answerQuestion,
+                              fields: ["session_id": "a", "question_id": "qa",
+                                       "option_index": "1"],
+                              scope: "a")
+        press.answers.flush()
+        let sent = written(PhoneActions.answerQuestion)
+        XCTAssertEqual(sent.map { $0.fields["option_index"] }, ["1"])
+    }
+
+    func testLeavingTheForegroundSendsEachOnce() async throws {
+        try show(permissions: ["r1"])
+        let press = press()
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        await press.verdict(try item("p-r1"), behavior: "deny", client: client)
+        press.verdicts.flush()
+        press.answers.flush()
+        await wait()
+        XCTAssertEqual(client.receipts.receipts.count, 2)
+    }
+
+    func testARefusalBringsTheButtonsBack() async throws {
+        try show()
+        let press = press()
+        let asked = try item("a")
+        await press.answer(asked, question: try question("a"), index: 0, client: client)
+        press.answers.flush()
+        let sent = try XCTUnwrap(written(PhoneActions.answerQuestion).first)
+        client.receipts.refuse(sent.id, detail: "No terminal.", surfaced: false)
+        XCTAssertEqual(press.state(asked, client: client), .open(note: "No terminal."))
+    }
+
+    func testTwoDismissesShareOneUndoAndUndoSendsNeither() async throws {
+        try show()
+        let press = press()
+        await press.dismiss([try item("a")], client: client)
+        await press.dismiss([try item("b")], client: client)
+        XCTAssertEqual(press.presses.current?.words, "Hidden: 2 items")
+        XCTAssertTrue(press.isHidden(try item("a"), client: client))
+        press.undoDismiss()
+        await wait()
+        XCTAssertTrue(client.receipts.receipts.isEmpty)
+        XCTAssertFalse(press.isHidden(try item("a"), client: client))
+    }
+
+    /// The page never counts an entry its Dismiss has hidden.
+    func testAHiddenEntryIsNotCounted() async throws {
+        try show()
+        let press = press()
+        XCTAssertEqual(press.waitingCount(client), 2)
+        await press.dismiss([try item("a"), try item("b")], client: client)
+        XCTAssertEqual(press.waitingCount(client), 0)
+        press.undoDismiss()
+        XCTAssertEqual(press.waitingCount(client), 2)
+    }
+
+    func testDismissAllLeavesThePermissionAsk() throws {
+        try show(permissions: ["r1"])
+        XCTAssertEqual(PhoneInbox.dismissable(client.decisionItems).map(\.sessionId).sorted(),
+                       ["a", "b"])
+    }
+
+    /// A line about one ask never shows under the agent's next one.
+    func testALineStaysWithItsOwnAsk() async throws {
+        try show()
+        client.standForTests(record: try record(), away: true)
+        let press = press(allow: false)
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        XCTAssertEqual(press.state(try item("a"), client: client),
+                       .open(note: ReceiptLedger.faceNeededLine))
+        try show(questionA: "next")
+        XCTAssertEqual(press.state(try item("a"), client: client), .open(note: ""))
+
+        client.standForTests(record: try record())
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        try show(questionA: "newer")
+        press.answers.flush()
+        XCTAssertEqual(press.state(try item("a"), client: client), .open(note: ""))
+    }
+
+    /// A later refusal of a row verb on an ask is said under it; an answer's
+    /// own refusal stays on the card.
+    func testALaterRefusalOfAnotherVerbShowsUnderAnAsk() async throws {
+        try show()
+        let press = press()
+        let asked = try item("a")
+        _ = client.enqueueHeld(action: PhoneActions.stopSession,
+                               fields: ["session_id": "a"], scope: "a")
+        let stop = try XCTUnwrap(written(PhoneActions.stopSession).first)
+        client.receipts.refuse(stop.id, detail: "It is not running.", surfaced: false)
+        XCTAssertEqual(press.rowNote(asked, client: client), "It is not running.")
+
+        client.receipts.forget()
+        await press.answer(asked, question: try question("a"), index: 0, client: client)
+        press.answers.flush()
+        let sent = try XCTUnwrap(written(PhoneActions.answerQuestion).first)
+        client.receipts.refuse(sent.id, detail: "No terminal.", surfaced: false)
+        XCTAssertNil(press.rowNote(asked, client: client))
+    }
+
+    func testDiscardKeepsAPressThatHasGone() throws {
+        _ = client.enqueueHeld(action: PhoneActions.stopSession,
+                               fields: ["session_id": "a"], scope: "a")
+        let one = try XCTUnwrap(written(PhoneActions.stopSession).first)
+        let asked = one.state
+        client.receipts.accept(one.id, now: Date().timeIntervalSince1970)
+        XCTAssertNotNil(client.discardUnlessGone(one.id, asked: asked))
+        XCTAssertEqual(client.receipts.receipts.count, 1)
+        XCTAssertNil(client.discardUnlessGone(one.id, asked: .accepted))
+        XCTAssertNotNil(client.discardUnlessGone(one.id, asked: asked))
+    }
+
+    /// Needs you takes the edge swipe while it stands and hands it back.
+    func testLeavingThePageGivesTheSwipeBackGestureBack() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let nav = UINavigationController(rootViewController: UIViewController())
+        window.rootViewController = nav
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        await until { nav.interactivePopGestureRecognizer != nil }
+        let gesture = try XCTUnwrap(nav.interactivePopGestureRecognizer)
+        let system = gesture.delegate
+        for _ in 0..<2 {
+            let page = UIHostingController(rootView: Color.clear.background(SwipeBackKeeper()))
+            nav.pushViewController(page, animated: false)
+            await until { gesture.delegate is SwipeBackKeeper.Keeper }
+            XCTAssertTrue(gesture.delegate is SwipeBackKeeper.Keeper)
+            nav.popViewController(animated: false)
+            await until { gesture.delegate === system }
+            XCTAssertTrue(gesture.delegate === system)
+        }
+    }
+
+    // MARK: - Face ID
+
+    func testAwayFaceIDIsAskedAtThePressAndNeverAgain() async throws {
+        try show()
+        client.standForTests(record: try record(), away: true)
+        let press = press()
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        XCTAssertEqual(asks, 1)
+        await wait()
+        XCTAssertEqual(asks, 1)
+        XCTAssertEqual(written(PhoneActions.answerQuestion).first?.authorised, true)
+    }
+
+    func testADeclinedSheetHoldsNothing() async throws {
+        try show()
+        client.standForTests(record: try record(), away: true)
+        let press = press(allow: false)
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        press.answers.flush()
+        XCTAssertTrue(client.receipts.receipts.isEmpty)
+        XCTAssertEqual(press.state(try item("a"), client: client),
+                       .open(note: ReceiptLedger.faceNeededLine))
+    }
+
+    func testAtHomeNothingAsks() async throws {
+        try show()
+        let press = press()
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        press.answers.flush()
+        XCTAssertEqual(asks, 0)
+        XCTAssertEqual(client.receipts.receipts.count, 1)
+    }
+
+    func testAHeldPressFlushedAtTheLockKeepsItsPass() async throws {
+        try show()
+        client.standForTests(record: try record(), away: true)
+        let press = press()
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        RemoteAuth.whileLeaving { press.answers.flush() }
+        RemoteAuth.shared.reset()
+        let sent = written(PhoneActions.answerQuestion)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.authorised, true)
+    }
+
+    func testWithoutAPassAHeldPressStopsAndSaysWhy() async throws {
+        try show()
+        client.standForTests(record: try record(), away: true)
+        let press = press()
+        await press.answer(try item("a"), question: try question("a"), index: 0, client: client)
+        RemoteAuth.shared.reset()
+        press.answers.flush()
+        let sent = written(PhoneActions.answerQuestion)
+        XCTAssertEqual(sent.map(\.state), [.stuck])
+        XCTAssertEqual(sent.first?.lastError, ReceiptLedger.faceNeededLine)
+    }
+
+    /// The chat and the agent screen send from a task their hold starts.
+    func testATaskStartedByAFlushKeepsThePass() async throws {
+        try show(permissions: ["r"])
+        client.standForTests(record: try record(), away: true)
+        RemoteAuth.shared.grantForSession()
+        var task: Task<PhoneActionResult, Never>?
+        let target = client!
+        RemoteAuth.whileLeaving {
+            task = Task { @MainActor in
+                await target.enqueue(action: PhoneActions.permissionVerdict,
+                                     fields: ["request_id": "r", "behavior": "allow"],
+                                     scope: "p-r")
+            }
+        }
+        RemoteAuth.shared.reset()
+        _ = await task?.value
+        XCTAssertEqual(written(PhoneActions.permissionVerdict).first?.authorised, true)
+    }
+}

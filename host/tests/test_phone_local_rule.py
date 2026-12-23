@@ -7,6 +7,7 @@ without the question (`docs/machine-load.md`, *The phone's simulator tests*).
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -95,3 +96,32 @@ def test_the_briefs_name_the_reuse_and_the_lock():
         assert "gate.sh reuse phone" in text
         assert "suite lock" in text
     assert "python3 tools/suite_lock.py --label phone -- " in verifier
+
+
+def test_direct_simulator_commands_are_refused_in_this_project():
+    deny = json.loads(_text(REPO / ".claude/settings.json"))["permissions"]["deny"]
+    for row in ("Bash(xcodebuild test:*)", "Bash(xcodebuild test-without-building:*)",
+                "Bash(xcrun simctl shutdown:*)", "Bash(xcrun simctl create:*)"):
+        assert row in deny, row
+    # Builds and releases need the tool itself.
+    assert "Bash(xcodebuild:*)" not in deny
+
+
+def test_no_brief_tells_an_agent_to_test_outside_the_helper():
+    command = re.compile(r"xcodebuild test(?:-without-building)? -")
+    for path in _instruction_files():
+        if path.name == "CONTRIBUTING.md":      # a person's commands, not an agent's
+            continue
+        for line in _text(path).splitlines():
+            for found in command.finditer(line):
+                before = line[:found.start()]
+                assert "gate.sh run phone" in before or "gate.sh simulator --" in before, (
+                    f"{path.relative_to(REPO)}: {line[:200]}")
+
+
+def test_the_phone_instructions_ask_the_helper_which_iphone():
+    for rel in (".claude/agents/bc-implementer.md", ".claude/agents/bc-verifier.md",
+                ".claude/skills/buildidea/references/implement.md"):
+        text = _text(REPO / rel)
+        assert "gate.sh simulator-pick" in text, rel
+        assert "bootstatus" not in text, rel
