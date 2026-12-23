@@ -54,11 +54,6 @@ struct PhoneTopBar: ViewModifier {
             }
             .navigationDestination(isPresented: $showingNeedsYou) {
                 NeedsYouView(client: client, page: pushes ?? tab)
-                    .background(Theme.bg)
-                    .navigationTitle("needs you")
-                    .toolbar(.visible, for: .navigationBar)
-                    .toolbarBackground(Theme.bar, for: .navigationBar)
-                    .toolbarBackground(.visible, for: .navigationBar)
             }
             .sheet(isPresented: $showingUnsent) {
                 UnsentSheet(client: client, outbox: outbox)
@@ -288,7 +283,8 @@ struct PhoneTopBar: ViewModifier {
 struct UnsentSheet: View {
     @ObservedObject var client: PhoneClient
     @ObservedObject var outbox: OutboxStore
-    @StateObject private var arm = Arm()
+    /// Why a Discard did nothing.
+    @State private var kept = ""
 
     var body: some View {
         let rows = PhoneTopBar.unsent(receipts: client.receipts.queueRows,
@@ -316,19 +312,21 @@ struct UnsentSheet: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
             PressQueueRows(client: client, receipts: client.receipts, rowGround: .clear)
+            if !kept.isEmpty {
+                Text(kept)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
             ForEach(outbox.entries) { entry in
-                OutboxRow(entry: entry, armed: arm.deleteCard == entry.id,
-                          sending: outbox.syncing,
-                          onRetry: {
+                UnsentIdeaRow(entry: entry, sending: outbox.syncing,
+                              onRetry: {
                     outbox.retryNow(entry.id)
                     Task { await outbox.sync(using: client) }
-                }, onRemove: {
-                    // Armed by id: many rows share one `Arm`.
-                    if arm.confirm(.deleteCard, id: entry.id) {
-                        outbox.remove(entry.id)
-                    } else {
-                        arm.arm(.deleteCard, id: entry.id)
-                    }
+                }, onDiscard: {
+                    kept = outbox.discardUnlessSending(entry.id) ?? ""
                 })
                 .listRowInsets(EdgeInsets(top: 4, leading: Look.Size.edge, bottom: 4,
                                           trailing: Look.Size.edge))
@@ -338,7 +336,65 @@ struct UnsentSheet: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .onDisappear { arm.disarm() }
         .lookSheet()
+    }
+}
+
+/// A new idea still on the phone, in the not-sent sheet: what was written,
+/// why it waits, Retry where it stopped and Discard, which asks once. Both
+/// are off while the outbox is sending, which may be carrying these words.
+private struct UnsentIdeaRow: View {
+    let entry: OutboxEntry
+    let sending: Bool
+    let onRetry: () -> Void
+    let onDiscard: () -> Void
+    @State private var ask: LookAsk?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var title: String { entry.title.isEmpty ? "untitled" : entry.title }
+    private var stopped: Bool { !entry.lastError.isEmpty }
+
+    var body: some View {
+        LookCard {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("New idea: \(title)")
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !entry.project.isEmpty {
+                        Text(entry.project)
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                    }
+                    // The Mac's own words when it refused, never a phone-built
+                    // sentence.
+                    Text(stopped ? entry.lastError : OutboxStore.waitingLine)
+                        .lookFont(.detail)
+                        .foregroundStyle(stopped ? Look.warning : Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize,
+                              spacing: Look.Size.gap) {
+                    if stopped {
+                        DecryptButton(sending ? "Sending…" : "Retry", action: onRetry)
+                            .buttonStyle(.look(.main, wide: true))
+                            .disabled(sending)
+                            .accessibilityLabel("Send \(title) again")
+                    }
+                    DecryptButton("Discard") {
+                        ask = LookAsk(
+                            id: entry.id, title: "Discard this idea?",
+                            detail: "\(title) will not be sent.",
+                            act: "Discard", keep: "Keep it", perform: onDiscard)
+                    }
+                    .buttonStyle(.look(.plain, wide: true))
+                    .disabled(sending)
+                    .accessibilityLabel("Throw \(title) away")
+                }
+            }
+        }
+        .lookAsk($ask)
     }
 }

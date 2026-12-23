@@ -253,7 +253,7 @@ async def test_a_card_already_queued_is_counted_and_not_restamped(
 
 def test_the_press_is_sized_to_a_full_queue_and_every_place():
     assert board.MAX_QUEUED_PER_PROJECT == 20
-    assert daemon_mod.BOARD_PARALLEL_MAX == 4
+    assert daemon_mod.BOARD_PARALLEL_MAX == 8
     assert BobDaemon.START_PROJECT_MAX_CARDS == (
         board.MAX_QUEUED_PER_PROJECT + daemon_mod.BOARD_PARALLEL_MAX)
     assert daemon_mod.START_PROJECT_MAX_LINES == board.MAX_QUEUED_PER_PROJECT
@@ -268,7 +268,7 @@ async def test_a_backlog_of_24_with_four_places_taken_queues_20_in_order(
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
-    d.board_parallel_limit = daemon_mod.BOARD_PARALLEL_MAX
+    d.board_parallel_limit = 4
     cards = _planned(store, project, 24)
     for i, card in enumerate(cards[:4]):
         got, detail = store.update(card["id"], {"column_name": "in_progress",

@@ -159,6 +159,9 @@ struct BrandBar: View {
     /// The ‹ back arrow's press, back to the dashboard; nil draws no arrow
     /// (`BrandBarRules.showsBackToDashboard` decides, `PanelView` hands it).
     var onBackToDashboard: (() -> Void)? = nil
+    /// The "+" beside the usage rings ("+ Terminal", `AdhocTerminalButton`);
+    /// nil draws nothing (`AdhocSpawn.shouldOffer` decides, `PanelView` hands it).
+    var onNewTerminal: (() -> Void)? = nil
 
     private var needsYou: Bool { client.connected && attention > 0 }
     private var snapshotBoard: Board { client.snapshot.board }
@@ -214,8 +217,17 @@ struct BrandBar: View {
                 }
                 BrandMark(size: 20)
                 // The switch sits on the left, beside the mask: it decides
-                // what fills the window's left side, so it reads first.
-                viewSwitch
+                // what fills the window's left side, so it reads first. A bar
+                // too narrow for every segment folds them into one menu, which
+                // is what keeps the "+", the rings and the tools in the window.
+                // It is served first (priority 1), so it folds only after the
+                // path and the rings have given way.
+                ViewThatFits(in: .horizontal) {
+                    viewSwitch
+                    viewMenu()
+                    viewMenu(glyph: true)
+                }
+                .layoutPriority(1)
                 if shown == .board || shown == .dashboard, snapshotBoard.available {
                     // On the board and the dashboard the path names the
                     // projects shown (`~/dashboard/<scope>`: the dashboard
@@ -232,7 +244,11 @@ struct BrandBar: View {
                 } else {
                     PromptLine(path: shown.path, size: 12, closes: false, host: false)
                 }
+                // Served after the view switch and before the rings: a full
+                // tally, and a shorter one only where it has no room, so a
+                // busy fleet never folds the switch or pushes ⋯ off.
                 statusTally
+                    .layoutPriority(0.5)
                 if let sped = SpeedUpPillRules.shown(snapshotBoard.speedUp) {
                     // A speed-up is on (`docs/speed-up.md`): the daemon's
                     // line, verbatim, and a Stop.
@@ -254,8 +270,17 @@ struct BrandBar: View {
                         .accessibilityLabel("Dark Army is not allowed to start sessions")
                 }
                 UsageTopBarRings(client: client)
+                if let onNewTerminal {
+                    AdhocTerminalButton(open: onNewTerminal)
+                }
                 if showsRebuild {
-                    RebuildButton(client: client)
+                    // The words where there is room for them, else the glyph.
+                    ViewThatFits(in: .horizontal) {
+                        RebuildButton(client: client)
+                            .fixedSize()
+                        RebuildButton(client: client, compact: true)
+                    }
+                    .layoutPriority(0.5)
                 }
                 GlassCluster {
                 HStack(spacing: 10) {
@@ -303,8 +328,9 @@ struct BrandBar: View {
                         .buttonStyle(AlarmOutline(color: keysShown ? Theme.phosphor : Theme.dim,
                                                   size: 10))
                         // In the glass tool cluster the row is proposed less
-                        // than the glyph's width and the `?` vanished.
-                        .fixedSizeWhenGlass()
+                        // than the glyph's width and the `?` vanished; a narrow
+                        // flat bar squeezes it the same way.
+                        .fixedSize()
                         .clickable()
                         .accessibilityLabel("Keyboard shortcuts")
                         .reportsKeyboardFocus()
@@ -337,34 +363,48 @@ struct BrandBar: View {
         .frame(height: PanelMetrics.brandBar)
     }
 
-    /// The tally, a button when there is somewhere to go.
+    /// The tally, a button when there is somewhere to go. Every part where
+    /// there is room, then the part that matters (the alarm, else the first),
+    /// then its number alone. VoiceOver always hears all of them.
     @ViewBuilder
     private var statusTally: some View {
         let parts = statusParts
-        let words = HStack(spacing: 0) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
-                if index > 0 {
-                    Text(" · ").foregroundStyle(Theme.faint)
-                }
-                Text(part.text).foregroundStyle(part.alarm ? Theme.needsYou : Theme.dim)
+        let spoken = parts.map(\.text).joined(separator: ", ")
+        let lead = parts.first(where: \.alarm) ?? parts.first
+        let tally = ViewThatFits(in: .horizontal) {
+            tallyCapsule(parts)
+            if let lead {
+                tallyCapsule([lead])
+                tallyCapsule([BrandBarRules.Part(
+                    text: String(lead.text.prefix { $0 != " " }), alarm: lead.alarm)])
             }
         }
-        .font(Theme.mono(11))
-        .lineLimit(1)
-        let spoken = parts.map(\.text).joined(separator: ", ")
-        // Glass on: the tally is a capsule, tinted only when someone waits.
-        let capsule = GlassCluster(tint: needsYou ? .needsYou : .none, horizontal: 10, vertical: 4) {
-            words.fixedSizeWhenGlass()
-        }
         if let onStatus {
-            Button(action: onStatus) { capsule.contentShape(Rectangle()) }
+            Button(action: onStatus) { tally.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .clickable()
                 .accessibilityLabel(spoken)
                 .accessibilityHint(BrandBarRules.tallyHint)
         } else {
-            capsule.accessibilityElement(children: .combine)
+            tally.accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
+        }
+    }
+
+    /// Glass on: the tally is a capsule, tinted only when someone waits.
+    private func tallyCapsule(_ parts: [BrandBarRules.Part]) -> some View {
+        GlassCluster(tint: needsYou ? .needsYou : .none, horizontal: 10, vertical: 4) {
+            HStack(spacing: 0) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                    if index > 0 {
+                        Text(" · ").foregroundStyle(Theme.faint)
+                    }
+                    Text(part.text).foregroundStyle(part.alarm ? Theme.needsYou : Theme.dim)
+                }
+            }
+            .font(Theme.mono(11))
+            .lineLimit(1)
+            .fixedSize()
         }
     }
 
@@ -405,6 +445,53 @@ struct BrandBar: View {
 
     private var divider: some View {
         Rectangle().fill(Theme.dim.opacity(0.35)).frame(width: 1)
+    }
+
+    /// `viewSwitch` for a bar with no room for it: the lit view's name, every
+    /// view behind it. `glyph` drops the name and the count for a bar with
+    /// Back, Rebuild and a speed-up all on it; VoiceOver hears both either way.
+    private func viewMenu(glyph: Bool = false) -> some View {
+        Menu {
+            if let onDashboard { viewEntry("dashboard", .dashboard, onDashboard) }
+            if let onBoard { viewEntry("board", .board, onBoard) }
+            if let onTerminals {
+                viewEntry(terminalCount > 0 ? "terminals (\(terminalCount))" : "terminals",
+                          .terminals, onTerminals)
+            }
+            if let onPage {
+                ForEach(pages, id: \.self) { page in
+                    viewEntry(page.rawValue.lowercased(), .page(page.rawValue)) { onPage(page) }
+                }
+            }
+        } label: {
+            // The terminals count stays on the closed control.
+            (glyph ? Text(Image(systemName: "rectangle.stack"))
+                : Text(terminalCount > 0
+                       ? "\(shownName) · \(Image(systemName: "terminal")) \(terminalCount)"
+                       : "\(shownName)"))
+                .font(Theme.mono(BrandBarRules.segmentType))
+                .foregroundStyle(Theme.phosphor)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .padding(.horizontal, 6)
+        .frame(height: BrandBarRules.segmentHeight)
+        .modifier(BrandBarSwitchLook())
+        .clickable()
+        .reportsKeyboardFocus()
+        .accessibilityLabel("View: \(shownName)")
+        .accessibilityValue(terminalCount > 0 ? "\(terminalCount) terminals" : "")
+    }
+
+    /// One view in the folded menu, ticked when it is the one shown. A press
+    /// on the ticked one runs its action too, as its segment does.
+    private func viewEntry(_ title: String, _ view: BrandBarRules.View,
+                           _ action: @escaping () -> Void) -> some View {
+        Toggle(title, isOn: Binding(get: { shown == view }, set: { _ in action() }))
+    }
+
+    private var shownName: String {
+        String(shown.path.dropFirst(2))
     }
 
     private func segment(_ label: String, count: Int, lit: Bool, label11y: String,
@@ -492,6 +579,9 @@ struct WindowDragArea: NSViewRepresentable {
 /// a successful one restarts the app, which is what the press asks for.
 struct RebuildButton: View {
     @ObservedObject var client: DaemonClient
+    /// A glyph in the bar's square instead of the words, for a narrow bar;
+    /// same name, hover, tint and press.
+    var compact = false
 
     private var rebuilding: Bool { client.context.settings.rebuilding }
     private var failed: Bool { client.context.rebuildOutcome == "failed" }
@@ -524,20 +614,38 @@ struct RebuildButton: View {
     }
 
     var body: some View {
-        Button {
-            Panel.send(action: "rebuild")
-        } label: {
-            Text(title)
+        shape
+            .disabled(rebuilding)
+            .reportsKeyboardFocus()
+            .help(helpText)
+            .accessibilityLabel(title)
+            .accessibilityValue(client.context.buildStale && !rebuilding && !failed
+                                ? RebuildControl.staleNote : "")
+            .accessibilityHint(helpText)
+    }
+
+    @ViewBuilder
+    private var shape: some View {
+        if compact {
+            Button(action: press) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(tint)
+                    .frame(width: SettingsButton.hit, height: SettingsButton.hit)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .fixedSize()
+        } else {
+            Button(action: press) { Text(title) }
+                .buttonStyle(AlarmOutline(color: tint, size: 10))
+                .clickable()
         }
-        .buttonStyle(AlarmOutline(color: tint, size: 10))
-        .disabled(rebuilding)
-        .clickable()
-        .reportsKeyboardFocus()
-        .help(helpText)
-        .accessibilityLabel(title)
-        .accessibilityValue(client.context.buildStale && !rebuilding && !failed
-                            ? RebuildControl.staleNote : "")
-        .accessibilityHint(helpText)
+    }
+
+    private func press() {
+        Panel.send(action: "rebuild")
     }
 }
 

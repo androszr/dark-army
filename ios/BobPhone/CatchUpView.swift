@@ -308,12 +308,18 @@ struct NotificationDestinationView: View {
     @ObservedObject private var router = PhoneRouter.shared
     var onAvailability: (Bool) -> Void = { _ in }
     @StateObject private var model: NotificationDestinationModel
+    @ObservedObject private var press = AskPress.shared
+    @ObservedObject private var verdicts = VerdictHold.shared
+    /// The first try has come back, landed or not.
+    @State private var tried = false
 
-    init(route: PendingReceipt, client: PhoneClient, onAvailability: @escaping (Bool) -> Void = { _ in }) {
+    /// `model` is the pictures' seam: one held mid-try.
+    init(route: PendingReceipt, client: PhoneClient, onAvailability: @escaping (Bool) -> Void = { _ in },
+         model: NotificationDestinationModel? = nil) {
         self.route = route
         self.client = client
         self.onAvailability = onAvailability
-        _model = StateObject(wrappedValue: NotificationDestinationModel(
+        _model = StateObject(wrappedValue: model ?? NotificationDestinationModel(
             route: route, log: client.notificationLog,
             snapshot: { client.snapshot },
             isLive: { client.status == .live },
@@ -326,9 +332,19 @@ struct NotificationDestinationView: View {
     private var loading: Bool { model.loading }
     private var offline: Bool { model.offline }
 
+    /// An answer pressed on the held card, still inside its Undo: a page
+    /// that lands meanwhile waits for it.
+    private var holding: PhoneInboxItem? {
+        guard let held = model.held, let ask = heldAsk(held),
+              case .held = press.state(ask, client: client) else { return nil }
+        return ask
+    }
+
     var body: some View {
             Group {
-                if let page, page.available {
+                if let ask = holding {
+                    opening(ask)
+                } else if let page, page.available {
                     Group {
                         if page.items.count == 1, let item = page.items.first {
                             DecisionDetailView(item: item, client: client)
@@ -341,6 +357,11 @@ struct NotificationDestinationView: View {
                     // has spoken, and a held view under "out of reach" would
                     // contradict it.
                     VStack(spacing: 0) {
+                        // A held ask says its own state; the banner is for
+                        // every other held view.
+                        if let ask = heldAsk(held) {
+                            opening(ask)
+                        } else {
                         ClockReader(clock: client.clock) {
                             HeldPictureBanner(
                                 asOf: client.pictureAsOf ?? Date(timeIntervalSince1970: model.entry?.seenAt ?? 0),
@@ -354,6 +375,7 @@ struct NotificationDestinationView: View {
                             DecryptButton("Retry") { Task { await resolve() } }.disabled(loading)
                                 .font(Theme.mono(12))
                                 .padding()
+                        }
                         }
                     }
                 } else {
@@ -380,6 +402,7 @@ struct NotificationDestinationView: View {
             } else {
                 await resolve()
             }
+            tried = true
         }
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             if page == nil && !loading { Task { await resolve() } }
@@ -394,6 +417,52 @@ struct NotificationDestinationView: View {
             onAvailability(available == true)
         }
     }
+    /// The ask the held picture still has for this notification, if any.
+    private func heldAsk(_ held: HeldDestination) -> PhoneInboxItem? {
+        guard case .agent(let agent, _) = held else { return nil }
+        return client.decisionItems.first {
+            $0.sessionId == agent.sessionId
+                && AskRules.answersHere(AskPress.shape($0, snapshot: client.snapshot))
+        }
+    }
+
+    /// Who asked, while the first try runs, then the same card as everywhere.
+    /// Its buttons work once that try is over: a press then waits in the
+    /// queue with the same checks.
+    private func opening(_ item: PhoneInboxItem) -> some View {
+        let answerable = offline || (tried && !loading)
+        let trying = loading || (!tried && !offline)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                if offline && !loading {
+                    LookCard {
+                        VStack(alignment: .leading, spacing: Look.Size.gap) {
+                            Text("This notification did not load")
+                                .lookFont(.lead)
+                                .foregroundStyle(Look.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.isHeader)
+                            Text(client.lastError.isEmpty
+                                 ? "Your Mac did not answer." : client.lastError)
+                                .lookFont(.detail)
+                                .foregroundStyle(Look.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            LookVerbButton(verb: LookVerb(
+                                id: "try-again", title: "Try again",
+                                symbol: "arrow.clockwise", role: .plain,
+                                action: { Task { await resolve() } }), wide: true)
+                        }
+                    }
+                }
+                AskCard(item: item, client: client, press: press, answerable: answerable,
+                        placeOverride: trying ? "Getting the latest…" : nil)
+            }
+            .padding(Look.Size.edge)
+            .containerRelativeFrame(.horizontal, alignment: .leading)
+        }
+        .background(Look.canvas)
+    }
+
     private func resolve() async {
         guard router.accepts(route) else { return }
         guard let result = await model.resolve() else { return }

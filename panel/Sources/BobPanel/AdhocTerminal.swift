@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Starting an assistant with **no card behind it** — the + TERMINAL button
-/// above the process table, and the small sheet it opens.
+/// Starting an assistant with **no card behind it** — the "+" ("+ Terminal")
+/// beside the top bar's usage rings, and the small sheet it opens.
 ///
 /// The rules live here as pure functions and the two views below read them
 /// and re-derive nothing, which is the same split `PipelineBand` and
@@ -78,31 +78,27 @@ enum AdhocSpawn {
     }
 }
 
-/// The press that opens the sheet. `BacklogView`'s START PROJECT styling,
-/// because it is the same kind of act in the same kind of place: one outlined
-/// word on the rail that starts an assistant.
+/// The press that opens the sheet: the top bar's "+", right after the usage
+/// rings (`BrandBar`), drawn like the bar's other icon buttons. Fixed size, so
+/// the rings give way and it never does.
 struct AdhocTerminalButton: View {
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 8) {
-                Text("+ TERMINAL")
-                    .font(Theme.mono(10, weight: .semibold))
-                    .tracking(0.8)
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
+            Image(systemName: "plus")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Theme.phosphor)
+                .frame(width: SettingsButton.hit, height: SettingsButton.hit)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 10)
-        .frame(height: PanelMetrics.compactRow, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .quietHover()
         .clickable()
+        .help("+ Terminal")
+        .accessibilityLabel("New terminal")
+        .reportsKeyboardFocus()
+        .fixedSize()
     }
 }
 

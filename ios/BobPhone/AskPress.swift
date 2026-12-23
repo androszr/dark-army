@@ -1,0 +1,366 @@
+import Combine
+import SwiftUI
+
+/// What one ask is drawn as besides its buttons.
+enum AskState: Equatable {
+    /// Buttons, and the line under them where there is one.
+    case open(note: String)
+    /// Held with Undo; nothing has left the phone.
+    case held(words: String, since: Date)
+    /// Written down: only the record decides what is drawn, and there are no
+    /// buttons until the Mac refuses or the phone gives up.
+    case sent(words: String, line: String)
+}
+
+/// Holds, sends and undoes a press made on the Dashboard or in Needs you
+/// (`docs/phone-contract.md`, *The answer comes first*). The only sender for
+/// both pages: a press waits five seconds in a `VerdictHold`, then is written
+/// down synchronously, so nothing can lock the app between the two. Face ID
+/// is asked at the press, never when the wait ends.
+@MainActor
+final class AskPress: ObservableObject {
+    static let shared = AskPress()
+
+    /// One dismissed row, stamped at its press: what the person dismissed,
+    /// not what is listed five seconds later.
+    struct Dismissal {
+        let item: PhoneInboxItem
+        let fields: [String: String]
+        let scope: String
+    }
+
+    /// Allow and Deny, keyed by request id, as everywhere else.
+    let verdicts: VerdictHold
+    /// Answers, keyed by `PressID.answer`.
+    let answers: VerdictHold
+    let presses: LookPresses
+    private let authorize: @MainActor () async -> Bool
+
+    /// A line under one ask or row, by `noteKey`: it belongs to the ask it
+    /// was about, never to the next one from the same agent.
+    @Published private(set) var notes: [String: String] = [:]
+    /// The answer a held id stands for, in its label's words.
+    private var labels: [String: String] = [:]
+    /// The rows the held Dismiss hides.
+    @Published private(set) var dismissing: [String: Dismissal] = [:]
+    /// Rows just sent, hidden until the refreshed list drops them.
+    @Published private var sent: Set<String> = []
+    private var watching: [AnyCancellable] = []
+
+    init(verdicts: VerdictHold? = nil, answers: VerdictHold? = nil,
+         presses: LookPresses? = nil,
+         authorize: @escaping @MainActor () async -> Bool = {
+             await RemoteAuth.shared.authorize()
+         }) {
+        self.verdicts = verdicts ?? .shared
+        self.answers = answers ?? .answers
+        self.presses = presses ?? .shared
+        self.authorize = authorize
+        // Pages observe this one object, so a hold made anywhere redraws both.
+        for publisher in [self.verdicts.objectWillChange, self.answers.objectWillChange,
+                          self.presses.objectWillChange] {
+            watching.append(publisher.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            })
+        }
+    }
+
+    // MARK: - what an item is
+
+    /// The question this entry's agent is stopped on, as the Mac lists it now.
+    static func question(session: String, snapshot: Snapshot) -> AgentQuestion? {
+        guard let (agent, _) = PhoneInbox.uniqueAgent(session: session,
+                                                     agents: snapshot.agents)
+        else { return nil }
+        return agent.questionList.first { !$0.text.isEmpty }
+    }
+
+    static func shape(_ item: PhoneInboxItem, snapshot: Snapshot) -> AskShape {
+        let found = PhoneInbox.uniqueAgent(session: item.sessionId, agents: snapshot.agents)
+        let listed = found?.0.questionList.filter { !$0.text.isEmpty } ?? []
+        let note = found?.0.interactionNote ?? ""
+        return AskRules.shape(item, question: listed.first, parts: listed.count,
+                              canType: found?.0.canType ?? false,
+                              note: note.isEmpty ? AskRules.cannotType : note)
+    }
+
+    private static func scope(_ item: PhoneInboxItem) -> String {
+        item.sessionId.isEmpty ? item.cardId : item.sessionId
+    }
+
+    /// The ask an item stands for now: its request, else its question, else
+    /// the item itself.
+    func noteKey(_ item: PhoneInboxItem, snapshot: Snapshot) -> String {
+        if !item.requestId.isEmpty { return "request:" + item.requestId }
+        if let question = Self.question(session: item.sessionId, snapshot: snapshot) {
+            return PressID.answer(session: item.sessionId, question: question.id)
+        }
+        return item.id
+    }
+
+    func note(_ item: PhoneInboxItem, snapshot: Snapshot) -> String? {
+        notes[noteKey(item, snapshot: snapshot)]
+    }
+
+    /// The line a Needs you row or card carries below itself. A row says the
+    /// press's and the Mac's; an ask says its own answer's line on the card,
+    /// so only another verb's refusal (Stop, Close, Dismiss) is added here.
+    func rowNote(_ item: PhoneInboxItem, client: PhoneClient) -> String? {
+        let row = Self.shape(item, snapshot: client.snapshot) == .row
+        if row, let own = note(item, snapshot: client.snapshot) { return own }
+        guard let queued = client.queueNote(for: Self.scope(item)) else { return nil }
+        let action = client.receipts.receipts.first { $0.id == queued.id }?.action ?? ""
+        let answers = [PhoneActions.answerQuestion, PhoneActions.answerQuestions,
+                       PhoneActions.permissionVerdict]
+        return row || !answers.contains(action) ? queued.text : nil
+    }
+
+    // MARK: - what is drawn
+
+    func state(_ item: PhoneInboxItem, client: PhoneClient) -> AskState {
+        if item.wire == .permission {
+            return permissionState(item, client: client)
+        }
+        guard let question = Self.question(session: item.sessionId,
+                                           snapshot: client.snapshot)
+        else { return .open(note: note(item, snapshot: client.snapshot) ?? "") }
+        let id = PressID.answer(session: item.sessionId, question: question.id)
+        if let index = answers.behavior(for: id), let since = answers.since(for: id) {
+            return .held(words: AskRules.heldAnswer(label: labels[id]
+                            ?? label(question, index: index)), since: since)
+        }
+        let receipt = client.receipts.receipts
+            .filter {
+                $0.scope == item.sessionId
+                    && ($0.action == PhoneActions.answerQuestion
+                        || $0.action == PhoneActions.answerQuestions)
+                    && $0.fields["question_id"] == question.id
+            }
+            .max { $0.createdAt < $1.createdAt }
+        let words = AskRules.heldAnswer(
+            label: label(question, index: receipt?.fields["option_index"] ?? ""))
+        return recorded(receipt, words: words,
+                        note: note(item, snapshot: client.snapshot) ?? "")
+    }
+
+    private func permissionState(_ item: PhoneInboxItem, client: PhoneClient) -> AskState {
+        let tool = client.snapshot.permissions
+            .first { $0.requestId == item.requestId }?.toolName ?? ""
+        if let behavior = verdicts.behavior(for: item.requestId),
+           let since = verdicts.since(for: item.requestId) {
+            return .held(words: AskRules.heldPermission(behavior: behavior, tool: tool),
+                         since: since)
+        }
+        let receipt = client.receipts.receipts
+            .filter {
+                $0.action == PhoneActions.permissionVerdict
+                    && $0.fields["request_id"] == item.requestId
+            }
+            .max { $0.createdAt < $1.createdAt }
+        let words = AskRules.heldPermission(
+            behavior: receipt?.fields["behavior"] ?? "", tool: tool)
+        return recorded(receipt, words: words,
+                        note: note(item, snapshot: client.snapshot) ?? "")
+    }
+
+    private func recorded(_ receipt: Receipt?, words: String,
+                          note: String) -> AskState {
+        guard let receipt else { return .open(note: note) }
+        switch receipt.state {
+        case .queued: return .sent(words: words, line: AskRules.notGoneYet)
+        case .sending, .sent: return .sent(words: words, line: AskRules.goingOut)
+        case .accepted: return .sent(words: words, line: AskRules.sentWaiting)
+        case .refused, .stuck:
+            return .open(note: receipt.lastError.isEmpty ? note : receipt.lastError)
+        case .done: return .open(note: note)
+        }
+    }
+
+    private func label(_ question: AgentQuestion, index: String) -> String {
+        let options = AskRules.options(question)
+        guard let at = Int(index), options.indices.contains(at) else {
+            return "your answer"
+        }
+        return options[at].label
+    }
+
+    // MARK: - the presses
+
+    /// False where a press from away was declined at the sheet. The chat's
+    /// permission card asks through this too, before its hold.
+    func passes(_ client: PhoneClient) async -> Bool {
+        if !client.knowsItIsAway { return true }
+        return await authorize()
+    }
+
+    func answer(_ item: PhoneInboxItem, question: AgentQuestion, index: Int,
+                client: PhoneClient) async {
+        let id = PressID.answer(session: item.sessionId, question: question.id)
+        guard answers.behavior(for: id) == nil else { return }
+        let key = id
+        guard await passes(client) else {
+            notes[key] = ReceiptLedger.faceNeededLine
+            return
+        }
+        // Read again: the sheet may have stood while the Mac moved on.
+        guard answers.behavior(for: id) == nil,
+              Self.stillAsks(question, session: item.sessionId, client: client)
+        else { return }
+        notes[key] = nil
+        notes[item.id] = nil
+        labels[id] = label(question, index: String(index))
+        let session = item.sessionId
+        let itemId = item.id
+        answers.hold(requestId: id, behavior: String(index)) { [weak self, weak client] in
+            guard let self, let client else { return }
+            guard Self.stillAsks(question, session: session, client: client) else {
+                // Under the item only while nothing new is asked; a newer
+                // question never wears the old one's line.
+                let gone = Self.question(session: session,
+                                         snapshot: client.snapshot) == nil
+                self.notes[gone ? itemId : key] = AskRules.answeredAlready
+                return
+            }
+            let result = AnswerBox.sendHeld(index: index, question: question.id,
+                                            session: session, client: client)
+            self.notes[key] = result.ok ? nil : result.detail
+        }
+    }
+
+    private static func stillAsks(_ question: AgentQuestion, session: String,
+                                  client: PhoneClient) -> Bool {
+        guard let now = Self.question(session: session, snapshot: client.snapshot)
+        else { return false }
+        return now.id == question.id && now.text == question.text
+    }
+
+    func verdict(_ item: PhoneInboxItem, behavior: String,
+                 client: PhoneClient) async {
+        let requestId = item.requestId
+        guard verdicts.behavior(for: requestId) == nil else { return }
+        let key = noteKey(item, snapshot: client.snapshot)
+        guard await passes(client) else {
+            notes[key] = ReceiptLedger.faceNeededLine
+            return
+        }
+        guard verdicts.behavior(for: requestId) == nil,
+              client.snapshot.permissions.contains(where: { $0.requestId == requestId })
+        else { return }
+        notes[key] = nil
+        notes[item.id] = nil
+        let itemId = item.id
+        let scope = Self.scope(item)
+        verdicts.hold(requestId: requestId, behavior: behavior) { [weak self, weak client] in
+            guard let self, let client else { return }
+            guard client.snapshot.permissions.contains(where: { $0.requestId == requestId })
+            else {
+                self.notes[itemId] = AskRules.answeredAlready
+                return
+            }
+            let result = client.enqueueHeld(
+                action: PhoneActions.permissionVerdict,
+                fields: ["request_id": requestId, "behavior": behavior],
+                scope: scope)
+            self.notes[key] = result.ok ? nil : result.detail
+        }
+    }
+
+    /// Undo on a held card: the press is dropped unsent.
+    func undo(_ item: PhoneInboxItem, client: PhoneClient) {
+        if item.wire == .permission {
+            guard let behavior = verdicts.behavior(for: item.requestId) else { return }
+            verdicts.undo(requestId: item.requestId)
+            PhoneAnalytics.shared.undoPressed(behavior == "allow" ? "allow" : "deny")
+            return
+        }
+        guard let question = Self.question(session: item.sessionId,
+                                           snapshot: client.snapshot) else { return }
+        let id = PressID.answer(session: item.sessionId, question: question.id)
+        guard answers.behavior(for: id) != nil else { return }
+        answers.undo(requestId: id)
+        PhoneAnalytics.shared.undoPressed("answer")
+    }
+
+    // MARK: - dismiss
+
+    /// Hides `items` behind one Undo. A second dismiss within the wait joins
+    /// the first under the same id, with a fresh five seconds.
+    func dismiss(_ items: [PhoneInboxItem], client: PhoneClient) async {
+        // Stamped at the press, before any sheet.
+        let fresh = items.map { item in
+            Dismissal(item: item,
+                      fields: ["key": item.target.key, "kind": item.wire.name,
+                               "fingerprint": PhoneInbox.fingerprint(
+                                   item, snapshot: client.snapshot)],
+                      scope: Self.scope(item))
+        }
+        guard !fresh.isEmpty else { return }
+        guard await passes(client) else {
+            for row in fresh {
+                notes[noteKey(row.item, snapshot: client.snapshot)] =
+                    ReceiptLedger.faceNeededLine
+            }
+            return
+        }
+        if presses.current?.id != PressID.dismiss { dismissing = [:] }
+        for row in fresh {
+            dismissing[row.item.id] = row
+            notes[noteKey(row.item, snapshot: client.snapshot)] = nil
+        }
+        let batch = Array(dismissing.values)
+        let words = batch.count == 1 ? "Hidden: 1 item" : "Hidden: \(batch.count) items"
+        presses.press(id: PressID.dismiss, words: words) { [weak self, weak client] in
+            guard let self, let client else { return }
+            self.send(batch, client: client)
+        }
+    }
+
+    private func send(_ batch: [Dismissal], client: PhoneClient) {
+        dismissing = [:]
+        var landed: Set<String> = []
+        for row in batch {
+            let result = client.enqueueHeld(action: PhoneActions.inboxAck,
+                                            fields: row.fields, scope: row.scope)
+            if result.ok {
+                landed.insert(row.item.id)
+            } else {
+                notes[noteKey(row.item, snapshot: client.snapshot)] = result.detail
+            }
+        }
+        guard !landed.isEmpty else { return }
+        // One tap for the whole batch.
+        Haptics.success()
+        sent.formUnion(landed)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            self?.sent.subtract(landed)
+        }
+    }
+
+    func undoDismiss() {
+        guard presses.current?.id == PressID.dismiss else { return }
+        presses.undo()
+        dismissing = [:]
+        PhoneAnalytics.shared.undoPressed("dismiss")
+    }
+
+    /// How many entries still wait: the one list less what a Dismiss hides,
+    /// so a page never counts an entry it does not draw.
+    func waitingCount(_ client: PhoneClient) -> Int {
+        client.needsYouCount
+            - client.decisionItems.filter { isHidden($0, client: client) }.count
+    }
+
+    func isHidden(_ item: PhoneInboxItem, client: PhoneClient) -> Bool {
+        if presses.current?.id == PressID.dismiss, dismissing[item.id] != nil { return true }
+        if sent.contains(item.id) { return true }
+        let acks = client.receipts.receipts.filter {
+            $0.action == PhoneActions.inboxAck && $0.fields["key"] == item.target.key
+        }
+        guard let last = acks.max(by: { $0.createdAt < $1.createdAt }),
+              Receipt.unresolved.contains(last.state) || last.state == .accepted
+        else { return false }
+        return last.fields["fingerprint"]
+            == PhoneInbox.fingerprint(item, snapshot: client.snapshot)
+    }
+}

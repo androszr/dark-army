@@ -1838,7 +1838,7 @@ def test_the_parallel_dial_is_clamped_at_both_ends(tmp_path):
         daemon.set_board_parallel(0)
         assert daemon.board_parallel_limit == 1
         daemon.set_board_parallel(99)
-        assert daemon.board_parallel_limit == 4
+        assert daemon.board_parallel_limit == 8
         daemon.set_board_parallel("not a number")
         assert daemon.board_parallel_limit == 1
         daemon.set_board_parallel(3)
@@ -2107,7 +2107,7 @@ def test_the_per_project_parallel_dial_is_clamped_and_cleared(tmp_path):
     key = dispatch.normalise_root(str(root))
     try:
         daemon.set_board_parallel_override(str(root), 99)
-        assert daemon.board_parallel_overrides == {key: 4}
+        assert daemon.board_parallel_overrides == {key: 8}
         daemon.set_board_parallel_override(str(root), 3)
         assert daemon._parallel_limit_for(str(root)) == 3
 
@@ -2145,7 +2145,7 @@ def test_the_bulk_parallel_setter_clamps_every_entry(tmp_path):
             str(root): 50, "": 2, "/nope/nowhere": 0,
             "/nope/elsewhere": "three",
         })
-        assert daemon.board_parallel_overrides == {key: 4}
+        assert daemon.board_parallel_overrides == {key: 8}
         daemon.set_board_parallel_overrides({})
         assert daemon.board_parallel_overrides == {}
     finally:
