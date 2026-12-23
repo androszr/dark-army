@@ -360,9 +360,12 @@ def test_the_place_applies_first_and_steps_aside_for_a_tap_or_a_draft():
     assert "sheets.restore(" in trail
     assert "fetch" not in _code(trail)
     assert ".onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }" in content
-    for moved in ("selectedTab", "menuOpen", "sheets.stack"):
+    for moved in ("selectedTab", "sheets.stack"):
         line = content[content.index(f".onChange(of: {moved}) {{"):]
         assert "stashPlace()" in line[:line.index("\n")], moved
+    # The Menu's host, section and Settings are watched as one.
+    assert ".onChange(of: menuState) { menuMoved() }" in content
+    assert "stashPlace()" in _block(content, "private func menuMoved()")
 
 
 def test_the_sheet_router_restores_in_one_assignment():
@@ -475,7 +478,8 @@ def test_a_waiting_trail_is_dropped_when_the_person_moves_first():
     app = _read(APP)
     content = app[app.index("struct ContentView: View {"):app.index("struct PhoneTabRoot")]
     assert ".onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }" in content
-    assert ".onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }" in content
+    assert ".onChange(of: menuState) { menuMoved() }" in content
+    assert "dropWaitingTrailIfMoved()" in _block(content, "private func menuMoved()")
     drop = _block(content, "private func dropWaitingTrailIfMoved()")
     assert "place.keepDrafts(of: trail)" in drop
     assert "pendingTrail = nil" in drop

@@ -1,0 +1,338 @@
+import SwiftUI
+
+/// What a picture asks a top bar to open by itself (`TabsPicturesTests`); the
+/// app never sets it.
+enum PhoneBarOpens: Equatable { case link, unsent, needsYou }
+
+private struct PhoneBarOpensKey: EnvironmentKey {
+    static let defaultValue: PhoneBarOpens? = nil
+}
+
+extension EnvironmentValues {
+    var phoneBarOpens: PhoneBarOpens? {
+        get { self[PhoneBarOpensKey.self] }
+        set { self[PhoneBarOpensKey.self] = newValue }
+    }
+}
+
+/// The shared top bar (`LookTopBar`) wired to the client: the mask, one label
+/// and a plus — a refresh button while the Mac does not answer. It stands on
+/// the four tab roots and on the Menu page, and holds that page's composer
+/// and Needs you pushes. The label's state is `PillRule`'s; its height never
+/// follows the link, so the page under it never moves.
+struct PhoneTopBar: ViewModifier {
+    /// The tab the composer is stamped with.
+    let tab: PhoneTab
+    /// The page pushes belong to where it is not `tab` (the Menu).
+    var pushes: PhoneTab? = nil
+    /// True on a tab root: it reopens a banked draft and answers the
+    /// compose link. The Menu page does neither.
+    var answersSignals = false
+    @ObservedObject var client: PhoneClient
+    @ObservedObject var outbox: OutboxStore
+    @ObservedObject var pairing: PairingStore
+    let onForget: () -> Void
+    /// Opens the Menu, or closes it.
+    let onMask: () -> Void
+    @ObservedObject var away: AwayState = .shared
+    @ObservedObject private var router = PhoneRouter.shared
+    @Environment(\.phoneBarOpens) private var opens
+
+    @State private var composing = false
+    @State private var showingNeedsYou = false
+    @State private var showingLink = false
+    @State private var showingUnsent = false
+
+    func body(content: Content) -> some View {
+        content
+            // Hung over the page, under the bar: opening it moves nothing.
+            .overlay(alignment: .top) { if showingLink { linkPanel } }
+            .lookBars(top: { bar }, bottom: { EmptyView() })
+            .navigationDestination(isPresented: $composing) {
+                ComposerView(client: client, outbox: outbox, tab: tab,
+                             pairing: pairing, onForget: onForget)
+            }
+            .navigationDestination(isPresented: $showingNeedsYou) {
+                NeedsYouView(client: client, page: pushes ?? tab)
+                    .background(Theme.bg)
+                    .navigationTitle("needs you")
+                    .toolbar(.visible, for: .navigationBar)
+                    .toolbarBackground(Theme.bar, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+            }
+            .sheet(isPresented: $showingUnsent) {
+                UnsentSheet(client: client, outbox: outbox)
+            }
+            // A root selected *by* a resume does not exist to hear the
+            // signal, so `.onAppear` asks too.
+            .onAppear {
+                applyResume()
+                if opens == .link { showingLink = true }
+                if opens == .unsent { showingUnsent = true }
+                if opens == .needsYou { showingNeedsYou = true }
+            }
+            .onChange(of: outbox.resumeSignal) { applyResume() }
+            // A turn later: a link closes the Menu first, never two pushes
+            // in one update.
+            .onChange(of: router.composeSignal) {
+                Task { @MainActor in applyResume() }
+            }
+            // A tap or link arriving puts its own screen up.
+            .onChange(of: router.signal) {
+                showingLink = false
+                showingUnsent = false
+            }
+            .onDisappear { showingLink = false }
+    }
+
+    private func applyResume() {
+        guard answersSignals else { return }
+        if outbox.takeResume(for: tab) { composing = true }
+        if router.takeCompose(for: tab) { composing = true }
+    }
+
+    // MARK: - the bar
+
+    private var bar: some View {
+        ClockReader(clock: client.clock) {
+            // Silence and the age of the picture are time passing, which
+            // publishes nothing.
+            TimelineView(.periodic(from: .now, by: 2)) { context in
+                let state = state(at: context.date)
+                LookTopBar(lead: .menu(onMask),
+                           pill: LookPill(kind: kind(state, at: context.date)) { press(state) },
+                           buttons: buttons(state))
+            }
+        }
+    }
+
+    private var isAway: Bool { away.via == .relay }
+
+    private func unsentCount(at now: Date) -> Int {
+        PillRule.unsentCount(Self.unsent(receipts: client.receipts.queueRows,
+                                         entries: outbox.entries),
+                             now: now.timeIntervalSince1970)
+    }
+
+    /// The presses and cards still on the phone. An accepted press was sent.
+    static func unsent(receipts: [Receipt], entries: [OutboxEntry]) -> [PillRule.Unsent] {
+        receipts.filter { $0.state != .accepted && $0.state != .done }.map {
+            PillRule.Unsent(refused: $0.state == .refused || $0.state == .stuck,
+                            since: $0.createdAt)
+        } + entries.map {
+            PillRule.Unsent(waitingCard: true, since: $0.createdAt)
+        }
+    }
+
+    private var asOf: Double {
+        (client.lastHeard ?? client.pictureAsOf)?.timeIntervalSince1970 ?? 0
+    }
+
+    private func state(at now: Date) -> PillRule.State {
+        let standing = LinkStanding.at(now, status: client.status,
+                                       lastHeard: client.lastHeard, away: isAway)
+        return PillRule.state(silent: standing != .fine,
+                              pictured: client.snapshot.generatedAt != 0,
+                              asOf: asOf, needsYou: client.needsYouCount,
+                              unsent: unsentCount(at: now), away: isAway,
+                              unpaired: client.status == .unpaired)
+    }
+
+    private func kind(_ state: PillRule.State, at now: Date) -> LookPill.Kind {
+        switch state {
+        case .unpaired: return .notAnswering("Not paired")
+        case .connecting: return .notAnswering("Connecting…")
+        case .notAnswering(let asOf):
+            return .notAnswering(PillRule.ageWords(asOf: asOf,
+                                                   now: now.timeIntervalSince1970))
+        case .needsYou(let count): return .needsYou(count)
+        case .notSent(let count): return .notSent(count)
+        case .away: return .away
+        case .clear: return .clear
+        }
+    }
+
+    private func press(_ state: PillRule.State) {
+        switch state {
+        case .needsYou, .clear: showingNeedsYou = true
+        case .notSent: showingUnsent = true
+        case .away, .notAnswering, .connecting, .unpaired: showingLink.toggle()
+        }
+    }
+
+    private func buttons(_ state: PillRule.State) -> [LookBarButton] {
+        if case .notAnswering = state {
+            return [LookBarButton(id: "again", symbol: "arrow.clockwise",
+                                  label: "Check again", action: retry)]
+        }
+        // An acting button goes away when the away window has lapsed, and
+        // with the pairing.
+        guard state != .unpaired, away.canAct else { return [] }
+        return [LookBarButton(id: "new-card", symbol: "plus", label: "New card") {
+            composing = true
+        }]
+    }
+
+    private func retry() {
+        PhoneAnalytics.shared.retryPressed()
+        Task { await client.refreshNow() }
+    }
+
+    // MARK: - the link panel
+
+    private var linkPanel: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { showingLink = false }
+                .accessibilityHidden(true)
+            ClockReader(clock: client.clock) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    panel(at: context.date)
+                }
+            }
+            .padding(.horizontal, Look.Size.edge)
+        }
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { showingLink = false }
+    }
+
+    private func panel(at now: Date) -> some View {
+        let state = state(at: now)
+        let silent: Bool
+        if case .notAnswering = state { silent = true } else { silent = false }
+        let title: String
+        let sentence: String
+        switch state {
+        case .unpaired:
+            title = "This phone is not paired"
+            sentence = client.lastError.isEmpty ? "no longer paired" : client.lastError
+        case .connecting:
+            title = "Connecting to your Mac"
+            sentence = client.lastError.isEmpty ? "The first answer has not arrived yet."
+                                                : client.lastError
+        case _ where silent:
+            title = "Your Mac is not answering"
+            // The Mac's or the relay's own words, verbatim.
+            sentence = client.lastError.isEmpty
+                ? "Usually it is asleep or on another network." : client.lastError
+        default:
+            title = isAway ? "Connected from away" : "Your Mac is answering"
+            sentence = isAway ? "Your Mac answers through the private relay."
+                              : "You are on the same network as your Mac."
+        }
+        let waiting = client.receipts.queueRows
+            .filter { Receipt.unresolved.contains($0.state) }.count
+            + outbox.entries.count
+        let stopped = client.receipts.queueRows.filter { $0.state == .stuck }.count
+        let window = AwaySpan.line(leaseExpiresAt: away.leaseExpiresAt, via: away.via,
+                                   now: now.timeIntervalSince1970)
+        return VStack(alignment: .leading, spacing: Look.Size.gap) {
+            HStack(spacing: 10) {
+                Image(systemName: silent ? "wifi.slash"
+                                         : "antenna.radiowaves.left.and.right")
+                    .foregroundStyle(silent ? Look.warning : Look.accent)
+                    .lookFont(.lead)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .lookFont(.lead)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    if let heard = client.lastHeard {
+                        Text("Last heard \(max(0, Int(now.timeIntervalSince(heard))))s ago")
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .monospacedDigit()
+                    } else if asOf > 0 {
+                        // A held picture on a launch nothing has answered.
+                        Text(PillRule.ageWords(asOf: asOf, now: now.timeIntervalSince1970))
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .monospacedDigit()
+                    }
+                }
+            }
+            line(sentence)
+            if let window {
+                line(window.text.replacingOccurrences(of: "// ", with: ""))
+            }
+            if waiting > 0 { line(PillRule.waitingLine(waiting)) }
+            if stopped > 0 { line(PillRule.stoppedLine(stopped)) }
+            if state != .unpaired {
+                LookVerbButton(verb: LookVerb(id: "again", title: "Check again",
+                                              symbol: "arrow.clockwise", role: .plain,
+                                              action: retry), wide: true)
+            }
+        }
+        .padding(Look.Size.edge)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.card,
+                                        style: .continuous))
+    }
+
+    private func line(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The presses not sent yet, at half height: the Profile's own queue rows,
+/// with their Retry and Discard, and the cards waiting for the Mac.
+struct UnsentSheet: View {
+    @ObservedObject var client: PhoneClient
+    @ObservedObject var outbox: OutboxStore
+    @StateObject private var arm = Arm()
+
+    var body: some View {
+        let rows = PhoneTopBar.unsent(receipts: client.receipts.queueRows,
+                                      entries: outbox.entries)
+        let stopped = rows.filter(\.refused).count
+        let waiting = rows.count - stopped
+        List {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(PillRule.unsentTitle(waiting: waiting, stopped: stopped))
+                    .lookFont(.lead)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(PillRule.unsentSentence(waiting: waiting, stopped: stopped))
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 24)
+            .padding(.horizontal, Look.Size.edge)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            PressQueueRows(client: client, receipts: client.receipts, rowGround: .clear)
+            ForEach(outbox.entries) { entry in
+                OutboxRow(entry: entry, armed: arm.deleteCard == entry.id,
+                          sending: outbox.syncing,
+                          onRetry: {
+                    outbox.retryNow(entry.id)
+                    Task { await outbox.sync(using: client) }
+                }, onRemove: {
+                    // Armed by id: many rows share one `Arm`.
+                    if arm.confirm(.deleteCard, id: entry.id) {
+                        outbox.remove(entry.id)
+                    } else {
+                        arm.arm(.deleteCard, id: entry.id)
+                    }
+                })
+                .listRowInsets(EdgeInsets(top: 4, leading: Look.Size.edge, bottom: 4,
+                                          trailing: Look.Size.edge))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .onDisappear { arm.disarm() }
+        .lookSheet()
+    }
+}

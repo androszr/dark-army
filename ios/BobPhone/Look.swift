@@ -247,12 +247,28 @@ struct LookGlassGroup<Content: View>: View {
 }
 
 /// Glass at half height, solid canvas at full height, a visible grabber.
+/// With `fitted`, one height instead: as tall as the content, and full height
+/// where the content is taller than the screen allows.
 private struct LookSheetModifier: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var detent: PresentationDetent?
+    let fitted: CGFloat?
 
     private var current: PresentationDetent {
-        detent ?? (dynamicTypeSize.isAccessibilitySize ? .large : .medium)
+        if let fitted { return Self.tooTall(fitted) ? .large : .height(fitted) }
+        return detent ?? (dynamicTypeSize.isAccessibilitySize ? .large : .medium)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        fitted == nil ? [.medium, .large] : [current]
+    }
+
+    /// A sheet can stand no taller than the screen less its top margin.
+    private static func tooTall(_ height: CGFloat) -> Bool {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first
+        let screen = scene?.screen.bounds.height ?? 0
+        return screen > 0 && height > screen * 0.85
     }
 
     func body(content: Content) -> some View {
@@ -260,7 +276,7 @@ private struct LookSheetModifier: ViewModifier {
         LookSurfaceReader { solid, _ in
             content
                 .environment(\.signalOnGlass, !full && !solid)
-                .presentationDetents([.medium, .large],
+                .presentationDetents(detents,
                                      selection: Binding(get: { current },
                                                         set: { detent = $0 }))
                 .presentationDragIndicator(.visible)
@@ -288,7 +304,7 @@ extension View {
         modifier(LookGlassModifier(shape: shape, tint: tint, interactive: interactive))
     }
 
-    func lookSheet() -> some View {
-        modifier(LookSheetModifier())
+    func lookSheet(fitted: CGFloat? = nil) -> some View {
+        modifier(LookSheetModifier(fitted: fitted))
     }
 }

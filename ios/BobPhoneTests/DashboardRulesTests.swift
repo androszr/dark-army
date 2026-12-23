@@ -26,7 +26,7 @@ final class DashboardRulesTests: XCTestCase {
         let links: [(String, PhoneTab)] = [
             ("needs", .dashboard), ("review", .dashboard), ("worktrees", .board),
             ("scouting", .menu), ("chief", .chief), ("chief?talk=1", .chief),
-            ("board", .board), ("usage", .menu),
+            ("board", .board), ("usage", .dashboard), ("fleet", .fleet),
         ]
         for (link, tab) in links {
             router.open(try XCTUnwrap(URL(string: "bobphone://" + link)))
