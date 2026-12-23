@@ -11,7 +11,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import board, channel_server, event_log
+from dark_army_daemon import (board, channel_server, daemon_chief_waits,
+                              event_log)
 from tests.test_chief_agent import _pool
 from tests.test_mission_control import checkout, daemon  # noqa: F401
 
@@ -254,7 +255,23 @@ async def test_a_done_card_cannot_be_added(world):
     d, store = world
     _card(store, "Finished", column_name="done")
     card = _card(store, "Cancel or resend")
-    await _refused(d, store, card, "Done", add=["Finished"])
+    await _refused(d, store, card, "nothing to wait for", add=["Finished"])
+
+
+@pytest.mark.asyncio
+async def test_a_done_card_not_merged_yet_is_not_called_finished(world):
+    """Its work is not on main, so "nothing to wait for" would be untrue."""
+    d, store = world
+    other = _card(store, "Finished", column_name="done")
+    # The run's own columns, outside the person's writable set.
+    with store._lock, store._conn:
+        store._conn.execute(
+            "UPDATE cards SET worktree_branch = ? WHERE id = ?",
+            ("card/12345678-finished", other["id"]))
+    card = _card(store, "Cancel or resend")
+    detail = await _refused(d, store, card, "not merged yet",
+                            add=["Finished"])
+    assert '"Finished"' in detail and "nothing to wait for" not in detail
 
 
 @pytest.mark.asyncio
@@ -273,6 +290,35 @@ async def test_nine_names_in_one_call(world, key):
     card = _card(store, "Cancel or resend")
     names = [_card(store, f"Card {n}")["title"] for n in range(9)]
     await _refused(d, store, card, "8", **{key: names})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad,want", [
+    (5, "could not be read"), (True, "could not be read"),
+    (False, "could not be read"), ({"id": "zz"}, "could not be read"),
+    ([None], "could not be read"), (["  "], "could not be read"),
+    ([7], "could not be read"), (["x" * 201], "at most 200 characters"),
+])
+@pytest.mark.parametrize("key", ["add", "remove"])
+async def test_an_unreadable_half_refuses_the_whole_call(
+        world, bad, want, key):
+    d, store = world
+    kept = _card(store, "Kept")
+    _card(store, "New")
+    _card(store, "x" * 200)
+    card = _waiting_on(store, kept)
+    lists = {"add": ["New"], "remove": ["Kept"], key: bad}
+    before = _snap(store, card)
+    got, detail = await d.chief_change_waits(
+        "bob", card["id"], lists["add"], lists["remove"], WORD)
+    assert got is None and want in detail, detail
+    assert _snap(store, card) == before and not d.diary
+
+
+def test_a_huge_list_is_read_no_further_than_one_too_many():
+    names, refusal = daemon_chief_waits._refs(
+        [f"Card {n}" for n in range(60_000)])
+    assert len(names) == board.MAX_BLOCKERS + 1 and not refusal
 
 
 @pytest.mark.asyncio
@@ -497,6 +543,9 @@ def test_the_tool_sends_its_secret_and_passes_the_lists_whole():
     assert sent["remove"] == names and sent["add"] == []
     assert sent["timeout"] == channel_server.ChannelServer.CANCEL_CALL_TIMEOUT
     assert "Removed it." in json.dumps(result)
+    server._call_change_waits(
+        {"card_id": "c1", "remove": False, "persons_word": WORD})
+    assert sent["remove"] is False
     assert server._call_change_waits({"card_id": "c1"})["isError"]
     server.call_daemon = lambda msg, timeout=None: None
     result = server._call_change_waits(

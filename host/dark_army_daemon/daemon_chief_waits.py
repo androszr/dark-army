@@ -15,7 +15,8 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from . import board, board_workflow
+from . import board, board_queue, board_workflow
+from .daemon_board import MAX_DEPENDENCY_REF_CHARS
 from .daemon_chief import CHIEF_ONLY_REFUSAL
 from .daemon_handoff_verbs import MAX_WORD_CHARS, WORD_REFUSAL
 
@@ -28,23 +29,45 @@ WAITS_NOTE = ("Waits on changed by the Chief Agent on your word: "
 NOTHING_NAMED_REFUSAL = "name at least one card to add or remove"
 TOO_MANY_REFUSAL = (f"a card waits on at most {board.MAX_BLOCKERS} cards, so "
                     f"name at most {board.MAX_BLOCKERS} to add or remove")
+UNREADABLE_REFUSAL = ("add and remove are lists of card ids or exact titles, "
+                      "and one of them could not be read")
+LONG_NAME_REFUSAL = (f"a card's name is at most {MAX_DEPENDENCY_REF_CHARS} "
+                     "characters")
 BOTH_REFUSAL = "a card is named both to add and to remove"
 SELF_REFUSAL = "a card cannot wait on itself"
 STATE_REFUSAL = ("that card is {state}, so what it waits on can no longer be "
                  "changed")
+DONE_REFUSAL = "a card in Done cannot be added: there is nothing to wait for"
+UNMERGED_REFUSAL = ("a card in Done cannot be added, and {names} is in Done "
+                    "with its work not merged yet: merge it before this card "
+                    "starts")
 DELETED_TITLE = "a deleted card"
 
 
-def _refs(value) -> list:
-    """The names a call gave, stripped, repeats dropped, none cut off."""
+def _refs(value) -> tuple:
+    """`(names, refusal)`: the names a call gave, stripped, repeats dropped.
+    A value that cannot be read is refused rather than left out, or half of
+    an all-or-nothing call would land. It stops at one name too many, which
+    `_waits_refusal` then refuses, so a huge list costs nothing."""
+    if value is None:
+        return [], ""
     if isinstance(value, str):
         value = [value]
+    if not isinstance(value, (list, tuple)):
+        return [], UNREADABLE_REFUSAL
     out: list = []
-    for item in value if isinstance(value, (list, tuple)) else ():
-        text = str(item or "").strip()
-        if text and text not in out:
+    for item in value:
+        text = item.strip() if isinstance(item, str) else ""
+        if not text:
+            return [], UNREADABLE_REFUSAL
+        if len(text) > MAX_DEPENDENCY_REF_CHARS:
+            # The resolver would cut it and match what is left.
+            return [], LONG_NAME_REFUSAL
+        if text not in out:
             out.append(text)
-    return out
+        if len(out) > board.MAX_BLOCKERS:
+            break
+    return out, ""
 
 
 def _quoted(titles) -> str:
@@ -73,8 +96,10 @@ class ChiefWaitsMixin:
         if not card:
             return None, "no card has that id"
         card_id = str(card.get("id") or card_id)
-        add, remove = _refs(add), _refs(remove)
-        refusal = self._waits_refusal(card, add, remove)
+        add, unread_add = _refs(add)
+        remove, unread_remove = _refs(remove)
+        refusal = (unread_add or unread_remove
+                   or self._waits_refusal(card, add, remove))
         plan = None
         if not refusal:
             plan = await asyncio.get_running_loop().run_in_executor(
@@ -167,10 +192,17 @@ class ChiefWaitsMixin:
         out["titles"] = {
             i: str((c or {}).get("title") or "").strip() or DELETED_TITLE
             for i, c in found.items()}
-        if any(str((found[i] or {}).get("column_name") or "") == "done"
-               for i in added):
-            out["refusal"] = ("a card in Done cannot be added: there is "
-                              "nothing to wait for")
+        finished = [i for i in added
+                    if str((found[i] or {}).get("column_name") or "") == "done"]
+        if finished:
+            # Done with its branch still unmerged is not finished work
+            # (`board_queue.dependency_met`), so it is not said to be.
+            unmerged = [i for i in finished
+                        if board_queue.merge_pending(found[i])]
+            out["refusal"] = (
+                UNMERGED_REFUSAL.format(
+                    names=_quoted(out["titles"][i] for i in unmerged))
+                if unmerged else DONE_REFUSAL)
             return out
         ids = [i for i in current if i not in removed] + added
         if len(ids) > board.MAX_BLOCKERS:
