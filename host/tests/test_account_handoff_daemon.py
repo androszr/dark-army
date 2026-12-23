@@ -1104,3 +1104,22 @@ async def test_a_retry_that_raises_before_its_spawn_is_not_read_as_busy(
     detail = w.events[0][1]["detail"]
     assert detail["reason"] == "launch_refused" and detail["busy_retries"] == 1
     assert not w.d._handoff_policy().owns("old")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tab", [False, True])
+async def test_the_brief_and_rules_fingerprints_follow_a_hand_off(world, tab):
+    w = world
+    _lead_agents(w, tab=tab)
+    w.d._mission["brief_digest"] = "old-brief"
+    w.d._decide_account_handoffs({"waiting": [w.row()]})
+    await w.flush()
+    expected = w.d._rules_digest_for(
+        "lead", mission.brief_digest("brief"),
+        dispatch.normalise_root(str(w.root)))
+    if tab:
+        assert w.d._mission["extras"][0]["rules_digest"] == expected
+        assert w.d._mission["brief_digest"] == "old-brief"
+    else:
+        assert w.d._mission["rules_digest"] == expected
+        assert w.d._mission["brief_digest"] == mission.brief_digest("brief")

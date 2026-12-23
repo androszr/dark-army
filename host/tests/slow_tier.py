@@ -40,7 +40,11 @@ import pytest
 #: Whole files: every test in them is slow.
 SLOW_MODULES: frozenset[str] = frozenset({
     "test_agent_pack_commit.py",
+    "test_landing_check.py",
+    "test_merge_lanes.py",
+    "test_merge_overlap.py",
     "test_chief_agent.py",
+    "test_preflight_moving_main.py",
     "test_chief_rebuild_daemon.py",
     "test_scouting_ocr_vision.py",
     "test_agent_pack_gate.py",
@@ -86,6 +90,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_relay_ws_server.py",
     "test_release_version.py",
     "test_review_run_api.py",
+    "test_rules_after_update.py",
     "test_scouting.py",
     "test_scouting_api.py",
     "test_scouting_lane.py",
@@ -97,6 +102,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_ship_close_out_plan_mode.py",
     "test_ship_close_out_done_mode.py",
     "test_ship_gate.py",
+    "test_simulator_lock.py",
     "test_ship_gate_worktree.py",
     "test_ship_observed.py",
     "test_shunt_check_loop.py",
@@ -149,6 +155,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_merge_batch.py", "_second_template"),
     # A Swift program built through tests/swift_build.py, once per module.
     ("test_chat_cards_swift.py", "ran"),
+    ("test_chat_cards_swift.py", "naming"),
     ("test_work_in_hand_swift.py", "ran"),
     ("test_comm_chat.py", "ran"),
     ("test_comm_fold.py", "ran"),
@@ -195,6 +202,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_sheet_swipe.py", "rules_binary"),
     ("test_phone_terminal_pages.py", "rules_binary"),
     ("test_phone_sheets.py", "rules_binary"),
+    ("test_phone_tabs_and_search.py", "ran"),
     ("test_phone_widget_reload_budget.py", "budget_bin"),
     ("test_review_rules.py", "probe"),
     ("test_scout_reports_surface.py", "shared_bin"),

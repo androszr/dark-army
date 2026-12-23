@@ -12,7 +12,7 @@ tool writes a temporary `readme-<slide>.html` beside each chosen slide with
 one `<style>` override injected before `</head>` — the footer's
 `.foot .brand::after` line, which carries the author's name and the flag, set
 to `content: none` — renders it with headless Chrome using exactly
-`render.sh`'s flags, deletes the temporary file, then shrinks the render to
+`render.sh`'s flags plus the two that keep Chrome off the keychain, deletes the temporary file, then shrinks the render to
 1200 px, quantises it to a palette PNG under 300 KiB and strips every chunk a
 picture does not need. The `readme-` prefix keeps the temporary copy outside
 `render.sh`'s `slide-*` glob.
@@ -140,6 +140,7 @@ def _render(slides: Path, stem: str, work: Path, chrome: str) -> Path:
     argv = [chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",
             "--force-device-scale-factor=2", "--window-size=1080,1080",
             "--virtual-time-budget=5000", f"--screenshot={shot}",
+            "--use-mock-keychain", "--password-store=basic",
             temp.resolve().as_uri()]
     try:
         temp.write_text(html.replace("</head>", README_OVERRIDE + "</head>", 1),

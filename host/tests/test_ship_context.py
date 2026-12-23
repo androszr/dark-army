@@ -684,3 +684,55 @@ def test_inventory_reports_an_on_demand_name_with_no_file(tmp_path):
     (base / "implement-nope.md").write_text("# n\n", encoding="utf-8")
     problems = se.check_inventory(root, {"documents": {}, "aggregate_bytes": 1}, None)
     assert not any("on-demand" in p for p in problems), problems
+
+
+# --- the room left under the reserve -------------------------------------------
+
+
+def _grow(monkeypatch, extra: int) -> None:
+    real_doc = se._doc
+
+    def grown(root, rel):
+        out = real_doc(root, rel)
+        if rel == se.RESERVE_DOC:
+            out = dict(out, bytes=out["bytes"] + extra)
+        return out
+
+    monkeypatch.setattr(se, "_doc", grown)
+
+
+def test_the_tree_has_the_reserve_free_for_every_reader(inventory):
+    assert se.reserve_problems(inventory) == []
+    assert se.RESERVE_DOC == "docs/context-host.md"
+    assert se.BUDGET_RESERVE == 2_000
+    room = se.usable_room(inventory)
+    assert set(room) == set(se.ROLE_BUDGETS)
+    assert all(n >= 0 for n in room.values()), room
+
+
+def test_the_reserve_names_the_readers_the_two_kilobyte_test_would(monkeypatch):
+    # Grow the subject document until the existing method finds readers over.
+    loads = se.role_loads(se.inventory(ROOT))
+    extra = se.ROLE_BUDGETS["bc-implementer"] - loads["bc-implementer"]
+    _grow(monkeypatch, extra)
+    short = se.reserve_problems(se.inventory(ROOT))
+    assert short
+    named = {line.split()[1] for line in short}
+    monkeypatch.undo()
+    _grow(monkeypatch, extra + se.BUDGET_RESERVE)
+    over = {p.split()[0] for p in se.budget_problems(se.inventory(ROOT))}
+    assert named == over
+    assert "bc-implementer" in named
+    assert all("move detail out of " in line and line.count(".md") >= 3 for line in short), short
+
+
+def test_inventory_check_prints_the_usable_room_and_exits_1_when_short(monkeypatch, capsys):
+    assert se.main(["inventory", "--root", str(ROOT), "--check"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len([l for l in lines if l.startswith("usable ")]) == 8, lines
+    loads = se.role_loads(se.inventory(ROOT))
+    _grow(monkeypatch, se.ROLE_BUDGETS["bc-implementer"] - loads["bc-implementer"] - 1_000)
+    assert se.main(["inventory", "--root", str(ROOT), "--check"]) == 1
+    out = capsys.readouterr().out + capsys.readouterr().err
+    assert "reserve: bc-implementer is 1,000 bytes short" in out, out
+    assert "usable bc-implementer: -1,000 bytes" in out, out

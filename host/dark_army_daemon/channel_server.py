@@ -108,7 +108,8 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
-         "handoff_action", "speed_up", "cancel_card")
+         "handoff_action", "speed_up", "change_waits", "cancel_card",
+         "waiting")
 
 
 def _known_name(name) -> str:
@@ -1202,6 +1203,40 @@ START_CARD_TOOL = {
     },
 }
 
+CHANGE_WAITS_TOOL_NAME = tool_name("change_waits")
+
+#: **This edits one card's Waits on list**, and only the Chief Agent may call
+#: it, on the person's word quoted (`daemon_chief_waits.py`).
+CHANGE_WAITS_TOOL = {
+    "name": CHANGE_WAITS_TOOL_NAME,
+    "description": (
+        "Change what one Dark Army board card waits on, on the person's word: "
+        "add the cards named, remove the cards named, leave the rest. All or "
+        "nothing: one wrong name, a loop, another project, a ninth card or a "
+        "card In progress or in Done refuses the whole call. It starts "
+        "and queues nothing. Only the Chief Agent may call it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The id of the card whose list "
+                                       "changes."},
+            "add": {"type": "array", "maxItems": 8,
+                    "items": {"type": "string", "maxLength": 200},
+                    "description": "Cards to wait on, by id or exact title."},
+            "remove": {"type": "array", "maxItems": 8,
+                       "items": {"type": "string", "maxLength": 200},
+                       "description": "Cards to stop waiting on, by id or "
+                                      "exact title."},
+            "persons_word": {"type": "string", "maxLength": 300,
+                             "description": "The person's words that asked "
+                                            "for the change, quoted."},
+        },
+        "required": ["card_id", "persons_word"],
+    },
+}
+
 CANCEL_CARD_TOOL_NAME = tool_name("cancel_card")
 
 #: **This calls a card off**, and only the Chief Agent may call it, on the
@@ -1230,6 +1265,30 @@ CANCEL_CARD_TOOL = {
     },
 }
 
+#: **The Chief Agent's /waiting.** One field, the action: Dark Army draws the
+#: list from the queue and reads the person's own typed reply from the chat,
+#: so there is no field in which a model could put an answer.
+WAITING_TOOL_NAME = "dark_army_waiting"
+WAITING_TOOL = {
+    "name": WAITING_TOOL_NAME,
+    "description": (
+        "The person's question queue, in this chat. The Chief Agent's alone. "
+        "'show' returns the open questions, numbered; 'more' the next ones; "
+        "print that text exactly as returned, add nothing and end your turn. "
+        "After the person types their reply, call 'answer': Dark Army reads "
+        "their own typed line and answers the queue, then you report what it "
+        "says. Risky ones are listed but answered only on the Mac or phone. "
+        "Never answer, suggest or reword for them."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["show", "more", "answer"]},
+        },
+        "required": ["action"],
+    },
+}
+
 #: **This hands one message down**: to Lead Agents' main conversation
 #: or to Support Agents, as that conversation's own person. Only the Chief
 #: Agent may call it; the answer comes back to him in a briefing.
@@ -1250,7 +1309,7 @@ DELEGATE_TOOL = {
         "its answer, or its question for the person, comes back to you in a "
         "Dark Army briefing naming the tab by its name (Alpha, Bravo, "
         "Charlie, Delta). Give `tab` (that name, its id, or 'main') "
-        "to continue one conversation, uncleared — how you pass the "
+        "to reach that conversation — how you pass the "
         "person's answer back to a delegate that asked. A named tab that is "
         "busy holds the message in its line and gets it the moment it "
         "finishes, so send it now rather than later. Without `tab`, a Lead "
@@ -1264,6 +1323,8 @@ DELEGATE_TOOL = {
         "none): the Lead may press those, and cards it files for the work, "
         "until each is merged, removed or taken back, and no other. "
         "`takes_back` takes cards back (ids, or [\"all\"] with `tab`). "
+        "A Lead holds at most 24 cards: a hand-off that would let one go is "
+        "refused whole, naming those and who has room. "
         "Set `replaces` (with `tab`) when the person changed their mind: your "
         "hand-offs still waiting for that tab are taken back and listed to "
         "you, and this one reaches it at its next step, mid-turn, never over "
@@ -1295,6 +1356,13 @@ DELEGATE_TOOL = {
                 "description": "Only when this message carries the person's "
                                "answer: the queued question's first words. "
                                "That one question leaves the queue."},
+            "new_job": {
+                "type": "boolean",
+                "description": "true when the message starts a new job for "
+                               "the named tab: it starts a fresh conversation "
+                               "and keeps its cards. false for more of the "
+                               "same job, a follow-up or the person's answer. "
+                               "Without `tab` every message is a new job."},
             "cards": {"type": "array", "maxItems": 12,
                       "items": {"type": "string", "maxLength": 64},
                       "description": "The cards handed over: full ids, or "
@@ -1308,7 +1376,7 @@ DELEGATE_TOOL = {
                                         "hand-offs to that tab. Needs "
                                         "`tab`."},
         },
-        "required": ["target", "message", "cards"],
+        "required": ["target", "message", "cards", "new_job"],
     },
 }
 
@@ -1339,8 +1407,11 @@ QUEUE_ASK_TOOL = {
         "or delegate cannot settle, or spending, deleting or publishing "
         "(lane 'risky'). Also file, with 'ready', something the person asked "
         "for that is finished and waits on their pick: a 'design' (with its "
-        "https link), a 'plan' (card_id) or a 'merge' (a Done card_id); each "
-        "is accepted once. Your recommendation first. Never file next steps "
+        "https link) or a 'plan' (card_id). A ready 'merge' (a Done card_id) "
+        "is only for a card the person asked to see before it merges, with "
+        "their words in persons_word; whether to merge is otherwise yours to "
+        "decide, never a question. Each is accepted once. Your "
+        "recommendation first. Never file next steps "
         "or a stand-by offer: put those in your reply; a 'next' filing is "
         "refused. The answer comes back typed into your chat; never ask it "
         "again, and never open a pop-up with AskUserQuestion, which is "
@@ -1409,12 +1480,16 @@ QUEUE_ASK_TOOL = {
                         "description": "The card it is about. On a question "
                                        "sent to you for a card, naming it "
                                        "hands it to the person."},
+            "persons_word": {
+                "type": "string", "maxLength": 300,
+                "description": ("With ready 'merge': the person's own words "
+                                "asking to see this card first.")},
         },
     },
 }
 
 #: **This presses Review & merge** on one finished card; the Chief Agent or
-#: Lead Agents may call it, on the person's word. It is the ordinary
+#: Lead Agents may call it, and need nobody's word. It is the ordinary
 #: `review_merge_card`: one Claude helper reviews the card's branch, repairs
 #: it and merges on `VERDICT: SHIP`; a STOP, a conflict or a failed check
 #: stays the person's. The daemon resolves the caller from the port.
@@ -1425,9 +1500,14 @@ REVIEW_MERGE_TOOL = {
         "person's press would: a Claude helper reviews the card's branch, "
         "fixes what it finds and merges when its verdict is SHIP. Every "
         "guard still applies, and presses on one project wait their turn "
-        "in its line, one card at a time. The Chief Agent or Lead Agents "
-        "may call it, only when the person asked for it; each step reaches "
-        "the Chief Agent in his briefings. Give the card's id."
+        "in its line, one card at a time (in Dark Army's own checkout two "
+        "unrelated cards are reviewed side by side and still merge one at a "
+        "time). The Chief Agent or Lead Agents "
+        "may call it, and need nobody's word: a Lead presses it on a finished "
+        "card it follows or was handed, or that the person names in its tab, "
+        "unless told to hold it. A STOP, a conflict or a failed check stays "
+        "the person's. Each step reaches the Chief Agent in his briefings. "
+        "Give the card's id."
     ),
     "inputSchema": {
         "type": "object",
@@ -2103,7 +2183,7 @@ def _tools_for_host(host: str) -> list[dict]:
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
-            SPEED_UP_TOOL, CANCEL_CARD_TOOL]
+            SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL, WAITING_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2835,6 +2915,10 @@ class ChannelServer:
             return self._call_handoff_action(args)
         if verb == "speed_up":
             return self._call_speed_up(args)
+        if verb == "waiting":
+            return self._call_waiting(args)
+        if verb == "change_waits":
+            return self._call_change_waits(args)
         if verb == "cancel_card":
             return self._call_cancel_card(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
@@ -3081,6 +3165,38 @@ class ChannelServer:
             f"Started{where}. Tell the person in one line; its progress "
             "reaches you in Dark Army's briefings.")
 
+    def _call_change_waits(self, args: dict) -> dict:
+        """`dark_army_change_waits`. See `CHANGE_WAITS_TOOL`. The lists go
+        as they came, so the daemon refuses a long or unreadable one."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        word = str(args.get("persons_word") or "").strip()[:300]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        if not word:
+            return self._tool_result(
+                "quote what the person said, in persons_word", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_waits_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "card_id": card_id,
+            "add": args.get("add", []),
+            "remove": args.get("remove", []),
+            "persons_word": word,
+        }, self.CANCEL_CALL_TIMEOUT)
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — look at the card before saying "
+                "what it waits on.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the change."),
+                is_error=True)
+        return self._tool_result(
+            f"{reply.get('detail')} Tell the person in one line.")
+
     def _call_cancel_card(self, args: dict) -> dict:
         """`dark_army_cancel_card`. See `CANCEL_CARD_TOOL`."""
         card_id = str(args.get("card_id") or "").strip()[:64]
@@ -3109,6 +3225,32 @@ class ChannelServer:
                 is_error=True)
         return self._tool_result(
             f"{reply.get('detail')} Tell the person in one line.")
+
+    def _call_waiting(self, args: dict) -> dict:
+        """`dark_army_waiting`. See `WAITING_TOOL`: the action is the only
+        thing sent, so a model can put no choice on the wire."""
+        action = str(args.get("action") or "").strip().lower()
+        if action not in ("show", "more", "answer"):
+            return self._tool_result(
+                "action is 'show', 'more' or 'answer'", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_waiting_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "action": action,
+        }, self.CANCEL_CALL_TIMEOUT)
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer in time. Ask the person to type "
+                "/waiting again and show the list before saying what was "
+                "sent.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or ""))
 
     def _call_review_merge(self, args: dict) -> dict:
         """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""
@@ -3289,6 +3431,9 @@ class ChannelServer:
             "answers_question": " ".join(
                 str(args.get("answers_question") or "").split())[:600],
             "replaces": args.get("replaces") is True,
+            # Missing stays missing: the daemon reads it as a continuation.
+            "new_job": (args.get("new_job")
+                        if isinstance(args.get("new_job"), bool) else None),
         })
         if reply is None:
             return self._tool_result(
@@ -3337,6 +3482,8 @@ class ChannelServer:
             "ready": str(args.get("ready") or "").strip()[:16],
             "link": str(args.get("link") or "").strip()[:501],
             "card_id": str(args.get("card_id") or "").strip()[:65],
+            "persons_word": " ".join(
+                str(args.get("persons_word") or "").split())[:300],
         })
         if reply is None:
             return self._tool_result(

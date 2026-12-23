@@ -99,6 +99,11 @@ and quote `gate.sh fingerprint pytest-full` from before and after.
      `device`, `judgement`, `outside`, `no-driver` saying what was tried),
      that a named driver could make here, or that lacks **numbered or arrowed
      steps** or a line beginning `Why not automated:` — say what is missing.
+   - If it compares with `main` (`main...HEAD` and `origin/main` too) → run it
+     with `$(git merge-base main HEAD)` in that place, quoting both commands:
+     main moves during a build. A path only main's newer commits touch is no
+     failure, one in this card's delta is; a conflict with the moved main is a
+     note for Review & merge.
 4. Then run the standing convention checks below regardless of what the plan
    says, through the same table.
 
@@ -126,7 +131,7 @@ is the folder `gate.sh venv` prints.
 | Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
 | Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` (`gate.sh reuse swift` first) | exit 0, or a `REUSE` your own `gate.sh reuse swift` returned |
-| Phone simulator tests (only if `gate.sh phone` says `run`) | First pass: `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone --final && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse phone`, never a build. Closing: the same; `RERUN`: `xcrun simctl bootstatus '<iPhone>' -b`, at most once, from root (suite lock, longest tool timeout; `name=`, never `id=`): `python3 tools/suite_lock.py --label phone -- .claude/skills/buildidea/low-priority.sh sh -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath "<scratch>/build/phone"'` | `REUSE` or exit 0; first-pass `RERUN`: `AT THE FULL RUN`; `skip`: `skipped — CI's phone job` |
+| Phone simulator tests (only if `gate.sh phone` says `run`) | First pass: `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone --final && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse phone`, never a build. Closing: the same; `RERUN`: at most once, from root, on the name `bash .claude/skills/buildidea/gate.sh simulator-pick` prints, with no boot of your own (suite lock, longest tool timeout; `name=`, never `id=`): `python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- .claude/skills/buildidea/low-priority.sh sh -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath "<scratch>/build/phone"'`; a `LOCK TIMEOUT` (exit 75) is not a FAIL: run it once more. This form judges no crash (only `gate.sh run` does): on a red run with a new `SpringBoard-*.ips` for that iPhone in `~/Library/Logs/DiagnosticReports`, run it once more | `REUSE` or exit 0; first-pass `RERUN`: `AT THE FULL RUN`; `skip`: `skipped — CI's phone job` |
 | No platform branching | `grep -rn 'sys\.platform\|platform\.system()' host/dark_army_daemon host/dark_army_menubar --include='*.py'` | no output |
 | Hook handler stays stdlib-only | see below | no output |
 | Cast parity | see below | counts match |

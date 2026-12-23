@@ -81,7 +81,8 @@ struct VitalsSection: Decodable, Equatable {
 /// decimal, nil before a second reading; `corePct` the same busy time as a
 /// percent of one core (`cpu_core_pct`, Activity Monitor's convention —
 /// a whole-machine share rounds an ordinary assistant to 0.0 on a many-core
-/// Mac); `ramMb` the resident size.
+/// Mac); `ramMb` the daemon's per-process memory measure, summed (the smaller
+/// of resident size and physical footprint).
 struct VitalsOwner: Decodable, Equatable, Identifiable {
     var sessionId = ""
     var cpuPct: Double? = nil
@@ -133,7 +134,8 @@ struct VitalsOwner: Decodable, Equatable, Identifiable {
     /// from a daemon that does not send one yet.
     var rowPct: Double? { corePct ?? cpuPct }
 
-    /// "840 MB" / "2.4 GB": resident memory as the box prints it.
+    /// "840 MB" / "2.4 GB": the row's memory (the smaller of resident size and
+    /// physical footprint) as the box prints it.
     static func ramText(_ mb: Int) -> String {
         mb >= 1000 ? String(format: "%.1f GB", Double(mb) / 1024) : "\(mb) MB"
     }
@@ -384,7 +386,7 @@ enum DashboardRules {
     /// Live — is taken off Done, as the board's Done heading does.
     static func stages(counts: [String: Int], openCounts: [String: Int]?,
                        working: Int, deploy: Int = 0, live: Int = 0,
-                       liveDone: Int = 0) -> [Stage] {
+                       liveDone: Int = 0, queued: Int = 0) -> [Stage] {
         let shown = (openCounts?.isEmpty == false) ? openCounts! : counts
         func value(_ table: [String: Int], _ column: String) -> Int {
             if column == "backlog" { return table["backlog"] ?? table["ready"] ?? 0 }
@@ -414,7 +416,9 @@ enum DashboardRules {
             Stage(column: "prep", name: "Prep", count: prep, warn: false,
                   note: "to refine into a plan", closed: closed("prep")),
             Stage(column: "backlog", name: "Backlog", count: backlog, warn: false,
-                  note: "planned, ready to START", closed: closed("backlog")),
+                  note: queued > 0 ? "planned, \(queued) of them queued"
+                                  : "planned, ready to START",
+                  closed: closed("backlog")),
             Stage(column: "in_progress", name: "In progress", count: running,
                   warn: inProgress.warn, note: inProgress.note,
                   closed: closed("in_progress")),
@@ -960,6 +964,14 @@ final class DashboardCardCache {
         }
         if key == stagesKey { return stagesValue }
         let cards = board.cards
+        // The queued cards among the ones Backlog's figure counts.
+        let open = board.openCounts?.isEmpty == false
+            ? Set(board.openProjectNames) : nil
+        let queued = cards.filter { card in
+            card.isQueued && card.column == "backlog"
+                && (scope.isEmpty ? open?.contains(card.project) ?? true
+                                  : DashboardRules.inScope(card.project, selected: scope))
+        }.count
         if scope.isEmpty {
             stagesValue = DashboardRules.stages(
                 counts: key.counts.isEmpty
@@ -968,7 +980,8 @@ final class DashboardCardCache {
                 working: key.working,
                 deploy: key.deploy,
                 live: key.live,
-                liveDone: key.liveDone)
+                liveDone: key.liveDone,
+                queued: queued)
         } else {
             let offDone = Set(key.offDone)
             stagesValue = DashboardRules.stages(
@@ -977,7 +990,8 @@ final class DashboardCardCache {
                 openCounts: nil,
                 working: key.working,
                 deploy: key.deploy,
-                live: key.live)
+                live: key.live,
+                queued: queued)
         }
         stagesKey = key
         stageBuilds += 1

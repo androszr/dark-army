@@ -170,6 +170,11 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   baseline replay and `classify` (by id), and CI. A lock that cannot be opened
   at all (a sandbox that refuses `~/.dark-army`) runs the command unlocked with
   a line saying so; the lock is never the reason a run cannot happen.
+- **The landing's whole run.** In Dark Army's own checkout the merge check
+  (`tools/landing_check.py`, `docs/card-worktrees.md`, *The checks*) runs the
+  whole host suite on every merge commit, with `--timeout 900` so the queue's
+  wait and the suites fit the check's 1,800 s. A side-by-side review therefore
+  runs only what its change touches.
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
   else.
@@ -483,9 +488,8 @@ read, is `RERUN`. While `ios/` is unchanged since a green run, `gate.sh phone`
 answers `PHONE: later` (exit 1): permission to wait, never proof. The finished
 code is settled by the final run (`gate.sh phone --final`, which never answers
 `later`; `references/implement.md`, *Phase 6.10*). Outside `gate.sh`, run it as
-`python3 tools/suite_lock.py --label phone -- ...`. `bootstatus` stays outside
-the lock. A run that freezes is ended and repeated as *One suite at a time*
-says.
+the command below, which starts the phone inside both locks; so does the merge
+check. A run that freezes is ended and repeated as *One suite at a time* says.
 
 **What stays on.** The `swiftc`-based phone checks are not gated further:
 `host/tests/swift_build.py` keys every build on every input byte and caches
@@ -493,17 +497,96 @@ green builds, so with `ios/` untouched `test_every_phone_source_parses` took
 0.09 s and `test_phone_card_hold.py` 14 tests in 0.26 s. They are the always-on
 floor the `host` job and the verifier rely on.
 
-**The command.** `xcrun simctl bootstatus '<an available iPhone>' -b`, then
-`cd ios && xcodebuild test -project BobPhone.xcodeproj
--scheme BobPhone -destination 'platform=iOS Simulator,name=<the same
-iPhone>' -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"`.
-**Boot the simulator first and leave it booted.** `xcodebuild test` shuts down
-a simulator it booted itself, so every run is a cold boot; the iOS 27.2
-simulator's SpringBoard aborts when a cold boot is cut short in its first
-wallpaper snapshot, and macOS puts "SpringBoard quit unexpectedly" in front of
-the person. A simulator already booted is one `xcodebuild` leaves alone. Never
-`simctl shutdown` it afterwards.
+**The command.** `python3 tools/suite_lock.py --label phone -- bash
+.claude/skills/buildidea/gate.sh simulator -- sh -c 'cd ios && xcodebuild test
+-project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS
+Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath
+"$SCRATCH/build/phone"'`, where the name is what `gate.sh simulator-pick`
+prints (`gate.sh run phone` queues and boots by itself). This project's
+`.claude/settings.json` refuses a direct `xcodebuild test`,
+`test-without-building` and `xcrun simctl shutdown`; Codex and Grok do not read
+it.
+
+**Why the helper boots** (22 Dec 2026). `xcodebuild test` shuts down a
+simulator it booted itself, so every run that finds it off is another cold
+start, and the iOS 27.2 simulator's SpringBoard sometimes aborts in its first
+wallpaper snapshot, 9 to 15 s after it started, before the tests or during
+them; macOS puts "SpringBoard quit unexpectedly" in front of the person. The
+crash is Apple's and no frame is ours. Four crashes that day, one day's
+evidence, so a strong hint and not a proof:
+
+| Group | Crashes / boots |
+|---|---|
+| iPhone 18 Pro | 4 / 43 |
+| every other simulator | 0 / 59 |
+| rebooted within 60 s of its last boot | 3 / 12 |
+| every other boot | 1 / 90 |
+| another simulator booting within 60 s | 0 / 6 |
+| no other simulator booting within 60 s | 4 / 96 |
+
+**Booted once, settled, left on.** Inside the device's lock, `gate.sh
+simulator-boot` starts a phone that is off (`bootstatus -b`), then waits until
+`com.apple.SpringBoard` has kept one process for 20 s, at most 90 s, the
+start and that wait together within 150 s (under the line's 300 s idle limit
+after a 120 s wait for the phone); a phone
+already on costs one look at the device list. A failure is one line and the run
+goes ahead. Nothing in the helper shuts a simulator down, and nobody else
+should. `gate.sh simulator-pick` names a phone that is on and free, else one
+that is on, else any; the test line's repeat asks it for another one that is
+already on.
+
+**A home screen crash is not an attempt.** Only `gate.sh run` judges crashes,
+from the moment the run got its phone (`simulator-since:` in its log). A red
+run whose phone left a new SpringBoard report, and no report of ours or of the test runner from that
+phone, prints `SIMULATOR CRASHED` and exits 75 with no ledger row, once per
+gate and dispatch; the second time it counts. A report that cannot be read
+counts as ours, a green run is never touched, and a run the test line ended
+(exit 76) is answered as that. After any such gate, `CRASH REPORT:` lines name what
+crashed while it ran; they change no exit code.
+
+The `gate.sh simulator --` form judges no crash and prints neither line: on a
+red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more.
+
+**The day's figure.** `python3 tools/crash_tally.py --day 2026-12-22` counts
+that day's reports by cause, ours or Apple's, and the simulator boots. Names
+and counts only.
+
 Before the orchestrator writes `ship-delta-paths.txt`, `gate.sh phone` reads
 the tree against the Phase 0 snapshot; an `ios/` file already dirty before the
 run with an unchanged status line reads as the person's and answers skip, which
 CI's phone job still covers.
+
+## One simulator at a time
+
+Two test runs driving one iPhone simulator kill each other. Both gate helpers
+(Dark Army's and the agent pack's) carry one byte-identical block, pinned by
+`test_simulator_lock.py`, that makes such runs take turns.
+
+**Which runs.** A command whose words name a `platform=<OS> Simulator`
+destination. The **device key** is that text: its `id=`, else its `name=`,
+else `unnamed`. Runs on different keys never wait for each other. The lock is
+a `flock` taken by macOS's own `/usr/bin/lockf`, so a killed holder frees the
+device at once, on `simulator-<key>.lock` in `~/.dark-army`
+(`DARK_ARMY_SIMULATOR_LOCK_DIR` overrides it). A waiting run prints
+`simulator lock: waiting for another run on <device>`.
+
+**How to get it.** `gate.sh run` does it itself; a command run by hand or by a
+verifier goes through `gate.sh simulator -- <command>`, a plain pass-through
+when no simulator is named, needing no `SCRATCH`.
+
+**The order: the test line first, then the iPhone.** In Dark Army's checkout
+the command is `suite_lock.py --label phone -- gate.sh simulator -- ...`, so a
+run still standing in line holds no iPhone. It also keeps the line's repeat on
+another iPhone right: the verb reads the new name and takes that lock.
+
+**The waits.** 1800 s outside the test line; 120 s inside it, because
+everybody stands behind a run that has its turn and the line ends one doing
+nothing for 300 s. `DARK_ARMY_SIMULATOR_LOCK_TIMEOUT` overrides both. A wait
+that runs out exits 75 and nothing ran; under `gate.sh run` it prints
+`LOCK TIMEOUT` and is not an attempt.
+
+**Never the reason a run cannot happen.** With no `lockf`, or a lock folder
+that cannot be written, the run goes unlocked and says `unavailable`. A run
+that already holds a device does not wait on itself. One limit: the same
+device named once by `name=` and once by `id=` takes two locks. The
+machine-wide suite lock (*One suite at a time*) is unchanged.

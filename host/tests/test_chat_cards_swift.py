@@ -31,6 +31,10 @@ SHAPED = {
         who="Lead Agents (Alpha)")),
     "report": chat_cards.shape_of("agent", "## Work done\n\nmerged as a12a456f"),
 }
+#: A briefing of the let-go line alone, with a finished card.
+LET_GO = chat_cards.shape_of("user", chief.render([
+    "\u2713 Done: A (p)", "\u2713 Done: B (p)",
+    f"{chief.LET_GO_MARK} Lead Agents (Delta) was full, so 1 card was let go"]))
 #: A question on the line below its marker, opening with emphasis: the
 #: briefing row and the queue's words must still be one question.
 OWN_LINE = ["**Push it now?**", "**Now** or later?", "_forget_session: keep it?",
@@ -195,6 +199,14 @@ func cut(_ json: [String: Any]) -> Bool {
 out["cut"] = [cut(["kind": "briefing", "rows": [["options_cut": true]]]),
               cut(["kind": "briefing", "rows": [["mark": "x"]]])]
 
+let full = CommChat.shape(fromJSON: root["letGo"] as! [String: Any])!
+let fullHeader = CommChat.cardHeader(full.rows)
+out["letGo"] = [fullHeader.needs, fullHeader.updates,
+                CommChat.updateLine(full.rows)]
+    + full.rows.filter { $0.mark == "\u{21E0}" }.flatMap {
+        [CommChat.markTag($0.mark), CommChat.markSymbol($0.mark)]
+    }
+
 func row(_ mark: String, needs: Bool = false) -> CommChat.ShapeRow {
     var r = CommChat.ShapeRow()
     r.mark = mark
@@ -248,7 +260,8 @@ def ran(tmp_path_factory):
         orders = _orders(folder, patch)
     payload = json.dumps({"good": SHAPED, "bad": BAD,
                           "ownLine": [_own_line(q) for q in OWN_LINE],
-                          "named": _named(), "orders": orders},
+                          "named": _named(), "orders": orders,
+                          "letGo": LET_GO},
                          ensure_ascii=False)
     source = (PHONE / "CommChat.swift").read_text(encoding="utf-8")
     exe = swift_build.build(
@@ -274,6 +287,13 @@ def test_a_bad_shape_is_no_shape(ran, index):
 def test_the_briefing_reads(ran):
     assert ran["lead"] == "Alpha"
     assert ran["header"] == ["1 NEEDS YOU", "1 update"]
+
+
+def test_the_let_go_line_asks_nothing_of_the_person(ran):
+    needs, updates, line, tag, symbol = ran["letGo"]
+    assert needs == "" and updates == "3 updates"
+    assert line == "2 done \u00b7 1 Lead full"
+    assert tag == "" and symbol == "tray.and.arrow.up"
 
 
 def test_the_queue_match(ran):
@@ -330,3 +350,144 @@ def test_a_card_answers_through_the_question_queue_alone(path):
     for word in ("terminal_input", "terminalInput", "sendText", "merge_card",
                  "dispatch_card"):
         assert word not in text, word
+
+
+# --- names instead of codes: the shared rule, from both apps' sources ----------
+
+NAMES_HARNESS = r'''
+func ref(_ code: String, _ kind: String, _ id: String, _ name: String) -> CommChat.NameRef {
+    CommChat.NameRef(code: code, kind: kind, id: id, name: name)
+}
+let tiles = ref("3c4112cd", "card", "3c4112cd-full", "Fleet tiles")
+let list = ref("ccc37480", "card", "ccc37480-full", "Phrase list and the quick keys")
+func said(_ text: String, _ names: [CommChat.NameRef], _ titles: [String: String] = [:]) -> String {
+    CommChat.named(text, names: names, titles: titles)
+}
+var out: [String: Any] = [:]
+out["replaced"] = said("Wait behind ccc37480 now.", [list])
+out["beside"] = said("Fleet tiles (3c4112cd) is done", [tiles])
+out["besideAfter"] = said("3c4112cd: Fleet tiles is done", [tiles])
+out["shortened"] = said("The Phrase list and (ccc37480) waits", [list])
+out["shortTwo"] = said("The Phrase list (ccc37480) waits", [list])
+out["cardWord"] = said("Fleet tiles (card 3c4112cd).", [tiles])
+out["quoted"] = said("\"Fleet tiles\" (`3c4112cd`).", [tiles])
+out["sentence"] = said("Not Fleet tiles. 3c4112cd is it.", [tiles])
+out["two"] = said("(cd7253d9) is behind ccc37480", [ref("cd7253d9", "card", "x", "Chat holds still"), list])
+out["ticks"] = said("See `3c4112cd` and `git show 3c4112cd`", [tiles])
+out["fence"] = said("```\nrm 3c4112cd\n```\nthen 3c4112cd", [tiles])
+out["address"] = said("https://example.test/3c4112cd and x3c4112cdy", [tiles])
+out["commitWord"] = said("merged as 3c4112cd", [tiles])
+out["gone"] = said("See card 9999abcd now, not 9999abcd.",
+                   [ref("9999abcd", "card", "", CommChat.goneName)])
+out["own"] = said("3c4112cd waits", [tiles], ["3c4112cd-full": "Newer title"])
+let long = ref("3c4112cd", "card", "3c4112cd-full", String(repeating: "w ", count: 50))
+out["clipped"] = said("3c4112cd", [long]).count
+out["full"] = CommChat.named("3c4112cd", names: [long], full: true).count
+let marks = ref("3c4112cd", "card", "3c4112cd-full", "**Bold** [x](https://a.test)\nsecond")
+out["marks"] = said("see 3c4112cd", [marks])
+let branch = ref("card/3c4112cd-fleet-tiles", "branch", "3c4112cd-full", "Fleet tiles")
+out["branch"] = said("on `card/3c4112cd-fleet-tiles` now", [branch])
+
+// Parsed markdown: a title never becomes formatting, inline code and links.
+func parsed(_ markdown: String) -> AttributedString {
+    try! AttributedString(markdown: markdown, options: AttributedString.MarkdownParsingOptions(
+        interpretedSyntax: .inlineOnlyPreservingWhitespace))
+}
+func drawn(_ value: AttributedString) -> [Any] {
+    [String(value.characters),
+     value.runs.compactMap { $0.link.map(\.absoluteString) }]
+}
+out["bold"] = drawn(CommChat.named(parsed("**Fleet tiles** (`3c4112cd`) ready"), names: [tiles]))
+out["pressable"] = drawn(CommChat.named(parsed("start 3c4112cd"), names: [marks]))
+out["code"] = drawn(CommChat.named(parsed("run `rm 3c4112cd`"), names: [tiles]))
+out["written"] = drawn(CommChat.named(parsed("[press](darkarmy-card:abc)"), names: []))
+out["writtenNamed"] = drawn(CommChat.named(parsed("[press](darkarmy-card:abc) 3c4112cd"), names: [tiles]))
+out["link"] = CommChat.linkedCard(URL(string: "darkarmy-card:abc")!) ?? ""
+out["plainLink"] = drawn(CommChat.linked("start 3c4112cd now", names: [tiles]))
+
+// Decoding with and without the keys.
+out["decode"] = [
+    CommChat.names(fromJSON: [["code": "a", "kind": "card", "id": "i", "name": "n"]]).count,
+    CommChat.names(fromJSON: nil).count,
+    CommChat.names(fromJSON: ["not": "a list"]).count,
+    CommChat.shape(fromJSON: ["kind": "report", "cards": [["id": "i", "title": "t"]]])!.cards.count,
+    CommChat.shape(fromJSON: ["kind": "report"])!.cards.count,
+    CommChat.shape(fromJSON: ["kind": "briefing", "rows": [["mark": "x"]]])!.rows[0].cards.count,
+]
+out["buttons"] = CommChat.cardButtons([CommChat.ShapeCard(id: "a", title: "A")],
+                                      cardId: "b", cardTitle: "B").map(\.id)
+out["commit"] = CommChat.commitName("abcdef1", names: [ref("abcdef1", "commit", "", "Fix it")])
+let turns = [CommChat.Turn(seq: 1, kind: "user", ts: 1, text: "go"),
+             CommChat.Turn(seq: 2, kind: "tool", ts: 2, text: "", tool: "Read",
+                           brief: "card=3c4112cd", names: [tiles])]
+out["live"] = CommChat.liveStep(turns).line
+let bubbled = CommChat.bubbles([CommChat.Turn(seq: 1, kind: "agent", ts: 1, text: "3c4112cd",
+                                              names: [tiles])])
+out["rawKept"] = [bubbled[0].text, CommChat.runMarkdown(bubbled, endingAt: 0)]
+print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!)
+'''
+
+
+@pytest.fixture(scope="module", params=["panel", "phone"])
+def naming(request, tmp_path_factory):
+    folder = tmp_path_factory.mktemp(f"chat-names-{request.param}")
+    base = PANEL if request.param == "panel" else PHONE
+    exe = swift_build.build(
+        [], name=f"chat_names_{request.param}",
+        harness=(base / "CommChat.swift").read_text(encoding="utf-8") + NAMES_HARNESS,
+        harness_name="main.swift", timeout=180, missing="skip", into=folder)
+    out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_a_code_is_replaced_and_dropped_beside_its_title(naming):
+    assert naming["replaced"] == "Wait behind Phrase list and the quick keys now."
+    assert naming["beside"] == "Fleet tiles is done"
+    assert naming["besideAfter"] == "Fleet tiles is done"
+    assert naming["shortened"] == "The Phrase list and waits"
+    assert naming["cardWord"] == "Fleet tiles."
+    assert naming["quoted"] == '"Fleet tiles".'
+    assert naming["sentence"] == "Not Fleet tiles. Fleet tiles is it."
+    # Two words are not a shortened form: the code is replaced.
+    assert naming["shortTwo"] == "The Phrase list (Phrase list and the quick keys) waits"
+    assert naming["two"] == "(Chat holds still) is behind Phrase list and the quick keys"
+
+
+def test_code_addresses_and_commits_are_left_alone(naming):
+    assert naming["ticks"] == "See Fleet tiles and `git show 3c4112cd`"
+    assert naming["fence"] == "```\nrm 3c4112cd\n```\nthen Fleet tiles"
+    assert naming["address"] == "https://example.test/3c4112cd and x3c4112cdy"
+    assert naming["commitWord"] == "merged as 3c4112cd"
+    assert naming["gone"] == "See a card that is gone now, not 9999abcd."
+    assert naming["branch"] == "on Fleet tiles now"
+
+
+def test_the_apps_own_title_wins_and_long_names_are_clipped(naming):
+    assert naming["own"] == "Newer title waits"
+    assert naming["clipped"] <= 60 < naming["full"]
+
+
+def test_a_title_never_becomes_formatting(naming):
+    assert naming["marks"] == "see **Bold** [x](https://a.test) second"
+    assert naming["pressable"] == [
+        "start **Bold** [x](https://a.test) second", ["darkarmy-card:3c4112cd-full"]]
+    assert naming["bold"][0] == "Fleet tiles ready"
+    assert naming["code"] == ["run rm 3c4112cd", []]
+
+
+def test_only_dark_armys_own_name_is_pressable(naming):
+    assert naming["written"] == ["press", []]
+    assert naming["writtenNamed"] == [
+        "press Fleet tiles", ["darkarmy-card:3c4112cd-full"]]
+    assert naming["link"] == "abc"
+    assert naming["plainLink"] == [
+        "start Fleet tiles now", ["darkarmy-card:3c4112cd-full"]]
+
+
+def test_the_keys_are_optional_and_the_words_stay(naming):
+    assert naming["decode"] == [1, 0, 0, 1, 0, 0]
+    assert naming["buttons"] == ["b", "a"]
+    assert naming["commit"] == "Fix it"
+    assert naming["live"] == "Read · card=Fleet tiles"
+    assert naming["rawKept"] == ["3c4112cd", "3c4112cd"]

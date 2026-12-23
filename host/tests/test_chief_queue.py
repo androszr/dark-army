@@ -113,7 +113,7 @@ async def test_the_chief_files_a_decision_and_it_is_in_the_snapshot(
     _as_bob(d, monkeypatch)
     seen = _events(d, monkeypatch)
     ok, ident = d.chief_queue_file(
-        "bob", "Merge it?",
+        "bob", "Which first?",
         [{"label": "Merge it", "detail": "reviewed"}, {"label": "Start Y"}],
         lane="blocking", about="A status.")
     assert ok, ident
@@ -1120,7 +1120,7 @@ async def test_the_items_own_card_names_the_small_line(daemon, monkeypatch):
     d, _store = daemon
     _as_bob(d, monkeypatch)
     d._board_state = {"cards": [_named_card(summary="")]}
-    ok, detail = d.chief_queue_file("bob", "Merge it?", [], card_id=NAMED_ID)
+    ok, detail = d.chief_queue_file("bob", "Which first?", [], card_id=NAMED_ID)
     assert ok, detail
     assert d.chief_asks_snapshot()[0]["about"] == NAMED
 

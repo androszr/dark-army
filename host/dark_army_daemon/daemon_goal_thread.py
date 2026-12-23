@@ -473,7 +473,8 @@ class GoalThreadMixin:
                                                    str(goal["id"])) or [])
                 if str(m.get("via") or "") == "goal_thread"]
         return {"ok": True, "detail": goal_thread.render_read(
-            rows[-goal_thread.READ_POSTS:], roster)}
+            rows[-goal_thread.READ_POSTS:], roster,
+            dict(self._nicknames_shown))}
 
     # --- the person's copy -------------------------------------------------
 

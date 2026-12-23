@@ -18,6 +18,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -40,10 +42,17 @@ def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
     # needs none, and each boot was 1.5 s of xdist/asyncio/timeout imports.
     # The suite lock is a scratch file and the re-entry variable is dropped, so
     # a run of this file never queues behind (or ahead of) a real agent's suite.
-    env = {k: v for k, v in os.environ.items() if k != "DARK_ARMY_SUITE_LOCK_HELD"}
+    env = {k: v for k, v in os.environ.items() if k not in (
+        "DARK_ARMY_SUITE_LOCK_HELD", "DARK_ARMY_SIMULATOR_LOCK_HELD",
+        "DARK_ARMY_SIMULATOR_LOCK_TIMEOUT")}
+    # A phone case names a real iPhone: its lock is a scratch file too.
     env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
+               DARK_ARMY_SIMULATOR_LOCK_DIR=str(scratch / "simulator-locks"),
                PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
+               DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"),
+               # Never the Mac's own crash reports.
+               DARK_ARMY_CRASH_DIR=str(scratch / "crashes"),
+               DARK_ARMY_CRASH_WAIT="0")
     env.update(extra_env or {})
     return subprocess.run(["bash", str(GATE), *args], cwd=cwd or repo,
                           env=env, capture_output=True, text=True)
@@ -61,6 +70,8 @@ def _template_repo(tmp_path_factory) -> tuple[Path, str]:
     _git(repo, "init", "-q", ".")
     _git(repo, "config", "core.trustctime", "false")
     _git(repo, "config", "core.checkStat", "minimal")
+    # No detached `git maintenance run` racing the copy (`test_merge_card`).
+    _git(repo, "config", "maintenance.auto", "false")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "init")
     return repo, _git(repo, "rev-parse", "HEAD")
@@ -1923,6 +1934,7 @@ PHONE_STUBS = {
     "xcodebuild": (
         "#!/bin/sh\n"
         'if [ "$1" = "-version" ]; then echo "${STUB_XCODE:-Xcode 27.0}"; exit "${STUB_XCODE_EXIT:-0}"; fi\n'
+        '[ -n "$STUB_REPORTS" ] && mkdir -p "$DARK_ARMY_CRASH_DIR" && cp "$STUB_REPORTS"/*.ips "$DARK_ARMY_CRASH_DIR"/\n'
         'printf "%s\\n" "$STUB_PHONE_LOG"\n'
         'exit "${STUB_PHONE_EXIT:-0}"\n'
     ),
@@ -1933,6 +1945,7 @@ PHONE_STUBS = {
     ),
     "xcrun": (
         "#!/bin/sh\n"
+        '[ "$2 $3" = "list devices" ] && [ -n "$STUB_DEVICES" ] && { cat "$STUB_DEVICES"; exit 0; }\n'
         'echo "${STUB_RUNTIMES:-iOS 27.0}"\n'
         'exit "${STUB_XCRUN_EXIT:-0}"\n'
     ),
@@ -2272,3 +2285,311 @@ def test_a_relative_path_call_warns_when_the_lock_tool_is_missing(run):
     assert done.returncode == 0, done.stdout + done.stderr
     warned = [l for l in (done.stdout + done.stderr).splitlines() if l.startswith("WARNING:")]
     assert len(warned) == 1 and "suite_lock.py" in warned[0] and "without" in warned[0]
+
+
+# --- the one confirming run for a fix already written -----------------------------
+
+_GREEN = ["sh", "-c", "echo ok"]
+
+
+def _red(name: str) -> list[str]:
+    return ["sh", "-c", f'echo "FAILED tests/test_thing.py::{name} - boom"; exit 1']
+
+
+def _change(repo: Path) -> None:
+    """A fix lands: the tree, and so the delta digest, changes."""
+    with open(repo / "fix.py", "a", encoding="utf-8") as fh:
+        fh.write("x = 1\n")
+
+
+def _run_gate(repo: Path, scratch: Path, gate: str, cmd: list[str], dispatch: str = "1"):
+    return _gate(repo, scratch, "run", gate, dispatch, "--", *cmd)
+
+
+def _spend(repo: Path, scratch: Path, gate: str, dispatch: str = "1") -> None:
+    """Three red runs, each with its own id, so only the budget stops it."""
+    for name in ("one", "two", "three"):
+        assert _run_gate(repo, scratch, gate, _red(name), dispatch).returncode == 1
+
+
+def test_green_quick_runs_leave_the_confirming_allowance_alone(run):
+    repo, scratch = run
+    for cmd, code in ((_red("one"), 1), (_red("two"), 1), (_GREEN, 0), (_red("three"), 1)):
+        done = _run_gate(repo, scratch, "pytest-targeted", cmd)
+        assert done.returncode == code, done.stdout
+        assert "CONFIRMING" not in done.stdout
+    assert not any(r.get("confirm") for r in _ledger(scratch))
+
+
+@pytest.mark.parametrize("gate", ["pytest-targeted", "pytest-touched", "swift", "phone"])
+def test_a_spent_gate_gets_one_confirming_run_on_a_changed_tree(run, gate):
+    repo, scratch = run
+    if gate == "pytest-touched":
+        _stub_small_pick(repo)
+    cmds = [_red("one"), _red("two"), _red("three")]
+    for cmd in cmds:
+        _confirm_run(repo, scratch, gate, cmd)
+    _change(repo)
+    done = _confirm_run(repo, scratch, gate, _GREEN)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ("CONFIRMING RUN: the tree changed since the red run — one run, then stop"
+            in done.stdout)
+    assert [bool(r.get("confirm")) for r in _ledger(scratch)] == [False, False, False, True]
+
+
+def test_a_spent_gate_on_the_same_tree_gets_no_confirming_run(run):
+    repo, scratch = run
+    _spend(repo, scratch, "pytest-targeted")
+    marker = scratch / "ran"
+    done = _run_gate(repo, scratch, "pytest-targeted", ["sh", "-c", f"touch {marker}"])
+    assert done.returncode == 3 and "BUDGET SPENT" in done.stdout and not marker.exists()
+    assert len(_ledger(scratch)) == 3
+
+
+def test_a_red_confirming_run_ends_the_gate_for_the_dispatch(run):
+    repo, scratch = run
+    _spend(repo, scratch, "pytest-targeted")
+    _change(repo)
+    done = _run_gate(repo, scratch, "pytest-targeted", _red("four"))
+    assert done.returncode == 3, done.stdout
+    assert "CONFIRMING RUN RED" in done.stdout and "STATUS: partial" in done.stdout
+    assert _ledger(scratch)[-1]["confirm"] is True
+    _change(repo)
+    marker = scratch / "ran"
+    again = _run_gate(repo, scratch, "pytest-targeted", ["sh", "-c", f"touch {marker}"])
+    assert again.returncode == 3 and not marker.exists(), again.stdout
+    assert len(_ledger(scratch)) == 4
+
+
+def test_a_confirming_run_red_only_on_pre_existing_ids_proves_the_fix(run):
+    repo, scratch = run
+    _spend(repo, scratch, "pytest-targeted")
+    _change(repo)
+    (scratch / "pre-existing.txt").write_text("tests/test_thing.py::old\n", encoding="utf-8")
+    done = _run_gate(repo, scratch, "pytest-targeted", _red("old"))
+    assert done.returncode == 1 and "PRE-EXISTING ONLY" in done.stdout, done.stdout
+    assert "CONFIRMING RUN RED" not in done.stdout
+    assert _ledger(scratch)[-1]["confirm"] is True
+    # Still one confirming run, and the refusal does not call it red.
+    _change(repo)
+    again = _run_gate(repo, scratch, "pytest-targeted", _GREEN)
+    assert again.returncode == 3 and "BUDGET SPENT" in again.stdout, again.stdout
+    assert len(_ledger(scratch)) == 4
+
+
+def test_the_same_ids_twice_then_a_fix_gets_one_confirming_run(run):
+    repo, scratch = run
+    assert _run_gate(repo, scratch, "pytest-targeted", _red("one")).returncode == 1
+    assert _run_gate(repo, scratch, "pytest-targeted", _red("one")).returncode == 4
+    _change(repo)
+    done = _run_gate(repo, scratch, "pytest-targeted", _red("one"))
+    assert done.returncode == 3 and "CONFIRMING RUN RED" in done.stdout, done.stdout
+    assert [bool(r.get("confirm")) for r in _ledger(scratch)] == [False, False, True]
+
+
+def test_the_full_suite_never_gets_a_confirming_run(run):
+    repo, scratch = run
+    for name in ("one", "two"):
+        assert _run_gate(repo, scratch, "pytest-full", _red(name)).returncode == 1
+    _change(repo)
+    done = _run_gate(repo, scratch, "pytest-full", _GREEN)
+    assert done.returncode == 3 and "CONFIRMING" not in done.stdout
+
+
+def test_a_new_dispatch_has_its_own_confirming_run(run):
+    repo, scratch = run
+    for dispatch in ("1", "2"):
+        _spend(repo, scratch, "pytest-targeted", dispatch)
+        _change(repo)
+        done = _run_gate(repo, scratch, "pytest-targeted", _GREEN, dispatch)
+        assert done.returncode == 0 and "CONFIRMING RUN:" in done.stdout, done.stdout
+
+
+def test_an_ended_run_does_not_use_up_the_confirming_run(run):
+    repo, scratch = run
+    _spend(repo, scratch, "swift")
+    _change(repo)
+    ended = _run_gate(repo, scratch, "swift", ["sh", "-c", ENDED])
+    assert ended.returncode == 76, ended.stdout
+    done = _run_gate(repo, scratch, "swift", _GREEN)
+    assert done.returncode == 0 and "CONFIRMING RUN:" in done.stdout, done.stdout
+    assert _ledger(scratch)[-1]["confirm"] is True
+
+
+def _stub_small_pick(repo: Path) -> None:
+    """`pytest-touched` computes its command; the throwaway repo gets its own
+    copy of the helper with a stub picker that runs `<scratch>/cmd.sh`."""
+    _own_helper(repo)
+    (repo / "tools/touched_tests.py").write_text(
+        "import sys\n"
+        "print('TOUCHED: 1 files + guard')\n"
+        "print('argv: sh %s/cmd.sh' % sys.argv[sys.argv.index('--scratch') + 1])\n",
+        encoding="utf-8")
+
+
+def _confirm_run(repo: Path, scratch: Path, gate: str, cmd: list[str]):
+    """One run of `gate` doing what `cmd` does; `pytest-touched` takes no
+    command, so its stub pick reads the script it is to run."""
+    if gate != "pytest-touched":
+        return _run_gate(repo, scratch, gate, cmd)
+    (scratch / "cmd.sh").write_text(cmd[2] + "\n", encoding="utf-8")
+    env = {**os.environ, "SCRATCH": str(scratch), "SHIP_PYTEST": str(PYTEST),
+           "DARK_ARMY_SUITE_LOCK": str(scratch / "suite.lock")}
+    env.pop("DARK_ARMY_SUITE_LOCK_HELD", None)
+    return subprocess.run(
+        ["bash", str(repo / ".claude/skills/buildidea/gate.sh"), "run", gate, "1"],
+        cwd=repo, env=env, capture_output=True, text=True)
+
+
+# --- a run the simulator's own home screen spoiled ----------------------------
+
+SIM_18_PRO, SIM_18 = "UDID-18-PRO", "UDID-18"
+RED_PHONE = {"STUB_PHONE_EXIT": "65"}
+
+
+def _report(folder: Path, proc: str, bundle: str, udid: str = "", asi: str = "",
+            stem: str = "") -> None:
+    body = {"procName": proc, "bundleInfo": {"CFBundleIdentifier": bundle},
+            "coalitionName": (f"com.apple.CoreSimulator.SimDevice.{udid}"
+                              if udid else "com.bob-companion.menubar"),
+            "termination": {"indicator": "Abort trap: 6"}}
+    if asi:
+        body["asi"] = {"libsystem_c.dylib": [asi]}
+    folder.mkdir(exist_ok=True)
+    (folder / f"{stem or proc}-2026-12-22-083000.ips").write_text(
+        json.dumps({"app_name": proc, "bundleID": bundle}) + "\n" + json.dumps(body, indent=2))
+
+
+def _home_screen(folder: Path, udid: str = SIM_18_PRO) -> None:
+    _report(folder, "SpringBoard", "com.apple.springboard", udid)
+
+
+@pytest.fixture
+def sim(phone_env, tmp_path):
+    repo, scratch, env = phone_env
+    devices = tmp_path / "devices.json"
+    devices.write_text(json.dumps({"devices": {
+        "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+            {"name": "iPhone 18 Pro", "udid": SIM_18_PRO, "state": "Booted"},
+            {"name": "iPhone 18", "udid": SIM_18, "state": "Booted"}]}}))
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    env.update(STUB_DEVICES=str(devices), STUB_REPORTS=str(reports))
+    return repo, scratch, env, reports
+
+
+def _rows_of(scratch: Path, gate: str = "phone") -> list[dict]:
+    path = scratch / "ship-attempts.json"
+    return [r for r in _ledger(scratch) if r["gate"] == gate] if path.exists() else []
+
+
+def test_a_simulator_crash_is_not_an_attempt_and_says_so(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert ("SIMULATOR CRASHED: Apple's home screen on iPhone 18 Pro crashed during "
+            "this run \u2014 not an attempt; run it again") in done.stdout
+    assert _rows_of(scratch) == []
+
+
+def test_a_second_simulator_crash_in_the_dispatch_is_counted(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    assert _phone_run(repo, scratch, env, **RED_PHONE).returncode == 75
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 65, done.stdout + done.stderr
+    assert "crashed again" in done.stdout.lower()
+    assert [r["exit"] for r in _rows_of(scratch)] == [65]
+    # A new dispatch has its one free repeat again.
+    assert _phone_run(repo, scratch, env, dispatch="2", **RED_PHONE).returncode == 75
+
+
+@pytest.mark.parametrize("beside", ["our-app", "test-runner", "another-device",
+                                    "unreadable"])
+def test_a_red_run_is_counted_when_the_simulator_crash_is_not_the_whole_story(sim, beside):
+    repo, scratch, env, reports = sim
+    if beside == "another-device":
+        _home_screen(reports, SIM_18)
+    else:
+        _home_screen(reports)
+    if beside == "our-app":
+        _report(reports, "BobPhone", "com.robertandrosz.bobphone", SIM_18_PRO)
+    elif beside == "test-runner":
+        _report(reports, "xctest", "com.apple.dt.xctest.tool", SIM_18_PRO)
+    elif beside == "unreadable":
+        (reports / "BobPhone-2026-12-22-083001.ips").write_text("{half a rep")
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 65, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def test_a_green_run_beside_a_simulator_crash_is_untouched(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    done = _phone_run(repo, scratch, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert "CRASH REPORT: SpringBoard \u00d71" in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def test_a_forked_python_crash_prints_a_notice_and_leaves_the_simulator_crash_rules_alone(run, tmp_path):
+    repo, scratch = run
+    reports = tmp_path / "reports"
+    _report(reports, "Python", "com.apple.python3",
+            asi="crashed on child side of fork pre-exec", stem="Python")
+    # A service inside a simulator that is not the home screen is not listed.
+    _report(reports, "tccd", "com.apple.tccd", SIM_18)
+    script = (f'mkdir -p "$DARK_ARMY_CRASH_DIR"; cp {reports}/*.ips '
+              '"$DARK_ARMY_CRASH_DIR"/; exit 0')
+    done = _gate(repo, scratch, "run", "bundle", "1", "--", "sh", "-c", script)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ("CRASH REPORT: Python \u00d71 \u2014 Abort trap: 6; a forked child; start a "
+            "fresh interpreter instead (may belong to another run on this Mac)") in done.stdout
+    assert "tccd" not in done.stdout
+    assert "CRASH REPORT" not in (scratch / "gate-bundle-d1-a0.log").read_text()
+
+
+@pytest.mark.parametrize("crashed,code", [(SIM_18, 75), (SIM_18_PRO, 65)],
+                         ids=["the-new-iphone", "the-old-iphone"])
+def test_a_simulator_crash_is_asked_of_the_iphone_the_retry_used(sim, crashed, code):
+    repo, scratch, env, reports = sim
+    _home_screen(reports, crashed)
+    done = _phone_run(repo, scratch, env, **RED_PHONE, STUB_PHONE_LOG=(
+        "suite lock: trying once more on iPhone 18 instead of iPhone 18 Pro\n" + PHONE_LOG))
+    assert done.returncode == code, done.stdout + done.stderr
+
+
+def test_an_ended_run_is_never_called_a_simulator_crash(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    done = _phone_run(repo, scratch, env, STUB_PHONE_EXIT="76")
+    assert done.returncode == 76 and "STUCK" in done.stdout, done.stdout
+    assert "SIMULATOR CRASHED" not in done.stdout
+
+
+def test_a_simulator_crash_from_an_earlier_run_in_the_line_is_not_this_runs(sim):
+    """The report lands while this run is still waiting its turn."""
+    repo, scratch, env, reports = sim
+    held = open(scratch / "suite.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    log = scratch / "gate-phone-d1-a0.log"
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            waiting = pool.submit(_phone_run, repo, scratch, env, **RED_PHONE)
+            deadline = time.time() + 30
+            while not (log.exists() and "suite lock: waiting" in log.read_text()):
+                assert time.time() < deadline, "the run never stood in the line"
+                time.sleep(0.05)
+            _home_screen(scratch / "crashes")
+            time.sleep(1.1)     # the clock the run reads is whole seconds
+        finally:
+            held.close()
+        done = waiting.result()
+    assert "simulator-since: " in log.read_text()
+    assert done.returncode == 65, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert "CRASH REPORT" not in done.stdout
+    assert len(_rows_of(scratch)) == 1

@@ -2066,3 +2066,79 @@ def test_a_routed_row_is_no_subject():
     """A question with a Lead or the Chief Agent buckets as sleeping."""
     row = {**_row("s1", "Vex", 30), "with_who": "Bravo"}
     assert live_activity.subject({"sleeping": [row]}, {}) is None
+
+
+# --- a relay that does not know the staff faces yet --------------------------------
+
+
+def _faces(calls):
+    return [body["slug"] for _m, _u, body, _h in calls]
+
+
+def _scripted(conn, calls, *statuses):
+    replies = list(statuses)
+
+    async def fake_http(method, url, data=None, headers=None):
+        calls.append((method, url, json.loads(data), headers))
+        status = replies.pop(0) if replies else 200
+        return status, b"ok" if status == 200 else b"bad activity"
+
+    conn._http = fake_http
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slug", ["alpha", "bravo", "charlie", "delta", "chief"])
+async def test_a_refused_staff_face_is_sent_once_more_without_it(tmp_path, slug):
+    conn, _d, calls = _connector(tmp_path)
+    relay.note_activity_token("dev-1", "ab" * 32, "prod")
+    _scripted(conn, calls, 400, 200, 200)
+    body = {"event": "update", **_state(slug=slug)}
+    assert await conn.push_activity_outcome("dev-1", body) == "landed"
+    assert _faces(calls) == [slug, ""]
+    first, second = calls[0][2], calls[1][2]
+    assert {**first, "slug": ""} == second
+    # The next update leaves the staff face out at once: one post.
+    assert await conn.push_activity_outcome("dev-1", body) == "landed"
+    assert _faces(calls) == [slug, "", ""]
+    # A roster face is untouched by it.
+    assert await conn.push_activity_outcome(
+        "dev-1", {"event": "update", **_state(slug="vex")}) == "landed"
+    assert _faces(calls)[-1] == "vex"
+
+
+@pytest.mark.asyncio
+async def test_a_staff_face_refused_twice_stops_at_two(tmp_path):
+    conn, _d, calls = _connector(tmp_path)
+    relay.note_activity_token("dev-1", "ab" * 32, "prod")
+    _scripted(conn, calls, 400, 400, 400)
+    body = {"event": "update", **_state(slug="chief")}
+    assert await conn.push_activity_outcome("dev-1", body) == "refused"
+    assert _faces(calls) == ["chief", ""]
+    assert await conn.push_activity_outcome("dev-1", body) == "refused"
+    assert _faces(calls) == ["chief", "", ""]
+
+
+@pytest.mark.asyncio
+async def test_a_400_without_a_staff_face_is_not_sent_again(tmp_path):
+    conn, _d, calls = _connector(tmp_path)
+    relay.note_activity_token("dev-1", "ab" * 32, "prod")
+    _scripted(conn, calls, 400, 200)
+    body = {"event": "update", **_state(slug="vex")}
+    assert await conn.push_activity_outcome("dev-1", body) == "refused"
+    assert _faces(calls) == ["vex"]
+    # And it latches nothing: a staff face still goes out whole.
+    assert await conn.push_activity_outcome(
+        "dev-1", {"event": "update", **_state(slug="alpha")}) == "landed"
+    assert _faces(calls) == ["vex", "alpha"]
+
+
+@pytest.mark.asyncio
+async def test_the_resend_takes_one_send_from_the_bucket(tmp_path):
+    conn, _d, calls = _connector(tmp_path)
+    relay.note_activity_token("dev-1", "ab" * 32, "prod")
+    _scripted(conn, calls, 400, 200)
+    bucket = conn._push_bucket("dev-1")
+    before = bucket._tokens
+    body = {"event": "update", **_state(slug="alpha")}
+    assert await conn.push_activity_outcome("dev-1", body) == "landed"
+    assert before - bucket._tokens == pytest.approx(1, abs=0.1)

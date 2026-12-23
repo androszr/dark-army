@@ -206,6 +206,10 @@ final class SettingsActions {
     /// same reason `onKnowledge` is.
     var onAccessLog: (() -> Void)?
 
+    /// Presents the New look window. Owned by the app delegate for the same
+    /// reason `onKnowledge` is.
+    var onNewLook: (() -> Void)?
+
     /// The descriptor tree, read fresh on every body evaluation exactly as the
     /// coordinator's `currentRows()` did.
     func rows() -> [SettingsRow] {
@@ -677,6 +681,13 @@ final class SettingsActions {
             state.packArmed = nil
             state.stopSyncArmed = nil
             onAccessLog?()
+        case .newLook:
+            state.killArmed = false
+            state.deskTokenArmed = false
+            state.packArmed = nil
+            state.stopSyncArmed = nil
+            PanelUsage.shared.settingChanged("open_new_look", control: .action)
+            onNewLook?()
         case .designSystem:
             state.designSystemOpen = true
         case .addAccount:

@@ -318,6 +318,13 @@ def test_both_shipped_profiles_declare_unique_lowercase_after_steps():
     assert "testflight" in [row[0] for row in ios["after_steps"]]
 
 
+def test_the_ios_test_gate_is_a_command_xcodebuild_understands():
+    ios = json.loads((REPO / "host/dark_army_menubar/agent_pack/profiles/"
+                      "ios-swift-testflight/profile.json").read_text())
+    row = dict(ios["gates"])["ios_test_gate"]
+    assert " && xcodebuild test -project ios/" in row
+
+
 def test_a_profile_with_no_after_steps_gets_the_generic_commit_and_push():
     from dark_army_menubar import review_steps
     profile = pack_render.normalise_profile({}, "bare")
@@ -450,3 +457,21 @@ def test_verifier_output_names_na_and_keeps_it_out_of_the_verdict():
         text = _verifier(profile)
         assert "PASS/FAIL/MANUAL/N/A" in text
         assert "never moves\n`VERIFY VERDICT`" in text
+
+
+# --- a Chrome started by hand carries the keychain flags ------------------------
+
+
+@pytest.mark.parametrize("profile", ["web", "both"])
+def test_web_briefs_carry_the_keychain_sentence(profile):
+    mapping = pack_render.render(profile, "xx", "app")
+    for key in (_IMPLEMENTER, _VERIFIER):
+        text = " ".join(mapping[key].decode().split())
+        assert "`--use-mock-keychain --password-store=basic`" in text, key
+        assert "Never change the person's keychain" in text, key
+
+
+def test_ios_briefs_carry_no_keychain_paragraph():
+    mapping = pack_render.render("ios", "xx", "app")
+    for key in (_IMPLEMENTER, _VERIFIER):
+        assert "Never change the person's keychain" not in mapping[key].decode()

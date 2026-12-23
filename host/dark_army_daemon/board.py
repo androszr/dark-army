@@ -384,7 +384,7 @@ MAX_QUEUED_PER_PROJECT = 20
 #: interview that never ends.
 MAX_BATCH_CARDS = 8
 
-#: The board holds as many cards as a person files: there is no card-count
+#: The board takes as many cards as a person files: there is no card-count
 #: bound. A person filing a card — or asking for a scout — must never be
 #: refused because the board is long; the SSE frame is kept small by
 #: `_trim_card_for_snapshot`'s prompt clamp, not by counting cards.

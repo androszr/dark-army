@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 CLIENT = PHONE / "Client.swift"
 BRAND = PHONE / "BrandBar.swift"
+TOP_BAR = BRAND.with_name("PhoneTopBar.swift")
 APP = PHONE / "BobPhoneApp.swift"
 BACKGROUND = PHONE / "BackgroundRefresh.swift"
 RELAY = PHONE / "RelayTransport.swift"
@@ -153,15 +154,18 @@ def test_the_failure_sentence_is_never_reworded():
 
 def test_the_away_badge_is_still_the_only_via_read_in_the_view_layer():
     brand = _read(BRAND)
-    # One comparison — `PhoneBrandBar`'s own AWAY badge — plus the away
-    # line's single hand-off of `via` into `AwaySpan`, which owns the
-    # window's wording for both this screen and the profile. `ReconnectBar`
-    # is handed `link.route` and reads no `via`.
-    assert brand.count("away.via == .relay") == 1
-    assert brand.count("via: away.via") == 1
-    assert brand.count("away.via") == 2
-    assert "client.via" not in brand
-    assert "AwayState.shared.via" not in brand
+    top = _read(TOP_BAR)
+    # One comparison — the top bar's AWAY label — plus the away line's single
+    # hand-off of `via` into `AwaySpan`, which owns the window's wording for
+    # both the link panel and the profile. `ReconnectBar` is handed
+    # `link.route` and reads no `via`.
+    assert top.count("away.via == .relay") == 1
+    assert top.count("via: away.via") == 1
+    assert top.count("away.via") == 2
+    assert "away.via" not in brand
+    for text in (brand, top):
+        assert "client.via" not in text
+        assert "AwayState.shared.via" not in text
     bar = _struct(brand, "ReconnectBar")
     assert "away.via" not in bar
     app = _read(APP)
@@ -193,9 +197,10 @@ def test_the_first_connect_screen_shows_it_only_after_a_failure():
 
 def test_the_status_bar_renders_the_bar_rather_than_a_bare_sentence():
     app = _read(APP)
-    assert "ReconnectBar(" in app
-    # The fallback wording is unchanged, at both call sites.
-    assert app.count('"Could not reach the Mac."') == 2
+    # The first connect draws the bar; a link lost later is the top bar's
+    # label and panel (`test_link_trouble_is_the_label_and_never_moves_the_page`).
+    assert "ConnectingView(" in app
+    assert app.count('"Could not reach the Mac."') == 1
 
 
 # --- the check-in says which rung it is on ------------------------------------
@@ -284,7 +289,7 @@ def test_the_screens_draw_the_phase_and_hold_no_copy():
     for name in ("ConnectingView", "ReconnectBar"):
         assert 'var phase: String = ""' in _struct(brand, name), name
     assert brand.count('var phase: String = ""') == 2
-    assert _read(APP).count("phase: client.phase") == 2
+    assert _read(APP).count("phase: client.phase") == 1
     for literal in _phase_strings(_read(CLIENT)):
         assert literal not in brand, literal
     bar = _struct(brand, "ReconnectBar")
@@ -368,7 +373,7 @@ def test_every_link_state_draws_the_one_banner():
     assert "@State" not in banner and "@ObservedObject" not in banner
     assert 'static let retryNow = "Retry now"' in brand
     assert 'static let pairAgain = "Pair again"' in brand
-    for name in ("StaleBanner", "HeldPictureBanner", "ReconnectBar", "UnpairedBanner"):
+    for name in ("HeldPictureBanner", "ReconnectBar", "UnpairedBanner"):
         body = _struct(brand, name)
         assert "ConnectivityBanner(" in body, name
         assert "Theme.Text.micro" not in body, name
@@ -378,32 +383,28 @@ def test_every_link_state_draws_the_one_banner():
 def test_the_tab_root_hands_retry_and_pair_again_down():
     app = _read(APP)
     assert "Task { await client.refreshNow() }" in app
-    assert app.count("onRetry: retryNow") == 3  # connecting, banners, status bar
+    assert app.count("onRetry: retryNow") == 1  # connecting
+    top = _read(TOP_BAR)
+    assert 'label: "Check again", action: retry' in top
+    assert "Task { await client.refreshNow() }" in top
     assert "onPairAgain: onForget" in app
     assert "UnpairedBanner(" in app
     # The old bare red sentence is gone from the status bar.
     assert "Theme.danger.opacity(0.12)" not in app
 
 
-def test_link_trouble_is_the_chip_and_never_moves_the_page():
-    """12 Dec 2026: a missed check-in away used to grow a banner in the top
-    inset (and a bar in the bottom one), pushing the page out from under the
-    reader. The trouble is now the bar's chip — its colour, icon and word —
-    and the details drop down over the page on a press. Away, "quiet" waits
-    for a whole mailbox cycle, not the home Wi-Fi's 12 s."""
-    app = _read(APP)
-    top = app[app.index(".safeAreaInset(edge: .top, spacing: 0) {"):]
-    top = top[:top.index(".safeAreaInset(edge: .bottom)")]
-    for banner in ("LinkBanners(", "StaleBanner(", "HeldPictureBanner(", "ReconnectBar("):
-        assert banner not in top, banner
-    bottom = app[app.index("private var statusBar: some View {"):]
-    bottom = bottom[:bottom.index("private func linkDetails(")]
-    assert "ReconnectBar(" not in bottom
-    assert "details: { away in linkDetails(away: away) }" in app
+def test_link_trouble_is_the_label_and_never_moves_the_page():
+    """A missed check-in once grew a banner in the top inset and pushed the
+    page out from under the reader. The trouble is the top bar's label, and
+    the details hang over the page on a press. Away, "quiet" waits for a whole
+    mailbox cycle, not the home Wi-Fi's 12 s."""
+    top = _read(TOP_BAR)
+    assert ".lookBars(top: { bar }, bottom: { EmptyView() })" in top
+    assert ".overlay(alignment: .top) { if showingLink { linkPanel } }" in top
+    bar = top[top.index("private var bar: some View {"):top.index("private var isAway")]
+    for banner in ("Banner(", "ReconnectBar(", "showingLink", "safeAreaInset"):
+        assert banner not in bar, banner
     brand = _read(BRAND)
-    bar = _struct(brand, "PhoneBrandBar<Details: View>")
-    assert "if let line = awayLine {" in bar
-    assert "if connected, let line = awayLine" not in bar
-    assert ".overlay(alignment: .bottom) {" in bar
     assert "static func quietAfter(away: Bool) -> TimeInterval { away ? 60 : 12 }" in brand
-    assert "LinkStanding.quietAfter(away: away)" in app
+    assert "LinkStanding.at(now, status: client.status," in top
+    assert "if let window {" in top

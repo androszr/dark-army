@@ -100,6 +100,9 @@ struct SettingsRow: Equatable, Identifiable {
         case accessLog
         /// Open the bundled, offline Signal component workshop.
         case designSystem
+        /// Open the New look window: the redesign's shared parts, on made-up
+        /// data.
+        case newLook
         /// Stop everything of Dark Army's that is running, in one press.
         case killSwitch
         /// Copy the loopback door's desk token to the clipboard, armed then
@@ -711,6 +714,10 @@ enum SettingsMenuModel {
         out.append(toggle(
             "Classic look", action: "set_classic_look", isOn: s.classicLook,
             tooltip: "The opaque look from before Liquid Glass. Older macOS always uses it."))
+        out.append(SettingsRow(
+            id: "custom:new-look", title: "New look",
+            kind: .custom(.newLook),
+            tooltip: "Try the parts of the new look on made-up data. No other screen changes."))
 
         // The cyber cursor's one switch (31 Oct 2026). The key is never
         // renamed; the action rides the stdin/stdout channel, no daemon table.

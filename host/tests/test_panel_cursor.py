@@ -341,7 +341,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-22 the large picture over the panel: the picture itself (full
     # size and back), Open in Preview and close (`ChatPictureViewer.swift`):
     # 359 to 362.
-    assert 80 <= count <= 362, (
+    # 2026-12-23 the new look: one in the shared press chrome every new
+    # control wears (`LookControls.swift`) and one on the New look page's
+    # switch: 362 to 364.
+    assert 80 <= count <= 364, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

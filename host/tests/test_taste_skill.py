@@ -9,7 +9,9 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
+import time
 
 import pytest
 
@@ -420,3 +422,53 @@ def test_measure_shot_takes_one_picture_per_piece(tmp_path):
     assert done.returncode == 0, done.stdout
     assert (out / "canvas-1440.png").is_file()
     assert len(list(out.glob("piece-*.png"))) == 7
+
+
+# --- the keychain ---------------------------------------------------------------
+
+
+def test_the_measuring_browser_never_asks_for_the_keychain(tmp_path, monkeypatch):
+    seen = []
+
+    class Recorded(Exception):
+        pass
+
+    def recorder(argv, *args, **kwargs):
+        seen.append(argv)
+        raise Recorded
+
+    monkeypatch.setenv("TASTE_CHROME", sys.executable)
+    monkeypatch.setattr(measure.subprocess, "Popen", recorder)
+    with pytest.raises(Recorded):
+        measure.Browser(str(tmp_path))
+    (argv,) = seen
+    assert "--use-mock-keychain" in argv and "--password-store=basic" in argv
+
+
+def _on_screen_windows(quartz):
+    listed = quartz.CGWindowListCopyWindowInfo(
+        quartz.kCGWindowListOptionOnScreenOnly, quartz.kCGNullWindowID) or []
+    return {int(w["kCGWindowNumber"]): str(w.get("kCGWindowOwnerName", "?"))
+            for w in listed}
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(os.environ.get("DARK_ARMY_LIVE_CHROME") != "1" or not BROWSER,
+                    reason="opt-in: DARK_ARMY_LIVE_CHROME=1 and a local browser")
+def test_live_chrome_under_an_empty_home_shows_no_message(tmp_path):
+    quartz = pytest.importorskip("Quartz")
+    home = tmp_path / "home"
+    home.mkdir()
+    before = _on_screen_windows(quartz)
+    assert before, "no window list: this run could not see a message"
+    done = subprocess.run(
+        [sys.executable, str(MEASURE), "url", "file://" + str(FIXTURE / "index.html"),
+         "--out", str(tmp_path / "o")],
+        cwd=REPO, env={**os.environ, "HOME": str(home), "SCRATCH": str(tmp_path),
+                       "PYTHONDONTWRITEBYTECODE": "1"},
+        capture_output=True, text=True, timeout=200)
+    time.sleep(5)  # a message the launch raised outlives the browser
+    after = _on_screen_windows(quartz)
+    assert done.returncode == 0, done.stdout + done.stderr
+    new = sorted(after[n] for n in set(after) - set(before))
+    assert not new, f"new windows on screen, owned by: {new}"

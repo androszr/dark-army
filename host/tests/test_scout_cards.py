@@ -859,7 +859,8 @@ def test_starts_unplanned_excludes_a_scout():
     phone = (ROOT / "ios/BobPhone/CardDetailView.swift").read_text()
     assert "card.planPath.isEmpty && !card.isScout" in panel_card
     assert "live.planPath.isEmpty && !live.isScout" in panel_sheet
-    assert panel_board.count("card.planPath.isEmpty && !card.isScout") == 2
+    # Three presses: the two drops into In progress and the Queue join.
+    assert panel_board.count("card.planPath.isEmpty && !card.isScout") == 3
     assert "card.planPath.isEmpty && !card.isScout" in phone
     assert "live.planPath.isEmpty && !live.isScout" in phone
     # The old planPath-only startsUnplanned / drop-hold forms are gone.

@@ -76,20 +76,18 @@ def test_the_dashboard_tab_is_first_in_the_bar_and_badged():
     dashboard = _read(PHONE / "DashboardView.swift")
     assert "NeedsYouView(client: client)" in dashboard
     assert ".navigationDestination(isPresented: $showingInbox)" in dashboard
-    # The order is Dashboard, Chief Agent, Board, Menu; Fleet is a Menu tile.
-    # Matched on the bare type name — the view took a `selection:` binding
-    # when a resumed draft needed to bring its own tab forward.
-    assert "TabView" in source
-    body = source.split("TabView", 1)[1]
-    order = [body.index(label) for label in (
-        'Label("Dashboard"', "Label(ChiefAgent.tabLabel", 'Label("Board"', 'Label("Menu"')]
-    assert order == sorted(order)
-    assert 'Label("Fleet"' not in source
-    # The badge sits on the Chief Agent's tab, once.
-    assert source.count(".badge(client.needsYouCount)") == 1
-    chief = body.index("Label(ChiefAgent.tabLabel")
-    assert body.index(".badge(client.needsYouCount)") > chief
-    assert body.index(".badge(client.needsYouCount)") < body.index('Label("Board"')
+    # Both branches hold Dashboard, Chief, Board, Agents, Search, in order,
+    # and each badges the Dashboard once, where the list is.
+    for start, end in (("private var liquidTabs", "private var classicTabs"),
+                       ("private var classicTabs", "private var dashboardPage")):
+        body = source[source.index(start):source.index(end)]
+        order = [re.search(rf"\b{label}\b", body).start() for label in (
+            "dashboardPage", "chiefPage", "boardPage", "agentsPage", "searchPage")]
+        assert order == sorted(order)
+        assert body.count("badge(client.needsYouCount)") == 1
+        assert body.index("badge(client.needsYouCount)") < body.index("chiefPage")
+    assert source.count("badge(client.needsYouCount)") == 2
+    assert 'Label("Menu"' not in source and 'Label("Fleet"' not in source
 
 
 def test_agent_question_decodes_every_key_the_daemon_publishes():
@@ -305,7 +303,7 @@ def test_the_list_moves_no_card_and_arms_only_the_permission_verdict():
 def test_both_counts_include_cards_and_decode_is_tolerant():
     source = _read(APP)
     assert ".badge(client.needsYouCount)" in source
-    assert "needsYouCount: client.needsYouCount" in source
+    assert "needsYou: client.needsYouCount" in _read(PHONE / "PhoneTopBar.swift")
     assert "client.snapshot.agents.waiting.count" not in source
     models = _read(MODELS)
     assert 'case needsYou = "needs_you"' in models

@@ -1,5 +1,23 @@
 import SwiftUI
 
+/// A tab root pushes the project screen itself. Under the Menu nothing below
+/// Needs you can, so Needs you pushes from its own page.
+private struct MenuProjectPush: ViewModifier {
+    let active: Bool
+    let client: PhoneClient
+    @EnvironmentObject private var choice: PhoneProjectChoice
+
+    func body(content: Content) -> some View {
+        if active {
+            content.navigationDestination(item: choice.binding(for: .menu)) { name in
+                ProjectScreen(client: client, name: name)
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// One decision list: the Mac Inbox's three kinds, projected by
 /// `PhoneInbox`, drawn as short rows.
 ///
@@ -22,6 +40,8 @@ struct NeedsYouView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var projectChoice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
+    /// The page showing this list: a paused project's screen is pushed there.
+    var page: PhoneTab = .dashboard
     /// A refused dismiss, in the Mac's words, under the row it was about.
     @State private var notes: [String: String] = [:]
     /// Dismiss all is armed against the exact set of rows it would hide,
@@ -136,6 +156,7 @@ struct NeedsYouView: View {
         .navigationDestination(isPresented: $quickOpen) {
             QuickDecisionsView(client: client)
         }
+        .modifier(MenuProjectPush(active: page == .menu, client: client))
         .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         // Leaving the tab ends the search, so a return shows the whole list.
         .onAppear { PhoneAnalytics.shared.pushOverlay("needs_you") }
@@ -318,7 +339,7 @@ struct NeedsYouView: View {
             if opens {
                 DecryptButton(action: {
                     PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
-                                     choice: projectChoice)
+                                     choice: projectChoice, on: page)
                 }) {
                     InboxRow(item: item, face: face(item), mark: mark(item))
                 }
@@ -364,7 +385,7 @@ struct NeedsYouView: View {
             if opens {
                 DecryptButton("Open") {
                     PhoneInboxRoute.open(item, snapshot: snapshot, sheets: sheets,
-                                     choice: projectChoice)
+                                     choice: projectChoice, on: page)
                 }
             }
             if let card = item.card(in: snapshot) {
@@ -827,13 +848,14 @@ enum PhoneInboxRoute {
 
     static func open(_ item: PhoneInboxItem, snapshot: Snapshot,
                      sheets: PhoneSheetRouter,
-                     choice: PhoneProjectChoice? = nil) {
+                     choice: PhoneProjectChoice? = nil,
+                     on page: PhoneTab = .dashboard) {
         if case .project(let root) = item.target {
-            // The chip's own `(tab, name)` push, on the Dashboard tab that
-            // holds Needs you.
+            // The chip's own `(tab, name)` push, on the page that shows
+            // Needs you.
             guard let trip = snapshot.board.mergeTrips.first(where: { $0.root == root })
             else { return }
-            choice?.push(project: trip.project, on: .dashboard)
+            choice?.push(project: trip.project, on: page)
             return
         }
         if let sheet = sheet(for: item, snapshot: snapshot) {

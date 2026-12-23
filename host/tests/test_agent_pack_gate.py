@@ -9,9 +9,12 @@ repo with a fake test runner, exactly as an enrolled project would run it.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -60,7 +63,10 @@ def run(tmp_path):
     (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"))
 
     def _run(*args: str, env: dict | None = None):
-        full = {**os.environ, "SCRATCH": str(scratch), **(env or {})}
+        # Never the Mac's own crash reports.
+        full = {**os.environ, "SCRATCH": str(scratch),
+                "DARK_ARMY_CRASH_DIR": str(scratch / "crashes"),
+                "DARK_ARMY_CRASH_WAIT": "0", **(env or {})}
         return subprocess.run(["bash", str(GATE), *args], cwd=repo, env=full,
                               capture_output=True, text=True)
 
@@ -247,6 +253,7 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
         assert "PRE-EXISTING" in text and "IN-FLIGHT" in text and "YOURS" in text
         assert "SHIP_BASELINE_CMD" in text
     assert "gate.sh run" in implementer
+    assert "gate.sh simulator" in verifier
     assert "Never write a ledger row by hand" in implementer
     assert 'IN-FLIGHT: <ids or "none">' in implementer
     assert "printf" not in implementer
@@ -468,3 +475,247 @@ def _route(path: Path) -> str:
 
 def test_gitnexus_block_matches_the_local_helper():
     assert _route(GATE) == _route(LOCAL_GATE)
+
+
+# --- the keychain check (`gate.sh chrome`, exit 5) ---------------------------
+
+_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+_MOCK = "--use-mock-keychain"
+_BASIC = "--password-store=basic"
+_PACK = ROOT / "host/dark_army_menubar/agent_pack"
+
+
+def _launcher(*flags: str) -> str:
+    args = ", ".join(f"'{f}'" for f in ("--headless=new", *flags))
+    return f"const exe = '{_CHROME}';\nspawn(exe, [{args}]);\n"
+
+
+def _write(repo: Path, name: str, text: str) -> None:
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def test_run_refuses_an_unflagged_launcher_and_spends_nothing(run):
+    _write(run.repo, "tests/lib/chrome.mjs", _launcher())
+    out = run("run", "pytest", "1", "--", "touch", "ran.marker")
+    assert out.returncode == 5, out.stdout + out.stderr
+    assert "CHROME KEYCHAIN: tests/lib/chrome.mjs:2 " in out.stdout
+    assert "in scope for any run" in out.stdout
+    assert not (run.repo / "ran.marker").exists()
+    assert not (run.scratch / "ship-attempts.json").exists()
+    _write(run.repo, "tests/lib/chrome.mjs", _launcher(_MOCK, _BASIC))
+    done = run("run", "pytest", "1", "--", "touch", "ran.marker")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (run.repo / "ran.marker").exists()
+
+
+@pytest.mark.parametrize("flag", [_MOCK, _BASIC])
+def test_one_flag_alone_is_a_finding(run, flag):
+    _write(run.repo, "tests/lib/chrome.mjs", _launcher(flag))
+    out = run("chrome")
+    assert out.returncode == 1 and "tests/lib/chrome.mjs:2" in out.stdout
+
+
+def test_untracked_is_found_and_ignored_is_not(run):
+    _write(run.repo, ".gitignore", "ignored/\n")
+    _write(run.repo, "ignored/chrome.mjs", _launcher())
+    _write(run.repo, "node_modules/x/chrome.js", _launcher())
+    assert run("chrome").returncode == 0
+    _write(run.repo, "new/chrome.mjs", _launcher())
+    out = run("chrome")
+    assert out.returncode == 1 and "new/chrome.mjs:2" in out.stdout
+    assert "ignored/" not in out.stdout and "node_modules" not in out.stdout
+
+
+def test_a_path_is_read_from_the_callers_folder(run):
+    _write(run.repo, "web/chrome.mjs", _launcher())
+    _write(run.repo, "other/chrome.mjs", _launcher())
+    for args, count in ((["chrome.mjs"], 1), ([], 2)):
+        out = subprocess.run(["bash", str(GATE), "chrome", *args],
+                             cwd=run.repo / "web", capture_output=True, text=True)
+        assert out.returncode == 1, out.stdout + out.stderr
+        assert "CHROME KEYCHAIN: web/chrome.mjs:2 " in out.stdout
+        assert out.stdout.count("CHROME KEYCHAIN:") == count
+
+
+def test_playwright_defaults_pass_and_dropping_them_does_not(run):
+    body = ("import { chromium } from 'playwright';\n"
+            "await chromium.launch({ args: ['--user-data-dir=/x'] });\n")
+    _write(run.repo, "e2e.mjs", body)
+    assert run("chrome").returncode == 0
+    _write(run.repo, "e2e.mjs",
+           body + "await chromium.launch({ ignoreDefaultArgs: true });\n")
+    out = run("chrome")
+    assert out.returncode == 1 and "e2e.mjs:3" in out.stdout
+
+
+@pytest.mark.parametrize("name, text", [
+    ("real.py", "# real-keychain: reads the saved password under test\n"
+                f"exe = '{_CHROME}'\nargs = ['--headless']\n"),
+    ("fox.sh", "firefox --headless https://example.com\n"),
+    ("cookies.py", "BROWSER = 'chrome'  # for cookies\n"),
+])
+def test_launches_that_are_left_alone(run, name, text):
+    _write(run.repo, name, text)
+    out = run("chrome")
+    assert out.returncode == 0, out.stdout
+
+
+def test_a_marker_without_a_reason_is_still_a_finding(run):
+    _write(run.repo, "real.py", "# real-keychain:\nargs = ['chrome', '--headless']\n")
+    assert run("chrome").returncode == 1
+
+
+def test_chrome_needs_no_scratch_and_fails_open_outside_git(run, tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
+    _write(run.repo, "c.mjs", _launcher())
+    out = subprocess.run(["bash", str(GATE), "chrome"], cwd=run.repo, env=env,
+                         capture_output=True, text=True)
+    assert out.returncode == 1 and "c.mjs:2" in out.stdout
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _write(plain, "c.mjs", _launcher())
+    env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)
+    out = subprocess.run(["bash", str(GATE), "chrome"], cwd=plain, env=env,
+                         capture_output=True, text=True)
+    assert out.returncode == 0 and out.stdout == ""
+
+
+def test_nothing_the_pack_or_the_tools_ship_starts_chrome_without_the_flags():
+    env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
+    out = subprocess.run(
+        ["bash", str(GATE), "chrome", "host/dark_army_menubar/agent_pack", "tools"],
+        cwd=ROOT, env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_the_sweep_catches_the_measuring_script_without_its_flags(run):
+    source = (_PACK / "template/.claude/skills/taste/taste_measure.py").read_text()
+    line = '             "--use-mock-keychain", "--password-store=basic",\n'
+    assert line in source
+    _write(run.repo, "taste_measure.py", source.replace(line, ""))
+    out = run("chrome")
+    assert out.returncode == 1 and "taste_measure.py:" in out.stdout
+
+
+def test_the_marker_search_stays_quick_on_a_huge_file(run):
+    """One line full of `//` and a long run of blank lines: a marker regex that
+    rescans from every opener takes minutes here."""
+    urls = "// http://a.example/b " * 22000
+    _write(run.repo, "big.js", urls + "real-keychain: */\n" + "\n" * 200000
+           + "spawn('chrome', ['--headless']);\n")
+    _write(run.repo, "blank.js", "\n" * 200000)
+    assert (run.repo / "big.js").stat().st_size < 1 << 20
+    out = subprocess.run(["bash", str(GATE), "chrome"], cwd=run.repo,
+                         capture_output=True, text=True, timeout=30)
+    assert out.returncode == 1 and "big.js:200002 " in out.stdout, out.stdout
+
+
+def test_a_project_file_shadowing_the_stdlib_does_not_refuse(run):
+    _write(run.repo, "selectors.py", "raise ImportError(1)\n")
+    out = run("run", "pytest", "1", "--", "true")
+    assert out.returncode == 0, out.stdout + out.stderr
+    _write(run.repo, "c.mjs", _launcher())
+    found = run("chrome")
+    assert found.returncode == 1 and "CHROME KEYCHAIN: c.mjs:2 " in found.stdout
+
+
+# --- a run the simulator's own home screen spoiled ----------------------------
+
+
+def _ips(folder: Path, proc: str, bundle: str, udid: str) -> None:
+    folder.mkdir(exist_ok=True)
+    (folder / f"{proc}-2026-12-22-083000.ips").write_text(
+        json.dumps({"app_name": proc}) + "\n" + json.dumps({
+            "procName": proc, "bundleInfo": {"CFBundleIdentifier": bundle},
+            "coalitionName": f"com.apple.CoreSimulator.SimDevice.{udid}"}))
+
+
+@pytest.fixture
+def sim_run(run, tmp_path):
+    """A red command naming iPhone 16, leaving the reports of `reports`."""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    devices = tmp_path / "devices.json"
+    devices.write_text(json.dumps({"devices": {
+        "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+            {"name": "iPhone 16", "udid": "UDID-16", "state": "Booted"},
+            {"name": "iPhone 17", "udid": "UDID-17", "state": "Booted"}]}}))
+    (stubs / "xcrun").write_text(f"#!/bin/sh\ncat '{devices}'\n")
+    (stubs / "xcrun").chmod(0o755)
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    env = {"PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+           "DARK_ARMY_SIMULATOR_LOCK_DIR": str(tmp_path / "sim-locks")}
+
+    def _go(said: str = "", code: int = 1):
+        script = (': xcodebuild test -destination "platform=iOS Simulator,name=iPhone 16"\n'
+                  f'mkdir -p "$DARK_ARMY_CRASH_DIR"; cp {reports}/*.ips "$DARK_ARMY_CRASH_DIR"/ 2>/dev/null\n'
+                  f'echo "{said}"; exit {code}')
+        return run("run", "ios_test_gate", "1", "--", "bash", "-c", script, env=env)
+
+    return _go, reports, run.scratch
+
+
+def test_a_simulator_crash_is_not_an_attempt_the_first_time(sim_run):
+    go, reports, scratch = sim_run
+    _ips(reports, "SpringBoard", "com.apple.springboard", "UDID-16")
+    done = go()
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED: Apple's home screen on iPhone 16 crashed" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists()
+    assert go().returncode == 1 and len(_rows(scratch)) == 1
+
+
+@pytest.mark.parametrize("beside", ["our-app", "another-device", "unreadable"])
+def test_a_simulator_crash_beside_anything_else_is_counted(sim_run, beside):
+    go, reports, scratch = sim_run
+    udid = "UDID-17" if beside == "another-device" else "UDID-16"
+    _ips(reports, "SpringBoard", "com.apple.springboard", udid)
+    if beside == "our-app":
+        _ips(reports, "MyApp", "com.example.app", "UDID-16")
+    elif beside == "unreadable":
+        (reports / "MyApp-2026-12-22-083001.ips").write_text("{")
+    done = go()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert len(_rows(scratch)) == 1
+
+
+def test_a_simulator_crash_leaves_a_green_run_green(sim_run):
+    go, reports, scratch = sim_run
+    _ips(reports, "SpringBoard", "com.apple.springboard", "UDID-16")
+    done = go(code=0)
+    assert done.returncode == 0 and "SIMULATOR CRASHED" not in done.stdout, done.stdout
+    assert "CRASH REPORT: SpringBoard" in done.stdout
+
+
+def test_a_simulator_crash_is_asked_of_the_retried_iphone(sim_run):
+    go, reports, scratch = sim_run
+    _ips(reports, "SpringBoard", "com.apple.springboard", "UDID-17")
+    done = go(said="suite lock: trying once more on iPhone 17 instead of iPhone 16")
+    assert done.returncode == 75, done.stdout + done.stderr
+
+
+def test_a_simulator_crash_from_before_this_runs_turn_is_not_its_own(run, sim_run):
+    """The report lands while another run still holds the iPhone."""
+    go, reports, scratch = sim_run
+    locks = reports.parent / "sim-locks"
+    locks.mkdir()
+    held = open(locks / "simulator-iphone-16.lock", "a+")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    log = scratch / "gate-ios_test_gate-d1-a0.log"
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            waiting = pool.submit(go)
+            deadline = time.time() + 30
+            while not (log.exists() and "waiting for another run" in log.read_text()):
+                assert time.time() < deadline, "the run never waited for the iPhone"
+                time.sleep(0.05)
+            _ips(scratch / "crashes", "SpringBoard", "com.apple.springboard", "UDID-16")
+            time.sleep(1.1)
+        finally:
+            held.close()
+        done = waiting.result()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout and "CRASH REPORT" not in done.stdout

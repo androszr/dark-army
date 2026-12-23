@@ -425,7 +425,7 @@ def test_a_ready_merge_needs_an_unmerged_done_branch(
     d, _store = daemon
     _as_bob(d, monkeypatch)
     _board(d, card)
-    ok, _ = d.chief_queue_file("bob", "Merge it?", ready="merge", card_id="m")
+    ok, _ = d.chief_queue_file("bob", "Merge it?", ready="merge", persons_word="show me first", card_id="m")
     assert ok is accepted
 
 
@@ -434,13 +434,13 @@ async def test_a_ready_merge_asks_again_for_a_new_tip(daemon, monkeypatch):
     d, _store = daemon
     _as_bob(d, monkeypatch)
     _board(d, _card("m", "done", worktree_branch="b"))
-    ok, ident = d.chief_queue_file("bob", "Merge?", ready="merge",
+    ok, ident = d.chief_queue_file("bob", "Merge?", ready="merge", persons_word="show me first",
                                    card_id="m", tip="aaa")
     assert ok
     d.chief_ask_dismiss(ident)
-    assert not d.chief_queue_file("bob", "Merge?", ready="merge",
+    assert not d.chief_queue_file("bob", "Merge?", ready="merge", persons_word="show me first",
                                   card_id="m", tip="aaa")[0]
-    assert d.chief_queue_file("bob", "Merge?", ready="merge",
+    assert d.chief_queue_file("bob", "Merge?", ready="merge", persons_word="show me first",
                               card_id="m", tip="bbb")[0]
 
 
@@ -451,7 +451,7 @@ async def test_a_ready_item_leaves_by_itself(daemon, monkeypatch):
     _as_bob(d, monkeypatch)
     _board(d, _card("a"), _card("m", "done", worktree_branch="b"))
     assert d.chief_queue_file("bob", "Start?", ready="plan", card_id="a")[0]
-    assert d.chief_queue_file("bob", "Merge?", ready="merge", card_id="m")[0]
+    assert d.chief_queue_file("bob", "Merge?", ready="merge", persons_word="show me first", card_id="m")[0]
     state = d._chief_state()
     await d._queue_ready_sweep(state)
     assert len(state["open_asks"]) == 2
@@ -468,7 +468,7 @@ async def test_the_ready_sweep_waits_for_a_board_and_reads_the_store(
     d, store = daemon
     _as_bob(d, monkeypatch)
     _board(d, _card("m", "done", worktree_branch="b"))
-    assert d.chief_queue_file("bob", "Merge?", ready="merge", card_id="m")[0]
+    assert d.chief_queue_file("bob", "Merge?", ready="merge", persons_word="show me first", card_id="m")[0]
     state = d._chief_state()
     d._board_state = {}
     await d._queue_ready_sweep(state)
@@ -489,7 +489,7 @@ async def test_a_board_that_cannot_be_read_keeps_a_ready_item(
     d, store = daemon
     _as_bob(d, monkeypatch)
     _board(d, _card("m", "done", worktree_branch="b"))
-    assert d.chief_queue_file("bob", "Merge?", ready="merge", card_id="m")[0]
+    assert d.chief_queue_file("bob", "Merge?", ready="merge", persons_word="show me first", card_id="m")[0]
     state = d._chief_state()
 
     def broken(cid):
@@ -535,6 +535,7 @@ async def test_the_channel_request_files_a_ready_card(daemon, monkeypatch):
     d._channels[1] = {"secret": "s3"}
     reply = await d._handle_chief_queue_request(
         {"port": 1, "secret": "s3", "question": "Merge?", "ready": "merge",
+         "persons_word": "show me first",
          "card_id": "m"})
     assert reply["ok"], reply
     assert "merge:m@t1" in d._chief_state()["ready_asked"]
@@ -806,7 +807,7 @@ async def test_a_tab_is_clearing_while_the_clear_is_typed(
     monkeypatch.setattr(d, "_delegate_has_history", lambda sid: True)
     seen = []
 
-    async def wrap(sid):
+    async def wrap(sid, still=None):
         seen.append(d._asker_clearing("main"))
         return False, "no"
 

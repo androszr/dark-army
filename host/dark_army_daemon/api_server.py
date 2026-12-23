@@ -69,7 +69,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                lan_hosts, limits, live_activity, manual_check, merges,
                maintenance, mission, phone_analytics, procedure_check,
                refusals, relay,
-               scout_index, srp,
+               scout_index, session_io, srp,
                steering,
                terminal_stream,
                vtgrid,
@@ -766,6 +766,7 @@ class _Request:
 
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
+BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
 
 
 class _PayloadOnly:
@@ -5399,6 +5400,13 @@ class ApiServer:
         "magpie_ask",
     )
 
+    #: Actions that type into, or answer a dialog of, one session. The bot is
+    #: refused these on the Chief Agent's session alone: `/waiting` reads what
+    #: reaches that terminal as the person's own words.
+    BOT_NEVER_INTO_CHIEF = frozenset({
+        "reply", "terminal_input", "answer_question", "answer_questions",
+        "permission_verdict", "wrap_up", "low_priority", "board_message"})
+
     #: Verbs the paired bot never reaches, whatever its Write grant says. It
     #: inherits `REMOTE_ACTIONS` and `LAN_ACTIONS` for the rest, but accepting
     #: an outcome or asking for a revision is a person's decision, and an
@@ -5495,14 +5503,20 @@ class ApiServer:
         phone that *sent* it, never one the payload names, and the bot must
         be refused by who it is when it aims at its own grants.
         """
-        if device_id and action in self.BOT_NEVER_ACTIONS \
-                and devices.is_bot(device_id):
+        refused = ""
+        if device_id and devices.is_bot(device_id):
+            if action in self.BOT_NEVER_ACTIONS:
+                refused = BOT_NEVER_REFUSAL
+            elif (action in self.BOT_NEVER_INTO_CHIEF
+                    and self._daemon.chief_input_target(payload)):
+                refused = BOT_CHIEF_REFUSAL
+        if refused:
             # Judged by the verified sender, never a payload name, the way
             # `set_bot_access` refuses the bot itself: a Write grant lets the
             # bot move the board and talk to sessions, never decide an
             # outcome and never start card-less work.
             return 403, "application/json", json.dumps(
-                {"error": BOT_NEVER_REFUSAL, "detail": BOT_NEVER_REFUSAL}
+                {"error": refused, "detail": refused}
             ).encode()
         if (action == "mission_tab_open" and device_id
                 and devices.is_bot(device_id)):
@@ -8850,6 +8864,17 @@ class ApiServer:
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 
+    #: Refusals after which the words may sit unsent on the input line.
+    _LEFT_ON_THE_LINE = (session_io.PTY_BUSY_REFUSAL,
+                         session_io.PTY_TYPED_NOT_SENT_REFUSAL)
+
+    def _person_typed(self, session_id: str, data) -> None:
+        """A send from one of the person's own doors, accepted or left on the
+        line unsent: the tab is theirs (`LeadFreshMixin.note_person_typed`)."""
+        note = getattr(self._daemon, "note_person_typed", None)
+        if note is not None:
+            note(session_id, data)
+
     async def _terminal_input(self, session_id: str, text: str, *,
                               from_phone: bool, raw: bool = False,
                               data: Optional[bytes] = None):
@@ -8860,8 +8885,16 @@ class ApiServer:
         are the panel's native terminal; the phone stays line-oriented."""
         ok, detail = await self._daemon.terminal_input(
             session_id, text, from_phone=from_phone, raw=raw, data=data)
+        if ok or detail in self._LEFT_ON_THE_LINE:
+            self._person_typed(session_id, data if data is not None
+                               else text if raw else f"{text}\r")
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
+
+    def _lead_watch(self, handle: str, by: int) -> None:
+        watch = getattr(self._daemon, "lead_watch", None)
+        if watch is not None:
+            watch(handle, by)
 
     async def _serve_terminal_stream(self, request: _Request, reader, writer) -> None:
         """The loopback stream route (`GET`, `?session=<id>`): a 409 in
@@ -8891,6 +8924,8 @@ class ApiServer:
         await writer.drain()
         daemon = self._daemon
         self._stream_writers.add(writer)
+        # No `lead_watch` here: the panel keeps this stream open while it is
+        # hidden. A visible pane is seen by its focus heartbeat.
         try:
             await terminal_stream.serve(
                 daemon._pty, handle, paint, exited, reader, writer,
@@ -8973,6 +9008,7 @@ class ApiServer:
         # leave this writer in `_lan_streams` for ever, spending one of the
         # device's `MAX_LAN_STREAMS_PER_DEVICE` places on a dead socket until
         # the daemon restarts.
+        watched = False
         try:
             writer.write((
                 "HTTP/1.1 200 OK\r\n"
@@ -8986,6 +9022,8 @@ class ApiServer:
             self._stream_writers.add(writer)
             logger.info("terminal stream for %s opened by device %s",
                         session_id[:12], device_id)
+            self._lead_watch(handle, 1)
+            watched = True
             await terminal_stream.serve(
                 daemon._pty, handle, paint, exited, reader, writer,
                 on_input=self._lan_stream_input(device_id, handle),
@@ -8995,6 +9033,8 @@ class ApiServer:
                 up_frames_per_minute=(
                     terminal_stream.STREAM_MAX_UP_FRAMES_PER_MINUTE))
         finally:
+            if watched:
+                self._lead_watch(handle, -1)
             self._stream_writers.discard(writer)
             rest = [w for w in self._lan_streams.get(device_id, [])
                     if w is not writer]
@@ -9012,6 +9052,9 @@ class ApiServer:
             refusal = self._bot_refusal(device_id, "write")
             if refusal:
                 return False, refusal
+            if devices.is_bot(device_id) and self._daemon.chief_owns(
+                    handle=handle):
+                return False, BOT_CHIEF_REFUSAL
             return self._daemon.terminal_stream_input(handle, blob)
         return on_input
 
@@ -9346,6 +9389,8 @@ class ApiServer:
         note = getattr(self._daemon, "note_person_reply", None)
         if ok and note is not None:
             note(session_id)
+        if ok or detail in self._LEFT_ON_THE_LINE:
+            self._person_typed(session_id, f"{text}\r")
         body = json.dumps({"ok": ok, "detail": detail}).encode()
         return (200 if ok else 409), "application/json", body
 

@@ -145,8 +145,6 @@ struct LookRoundButton: View {
 /// fades outside it; under the bottom bar it is a soft fade, for the glass to
 /// lie over.
 private struct LookFade: View {
-    static let tail: CGFloat = 24
-
     let fromTop: Bool
     @Environment(\.self) private var environment
 
@@ -160,8 +158,8 @@ private struct LookFade: View {
                     .overlay(alignment: .bottom) {
                         LinearGradient(colors: [canvas, canvas.opacity(0)],
                                        startPoint: .top, endPoint: .bottom)
-                            .frame(height: Self.tail)
-                            .offset(y: Self.tail)
+                            .frame(height: LookTopBar.fadeTail)
+                            .offset(y: LookTopBar.fadeTail)
                     }
             } else {
                 LinearGradient(stops: [.init(color: canvas, location: 0),
@@ -178,6 +176,9 @@ private struct LookFade: View {
 
 struct LookTopBar: View {
     static let verticalPadding: CGFloat = 4
+    /// How far the fade hangs under the bar. The page starts that far down
+    /// (`lookBars`), so the fade never lies on its first line.
+    static let fadeTail: CGFloat = Look.Size.gap
 
     private let lead: LookTopLead
     private let title: String?
@@ -395,11 +396,19 @@ extension View {
                                            @ViewBuilder bottom: () -> Bottom) -> some View {
         let topBar = top()
         let bottomBar = bottom()
-        return safeAreaInset(edge: .top, spacing: 0) {
+        let topped = safeAreaInset(edge: .top, spacing: LookTopBar.fadeTail) {
             topBar.background(LookFade(fromTop: true))
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar.background(LookFade(fromTop: false))
+        // No bottom bar, no bottom fade: an empty inset lays the fade over
+        // the whole page.
+        return Group {
+            if Bottom.self == EmptyView.self {
+                topped
+            } else {
+                topped.safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomBar.background(LookFade(fromTop: false))
+                }
+            }
         }
     }
 }

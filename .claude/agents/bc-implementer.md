@@ -70,14 +70,14 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    criteria to pass — otherwise list it under `Follow-ups` in your report.
 5. Read the ledger, then run the gates in the order `## Gates` states. On
    failure, fix and re-run. **Three attempts per
-   gate per dispatch** (attempt 0, 1 and 2), a run red only on PRE-EXISTING ids
-   **not counted** (two a gate); on the third failure report
-   `STATUS: partial` with the exact failing ids and **never start a fourth**.
-   **The same test id red on two consecutive attempts stops at once** with the
-   same report — do not relabel a retry as a new phase to reset the count. A
-   failure in a file the delta did not touch goes through the PRE-EXISTING
-   check in `## Gates` before it is treated as yours. `gate.sh` prints
-   `OPERATOR` and spends no attempt on a missing pytest; fix cwd/argv.
+   gate per dispatch** (attempt 0, 1 and 2; a green targeted or touched run, or
+   one red only on PRE-EXISTING ids, is not counted); on the third failure
+   report `STATUS: partial` with the failing ids and **never start a fourth**.
+   The same ids red on two consecutive attempts (`gate.sh` exit 4) stop it the
+   same way. **After either stop, with the fix written, start the gate once
+   more**: the helper decides whether that is its one confirming run, and a red
+   one ends it. A red file the delta did not touch takes the PRE-EXISTING check
+   first. On `OPERATOR` (no attempt spent) fix cwd/argv.
 
 ## Delegating big reads and boilerplate
 
@@ -105,6 +105,10 @@ is evidence for you, never for the verifier, which runs its own gates.
 
 ## Gates
 
+After editing `CLAUDE.md`, `AGENTS.md`, a brief, a skill reference or a
+`docs/context-*.md`, and after a merge of main, run `python3
+tools/ship_efficiency.py inventory --root . --check` before any test.
+
 Run the ones your diff reaches, and say which you skipped and why. **In this
 order**: the targeted tests first, then byte-compile, panel and
 bundle as the diff reaches them, and the touched run (`pytest-touched`) last. The
@@ -118,7 +122,7 @@ name in brackets is the row's `gate` value in the ledger.
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
 | Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
-| Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-touched`; never otherwise — a `PHONE: later` is reported as `phone — later (final run)`, a `PHONE: skip` as `skipped — CI's phone job`. Boot first, outside the queue (`xcrun simctl bootstatus '<that iPhone>' -b`, never shut it down); `gate.sh run` then takes the suite lock. The destination is `name=` only, never `id=` (refused before building, not an attempt). The verifier proves the run with `gate.sh reuse phone`, so a later edit or a narrowed command builds again; `-only-testing` while fixing is no licence for extra full runs |
+| Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-touched`; never otherwise — a `PHONE: later` is reported as `phone — later (final run)`, a `PHONE: skip` as `skipped — CI's phone job`. The iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`; never boot or shut one down (the helper starts it once and leaves it on); `gate.sh run` takes the suite lock. Targeted runs while fixing: `python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- sh -c '<the command with -only-testing:…>'`. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter. The destination is `name=` only, never `id=` (refused before building, not an attempt). The verifier proves the run with `gate.sh reuse phone`, so a later edit or a narrowed command builds again; `-only-testing` while fixing is no licence for extra full runs |
 
 In a card worktree with no `host/.venv`, `gate.sh run` borrows the main checkout's;
 elsewhere `.venv/bin/` means the folder `gate.sh venv` prints.
@@ -131,8 +135,8 @@ still require the strict tagged, clean version gate.
 .claude/skills/buildidea/gate.sh run <gate> <dispatch> -- <the command>` runs the
 command from the cwd you are in, writes the log under `$SCRATCH`, appends the
 ledger row with the delta digest, refuses to run a gate whose budget is spent
-(exit 3) and stops on the same ids red twice running (exit 4) — both mean
-report `STATUS: partial` now. Never write a ledger row by hand. `gate.sh run` takes
+(exit 3) and stops on the same ids red twice running (exit 4): report
+`STATUS: partial`, unless *Method* step 5's confirming run applies. Never write a ledger row by hand. `gate.sh run` takes
 the suite lock itself for `pytest-full`, `swift` and `phone`; give those calls the tool's
 longest timeout, since a wait counts against it. It runs every gate at low
 priority through `low-priority.sh`; `SHIP_PRIORITY=normal` is the person's
@@ -196,7 +200,7 @@ next attempt. A row carries exactly:
 
 - `gate` — one of `pytest-targeted`, `pytest-touched`, `pytest-full`, `compileall`, `swift`,
   `bundle`, `phone`
-- `attempt` — integer; `0`, `1`, `2`
+- `attempt` — integer, the runs before this one
 - `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
   error line; a PRE-EXISTING id is excluded
 - `all_failing_ids` — every id named
@@ -206,7 +210,7 @@ next attempt. A row carries exactly:
 - `dispatch` — from the input
 
 The budget is **three attempts per gate per dispatch** (`pytest-full` has
-two). The count is per dispatch: a re-dispatch starts at attempt 0 again, and
+two, and no confirming run; a confirming row carries `confirm`). Per dispatch: a re-dispatch starts at attempt 0 again, and
 the orchestrator's dispatch rows bound how many of those there are.
 
 ## Hard rules

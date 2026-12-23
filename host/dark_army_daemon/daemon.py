@@ -148,7 +148,11 @@ from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
 from .daemon_chief import ChiefMixin
 from .daemon_lead_permission import LeadPermissionMixin
+from .daemon_lead_fresh import TIMER_TOOLS, LeadFreshMixin
+from .daemon_rules import RulesMixin
 from .daemon_chief_cancel import ChiefCancelMixin
+from .daemon_chief_waiting import ChiefWaitingMixin
+from .daemon_chief_waits import ChiefWaitsMixin
 from .daemon_speed_up import SpeedUpMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
@@ -156,6 +160,7 @@ from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_loops import LoopsMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
+from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_goal_thread import GoalThreadMixin
@@ -1183,7 +1188,8 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
     the sentence must not promise Dark Army will start it.
 
     The position is the card's place in the drain's own ordering
-    (`board_queue.queue_key`), never a second count: a number the drain will
+    (`board_queue.line_order`, the number the Queue column draws), never a
+    second count: a number the drain will
     not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
     words run out exactly where the queue does; the numeric tail beyond that
     is defensive rather than expected.
@@ -1239,6 +1245,25 @@ def _dependency_reason(titles, autostart: bool, merge_titles=()) -> str:
         parts.append(f"{_quoted_titles(merges)} {verb} merged into main "
                      f"(press Review & merge on {which})")
     return f"{head} once " + " and ".join(parts)
+
+
+def _queue_wait_line(entries) -> str:
+    """Why a queued card cannot start, as its line in the Queue column says it.
+
+    `entries` are the card's unmet dependencies: the first one is named, with
+    "to be merged" where only its merge is missing, and the rest counted. None
+    means a scout the usage limit holds, the one other thing that does.
+    """
+    unmet = list(entries or ())
+    if not unmet:
+        return "Waits until usage is back under the limit"
+    first = unmet[0]
+    line = f"Waits for {_quoted_titles([first.get('title')])}"
+    if first.get("word") == board_queue.MERGE_PENDING_WORD:
+        line += " to be merged"
+    if len(unmet) > 1:
+        line += f" and {len(unmet) - 1} more"
+    return line
 
 
 def _dependency_line(entries) -> str:
@@ -1656,6 +1681,12 @@ CHANNEL_MESSAGE_TYPES = (
     # The Chief Agent cancels a card at the person's word
     # (`ChiefCancelMixin`, `docs/chief-agent.md`).
     "chief_cancel_request",
+    # The Chief Agent changes what a card waits on, at the person's word
+    # (`ChiefWaitsMixin`, `docs/chief-agent.md`).
+    "chief_waits_request",
+    # The Chief Agent's /waiting: the queue listed in his chat and the
+    # person's typed reply to it (`ChiefWaitingMixin`).
+    "chief_waiting_request",
     # Every other press Lead Agents may make on a Chief Agent hand-off
     # (`HandoffVerbsMixin.handoff_action`).
     "handoff_action_request",
@@ -2076,12 +2107,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
-                MergeTripMixin, GoalThreadMixin, LoopsMixin,
+                MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
-                ChiefCancelMixin, LeadPermissionMixin,
+                ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
+                LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
-                StandingRebuildMixin):
+                StandingRebuildMixin, RulesMixin,
+                ChiefWaitsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2815,6 +2848,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # runs again once it has gone. Replaced, never mutated; saved and
         # taken back on start like `_review_merge_pending`.
         self._card_press_waiting: dict = {}
+        # Side-by-side Review & merge (`daemon_merge_lanes`).
+        self._init_merge_lanes()
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
         # The once-a-minute look at whether a branch a queued card waits on
@@ -3260,6 +3295,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         prompts = self._prompts_by_session()
         notified = [n["session_id"] for n in self._notification_snapshot()]
         cards = (self._board_state or {}).get("cards")
+        projects = (self._board_state or {}).get("projects") or ()
         acks = self.inbox_snapshot()["acks"]
         diary = getattr(self, "_event_log", None)
         if diary is None:
@@ -3271,12 +3307,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
         skip = (mission_sid,) if mission_sid else ()
         awake = getattr(self, "chief_queue_awake", None)
+        chief_alive = getattr(self, "_chief_session_id", None)
         return bearings.compose(
+            chief_on=bool(chief_alive and chief_alive()),
             queue=awake() if awake else (),
             snapshot=snapshot,
             prompts=prompts,
             notified=notified,
             cards=cards,
+            projects=projects,
             acks=acks,
             events=events,
             diary_available=diary_available,
@@ -3766,6 +3805,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "chief_start_request", "chief_delegate_request",
                         "chief_review_request", "chief_done_request",
                         "chief_queue_request", "chief_cancel_request",
+                        "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
@@ -3864,8 +3904,12 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_done_request(msg)
         if msg.get("type") == "chief_cancel_request":
             return await self._handle_chief_cancel_request(msg)
+        if msg.get("type") == "chief_waits_request":
+            return await self._handle_chief_waits_request(msg)
         if msg.get("type") == "chief_queue_request":
             return await self._handle_chief_queue_request(msg)
+        if msg.get("type") == "chief_waiting_request":
+            return await self._handle_chief_waiting_request(msg)
         if msg.get("type") == "speed_up_request":
             return await self._handle_speed_up_request(msg)
         if msg.get("type") == "handoff_action_request":
@@ -4311,6 +4355,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         self._track_pending_question(event, session_id, msg)
         self._note_fleet_call(event, hook, session_id, msg.get("tool_name", ""))
+        if (event == "tool_use" and msg.get("tool_name") in TIMER_TOOLS
+                and not msg.get("agent_id")):
+            self._lead_timer_set(session_id)
 
         # A SessionStart on a pid that a fresh session already holds is that
         # process's `/clear`, and the earlier session is over.
@@ -4329,6 +4376,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 session_id, dedup_pid,
                 "" if msg.get("provider") == "grok"
                 else str(msg.get("origin") or ""))
+            # A Chief, Lead or Support chat cleared on old rules gets a new
+            # one (`daemon_rules`).
+            if msg.get("source") == "clear":
+                self._rules_after_clear(session_id, dedup_pid)
 
         # State transitions are recorded by diffing around this one call rather
         # than from inside _enter_state: several branches below assign `state`
@@ -5638,7 +5689,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     session_id[:12], where, len(text))
         return True, ""
 
-    async def wrap_up_session(self, session_id: str) -> tuple[bool, str]:
+    async def wrap_up_session(self, session_id: str,
+                              still=None) -> tuple[bool, str]:
         """Acknowledge a finished turn and clear the session for the next one.
 
         Two acts, in this order and only together: `/clear` is typed onto the
@@ -5670,10 +5722,19 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         Retire carry. The board's Done leg no longer clears, it closes
         (`_wrap_up_for_done`).
         """
-        return await self._steer("wrap_up", session_id, {})
+        if still is None:
+            return await self._steer("wrap_up", session_id, {})
+        # `still` is a question only this process can ask, so the entry is
+        # memory-only and asked again at its turn in the lane.
+        return await self._steer(
+            "wrap_up", session_id, {},
+            work=lambda: self._wrap_up_session_now(session_id, still))
 
-    async def _wrap_up_session_now(self, session_id: str) -> tuple[bool, str]:
+    async def _wrap_up_session_now(self, session_id: str,
+                                   still=None) -> tuple[bool, str]:
         """The body of `wrap_up_session`, run in the session's steering lane at its turn."""
+        if still is not None and not still():
+            return False, "That tab has something to do now."
         if (self._session_provider(session_id) == "grok"
                 or session_id in self._grok_records):
             return False, GROK_WRAP_UP_REFUSAL
@@ -5695,7 +5756,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + WRAP_UP_COMMAND,
-            still_clear=lambda: session_id not in self._prompts_by_session())
+            still_clear=lambda: (session_id not in self._prompts_by_session()
+                                 and (still is None or still())))
         if not (result and result.get("sent")):
             return False, _typed_nothing_refusal(result) or NO_TYPING_WINDOW_REFUSAL
 
@@ -12481,9 +12543,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if transcript:
             try:
                 request = first_user_prompt(
-                    transcript, skip_prefixes=mission.OPENING_PROMPTS)
+                    transcript, skip_prefixes=(*mission.OPENING_PROMPTS,
+                                               chief.HANDOVER_HEAD))
             except Exception:                       # a transcript we cannot read
                 request = ""
+        if request.startswith(f"From {chief.PERSONA}, the Chief Agent"):
+            # The job, not the standing words around it.
+            request = chief.delegation_body(request)
         if request:
             self._short_title_sids.add(sid)
             self._consider_title(sid, transcript, stub, request=request)
@@ -13062,6 +13128,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         pane restating anything. Applied on the loop: the pty is the loop's.
         """
         before = self._panel_focused_sessions()
+        for seen in before:
+            self._lead_note_look(seen)
         self._panel_terminal_sid = str(session_id or "")
         self._panel_terminal_at = time.time()
         sid = self._panel_terminal_sid
@@ -13410,6 +13478,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if not sid:
             return {"available": False,
                     "reason": conversation.UNKNOWN_SESSION_REFUSAL}
+        # A conversation somebody is reading keeps a Lead open.
+        look = getattr(self, "_lead_note_look", None)
+        if look is not None:
+            look(sid)
         sidechain = False
         if agent:
             if not re.fullmatch(conversation.AGENT_ID_RE, agent):
@@ -13431,13 +13503,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return {"available": False, "provider": provider,
                         "reason": conversation.NO_HELPER_REASON}
             path, sidechain = str(helper), True
-        shape = context = None
+        shape = context = namer = None
         if not sidechain:
             context = self._chat_card_context(sid)
             shape = functools.partial(chat_cards.shape_of, context=context)
+            namer = self._chat_namer(sid, getattr(context, "fresh", []))
         loop = asyncio.get_running_loop()
         read = functools.partial(self._conversations.page, provider, path,
-                                 since, key, sidechain=sidechain, shape=shape)
+                                 since, key, sidechain=sidechain, shape=shape,
+                                 namer=namer)
         if getattr(context, "work", False):
             # The work card: the facts are read here, on the loop; composing
             # them rides the page's own executor hop (`daemon_work.py`).
@@ -13462,6 +13536,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         context = chat_cards.Context(reply=self._conversations.reply_containing)
         try:
             context.names = self._chat_card_names(context.fresh)
+            context.cards_of = self._chat_cards_of(context.fresh)
             context.cards = [
                 {"id": c.get("id"), "title": c.get("title"),
                  "project": c.get("project")} for c in self._board_cards()]
@@ -13555,6 +13630,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         term = self._pty.get(handle) if handle else None
         if term is None:
             return empty
+        self._lead_note_look(session_id)
         if resize and cols and rows:
             self._pty.resize(handle, int(cols), int(rows))
         resized_for_phone = False
@@ -13738,6 +13814,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         """An `I` frame. Desk rules: see `_terminal_raw_input`. Written at
         once on an idle terminal; behind a queued line it waits its turn in
         the terminal's lane (`docs/steering-queue.md`)."""
+        self.note_person_typed(handle=handle, data=blob)
         return self._steer_raw(
             "pty:" + handle, lambda: self._terminal_raw_input(handle, blob))
 
@@ -14876,6 +14953,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         banner (`on_alerts`, the whole batch at once) and the phone leg.
         `_deliver_alerts` hands it the drain; `_raise_access_alert` its own
         row alone, leaving `_undelivered` untouched."""
+        pending = self._named_alerts(pending)
         observers = self._observers_implementing("on_alerts")
         if observers:
             self._notify_observers("on_alerts", pending)

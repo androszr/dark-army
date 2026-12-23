@@ -78,6 +78,7 @@ DIARY_EVENTS = {
     "access_burst": "access_alert_raised",
     "card_merged": "card_merged",
     "card_merge_blocked": "card_merge_blocked",
+    "card_merge_check": "merge_check_ran",
     "card_review_verdict": "card_review_finished",
     "card_cleanup_filed": "cleanup_card_filed",
     "card_cleanup_skipped": "cleanup_card_skipped",
@@ -108,6 +109,7 @@ DIARY_EVENTS = {
     "chief_card_reviewed": "chief_card_reviewed",
     "chief_card_done": "chief_card_done",
     "chief_card_cancelled": "chief_card_cancelled",
+    "chief_waits_changed": "chief_waits_changed",
     "chief_delegated": "chief_delegated",
     "chief_briefing_sent": "chief_briefing_sent",
     # A Lead Agents hand-off press: the verb sends this itself, with its
@@ -159,6 +161,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "woken", "told", "unmatched", "capped", "poster", "running",
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
     "backend", "models", "source", "mirror", "assumed", "restart",
+    "beside", "rounds", "ready_seconds", "review_seconds",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
@@ -168,6 +171,7 @@ _REFUSAL_REASONS = (
     ("sessions are already", "machine_busy"),
     ("already starting", "project_busy"),
     ("still preparing", "worktree_preparing"),
+    ("close it, then start the card again", "folder_occupied"),
     ("which assistant", "no_tool"),
     ("not installed", "not_installed"),
     ("effort", "effort"),
@@ -210,7 +214,7 @@ def clean_props(props: Optional[dict]) -> dict:
 #: Diary kinds whose event their own verb sends, with properties the diary
 #: line does not carry; mapped above for the catalogue, never sent from here.
 SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled",
-                            "app_rebuilt"})
+                            "chief_waits_changed", "app_rebuilt"})
 
 
 def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:

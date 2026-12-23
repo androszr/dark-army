@@ -62,7 +62,7 @@ enum SettingsSearch {
              "toggle:set_chief_rebuilds",
              "send:regroup_epics", "info:epic-regroup":
             return "Board"
-        case "toggle:set_classic_look":
+        case "toggle:set_classic_look", "custom:new-look":
             return "Look"
         case "send:restart", "send:quit_app":
             return "This app"
