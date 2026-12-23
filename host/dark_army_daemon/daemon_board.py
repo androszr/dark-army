@@ -9684,12 +9684,13 @@ class BoardVerbsMixin:
                              exc_info=True)
             return True, tab_id
 
-    async def close_mission_tab(self, tab_id: str) -> tuple:
+    async def close_mission_tab(self, tab_id: str, still=None) -> tuple:
         """Close one extra Lead Agents tab by its id. `(ok, detail)`.
         `end_mission`'s guards: the terminal at the recorded handle must
         still pass `_is_mission_terminal` at the moment it fires, and the
         record drops the tab only on a confirmed close. A tab whose terminal
-        is already gone is simply dropped."""
+        is already gone is simply dropped. `still` is asked under the lock,
+        right before the close: false closes nothing."""
         tab_id = str(tab_id or "")
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
@@ -9699,6 +9700,8 @@ class BoardVerbsMixin:
                 return False, MISSION_TAB_UNKNOWN_REFUSAL
             handle = str(entry.get("handle") or "")
             term = self._pty.get(handle) if handle else None
+            if still is not None and not still():
+                return False, "That tab has something to do now."
             if term is not None and not term.exited:
                 if not self._is_mission_terminal(term):
                     return False, MISSION_IDENTITY_REFUSAL

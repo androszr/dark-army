@@ -1261,7 +1261,7 @@ DELEGATE_TOOL = {
         "its answer, or its question for the person, comes back to you in a "
         "Dark Army briefing naming the tab by its name (Alpha, Bravo, "
         "Charlie, Delta). Give `tab` (that name, its id, or 'main') "
-        "to continue one conversation, uncleared — how you pass the "
+        "to reach that conversation — how you pass the "
         "person's answer back to a delegate that asked. A named tab that is "
         "busy holds the message in its line and gets it the moment it "
         "finishes, so send it now rather than later. Without `tab`, a Lead "
@@ -1306,6 +1306,13 @@ DELEGATE_TOOL = {
                 "description": "Only when this message carries the person's "
                                "answer: the queued question's first words. "
                                "That one question leaves the queue."},
+            "new_job": {
+                "type": "boolean",
+                "description": "true when the message starts a new job for "
+                               "the named tab: it starts a fresh conversation "
+                               "and keeps its cards. false for more of the "
+                               "same job, a follow-up or the person's answer. "
+                               "Without `tab` every message is a new job."},
             "cards": {"type": "array", "maxItems": 12,
                       "items": {"type": "string", "maxLength": 64},
                       "description": "The cards handed over: full ids, or "
@@ -1319,7 +1326,7 @@ DELEGATE_TOOL = {
                                         "hand-offs to that tab. Needs "
                                         "`tab`."},
         },
-        "required": ["target", "message", "cards"],
+        "required": ["target", "message", "cards", "new_job"],
     },
 }
 
@@ -3316,6 +3323,9 @@ class ChannelServer:
             "answers_question": " ".join(
                 str(args.get("answers_question") or "").split())[:600],
             "replaces": args.get("replaces") is True,
+            # Missing stays missing: the daemon reads it as a continuation.
+            "new_job": (args.get("new_job")
+                        if isinstance(args.get("new_job"), bool) else None),
         })
         if reply is None:
             return self._tool_result(
