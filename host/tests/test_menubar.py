@@ -4120,3 +4120,126 @@ def test_the_startup_feed_and_the_context_push_carry_the_three_keys():
     for key in ("launch_account_five_hour_percent",
                 "launch_account_seven_day_percent", "account_handoff_enabled"):
         assert f'"{key}"' in push
+
+
+# -- the Chief Agent's Rebuild & restart ------------------------------------
+
+class _StandingDaemon(_FakeDaemon):
+    def __init__(self):
+        super().__init__()
+        self.answers = []
+
+    def standing_build_done(self, ok, error=""):
+        self.answers.append(("build", ok, error))
+
+    def standing_restart_answer(self, answer, error=""):
+        self.answers.append(("restart", answer))
+
+
+class _DirectLoop:
+    def call_soon_threadsafe(self, fn, *args):
+        fn(*args)
+
+
+class _PidPanel(_RecordingPanel):
+    def pid(self):
+        return 4242
+
+
+def _standing_app(**state):
+    state.setdefault("_repo_root", Path("/repo"))
+    app = _context_app(_daemon=_StandingDaemon(), _loop=_DirectLoop(), **state)
+    app._panel = _PidPanel()
+    app._dictation_hold = None
+    return app
+
+
+def test_the_standing_calls_hop_to_the_main_thread(monkeypatch):
+    from dark_army_menubar import app as A
+    hops = []
+    monkeypatch.setattr(A, "callAfter", lambda fn, *a: hops.append((fn, a)))
+    app = _context_app()
+    app.on_standing_build()
+    app.on_standing_restart("abc")
+    assert hops == [(app._on_standing_build, ()),
+                    (app._on_standing_restart, ("abc",))]
+
+
+@pytest.mark.parametrize("front,idle,held,typing", [
+    (True, 3.0, False, True),
+    (True, None, False, True),
+    (True, 120.0, False, False),
+    (False, 0.0, False, False),
+    (False, 0.0, True, True),
+])
+def test_the_last_look_for_typing(monkeypatch, front, idle, held, typing):
+    from dark_army_menubar import app as A
+    app = _standing_app()
+    monkeypatch.setattr(app, "_panel_is_front", lambda: front)
+    monkeypatch.setattr(A.buzz_ledger, "mac_idle_seconds", lambda: idle)
+    app._dictation_hold = {"key_code": 1} if held else None
+    assert app._standing_person_is_typing() is typing
+
+
+def test_a_typing_person_keeps_the_app_running(monkeypatch):
+    app = _standing_app()
+    monkeypatch.setattr(app, "_standing_person_is_typing", lambda: True)
+    app._on_standing_restart("abc")
+    assert app._daemon.answers == [("restart", "typing")]
+    assert app._rebuilding is False
+
+
+def test_a_standing_build_installs_nothing_and_answers(monkeypatch):
+    from dark_army_menubar import app as A
+    app = _standing_app()
+    calls = []
+    monkeypatch.setattr(A.dev_build, "build_held", lambda root: (
+        calls.append("held"),
+        A.subprocess.CompletedProcess([], 0, "", ""))[1])
+    monkeypatch.setattr(A.dev_build, "install_built",
+                        lambda *a: calls.append("install"))
+    monkeypatch.setattr(A, "callAfter", lambda fn, *a: fn(*a))
+
+    class _Now:
+        def __init__(self, target, daemon=False):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(A.threading, "Thread", _Now)
+    app._on_standing_build()
+    assert calls == ["held"]
+    assert app._daemon.answers == [("build", True, "")]
+    assert app._rebuilding is False
+    assert app._daemon.facts[0]["standing"] is True
+    assert "standing" not in app._rebuild_facts()
+
+
+def test_a_standing_build_is_refused_while_a_rebuild_runs():
+    app = _standing_app(_rebuilding=True)
+    app._on_standing_build()
+    assert app._daemon.answers == [("build", False, "busy")]
+
+
+def test_the_chiefs_rebuild_switch_is_saved_and_fed(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = {}
+    monkeypatch.setattr(A, "save_preferences",
+                        lambda updates=None, **kw: saved.update(updates))
+    app = _context_app(_daemon=_StandingDaemon())
+    app.PANEL_ACTIONS["set_chief_rebuilds"](app, False)
+    assert saved == {"chief_rebuilds": False}
+    assert app._daemon.chief_rebuilds_enabled is False
+    assert A.preferences.DEFAULTS["chief_rebuilds"] is True
+
+
+def test_the_switch_turned_off_at_the_last_moment_installs_nothing(monkeypatch):
+    from dark_army_menubar import app as A
+    app = _standing_app()
+    app._settings = {"chief_rebuilds": False}
+    ran = []
+    monkeypatch.setattr(A.dev_build, "install_built", lambda *a: ran.append(a))
+    app._on_standing_restart("abc")
+    assert app._daemon.answers == [("restart", "switched_off")]
+    assert ran == []

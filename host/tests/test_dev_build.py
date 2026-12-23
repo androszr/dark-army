@@ -389,3 +389,38 @@ def test_build_sh_stamps_the_main_checkout_from_a_side_folder(tmp_path):
             check=True, env={**os.environ, "SCRIPT_DIR": str(built_from / "host"),
                              "APP": str(tmp_path)}, cwd=tmp_path)
         assert (out / "repo-root").read_text().strip() == str(main)
+
+
+def _installed(tmp_path, monkeypatch):
+    _app, module = _make_bundle(tmp_path)
+    repo = _make_checkout(tmp_path)
+    monkeypatch.setattr(dev_build, "__file__", str(module))
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    seen = []
+    monkeypatch.setattr(
+        subprocess, "run", lambda cmd, **kw: seen.append(cmd)
+        or subprocess.CompletedProcess(cmd, 0, "", ""))
+    return repo, seen
+
+
+def test_the_held_build_installs_nothing(tmp_path, monkeypatch):
+    repo, seen = _installed(tmp_path, monkeypatch)
+    dev_build.build_held(repo)
+    assert seen == [["./build.sh", "--allow-untagged", "--install",
+                     "--hold-install"]]
+
+
+def test_install_built_names_the_commit(tmp_path, monkeypatch):
+    repo, seen = _installed(tmp_path, monkeypatch)
+    dev_build.install_built(repo, "abc123")
+    assert seen == [["./build.sh", "--install-built", "abc123"]]
+
+
+def test_a_checkout_has_nothing_to_install(tmp_path, monkeypatch):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setattr(dev_build, "__file__",
+                        str(tmp_path / "host" / "dark_army_menubar" / "d.py"))
+    ran = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a))
+    assert dev_build.install_built(tmp_path, "abc").returncode == 0
+    assert ran == []

@@ -28,6 +28,8 @@ from dark_army_daemon import maintenance
 # Module level on purpose: `_rebuild_finished` runs after `build.sh` has
 # replaced the bundle we execute from, and a cold import there dies.
 from dark_army_daemon import rebuild_state
+from dark_army_daemon import buzz_ledger
+from dark_army_daemon import chief_rebuild
 from dark_army_daemon.daemon import BobDaemon, DaemonObserver
 from . import (
     channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
@@ -895,6 +897,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Carry a session on by typing `continue` once its usage limit
             # has reset (limit_resume.py), instead of leaving it for you.
             "limit_resume": bool(prefs.get("limit_resume", True)),
+            # The Chief Agent's Rebuild & restart (daemon_rebuild.py).
+            "chief_rebuilds": bool(prefs.get("chief_rebuilds", True)),
             # The repo-economy switches: learned command facts, the stuck-turn
             # watch, unused-tool-server suggestions (all on) and the nudge
             # (off until the person turns it on).
@@ -1195,6 +1199,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._daemon.auto_compact_enabled = bool(self._settings["auto_compact"])
         self._daemon.limit_resume_enabled = bool(
             self._settings.get("limit_resume", True))
+        self._daemon.chief_rebuilds_enabled = bool(
+            self._settings.get("chief_rebuilds", True))
         self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
@@ -2474,6 +2480,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"limit_resume": enabled})
         if self._daemon:
             self._daemon.limit_resume_enabled = enabled
+
+    def _set_chief_rebuilds(self, enabled: bool) -> None:
+        """Whether the Chief Agent may rebuild and restart Dark Army. The
+        daemon reads the flag at every step, so turning it off ends a press
+        before anything is installed."""
+        self._settings["chief_rebuilds"] = enabled
+        save_preferences(updates={"chief_rebuilds": enabled})
+        if self._daemon:
+            self._daemon.chief_rebuilds_enabled = enabled
 
     def _feed_maintenance(self) -> None:
         """Hand the daemon the maintenance schedule's three facts from
@@ -4559,6 +4574,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_channel":                lambda app, v: app._set_channel(bool(v)),
         "set_auto_compact":           lambda app, v: app._set_auto_compact(bool(v)),
         "set_limit_resume":           lambda app, v: app._set_limit_resume(bool(v)),
+        "set_chief_rebuilds":         lambda app, v: app._set_chief_rebuilds(bool(v)),
         "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
         "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
@@ -5159,7 +5175,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         run has a source checkout to build; no path rides in it."""
         record = self._rebuild_record()
         repo_root = self.__dict__.get("_repo_root")
-        return {
+        facts = {
             "available": repo_root is not None,
             "label": dev_build.rebuild_title(repo_root) if repo_root is not None
             else "",
@@ -5170,6 +5186,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "last_finished_at": record.get("last_finished_at"),
             "last_error": record.get("last_error") or "",
         }
+        # Only while the Chief Agent's own build or install runs, so the
+        # daemon never takes it for the person's press.
+        if self.__dict__.get("_standing_building"):
+            facts["standing"] = True
+        return facts
 
     def _tell_daemon_rebuild(self) -> None:
         """Publish `_rebuild_facts()` to the daemon, fire and forget: the loop
@@ -5285,6 +5306,172 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                                "See the log for details.")
         except Exception:
             pass
+
+    # -- the Chief Agent's Rebuild & restart (daemon_rebuild.py) ----------
+
+    def on_standing_build(self) -> None:
+        """Daemon loop thread: hop and nothing else."""
+        callAfter(self._on_standing_build)
+
+    def on_standing_restart(self, commit: str) -> None:
+        callAfter(self._on_standing_restart, commit)
+
+    def _standing_tell(self, method: str, *args) -> None:
+        """Answer the daemon on its own loop; nothing waits on it."""
+        daemon = self.__dict__.get("_daemon")
+        loop = self.__dict__.get("_loop")
+        if daemon is None:
+            return
+        try:
+            fn = getattr(daemon, method)
+            if loop is not None:
+                loop.call_soon_threadsafe(fn, *args)
+            else:
+                fn(*args)
+        except Exception:
+            logger.warning("could not answer the daemon (%s)", method,
+                           exc_info=True)
+
+    def _standing_busy(self) -> bool:
+        return (self._repo_root is None or self._rebuilding
+                or bool(self.__dict__.get("_restarting", False)))
+
+    def _on_standing_build(self) -> None:
+        """Build beside the running app; install nothing. Main thread."""
+        if self._standing_busy():
+            self._standing_tell("standing_build_done", False, "busy")
+            return
+        self._rebuilding = True
+        self._standing_building = True
+        self._standing_started = time.time()
+        self._rebuild = {**self._rebuild_record(),
+                         "started_at": self._standing_started,
+                         "last_outcome": "", "last_error": ""}
+        self._push_panel_context()
+        self._tell_daemon_rebuild()
+
+        def worker():
+            try:
+                result = dev_build.build_held(self._repo_root)
+                ok = result.returncode == 0
+                msg = (result.stderr or result.stdout or "")[-400:]
+            except Exception as e:  # timeout / launch failure
+                ok, msg = False, str(e)
+            callAfter(self._standing_build_finished, ok, msg)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _standing_build_finished(self, ok, msg) -> None:
+        self._rebuilding = False
+        try:
+            if ok:
+                self._rebuild = {**self._rebuild_record(), "started_at": None}
+            else:
+                self._standing_failed(msg)
+            self._push_panel_context()
+            self._tell_daemon_rebuild()
+        except Exception:
+            logger.exception("Could not finish a held build")
+        self._standing_building = False
+        self._standing_tell("standing_build_done", bool(ok),
+                            "" if ok else str(msg))
+
+    def _standing_failed(self, msg) -> None:
+        """Today's record and notification for a build that failed."""
+        logger.error("Rebuild failed:\n%s", msg)
+        self._rebuild = {
+            **self._rebuild_record(), "started_at": None,
+            "last_outcome": "failed", "last_finished_at": time.time(),
+            "last_error": rebuild_state.redact_error(msg)}
+        try:
+            rumps.notification("Dark Army", "Rebuild failed",
+                               "See the log for details.")
+        except Exception:
+            pass
+
+    def _panel_is_front(self) -> bool:
+        panel = self.__dict__.get("_panel")
+        try:
+            pid = panel.pid() if panel is not None else None
+            if not pid:
+                return False
+            from AppKit import NSWorkspace
+            front = NSWorkspace.sharedWorkspace().frontmostApplication()
+            return front is not None and int(front.processIdentifier()) == pid
+        except Exception:
+            logger.debug("could not read the front app", exc_info=True)
+            return False
+
+    def _standing_person_is_typing(self) -> bool:
+        """The last look before a restart. An unknown idle time while Dark
+        Army is in front counts as typing. Main thread."""
+        if self.__dict__.get("_dictation_hold"):
+            return True
+        if not self._panel_is_front():
+            return False
+        idle = buzz_ledger.mac_idle_seconds()
+        return idle is None or idle < chief_rebuild.TYPING_IDLE_SECONDS
+
+    def _on_standing_restart(self, commit: str) -> None:
+        """Install the held build and restart, unless somebody is in the
+        way. Main thread."""
+        if self._standing_busy():
+            self._standing_tell("standing_restart_answer", "busy")
+            return
+        settings = self.__dict__.get("_settings") or {}
+        if not settings.get("chief_rebuilds", True):
+            self._standing_tell("standing_restart_answer", "switched_off")
+            return
+        if self._standing_person_is_typing():
+            self._standing_tell("standing_restart_answer", "typing")
+            return
+        self._rebuilding = True
+        self._standing_building = True
+        self._push_panel_context()
+        self._tell_daemon_rebuild()
+
+        def worker():
+            try:
+                result = dev_build.install_built(self._repo_root, commit)
+                ok = result.returncode == 0
+                msg = (result.stderr or result.stdout or "")[-400:]
+            except Exception as e:
+                ok, msg = False, str(e)
+            callAfter(self._standing_install_finished, ok, msg)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _standing_install_finished(self, ok, msg) -> None:
+        # The bundle on disk has been replaced: everything here is already
+        # imported (`_on_rebuild`'s reason).
+        self._rebuilding = False
+        try:
+            if ok:
+                logger.info("Installed the new build; restarting.")
+                try:
+                    now = time.time()
+                    rebuild_state.write_stamp(
+                        self.__dict__.get("_standing_started") or now, now,
+                        True)
+                except Exception:
+                    logger.warning("could not write the rebuild stamp",
+                                   exc_info=True)
+                self._rebuild = {
+                    **self._rebuild_record(), "started_at": None,
+                    "last_outcome": "ok", "last_finished_at": time.time(),
+                    "last_error": ""}
+                self._tell_daemon_rebuild()
+                self._standing_building = False
+                self._standing_tell("standing_restart_answer", "restarting")
+                self._on_restart(None)
+                return
+            self._standing_failed(msg)
+        except Exception:
+            logger.exception("Restart after an install failed")
+        self._push_panel_context()
+        self._tell_daemon_rebuild()
+        self._standing_building = False
+        self._standing_tell("standing_restart_answer", "install_failed")
 
     def _shutdown_daemon(self):
         """Shut the daemon down cleanly. Blocks until done (or the 8s timeout).
