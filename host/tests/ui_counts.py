@@ -83,6 +83,9 @@ HELP_SITES = {
     "SettingsSection.swift": 6,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
+    # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
+    # the hover text keeps the whole of it (23 Dec 2026).
+    "SpeedUpPill.swift": 1,
     # 2026-12-23 the new look's quiet icon buttons say what they do.
     "LookToolbar.swift": 1,
 }

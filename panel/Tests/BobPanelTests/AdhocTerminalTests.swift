@@ -100,16 +100,21 @@ final class AdhocTerminalTests: XCTestCase {
         window.contentView = host
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-        var queue: [AnyObject] = [host]
-        var index = 0
-        while index < queue.count, index < 200 {
-            let element = queue[index]
-            index += 1
-            queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
-            if element.accessibilityPerformPress?() == true { break }
+        // Looked for until it is built: a busy machine takes more than one turn.
+        let pressed = PumpWait.until(step: 0.1) {
+            var queue: [AnyObject] = [host]
+            var index = 0
+            while index < queue.count, index < 200 {
+                let element = queue[index]
+                index += 1
+                if element.accessibilityPerformPress?() == true { return true }
+                queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
+            }
+            return false
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(pressed)
+        PumpWait.until { opened > 0 }
+        PumpWait.turn(0.1)
         XCTAssertEqual(opened, 1)
     }
 }

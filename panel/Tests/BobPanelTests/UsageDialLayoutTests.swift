@@ -127,7 +127,7 @@ final class UsageDialLayoutTests: XCTestCase {
 
     // MARK: - the top bar's "+" beside the rings
 
-    private struct Spot {
+    private struct Spot: Equatable {
         let label: String
         let frame: NSRect
     }
@@ -135,7 +135,8 @@ final class UsageDialLayoutTests: XCTestCase {
     /// A `BrandBar` hosted at `width` with every door wired, read through the
     /// accessibility tree. Frames are in the bar's own points.
     private func bar(width: CGFloat, accounts: Int, rebuild: Bool = false,
-                     back: Bool = false, busy: Bool = false) throws -> [Spot] {
+                     back: Bool = false, busy: Bool = false,
+                     speedUp: Bool = false, terminals: Bool = false) throws -> [Spot] {
         _ = NSApplication.shared
         let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         NSApp.accessibilitySetValue(true, forAttribute: enhanced)
@@ -152,6 +153,11 @@ final class UsageDialLayoutTests: XCTestCase {
         var board = Board()
         board.available = true
         board.dispatchEnabled = true
+        if speedUp {
+            board.speedUp = [try JSONDecoder().decode(SpeedUp.self, from: Data(
+                #"{"project":"p","root":"/p","line":"Sped up: 6 of 8 running, ends in 42 min"}"#.utf8))]
+            board.speedUpStopWritable = true
+        }
         client.snapshot.board = board
         if busy {
             client.snapshot.counts.working = 3
@@ -163,6 +169,7 @@ final class UsageDialLayoutTests: XCTestCase {
         state.projectFilter = ["a-very-long-project-name-that-goes-on-and-on"]
         let view = BrandBar(client: client, board: state, attention: 2,
                             onKeys: {}, onRail: {}, onFlags: {},
+                            terminalsShown: terminals,
                             onTerminals: {}, terminalCount: 12,
                             pages: PanelView.Tab.tucked, onPage: { _ in },
                             onBoard: {}, onDashboard: {},
@@ -175,7 +182,19 @@ final class UsageDialLayoutTests: XCTestCase {
         window.contentView = host
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        // Read until the bar is built and two looks agree: a busy machine takes
+        // more than one turn to build the tree and settle the layout.
+        var last: [Spot] = []
+        PumpWait.until(step: 0.2) {
+            let now = Self.read(host, in: window)
+            let settled = now == last && now.contains { $0.label.contains("Settings") }
+            last = now
+            return settled
+        }
+        return last
+    }
+
+    private static func read(_ host: NSView, in window: NSWindow) -> [Spot] {
         var queue: [AnyObject] = [host]
         var out: [Spot] = []
         var index = 0
@@ -212,7 +231,13 @@ final class UsageDialLayoutTests: XCTestCase {
         XCTAssertEqual(plus.height, SettingsButton.hit, accuracy: 0.5, file: file, line: line)
         XCTAssertGreaterThanOrEqual(plus.minX, 0, file: file, line: line)
         XCTAssertLessThanOrEqual(plus.maxX, rail.minX, file: file, line: line)
-        XCTAssertLessThanOrEqual(settings.maxX, width, file: file, line: line)
+        // Nothing overflows either way: the bar's own margin on the right, and
+        // clear of the window's close, minimise and zoom buttons on the left.
+        XCTAssertLessThanOrEqual(settings.maxX, width - 14 + 0.5, file: file, line: line)
+        let first = try XCTUnwrap(spots.filter { $0.frame.width > 0 && $0.frame.width < width / 2 }
+            .map(\.frame.minX).min(), file: file, line: line)
+        XCTAssertGreaterThanOrEqual(first, BrandBarRules.trafficLightsInset - 0.5,
+                                    file: file, line: line)
         if rings {
             // Each drawn ring says "… % used"; the rest are "+n".
             let drawn = spots.filter {
@@ -268,6 +293,18 @@ final class UsageDialLayoutTests: XCTestCase {
             let rebuild = try spot(spots, "Rebuild")
             XCTAssertGreaterThanOrEqual(rebuild.minX, try spot(spots, "New terminal").maxX - 0.5)
             XCTAssertLessThanOrEqual(rebuild.maxX, try spot(spots, "Fleet rail").minX + 0.5)
+        }
+    }
+
+    func testASpeedUpNeverPushesThePlusOrSettingsOffANarrowBar() throws {
+        for width in [PanelPlacement.minWidth, 640] {
+            for terminals in [false, true] {
+                let spots = try bar(width: width, accounts: 3, rebuild: true, back: true,
+                                    busy: true, speedUp: true, terminals: terminals)
+                try checkPlus(spots, width: width, rings: false)
+                XCTAssertLessThanOrEqual(try spot(spots, "Stop the speed-up").maxX,
+                                         try spot(spots, "New terminal").minX)
+            }
         }
     }
 

@@ -906,8 +906,10 @@ terminal; `.fixedSize()`, so the rings give way first. It is drawn only where
 hangs from `PanelView.scaffold`, not the Chief column, so it opens with that
 column hidden, and each open sends `new_terminal_opened` (`place`:
 `top_bar`). A bar too narrow for every view segment folds them
-into one menu (the shown view ticked, the terminals count kept); there the
-tally shortens and Rebuild becomes a glyph rather than push ⋯ off.
+into one menu (the shown view ticked, the terminals count kept while it
+fits, else one glyph); there the tally shortens, Rebuild becomes a glyph and
+the speed-up pill cuts its line, then keeps only Stop, rather than push ⋯ off
+or run under the window's own buttons.
 
 **Nothing waiting is hidden silently.** The needs-you cell counts the scope
 and, with nothing waiting in it, says "+2 elsewhere"; it

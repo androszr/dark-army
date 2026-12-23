@@ -8902,7 +8902,7 @@ class BoardVerbsMixin:
         `(ok, detail)`.
 
         `dispatch_card`'s sibling for the one gesture that has no paperwork
-        behind it: + TERMINAL on the Agents rail. What it produces is an
+        behind it: the top bar's "+" (+ Terminal). What it produces is an
         ordinary session — real session id, real hooks, its own row, its own
         Terminal tab — because nothing about a session depends on a card. The
         pty is named after the session by `_pty_handle_for` on the next
