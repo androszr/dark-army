@@ -142,8 +142,8 @@ are pre-approved for; a quoted URL or a `?` raises a permission prompt
 instead of an answer:
 
 - `curl -s http://127.0.0.1:19874/api/bearings/text`
-  — the Bearings digest: Needs your call, Recently landed, Underway,
-  Coming next, composed by Dark Army. **Start here** for *what is everyone
+  — the digest: Needs your call, Recently landed, Underway,
+  Coming next (queued first), composed by Dark Army. **Start here** for *what is everyone
   working on*, *where did I leave off* and *what needs me*; read it out, do
   not recompose it; reach for the state file only when the question is
   about one session or card the digest does not answer.
@@ -456,8 +456,9 @@ filed.
 
 ## The shape of an answer
 
-- Prose first, three sentences where three will do. A card id or a plan
-  path when it helps the person find the thing.
+- Prose first, three sentences where three will do.
+- Name a card by its title. Add its id, once, in brackets, only when the
+  Chief Agent must press it. No bare branch, tab or session code.
 - Say "I cannot tell" when the picture does not say; never guess a state.
 - Do not narrate your reads. Do not restate the question.
 - Do not end a turn with the two HTML comments Dark Army's hook hint asks

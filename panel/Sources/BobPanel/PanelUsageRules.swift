@@ -78,6 +78,9 @@ enum CardVerb: String {
     case fix = "fix"
     case promote = "promote"
     case unqueue = "unqueue"
+    case queueSooner = "queue_sooner"
+    case queueLater = "queue_later"
+    case queueNext = "queue_next"
     case reset = "reset"
     case delete = "delete"
     case moveBacklog = "move_backlog"
@@ -212,7 +215,7 @@ enum PanelUsageRules {
     /// The board column's wire word for the closed set the allow-list knows.
     static func column(_ raw: String?) -> String {
         switch raw {
-        case "prep", "backlog", "in_progress", "done": return raw ?? "other"
+        case "prep", "backlog", "queue", "in_progress", "done": return raw ?? "other"
         default: return "other"
         }
     }

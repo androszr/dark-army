@@ -19,13 +19,14 @@ final class BoardRowDensityTests: XCTestCase {
 
     // MARK: - The rule
 
-    /// One choice for the whole board: on, all four rows draw lines; off,
-    /// none does. An id the daemon does not speak draws tiles either way.
+    /// One choice for the whole board: on, every row draws lines; off, only
+    /// Queue does, which is lines always. An id the daemon does not speak draws tiles either way.
     func testEveryRowFollowsTheOneChoice() {
         XCTAssertEqual(BoardRowDensity.rows, BoardColumn.allCases.map(\.rawValue))
         for id in BoardRowDensity.rows {
             XCTAssertTrue(BoardRowDensity.compact(id, enabled: true), id)
-            XCTAssertFalse(BoardRowDensity.compact(id, enabled: false), id)
+            XCTAssertEqual(BoardRowDensity.compact(id, enabled: false),
+                           id == "queue", id)
         }
         XCTAssertFalse(BoardRowDensity.compact("bogus", enabled: true))
     }
@@ -147,7 +148,8 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertNil(state.openedLine)
         state.compactCards = false
         for column in BoardColumn.allCases {
-            XCTAssertFalse(state.rowCompact(column), column.rawValue)
+            XCTAssertEqual(state.rowCompact(column), column == .queue,
+                           column.rawValue)
         }
     }
 

@@ -965,6 +965,7 @@ class BoardVerbsMixin:
                     "done_view_token": "",
                     "done_scopes": [], "done_live": None,
                     "epics": [], "epic_regroup": self._epic_regroup_status(),
+                    "queue_lines": [],
                     **self._pipeline_writable()}
         try:
             done_count, done_clear_token, done_view_token = \
@@ -1131,6 +1132,8 @@ class BoardVerbsMixin:
             # "count everything": a window list that blinks empty for a
             # moment must never zero the board.
             projects = self._board_projects()
+            queue_lines = self._publish_queue_places(
+                cards, projects, running_by_project)
             open_names = [p["name"] for p in projects if p.get("name")]
             open_counts = (board.with_ready_alias(self._board.counts_in(open_names))
                            if open_names else {})
@@ -1159,12 +1162,15 @@ class BoardVerbsMixin:
                                                "done_live": None,
                                                "epics": [],
                                                "epic_regroup": self._epic_regroup_status(),
+                                               "queue_lines": [],
                                                **self._pipeline_writable()}
         return {
             "generated_at": time.time(),
             "cards": cards,
             "epics": self._epics_for_snapshot(cards),
             "epic_regroup": self._epic_regroup_status(),
+            # The Queue column's heading figures, one entry per project.
+            "queue_lines": queue_lines,
             "counts": counts,
             "open_counts": open_counts,
             "done_clear_token": done_clear_token,
@@ -1276,6 +1282,54 @@ class BoardVerbsMixin:
             if hasattr(self, "live_snapshot") else {},
         }
 
+    def _publish_queue_places(self, cards: list, projects: list,
+                              running_by_project: dict) -> list:
+        """Stamp each queued card with its place and return `queue_lines`.
+
+        `queue_place` (1 = next, per project label), `queue_ready` and, for a
+        card that cannot start, `queue_wait`, from the drain's own order
+        (`board_queue.line_order`). A card is held when its published
+        `dependencies` hold an unmet entry: that list was resolved with the
+        whole store, where the frame's cards miss an old Done card. No clock
+        enters any of it. Executor only; writes on the frame's copies.
+
+        The lines are one per open project and per project with a queued
+        card: how many are queued of the limit, and how many of its places
+        are taken (the count the drain compares with the limit).
+        """
+        by_project: dict = {}
+        for card in cards:
+            if str(card.get("queue_state") or "") == "queued":
+                by_project.setdefault(str(card.get("project") or ""),
+                                      []).append(card)
+        roots: dict = {}
+        for entry in projects or ():
+            name = str(entry.get("name") or "")
+            if name:
+                roots.setdefault(name, str(entry.get("root") or ""))
+        for name, rows in by_project.items():
+            unmet = {}
+            for card in rows:
+                missing = [e for e in card.get("dependencies") or ()
+                           if not e.get("met")]
+                if missing:
+                    unmet[str(card.get("id") or "")] = missing
+            line = board_queue.line_order(rows, set(unmet),
+                                          self._scout_usage_holds)
+            for place, (card, ready) in enumerate(line, 1):
+                card["queue_place"] = place
+                card["queue_ready"] = ready
+                if not ready:
+                    card["queue_wait"] = _D._queue_wait_line(
+                        unmet.get(str(card.get("id") or "")))
+            roots.setdefault(name, str(rows[0].get("root") or ""))
+        return [{"project": name, "root": root,
+                 "queued": len(by_project.get(name, ())),
+                 "queue_limit": board.MAX_QUEUED_PER_PROJECT,
+                 "taken": int(running_by_project.get(name, 0)),
+                 "places": self._parallel_limit_for(root)}
+                for name, root in roots.items()]
+
     def _pipeline_writable(self) -> dict:
         """Which pipeline controls this Mac will honour from a phone.
 
@@ -1296,6 +1350,10 @@ class BoardVerbsMixin:
         """
         return {
             "queue_writable": True,
+            # This daemon publishes `queue_place`, `queue_ready`, `queue_wait`
+            # and `queue_lines`; absent from an older one, which decodes
+            # false, and neither client draws the Queue column.
+            "queue_column_supported": True,
             # This daemon takes `root` on `board_clear_done` (one project's
             # clear); absent from an older one, which decodes false.
             "clear_done_project_writable": True,
@@ -7254,20 +7312,17 @@ class BoardVerbsMixin:
             # re-stamping `queued_at`/`queue_rank` here would move the card to
             # the back of a queue it is near the front of — so the whole
             # branch is one read and a sentence.
+            all_cards = await self._board_call("cards") or []
+            place, held = await asyncio.get_running_loop().run_in_executor(
+                None, self._queue_place_of, card, all_cards)
+            if held:
+                titles, merging = _split_unmet_titles(held)
+                return False, _D._dependency_reason(
+                    titles, bool(self.board_autostart_enabled), merging)
             if board_queue.is_scout(card):
                 return False, self._scout_queue_reason(card)
-            all_cards = await self._board_call("cards") or []
-            project = str(card.get("project") or "")
-            cid = str(card.get("id") or "")
-            mine_key = board_queue.queue_key(card)
-            ahead = [c for c in all_cards
-                     if str(c.get("project") or "") == project
-                     and str(c.get("queue_state") or "") == "queued"
-                     and str(c.get("id") or "") != cid
-                     and not board_queue.is_scout(c)
-                     and board_queue.queue_key(c) < mine_key]
             return False, _D._already_queued_reason(
-                len(ahead) + 1, bool(self.board_autostart_enabled))
+                place, bool(self.board_autostart_enabled))
         fields = {"queue_state": "queued", "queued_at": time.time(),
                   "dispatch_error": ""}
         updated, detail = await self._board_call("update", card["id"], fields)
@@ -7318,6 +7373,29 @@ class BoardVerbsMixin:
                     self._parallel_limit_for(card.get("root")),
                     project or "that project")
         return False, _D._queue_reason(running, bool(self.board_autostart_enabled))
+
+    def _queue_place_of(self, card: dict, all_cards: list) -> tuple:
+        """`(place, unmet)` of a queued card on the drain's order
+        (`board_queue.line_order`), `unmet` the dependencies holding it, `[]`
+        where none does. Blocking; executor only."""
+        project = str(card.get("project") or "")
+        cid = str(card.get("id") or "")
+        rows = [c for c in all_cards
+                if str(c.get("project") or "") == project
+                and str(c.get("queue_state") or "") == "queued"]
+        active = self._claiming_session_ids()
+        running_ids = self._dependency_running_ids(self._agents_snapshot_cache)
+        by_id = {c["id"]: c for c in all_cards if c.get("id")}
+        unmet = []
+        if board.parse_ids(card.get("blocked_by")):
+            unmet = self._unmet_dependencies(card, by_id, running_ids, active,
+                                             fetch=False)
+        line = board_queue.line_order(
+            rows, self._dependency_held_ids(all_cards, running_ids, active),
+            self._scout_usage_holds)
+        place = next((n for n, (c, _ready) in enumerate(line, 1)
+                      if str(c.get("id") or "") == cid), 1)
+        return place, unmet
 
     async def _queue_hard_refusal(self, card: Optional[dict], detail: str,
                                   queued_replay: bool) -> tuple:
@@ -11054,17 +11132,18 @@ class BoardVerbsMixin:
                 by_project.setdefault(str(card.get("project") or ""),
                                       []).append(card)
             for project, rows in by_project.items():
-                rows.sort(key=board_queue.queue_key)
-                rows = board_queue.eligible(rows, held)
+                # The one order, `board_queue.line_order`: the Queue column
+                # draws the same one (`_publish_queue_places`).
+                ready = [card for card, ok in board_queue.line_order(
+                    rows, held, self._scout_usage_holds) if ok]
                 # The scouting lane (`docs/scouting.md`): a queued scout goes
                 # first in its project, whatever the places, the load ceiling
                 # or the merge hold say — only the usage limit holds it. Still
                 # one card per project per pass, for binding by elimination.
-                scouts = [c for c in rows if board_queue.is_scout(c)]
-                rows = [c for c in rows if not board_queue.is_scout(c)]
-                if scouts and not self._scout_usage_holds(scouts[0]):
-                    candidates.append(str(scouts[0]["id"]))
+                if ready and board_queue.is_scout(ready[0]):
+                    candidates.append(str(ready[0]["id"]))
                     continue
+                rows = [c for c in ready if not board_queue.is_scout(c)]
                 if not rows or load_stop:
                     continue
                 # The one seam every automatic start asks: a project whose

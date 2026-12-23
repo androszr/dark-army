@@ -23,7 +23,8 @@ ROOT = "/r"
 READS = {
     work_record: ["argv_baseline", "argv_numstat", "argv_untracked",
                   "argv_file_diff", "argv_new_file_diff", "argv_upstream",
-                  "argv_ahead", "argv_version_tags", "argv_status"],
+                  "argv_ahead", "argv_version_tags", "argv_status",
+                  "argv_subjects"],
     merges: ["argv_head_branch", "argv_tip", "argv_landed", "argv_merge_base",
              "argv_ahead_behind", "argv_log", "argv_numstat_range",
              "argv_range_file_diff", "argv_unmerged", "argv_status",
@@ -290,7 +291,9 @@ def test_signature_program_never_runs_on_daemon_log_reads(trap):
     trap.set("log.showSignature", "true")
     trap.set("gpg.program", str(trap.script))
     trap.control(["log", "--format=%H"])
+    head = _git(trap.repo, "rev-parse", "HEAD", env=trap.env).stdout.strip()
     for argv in (merges.argv_log(repo, "HEAD~0", "HEAD"),
+                 work_record.argv_subjects(repo, [head]),
                  project_git.argv_log(repo),
                  deploys.argv_unpushed(repo, "origin", "main", False)):
         trap.run(argv)

@@ -55,6 +55,20 @@ final class BoardDeltaApplyTests: XCTestCase {
         XCTAssertTrue(client.snapshot.board.cardOrder.isEmpty)
     }
 
+    func testAQueuedPlaceThatChangesArrivesThroughADelta() {
+        let queued = { (place: Int) in
+            #"{"id": "a", "title": "a", "column_name": "backlog", "queue_state": "queued", "queue_place": \#(place), "queue_ready": true}"#
+        }
+        let client = PhoneClient()
+        _ = client.applyStateForTests(
+            whole("d1", board: "B1", cards: [queued(2)]), record: record(), route: .lan)
+        let outcome = client.applyStateForTests(
+            delta("d2", board: "B2", changed: [queued(1)], order: ["a"]),
+            record: record(), route: .lan)
+        XCTAssertEqual(outcome, .applied)
+        XCTAssertEqual(client.snapshot.board.cards.first?.queuePlace, 1)
+    }
+
     func testASecondDeltaMergesAgainstTheMergedBoard() {
         let client = PhoneClient()
         _ = client.applyStateForTests(

@@ -129,7 +129,7 @@ def test_the_column_captions_are_the_panel_s_own_words():
     board = _read(PANEL_BOARD)
     caption_block = board.split("var caption: String")[1].split("}")[0]
     captions = [text for _, text in _CAPTIONS.findall(caption_block)]
-    assert len(captions) == 4, f"expected 4 captions, parsed {captions}"
+    assert len(captions) == 5, f"expected 5 captions, parsed {captions}"
 
     phone = _read(PHONE_BOARD)
     # UI audit B6: the In progress caption names the Mac's press and drop,
