@@ -1398,6 +1398,8 @@ READY_KINDS = ("design", "plan", "merge")
 MAX_READY_ASKED = 200
 MAX_LINK_CHARS = 500
 ALREADY_ASKED_REFUSAL = "already asked: the person has had that item"
+ALREADY_OPEN_REFUSAL = (
+    "that question is already waiting in their queue; do not file it again")
 
 
 def clean_link(link):
@@ -1475,6 +1477,85 @@ def lane_for(source: str, question: str = "", lane: str = "",
     if source == "chief" and lane == "risky":
         return "risky"
     return "risky" if _is_risky(question, titles) else "blocking"
+
+
+CHAT_RISKY_REFUSAL = ("a risky decision is answered on the Mac or phone, "
+                      "never from the chat")
+
+
+def chat_risky(item: dict) -> bool:
+    """Whether the chat may never answer this item (`/waiting`): it wears the
+    queue's risky lane, or its words or any part's would by `lane_for`'s own
+    reading. Wider than the lane: a later part and a card's decision, which
+    the queue files as blocking, are read too. No card titles are passed, so
+    a quoted span that names a card still counts: this fails closed."""
+    if item.get("lane") == "risky":
+        return True
+    asked = [item.get("question"), item.get("full_question")] + [
+        p.get("question") for p in item.get("questions") or []]
+    return any(q and lane_for("delegate", q) == "risky"
+               for q in asked)
+
+
+#: Risky marks kept (`hold_risky`). Every open risky item's mark is moved to
+#: the newest end on each pass, and there are far fewer open items than this,
+#: so the cap never drops a live one.
+MAX_RISKY_MARKS = 1000
+
+
+def _words_key(item: dict) -> str:
+    return "\n".join([_fold(p.get("question"))
+                      for p in item.get("questions") or []]
+                     or [_fold(item.get("question"))])
+
+
+def risk_keys(item: dict) -> list:
+    """What a risky mark on `item` is remembered under: its card, and for a
+    filed item its asker with the folded question, options left out so a
+    reworded copy is the same question."""
+    keys = []
+    if item.get("card_id"):
+        keys.append(f"card:{item['card_id']}")
+    if item.get("source") != "card":
+        body = _words_key(item).encode("utf-8", "replace")
+        keys.append(f"q:{item.get('session_id') or ''}:"
+                    f"{hashlib.sha256(body).hexdigest()[:16]}")
+    return keys
+
+
+def hold_risky(items: list, marks: list) -> bool:
+    """A question the queue marked risky stays risky while it is open,
+    whatever rebuilt or restated it. Records each risky item's keys in
+    `marks` (oldest first) and raises the lane of every item that matches
+    one, or that is a card's copy of an open risky question. Mutates both;
+    True when a lane was raised or a mark is new."""
+    had = set(marks)
+    raised = False
+
+    def record(item):
+        for key in risk_keys(item):
+            if key in marks:
+                marks.remove(key)
+            marks.append(key)
+
+    risky = [i for i in items if i.get("lane") == "risky"]
+    for item in risky:
+        record(item)
+    for item in items:
+        if item.get("lane") == "risky":
+            continue
+        marked = any(k in marks for k in risk_keys(item))
+        if not marked and item.get("source") == "card":
+            marked = any(
+                _words_key(o) == _words_key(item)
+                and o.get("card_id") in ("", None, item.get("card_id"))
+                for o in risky)
+        if marked:
+            item["lane"] = "risky"
+            record(item)
+            raised = True
+    del marks[:-MAX_RISKY_MARKS]
+    return raised or not set(marks) <= had
 
 
 def _group_of(item: dict) -> str:
@@ -1693,11 +1774,25 @@ def load_reminded_cards(path) -> set:
     return {i[:64] for i in ids if isinstance(i, str) and i}
 
 
+def load_risky_marks(path) -> list:
+    """The risky marks (`hold_risky`), oldest first; `[]` for a missing,
+    damaged or older file."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return []
+    keys = raw.get("risky_marks") if isinstance(raw, dict) else None
+    if not isinstance(keys, list):
+        return []
+    return [k[:96] for k in keys if isinstance(k, str) and k][-MAX_RISKY_MARKS:]
+
+
 def queue_payload(items, snoozed=None, ready_asked=None,
-                  reminded_cards=None) -> dict:
+                  reminded_cards=None, risky_marks=None) -> dict:
     """What is written: only `chief` and `delegate` items (a card's item is
     derived from the board again), and the `snoozed` map `{item id: epoch}`
-    when it holds anything. `ready_asked` and `reminded_cards` likewise. Every
+    when it holds anything. `ready_asked`, `reminded_cards` and `risky_marks`
+    likewise. Every
     added key is additive; `version` stays 1."""
     kept = [{k: i.get(k) for k in _KEEP_KEYS} for i in items
             if isinstance(i, dict) and i.get("source") in ("chief", "delegate")]
@@ -1708,6 +1803,8 @@ def queue_payload(items, snoozed=None, ready_asked=None,
         out["ready_asked"] = list(ready_asked)[-MAX_READY_ASKED:]
     if reminded_cards:
         out["reminded_cards"] = sorted(str(i) for i in reminded_cards)
+    if risky_marks:
+        out["risky_marks"] = list(risky_marks)[-MAX_RISKY_MARKS:]
     return out
 
 
@@ -1717,10 +1814,11 @@ def dump_queue(items, snoozed=None, ready_asked=None) -> str:
 
 
 def save_queue(path, items, snoozed=None, ready_asked=None,
-               reminded_cards=None) -> None:
+               reminded_cards=None, risky_marks=None) -> None:
     """Write the queue atomically, 0600. Raises `OSError`."""
     paths.atomic_write_json(
-        path, queue_payload(items, snoozed, ready_asked, reminded_cards))
+        path, queue_payload(items, snoozed, ready_asked, reminded_cards,
+                            risky_marks))
 
 
 def load_snoozes(path) -> dict:
@@ -1946,8 +2044,30 @@ def _shares(lines: list, room: int, cap: int = MAX_LINES,
     return shown, lines[count:], spare
 
 
+#: The kinds the number of decisions names, in order, from an item's `ready`;
+#: every other item is a question.
+_WAITING_KINDS = (("merge", "merge"), ("design", "design"), ("plan", "plan"),
+                  ("", "question"))
+
+
+def waiting_line(items) -> str:
+    """How many decisions wait for the person, from the queue's awake items
+    (`chief_queue_awake`)."""
+    items = list(items or ())
+    if not items:
+        return "No decisions wait for you."
+    ready = [str(i.get("ready") or "") for i in items]
+    ready = [r if r in ("merge", "design", "plan") else "" for r in ready]
+    kinds = ", ".join(
+        f"{ready.count(key)} {word}{'' if ready.count(key) == 1 else 's'}"
+        for key, word in _WAITING_KINDS if key in ready)
+    head = ("1 decision waits" if len(items) == 1
+            else f"{len(items)} decisions wait")
+    return f"{head} for you: {kinds}. Type /waiting to answer."
+
+
 def compose(lines: list, limit: int = BRIEFING_CHARS,
-            rules: bool = True) -> tuple:
+            rules: bool = True, waiting: str = "") -> tuple:
     """`(text, left)`: one briefing, as Bob receives it, and the lines that
     had no room and stay gathered. Dark Army's own words, never the person's:
     Bob turns it into a well-formatted update.
@@ -1957,7 +2077,8 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     Lead answers share what they leave (`_shares`), then what landed and last
     the progress. A `now`, answer or landed line with no room is in `left`;
     progress with none is counted as "… and N more". `rules` False says the
-    head's short form."""
+    head's short form. `waiting` is `waiting_line`'s sentence, put in the
+    head (both apps' folds count the lines below it)."""
     ordered = sorted(fold_progress([str(x) for x in lines]), key=_rank)
     asked = any(line.startswith("\u2753") for line in ordered)
     if rules:
@@ -1966,6 +2087,8 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
                  + ((" " + ABOUT_RULE) if asked else ""))
     else:
         words = SHORT_HEAD + (SHORT_ABOUT if asked else "")
+    if waiting:
+        words += f' Open your update with this line, word for word: "{waiting}"'
     head = f"{BRIEFING_HEAD} from Dark Army \u2014 {words}"
     by_class: dict = {"now": [], "soon": [], "digest": [], "ride": []}
     for line in ordered:
@@ -2000,9 +2123,9 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
 
 
 def render(lines: list, limit: int = BRIEFING_CHARS,
-           rules: bool = True) -> str:
+           rules: bool = True, waiting: str = "") -> str:
     """`compose`'s text alone."""
-    return compose(lines, limit, rules)[0]
+    return compose(lines, limit, rules, waiting)[0]
 
 
 # --- the waiting hand-offs and the questions already carried (21 Dec 2026) ----

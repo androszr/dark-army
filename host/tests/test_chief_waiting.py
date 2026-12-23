@@ -1,0 +1,1192 @@
+"""/waiting: the person sees and answers the question queue from the Chief
+Agent's chat (`plans/2026-12-22-waiting-command.md`, `docs/chief-agent.md`,
+*Typing /waiting*). Dark Army draws the list from the queue, reads the
+person's own typed reply from his transcript, and answers through the one
+queue writer."""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from dark_army_daemon import (channel_server, chief, chief_waiting, devices,
+                              paths)
+from dark_army_daemon.api_server import BOT_CHIEF_REFUSAL, ApiServer
+from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
+from tests.test_mission_control import (  # noqa: F401 — fixtures
+    _close_all, _enrol, _real_spawn, checkout, daemon)
+
+REPO = Path(__file__).resolve().parents[2]
+_ids = itertools.count(1)
+
+
+def _item(ident, question, options=("Ship it", "Hold"), *, lane="blocking",
+          source="delegate", sid="l1", who="Lead Agents (tab main)", at=None,
+          **extra):
+    item = {"id": ident, "session_id": sid, "target": "mission", "who": who,
+            "question": question, "about": "About " + question,
+            "options": [{"label": o, "detail": ""} for o in options],
+            "at": at if at is not None else float(next(_ids)),
+            "lane": lane, "source": source, "group": ident,
+            "group_label": who, "expires_at": 0.0, "card_id": "",
+            "reminded": False}
+    item.update(extra)
+    return item
+
+
+class Chat:
+    """The Chief Agent's transcript as a temp file, and the channel door."""
+
+    def __init__(self, d, monkeypatch, tmp_path, *items):
+        self.d = d
+        self.path = tmp_path / "chief.jsonl"
+        self.path.write_text("")
+        _pool(d, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
+        monkeypatch.setattr(d, "_mission_session_ids", lambda: set())
+        monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+        monkeypatch.setattr(d, "push_channel_event",
+                            AsyncMock(return_value=True))
+        monkeypatch.setattr(d, "_chief_waiting_transcript",
+                            lambda sid: str(self.path))
+        self.who = "bob"
+
+        async def resolve(port):
+            return self.who
+
+        monkeypatch.setattr(d, "_board_request_session_fresh", resolve)
+        d._channels[7] = {"secret": "s"}
+        self.reply = AsyncMock(return_value=(True, ""))
+        monkeypatch.setattr(d, "reply_to_session", self.reply)
+        self.events: list = []
+        monkeypatch.setattr(d, "track_event",
+                            lambda n, p=None: self.events.append((n, p)))
+        d._board_state = {"cards": []}
+        d._chief_state()["open_asks"] = list(items)
+
+    async def call(self, action, **msg):
+        return await self.d._handle_chief_waiting_request(
+            {"type": "chief_waiting_request", "port": 7, "secret": "s",
+             "action": action, **msg})
+
+    def _write(self, obj):
+        with self.path.open("a") as fh:
+            fh.write(json.dumps(obj) + "\n")
+
+    @staticmethod
+    def _stamp(offset=1.0):
+        return datetime.fromtimestamp(
+            time.time() + offset, timezone.utc).isoformat()
+
+    def says(self, text, *, kind="human", meta=False, uid=None, **extra):
+        self._write({"type": "user", "uuid": uid or f"u{next(_ids)}",
+                     "timestamp": self._stamp(),
+                     "isMeta": meta,
+                     "origin": {"kind": kind} if kind else None,
+                     "message": {"role": "user", "content": text}, **extra})
+
+    def tool(self, name, **args):
+        self._write({"type": "assistant", "uuid": f"a{next(_ids)}",
+                     "timestamp": self._stamp(0.0),
+                     "message": {"role": "assistant", "content": [
+                         {"type": "tool_use", "id": f"t{next(_ids)}",
+                          "name": name, "input": args}]}})
+
+    def midturn(self, text, kind="human"):
+        self._write({"type": "attachment", "uuid": f"u{next(_ids)}",
+                     "timestamp": self._stamp(),
+                     "attachment": {"type": "queued_command",
+                                    "commandMode": "prompt",
+                                    "origin": {"kind": kind},
+                                    "prompt": text}})
+
+    def chief_writes(self, text):
+        self._write({"type": "assistant", "uuid": f"a{next(_ids)}",
+                     "timestamp": self._stamp(0.0),
+                     "message": {"role": "assistant", "content": [
+                         {"type": "text", "text": text}]}})
+
+    async def listed(self, action="show"):
+        """Call `show` / `more` and have the Chief print it word for word."""
+        got = await self.call(action)
+        assert got["ok"], got
+        self.chief_writes(got["detail"])
+        return got["detail"]
+
+    def open_ids(self):
+        return [a["id"] for a in self.d._chief_state()["open_asks"]]
+
+
+@pytest.fixture
+def chat(daemon, monkeypatch, tmp_path):
+    d, _store = daemon
+    return lambda *items: Chat(d, monkeypatch, tmp_path, *items)
+
+
+# --- the list ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_list_is_the_queue_in_its_own_order(chat):
+    c = chat(_item("a", "Second lane?", lane="risky", at=1.0),
+             _item("b", "Older blocking?", at=2.0),
+             _item("c", "Newer blocking?", at=3.0))
+    text = await c.listed()
+    want = [e["question"] for e in c.d.chief_asks_snapshot()]
+    assert want == ["Older blocking?", "Newer blocking?", "Second lane?"]
+    assert [text.index(q) for q in want] == sorted(text.index(q) for q in want)
+    assert "**1.** Older blocking?" in text and "**3.** Second lane?" in text
+    assert "1A 2B" in text
+
+
+@pytest.mark.asyncio
+async def test_twelve_questions_come_in_three_pages_and_keep_their_numbers(chat):
+    c = chat(*[_item(f"q{i}", f"Question number {i}?", at=float(i))
+               for i in range(1, 13)])
+    first = await c.listed()
+    assert "**5.**" in first and "**6.**" not in first and "7 more" in first
+    c.says("more")
+    second = await c.listed("more")
+    assert "**6.** Question number 6?" in second and "**10.**" in second
+    assert "2 more" in second
+    c.says("more")
+    third = await c.listed("more")
+    assert "**12.** Question number 12?" in third and " more" not in third
+    c.says("more")
+    assert "no more" in (await c.call("more"))["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_nothing_waiting_says_so(chat):
+    c = chat()
+    assert (await c.call("show"))["detail"] == "No decisions wait for you."
+
+
+@pytest.mark.asyncio
+async def test_a_snoozed_question_is_counted_and_not_listed(chat):
+    c = chat(_item("a", "Now?"), _item("b", "Later?"))
+    c.d._chief_state()["snoozed"] = {"b": time.time() + 3600}
+    text = await c.listed()
+    assert "Now?" in text and "Later?" not in text
+    assert "1 snoozed" in text
+
+
+@pytest.mark.asyncio
+async def test_a_risky_question_is_marked_with_who_and_what_it_holds_up(chat):
+    c = chat(_item("a", "Delete the folder?", lane="risky",
+                   card_id="c1", link="https://example.com/x"))
+    c.d._board_state = {"cards": [
+        {"id": "c1", "title": "Base", "dependents_line": 'Unblocks: "Next"'}]}
+    text = await c.listed()
+    assert "RISKY" in text and "Lead Agents (tab main)" in text
+    assert "\u00b7 Base" in text           # `about` names the item's card
+    assert 'Unblocks: "Next"' in text and "https://example.com/x" in text
+    assert "(recommended)" in text.split("Ship it")[1].split("\n")[0]
+
+
+@pytest.mark.asyncio
+async def test_a_question_nothing_waits_on_says_who_waits(chat):
+    c = chat(_item("a", "Which?"))
+    assert "Lead Agents (tab main) waits for this" in await c.listed()
+
+
+@pytest.mark.asyncio
+async def test_a_card_option_is_printed_whole(chat):
+    words = "x" * 400
+    c = chat(_item("a", "Long?", options=(words, "No")))
+    assert words in await c.listed()
+
+
+@pytest.mark.asyncio
+async def test_several_parts_and_no_options_say_how_to_answer(chat):
+    parts = [{"question": "Colour?", "header": "Colour",
+              "options": [{"label": "Red", "detail": ""},
+                          {"label": "Blue", "detail": ""}]},
+             {"question": "Size?", "header": "Size",
+              "options": [{"label": "Big", "detail": ""},
+                          {"label": "Small", "detail": ""}]}]
+    c = chat(_item("m", "Colour?", questions=parts, source="chief",
+                   sid="bob", options=("Red", "Blue"), at=1.0),
+             _item("n", "Name it?", options=(), at=2.0))
+    text = await c.listed()
+    assert "Size?" in text and "Small" in text and "1AB" in text
+    assert "2: your own words" in text
+
+
+@pytest.mark.asyncio
+async def test_a_line_queued_before_the_list_is_not_a_reply_to_it(chat):
+    c = chat(_item("a", "Which?"))
+    typed = c._stamp(-60)
+    await c.listed()
+    c._write({"type": "attachment", "uuid": "old", "timestamp": c._stamp(),
+              "attachment": {"type": "queued_command", "timestamp": typed,
+                             "commandMode": "prompt",
+                             "origin": {"kind": "human"}, "prompt": "1A"}})
+    assert not (await c.call("answer"))["ok"]
+    assert c.open_ids() == ["a"]
+
+
+# --- the reply ---------------------------------------------------------------
+
+_LISTED = {1: {"options": [{}, {}]}, 2: {"options": [{}, {}]},
+           3: {"options": [{}, {}],
+               "questions": [{"options": [{}, {}]}, {"options": [{}, {}, {}]}]},
+           4: {"options": []}}
+
+
+@pytest.mark.parametrize("line,want", [
+    ("1A 2B", [(1, 1, ""), (2, 2, "")]),
+    ("1a, 2b", [(1, 1, ""), (2, 2, "")]),
+    ("1A and 2B.", [(1, 1, ""), (2, 2, "")]),
+    ("  1B  ", [(1, 2, "")]),
+    ("2: ship it, and 1A too", [(2, 0, "ship it, and 1A too")]),
+    ("1A 4: call it Fox", [(1, 1, ""), (4, 0, "call it Fox")]),
+    ("1A\n2: hold on", [(1, 1, ""), (2, 0, "hold on")]),
+])
+def test_a_good_reply_is_read(line, want):
+    got = chief_waiting.read_reply(line, _LISTED)
+    assert not got.problem, got.problem
+    assert [(p["number"], p["option"], p["text"]) for p in got.picks] == want
+
+
+def test_several_parts_take_one_letter_each():
+    got = chief_waiting.read_reply("3AC", _LISTED)
+    assert got.picks[0]["parts"] == [(1, ""), (3, "")]
+
+
+def test_a_bare_letter_counts_when_one_question_was_listed():
+    got = chief_waiting.read_reply("b", {1: _LISTED[1]})
+    assert got.picks[0]["option"] == 2
+    assert chief_waiting.read_reply("b", _LISTED).problem
+
+
+@pytest.mark.parametrize("line", [
+    "1A please", "do 1A", "wait", "yes", "1", "A 1", "1C", "9A", "1A 1B",
+    "3A", "3ABA", "1AB", "3: my words", "4A", "2:", "1A\nthanks", ""])
+def test_anything_else_answers_nothing_and_shows_an_example(line):
+    got = chief_waiting.read_reply(line, _LISTED)
+    assert got.picks == [] and "1A" in got.problem
+
+
+def test_all_recommended_leaves_risky_and_optionless_ones():
+    listed = {1: {"options": [{}], "lane": "blocking"},
+              2: {"options": [{}], "lane": "risky"},
+              3: {"options": [], "lane": "blocking"}}
+    got = chief_waiting.read_reply("All recommended", listed)
+    assert [p["number"] for p in got.picks] == [1]
+    assert got.risky == [2] and got.left == [3]
+
+
+# --- whose line --------------------------------------------------------------
+
+
+def _person(tmp_path, *objs):
+    path = tmp_path / "t.jsonl"
+    path.write_text("".join(json.dumps(o) + "\n" for o in objs))
+    line = chief_waiting.newest_person_line(path.read_bytes().split(b"\n"))
+    return line.text if line else None
+
+
+def _rec(text, kind="human", meta=False, source=None, **extra):
+    return {"type": "user", "uuid": f"u{next(_ids)}", "isMeta": meta,
+            "timestamp": "2026-12-22T10:00:00Z",
+            "origin": {"kind": kind} if kind else None,
+            "promptSource": source,
+            "message": {"content": text}, **extra}
+
+
+@pytest.mark.parametrize("record", [
+    _rec("1A", kind="peer", meta=True, source="system"),
+    _rec("1A", kind=None, meta=True, source="system"),
+    _rec("1A", kind="task-notification", source="system"),
+    _rec("1A", kind=None),
+    _rec("1A", kind="channel", meta=True),
+    _rec("1A", isSidechain=True),
+    _rec("BRIEFING from Dark Army — x\n1A"),
+    _rec("My answer to your question \"x\": y"),
+    _rec("My answers to your 2 questions: y"),
+    _rec("Answer to Lead's question \"x\": y"),
+    _rec("Dark Army noticed the same failure three times in this turn."),
+    _rec(chief.OPENING_PROMPT),
+])
+def test_a_line_that_is_not_the_persons_is_skipped(tmp_path, record):
+    assert _person(tmp_path, _rec("earlier"), record) == "earlier"
+
+
+def test_a_line_typed_mid_turn_is_the_persons(tmp_path):
+    queued = {"type": "attachment", "uuid": "m1",
+              "timestamp": "2026-12-22T10:00:01Z",
+              "attachment": {"type": "queued_command", "commandMode": "prompt",
+                             "origin": {"kind": "human"}, "prompt": "2B"}}
+    assert _person(tmp_path, _rec("1A"), queued) == "2B"
+    queued["attachment"]["origin"] = {"kind": "peer"}
+    assert _person(tmp_path, _rec("1A"), queued) == "1A"
+
+
+def test_an_unknown_line_counts_as_the_persons_so_it_fails_closed(tmp_path):
+    assert _person(tmp_path, _rec("1A"), _rec("continue")) == "continue"
+
+
+# --- refusals ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_only_the_chief_with_his_channels_secret(chat):
+    c = chat(_item("a", "Which?"))
+    assert not (await c.call("show", secret="nope"))["ok"]
+    c.who = "l1"
+    assert not (await c.call("show"))["ok"]
+
+
+@pytest.mark.asyncio
+async def test_a_reply_with_no_list_is_refused(chat):
+    c = chat(_item("a", "Which?"))
+    c.says("1A")
+    got = await c.call("answer")
+    assert not got["ok"] and "/waiting" in got["detail"]
+    assert c.open_ids() == ["a"] and c.reply.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_the_list_is_not_renumbered_until_the_person_types_again(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    assert not (await c.call("show"))["ok"]
+    assert not (await c.call("more"))["ok"]
+    c.says("/waiting")
+    assert (await c.call("show"))["ok"]
+
+
+@pytest.mark.asyncio
+async def test_a_line_from_before_the_list_answers_nothing(chat):
+    c = chat(_item("a", "Which?"))
+    c._write(_rec("1A"))                      # long before the list
+    await c.listed()
+    got = await c.call("answer")
+    assert not got["ok"] and c.open_ids() == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_a_question_the_chief_reworded_cannot_be_answered(chat):
+    c = chat(_item("a", "Which folder?"), _item("b", "Keep it?"))
+    shown = (await c.call("show"))["detail"]
+    c.chief_writes(shown.replace("Which folder?", "Where should it go?"))
+    c.says("1A 2A")
+    got = await c.call("answer")
+    assert got["ok"]
+    assert c.open_ids() == ["a"]
+    assert "word for word" in got["detail"]
+    assert "Keep it?" in got["detail"]
+
+
+@pytest.mark.asyncio
+async def test_a_question_that_changed_since_the_list_is_not_answered(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    c.d._chief_state()["open_asks"][0]["options"][0]["label"] = "Delete all"
+    c.says("1A")
+    got = await c.call("answer")
+    assert "changed" in got["detail"] and c.open_ids() == ["a"]
+    assert c.reply.await_count == 0
+    assert ("waiting_reply_read",
+            {"outcome": "stale", "answered": 0, "gone": 0}) in c.events
+
+
+# --- delivery ----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_1a_2b_answers_each_asker_once_through_the_queue(chat):
+    c = chat(_item("a", "Which folder?", options=("Docs", "Tests")),
+             _item("b", "Keep this?", options=("Keep", "Hold"),
+                   source="chief", sid="bob", who=chief.NAME))
+    await c.listed()
+    c.says("1A 2B", uid="reply-1")
+    got = await c.call("answer")
+    assert got["ok"], got
+    assert c.open_ids() == []
+    assert c.reply.await_count == 2
+    sent = {call.args[0]: call.args[1] for call in c.reply.await_args_list}
+    assert "Docs" in sent["l1"] and "Hold" in sent["bob"]
+    assert "Which folder?" in got["detail"] and "Docs" in got["detail"]
+    assert [p["surface"] for n, p in c.events
+            if n == "queue_item_answered"] == ["chat", "chat"]
+    assert ("waiting_reply_read",
+            {"outcome": "answered", "answered": 2, "gone": 0}) in c.events
+
+
+@pytest.mark.asyncio
+async def test_the_same_reply_line_delivers_once(chat):
+    c = chat(_item("a", "Which?"), _item("b", "Other?"))
+    await c.listed()
+    c.says("1A")
+    assert (await c.call("answer"))["ok"]
+    again = await c.call("answer")
+    assert not again["ok"] and "already" in again["detail"]
+    assert c.reply.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_card_answer_goes_through_the_cards_answer_box(
+        chat, monkeypatch):
+    c = chat(_item("k", "Keep it?", source="card", sid="", card_id="c9",
+                   who="Card: Alpha"))
+    answer = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(c.d, "answer_card_decision", answer)
+    await c.listed()
+    c.says("1B")
+    assert (await c.call("answer"))["ok"]
+    assert answer.await_args.args[:2] == ("c9", "Hold")
+
+
+@pytest.mark.asyncio
+async def test_his_several_part_question_takes_all_its_letters(chat):
+    parts = [{"question": "Colour?", "header": "Colour",
+              "options": [{"label": "Red", "detail": ""},
+                          {"label": "Blue", "detail": ""}]},
+             {"question": "Size?", "header": "Size",
+              "options": [{"label": "Big", "detail": ""},
+                          {"label": "Small", "detail": ""}]}]
+    c = chat(_item("m", "Colour?", questions=parts, source="chief",
+                   sid="bob", options=("Red", "Blue")))
+    await c.listed()
+    c.says("1AB")
+    got = await c.call("answer")
+    assert got["ok"], got
+    text = c.reply.await_args.args[1]
+    assert "Colour: Red" in text and "Size: Small" in text
+
+
+@pytest.mark.asyncio
+async def test_own_words_reach_the_asker(chat):
+    c = chat(_item("a", "Name it?", options=()))
+    await c.listed()
+    c.says("1: call it Fox")
+    assert (await c.call("answer"))["ok"]
+    assert "call it Fox" in c.reply.await_args.args[1]
+
+
+@pytest.mark.asyncio
+async def test_answered_on_the_phone_in_between_is_reported(chat):
+    c = chat(_item("a", "Which?"),
+             _item("b", "Other?", source="chief", sid="bob", who=chief.NAME))
+    await c.listed()
+    await c.d.chief_queue_answer(ask_id="a", option=1, surface="phone")
+    c.says("1A 2A")
+    got = await c.call("answer")
+    assert "already answered elsewhere, nothing was done" in got["detail"]
+    assert c.open_ids() == [] and c.reply.await_count == 2
+    assert ("waiting_reply_read",
+            {"outcome": "partly", "answered": 1, "gone": 1}) in c.events
+
+
+@pytest.mark.asyncio
+async def test_a_refused_route_keeps_the_question(chat):
+    c = chat(_item("a", "Which?"))
+    c.reply.return_value = (False, "that tab is busy")
+    await c.listed()
+    c.says("1A")
+    got = await c.call("answer")
+    assert "that tab is busy" in got["detail"]
+    assert "still in your queue" in got["detail"]
+    assert c.open_ids() == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_all_recommended_leaves_the_risky_one_waiting_and_says_so(chat):
+    c = chat(_item("a", "Which?", at=1.0),
+             _item("r", "Delete it?", lane="risky", at=2.0))
+    await c.listed()
+    c.says("all recommended")
+    got = await c.call("answer")
+    assert c.open_ids() == ["r"]
+    assert "Risky, answered on the Mac or phone: 2." in got["detail"]
+
+
+@pytest.mark.asyncio
+async def test_all_recommended_covers_only_what_was_shown(chat):
+    c = chat(*[_item(f"q{i}", f"Question number {i}?", at=float(i))
+               for i in range(1, 8)])
+    await c.listed()
+    c.says("all recommended")
+    await c.call("answer")
+    assert c.open_ids() == ["q6", "q7"]
+
+
+@pytest.mark.asyncio
+async def test_a_bad_reply_answers_nothing_and_shows_an_example(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    c.says("1A please")
+    got = await c.call("answer")
+    assert got["ok"] and "nothing was answered" in got["detail"].lower()
+    assert c.open_ids() == ["a"]
+    assert ("waiting_reply_read",
+            {"outcome": "unreadable", "answered": 0, "gone": 0}) in c.events
+
+
+@pytest.mark.asyncio
+async def test_a_later_wait_takes_back_an_unsent_reply(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    c.says("1A")
+    c.says("wait")
+    await c.call("answer")
+    assert c.open_ids() == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_a_briefing_between_list_and_reply_changes_nothing(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    c.says("1A")
+    c.says("BRIEFING from Dark Army — tell the person what changed")
+    assert (await c.call("answer"))["ok"]
+    assert c.open_ids() == []
+
+
+@pytest.mark.asyncio
+async def test_showing_the_list_is_counted_without_words(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    assert ("waiting_list_shown",
+            {"count": 1, "snoozed": 0, "page": "first"}) in c.events
+    assert "Which" not in json.dumps(c.events)
+
+
+# --- what he showed ----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_only_what_he_wrote_before_the_reply_counts_as_shown(chat):
+    c = chat(_item("a", "Which?"))
+    shown = (await c.call("show"))["detail"]
+    c.says("1A")
+    c.chief_writes(shown)
+    got = await c.call("answer")
+    assert "word for word" in got["detail"] and c.open_ids() == ["a"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda t: "**1.** Which?",                          # the question alone
+    lambda t: t.replace("Hold", "Delete all"),          # an option reworded
+    lambda t: t.replace("**1.**", "**2.**"),            # another number
+    lambda t: "\n".join(                                # options swapped
+        sorted(t.split("\n"), key=lambda ln: ln.startswith("- **A**")))])
+@pytest.mark.asyncio
+async def test_the_number_question_and_options_must_stand_as_drawn(
+        chat, change):
+    c = chat(_item("a", "Which?"))
+    shown = (await c.call("show"))["detail"]
+    c.chief_writes(change(shown))
+    c.says("1A")
+    got = await c.call("answer")
+    assert "word for word" in got["detail"] and c.open_ids() == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_a_question_moved_to_the_risky_lane_has_changed(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    c.d._chief_state()["open_asks"][0]["lane"] = "risky"
+    c.says("all recommended")
+    got = await c.call("answer")
+    assert "changed" in got["detail"] and c.open_ids() == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_delivery_is_not_counted_as_stale(chat):
+    c = chat(_item("a", "Which?"))
+    c.reply.return_value = (False, "that tab is busy")
+    await c.listed()
+    c.says("1A")
+    await c.call("answer")
+    assert ("waiting_reply_read",
+            {"outcome": "partly", "answered": 0, "gone": 0}) in c.events
+
+
+# --- a chat that cannot be trusted -------------------------------------------
+
+
+def _untrusted(c, got):
+    assert not got["ok"], got
+    assert "Dark Army's queue" in got["detail"]
+    assert c.open_ids() == ["a"] and c.reply.await_count == 0
+
+
+async def _listed_one(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    return c
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_sits_before_the_list_is_refused(chat):
+    c = chat(_item("a", "Which?"))
+    c.says("1A")                      # stamped later, written before the list
+    await c.listed()
+    assert not (await c.call("answer"))["ok"]
+    assert c.open_ids() == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_a_rewritten_chat_is_refused(chat):
+    c = chat(_item("a", "Which?"))
+    c.says("what is waiting?")
+    await c.listed()
+    body = c.path.read_text().replace("what is waiting?", "what is waiting!")
+    c.path.write_text(body)
+    c.says("1A")
+    _untrusted(c, await c.call("answer"))
+
+
+@pytest.mark.asyncio
+async def test_a_cut_chat_is_refused(chat):
+    c = chat(_item("a", "Which?"))
+    c.says("what is waiting?")
+    await c.listed()
+    c.path.write_text("")
+    c.says("1A")
+    _untrusted(c, await c.call("answer"))
+
+
+@pytest.mark.asyncio
+async def test_a_line_stamped_in_the_future_is_refused(chat):
+    c = await _listed_one(chat)
+    c.says("1A", timestamp=c._stamp(3600))
+    _untrusted(c, await c.call("answer"))
+
+
+@pytest.mark.asyncio
+async def test_a_chat_that_cannot_be_read_is_refused(chat):
+    c = await _listed_one(chat)
+    c.path.unlink()
+    _untrusted(c, await c.call("answer"))
+
+
+@pytest.mark.parametrize("refused", [
+    "rewritten", "unreadable"])
+@pytest.mark.asyncio
+async def test_a_refusal_says_reopening_the_tab_is_a_way_out(chat, refused):
+    c = chat(_item("a", "Which?"))
+    c.says("what is waiting?")
+    await c.listed()
+    if refused == "unreadable":
+        c.path.unlink()
+    else:
+        c.path.write_text("")
+    c.says("1A")
+    got = await c.call("answer")
+    _untrusted(c, got)
+    assert "reopen the Chief Agent's tab" in got["detail"]
+
+
+@pytest.mark.asyncio
+async def test_his_own_commands_and_helpers_do_not_refuse_a_reply(chat):
+    c = chat(_item("a", "Which?"))
+    c.tool("Bash", command="curl -s http://127.0.0.1:19874/api/x -o /tmp/o; ls")
+    c.tool("Agent", prompt="look around")
+    await c.listed()
+    c.says("1A")
+    assert (await c.call("answer"))["ok"]
+    assert c.open_ids() == []
+
+
+# --- a risky decision is never answered from the chat ------------------------
+
+
+def _risky_pair(chat, **risky):
+    """An ordinary question (1) and a risky one (2)."""
+    risky.setdefault("lane", "risky")
+    return chat(_item("a", "Which folder?", at=1.0),
+                _item("r", risky.pop("question", "Delete it?"), at=2.0,
+                      **risky))
+
+
+def _left(c, got):
+    assert got["ok"], got
+    assert "answered on the Mac or phone" in got["detail"].split("\n")[-1]
+    assert "r" in c.open_ids()
+
+
+@pytest.mark.parametrize("reply", ["2A", "2: yes, go on", "all recommended"])
+@pytest.mark.asyncio
+async def test_a_risky_question_is_never_answered_from_the_chat(chat, reply):
+    c = _risky_pair(chat)
+    await c.listed()
+    c.says(reply)
+    _left(c, await c.call("answer"))
+
+
+@pytest.mark.parametrize("reply", ["1A 2A", "1A 2: yes"])
+@pytest.mark.asyncio
+async def test_the_ordinary_answer_in_a_mixed_reply_still_goes(chat, reply):
+    c = _risky_pair(chat)
+    await c.listed()
+    c.says(reply)
+    got = await c.call("answer")
+    _left(c, got)
+    assert c.open_ids() == ["r"] and c.reply.await_count == 1
+    assert ("waiting_reply_read",
+            {"outcome": "partly", "answered": 1, "gone": 0}) in c.events
+
+
+def _two_parts(second):
+    return [{"question": "Colour?", "header": "Colour",
+             "options": [{"label": "Red", "detail": ""},
+                         {"label": "Blue", "detail": ""}]},
+            {"question": second, "header": "Then",
+             "options": [{"label": "Yes", "detail": ""},
+                         {"label": "No", "detail": ""}]}]
+
+
+@pytest.mark.parametrize("reply", ["1AA", "all recommended"])
+@pytest.mark.asyncio
+async def test_a_risky_later_part_makes_the_whole_question_risky(chat, reply):
+    c = chat(_item("r", "Colour?", source="chief", sid="bob",
+                   options=("Red", "Blue"),
+                   questions=_two_parts("Delete the old folder?")))
+    text = await c.listed()
+    assert "RISKY" in text and "1AB" not in text
+    c.says(reply)
+    _left(c, await c.call("answer"))
+    assert c.reply.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a_card_decision_that_asks_to_delete_is_risky_here(chat):
+    c = chat(_item("r", "Delete the old folder?", source="card", sid="",
+                   card_id="c9", who="Card: Alpha"))
+    text = await c.listed()
+    assert "RISKY" in text
+    c.says("1A")
+    _left(c, await c.call("answer"))
+
+
+@pytest.mark.asyncio
+async def test_a_question_that_turned_risky_after_the_list_is_left(chat):
+    c = chat(_item("a", "Which?"))
+    await c.listed()
+    c.d._chief_state()["open_asks"][0]["lane"] = "risky"
+    c.says("1A")
+    got = await c.call("answer")
+    assert "type /waiting again" in got["detail"]
+    assert c.open_ids() == ["a"] and c.reply.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_the_mark_is_read_again_as_the_answer_is_applied(chat, monkeypatch):
+    # Even where the digest did not catch the change, the writer refuses.
+    monkeypatch.setattr(chief_waiting, "digest", lambda item: "same")
+    c = chat(_item("r", "Which?"))
+    await c.listed()
+    c.d._chief_state()["open_asks"][0]["lane"] = "risky"
+    c.says("1A")
+    _left(c, await c.call("answer"))
+    assert c.reply.await_count == 0
+
+
+def _refile(c, monkeypatch, question, lane="risky"):
+    """The Chief files words that are already open."""
+    saved, pushed = [], []
+    save = c.d._queue_save
+    monkeypatch.setattr(c.d, "_queue_save",
+                        lambda: (saved.append(1), save()))
+    monkeypatch.setattr(c.d, "_notify_board", lambda: pushed.append(1))
+    ok, why = c.d.chief_queue_file("bob", question, ["Yes", "No"], lane=lane)
+    assert (ok, why) == (False, chief.ALREADY_OPEN_REFUSAL)
+    return saved, pushed
+
+
+@pytest.mark.parametrize("source,sid", [("chief", "bob"), ("delegate", "l1")])
+@pytest.mark.parametrize("shown_first", [False, True])
+@pytest.mark.asyncio
+async def test_a_risky_refiling_marks_the_open_question(
+        chat, monkeypatch, source, sid, shown_first):
+    c = chat(_item("a", "Go ahead?", source=source, sid=sid))
+    if shown_first:
+        await c.listed()
+    saved, pushed = _refile(c, monkeypatch, "go ahead", lane="Risky")
+    assert c.open_ids() == ["a"] and saved and pushed
+    assert c.d._chief_state()["open_asks"][0]["lane"] == "risky"
+    if not shown_first:
+        assert "RISKY" in await c.listed()
+    c.says("1A")
+    got = await c.call("answer")
+    assert c.open_ids() == ["a"] and c.reply.await_count == 0, got
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_refiling_changes_nothing(chat, monkeypatch):
+    c = chat(_item("a", "Go ahead?"))
+    saved, pushed = _refile(c, monkeypatch, "Go ahead?", lane="blocking")
+    assert c.d._chief_state()["open_asks"][0]["lane"] == "blocking"
+    assert not saved and not pushed
+
+
+@pytest.mark.asyncio
+async def test_a_card_title_does_not_switch_off_the_risky_reading(chat):
+    c = chat(_item("r", 'Run "drop table users" now?'))
+    c.d._board_state = {"cards": [{"id": "c1", "title": "drop table users"}]}
+    assert "drop table users" in c.d._board_titles()
+    text = await c.listed()
+    assert "RISKY" in text
+    c.says("1A")
+    _left(c, await c.call("answer"))
+    ok, why = await c.d.chief_queue_answer(ask_id="r", option=1,
+                                           surface="chat")
+    assert (ok, why) == (False, chief.CHAT_RISKY_REFUSAL)
+
+
+# --- a risky mark is never lost while the question is open ---------------------
+
+_WORDS = f"Report.\n\n{chief.ASK_MARKER} Go ahead?\n1. Yes\n2. No"
+
+
+def _lead_asks(c, words=_WORDS):
+    c.d._chief_ask_open(c.d._chief_state(), "l1", "mission", "main", words,
+                        time.time())
+
+
+def _card_board(c, **over):
+    card = {"id": "k1", "title": "T", "column_name": "in_progress",
+            "decision_question": "Go ahead?", **over}
+    c.d._board_state = {"cards": [card]}
+
+
+def _sweep(c):
+    c.d._queue_cards_sweep(c.d._chief_state(), time.time())
+
+
+def _lanes(c):
+    return [a["lane"] for a in c.d._chief_state()["open_asks"]]
+
+
+async def _refused(c, monkeypatch):
+    """Every open copy is listed RISKY and none is answered from the chat."""
+    card = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(c.d, "answer_card_decision", card)
+    text = await c.listed()
+    count = len(c.open_ids())
+    assert count and text.count("RISKY") == count, text
+    c.says(" ".join(f"{n}: yes" for n in range(1, count + 1)))
+    got = await c.call("answer")
+    assert len(c.open_ids()) == count, got
+    assert c.reply.await_count == 0 and card.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a_marked_card_stays_risky_over_a_restart(chat, monkeypatch):
+    c = chat()
+    _card_board(c)
+    _sweep(c)
+    _refile(c, monkeypatch, "Go ahead?")
+    path = paths.CHIEF_QUEUE_PATH
+    await asyncio.gather(*c.d.__dict__.get("_chief_saves", ()))
+    marks = chief.load_risky_marks(path)
+    assert "card:k1" in marks
+    state = c.d._chief_state()
+    state["open_asks"], state["risky_marks"] = chief.load_queue(path), marks
+    _card_board(c)
+    _sweep(c)
+    await _refused(c, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_a_marked_card_stays_risky_after_a_lead_lets_go(
+        chat, monkeypatch):
+    c = chat()
+    _card_board(c)
+    _sweep(c)
+    _refile(c, monkeypatch, "Go ahead?")
+    state = c.d._chief_state()
+    state.setdefault("coordinating", {})["k1"] = {}
+    _sweep(c)
+    assert c.open_ids() == []
+    state["coordinating"].clear()
+    _sweep(c)
+    assert _lanes(c) == ["risky"]
+    await _refused(c, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_a_card_copy_of_the_chiefs_risky_question_is_risky(chat,
+                                                                 monkeypatch):
+    c = chat()
+    assert c.d.chief_queue_file("bob", "Go ahead?", ["Yes", "No"],
+                                lane="risky")[0]
+    _card_board(c)
+    _sweep(c)
+    await _refused(c, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_a_lead_rewording_the_options_leaves_no_answerable_copy(
+        chat, monkeypatch):
+    c = chat()
+    _lead_asks(c)
+    _refile(c, monkeypatch, "Go ahead?")
+    _lead_asks(c, _WORDS.replace("1. Yes", "1. Yes please"))
+    assert _lanes(c) == ["risky", "risky"]
+    await _refused(c, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_an_identical_reask_keeps_the_mark(chat, monkeypatch):
+    c = chat()
+    _lead_asks(c)
+    _refile(c, monkeypatch, "Go ahead?")
+    _lead_asks(c)
+    assert _lanes(c) == ["risky"]
+    await _refused(c, monkeypatch)
+
+
+@pytest.mark.parametrize("gone", [
+    {"decision_answer": "yes"}, {"column_name": "done"},
+    {"decision_question": ""}])
+def test_a_cards_mark_goes_once_it_no_longer_asks(chat, monkeypatch, gone):
+    c = chat()
+    _card_board(c)
+    _sweep(c)
+    _refile(c, monkeypatch, "Go ahead?")
+    state = c.d._chief_state()
+    c.d._board_state = {"available": False, "cards": []}
+    _sweep(c)
+    assert "card:k1" in state["risky_marks"]
+    _card_board(c, **gone)
+    _sweep(c)
+    assert "card:k1" not in state["risky_marks"]
+
+
+def test_the_marks_are_capped_and_an_open_one_is_never_evicted():
+    marks = [f"q:x:{n}" for n in range(chief.MAX_RISKY_MARKS)]
+    item = {"card_id": "k1", "source": "card", "lane": "blocking",
+            "question": "Go?"}
+    marks.insert(0, "card:k1")
+    assert chief.hold_risky([item], marks)
+    assert item["lane"] == "risky"
+    assert len(marks) == chief.MAX_RISKY_MARKS and marks[-1] == "card:k1"
+
+
+@pytest.mark.asyncio
+async def test_a_refiling_risky_only_by_its_words_leaves_the_lane(
+        chat, monkeypatch):
+    c = chat(_item("a", 'Run "drop table users" now?'))
+    c.d._board_state = {"cards": [{"id": "c1", "title": "drop table users"}]}
+    saved, _ = _refile(c, monkeypatch, 'Run "drop table users" now?',
+                       lane="blocking")
+    assert _lanes(c) == ["blocking"] and not saved
+
+
+@pytest.mark.parametrize("answer", [
+    {"option": 1}, {"text": "go on"}, {"group": "G"}])
+@pytest.mark.asyncio
+async def test_the_queue_itself_refuses_the_chat_a_risky_item(chat, answer):
+    c = chat(_item("r", "Delete it?", lane="risky", group="G"),
+             _item("s", "Publish it?", lane="risky", group="G"))
+    if "group" not in answer:
+        answer = dict(answer, ask_id="r")
+    ok, why = await c.d.chief_queue_answer(surface="chat", **answer)
+    assert not ok and c.open_ids() == ["r", "s"] and c.reply.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_the_mac_and_the_phone_still_answer_a_risky_item(chat):
+    c = chat(_item("r", "Delete it?", lane="risky"),
+             _item("s", "Push it?", lane="risky", sid="bob", source="chief"))
+    assert (await c.d.chief_queue_answer(ask_id="r", option=1))[0]
+    assert (await c.d.chief_queue_answer(
+        ask_id="s", option=1, surface="phone"))[0]
+
+
+@pytest.mark.asyncio
+async def test_the_list_never_invites_a_reply_to_a_risky_one(chat):
+    c = chat(_item("r", "Delete it?", lane="risky", at=1.0, options=()),
+             _item("s", "Push it?", lane="risky", at=2.0),
+             _item("t", "Publish it?", lane="risky", at=3.0))
+    text = await c.listed()
+    assert text.count("RISKY") == 3
+    assert "Reply like" not in text and "your own words" not in text
+    assert "on the Mac or phone" in text
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_the_example_reply_names_no_risky_number(number):
+    listed = {n: {"options": [{}, {}], "risky": n == number}
+              for n in (1, 2, 3)}
+    example = chief_waiting.example(listed)
+    assert f"{number}A" not in example and f"{number}B" not in example
+    assert f"{number}:" not in example
+    assert "3" in example
+    assert example in chief_waiting.read_reply("nonsense", listed).problem
+
+
+# --- the bot never types into his chat ---------------------------------------
+
+
+def _door(daemon, monkeypatch):
+    d, _store = daemon
+    monkeypatch.setattr(devices, "is_bot", lambda device: device == "bot")
+    monkeypatch.setattr(d, "_chief_session_ids", lambda: {"chief-sid"})
+    monkeypatch.setattr(d, "_mission_extras", lambda: [
+        {"id": "c", "chief": True, "handle": "h-chief"}])
+    monkeypatch.setattr(d, "_pty_handle_for", lambda sid: {
+        "chief-sid": "h-chief", "alias": "h-chief", "other": "h-o"}.get(sid))
+    d._board_state = {"cards": [{"id": "c1", "session_id": "chief-sid"}]}
+    d._permission_requests = {"p1": {"session_id": "chief-sid"}}
+    typed: list = []
+
+    async def reached(*args, **kwargs):
+        typed.append(args)
+        return 200, "application/json", b"{}"
+
+    api = ApiServer(d, port=0)
+    for name in ("_reply", "_terminal_input", "_answer_question",
+                 "_answer_questions", "_permission", "_low_priority",
+                 "_board_action"):
+        monkeypatch.setattr(api, name, reached)
+    return api, d, typed
+
+
+_TYPING = [
+    ("reply", {"session_id": "chief-sid", "text": "1A"}),
+    ("terminal_input", {"session_id": "chief-sid", "text": "1A"}),
+    ("terminal_input", {"session_id": "chief-sid", "bytes": "MUEN"}),
+    ("terminal_input", {"session_id": "alias", "text": "1A"}),
+    ("answer_question", {"session_id": "chief-sid", "question_id": "q",
+                         "option_index": "0"}),
+    ("answer_questions", {"session_id": "chief-sid", "question_id": "q",
+                          "option_indexes": "0"}),
+    ("permission_verdict", {"request_id": "p1", "behavior": "allow"}),
+    ("wrap_up", {"session_id": "chief-sid"}),
+    ("low_priority", {"session_id": "chief-sid"}),
+    ("board_message", {"card_id": "c1", "text": "1A"}),
+]
+
+
+@pytest.mark.parametrize("action,payload", _TYPING)
+@pytest.mark.asyncio
+async def test_the_bot_cannot_type_into_his_chat(
+        daemon, monkeypatch, action, payload):
+    api, _d, typed = _door(daemon, monkeypatch)
+    status, _type, body = await api._lan_run(action, payload, device_id="bot")
+    assert status == 403
+    assert json.loads(body)["error"] == BOT_CHIEF_REFUSAL
+    assert "Chief Agent" in BOT_CHIEF_REFUSAL
+    assert typed == []
+
+
+@pytest.mark.parametrize("device,sid", [("phone", "chief-sid"), ("bot", "other")])
+@pytest.mark.asyncio
+async def test_a_phone_and_the_bots_other_sessions_still_type(
+        daemon, monkeypatch, device, sid):
+    api, _d, typed = _door(daemon, monkeypatch)
+    status, *_ = await api._lan_run(
+        "reply", {"session_id": sid, "text": "hi"}, device_id=device)
+    assert status == 200 and len(typed) == 1
+
+
+def test_the_bots_stream_keys_never_reach_his_terminal(daemon, monkeypatch):
+    api, d, _typed = _door(daemon, monkeypatch)
+    wrote: list = []
+    monkeypatch.setattr(d, "terminal_stream_input",
+                        lambda handle, blob: wrote.append(handle) or (True, ""))
+    monkeypatch.setattr(api, "_bot_refusal", lambda device, side: "")
+    assert api._lan_stream_input("bot", "h-chief")(b"1A\r") == (
+        False, BOT_CHIEF_REFUSAL)
+    assert wrote == []
+    assert api._lan_stream_input("bot", "h-o")(b"x")[0]
+    assert api._lan_stream_input("phone", "h-chief")(b"x")[0]
+    assert wrote == ["h-o", "h-chief"]
+
+
+# --- the number --------------------------------------------------------------
+
+
+def test_the_number_names_the_kinds():
+    assert chief.waiting_line([]) == "No decisions wait for you."
+    assert chief.waiting_line([{}]) == (
+        "1 decision waits for you: 1 question. Type /waiting to answer.")
+    assert chief.waiting_line(
+        [{"ready": "merge"}, {"ready": "design"}, {"ready": "merge"}]) == (
+        "3 decisions wait for you: 2 merges, 1 design. "
+        "Type /waiting to answer.")
+    assert chief.waiting_line([{"ready": "plan"}, {}, {}]) == (
+        "3 decisions wait for you: 1 plan, 2 questions. "
+        "Type /waiting to answer.")
+
+
+@pytest.mark.asyncio
+async def test_a_question_already_open_is_not_filed_twice(daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
+    ok, first = d.chief_queue_file("bob", "Which folder?", ["Docs"])
+    assert ok, first
+    ok, why = d.chief_queue_file("bob", "  which folder ", ["Tests"])
+    assert not ok and "already" in why
+    assert len(d.chief_queue_awake()) == 1
+    ok, _ = d.chief_queue_file("bob", "Which colour?", ["Red"])
+    assert ok
+
+
+@pytest.mark.asyncio
+async def test_a_refused_second_filing_does_not_use_up_its_ready_key(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _pool(d, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
+    d.chief_queue_file("bob", "Look at this?", ["Yes"])
+    ok, _ = d.chief_queue_file("bob", "Look at this?", ["Yes"],
+                               ready="design", link="https://example.com/d")
+    assert not ok
+    assert d._chief_state().get("ready_asked") in ([], None)
+
+
+# --- the tool, the skill, the brief ------------------------------------------
+
+
+def test_the_tool_has_one_field_and_is_the_chiefs_on_claude_only():
+    assert list(channel_server.WAITING_TOOL["inputSchema"]["properties"]) == [
+        "action"]
+    claude = [t["name"] for t in channel_server.tools_for_host(
+        channel_server.HOST_CLAUDE)]
+    assert claude[-1] == "dark_army_waiting"
+    assert "dark_army_waiting" not in [
+        t["name"] for t in channel_server.tools_for_host(
+            channel_server.HOST_CODEX)]
+
+
+def test_the_channel_sends_only_the_action_and_never_says_nothing_was_sent():
+    sent: list = []
+    server = channel_server.ChannelServer.__new__(channel_server.ChannelServer)
+    server.port, server.secret = 1234, "s"
+    server.call_daemon = lambda msg, timeout=0.0: (
+        sent.append((msg, timeout)) or {"ok": True, "detail": "THE LIST"})
+    got = server._call_waiting({"action": "show", "answer": "1A"})
+    assert got["content"][0]["text"] == "THE LIST" and not got["isError"]
+    msg, timeout = sent[0]
+    assert set(msg) == {"type", "port", "secret", "pid", "action"}
+    assert timeout == server.CANCEL_CALL_TIMEOUT
+    assert server._call_waiting({"action": "1A"})["isError"]
+    server.call_daemon = lambda msg, timeout=0.0: None
+    lost = server._call_waiting({"action": "answer"})
+    text = lost["content"][0]["text"].lower()
+    assert lost["isError"] and "/waiting" in text and "nothing was" not in text
+
+
+def test_the_skill_is_typed_by_the_person_and_prints_word_for_word():
+    text = (REPO / ".claude/skills/waiting/SKILL.md").read_text()
+    assert text.count("disable-model-invocation: true") == 1
+    assert "dark_army_waiting" in text and "exactly" in text
+
+
+def test_the_brief_says_how_and_never_to_count_himself():
+    brief = " ".join(
+        (REPO / "docs/chief-agent-brief.md").read_text().split())
+    assert "/waiting" in brief and "dark_army_waiting" in brief
+    assert "never state a number" in brief.lower()
