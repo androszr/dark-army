@@ -1,0 +1,301 @@
+{
+ "rules": [
+  {
+   "id": "R1",
+   "rule": "The filed plan is the deliverable, and plan mode stops here",
+   "old": [
+    "**The plan is the deliverable, and this is where plan mode stops.**"
+   ],
+   "new": [
+    "**The plan is the deliverable, and this is where plan mode stops.**"
+   ]
+  },
+  {
+   "id": "R2",
+   "rule": "Everything on the card comes from the plain-language zone",
+   "old": [
+    "everything on it comes from the plan's **plain-language zone** — never the technical zone."
+   ],
+   "new": [
+    "Everything on the card comes from its **plain-language zone**, never the technical zone."
+   ]
+  },
+  {
+   "id": "R3",
+   "rule": "Only a confirmed no-refinement result permits a new card",
+   "old": [
+    "Only a confirmed no-refinement attribution result permits creating a new card.",
+    "If it refuses because this session is not refining any card (a hand-run `/buildidea`), fall through to step 3 and file one."
+   ],
+   "new": [
+    "If it refuses because this session is not refining any card (a hand-run `/buildidea`), go to step 3. Only this confirmed no-refinement attribution result permits a new card."
+   ]
+  },
+  {
+   "id": "R4",
+   "rule": "Any other refusal or unknown reply: report it, leave the card alone, no duplicate, no guessed identity",
+   "old": [
+    "An attribution/ownership refusal or unknown reply is not that result: report it and leave the existing card alone; never create a duplicate or guess another identity."
+   ],
+   "new": [
+    "Any other attribution or ownership refusal, or an unknown reply: report it and leave the existing card alone; never create a duplicate or guess another identity."
+   ]
+  },
+  {
+   "id": "R5",
+   "rule": "Attach absent: create only in a known hand-run session with no refinement card; otherwise hand back the plan path and the missing tool",
+   "old": [
+    "If attach is absent, create only when this is known to be a hand-run planning session without an existing refinement card; otherwise hand back the plan path and the missing tool."
+   ],
+   "new": [
+    "create a card (step 3) only when this is known to be a hand-run planning session without an existing refinement card; otherwise hand back the plan path and the missing tool."
+   ]
+  },
+  {
+   "id": "R6",
+   "rule": "A preflight BLOCK attaches nothing and starts no implementation",
+   "old": [
+    "A preflight BLOCK attaches nothing and starts no implementation."
+   ],
+   "new": [
+    "A preflight BLOCK attaches nothing and starts no implementation."
+   ]
+  },
+  {
+   "id": "R7",
+   "rule": "Attach before any other board call",
+   "old": [
+    "**Attach first.** If this session was dispatched by Dark Army's Refine button, a card for this work already sits in Prep — creating a second one is the failure. So call the attach tool before anything else:",
+    "mcp__dark-army__dark_army_attach_plan({ path: \"<abs plan path>\" })"
+   ],
+   "new": [
+    "**Attach first**, before any other board call",
+    "mcp__dark-army__dark_army_attach_plan({ path: \"<abs plan path>\" })"
+   ]
+  },
+  {
+   "id": "R8",
+   "rule": "Attach ok: no card for this plan; the summary names the card and Backlog",
+   "old": [
+    "**do not also create a card**. Skip straight to the user summary below, naming that card and saying it moved to Backlog with the plan attached."
+   ],
+   "new": [
+    "If it answers ok, that card now carries the plan in **Backlog**: do not create a card for this plan.",
+    "naming that card and Backlog."
+   ]
+  },
+  {
+   "id": "R9",
+   "rule": "The add_card call as written: title, summary, plan, notes, tool, stages",
+   "old": [
+    "mcp__dark-army__dark_army_add_card({ title: \"<the change, one line, imperative — 'Add X', not 'Plan for X'>\",",
+    "tool: \"<claude | codex | grok — the assistant running this>\", stages: [\"<each specialist from the plan's Stages header, in order>\"] })"
+   ],
+   "new": [
+    "mcp__dark-army__dark_army_add_card({ title: \"<the change, one line, imperative: 'Add X', not 'Plan for X'>\",",
+    "tool: \"<claude | codex | grok — the assistant running this>\", stages: [\"<each specialist from the plan's Stages header, in order>\"] })"
+   ]
+  },
+  {
+   "id": "R10",
+   "rule": "notes starts with the Plan: line, then the implement line; the board shows only 400 characters",
+   "old": [
+    "notes: \"Plan: <abs plan path>\\n\\nRead that plan first, then run: /buildidea implement <abs plan path>\\n",
+    "**truncates the prompt to 400 characters**",
+    "Put the path and the `/buildidea implement` line first, and keep the summary short enough to be read on the card."
+   ],
+   "new": [
+    "notes: \"Plan: <abs plan path>\\n\\nRead that plan first, then run: /buildidea implement <abs plan path>\\n",
+    "Keep the `Plan:` line first and the implement line next in `notes`: the board shows only the first 400 characters."
+   ]
+  },
+  {
+   "id": "R11",
+   "rule": "stages: split on the bar, trimmed, in order, blanks omitted, nothing added",
+   "old": [
+    "Split the plan's `Stages` value on `|`, trim each name, preserve its order, and omit blanks. Pass that normalized list exactly; do not add a stage that the plan did not declare."
+   ],
+   "new": [
+    "`stages`: split the plan's `Stages` value on `|`, trim each name, keep the order, omit blanks, add none."
+   ]
+  },
+  {
+   "id": "R12",
+   "rule": "summary is required, is not the title, comes from `## What this does`, at most 400 characters",
+   "old": [
+    "**`summary` is not optional and it is not the title again.**",
+    "Take it from the plan's `## What this does`, cut to fit (400 characters is the store's ceiling, two or three sentences is the point)."
+   ],
+   "new": [
+    "`summary` is required and is not the title again: take it from the plan's `## What this does`, at most 400 characters."
+   ]
+  },
+  {
+   "id": "R13",
+   "rule": "Leave project out",
+   "old": [
+    "Leave `project` out."
+   ],
+   "new": [
+    "Leave `project` out."
+   ]
+  },
+  {
+   "id": "R14",
+   "rule": "Ask for no column and never reach past the tool (board_create); Start is the person's",
+   "old": [
+    "**Do not ask for a column, and do not reach past this tool to get one.**",
+    "pressing Start is the human's half of this skill."
+   ],
+   "new": [
+    "Ask for no column and never reach past this tool for one (`/api/action` `board_create`): Start is the person's."
+   ]
+  },
+  {
+   "id": "R15",
+   "rule": "plan attaches in the create call and lands in Backlog; do not call attach for it",
+   "old": [
+    "**`plan` is what attaches the plan.** With it the card lands in **Backlog** with `plan_path` set, in this one call, and the reply says so — do not call `dark_army_attach_plan` for it."
+   ],
+   "new": [
+    "`plan` attaches in this call and the card lands in **Backlog**, so do not call `dark_army_attach_plan` for it."
+   ]
+  },
+  {
+   "id": "R16",
+   "rule": "Only if plan is refused: file without it, then attach once with the same path",
+   "old": [
+    "Only when the tool refuses the `plan` argument (a session born before Dark Army learned it) file without it, then call `dark_army_attach_plan` once with the same path"
+   ],
+   "new": [
+    "Only if the tool refuses the `plan` argument: file without it, then attach once with the same path."
+   ]
+  },
+  {
+   "id": "R17",
+   "rule": "File this session's other cards only after that attach",
+   "old": [
+    "file this session's other cards only *after* that attach, because a second unplanned Prep card makes the attach fail closed."
+   ],
+   "new": [
+    "File this session's other cards only after that attach, or it fails closed."
+   ]
+  },
+  {
+   "id": "R18",
+   "rule": "An unsuccessful attachment leaves Prep; report the actual column",
+   "old": [
+    "After authoring a card, attach once to that authored card and report the returned actual column. An unsuccessful attachment leaves Prep, not an invented Backlog.",
+    "State the column the board is really showing, never the one the happy path would have produced"
+   ],
+   "new": [
+    "An unsuccessful attachment leaves Prep, not an invented Backlog: report the actual column."
+   ]
+  },
+  {
+   "id": "R19",
+   "rule": "A missing tool is not a refusal: check that it exists",
+   "old": [
+    "Do not treat that as the attach refusing: check whether the tool exists at all before reading a refusal into its silence."
+   ],
+   "new": [
+    "check the tool exists; a missing tool is not a refusal"
+   ]
+  },
+  {
+   "id": "R20",
+   "rule": "When attach is missing, say so in one plain sentence and name the plan path as the handoff",
+   "old": [
+    "When it is missing, say so in the summary in one plain sentence",
+    "and name the plan path as the handoff."
+   ],
+   "new": [
+    "Either way, say in one plain sentence that attach is missing and name the plan path as the handoff."
+   ]
+  },
+  {
+   "id": "R21",
+   "rule": "Never send the person to Refine as the repair",
+   "old": [
+    "Do **not** press Refine's route onto the user as the repair"
+   ],
+   "new": [
+    "Never send the person to Refine as the repair (it writes a second plan)"
+   ]
+  },
+  {
+   "id": "R22",
+   "rule": "Never bypass missing attribution through a generic board write",
+   "old": [
+    "Never bypass missing attribution through a generic board API write."
+   ],
+   "new": [
+    "never bypass missing attribution through a generic board API write."
+   ]
+  },
+  {
+   "id": "R23",
+   "rule": "No tools at all: say so in one sentence, name the path, carry on to Phase 5b",
+   "old": [
+    "If the tools are not there at all, say so in one sentence and carry on to Phase 5b anyway.",
+    "The plan file is still written, and naming its path is then the whole handoff."
+   ],
+   "new": [
+    "With no board tools at all, say so in one sentence, name the plan path as the whole handoff, and carry on to Phase 5b."
+   ]
+  },
+  {
+   "id": "R24",
+   "rule": "Follow-ups are filed here only: one Prep card per bullet, with the given notes, stages and depends_on; with no add verb, list them",
+   "old": [
+    "**The plan's follow-ups are filed here and only here.**",
+    "each `## Out of scope` bullet beginning `Follow-up card:` becomes one Prep card (`notes` beginning `Follow-up from: <plan slug> — <abs plan path>, Out of scope`, `stages: [\"bc-planner\"]`, `depends_on: [\"<the plan's own card id>\"]`)",
+    "with no add verb, list them in the summary. The implement run never files them, so there is one card each."
+   ],
+   "new": [
+    "**The plan's follow-ups are filed here and only here.**",
+    "each `## Out of scope` bullet beginning `Follow-up card:` becomes one Prep card (`notes` beginning `Follow-up from: <plan slug> — <abs plan path>, Out of scope`, `stages: [\"bc-planner\"]`, `depends_on: [\"<the plan's own card id>\"]`)",
+    "With no add verb, list them in the summary."
+   ]
+  },
+  {
+   "id": "R25",
+   "rule": "The summary has four things: title and actual column, plan path, `## What this does`, any WARN in one plain sentence",
+   "old": [
+    "Then tell the user, and keep it to four things:",
+    "- the card's title, and the column it actually landed in",
+    "- the plan path;",
+    "- the plan's `## What this does`, quoted;",
+    "- any Phase 4 WARN, one plain sentence each (see Phase 4)."
+   ],
+   "new": [
+    "Then tell the user four things:",
+    "the card's title and the column it actually landed in, as the board shows it;",
+    "the plan path;",
+    "the plan's `## What this does`, quoted;",
+    "any Phase 4 WARN, one plain sentence each."
+   ]
+  },
+  {
+   "id": "R26",
+   "rule": "No technical zone, no accept, no iterate, no approval question; implementation starts from the card or existing authorization",
+   "old": [
+    "**Do not paste the technical zone**, do not ask for `accept`, and do not offer `iterate`.",
+    "Implementation starts from the card or existing explicit authorization; do not add an approval question."
+   ],
+   "new": [
+    "**Do not paste the technical zone**, ask for `accept`, offer `iterate` or add an approval question: implementation starts from the card or existing explicit authorization."
+   ]
+  },
+  {
+   "id": "R27",
+   "rule": "No bob-tldr and no bob-actions on that message",
+   "old": [
+    "Leave **no** `<!-- bob-tldr -->` and **no** `<!-- bob-actions -->` on that message."
+   ],
+   "new": [
+    "Put **no** `<!-- bob-tldr -->` and **no** `<!-- bob-actions -->` on that message"
+   ]
+  }
+ ]
+}
