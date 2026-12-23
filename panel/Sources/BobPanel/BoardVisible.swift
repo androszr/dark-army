@@ -72,22 +72,48 @@ struct BoardVisible: Equatable {
         // A card that reached the remote has moved on to Live
         // (`board.live.off_done`): Done's rows leave it out.
         let offDone = Set(board.live.offDone)
-        for column in BoardColumn.allCases {
+        // A queued card is in Queue only, where the daemon publishes it.
+        let queueShown = board.queueColumnSupported
+        let projects = Dictionary(board.projectNames.enumerated().map { ($1, $0) },
+                                  uniquingKeysWith: { first, _ in first })
+        for column in BoardColumn.shown(for: board) {
             // A tick never reorders the row. Ticked cards used to lead the
             // selecting row, and every tick moved the card just clicked to
             // the top of Prep — out from under the pointer, off the screen
             // the person was reading (28 Sep 2026). The batch control's
             // count says what is gathered; the tiles stay where they were.
-            let cards = board.cards(in: column.rawValue)
+            let held = column == .queue
+                ? board.cards.filter { BoardColumn.holding($0, supported: true) == .queue }
+                : board.cards(in: column.rawValue)
+                    .filter { !queueShown || BoardColumn.holding($0, supported: true) != .queue }
+            let cards = held
                 .filter { column != .done || !offDone.contains($0.id) }
                 .filter { state.showsProject($0.project) }
                 .filter { state.keepsFacets($0) }
                 .filter { state.matches($0) }
-                .sorted { a, b in cardOrder(a, b, column: column) }
+                .sorted { a, b in
+                    column == .queue
+                        ? queueOrder(a, b, projects: projects)
+                        : cardOrder(a, b, column: column)
+                }
             out.byColumn[column] = cards
             if !cards.isEmpty { out.anyVisible = true }
         }
         return out
+    }
+
+    /// Queue's order, top to bottom: by project in the board's order, highest
+    /// place first, so the next card is the lowest. Never `cardOrder`, and the
+    /// places are the daemon's, never renumbered under a filter.
+    static func queueOrder(_ a: BoardCard, _ b: BoardCard,
+                           projects: [String: Int]) -> Bool {
+        let x = projects[a.project] ?? Int.max
+        let y = projects[b.project] ?? Int.max
+        if x != y { return x < y }
+        if a.project != b.project { return a.project < b.project }
+        let p = a.queuePlace ?? Int.max
+        let q = b.queuePlace ?? Int.max
+        return p != q ? p > q : a.id < b.id
     }
 
     /// The column's order as one testable term. In `.done` an unacknowledged

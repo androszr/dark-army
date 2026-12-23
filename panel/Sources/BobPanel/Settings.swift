@@ -71,6 +71,9 @@ extension DaemonClient {
         /// Whether Dark Army types `continue` at a session stopped by its
         /// usage limit once the window has reset. Same reach as the compact.
         var limitResume = true
+        /// Whether the Chief Agent may rebuild and restart Dark Army once
+        /// meaningful work is merged. On unless the daemon says otherwise.
+        var chiefRebuilds = true
         /// The repo-economy switches: learned command facts, the stuck-turn
         /// watch and unused-tool-server suggestions are on; the nudge, which
         /// sends a session a message, is off until the person turns it on.
@@ -153,6 +156,10 @@ extension DaemonClient {
         /// The opaque look from before Liquid Glass. Off by default and when
         /// the key is absent; the key is never renamed.
         var classicLook = false
+        /// *Always dark* for the new look (`always_dark`): off by default and
+        /// when the key is absent; the key is never renamed. Only the New
+        /// look window reads it until the screens change.
+        var alwaysDark = false
         /// *Share anonymous usage analytics* (`docs/analytics.md`).
         var analyticsEnabled = true
         /// The daily analytics review (`analytics_review_enabled`): on unless
@@ -299,6 +306,7 @@ extension DaemonClient {
             if let v = raw["typed_reply"] as? Bool { typedReply = v }
             if let v = raw["auto_compact"] as? Bool { autoCompact = v }
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
+            if let v = raw["chief_rebuilds"] as? Bool { chiefRebuilds = v }
             if let v = raw["repo_facts_enabled"] as? Bool { repoFactsEnabled = v }
             if let v = raw["stuck_turn_enabled"] as? Bool { stuckTurnEnabled = v }
             if let v = raw["tool_suggestions_enabled"] as? Bool { toolSuggestionsEnabled = v }
@@ -327,6 +335,7 @@ extension DaemonClient {
             if let v = raw["panel_scale"] as? Int { panelScale = v }
             if let v = raw["cyber_cursor"] as? Bool { cyberCursor = v }
             if let v = raw["classic_look"] as? Bool { classicLook = v }
+            if let v = raw["always_dark"] as? Bool { alwaysDark = v }
             if let v = raw["analytics_enabled"] as? Bool { analyticsEnabled = v }
             if let v = raw["analytics_review_enabled"] as? Bool { analyticsReviewEnabled = v }
             if let v = raw["comm_chat"] as? Bool { commChat = v }

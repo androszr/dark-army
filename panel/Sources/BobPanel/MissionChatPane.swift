@@ -190,6 +190,7 @@ final class CommChatFeed: ObservableObject {
         guard logs[session] != log else { return }
         if logs[session]?.turns != log.turns {
             built[session] = CommChat.chatBubbles(log.turns)
+            named[session] = CommChat.allNames(log.turns)
             receipts[session] = CommChat.receipts(log.turns, running: false)
             steps[session] = CommChat.liveStep(log.turns)
         }
@@ -199,12 +200,15 @@ final class CommChatFeed: ObservableObject {
     /// The bubbles of each session's journal, rebuilt only when its turns
     /// change.
     private var built: [String: [CommChat.Bubble]] = [:]
+    private var named: [String: [CommChat.NameRef]] = [:]
     /// Each finished exchange's receipt and the step under way, rebuilt with
     /// the bubbles (`CommChat.receipts`, `CommChat.liveStep`).
     private var receipts: [String: [Int: String]] = [:]
     private var steps: [String: CommChat.LiveStep] = [:]
 
     func bubbles(_ session: String) -> [CommChat.Bubble] { built[session] ?? [] }
+    /// Every name the held turns carry.
+    func names(_ session: String) -> [CommChat.NameRef] { named[session] ?? [] }
     func receipts(_ session: String) -> [Int: String] { receipts[session] ?? [:] }
     func liveStep(_ session: String) -> CommChat.LiveStep {
         steps[session] ?? CommChat.LiveStep(line: "", count: 0, since: 0)
@@ -272,7 +276,8 @@ struct CommChatPage {
                           tool: t["tool"] as? String ?? "",
                           brief: t["brief"] as? String ?? "",
                           files: (t["files"] as? [Any] ?? []).compactMap { $0 as? String },
-                          shape: CommChat.shape(fromJSON: t["shape"]))
+                          shape: CommChat.shape(fromJSON: t["shape"]),
+                          names: CommChat.names(fromJSON: t["names"]))
         }
     }
 }
@@ -634,6 +639,10 @@ struct MissionChatPane: View {
         selection.source = { [session, name] in
             (CommChatFeed.shared.bubbles(session), name)
         }
+        selection.titles = { [client] in
+            Dictionary(client.snapshot.board.cards.map { ($0.id, $0.title) },
+                       uniquingKeysWith: { first, _ in first })
+        }
     }
     /// The pane's height, for the dock's cap (view-local, moves by > 1 pt).
     @State private var paneHeight: Double = 0
@@ -685,7 +694,10 @@ struct MissionChatPane: View {
     /// The speaker's live subagents, each drawn as its own working line.
     private var helpers: [CommChat.Helper] {
         (row?.0.subagentRows ?? []).map {
-            CommChat.Helper(id: $0.agentId, kind: $0.subagentType, work: $0.description,
+            CommChat.Helper(id: $0.agentId, kind: $0.subagentType,
+                            work: CommChat.named($0.description, names: feed.names(session),
+                                                 titles: titles(for: feed.names(session)),
+                                                 full: true),
                             model: $0.model, activity: $0.activity, depth: $0.depth,
                             card: $0.cardTitle)
         }
@@ -1133,7 +1145,8 @@ struct MissionChatPane: View {
             personView(bubble)
         case .agent:
             if let stub = CommAskStub.line(bubble.text,
-                                           open: (permissions.isEmpty ? questions : []).map(\.text)) {
+                                           open: (permissions.isEmpty ? questions : []).map(\.text))
+                .map({ CommChat.named($0, names: bubble.names, titles: titles(for: bubble.names)) }) {
                 // The open question's words are in the dock; the transcript
                 // keeps one line (21 Dec 2026: it was drawn in full twice).
                 VStack(alignment: .leading, spacing: 4) {
@@ -1162,7 +1175,7 @@ struct MissionChatPane: View {
                         agentProse(bubble, edgedId: edgedId, current: current)
                     }
                 }
-                .modifier(CommSpoken(label: "\(name): \(bubble.text)",
+                .modifier(CommSpoken(label: "\(name): \(CommChat.named(bubble.text, names: bubble.names, titles: titles(for: bubble.names), full: true))",
                                      combine: bubble.shape == nil))
                 if !bubble.files.isEmpty {
                     CommSentFiles(files: bubble.files)
@@ -1219,10 +1232,12 @@ struct MissionChatPane: View {
         }, onOpenBanner: { live in
             PanelAnalytics.track("comm_banner_opened",
                                  ["surface": "mac", "state": "\(live)"])
-        }).equatable()
+        }, names: bubble.names, titles: titles(for: bubble.names),
+           onOpenCard: { openName($0, kind: "message") }).equatable()
             .environment(\.agentBannerHelpers,
                          current ? helpers.map(\.kind) : [])
-            .measuredOnce(bubble.text)
+            .measuredOnce(ChatProse.measureKey(bubble.text, bubble.names,
+                                               titles(for: bubble.names)))
             .modifier(CommArrival(
                 arrived: CommChat.animates(bubble, baseline: log.baseline)
                     ? log.arrived[bubble.id] : nil,
@@ -1243,16 +1258,16 @@ struct MissionChatPane: View {
                                              all: ChatCardEnv.entries(facts.facts.asks),
                                              after: bubble.id, in: bubbles),
                 selection: selection,
-                openCard: { [client] id in
-                    guard let card = client.snapshot.board.cards.first(where: { $0.id == id })
-                    else { return }
-                    NotificationCenter.default.post(name: .panelShowCard, object: card)
-                },
+                openCard: { [client] id in Self.showCard(id, client: client) },
                 live: { [client] in client.snapshot.mission.chiefAsks.map(\.id) },
                 answer: { [client] id, option in
                     let result = await client.chiefQueueAnswer(id: id, option: option)
                     return result.ok ? "" : result.detail
                 },
+                names: bubble.names,
+                titles: titles(for: bubble.names),
+                columns: Dictionary(client.snapshot.board.cards.map { ($0.id, $0.column) },
+                                    uniquingKeysWith: { first, _ in first }),
                 work: log.work,
                 newestWork: CommChat.newestWork(in: bubbles),
                 linkDown: log.linkDown,
@@ -1276,6 +1291,30 @@ struct MissionChatPane: View {
                 }
             },
             prose: prose)
+    }
+
+    /// The panel's own title for each card the names point at.
+    private func titles(for names: [CommChat.NameRef]) -> [String: String] {
+        guard !names.isEmpty else { return [:] }
+        let ids = Set(names.map(\.id))
+        var out: [String: String] = [:]
+        for card in client.snapshot.board.cards where ids.contains(card.id) {
+            out[card.id] = card.title
+        }
+        return out
+    }
+
+    private static func showCard(_ id: String, client: DaemonClient) {
+        guard let card = client.snapshot.board.cards.first(where: { $0.id == id }) else { return }
+        NotificationCenter.default.post(name: .panelShowCard, object: card)
+    }
+
+    /// A press on a card's name inside the words.
+    private func openName(_ id: String, kind: String) {
+        guard client.snapshot.board.cards.contains(where: { $0.id == id }) else { return }
+        PanelAnalytics.track("comm_card_action",
+                             ["surface": "mac", "kind": kind, "action": "open_name"])
+        Self.showCard(id, client: client)
     }
 
     /// A line Dark Army typed itself, folded to one quiet row (21 Dec 2026).
@@ -1311,7 +1350,9 @@ struct MissionChatPane: View {
                 // Verbatim, never markdown: a briefing's marks are not bullets.
                 // One selectable run, like every message (`ChatProse.swift`).
                 ChatProseView(source: bubble.text, base: 12, plain: true,
-                              messageId: bubble.id, selection: selection)
+                              messageId: bubble.id, selection: selection,
+                              names: bubble.names, titles: titles(for: bubble.names),
+                              onOpenCard: { openName($0, kind: "message") })
                     .equatable()
                     .foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1331,6 +1372,8 @@ struct MissionChatPane: View {
         // Pictures pasted into the message (`conversation.pasted_pictures`)
         // and the ones named in its words.
         let files = CommSentFiles.merged(bubble.files, sent.pictures)
+        let spoken = CommChat.named(sent.words, names: bubble.names,
+                                    titles: titles(for: bubble.names), full: true)
         VStack(alignment: .trailing, spacing: 6) {
             if !files.isEmpty {
                 CommSentFiles(files: files, alignment: .trailing,
@@ -1358,7 +1401,9 @@ struct MissionChatPane: View {
                 HStack {
                     Spacer(minLength: 80)
                     ChatProseView(source: sent.words, base: 13, plain: true,
-                                  messageId: bubble.id, selection: selection)
+                                  messageId: bubble.id, selection: selection,
+                                  names: bubble.names, titles: titles(for: bubble.names),
+                                  onOpenCard: { openName($0, kind: "message") })
                         .equatable()
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1367,8 +1412,8 @@ struct MissionChatPane: View {
                         .background(personShape.fill(CommChatLook.personFill))
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(files.isEmpty ? "You: \(sent.words)"
-                    : SentPictures.spoken(pictures: files.count, words: sent.words))
+                .accessibilityLabel(files.isEmpty ? "You: \(spoken)"
+                    : SentPictures.spoken(pictures: files.count, words: spoken))
             }
         }
     }

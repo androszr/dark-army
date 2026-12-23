@@ -131,6 +131,11 @@ class PanelProcess:
         spawns on a dead panel, which turns a 30s timer into a crash loop."""
         return self._alive()
 
+    def pid(self) -> Optional[int]:
+        """The running panel's pid, or None. Spawns nothing."""
+        proc = self._proc
+        return proc.pid if proc is not None and proc.poll() is None else None
+
     def _spawn(self) -> bool:
         with self._lock:
             if not self._path:

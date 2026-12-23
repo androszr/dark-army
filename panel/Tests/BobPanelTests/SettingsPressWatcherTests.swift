@@ -31,4 +31,16 @@ final class SettingsPressWatcherTests: XCTestCase {
         XCTAssertEqual(full.press, SettingPressRequest(rowId: "toggle:a", wanted: "off",
                                                        serial: 9, at: 1.5))
     }
+
+    /// A hand-off never changes whether the Chief Agent may restart Dark Army.
+    @MainActor
+    func testTheChiefsRebuildSwitchIsNeverPressed() {
+        let actions = SettingsActions(client: DaemonClient(), state: SettingsWindowState())
+        // The row is on the page, so the refusal is the guard's, not a miss.
+        XCTAssertNotNil(SettingsLocator.hit(rowId: "toggle:set_chief_rebuilds",
+                                            rows: actions.rows()))
+        for wanted in [true, false, nil] as [Bool?] {
+            XCTAssertFalse(actions.pressRow(id: "toggle:set_chief_rebuilds", wanted: wanted))
+        }
+    }
 }

@@ -362,6 +362,38 @@ def queue_key(card: Mapping) -> tuple:
     return (rank if rank is not None else stamp, str(card.get("id") or ""))
 
 
+def line_order(rows: Iterable[Mapping], held_ids=(),
+               scout_waits=None) -> list:
+    """One project's queued cards as `(card, ready)`, in the order they would
+    start.
+
+    The one order the drain picks from and the Queue column draws. Cards sort
+    by `queue_key`; a card is held when its id is in `held_ids`.
+    `scout_waits(card)` is asked **once**, of the first scout that is not held,
+    as the drain asks it: when it says yes, every scout waits. Ready scouts
+    come first, then ready code cards, then every waiting card, each part in
+    `queue_key` order. Pure: no I/O of its own.
+    """
+    ordered = sorted(rows or (), key=queue_key)
+    free = {str(c.get("id") or "") for c in eligible(ordered, held_ids)}
+    scouts_wait = False
+    if scout_waits is not None:
+        first = next((c for c in ordered if is_scout(c)
+                      and str(c.get("id") or "") in free), None)
+        if first is not None:
+            scouts_wait = bool(scout_waits(first))
+    scouts, code, waiting = [], [], []
+    for card in ordered:
+        scout = is_scout(card)
+        if str(card.get("id") or "") not in free or (scout and scouts_wait):
+            waiting.append((card, False))
+        elif scout:
+            scouts.append((card, True))
+        else:
+            code.append((card, True))
+    return scouts + code + waiting
+
+
 def _score(card: Mapping) -> int:
     """A card's score as the board's own order reads it: the whole number in
     `priority`, else 0 (`CAST(priority AS INTEGER)`'s reading; `''` is 0).

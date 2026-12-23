@@ -132,6 +132,15 @@ final class SettingsMenuModelTests: XCTestCase {
         }
     }
 
+    func testTheChiefsRebuildSwitchIsOnUnlessTheDaemonSaysOff() {
+        XCTAssertTrue(DaemonClient.Settings().chiefRebuilds)
+        let absent = DaemonClient.Settings([:], base: DaemonClient.Settings())
+        XCTAssertTrue(absent.chiefRebuilds)
+        let off = DaemonClient.Settings(["chief_rebuilds": false],
+                                        base: DaemonClient.Settings())
+        XCTAssertFalse(off.chiefRebuilds)
+    }
+
     func testDefaultTopLevelInventory() {
         // A menu bar that sends the Agent models table: the full inventory.
         let labels = SettingsMenuModel.topLevelLabels(rows(settings: modelSettings()))
@@ -149,6 +158,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Nudge a stuck session (needs the session channel)",
             "—",
             "Dark Army may start sessions",
+            "The Chief Agent may rebuild and restart Dark Army",
             "Pipeline",
             "Model router",
             "Local model",
@@ -160,7 +170,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Group cards into epics automatically",
             "Regroup now",
             "Not regrouped yet",
-            "Panel size", "Classic look",
+            "Panel size", "Classic look", "New look",
             "Hosted terminal",
             "Analytics",
             "Dictation",

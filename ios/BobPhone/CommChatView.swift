@@ -15,6 +15,10 @@ import UIKit
 /// question or a permission ask is answered with `AnswerBox`'s buttons right
 /// under the turns. The composer and every write stay `CommView`'s.
 struct CommChatView: View {
+    @EnvironmentObject private var sheets: PhoneSheetRouter
+    /// A pressed card the board no longer holds and the Mac did not answer for.
+    @State private var cardUnread = false
+
     @ObservedObject var client: PhoneClient
     /// The Lead Agents session this tab shows: main, or an extra tab's.
     let session: String
@@ -92,7 +96,9 @@ struct CommChatView: View {
     /// The speaker's live subagents, each drawn as its own working line.
     private var helpers: [CommChat.Helper] {
         (row?.0.subagentRows ?? []).map {
-            CommChat.Helper(id: $0.agentId, kind: $0.subagentType, work: $0.description,
+            CommChat.Helper(id: $0.agentId, kind: $0.subagentType,
+                            work: CommChat.named($0.description, names: allNames,
+                                                 titles: titles(for: allNames), full: true),
                             model: $0.model, activity: $0.activity, depth: $0.depth,
                             card: $0.cardTitle)
         }
@@ -101,7 +107,41 @@ struct CommChatView: View {
 
     private var chatTurns: [CommChat.Turn] {
         turns.map { CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text,
-                                  tool: $0.tool, brief: $0.brief, shape: $0.shape) }
+                                  tool: $0.tool, brief: $0.brief, shape: $0.shape,
+                                  names: $0.names) }
+    }
+
+    private var allNames: [CommChat.NameRef] { CommChat.allNames(chatTurns) }
+
+    /// The phone's own title for each card the names point at.
+    private func titles(for names: [CommChat.NameRef]) -> [String: String] {
+        guard !names.isEmpty else { return [:] }
+        let ids = Set(names.map(\.id))
+        var out: [String: String] = [:]
+        for card in client.snapshot.board.cards where ids.contains(card.id) {
+            out[card.id] = card.title
+        }
+        return out
+    }
+
+    /// A press on a card's name inside the words.
+    private func openName(_ url: URL) -> OpenURLAction.Result {
+        guard let id = CommChat.linkedCard(url) else { return .systemAction }
+        openCard(id, kind: "message", action: "open_name")
+        return .handled
+    }
+
+    /// Opens a pressed card, from the Mac when the board no longer holds it;
+    /// a press that opens nothing is said and not counted.
+    private func openCard(_ id: String, kind: String, action: String) {
+        Task {
+            if await sheets.openCard(named: id, board: client.boardCard(id: id),
+                                     fetch: { await client.fetchCard($0)?.card }) {
+                PhoneAnalytics.shared.chatCardAction(kind: kind, action: action)
+            } else {
+                cardUnread = true
+            }
+        }
     }
 
     private var bubbles: [CommChat.Bubble] { CommChat.chatBubbles(chatTurns) }
@@ -140,7 +180,9 @@ struct CommChatView: View {
     }
 
     var body: some View {
+        // With no actions of its own the alert draws the system's OK.
         page.picturePopup($picture, client: client)
+            .alert(CommChat.cardUnreadLine, isPresented: $cardUnread) {}
     }
 
     private var page: some View {
@@ -148,7 +190,7 @@ struct CommChatView: View {
             VStack(spacing: 0) {
             refreshLine
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                ChatStack {
                     if bubbles.isEmpty, echoes.isEmpty {
                         if settled { empty } else { loadingRow }
                     }
@@ -162,14 +204,15 @@ struct CommChatView: View {
                     let shownReceipts = receipts
                     if start > 0 {
                         // The button is the manual way; it also loads by
-                        // itself when the reader scrolls up to it (the lazy
-                        // stack builds it only then — never at the foot).
+                        // itself when the reader scrolls up to it
+                        // (`ChatLoadsAtTop`; before iOS 18 the lazy stack
+                        // building it, which it does only then).
                         earlierButton(hidden: start) { showEarlier(all, proxy) }
                             .onAppear {
                                 // One page per scroll: the next button is
                                 // built the moment this page lands, and the
                                 // place-keeping scroll has not yet moved.
-                                if !atBottom, !loadingEarlier {
+                                if !ChatStackRule.eager, !atBottom, !loadingEarlier {
                                     loadingEarlier = true
                                     showEarlier(all, proxy)
                                 }
@@ -210,7 +253,10 @@ struct CommChatView: View {
                     ForEach(client.snapshot.permissions.filter { $0.sessionId == session }) { prompt in
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
-                    Color.clear.frame(height: 1).id(Self.foot)
+                    // The foot holds the space below the last message, so
+                    // its lower edge is the end itself: a `scrollTo` whose
+                    // last frame lands late cannot leave the chat short.
+                    Color.clear.frame(height: 13).id(Self.foot)
                         .onAppear {
                             // Before iOS 18 the foot row is the only signal.
                             if #unavailable(iOS 18) { setAtBottom(true) }
@@ -220,12 +266,18 @@ struct CommChatView: View {
                         }
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(ChatPlaceProbe(keeper: keeper))
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
+            .modifier(ChatLoadsAtTop(hidden: CommChat.firstShown(bubbles: bubbles, shown: shown,
+                                                                 heldFrom: held.from) > 0) {
+                // The top is never the bottom, whichever is heard first.
+                setAtBottom(false)
+                showEarlier(bubbles, proxy)
+            })
             .modifier(ChatFollowsBottom(atBottom: atBottom, keeper: keeper,
                                         changed: setAtBottom) { keepAtEnd() })
             .refreshable {
@@ -442,11 +494,12 @@ struct CommChatView: View {
     }
 
     private func scrollDown(_ proxy: ScrollViewProxy) {
+        keeper.glideUntil = ProcessInfo.processInfo.systemUptime + ChatPlaceKeeper.glide
         Motion.animate(.easeOut(duration: 0.2), reduced: reduceMotion) {
             proxy.scrollTo(Self.foot, anchor: .bottom)
         }
-        // The animation aims at estimated row heights and can rest short of
-        // the end: land there once it is over, unless they have left.
+        // The animation can rest short of the end (before iOS 18 it aims at
+        // estimated heights): land there once it is over, unless they left.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { keepAtEnd() }
     }
 
@@ -555,7 +608,8 @@ struct CommChatView: View {
             cardView(bubble, shape: bubble.shape!, chat: run?.bubbles ?? [])
         case .person where bubble.fold != nil:
             ChatFoldRow(fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
-                        open: unfolded.contains(bubble.id)) {
+                        open: unfolded.contains(bubble.id),
+                        names: bubble.names, titles: titles(for: bubble.names)) {
                 if unfolded.contains(bubble.id) {
                     unfolded.remove(bubble.id)
                 } else {
@@ -563,11 +617,14 @@ struct CommChatView: View {
                     PhoneAnalytics.shared.chatFoldExpanded(kind: bubble.fold!.kind.rawValue)
                 }
             }
+            .environment(\.openURL, OpenURLAction { openName($0) })
         case .person:
             VStack(alignment: .trailing, spacing: 6) {
                 ChatPersonMessage(client: client, sessionId: session, text: bubble.text,
+                                  names: bubble.names, titles: titles(for: bubble.names),
                                   onTapWords: { revealTime(bubble.id) },
                                   onOpen: { picture = $0 })
+                    .environment(\.openURL, OpenURLAction { openName($0) })
                 timeFoot(bubble, trailing: true)
             }
         case .agent:
@@ -588,7 +645,7 @@ struct CommChatView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .modifier(CommPhoneSpoken(label: "\(name): \(bubble.text)",
+                .modifier(CommPhoneSpoken(label: "\(name): \(CommChat.named(bubble.text, names: bubble.names, titles: titles(for: bubble.names), full: true))",
                                           combine: bubble.shape == nil))
                 .contentShape(Rectangle())
                 .onTapGesture { revealTime(bubble.id) }
@@ -644,6 +701,8 @@ struct CommChatView: View {
         // The hold moves back with it, and the lazy stack is scrolled to the
         // place: rows it has not built cannot be held.
         held.showEarlier(from: all[max(0, start - CommChat.shownPerPress)].id)
+        // With every row drawn the keeper holds the place exactly.
+        if ChatStackRule.eager { return }
         keeper.release()
         DispatchQueue.main.async {
             proxy.scrollTo(keep, anchor: .top)
@@ -690,7 +749,8 @@ struct CommChatView: View {
                         PhoneAnalytics.shared.chatFoldExpanded(kind: fold.kind.rawValue)
                     }
                 }
-            }, prose: prose)
+            }, prose: prose,
+            openCard: { openCard($0, kind: $1, action: $2) })
     }
 
     /// The pictures a message names — the photos the person sent, and any
@@ -709,7 +769,13 @@ struct CommChatView: View {
     /// blocks still mono — whole and selectable from its first frame; a new
     /// one fades in (`CommPhoneArrival`).
     private func agentText(_ bubble: CommChat.Bubble, edged: Bool) -> some View {
-        MarkdownText(source: bubble.text, base: 15).equatable()
+        let names = bubble.names, own = titles(for: bubble.names)
+        return MarkdownText(source: bubble.text, base: 15).equatable()
+            .environment(\.markdownNaming,
+                         MarkdownNaming(key: CommChat.namingKey(names, titles: own)) {
+                             CommChat.named($0, names: names, titles: own)
+                         })
+            .environment(\.openURL, OpenURLAction { openName($0) })
             .lineSpacing(4)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
@@ -892,6 +958,55 @@ final class ChatHold {
     }
 }
 
+/// The conversation's column. Eager on iOS 18 and later, as the Mac's
+/// `CommChatStack`: a lazy column guesses the height of rows it has not
+/// built, guesses again on every change, and can leave the scroll at the end
+/// of a guess with no message there: an empty dark chat (22 Dec 2026).
+/// Lazy before iOS 18, where the foot row's appearing is the only
+/// at-bottom signal. Keep both branches.
+struct ChatStack<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 18, *) {
+            VStack(alignment: .leading, spacing: 12) { content }
+        } else {
+            LazyVStack(alignment: .leading, spacing: 12) { content }
+        }
+    }
+}
+
+enum ChatStackRule {
+    /// Whether `ChatStack` draws every row of the window.
+    static var eager: Bool {
+        if #available(iOS 18, *) { return true }
+        return false
+    }
+}
+
+/// Scrolled to the top of the drawn window, the next earlier page loads by
+/// itself (iOS 18 and later; before it the lazy button's appearing does it).
+/// The Mac's `CommLoadsAtTop`.
+struct ChatLoadsAtTop: ViewModifier {
+    let hidden: Bool
+    let load: () -> Void
+
+    /// Within this many points of the top counts as at the top.
+    static let slack: CGFloat = 24
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Bool.self) { g in
+                g.contentSize.height > g.containerSize.height && g.contentOffset.y <= Self.slack
+            } action: { was, now in
+                if now, !was, hidden { load() }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// The bottom rule, shared by the chat and a helper's pane: on iOS 18 the
 /// scroll's geometry and `CommChat.bottomStep`; before it the rows' own
 /// appearing stays the signal.
@@ -943,6 +1058,8 @@ struct ChatFollowsBottom: ViewModifier {
                     let quiet = now - keeper.resizedAt > ChatPlaceKeeper.measuring
                     if bottom {
                         arrived()
+                    } else if now < keeper.glideUntil {
+                        break
                     } else if quiet || UIAccessibility.isVoiceOverRunning
                         || new.gap > new.frame {
                         changed(false)
@@ -993,6 +1110,10 @@ final class ChatPlaceKeeper {
     /// lazy stack may still be moving the offset after it.
     var resizedAt: TimeInterval = 0
     static let measuring: TimeInterval = 0.5
+    /// Until when the chat's own scroll to the newest is under way
+    /// (`scrollDown`): its steps are not the reader leaving.
+    var glideUntil: TimeInterval = 0
+    static let glide: TimeInterval = 0.35
     /// Tests: a finger is on the chat, which a hosted test cannot put there.
     var touchedInTest = false
     private var correcting = false
@@ -1436,6 +1557,8 @@ struct ChatFoldRow: View {
     let text: String
     let ts: Double
     let open: Bool
+    var names: [CommChat.NameRef] = []
+    var titles: [String: String] = [:]
     let toggle: () -> Void
 
     var body: some View {
@@ -1456,7 +1579,7 @@ struct ChatFoldRow: View {
             .accessibilityLabel("\(CommChat.foldLabel(fold.kind)), from Dark Army, "
                                 + (open ? "open" : "folded"))
             if open {
-                Text(text)
+                Text(CommChat.linked(text, names: names, titles: titles))
                     .font(Theme.Text.micro.mono())
                     .foregroundStyle(Theme.dim)
                     .textSelection(.enabled)
@@ -1548,6 +1671,8 @@ struct ChatPersonMessage: View {
     let client: PhoneClient
     let sessionId: String
     let text: String
+    var names: [CommChat.NameRef] = []
+    var titles: [String: String] = [:]
     var mark = ""
     var refused = false
     var pending = false
@@ -1584,6 +1709,7 @@ struct ChatPersonMessage: View {
             if label != nil || !sent.words.isEmpty || !mark.isEmpty {
                 ChatPersonBubble(text: sent.words, mark: mark, refused: refused,
                                  pending: pending, label: label,
+                                 names: names, titles: titles,
                                  pictures: sent.words.isEmpty ? 0 : sent.pictures.count)
                     .contentShape(Rectangle())
                     .onTapGesture { onTapWords() }
@@ -1609,10 +1735,13 @@ struct ChatPersonBubble: View {
     /// One of the Chief Agent's buttons (`CommRules.chipLabel`): its name is
     /// drawn, small, in place of the long line that went to him.
     var label: String? = nil
+    var names: [CommChat.NameRef] = []
+    var titles: [String: String] = [:]
     /// How many pictures are drawn above the words, for what is read out.
     var pictures = 0
 
     private var spoken: String {
+        let text = CommChat.named(self.text, names: names, titles: titles, full: true)
         if let label {
             return mark.isEmpty ? "You pressed \(label)" : "You pressed \(label), \(mark)"
         }
@@ -1642,7 +1771,7 @@ struct ChatPersonBubble: View {
                     // A person's words are sentences: prose at body size, the
                     // Claude app's own bubble (UI audit Q6). Mono stays for the
                     // agent's replies, which quote paths and commands.
-                    Text(text)
+                    Text(CommChat.linked(text, names: names, titles: titles))
                         .font(Theme.Text.body.prose())
                         .foregroundStyle(Theme.text.opacity(pending ? 0.7 : 1))
                         .textSelection(.enabled)
@@ -1990,5 +2119,19 @@ private struct CommPhoneSpoken: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension PhoneSheetRouter {
+    /// A press on a card's name or button in the chat: opens the board's copy,
+    /// else (an older finished card) the one the Mac answers with. False opens
+    /// nothing, and the caller says so.
+    func openCard(named id: String, board: BoardCard?,
+                  fetch: (String) async -> BoardCard?) async -> Bool {
+        var card = board
+        if card == nil { card = await fetch(id) }
+        guard let card, card.id == id else { return false }
+        show(.card(card))
+        return true
     }
 }

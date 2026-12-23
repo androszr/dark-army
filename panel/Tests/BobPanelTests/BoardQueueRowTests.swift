@@ -1,0 +1,252 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import BobPanel
+
+/// The Queue row in a real window: the next card lowest and right above In
+/// progress, the drop table, and the pictures (`DARK_ARMY_QUEUE_OUT`).
+final class BoardQueueRowTests: XCTestCase {
+    private static let reason = "Queued — Dark Army will start it when a place frees up"
+    private static let titles = [
+        "Tidy the sample garden list", "Sort the pretend library shelf",
+        "Rename the toy station signs", "Paint the model lighthouse",
+        "Count the demo marbles", "Fold the example paper boats",
+    ]
+
+    @MainActor
+    private func card(_ n: Int, project: String = "alpha", place: Int?,
+                      wait: String = "") -> BoardCard {
+        var card = BoardCard()
+        card.id = String(format: "%@%030x", project == "alpha" ? "a1" : "b2", n)
+        card.title = "\(Self.titles[n % Self.titles.count]) \(n)"
+        card.project = project
+        card.column = "backlog"
+        if let place {
+            card.queueState = "queued"
+            card.queuePlace = place
+            card.queueReady = wait.isEmpty
+            card.queueWait = wait
+            card.queueReason = Self.reason
+        }
+        return card
+    }
+
+    @MainActor
+    private func queue(_ count: Int, project: String = "alpha") -> [BoardCard] {
+        (1...count).map { card($0, project: project, place: $0) }
+    }
+
+    @MainActor
+    private func board(_ cards: [BoardCard], supported: Bool = true) -> Board {
+        var board = Board()
+        board.available = true
+        board.queueColumnSupported = supported
+        var working = card(99, place: nil)
+        working.title = "A card being worked on"
+        working.column = "in_progress"
+        board.cards = cards + [working]
+        board.counts = ["backlog": cards.count, "in_progress": 1]
+        board.queueLines = Array(Set(cards.map(\.project))).sorted().map { name in
+            QueueLine(project: name, queued: cards.filter { $0.project == name }.count,
+                      queueLimit: 20, taken: 1, places: 1)
+        }
+        return board
+    }
+
+    private final class Frames { var values: [String: CGRect] = [:] }
+
+    @MainActor
+    private func mount(_ board: Board, compact: Bool = true, project: String? = nil)
+    -> (NSWindow, NSView, Frames, DaemonClient, BoardState) {
+        _ = NSApplication.shared
+        let client = DaemonClient()
+        client.snapshot.board = board
+        let state = BoardState()
+        state.rowFlips = []
+        state.compactCards = compact
+        state.projectFilter = project.map { [$0] } ?? []
+        let frames = Frames()
+        let view = BoardView(client: client, state: state)
+            .environment(\.boardFrameReport) { key, frame in frames.values[key] = frame }
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 650),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        settle(host)
+        return (window, host, frames, client, state)
+    }
+
+    @MainActor
+    private func settle(_ host: NSView, turns: Int = 30) {
+        var left = turns
+        PumpWait.until(timeout: 10, step: 0.01) {
+            host.layoutSubtreeIfNeeded()
+            left -= 1
+            return left <= 0
+        }
+    }
+
+    private let inProgress = "row:in_progress"
+
+    @MainActor
+    func testTheNextLineIsTheLowestAndDirectlyAboveInProgress() throws {
+        let cards = queue(3)
+        let (window, _, frames, _, _) = mount(board(cards))
+        defer { window.close() }
+        let next = try XCTUnwrap(frames.values[cards[0].id])
+        let second = try XCTUnwrap(frames.values[cards[1].id])
+        let third = try XCTUnwrap(frames.values[cards[2].id])
+        let heading = try XCTUnwrap(frames.values[inProgress])
+        XCTAssertGreaterThan(next.minY, second.minY)
+        XCTAssertGreaterThan(second.minY, third.minY)
+        XCTAssertLessThanOrEqual(next.maxY, heading.minY + 0.5)
+        XCTAssertLessThan(heading.minY - next.maxY, 16, "nothing stands between them")
+    }
+
+    @MainActor
+    func testTwentyCardsOpenWithTheNextOneInView() throws {
+        let cards = queue(20)
+        let (window, _, frames, _, _) = mount(board(cards))
+        defer { window.close() }
+        let next = try XCTUnwrap(frames.values[cards[0].id])
+        XCTAssertLessThanOrEqual(next.maxY, 650)
+        XCTAssertNotNil(frames.values[cards[5].id])
+        XCTAssertNil(frames.values[cards[6].id], "held back behind Show 14 more")
+    }
+
+    @MainActor
+    func testAThirteenthCardDoesNotMoveTheList() throws {
+        let (window, host, frames, client, _) = mount(board(queue(12)))
+        defer { window.close() }
+        let before = try XCTUnwrap(frames.values[inProgress])
+        client.snapshot.board = board(queue(13))
+        settle(host)
+        XCTAssertEqual(try XCTUnwrap(frames.values[inProgress]).minY, before.minY,
+                       accuracy: 0.5)
+    }
+
+    @MainActor
+    func testTilesOnOrOffIsOneCardPerLine() throws {
+        for compact in [true, false] {
+            let cards = queue(3)
+            let (window, _, frames, _, _) = mount(board(cards), compact: compact)
+            defer { window.close() }
+            let drawn = try cards.map { try XCTUnwrap(frames.values[$0.id]) }
+            XCTAssertEqual(Set(drawn.map { Int($0.minX) }).count, 1)
+            XCTAssertEqual(Set(drawn.map { Int($0.minY) }).count, 3)
+        }
+    }
+
+    @MainActor
+    func testNoQueueRowFromAMacWithoutThePlaces() {
+        let cards = queue(3)
+        let (window, _, frames, _, _) = mount(board(cards, supported: false))
+        defer { window.close() }
+        XCTAssertNil(frames.values["row:queue"])
+        XCTAssertNil(frames.values[cards[0].id])
+        XCTAssertNotNil(frames.values["row:backlog"])
+    }
+
+    @MainActor
+    func testAQueuedCardLeavesBacklogAndPrep() {
+        var scout = card(2, place: 1)
+        scout.column = "prep"
+        scout.kind = "scout"
+        let plain = card(3, place: nil)
+        var out = BoardVisible()
+        let state = BoardState()
+        out = BoardVisible.compute(board: board([card(1, place: 2), scout, plain]),
+                                   state: state)
+        XCTAssertEqual(out.cards(.prep), [])
+        XCTAssertEqual(out.cards(.backlog).map(\.id), [plain.id])
+        XCTAssertEqual(out.cards(.queue).map(\.queuePlace), [2, 1])
+        let old = BoardVisible.compute(
+            board: board([card(1, place: 2), scout], supported: false), state: state)
+        XCTAssertEqual(old.cards(.prep).map(\.id), [scout.id])
+        XCTAssertEqual(old.cards(.queue), [])
+    }
+
+    @MainActor
+    func testEachRowOfTheDropTable() {
+        let next = card(1, place: 1)
+        let second = card(2, place: 2)
+        let waiting = card(3, place: 3, wait: "Waits for \"A\"")
+        let elsewhere = card(4, project: "beta", place: 1)
+        let backlog = card(5, place: nil)
+        var prep = card(6, place: nil)
+        prep.column = "prep"
+        var running = card(7, place: nil)
+        running.column = "in_progress"
+        var done = card(8, place: nil)
+        done.column = "done"
+        func act(_ card: BoardCard, _ target: BoardCard?, _ column: BoardColumn)
+        -> BoardQueueDrop.Action {
+            BoardQueueDrop.action(card: card, onto: target, column: column,
+                                  supported: true)
+        }
+        XCTAssertEqual(act(second, next, .queue), .move(onto: next.id))
+        XCTAssertEqual(act(second, nil, .queue), .nothing)
+        XCTAssertEqual(act(second, second, .queue), .nothing)
+        XCTAssertEqual(act(second, elsewhere, .queue), .nothing)
+        XCTAssertEqual(act(second, waiting, .queue), .nothing)
+        XCTAssertEqual(act(waiting, next, .queue), .nothing)
+        XCTAssertEqual(act(second, nil, .backlog), .unqueue)
+        for column in [BoardColumn.prep, .inProgress, .done] {
+            XCTAssertEqual(act(second, nil, column), .asToday)
+        }
+        XCTAssertEqual(act(backlog, nil, .queue), .join)
+        XCTAssertEqual(act(prep, next, .queue), .join)
+        XCTAssertEqual(act(running, nil, .queue), .refuse(BoardQueueDrop.refusal))
+        XCTAssertEqual(act(done, nil, .queue), .refuse(BoardQueueDrop.refusal))
+        XCTAssertEqual(act(backlog, nil, .done), .asToday)
+        XCTAssertEqual(
+            BoardQueueDrop.action(card: second, onto: nil, column: .backlog,
+                                  supported: false), .asToday)
+    }
+
+    @MainActor
+    func testTheQueueDecodesTolerantly() throws {
+        let decoder = JSONDecoder()
+        let old = try decoder.decode(Board.self, from: Data("{}".utf8))
+        XCTAssertFalse(old.queueColumnSupported)
+        XCTAssertEqual(old.queueLines, [])
+        let new = try decoder.decode(Board.self, from: Data("""
+        {"queue_column_supported": true,
+         "queue_lines": [{"project": "p", "queued": 2, "queue_limit": 20,
+                          "taken": 1, "places": 4}],
+         "cards": [{"id": "x", "queue_state": "queued", "queue_place": 2,
+                    "queue_ready": false, "queue_wait": "Waits for \\"A\\""}]}
+        """.utf8))
+        XCTAssertEqual(new.queueLines.first?.queueLimit, 20)
+        XCTAssertEqual(new.cards.first?.queuePlace, 2)
+        XCTAssertEqual(new.cards.first?.queueReady, false)
+    }
+
+    @MainActor
+    func testPictures() throws {
+        guard let folder = ProcessInfo.processInfo.environment["DARK_ARMY_QUEUE_OUT"]
+        else { return }
+        try FileManager.default.createDirectory(atPath: folder,
+                                                withIntermediateDirectories: true)
+        let waiting = (1...3).map {
+            card($0, place: $0, wait: "Waits for \"Build the pretend bridge\"")
+        }
+        let two = queue(4) + queue(3, project: "beta")
+        let shots: [(String, [BoardCard], String?)] = [
+            ("few", queue(3), nil), ("twenty", queue(20), nil),
+            ("all-waiting", waiting, nil), ("two-projects", two, nil),
+            ("one-project", two, "beta"),
+        ]
+        for (name, cards, project) in shots {
+            let (window, host, _, _, _) = mount(board(cards), project: project)
+            defer { window.close() }
+            let bitmap = try XCTUnwrap(
+                host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
+        }
+    }
+}

@@ -86,7 +86,8 @@ PHONE_EVENTS: dict = {
     "phone_screen_viewed": {"screen": _SCREENS, "previous": _SCREENS,
                             "via": _VIA, "duration_seconds": (0, 3600)},
     "phone_card_opened": {
-        "column": frozenset({"prep", "backlog", "in_progress", "done", "other"}),
+        "column": frozenset({"prep", "backlog", "queue", "in_progress", "done",
+                             "other"}),
         "via": frozenset({"tap", "swipe", "restore", "notification"})},
     "phone_goal_thread_viewed": {"posts": (0, 200), "more": bool},
     "phone_sheet_closed": {
@@ -128,9 +129,9 @@ PHONE_EVENTS: dict = {
     # A press on a chat card in a phone chat.
     "phone_comm_card_action": {
         "kind": frozenset({"briefing", "question", "answer", "handoff",
-                           "milestone", "report", "work"}),
-        "action": frozenset({"option", "undo", "open_card", "copy_hash",
-                             "show_all", "raw", "answer", "open_board",
+                           "milestone", "report", "work", "message"}),
+        "action": frozenset({"option", "undo", "open_card", "open_name",
+                             "copy_hash", "show_all", "raw", "answer", "open_board",
                              "open_agent"})},
     # A picture in a phone chat opened full screen. Never a name or a path.
     "phone_comm_picture_opened": {"from": frozenset({"person", "agent"})},

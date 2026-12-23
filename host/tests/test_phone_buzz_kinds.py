@@ -44,14 +44,16 @@ def test_the_policy_and_the_wire_agree():
     assert alerts.KINDS == relay_client.PUSH_KINDS
 
 
-def test_the_face_is_the_roster_at_every_end():
+def test_the_face_is_the_roster_and_the_staff_at_every_end():
     """One slug list, copied because nothing imports another: the wire, the
-    mailbox, and the extension that resolves the file. The three kinds that
+    mailbox, and the extension that resolves the file: the roster, then the
+    Lead Agents and the Chief Agent. The three kinds that
     may carry it are their own tuple, restated in the menu bar."""
     from dark_army_daemon import identity
     from dark_army_menubar import notifier
 
-    expected = tuple(n.lower() for n in identity.NAMES)
+    staff = identity.LEAD_FACES + (identity.CHIEF_FACE,)
+    expected = tuple(n.lower() for n in identity.NAMES + staff)
     assert alerts.FACE_KINDS == ("question", "permission", "finished")
     assert notifier.FACE_KINDS == alerts.FACE_KINDS
     assert relay_client.PUSH_FACE_SLUGS == expected

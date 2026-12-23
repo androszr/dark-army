@@ -124,9 +124,10 @@ so `surface` admits `phone` only for the day the phone has a client path.
 `CommChat.shownPerPress` more bubbles through the same place-keeping scroll as
 *Show earlier* (`CommLoadsAtTop` on macOS 15 and later, which reports the
 scroll offset and fires on the move to the top, never for a chat that starts
-there; the phone's lazy stack builds the button only when the reader reaches
-it, and only away from the foot). *Show earlier* stays the manual way (macOS
-14, anywhere the offset is not reported). The 400-turn tail is unchanged.
+there; `ChatLoadsAtTop` is the phone's twin on iOS 18 and later, and before it
+the lazy stack builds the button only when the reader reaches it, and only away
+from the foot). *Show earlier* stays the manual way (macOS 14, anywhere the
+offset is not reported). The 400-turn tail is unchanged.
 
 **Day dividers.** `CommChat.startsDay` / `dayLabel` (pure, byte-equal on both
 clients, `test_comm_chat.py`): a centred mono 10 subtle label between hairlines
@@ -496,8 +497,9 @@ The words an agent receives do not change.
   on …`. The ticked checks end at the Verified list. A chip copies the
   hash; no chip merges, pushes or starts.
 
-**Raw** on every card shows the verbatim words. A card chip is drawn only when
-exactly one board card has that title and project. Presses are
+**Raw** on every card shows the verbatim words. A card chip is drawn when
+exactly one board card has that title and project, or the row names the card's
+code (*Names instead of codes*). Presses are
 `comm_card_action` / `phone_comm_card_action`. Pinned by `test_chat_cards.py`,
 `test_chat_cards_swift.py` and `ChatCardTests.swift`. What no test sees:
 whether the cards read at a glance.
@@ -558,3 +560,49 @@ row (`chief_queue_answer`, held with Undo, keyed by the item), otherwise it
 opens the card or session. Presses are counted as card kind `work`. The phone
 holds the body in memory only. Pinned by `test_work_in_hand.py`,
 `test_work_in_hand_swift.py` and `WorkInHandCardTests.swift` on both apps.
+
+## Names instead of codes
+
+A card, its branch, its plan, a known commit and a Lead's or the Chief's tab
+read as a name in a chat on both clients. The words are never changed or
+stored differently: **Raw**, *Copy reply*, the queue match, the folded
+originals and everything sent use them as written.
+
+- **The daemon reads the codes once** (`chat_names.names_in`): each turn of
+  `/api/conversation` may carry `names`, at most 40 `{code, kind, id, name}`,
+  `kind` one of `card`, `branch`, `plan`, `commit`, `tab`. It is counted in the
+  page's byte bound and dropped before a message is; a helper's journal gets
+  none; an older phone or Mac ignores or lacks it.
+  - **Card:** 8 or 32 characters of a known card's id (8 need a digit and a
+    letter unless "card" stands before; two cards sharing 8 are never named).
+    `card <code>` with no such card is "a card that is gone".
+  - **Branch** `card/<id8>-…` and **plan** `plans/<file>.md` (the card with
+    that plan, else the file's words without date and dashes).
+  - **Commit:** the card whose merge names it, else its first line, from one
+    read-only `git log` per page in the session's folder (2 s, cached); no git
+    or an unknown hash is no name. After "commit" or "merged as" a code is never
+    a card.
+  - **Tab:** a Lead's or the Chief's tab id or the first 8 characters of its
+    session; a session nothing named is "New session".
+- **Card buttons.** A code that is a card is no commit chip. A briefing row and
+  a report carry `cards: [{id, title}]` (`card_id` / `card_title` stay for
+  older apps), drawn one under another, title on two lines with the card's
+  column, a press opening the card. A named commit's button shows its name with
+  the code small beside it and still copies the code.
+- **One rule, both apps** (`CommChat.nameEdits`, byte-equal): after the
+  markdown is parsed, so a title can never become formatting. The name replaces
+  the code; where the title, or its first three words or more, already stands
+  beside it, the code goes with its brackets and the word "card". Backticks
+  around only the code count as text; longer inline code, code blocks and web
+  addresses are left alone. Names are clipped at 60 characters and read aloud
+  whole; the app's own board title wins over the sent one. A card's name is a
+  pressable run under a private scheme the markdown parser strips from any
+  written link, so only Dark Army's own names open a card. Presses are
+  `open_name` of `comm_card_action` / `phone_comm_card_action` (kind `message`
+  in a plain bubble).
+- **Notifications** have card codes swapped in the daemon
+  (`_named_alerts`, from memory only); the Lock Screen card carries no words
+  to name.
+
+Pinned by `test_chat_names.py`, `test_chat_cards.py` and
+`test_chat_cards_swift.py`.
