@@ -88,7 +88,7 @@ lines, card permissions) and only then closes the old terminal. A typed
 prompt, an open question or permission request, the start switch off, a model
 no longer offered, a refused spawn or a silent new chat keeps the old one and
 the next clear tries again. While it runs, nothing is typed at that chat: a
-hand-off or waiting line waits for the new one's opening turn. A second clear
+hand-off, waiting line or briefing waits for the new one's opening turn. A second clear
 while it opens joins the same replacement. A terminal whose close was not
 confirmed is never adopted as Lead Agents' main tab; that memory, and a
 replacement still waiting to report in, are lost if Dark Army restarts. A clear on current rules is
@@ -1339,8 +1339,8 @@ keys are dropped only by the cap (1000, far above what can be open, and every
 open item's key is refreshed on each pass).
 
 **The paired bot** is refused, on his session and on any session whose
-process runs under his terminal, every sealed action that types into it or
-answers its dialog (`ApiServer.BOT_NEVER_INTO_CHIEF`, and the home
+process runs under his terminal (one being opened to replace him included),
+every sealed action that types into it or answers its dialog (`ApiServer.BOT_NEVER_INTO_CHIEF`, and the home
 terminal stream's keys, `BOT_CHIEF_REFUSAL`): what reaches that terminal
 reads as the person's.
 
