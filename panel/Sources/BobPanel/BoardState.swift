@@ -763,6 +763,9 @@ final class BoardState: ObservableObject {
     /// "show all". View state for this window only: a fresh panel starts
     /// every long row short again.
     @Published var expandedRows: Set<BoardColumn> = []
+    /// Projects whose line in Queue the person opened past the nearest six.
+    /// View state for this window only, as `expandedRows`.
+    @Published var openedQueueLines: Set<String> = []
     /// The cards ticked in that row, by id. Pruned against every snapshot, so
     /// a card that stops being tickable — refined by somebody else, moved,
     /// deleted — falls out of the batch by itself.

@@ -212,6 +212,8 @@ KINDS = (
     "chief_delegated",
     "handoff_action",
     "mission_tab_opened",
+    # One per Rebuild & restart, saying whose decision it was.
+    "app_rebuilt",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -395,6 +397,11 @@ def sentence(kind: str, **fields) -> str:
     project = merged.get("project", "")
     title = str(merged.get("title") or "").strip()
 
+    if kind == "app_rebuilt":
+        by = {"chief": "the Chief Agent's decision",
+              "person_word": "on your word"}.get(
+            str(merged.get("decided_by") or ""), "you pressed it")
+        return f"Dark Army was rebuilt and restarted: {by}"
     if kind == "session_start":
         return f"{_who(merged)} started{_in(project)}"
     if kind == "session_end":

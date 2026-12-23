@@ -95,6 +95,7 @@ from . import agent_wakes
 from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
+from .daemon_rebuild import StandingRebuildMixin
 from . import relay_client
 from . import relay_ws
 from . import review_run
@@ -218,6 +219,18 @@ TOOL_ANIMATION_MAP = {
 ANIMATION_VARIANTS = {
     "typing": ("typing", "tongue_zap"),
 }
+
+
+def _read_running_version() -> str:
+    """The version this process runs (`dark_army_menubar.version`), or
+    `""`. Imported inside, as `_find_own_checkout` reaches into the menu-bar
+    package for its one read."""
+    try:
+        from dark_army_menubar.version import get_version
+        return str(get_version())
+    except Exception:
+        logger.debug("could not read the running version", exc_info=True)
+        return ""
 
 
 def _still_our_process(pid: int, provider: Optional[str] = None) -> bool:
@@ -1169,7 +1182,8 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
     the sentence must not promise Dark Army will start it.
 
     The position is the card's place in the drain's own ordering
-    (`board_queue.queue_key`), never a second count: a number the drain will
+    (`board_queue.line_order`, the number the Queue column draws), never a
+    second count: a number the drain will
     not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
     words run out exactly where the queue does; the numeric tail beyond that
     is defensive rather than expected.
@@ -1225,6 +1239,25 @@ def _dependency_reason(titles, autostart: bool, merge_titles=()) -> str:
         parts.append(f"{_quoted_titles(merges)} {verb} merged into main "
                      f"(press Review & merge on {which})")
     return f"{head} once " + " and ".join(parts)
+
+
+def _queue_wait_line(entries) -> str:
+    """Why a queued card cannot start, as its line in the Queue column says it.
+
+    `entries` are the card's unmet dependencies: the first one is named, with
+    "to be merged" where only its merge is missing, and the rest counted. None
+    means a scout the usage limit holds, the one other thing that does.
+    """
+    unmet = list(entries or ())
+    if not unmet:
+        return "Waits until usage is back under the limit"
+    first = unmet[0]
+    line = f"Waits for {_quoted_titles([first.get('title')])}"
+    if first.get("word") == board_queue.MERGE_PENDING_WORD:
+        line += " to be merged"
+    if len(unmet) > 1:
+        line += f" and {len(unmet) - 1} more"
+    return line
 
 
 def _dependency_line(entries) -> str:
@@ -1889,6 +1922,12 @@ class DaemonObserver(Protocol):
     # runs is a no-op there. Optional, like `on_preference_request`:
     # `_observers_implementing` is also the published "can this Mac honour it".
     def on_rebuild_request(self) -> None: ...
+    # The Chief Agent's Rebuild & restart (`daemon_rebuild.py`): build without
+    # installing, answered through `standing_build_done`; then, at a quiet
+    # moment, install the named commit and restart, answered through
+    # `standing_restart_answer`.
+    def on_standing_build(self) -> None: ...
+    def on_standing_restart(self, commit: str) -> None: ...
     # Receives the rebuild's facts (`BobDaemon.rebuild_snapshot`) whenever the
     # menu-bar app reports a change. Optional, like `on_board_change`.
     def on_rebuild_change(self, facts: dict) -> None: ...
@@ -2058,7 +2097,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
                 ChiefCancelMixin, LeadPermissionMixin,
-                HandoffVerbsMixin, SpeedUpMixin, WorkMixin):
+                HandoffVerbsMixin, SpeedUpMixin, WorkMixin,
+                StandingRebuildMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2521,6 +2561,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # (limit_resume.py). The same plain-attribute shape, read by the
         # policy at the moment it decides.
         self.limit_resume_enabled: bool = True
+        # The person's switch for the Chief Agent's Rebuild & restart, fed by
+        # the menu-bar app. The version this process runs is read in `run()`.
+        self.chief_rebuilds_enabled: bool = True
         # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
         # the master switch (off until the person turns it on), the night
         # window's start hour and one switch per chore. The same
@@ -9194,6 +9237,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         Merged over the defaults, so a key an older app does not send keeps
         its default, and replaced whole so the executor's read is consistent."""
+        before = dict(self._rebuild)
         merged = {**self._rebuild}
         for key in rebuild_state.snapshot_defaults():
             if key in (facts or {}):
@@ -9203,6 +9247,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         merged["last_error"] = rebuild_state.redact_error(
             merged.get("last_error"))
         self._rebuild = merged
+        self._standing_note_rebuild(before, facts)
         self._notify_observers("on_rebuild_change", self.rebuild_snapshot())
 
     def rebuild_snapshot(self) -> dict:
@@ -9245,6 +9290,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         except OSError:
             logger.warning("could not record the rebuild's press token",
                            exc_info=True)
+        self._standing_person_press()
         self._notify_observers("on_rebuild_request")
         return True, rebuild_state.REBUILD_STARTED
 
@@ -13297,13 +13343,15 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return {"available": False, "provider": provider,
                         "reason": conversation.NO_HELPER_REASON}
             path, sidechain = str(helper), True
-        shape = context = None
+        shape = context = namer = None
         if not sidechain:
             context = self._chat_card_context(sid)
             shape = functools.partial(chat_cards.shape_of, context=context)
+            namer = self._chat_namer(sid, getattr(context, "fresh", []))
         loop = asyncio.get_running_loop()
         read = functools.partial(self._conversations.page, provider, path,
-                                 since, key, sidechain=sidechain, shape=shape)
+                                 since, key, sidechain=sidechain, shape=shape,
+                                 namer=namer)
         if getattr(context, "work", False):
             # The work card: the facts are read here, on the loop; composing
             # them rides the page's own executor hop (`daemon_work.py`).
@@ -13328,6 +13376,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         context = chat_cards.Context(reply=self._conversations.reply_containing)
         try:
             context.names = self._chat_card_names(context.fresh)
+            context.cards_of = self._chat_cards_of(context.fresh)
             context.cards = [
                 {"id": c.get("id"), "title": c.get("title"),
                  "project": c.get("project")} for c in self._board_cards()]
@@ -14688,6 +14737,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             await self._flush_card_press_waiting()
         except Exception:
             logger.debug("waiting card press check failed", exc_info=True)
+        # And merged work the running app lacks, once merges have settled.
+        try:
+            await self._standing_offer_tick()
+        except Exception:
+            logger.debug("rebuild offer failed", exc_info=True)
         # And what of Review & merge is in flight, so a restart takes it back.
         await self._save_review_merge_state()
         # After the snapshot, not before: an alert names a session, and a surface
@@ -14737,6 +14791,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         banner (`on_alerts`, the whole batch at once) and the phone leg.
         `_deliver_alerts` hands it the drain; `_raise_access_alert` its own
         row alone, leaving `_undelivered` untouched."""
+        pending = self._named_alerts(pending)
         observers = self._observers_implementing("on_alerts")
         if observers:
             self._notify_observers("on_alerts", pending)
@@ -16796,7 +16851,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         """Rebuild `_logged_starts` from the diary on open, so a restart does
         not write a false start for every session still on the fleet. A
         session counts as started when its newest start-or-end entry is a
-        `session_start`. Called from `run()` right after the diary opens; a
+        `session_start`. Called by `_open_diary` right after it opens; a
         daemon without a diary keeps an empty set."""
         log = getattr(self, "_event_log", None)
         if log is None:
@@ -17412,6 +17467,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         file and last the lock."""
         logger.info("Daemon shutting down")
         # First, while the loop is whole: what of Review & merge is in flight.
+        # A held merge gets its time back before it is written down.
+        self._standing_shutdown()
         try:
             await self._save_review_merge_state()
         except Exception:
@@ -17581,6 +17638,19 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 out[pid] = " · ".join(x for x in (project, title) if x) or str(pid)
         return out
 
+    def _open_diary(self) -> None:
+        """The diary, on history's terms: opened by `run()`, not `__init__`,
+        and a file that will not open is logged and left as None, where every
+        `_log_event` is a no-op."""
+        try:
+            diary = event_log.EventLog()
+            diary.open()
+            self._event_log = diary
+            self._seed_logged_starts()
+        except Exception:
+            logger.warning("event log unavailable; not recording", exc_info=True)
+            self._event_log = None
+
     async def run(self) -> None:
         """Take the lock, open every door and loop, and serve until shut down.
 
@@ -17617,6 +17687,18 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # Review & merge in flight when the last run stopped (a Rebuild &
         # restart mid-batch): taken back before the first snapshot.
         self._restore_review_merge_state()
+        # Before anything below records a line: `_log_event` is a no-op
+        # until the diary is open, and the rebuild's own entry is one-off.
+        self._open_diary()
+        # The version this process runs, read now: a read after an install
+        # would answer the new bundle's. Then what became of the last Rebuild
+        # & restart, and its owed line.
+        self._running_version = await asyncio.get_running_loop(
+        ).run_in_executor(None, _read_running_version)
+        try:
+            await self._standing_start()
+        except Exception:
+            logger.warning("rebuild record not read", exc_info=True)
         # Paused projects stay paused across a restart until a Resume.
         self._restore_merge_trips()
 
@@ -17659,17 +17741,6 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         from .decision_capture import DecisionCapture
         self._decisions = DecisionCapture()
         await self._decisions.call("open")
-
-        # The diary, on the same terms: a file that will not open is logged
-        # and left as None, and every `_log_event` is a no-op on None.
-        try:
-            diary = event_log.EventLog()
-            diary.open()
-            self._event_log = diary
-            self._seed_logged_starts()
-        except Exception:
-            logger.warning("event log unavailable; not recording", exc_info=True)
-            self._event_log = None
 
         # The access log, on the diary's terms: a file that will not open is
         # logged and left as None, and `note_access_refusal` records nothing.

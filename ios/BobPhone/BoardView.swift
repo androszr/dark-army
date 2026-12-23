@@ -121,11 +121,20 @@ struct BoardView: View {
          "Nothing to refine yet — new cards land here"),
         ("backlog", "Backlog",
          "Nothing planned yet — a refined card lands here"),
+        ("queue", "Queue",
+         "Nothing is waiting — a card you start when every place is taken waits here"),
         ("in_progress", "In progress",
          "Being worked on now"),
         ("done", "Done",
          "Nothing finished yet"),
     ]
+
+    /// The rows this Mac's board draws: no Queue from one that publishes no
+    /// places, whose queued cards stay in Backlog and Prep.
+    private var drawnColumns: [(id: String, title: String, caption: String)] {
+        board.queueColumnSupported ? Self.columns
+            : Self.columns.filter { $0.id != "queue" }
+    }
 
     var body: some View {
         Group {
@@ -237,7 +246,7 @@ struct BoardView: View {
                                          spoken: "Checking with the Mac")
                             .id("refresh")
                     }
-                    ForEach(Self.columns, id: \.id) { item in
+                    ForEach(drawnColumns, id: \.id) { item in
                         rowHeading(for: item, visible: visible)
                         if !BoardRowFold.drawnFolded(item.id, flipped: rowFlips,
                                                      searching: searching) {
@@ -398,9 +407,15 @@ struct BoardView: View {
     /// the list actually drawn — instead of this tally. Clearing the field
     /// returns here.
     private func count(for id: String) -> Int {
-        board.counts.isEmpty
-            ? board.shownCards(in: id).count
-            : id == "done" ? board.doneShownCount : (board.counts[id] ?? 0)
+        if board.counts.isEmpty || id == "queue" {
+            return board.shownCards(in: id).count
+        }
+        // The Mac counts by the stored column: a queued card is counted in
+        // Queue, so it comes off its stored column's number.
+        let queued = board.queueColumnSupported && id != "done"
+            ? board.cards(in: id).filter(\.isQueued).count : 0
+        return id == "done" ? board.doneShownCount
+            : (board.counts[id] ?? 0) - queued
     }
 
     /// The project filter first, then the search, for every column, once.
@@ -829,10 +844,26 @@ struct BoardView: View {
             CommentLine(text: BoardProjects.rowLine(project: activeProject))
         } else if visible.isEmpty {
             CommentLine(text: "no cards match")
+        } else if id == "queue" {
+            queueStack(visible)
         } else if BoardEpics.groups(id) && !board.epics.isEmpty {
             groupedStack(tickedFirst(visible, in: id), row: id, all)
         } else {
             cardsStack(tickedFirst(visible, in: id), all)
+        }
+    }
+
+    /// Queue's cards, one group for each project in the board's order. No
+    /// epics, no swipe and no hold in this row.
+    private func queueStack(_ cards: [BoardCard]) -> some View {
+        let names = Set(cards.map(\.project)).sorted {
+            if $0.isEmpty != $1.isEmpty { return !$0.isEmpty }
+            return $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+        return ForEach(names, id: \.self) { name in
+            PhoneQueueGroup(client: client, project: name,
+                            cards: cards.filter { $0.project == name },
+                            showName: activeProject.isEmpty, showAll: searching)
         }
     }
 
@@ -3392,8 +3423,9 @@ enum BoardProjects {
 /// copies together). Foundation only; the rows are the daemon's column ids
 /// as plain strings.
 enum BoardRowFold {
-    /// The four rows, top to bottom. The column ids the daemon speaks.
-    static let rows = ["prep", "backlog", "in_progress", "done"]
+    /// The five rows, top to bottom: the column ids the daemon speaks, and
+    /// `queue`, a view of the queued cards that is never sent as one.
+    static let rows = ["prep", "backlog", "queue", "in_progress", "done"]
 
     /// Done starts folded; the three working rows start open.
     static func defaultFolded(_ id: String) -> Bool {

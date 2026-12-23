@@ -29,7 +29,8 @@ enum DashboardRules {
     /// Prep → Backlog → In progress → Done → Deploy, the panel's sentences.
     /// `working` is the fleet's working sessions: with no card running they
     /// are work off the board, not an idle pipeline.
-    static func stages(counts: [String: Int], working: Int, deploy: Int = 0) -> [Stage] {
+    static func stages(counts: [String: Int], working: Int, deploy: Int = 0,
+                       queued: Int = 0) -> [Stage] {
         func value(_ column: String) -> Int {
             if column == "backlog" { return counts["backlog"] ?? counts["ready"] ?? 0 }
             return counts[column] ?? 0
@@ -53,7 +54,8 @@ enum DashboardRules {
             Stage(column: "prep", name: "Prep", count: prep, warn: false,
                   note: "to refine into a plan"),
             Stage(column: "backlog", name: "Backlog", count: backlog, warn: false,
-                  note: "planned, ready to START"),
+                  note: queued > 0 ? "planned, \(queued) of them queued"
+                                  : "planned, ready to START"),
             Stage(column: "in_progress", name: "In progress", count: running,
                   warn: inProgress.warn, note: inProgress.note),
             Stage(column: "done", name: "Done", count: done, warn: done > 0,
@@ -577,8 +579,12 @@ struct DashboardView: View {
             counts = board.counts.isEmpty
                 ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts
         }
+        let queued = board.cards.filter {
+            $0.isQueued && $0.column == "backlog"
+                && (!narrowed || DashboardRules.inScope($0.project, chosen: chosen))
+        }.count
         return DashboardRules.stages(counts: counts, working: workingCount(shownLive),
-                                     deploy: deployed)
+                                     deploy: deployed, queued: queued)
     }
 
     // MARK: - the Map

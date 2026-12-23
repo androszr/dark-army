@@ -884,3 +884,37 @@ def test_strip_notes_survives_output_that_is_not_utf8(capsys, monkeypatch):
     assert build_check.main(["strip-notes"]) == 0
     err = capsys.readouterr().err
     assert "before" in err and "odd" in err and "after" in err
+
+
+# -- the held install ----------------------------------------------------------
+
+def _dist_app(repo, commit):
+    res = repo["host"] / "dist" / "Dark Army.app" / "Contents" / "Resources"
+    res.mkdir(parents=True)
+    (res / "release-manifest.json").write_text('{"commit": "%s"}' % commit)
+
+
+@pytest.mark.parametrize("args", [("--install-built",),
+                                  ("--install-built", "")])
+def test_install_built_needs_a_commit(fake_repo, args):
+    result = _run(fake_repo, *args)
+    assert result.returncode == 2 and "usage:" in result.stderr
+
+
+def test_install_built_refuses_without_a_built_app(fake_repo):
+    result = _run(fake_repo, "--install-built", "abc1234")
+    assert result.returncode == 1 and "no built app" in result.stderr
+
+
+def test_install_built_refuses_another_commit(fake_repo):
+    _dist_app(fake_repo, "abc1234")
+    result = _run(fake_repo, "--install-built", "fff9999" + "0" * 33)
+    assert result.returncode == 1
+    assert "dist was built from abc1234" in result.stderr
+    assert "Installing" not in result.stdout
+
+
+def test_hold_install_is_a_flag_the_script_knows(fake_repo):
+    result = _run(fake_repo, "--check-only", "--hold-install")
+    assert result.returncode == 0, result.stderr
+    assert 'HOLD_INSTALL" = 0 ]; then\n    install_app' in BUILD_SH.read_text()

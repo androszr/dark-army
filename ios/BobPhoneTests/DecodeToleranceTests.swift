@@ -38,6 +38,52 @@ final class DecodeToleranceTests: XCTestCase {
 
     // MARK: - the ordering rule
 
+    func testNamesAndCardsDecodeAndTheirAbsenceIsEmpty() throws {
+        let old = try decode(ConversationTurn.self,
+                             #"{"seq": 1, "kind": "agent", "text": "Start 3c4112cd","#
+                             + #""shape": {"kind": "report", "rows": [{"text": "a"}]}}"#)
+        XCTAssertTrue(old.names.isEmpty)
+        XCTAssertEqual(old.shape?.cards, [])
+        XCTAssertEqual(old.shape?.rows.first?.cards, [])
+        let new = try decode(ConversationTurn.self,
+                             #"{"seq": 2, "kind": "agent", "text": "Start 3c4112cd","#
+                             + #""names": [{"code": "3c4112cd", "kind": "card","#
+                             + #""id": "full", "name": "Tiles"}],"#
+                             + #""shape": {"kind": "report","#
+                             + #""cards": [{"id": "full", "title": "Tiles"}],"#
+                             + #""rows": [{"text": "a", "cards": [{"id": "full"}]}]}}"#)
+        XCTAssertEqual(new.names, [CommChat.NameRef(code: "3c4112cd", kind: "card",
+                                                    id: "full", name: "Tiles")])
+        XCTAssertEqual(new.shape?.cards, [CommChat.ShapeCard(id: "full", title: "Tiles")])
+        XCTAssertEqual(new.shape?.rows.first?.cards.map(\.id), ["full"])
+    }
+
+    /// The press the chat gets from a name: the drawn link, read back, opens
+    /// that card, from the Mac when the board no longer holds it.
+    @MainActor
+    func testAPressOnACardsNameOpensTheCard() async throws {
+        let card = try decode(BoardCard.self, #"{"id": "full", "title": "Tiles"}"#)
+        let names = [CommChat.NameRef(code: "3c4112cd", kind: "card",
+                                      id: "full", name: "Tiles")]
+        let drawn = CommChat.linked("Start 3c4112cd now", names: names, titles: [:])
+        XCTAssertEqual(String(drawn.characters), "Start Tiles now")
+        let url = try XCTUnwrap(drawn.runs.compactMap(\.link).first)
+        let id = try XCTUnwrap(CommChat.linkedCard(url))
+        let router = PhoneSheetRouter()
+        var asked: [String] = []
+        let gone = await router.openCard(named: id, board: nil) { asked.append($0); return nil }
+        XCTAssertFalse(gone)
+        XCTAssertNil(router.top)
+        // An older finished card the board does not hold: read from the Mac.
+        let read = await router.openCard(named: id, board: nil) { asked.append($0); return card }
+        XCTAssertTrue(read)
+        XCTAssertEqual(router.top, .card(card))
+        XCTAssertEqual(asked, [id, id])
+        let held = await router.openCard(named: id, board: card) { asked.append($0); return nil }
+        XCTAssertTrue(held)
+        XCTAssertEqual(asked.count, 2)
+    }
+
     func testUnchangedIsAStateAnswerAndWouldBeAnEmptySnapshot() throws {
         // `PhoneClient` decodes `StateAnswer` **before** `Snapshot`, and that
         // order is load-bearing rather than tidy: `Snapshot` decodes every key

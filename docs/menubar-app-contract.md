@@ -35,4 +35,5 @@ Moved word for word from `docs/context-host.md`, *dark_army_menubar*.
     `Contents/Resources/repo-root` (before signing) and `find_repo_root()`
     reads it back **verified, not trusted**: no `host/build.sh` there means no
     repo. An installed bundle's rebuild passes **`--install`**; the phone and
-    an agent's button reach `_on_rebuild` via `BobDaemon.request_rebuild`.
+    an agent's button reach `_on_rebuild` via `BobDaemon.request_rebuild`;
+    the Chief Agent's decision is `daemon_rebuild.py` (`docs/chief-agent.md`).
