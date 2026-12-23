@@ -201,6 +201,8 @@ struct PhoneTopBar: ViewModifier {
         let state = state(at: now)
         let silent: Bool
         if case .notAnswering = state { silent = true } else { silent = false }
+        // No answer is coming without a pairing either.
+        let broken = silent || state == .unpaired
         let title: String
         let sentence: String
         switch state {
@@ -229,9 +231,9 @@ struct PhoneTopBar: ViewModifier {
                                    now: now.timeIntervalSince1970)
         return VStack(alignment: .leading, spacing: Look.Size.gap) {
             HStack(spacing: 10) {
-                Image(systemName: silent ? "wifi.slash"
+                Image(systemName: broken ? "wifi.slash"
                                          : "antenna.radiowaves.left.and.right")
-                    .foregroundStyle(silent ? Look.warning : Look.accent)
+                    .foregroundStyle(broken ? Look.warning : Look.accent)
                     .lookFont(.lead)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -258,7 +260,8 @@ struct PhoneTopBar: ViewModifier {
             if let window {
                 line(window.text.replacingOccurrences(of: "// ", with: ""))
             }
-            if waiting > 0 { line(PillRule.waitingLine(waiting)) }
+            // Unpaired, nothing will be sent, so no line promises it.
+            if waiting > 0, state != .unpaired { line(PillRule.waitingLine(waiting)) }
             if stopped > 0 { line(PillRule.stoppedLine(stopped)) }
             if state != .unpaired {
                 LookVerbButton(verb: LookVerb(id: "again", title: "Check again",

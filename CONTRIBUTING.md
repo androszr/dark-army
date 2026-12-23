@@ -76,7 +76,8 @@ host/.venv/bin/ruff check .         # from the repo root; error-class rules only
 
 # the phone's own tests — both bundles, on a simulator you have; only when you
 # changed something under `ios/`, otherwise the path-gated `Phone (xcodebuild test)` job covers it;
-# boot the simulator first and leave it up (a cold boot xcodebuild cuts short crashes SpringBoard)
+# boot the simulator first and leave it up (xcodebuild switches off what it booted, so every run
+# is a cold start, and SpringBoard sometimes crashes in its first seconds)
 xcrun simctl bootstatus '<a device you have>' -b
 xcodebuild test -project ios/BobPhone.xcodeproj -scheme BobPhone \
   -destination 'platform=iOS Simulator,name=<a device you have>' \
