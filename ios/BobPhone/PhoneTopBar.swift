@@ -292,6 +292,7 @@ struct UnsentSheet: View {
                                       entries: outbox.entries)
         let stopped = rows.filter(\.refused).count
         let waiting = rows.count - stopped
+        let sentence = PillRule.unsentSentence(waiting: waiting, stopped: stopped)
         List {
             VStack(alignment: .leading, spacing: 4) {
                 Text(PillRule.unsentTitle(waiting: waiting, stopped: stopped))
@@ -299,10 +300,12 @@ struct UnsentSheet: View {
                     .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text(PillRule.unsentSentence(waiting: waiting, stopped: stopped))
-                    .lookFont(.detail)
-                    .foregroundStyle(Look.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !sentence.isEmpty {
+                    Text(sentence)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(.top, 24)
             .padding(.horizontal, Look.Size.edge)

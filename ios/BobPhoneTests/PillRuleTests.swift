@@ -67,6 +67,12 @@ final class PillRuleTests: XCTestCase {
                                       unsent: 0, away: false, unpaired: true), .unpaired)
     }
 
+    /// The sheet stays open while its last press goes out.
+    func testAnEmptiedListPromisesNothing() {
+        XCTAssertEqual(PillRule.unsentTitle(waiting: 0, stopped: 0), "Nothing left to send")
+        XCTAssertEqual(PillRule.unsentSentence(waiting: 0, stopped: 0), "")
+    }
+
     func testTheNotSentWordsFollowTheState() {
         let waiting = PillRule.unsentSentence(waiting: 2, stopped: 0)
         XCTAssertTrue(waiting.contains("go out by themselves"))

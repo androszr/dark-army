@@ -4,7 +4,7 @@ The three rules are Foundation-only and run here under `swiftc`
 (`PhoneLanding`, `PillRule`, `SearchRules`); the wiring is pinned by source
 greps. The XCTest twins (`PhoneLandingTests`, `PillRuleTests`,
 `SearchRulesTests`, `TabsPicturesTests`) hold the cases that need the app.
-Contract: `docs/phone-contract.md`, *The tabs, the top bar and the search*.
+Contract: `docs/phone-contract.md`, *Where a word lands*, *The top bar*, *Search*.
 """
 from __future__ import annotations
 
@@ -93,6 +93,12 @@ let found = SearchRules.search(query: "trail", chip: .everything, cards: [card],
                                hits: ScoutReportIndex(), now: 300)
 out["found"] = [found.cards.map(\.id), found.agents.map(\.id), found.docs.map(\.path)]
 out["more"] = SearchRules.shown(count: 11, expanded: false).more
+out["columns"] = [("backlog", true, true), ("backlog", true, false), ("done", true, true),
+                  ("in_progress", false, true)].map {
+    SearchRules.columnWord(SearchRules.column(stored: $0.0, queued: $0.1, queueColumn: $0.2))
+}
+out["emptied"] = [PillRule.unsentTitle(waiting: 0, stopped: 0),
+                  PillRule.unsentSentence(waiting: 0, stopped: 0)]
 let data = try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 print(String(data: data, encoding: .utf8)!)
 '''
@@ -145,6 +151,15 @@ def test_the_label_keeps_one_order(ran):
 def test_one_word_finds_all_four(ran):
     assert ran["found"] == [["c1"], ["s1"], ["/r", "/p"]]
     assert ran["more"] == 3
+
+
+def test_a_queued_card_is_named_by_the_boards_own_column(ran):
+    assert ran["columns"] == ["Queue", "Backlog", "Done", "In progress"]
+    assert "queueColumn: board.queueColumnSupported" in _code(SEARCH)
+
+
+def test_an_emptied_not_sent_sheet_promises_nothing(ran):
+    assert ran["emptied"] == ["Nothing left to send", ""]
 
 
 def test_the_fade_and_the_space_kept_for_it_are_one_number():

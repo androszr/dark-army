@@ -138,6 +138,24 @@ enum SearchRules {
         }.map(\.element)
     }
 
+    /// The column a result names, in the Board's own words: a queued card
+    /// stands under Queue where the Mac draws that column (`Board.rows`),
+    /// whatever its stored column says.
+    static func column(stored: String, queued: Bool, queueColumn: Bool) -> String {
+        queueColumn && queued && stored != "done" ? "queue" : stored
+    }
+
+    static func columnWord(_ column: String) -> String {
+        switch column {
+        case "prep": return "Prep"
+        case "backlog", "ready": return "Backlog"
+        case "queue": return "Queue"
+        case "in_progress": return "In progress"
+        case "done": return "Done"
+        default: return column
+        }
+    }
+
     static func shown(count: Int, expanded: Bool) -> (rows: Int, more: Int) {
         if expanded || count <= cap { return (max(0, count), 0) }
         return (cap, count - cap)

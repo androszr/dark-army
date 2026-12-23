@@ -1188,7 +1188,8 @@ seconds.
 - Not sent opens a half-height sheet: the Profile's queue rows with Retry and
   Discard, and the cards waiting for the Mac. Its words follow the state:
   waiting presses go out by themselves; refused and given-up ones are counted
-  too but are said not to be sent again.
+  too but are said not to be sent again; emptied while open, it says *Nothing
+  left to send*.
 - Away, Connecting and not answering hang a panel over the page: one sentence
   (the Mac's or the relay's own words where there are some), when it was last
   heard, the `AwaySpan` line, how many presses wait, and **Check again**.
@@ -1219,7 +1220,8 @@ reports, with four chips (Everything, Waiting for me, Mine, This week). Each
 group shows eight rows, then *Show all N*; a plan or report held from before
 draws first, then a fresh read; a report's text is searched from three
 characters after a pause, only where the Mac supports it. A failed read says so
-in its own group with Retry. Nothing on the phone
+in its own group with Retry. A card names its column as the Board does, Queue
+included (`SearchRules.column`). Nothing on the phone
 stores or counts the typed words; from three characters they also go, sealed,
 to the Mac as `q` on `scout_reports` and are kept in memory as that read's memo
 key. The project choice does not narrow the search.

@@ -51,6 +51,15 @@ final class SearchRulesTests: XCTestCase {
         XCTAssertFalse(found.isEmpty)
     }
 
+    func testAQueuedCardIsUnderQueueWhereTheMacDrawsIt() {
+        XCTAssertEqual(SearchRules.column(stored: "backlog", queued: true, queueColumn: true), "queue")
+        XCTAssertEqual(SearchRules.column(stored: "backlog", queued: true, queueColumn: false), "backlog")
+        XCTAssertEqual(SearchRules.column(stored: "done", queued: true, queueColumn: true), "done")
+        XCTAssertEqual(SearchRules.column(stored: "prep", queued: false, queueColumn: true), "prep")
+        XCTAssertEqual(["prep", "ready", "queue", "in_progress"].map(SearchRules.columnWord),
+                       ["Prep", "Backlog", "Queue", "In progress"])
+    }
+
     func testBeforeTypingThereIsNothing() {
         XCTAssertTrue(run("  ", cards: [card("c1", "Trail")]).isEmpty)
     }

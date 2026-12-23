@@ -48,6 +48,8 @@ enum PillRule {
     /// (refused or given up on) is never sent again by itself.
     static func unsentTitle(waiting: Int, stopped: Int) -> String {
         let total = waiting + stopped
+        // The last one went, or was discarded, while the sheet was open.
+        if total == 0 { return "Nothing left to send" }
         let presses = total == 1 ? "1 press" : "\(total) presses"
         if stopped == 0 { return presses + " not sent yet" }
         if waiting == 0 { return presses + (total == 1 ? " needs" : " need") + " a look" }
@@ -64,8 +66,10 @@ enum PillRule {
             : "\(stopped) presses will not be sent again by themselves."
     }
 
-    /// The sheet's sentences under the header, one per state present.
+    /// The sheet's sentences under the header, one per state present, and
+    /// none once the list is empty.
     static func unsentSentence(waiting: Int, stopped: Int) -> String {
+        if waiting + stopped == 0 { return "" }
         if stopped == 0 { return "They go out by themselves when your Mac answers." }
         if waiting == 0 { return stoppedLine(stopped) }
         let goes = waiting == 1 ? "1 press goes out by itself"
