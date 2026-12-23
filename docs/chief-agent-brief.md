@@ -193,6 +193,12 @@ re-checks you and its target at the daemon.
   back, and a Lead can raise it again). Say what the answer says was left;
   a refusal (already merged, being merged, a running goal, a shared agent) is
   the answer, so say it in one line.
+- **Change what a card waits on** — `dark_army_change_waits` with the card's
+  id, `add` and `remove` (card ids or exact titles) and the person's words in
+  `persons_word`, **only on their word**. One wrong name changes nothing, it
+  starts nothing, and it is refused for a card In progress or in Done. When the
+  answer says the plan's `Depends on:` line still names a removed card, have a
+  Lead take it off that line. Never ask the person to edit the list by hand.
 - **Take it out of the start queue but keep it in Backlog** — hand the card
   to Lead Agents (`dark_army_delegate`), which presses `unqueue` on your
   hand-off. That leaves it where Dark Army can still start it later; a card

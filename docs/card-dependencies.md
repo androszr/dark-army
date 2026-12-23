@@ -15,7 +15,7 @@ is ever started that nobody pressed Start on.
 
 - **Storage is the old column, revived.** `cards.blocked_by` (v5): card ids
   joined by newlines, read by `board.parse_ids` (de-duped, capped at
-  `MAX_BLOCKERS` = 8) and written by `board.join_ids`. It is in `_WRITABLE`,
+  `MAX_BLOCKERS` = 8; a ninth is dropped without a word, not refused) and written by `board.join_ids`. It is in `_WRITABLE`,
   in `REVISED_COLUMNS` (so a link edit steps the card's `revision`) and, again,
   in `ApiServer._BOARD_FIELDS`: a thing a person states about their own card.
   `create` and `_update_locked` both judge it through `_blocked_by_refusal`.
@@ -29,7 +29,11 @@ is ever started that nobody pressed Start on.
 - **Writers.** A person on the Mac card window and the phone card screen
   (`board_update` with `expected_revision`, the stale-copy guard); a plan's
   `Depends on:` header at attach; `dark_army_add_card`'s `depends_on` for a card
-  filed without a plan; the linker below. There is no new action on either
+  filed without a plan; the linker below; and the Chief Agent's
+  `dark_army_change_waits` on the person's word (`daemon_chief_waits.py`,
+  `docs/chief-agent.md`, *Changing what a card waits on*), which refuses a
+  ninth, a card In progress or in Done and an add that is in Done, and writes
+  through `update_card`. There is no new action on either
   phone tuple: `board_update` already rides `LAN_ACTIONS` and `REMOTE_ACTIONS`.
 - **The v29 wipe.** Values left by a build from before 20 Sep 2026, when the
   column gated nothing, are emptied once on the upgrade to schema 29
@@ -291,4 +295,6 @@ or ambiguous title refuses the run before a single write. `--base-url` must be l
 consulted, and the reads carry no token. `--apply` sends one
 `board_update` per card with `X-Bob-Token` and the revision the dry run read,
 so a card changed in between is refused by the store. `--state-file` is the
-offline seam `host/tests/test_board_link_dependencies.py` drives.
+offline seam `host/tests/test_board_link_dependencies.py` drives. It stays a
+person's shell tool: an agent changes one card's list only through
+`dark_army_change_waits`, the Chief Agent's.

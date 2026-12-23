@@ -141,7 +141,8 @@ night, once a day each, under the Light share, one Prep card a day per chore.
 
 **The Chief Agent can cancel a card** at the person's word
 (`daemon_chief_cancel.py`): back in Prep, nothing merged
-(`docs/chief-agent.md`, *Cancelling a card*).
+(`docs/chief-agent.md`, *Cancelling a card*). He can also change what a card
+waits on, at their word (`daemon_chief_waits.py`), which starts nothing.
 
 **A Chief Agent hand-off lends the person's presses**
 (`dark_army_handoff_action`): each is the press's own method, every guard
