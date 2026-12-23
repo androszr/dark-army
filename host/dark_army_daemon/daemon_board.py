@@ -6377,6 +6377,20 @@ class BoardVerbsMixin:
                 return False, merges.START_WHILE_MERGING_REFUSAL
             reuse = await self._reusable_worktree(head)
             if reuse:
+                # One agent per folder, read before anything below touches
+                # it: a refused start leaves the folder as the other session
+                # sees it.
+                occupant = await loop.run_in_executor(
+                    None, self._folder_occupant_sync,
+                    str(head.get("id") or ""), reuse)
+                if occupant:
+                    logger.info(
+                        "card %s: start refused, session %s is in its folder",
+                        str(card_id)[:8], occupant[:8])
+                    if batch is not None:
+                        return False, dispatch.FOLDER_OCCUPIED_REFUSAL
+                    return await self._queue_hard_refusal(
+                        card, dispatch.FOLDER_OCCUPIED_REFUSAL, queued_replay)
                 cwd = reuse
                 # A card moved back and started again reopens a folder that
                 # may hold the earlier run's work; the new session is told
@@ -17815,6 +17829,18 @@ class BoardVerbsMixin:
             return ""
         return str(rows[0].get("session_id") or "") or "?"
 
+    def _folder_occupant_sync(self, card_id: str, path: str) -> str:
+        """The start's reading of "somebody already works here": the session
+        working in the card's folder or below it, else `"helper"` while Dark
+        Army's own helper receipt for the card is in its bind window, else
+        `""`. The merge gate's busy rung for one folder. Blocking (realpaths);
+        executor."""
+        sid = self._session_id_inside(path)
+        if sid:
+            return sid
+        entry = (getattr(self, "_merge_helpers", None) or {}).get(card_id)
+        return "helper" if self._helper_receipt_holds(entry) else ""
+
     def _merge_fixer(self, card_id: str, path: str) -> tuple:
         """`(at_work, session_id)`: whether Dark Army's own Fix helper for
         this card is at work, and its session when known (else `""`). A
@@ -18377,7 +18403,8 @@ class BoardVerbsMixin:
         """Mark each helper receipt whose card's folder now has a live
         session in it as `bound`. A helper is only ever started with nobody
         in the folder, so the first session seen there after the receipt is
-        the helper. **Executor** (realpaths); replaced, never mutated."""
+        the helper. Start keeps the same promise now
+        (`_folder_occupant_sync`). **Executor** (realpaths); replaced, never mutated."""
         held = getattr(self, "_merge_helpers", None) or {}
         if not held:
             return
