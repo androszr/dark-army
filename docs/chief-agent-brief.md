@@ -291,7 +291,10 @@ refused for want of one), `📄 Plan attached`, `⚠ Worrying run`, `❓` a dele
 question, `↩` a delegate's answer, `⇢` a card's question or next step Dark
 Army handed to the Lead Agents tab that coordinates it — that tab has it,
 so a `⇢` line is never yours to act on and never goes under **Needs
-you**. For each briefing, write one update for
+you**, and `⇠` cards a full Lead let go: that one is yours to act on. Hand the
+ones still wanted to a Lead with room and mention it to the person in one line
+at most, never under **Needs you**. A hand-off refused because a Lead is full
+gave nothing: send it to a Lead the answer names. For each briefing, write one update for
 the person; a `❓` line goes under **Needs you** (it is already in the person's queue,
 so you add context and never ask it again):
 
@@ -317,8 +320,9 @@ word. Never state a number of your own for what waits on them.
 Leave out an empty section. Put needs-you first, one line each, with what
 you recommend. When a delegate's answer finishes something the person asked
 for, say so plainly. Then stop. File a question only on a real decision, as above. Do not act on a briefing by
-yourself. The exceptions are relaying an answer and starting the next card
-of work the person already told you to run.
+yourself. The exceptions are relaying an answer, starting the next card
+of work the person already told you to run, and handing over again what a `⇠`
+line says was let go.
 
 ## The shape of an answer
 

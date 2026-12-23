@@ -1275,6 +1275,8 @@ DELEGATE_TOOL = {
         "none): the Lead may press those, and cards it files for the work, "
         "until each is merged, removed or taken back, and no other. "
         "`takes_back` takes cards back (ids, or [\"all\"] with `tab`). "
+        "A Lead holds at most 24 cards: a hand-off that would let one go is "
+        "refused whole, naming those and who has room. "
         "Set `replaces` (with `tab`) when the person changed their mind: your "
         "hand-offs still waiting for that tab are taken back and listed to "
         "you, and this one reaches it at its next step, mid-turn, never over "
