@@ -160,14 +160,23 @@ class ChiefMixin:
         return bool(session_id) and session_id in self._chief_session_ids()
 
     def chief_owns(self, session_id: str = "", handle: str = "") -> bool:
-        """Whether a terminal handle, or a session, is the Chief Agent's."""
+        """Whether a terminal handle, or a session, is the Chief Agent's.
+        A session is also placed by its process, the way the typing verbs
+        place it (`ptyhost.owns`): one he spawned runs under his terminal,
+        and words sent to it land on his input line."""
         held = {str(e.get("handle") or "") for e in self._mission_extras()
                 if e.get("chief")} - {""}
         if handle:
             return handle in held
-        return bool(session_id) and (
-            self._is_chief_session(session_id)
-            or self._pty_handle_for(session_id) in held)
+        if not session_id:
+            return False
+        if (self._is_chief_session(session_id)
+                or self._pty_handle_for(session_id) in held):
+            return True
+        state = self._session_states.get(session_id)
+        pid = ((self._ensure_session_pid(session_id, state) if state else None)
+               or self._roster_pid(session_id))
+        return bool(pid) and self._pty.owns(pid) in held
 
     def chief_input_target(self, payload: dict) -> bool:
         """Whether a sealed door's action would reach the Chief Agent's

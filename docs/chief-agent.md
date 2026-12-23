@@ -1207,7 +1207,7 @@ refusal names two ways out: the queue, or reopening the Chief Agent's tab.
 item that wears the queue's `risky` lane, or whose words or any part's would
 by `chief.lane_for`'s reading (so a later part, and a card's decision, which
 the queue files as `blocking`, count too). It reads the question's words and
-the filed lane, not option labels, and takes no card titles, so a quoted name
+the filed lane, not option labels or a part's header, and takes no card titles, so a quoted name
 does not switch the reading off. `chief_queue_answer` refuses such an item
 for `surface="chat"`, on the live item as the answer is applied
 (`chief.CHAT_RISKY_REFUSAL`), whether by number, own words or
@@ -1229,8 +1229,9 @@ names it; a card that asks something new before then stays risky. Question
 keys are dropped only by the cap (1000, far above what can be open, and every
 open item's key is refreshed on each pass).
 
-**The paired bot** is refused, on his session, every sealed action that types
-into it or answers its dialog (`ApiServer.BOT_NEVER_INTO_CHIEF`, and the home
+**The paired bot** is refused, on his session and on any session whose
+process runs under his terminal, every sealed action that types into it or
+answers its dialog (`ApiServer.BOT_NEVER_INTO_CHIEF`, and the home
 terminal stream's keys, `BOT_CHIEF_REFUSAL`): what reaches that terminal
 reads as the person's.
 

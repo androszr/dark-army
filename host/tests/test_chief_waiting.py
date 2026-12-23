@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -430,6 +431,26 @@ async def test_the_same_reply_line_delivers_once(chat):
     again = await c.call("answer")
     assert not again["ok"] and "already" in again["detail"]
     assert c.reply.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_the_chat_is_searched_off_the_loop_and_two_calls_deliver_once(
+        chat, monkeypatch):
+    c = chat(_item("a", "Which?"), _item("b", "Other?"))
+    await c.listed()
+    c.says("1A")
+    threads: list = []
+    real = chief_waiting.said_between
+
+    def spy(*args):
+        threads.append(threading.current_thread())
+        return real(*args)
+
+    monkeypatch.setattr(chief_waiting, "said_between", spy)
+    got = await asyncio.gather(c.call("answer"), c.call("answer"))
+    assert sorted(g["ok"] for g in got) == [False, True]
+    assert c.reply.await_count == 1
+    assert threads and threading.main_thread() not in threads
 
 
 @pytest.mark.asyncio
@@ -1089,6 +1110,38 @@ async def test_a_phone_and_the_bots_other_sessions_still_type(
     api, _d, typed = _door(daemon, monkeypatch)
     status, *_ = await api._lan_run(
         "reply", {"session_id": sid, "text": "hi"}, device_id=device)
+    assert status == 200 and len(typed) == 1
+
+
+@pytest.mark.parametrize("placed_by", ["state", "roster"])
+@pytest.mark.parametrize("action,payload", [
+    ("reply", {"session_id": "child", "text": "all recommended"}),
+    ("answer_question", {"session_id": "child", "question_id": "q",
+                         "option_index": "0"}),
+    ("board_message", {"card_id": "c2", "text": "1A"}),
+])
+@pytest.mark.asyncio
+async def test_the_bot_cannot_type_through_a_session_under_his_terminal(
+        daemon, monkeypatch, action, payload, placed_by):
+    """A session he spawned has no terminal name of its own, but the typing
+    verbs place it by its process, which is on his terminal."""
+    api, d, typed = _door(daemon, monkeypatch)
+    pids = {"child": 4242, "other": 4343}
+    if placed_by == "state":
+        for sid, pid in pids.items():
+            d._session_states[sid] = {"pid": pid, "provider": "claude"}
+    else:
+        monkeypatch.setattr(d, "_roster_pid", pids.get)
+    monkeypatch.setattr(d._pty, "owns",
+                        {4242: "h-chief", 4343: "h-o"}.get)
+    d._board_state["cards"] += [{"id": "c2", "session_id": "child"},
+                                {"id": "c3", "session_id": "other"}]
+    status, _type, body = await api._lan_run(action, payload, device_id="bot")
+    assert status == 403 and typed == []
+    assert json.loads(body)["error"] == BOT_CHIEF_REFUSAL
+    aside = {**payload, **({"card_id": "c3"} if "card_id" in payload
+                           else {"session_id": "other"})}
+    status, *_ = await api._lan_run(action, aside, device_id="bot")
     assert status == 200 and len(typed) == 1
 
 
