@@ -130,7 +130,7 @@ class ChiefWaitsMixin:
     def _waits_plan_sync(self, card: dict, add: list, remove: list) -> dict:
         """The list as it would be: `{refusal, ids, added, removed, titles,
         planned}`. `titles` names the added and removed ids, `planned` the
-        removed ones the card's plan still names. **Executor.**"""
+        removed ones the card's plan still names and that still hold it. **Executor.**"""
         cid = str(card.get("id") or "")
         root = str(card.get("root") or "")
         current = board.parse_ids(card.get("blocked_by"))
@@ -182,8 +182,9 @@ class ChiefWaitsMixin:
         return out
 
     def _waits_planned_sync(self, card: dict, removed: list) -> list:
-        """The removed ids the plan's `Depends on:` line still names, which a
-        new press of Start reads (`_press_dependency_prelude`)."""
+        """The removed ids the plan's `Depends on:` line still names and that
+        still hold it, so a new press of Start stops on them
+        (`_press_dependency_prelude`). One already met stops nothing."""
         path = str(card.get("plan_path") or "")
         if not removed or not path:
             return []
@@ -192,10 +193,14 @@ class ChiefWaitsMixin:
             named = self._match_dependency_refs(
                 refs, str(card.get("root") or ""),
                 str(card.get("id") or ""))["ids"]
+            unmet = {e["id"] for e in self._unmet_dependencies(
+                {"blocked_by": board.join_ids(
+                    [i for i in removed if i in named])}, {},
+                self._dependency_running_ids(self._agents_snapshot_cache))}
         except Exception:  # noqa: BLE001 — an unreadable plan warns of nothing
             logger.debug("could not read a plan's waits", exc_info=True)
             return []
-        return [i for i in removed if i in named]
+        return [i for i in removed if i in unmet]
 
     def _waits_now(self, card_id: str) -> str:
         """The card's published `dependency_line`, so the answer and the tile

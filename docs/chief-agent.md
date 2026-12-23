@@ -344,8 +344,9 @@ to start once planned may start a card that is not queued, and his answer says
 so. The thread gets "Waits on changed by the
 Chief Agent on your word: …" with what was added and removed; the diary keeps
 the words under `persons_word`. His answer names what the card waits on now,
-and says when the plan's `Depends on:` line still names a removed card, since
-a new press of Start reads that line (`docs/card-dependencies.md`).
+and says when the plan's `Depends on:` line still names a removed card that is
+not finished, since a new press of Start reads that line
+(`docs/card-dependencies.md`).
 
 ## What a hand-off may do
 
