@@ -108,7 +108,8 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
-         "handoff_action", "speed_up", "cancel_card", "waiting")
+         "handoff_action", "speed_up", "change_waits", "cancel_card",
+         "waiting")
 
 
 def _known_name(name) -> str:
@@ -1189,6 +1190,40 @@ START_CARD_TOOL = {
     },
 }
 
+CHANGE_WAITS_TOOL_NAME = tool_name("change_waits")
+
+#: **This edits one card's Waits on list**, and only the Chief Agent may call
+#: it, on the person's word quoted (`daemon_chief_waits.py`).
+CHANGE_WAITS_TOOL = {
+    "name": CHANGE_WAITS_TOOL_NAME,
+    "description": (
+        "Change what one Dark Army board card waits on, on the person's word: "
+        "add the cards named, remove the cards named, leave the rest. All or "
+        "nothing: one wrong name, a loop, another project, a ninth card or a "
+        "card In progress or in Done refuses the whole call. It starts "
+        "and queues nothing. Only the Chief Agent may call it."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "card_id": {"type": "string", "maxLength": 64,
+                        "description": "The id of the card whose list "
+                                       "changes."},
+            "add": {"type": "array", "maxItems": 8,
+                    "items": {"type": "string", "maxLength": 200},
+                    "description": "Cards to wait on, by id or exact title."},
+            "remove": {"type": "array", "maxItems": 8,
+                       "items": {"type": "string", "maxLength": 200},
+                       "description": "Cards to stop waiting on, by id or "
+                                      "exact title."},
+            "persons_word": {"type": "string", "maxLength": 300,
+                             "description": "The person's words that asked "
+                                            "for the change, quoted."},
+        },
+        "required": ["card_id", "persons_word"],
+    },
+}
+
 CANCEL_CARD_TOOL_NAME = tool_name("cancel_card")
 
 #: **This calls a card off**, and only the Chief Agent may call it, on the
@@ -2117,7 +2152,7 @@ def _tools_for_host(host: str) -> list[dict]:
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
-            SPEED_UP_TOOL, CANCEL_CARD_TOOL, WAITING_TOOL]
+            SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL, WAITING_TOOL]
 
 
 def host_from_argv(argv=None) -> str:
@@ -2851,6 +2886,8 @@ class ChannelServer:
             return self._call_speed_up(args)
         if verb == "waiting":
             return self._call_waiting(args)
+        if verb == "change_waits":
+            return self._call_change_waits(args)
         if verb == "cancel_card":
             return self._call_cancel_card(args)
         return self._tool_result(f"unknown tool: {name}", is_error=True)
@@ -3096,6 +3133,38 @@ class ChannelServer:
         return self._tool_result(
             f"Started{where}. Tell the person in one line; its progress "
             "reaches you in Dark Army's briefings.")
+
+    def _call_change_waits(self, args: dict) -> dict:
+        """`dark_army_change_waits`. See `CHANGE_WAITS_TOOL`. The lists go
+        whole, so the daemon refuses a long one rather than this cutting it."""
+        card_id = str(args.get("card_id") or "").strip()[:64]
+        word = str(args.get("persons_word") or "").strip()[:300]
+        if not card_id:
+            return self._tool_result("name the card by its id", is_error=True)
+        if not word:
+            return self._tool_result(
+                "quote what the person said, in persons_word", is_error=True)
+        reply = self.call_daemon({
+            "type": "chief_waits_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "card_id": card_id,
+            "add": args.get("add") or [],
+            "remove": args.get("remove") or [],
+            "persons_word": word,
+        }, self.CANCEL_CALL_TIMEOUT)
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — look at the card before saying "
+                "what it waits on.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the change."),
+                is_error=True)
+        return self._tool_result(
+            f"{reply.get('detail')} Tell the person in one line.")
 
     def _call_cancel_card(self, args: dict) -> dict:
         """`dark_army_cancel_card`. See `CANCEL_CARD_TOOL`."""

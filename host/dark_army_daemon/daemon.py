@@ -151,6 +151,7 @@ from .daemon_lead_permission import LeadPermissionMixin
 from .daemon_rules import RulesMixin
 from .daemon_chief_cancel import ChiefCancelMixin
 from .daemon_chief_waiting import ChiefWaitingMixin
+from .daemon_chief_waits import ChiefWaitsMixin
 from .daemon_speed_up import SpeedUpMixin
 from .daemon_review import ReviewVerbsMixin
 from .daemon_deploy import DeployVerbsMixin
@@ -1678,6 +1679,9 @@ CHANNEL_MESSAGE_TYPES = (
     # The Chief Agent cancels a card at the person's word
     # (`ChiefCancelMixin`, `docs/chief-agent.md`).
     "chief_cancel_request",
+    # The Chief Agent changes what a card waits on, at the person's word
+    # (`ChiefWaitsMixin`, `docs/chief-agent.md`).
+    "chief_waits_request",
     # The Chief Agent's /waiting: the queue listed in his chat and the
     # person's typed reply to it (`ChiefWaitingMixin`).
     "chief_waiting_request",
@@ -2104,7 +2108,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin,
-                StandingRebuildMixin, RulesMixin):
+                StandingRebuildMixin, RulesMixin,
+                ChiefWaitsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3793,7 +3798,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "chief_start_request", "chief_delegate_request",
                         "chief_review_request", "chief_done_request",
                         "chief_queue_request", "chief_cancel_request",
-                        "chief_waiting_request",
+                        "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
@@ -3892,6 +3897,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_chief_done_request(msg)
         if msg.get("type") == "chief_cancel_request":
             return await self._handle_chief_cancel_request(msg)
+        if msg.get("type") == "chief_waits_request":
+            return await self._handle_chief_waits_request(msg)
         if msg.get("type") == "chief_queue_request":
             return await self._handle_chief_queue_request(msg)
         if msg.get("type") == "chief_waiting_request":

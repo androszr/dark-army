@@ -320,6 +320,30 @@ card's waiting milestones are dropped, and one `cancelled` milestone goes first
 in the Lead's line, typed mid-turn. A full line does not refuse it: it sits
 over `chief.MAX_QUEUED_PER_TAB`.
 
+## Changing what a card waits on
+
+**`dark_army_change_waits`** (`chief_waits_request`, `daemon_chief_waits.py`,
+`card_id` and `persons_word` required, `add` and `remove` lists of card ids or
+exact titles, Claude only, between `dark_army_speed_up` and
+`dark_army_cancel_card`) is his alone, on the person's quoted word, proved by
+the channel's secret as a cancel is. **All or nothing**: refused with nothing
+written for no name, more than `board.MAX_BLOCKERS` names in either list or in
+the result, a name in both, an unknown or ambiguous name, the card itself, a
+`remove` not on the list, an `add` in Done, a loop, another project, and a card
+In progress, in Done or having its folder made. A stored id may be removed though
+its card is gone, and a link nobody named is kept. The card is
+read again just before the write, so one that has since started or finished is
+refused, and the write is `update_card`'s with the revision read at the start,
+so a person's change in between is refused. **It starts and queues nothing**: a
+queued card with nothing left to wait for starts when its turn comes, where
+starting queued cards is switched on. A goal's autopilot, a batch or a plan set
+to start once planned may start a card that is not queued, and his answer says
+so. The thread gets "Waits on changed by the
+Chief Agent on your word: …" with what was added and removed; the diary keeps
+the words under `persons_word`. His answer names what the card waits on now,
+and says when the plan's `Depends on:` line still names a removed card, since
+a new press of Start reads that line (`docs/card-dependencies.md`).
+
 ## What a hand-off may do
 
 On the person's word (20 Dec 2026), a Lead Agents tab working for Bob may
@@ -1029,6 +1053,7 @@ prompt keeps its name.
 - `chief_card_reviewed`.
 - `chief_card_done` (`manual_check`).
 - `chief_delegated` (`kind`).
+- `chief_waits_changed` (`outcome`, `added`, `removed`).
 - `chief_card_cancelled` (`was`, `outcome`) and `chief_held_line_noted`
   (`why`, `minutes`, `count`).
 - `chief_held_line_returned` (`why`, `count`) and `chief_line_balanced`
