@@ -1,0 +1,294 @@
+import AppKit
+import SwiftUI
+
+// Taking a press back, and asking before one that cannot be taken back.
+
+/// The one held press: it waits five seconds with Undo, then is sent. There
+/// is no shared instance yet; the first real press brings it, with its flush
+/// on hide and quit.
+@MainActor
+final class LookPresses: ObservableObject {
+    struct Press: Identifiable, Equatable {
+        let id: String
+        let words: String
+        let since: Date
+    }
+
+    @Published private(set) var current: Press?
+    let seconds: Double
+    private let count: (UndoAction) -> Void
+    private var held: (action: UndoAction?, send: @MainActor () -> Void)?
+    private var wait: Task<Void, Never>?
+
+    init(seconds: Double = BoardUndoOffer.seconds,
+         count: @escaping @MainActor (UndoAction) -> Void = { PanelUsage.shared.undoPressed($0) }) {
+        self.seconds = seconds
+        self.count = count
+    }
+
+    /// Holds `send` for the wait. A press about to expire goes at once, with
+    /// no Undo; a different press sends the first at once, because only one
+    /// Undo can be seen. The same id pressed again is a change of mind: the
+    /// held one is dropped unsent and the new one takes its place. So an id
+    /// names both the subject and the action. `counts` is what a taken-back
+    /// press is counted as; nil (a sample) counts nothing.
+    func press(id: String, words: String, counts: UndoAction?,
+               expiresIn: TimeInterval? = nil, send: @escaping @MainActor () -> Void) {
+        if current?.id == id {
+            drop()
+        } else {
+            flush()
+        }
+        let delay = LookRules.undoWait(expiresIn: expiresIn, seconds: seconds)
+        guard delay > 0 else {
+            send()
+            return
+        }
+        current = Press(id: id, words: words, since: Date())
+        held = (counts, send)
+        wait = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    /// The held press is dropped unsent.
+    func undo() {
+        let action = held?.action
+        guard current != nil else { return }
+        drop()
+        if let action { count(action) }
+    }
+
+    /// Sends what is held now.
+    func flush() {
+        let send = held?.send
+        drop()
+        send?()
+    }
+
+    private func drop() {
+        wait?.cancel()
+        wait = nil
+        held = nil
+        current = nil
+    }
+}
+
+/// One ⌘-key for as long as this view is in a window. An AppKit view rather
+/// than a SwiftUI shortcut, so it can hand the key back (a text field's own
+/// ⌘Z) by answering false.
+struct LookChord: NSViewRepresentable {
+    let character: String
+    /// True when the key was taken. `typing` is whether a field holds it.
+    let press: (_ typing: Bool) -> Bool
+
+    final class KeyView: NSView {
+        var character = ""
+        var press: (Bool) -> Bool = { _ in false }
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            let chord = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if chord == .command,
+               event.charactersIgnoringModifiers?.lowercased() == character,
+               press(window?.firstResponder is NSText) {
+                return true
+            }
+            return super.performKeyEquivalent(with: event)
+        }
+    }
+
+    func makeNSView(context: Context) -> KeyView { KeyView() }
+
+    func updateNSView(_ view: KeyView, context: Context) {
+        view.character = character
+        view.press = press
+    }
+}
+
+/// What is about to happen, how long is left, and Undo.
+struct LookUndoToast: View {
+    private let press: LookPresses.Press
+    private let seconds: Double
+    private let undo: () -> Void
+
+    init(press: LookPresses.Press, seconds: Double = BoardUndoOffer.seconds,
+         undo: @escaping () -> Void) {
+        self.press = press
+        self.seconds = seconds
+        self.undo = undo
+    }
+
+    var body: some View {
+        let shape = Capsule(style: .continuous)
+        HStack(spacing: Look.Size.gap) {
+            Image(systemName: "checkmark.circle.fill")
+                .accessibilityHidden(true)
+                .foregroundStyle(Look.accent)
+            TimelineView(.periodic(from: press.since, by: 1)) { context in
+                countdown(left: LookRules.undoLeft(since: press.since, now: context.date,
+                                                   seconds: seconds))
+            }
+        }
+        .lookFont(.body, .semibold)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .frame(minHeight: Look.Size.toast)
+        .lookGlass(in: shape)
+        .fixedSize()
+        .background {
+            LookChord(character: "z") { typing in
+                guard LookDesk.undoTakesCommandZ(typing: typing) else { return false }
+                undo()
+                return true
+            }
+        }
+    }
+
+    private func countdown(left: Int) -> some View {
+        let shape = Capsule(style: .continuous)
+        return HStack(spacing: Look.Size.gap) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(press.words)
+                    .foregroundStyle(Look.text)
+                Text(LookWords.undoLeft(left))
+                    .lookFont(.fine)
+                    .monospacedDigit()
+                    .foregroundStyle(Look.muted)
+            }
+            .accessibilityElement(children: .combine)
+            DecryptButton(action: undo) {
+                HStack(spacing: 6) {
+                    Text(LookWords.undo)
+                        .foregroundStyle(Look.accent)
+                    LookKeys("⌘Z")
+                    Circle()
+                        .trim(from: 0, to: seconds > 0 ? min(Double(left) / seconds, 1) : 0)
+                        .stroke(Look.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: 12, height: 12)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: Look.Size.control)
+                .background(shape.fill(Look.accentSoft))
+            }
+            .buttonStyle(LookBareStyle(shape: shape))
+            .accessibilityLabel(LookWords.undo)
+            .accessibilityHint("Takes the press back before it is sent")
+        }
+    }
+}
+
+/// One question before something that cannot be taken back.
+struct LookAsk: Identifiable {
+    let id: String
+    var title: String
+    var detail: String
+    var act: String
+    var keep: String
+    var perform: () -> Void
+}
+
+/// The question itself: the pop-up's content, and what the New look page
+/// draws still.
+struct LookAskCard: View {
+    let ask: LookAsk
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .accessibilityHidden(true)
+                    .foregroundStyle(Look.danger)
+                Text(ask.title)
+                    .lookFont(.strong)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Text(ask.detail)
+                .lookFont(.body)
+                .foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                LookVerbButton(verb: LookVerb(id: "keep", title: ask.keep, role: .main,
+                                              key: "esc", action: close))
+                LookVerbButton(verb: LookVerb(id: "act", title: ask.act, role: .destructive,
+                                              key: "↩") { act() })
+                    .accessibilityHint("Cannot be taken back")
+            }
+            // Neither verb wraps; the card grows instead.
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.top, 6)
+        }
+        .padding(14)
+        .frame(width: 340)
+    }
+
+    func act() {
+        close()
+        ask.perform()
+    }
+}
+
+/// The pop-up holds the keyboard. Return answers only a fresh press, so a key
+/// still held from opening it cannot act; Esc keeps.
+private struct LookAskPopup: View {
+    let ask: LookAsk
+    let close: () -> Void
+    @FocusState private var holdsKeys: Bool
+
+    var body: some View {
+        let card = LookAskCard(ask: ask, close: close)
+        card
+            // Behind the card, not round it: round it, both buttons would
+            // read as focused and draw a ring.
+            .background {
+                Color.clear
+                    .focusable()
+                    .focused($holdsKeys)
+                    .focusEffectDisabled()
+                    .onKeyPress(phases: .down) { press in
+                        if press.key == .return { card.act(); return .handled }
+                        if press.key == .escape { close(); return .handled }
+                        return .ignored
+                    }
+                    .accessibilityHidden(true)
+            }
+            .onExitCommand(perform: close)
+            .onAppear { holdsKeys = true }
+    }
+}
+
+private struct LookAskModifier: ViewModifier {
+    @Binding var ask: LookAsk?
+    @Environment(\.lookOptions) private var options
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        // A click outside clears the question, which means keep.
+        content.popover(item: $ask, arrowEdge: .bottom) { question in
+            LookSurfaceReader { solid, _ in
+                let popup = LookAskPopup(ask: question) { ask = nil }
+                if solid {
+                    popup.presentationBackground(Look.bar)
+                } else {
+                    popup.environment(\.signalOnGlass, true)
+                }
+            }
+            .environment(\.lookOptions, options)
+            .environment(\.colorScheme, scheme)
+        }
+    }
+}
+
+extension View {
+    func lookAsk(_ ask: Binding<LookAsk?>) -> some View {
+        modifier(LookAskModifier(ask: ask))
+    }
+}

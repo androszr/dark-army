@@ -249,15 +249,14 @@ History at once. Folds are cached on report and filters
 (the unfolded line, the once-per-visit count), never the client, and a held
 answer shows while re-read (`historyHeld` / `insightsHeld`, 10 min; daemon
 30 s); fetched on open and on a range or project change, never on SSE
-(`HistoryView` runs `loadHistory` and `loadInsights` together). `Insights` is byte-pinned with the phone's copy from `enum Insights {`
-down (`test_insights_pin.py`; the models decode through `c.value` / `c.maybe`
-only); events `history_viewed`, `history_range_changed`,
+(`HistoryView` runs `loadHistory` and `loadInsights` together). `Insights` is byte-pinned to the phone's from `enum Insights {`
+down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`); events `history_viewed`, `history_range_changed`,
 `history_finding_pressed`. `GET /api/lifecycle`
-stays, undrawn. The phone's History is the week and its limit pressure, folded by
+stays, undrawn. The phone's History (week, limit pressure) folds by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`). `PrepareClock` (the setup step's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
-session's record through `SessionRecord.swift`. Every rail section — Active, Recently
-finished, Abandoned — folds through the one `SectionHeader`
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `LookRules` too (`test_mac_look.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
+session's record through `SessionRecord.swift`. All rail sections (Active, Recently
+finished, Abandoned) fold through one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project
 headings in `projectNameOrder` (`Other` last), a heading drawn **only where
 there is more than one project**, and draws **three kinds, named by what
@@ -927,7 +926,7 @@ Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
 Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
-A picture the person sent is drawn above their words and opens large over the
+A sent picture draws above its words and opens large over the
 panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
 down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.
 Copy (hover row, code header), earlier messages at the top, day dividers,
