@@ -318,6 +318,13 @@ def test_both_shipped_profiles_declare_unique_lowercase_after_steps():
     assert "testflight" in [row[0] for row in ios["after_steps"]]
 
 
+def test_the_ios_test_gate_is_a_command_xcodebuild_understands():
+    ios = json.loads((REPO / "host/dark_army_menubar/agent_pack/profiles/"
+                      "ios-swift-testflight/profile.json").read_text())
+    row = dict(ios["gates"])["ios_test_gate"]
+    assert " && xcodebuild test -project ios/" in row
+
+
 def test_a_profile_with_no_after_steps_gets_the_generic_commit_and_push():
     from dark_army_menubar import review_steps
     profile = pack_render.normalise_profile({}, "bare")

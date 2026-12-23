@@ -32,7 +32,7 @@ MARKS = frozenset((
     "\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0", "\u23cf", "\u23f8",
     "\u21e2", "\u22ef", "\U0001f50d", "\u2714", "\u2934", "\u25b8",
     "\u2713", "\u21c4", "\uff0b", "\U0001f4c4", "\u2212", "\u23e9",
-    "\u23f9", "\U0001f4a4"))
+    "\u23f9", "\U0001f4a4", chief.LET_GO_MARK))
 
 _BRIEFING_OPENER = f"{chief.BRIEFING_HEAD} from Dark Army \u2014"
 _MORE_RE = re.compile(r"^\u2026 and (\d+) more$")
@@ -219,14 +219,16 @@ def _row(line: str, context: Context) -> dict:
            "lead": "", "who": "", "about": "", "ask": "", "quote": "",
            "full": "", "card_id": "", "card_title": "", "commits": [],
            "options": []}
+    # A repeated line's count stays in `text`; everything is read without it.
+    words = chief.split_times(text)[0]
     if mark == "\u2753":
-        _fill_ask(row, text)
+        _fill_ask(row, words)
     elif mark == "\u21a9":
-        if text.startswith(_PERSON_ANSWERED):
+        if words.startswith(_PERSON_ANSWERED):
             row["needs"] = False
         else:
-            _fill_answer(row, text, context)
-    row["card_id"], row["card_title"] = _card_of(mark, text, context)
+            _fill_answer(row, words, context)
+    row["card_id"], row["card_title"] = _card_of(mark, words, context)
     return row
 
 

@@ -1531,8 +1531,8 @@
   },
   "5ee91ff881fe": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "- Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: boot first (`xcrun simctl bootstatus '<iPhone>' -b`; leave it booted), then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test",
-   "why": "Rewritten so the phone is built once per code through gate.sh run, in the suite lock; why the simulator is booted first stays in docs/machine-load.md, The phone's simulator tests."
+   "anchor": "- Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`, never boot or shut down one yourself (the helper starts it once and leaves it on); then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test",
+   "why": "Rewritten so the phone is built once per code through gate.sh run, in the suite lock; why the helper boots the simulator stays in docs/machine-load.md, The phone's simulator tests."
   },
   "f9cb7a33baa3": {
    "home": "CLAUDE.md",

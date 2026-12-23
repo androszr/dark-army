@@ -249,7 +249,8 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
   goal's own card session) and the Chief Agent's briefing
-  (`daemon_chief.py`, Dark Army's lines into his and Lead tabs)
+  (`daemon_chief.py`, Dark Army's lines into his and Lead tabs, a Lead's
+  fresh start and its close)
   — each decided on the executor and performed on the loop, and every
   eviction routes through `_forget_session`
   (`docs/session-state-contract.md`).
