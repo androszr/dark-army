@@ -23,6 +23,7 @@ CLASSES = {
     "\u23cf": "now", "\u29d7": "now", "\u23e9": "now", "\u23f9": "now", "\U0001f4a4": "now",
     "\u21a9": "soon",
     "\u2934": "digest", "\u2713": "digest", "\U0001f4c4": "digest",
+    "\u21e0": "digest",
     "\uff0b": "ride", "\u25b8": "ride", "\u21c4": "ride", "\u2212": "ride",
     "\u22ef": "ride", "\U0001f50d": "ride", "\u2714": "ride",
     "\u21e2": "ride", "\u23f8": "ride",
@@ -229,7 +230,9 @@ def test_111_removed_cards_still_fit_and_are_counted():
 
 
 def test_the_first_needs_you_line_is_always_sent():
-    text, left = chief.compose([_answer(1400), _answer(1400)], limit=700)
+    # Two different Leads: equal lines would fold into one.
+    text, left = chief.compose([_answer(1400), _answer(1400, "Alpha")],
+                               limit=700)
     assert len(text.split("\n")) >= 2 and len(left) == 1
 
 
