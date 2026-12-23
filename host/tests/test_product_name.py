@@ -646,6 +646,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "typed_reply",
     "auto_compact",
     "limit_resume",
+    "chief_rebuilds",
     "board_dispatch",
     "board_autostart",
     "board_epics",

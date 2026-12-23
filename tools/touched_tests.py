@@ -38,6 +38,9 @@ SMALL_ARGV = ".venv/bin/pytest -q -n 4 -p no:cacheprovider"
 FULL_ARGV = ".venv/bin/pytest -q -n 8 -p no:cacheprovider"
 #: A module more test files than this import or name is not run by name.
 WIDE = 25
+#: A changed function's or constant's name picks the test files that say it,
+#: when at most this many do: a name more files say is a common word.
+NAMED = 8
 PACKAGES = ("dark_army_daemon", "dark_army_menubar")
 #: Test registries, and the literals in each whose entries may change alone.
 REGISTRIES = {
@@ -313,6 +316,80 @@ def module_pick(tree: Tree, package: str, module: str, changed_tests: "set[str]"
     return candidates, "read by %d test files: its own and the change's tests" % len(direct)
 
 
+# --- the changed pieces' names ------------------------------------------------
+
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
+
+
+def _changed_lines(tree: Tree, head: str, path: str) -> "tuple[set, set]":
+    """The line numbers `path` lost (in `head`'s copy) and gained."""
+    old, new = set(), set()
+    diff = _git(tree.root, "diff", "-U0", "--no-ext-diff", "--no-textconv", head, "--", path)
+    for a, b, c, d in _HUNK.findall(diff):
+        old.update(range(int(a), int(a) + int(b or 1)))
+        new.update(range(int(c), int(c) + int(d or 1)))
+    return old, new
+
+
+def _functions(module: ast.AST) -> "list[tuple[int, int, str, ast.AST]]":
+    """`(first line, last line, name, node)` of every function, decorators in."""
+    return [(min([n.lineno] + [d.lineno for d in n.decorator_list]), n.end_lineno, n.name, n)
+            for n in ast.walk(module) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+def _holding(module: ast.Module, lines: "set[int]") -> "set[str]":
+    """The innermost function, or the top-level constant, holding each line."""
+    functions = _functions(module)
+    constants = []
+    for node in module.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            constants += [(node.lineno, node.end_lineno, t.id)
+                          for t in targets if isinstance(t, ast.Name)]
+    found = set()
+    for line in lines:
+        inside = [(end - start, name) for start, end, name, _ in functions if start <= line <= end]
+        if inside:
+            found.add(min(inside)[1])
+        else:
+            found |= {name for start, end, name in constants if start <= line <= end}
+    return found
+
+
+def _callers(module: ast.Module, names: "set[str]") -> "set[str]":
+    """The functions of `module` that call one of `names` by name."""
+    found = set()
+    for _start, _end, name, node in _functions(module):
+        for inner in ast.walk(node):
+            if isinstance(inner, ast.Call):
+                called = getattr(inner.func, "id", None) or getattr(inner.func, "attr", None)
+                if called in names:
+                    found.add(name)
+                    break
+    return found
+
+
+def named_pick(tree: Tree, head: str, path: str) -> "set[str]":
+    """The test files that say the name of a changed function or constant of
+    the module at `path`, or of a function there that calls one. A test can
+    reach the piece through another module and never name this one."""
+    old_lines, new_lines = _changed_lines(tree, head, path)
+    new = ast.parse(_read(tree.root / path))
+    names = _holding(new, new_lines)
+    if old_lines:
+        names |= _holding(ast.parse(_git(tree.root, "show", "%s:%s" % (head, path))), old_lines)
+    names |= _callers(new, names)
+    picked = set()
+    for name in names:
+        if name.startswith("__") and name.endswith("__"):
+            continue
+        word = re.compile(r"(?<!\w)%s(?!\w)" % re.escape(name))
+        says = {test for test, text in tree.tests.items() if word.search(text)}
+        if 1 <= len(says) <= NAMED:
+            picked |= says
+    return picked
+
+
 def path_pick(tree: Tree, head: str, status: str, path: str,
               changed_tests: "set[str]") -> "tuple[set, str]":
     base = path.rsplit("/", 1)[-1]
@@ -332,7 +409,13 @@ def path_pick(tree: Tree, head: str, status: str, path: str,
         raise Full("a build or test configuration changed (%s)" % path)
     module = re.match(r"host/(dark_army_daemon|dark_army_menubar)/(\w+)\.py\Z", path)
     if module:
-        return module_pick(tree, module.group(1), module.group(2), changed_tests)
+        picked, reason = module_pick(tree, module.group(1), module.group(2), changed_tests)
+        if status == "M":
+            named = named_pick(tree, head, path) - picked
+            if named:
+                picked = picked | named
+                reason += "; %d file(s) more say a changed name" % len(named)
+        return picked, reason
     # A file no test names is not a file no test reads: tests compose names
     # and glob folders. In an app's tree the tests that can do that are
     # picked beside the naming ones; anywhere else nobody naming it is `full`.

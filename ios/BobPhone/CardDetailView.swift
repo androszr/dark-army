@@ -2335,8 +2335,7 @@ struct PhoneCardDetailView: View {
     /// (`PhoneCardReorder`), the same gate, sent at once and never banked.
     @ViewBuilder
     private var reorderVerbs: some View {
-        let column = board.cards(in: card.column)
-            .filter { $0.project == card.project }
+        let column = board.reorderNeighbours(of: card)
             .map { (id: $0.id, priority: $0.priority) }
         let up = PhoneCardReorder.slot(moving: card.id, up: true,
                                        column: card.column, in: column)

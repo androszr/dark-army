@@ -155,7 +155,7 @@ def _copy_line(text: str, name: str) -> int:
 
 def test_build_copies_both_files_before_the_manifest_and_the_signing():
     text = BUILD_SH.read_text(encoding="utf-8")
-    first_codesign = re.search(r"^\s*codesign ", text, re.M)
+    first_codesign = re.search(r"^\s*codesign --force ", text, re.M)
     assert first_codesign
     manifest = text.index("release-manifest.json")
     for name in ("THIRD_PARTY_NOTICES.md", "LICENSE"):
