@@ -24,26 +24,42 @@ struct SpeedUpPill: View {
     @State private var refusal = ""
 
     var body: some View {
+        // Whole where it fits, then a cut line, then the hare and Stop,
+        // then one glyph that is Stop:
+        // on a narrow bar the pill gives way, never the tools after it.
+        ViewThatFits(in: .horizontal) {
+            pill { words(speedUp.line).fixedSize() }
+            pill { words(speedUp.line).frame(minWidth: 0, idealWidth: 60) }
+            pill(showsRefusal: false) { EmptyView() }
+            glyph
+        }
+        .help(refusal.isEmpty ? speedUp.line : refusal)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(speedUp.line)
+    }
+
+    private func words(_ line: String) -> some View {
+        Text(line)
+            .font(Theme.mono(10))
+            .foregroundStyle(Theme.attention)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    private func pill<Line: View>(showsRefusal: Bool = true,
+                                  @ViewBuilder line: () -> Line) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "hare")
                 .font(.system(size: 11))
-                .foregroundStyle(Theme.attention)
+                .foregroundStyle(refusal.isEmpty ? Theme.attention : Theme.danger)
                 .accessibilityHidden(true)
-            Text(speedUp.line)
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.attention)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            line()
             if SpeedUpPillRules.showsStop(writable: stopWritable) {
-                Button(busy ? "Stopping…" : "Stop", action: stop)
-                    .buttonStyle(AlarmOutline(color: Theme.attention, size: 10))
-                    .disabled(busy)
-                    .clickable(!busy)
-                    .accessibilityLabel("Stop the speed-up on \(speedUp.project)")
-                    .accessibilityHint("Every agent that is working keeps working")
-                    .reportsKeyboardFocus()
-                if !refusal.isEmpty {
-                    // The daemon's refusal, in its words, beside the button.
+                stopping(Button(busy ? "Stopping…" : "Stop", action: stop)
+                    .buttonStyle(AlarmOutline(color: Theme.attention, size: 10)))
+                if showsRefusal, !refusal.isEmpty {
+                    // The daemon's refusal, in its words, beside the button;
+                    // the short form keeps it in the hover text.
                     Text(refusal)
                         .font(Theme.mono(10))
                         .foregroundStyle(Theme.danger)
@@ -55,8 +71,38 @@ struct SpeedUpPill: View {
         .padding(.vertical, 2)
         .overlay(RoundedRectangle(cornerRadius: 3)
             .stroke(Theme.attention.opacity(0.6), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(speedUp.line)
+    }
+
+    /// The narrowest form: Stop's own glyph, or the hare where Stop is not offered.
+    @ViewBuilder
+    private var glyph: some View {
+        let tint = refusal.isEmpty ? Theme.attention : Theme.danger
+        if SpeedUpPillRules.showsStop(writable: stopWritable) {
+            stopping(Button(action: stop) {
+                Image(systemName: "stop.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(tint)
+                    .frame(width: 20, height: SettingsButton.hit)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain))
+        } else {
+            Image(systemName: "hare")
+                .font(.system(size: 11))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func stopping(_ button: some View) -> some View {
+        button
+            .fixedSize()
+            .disabled(busy)
+            .clickable(!busy)
+            .accessibilityLabel("Stop the speed-up on \(speedUp.project)")
+            .accessibilityHint("Every agent that is working keeps working")
+            .accessibilityValue(refusal)
+            .reportsKeyboardFocus()
     }
 
     private func stop() {

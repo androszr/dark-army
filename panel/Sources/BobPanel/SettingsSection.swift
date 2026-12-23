@@ -224,7 +224,8 @@ struct BrandBar: View {
                 // path and the rings have given way.
                 ViewThatFits(in: .horizontal) {
                     viewSwitch
-                    viewMenu
+                    viewMenu()
+                    viewMenu(glyph: true)
                 }
                 .layoutPriority(1)
                 if shown == .board || shown == .dashboard, snapshotBoard.available {
@@ -447,8 +448,9 @@ struct BrandBar: View {
     }
 
     /// `viewSwitch` for a bar with no room for it: the lit view's name, every
-    /// view behind it.
-    private var viewMenu: some View {
+    /// view behind it. `glyph` drops the name and the count for a bar with
+    /// Back, Rebuild and a speed-up all on it; VoiceOver hears both either way.
+    private func viewMenu(glyph: Bool = false) -> some View {
         Menu {
             if let onDashboard { viewEntry("dashboard", .dashboard, onDashboard) }
             if let onBoard { viewEntry("board", .board, onBoard) }
@@ -463,9 +465,10 @@ struct BrandBar: View {
             }
         } label: {
             // The terminals count stays on the closed control.
-            Text(terminalCount > 0
-                 ? "\(shownName) · \(Image(systemName: "terminal")) \(terminalCount)"
-                 : "\(shownName)")
+            (glyph ? Text(Image(systemName: "rectangle.stack"))
+                : Text(terminalCount > 0
+                       ? "\(shownName) · \(Image(systemName: "terminal")) \(terminalCount)"
+                       : "\(shownName)"))
                 .font(Theme.mono(BrandBarRules.segmentType))
                 .foregroundStyle(Theme.phosphor)
         }
