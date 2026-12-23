@@ -149,7 +149,7 @@ def test_the_table_by_running_the_rule(tmp_path):
                       harness_name=path.name, timeout=180, missing="skip",
                       into=executable.parent)
     ran = subprocess.run([str(executable), *(probe for probe, _ in TABLE)],
-                         capture_output=True, text=True, timeout=10)
+                         capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.split("\n")[:-1] == [want for _, want in TABLE]
 

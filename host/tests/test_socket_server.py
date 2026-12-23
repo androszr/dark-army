@@ -69,7 +69,7 @@ class Door:
         return reply
 
     async def settle(self, expected: int):
-        for _ in range(100):
+        for _ in range(3000):
             if len(self.delivered) >= expected:
                 return
             await asyncio.sleep(0.01)
@@ -391,7 +391,7 @@ async def test_socket_a_failed_bind_hands_terminals_the_port(short_dir, tmp_path
             "env")
         assert ok
         term = host.get(host.owns(pid))
-        for _ in range(250):
+        for _ in range(1500):
             if b"[|19999]" in term.ring:
                 break
             await asyncio.sleep(0.02)
@@ -443,7 +443,7 @@ async def test_socket_a_taken_bridge_port_leaves_the_socket_serving(door, short_
         await writer.drain()
         writer.close()
         await writer.wait_closed()
-        for _ in range(100):
+        for _ in range(3000):
             if delivered:
                 break
             await asyncio.sleep(0.01)

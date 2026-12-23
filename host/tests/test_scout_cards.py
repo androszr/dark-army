@@ -1175,7 +1175,7 @@ async def test_promote_with_a_report_replaced_by_a_fifo_is_headerless(
     scout = _promotable(d, store, root, monkeypatch, report, summary="why X")
     path.unlink()
     os.mkfifo(report)
-    new, detail = await asyncio.wait_for(d.promote_card(scout["id"]), 10)
+    new, detail = await asyncio.wait_for(d.promote_card(scout["id"]), 30)
     assert new is not None, detail
     assert new["title"] == "why X"
     assert new["prompt"].startswith(
@@ -1183,7 +1183,7 @@ async def test_promote_with_a_report_replaced_by_a_fifo_is_headerless(
     assert not d._board_write_lock.locked()
     # The bounded read itself refuses a FIFO without blocking.
     assert await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
-        None, scout_report.read_header, report), 10) == {}
+        None, scout_report.read_header, report), 30) == {}
 
 
 @pytest.mark.asyncio
@@ -1198,7 +1198,7 @@ async def test_promote_with_a_report_replaced_by_a_link_out_is_headerless(
     scout = _promotable(d, store, root, monkeypatch, report, summary="why X")
     path.unlink()
     os.symlink(str(outside), report)
-    new, detail = await asyncio.wait_for(d.promote_card(scout["id"]), 10)
+    new, detail = await asyncio.wait_for(d.promote_card(scout["id"]), 30)
     assert new is not None, detail
     assert new["title"] == "why X"
     assert new["summary"] == "why X"

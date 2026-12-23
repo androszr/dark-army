@@ -1,5 +1,7 @@
 """Bounds, sanitisation, containment and the Swift↔Python contract."""
+import os
 import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -290,3 +292,53 @@ def test_store_upload_refuses_a_ninth_file(upload_dir):
     rel, detail = attachments.store_upload(FOLDER, "ninth.png", b"x")
     assert rel is None
     assert detail == "a card can have at most 8 attachments"
+
+
+# --- how long a chat picture is kept ------------------------------------------
+
+
+def _aged(root, folder, names, days, now):
+    directory = root / folder
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (directory / name).write_bytes(b"x")
+    stamp = now - days * 24 * 3600
+    os.utime(directory, (stamp, stamp))
+    return directory
+
+
+def test_a_picture_folder_is_kept_thirty_days(upload_dir):
+    now = time.time()
+    young = _aged(upload_dir, "aaaaaaaa-0001", ["a.png", "b.JPG"], 2, now)
+    old = _aged(upload_dir, "aaaaaaaa-0002", ["a.png"], 31, now)
+    assert attachments.sweep_orphans([], now=now) == 1
+    assert young.is_dir()
+    assert not old.exists()
+    assert attachments.CHAT_PICTURE_KEEP_SECONDS == 30 * 24 * 3600
+
+
+def test_any_other_folder_still_goes_after_a_day(upload_dir):
+    now = time.time()
+    documents = _aged(upload_dir, "bbbbbbbb-0001", ["a.pdf"], 2, now)
+    mixed = _aged(upload_dir, "bbbbbbbb-0002", ["a.png", "b.txt"], 2, now)
+    empty = _aged(upload_dir, "bbbbbbbb-0003", [], 2, now)
+    assert attachments.sweep_orphans([], now=now) == 3
+    assert not documents.exists() and not mixed.exists() and not empty.exists()
+
+
+def test_a_link_in_a_folder_does_not_make_it_a_picture_folder(upload_dir, tmp_path):
+    now = time.time()
+    target = tmp_path / "outside.png"
+    target.write_bytes(b"x")
+    directory = _aged(upload_dir, "cccccccc-0001", ["a.png"], 2, now)
+    (directory / "link.png").symlink_to(target)
+    os.utime(directory, (now - 2 * 24 * 3600,) * 2)
+    assert attachments.sweep_orphans([], now=now) == 1
+    assert target.read_bytes() == b"x"
+
+
+def test_a_folder_a_card_names_is_kept_whatever_its_age(upload_dir):
+    now = time.time()
+    named = _aged(upload_dir, "dddddddd-0001", ["a.pdf"], 400, now)
+    assert attachments.sweep_orphans(["dddddddd-0001"], now=now) == 0
+    assert named.is_dir()

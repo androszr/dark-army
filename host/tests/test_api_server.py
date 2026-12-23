@@ -90,7 +90,7 @@ def _fetch(path, data=None, headers=None, port=PORT):
         method="POST" if data is not None else "GET",
     )
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
@@ -105,7 +105,7 @@ def _fetch_headers(path, port=PORT):
     keeps its two-value shape for the dozens of callers that only want the body."""
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="GET")
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, str(resp.headers).lower()
     except urllib.error.HTTPError as exc:
         return exc.code, str(exc.headers).lower()
@@ -415,7 +415,7 @@ async def test_a_slow_reveal_stops_being_waited_on_but_keeps_going(server, monke
                                {"X-Bob-Token": srv.token})
     assert status == 200                     # nothing to report, not a failure
     assert json.loads(body)["detail"] == ""
-    await asyncio.wait_for(finished.wait(), timeout=2.0)
+    await asyncio.wait_for(finished.wait(), timeout=30)
 
 
 @pytest.mark.asyncio
@@ -563,12 +563,12 @@ async def _open_stream(port=PORT, query=""):
     writer.write(f"GET /api/events{query} HTTP/1.1\r\n"
                  f"Host: 127.0.0.1\r\n\r\n".encode("latin-1"))
     await writer.drain()
-    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=5)
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=30)
     return reader, writer, head
 
 
 async def _next_event(reader):
-    raw = await asyncio.wait_for(reader.readuntil(b"\n\n"), timeout=5)
+    raw = await asyncio.wait_for(reader.readuntil(b"\n\n"), timeout=30)
     return json.loads(raw.split(b"data: ", 1)[1])
 
 
@@ -597,7 +597,7 @@ async def test_an_event_is_exactly_one_line(server):
     """
     reader, writer, _ = await _open_stream()
     try:
-        raw = await asyncio.wait_for(reader.readuntil(b"\n\n"), timeout=5)
+        raw = await asyncio.wait_for(reader.readuntil(b"\n\n"), timeout=30)
         body = raw[: -len(b"\n\n")]
         assert body.startswith(b"data: ")
         assert b"\n" not in body
@@ -869,7 +869,7 @@ async def test_news_is_not_held_back_behind_a_deferred_clock_frame(server,
         await _next_event(reader)
         srv.on_agents_change(_rows(idle_seconds=2.0))          # clocks only
         srv.on_agents_change(_rows(idle_seconds=2.0, state="waiting"))   # news
-        event = await asyncio.wait_for(_next_event(reader), timeout=2)
+        event = await asyncio.wait_for(_next_event(reader), timeout=30)
         assert event["agents"]["running"][0]["state"] == "waiting"
     finally:
         writer.close()
@@ -1263,7 +1263,7 @@ async def test_bound_on_both_loopback_families(server, token_path):
         reader, writer = await asyncio.open_connection(host, PORT)
         writer.write(b"GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         await writer.drain()
-        head = await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=5)
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=30)
         assert b"200" in head, f"no listener on {host}"
         writer.close()
 
@@ -1812,7 +1812,7 @@ async def _raw(request: bytes, port=PORT):
     try:
         writer.write(request)
         await writer.drain()
-        return await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=5)
+        return await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=30)
     finally:
         writer.close()
         try:

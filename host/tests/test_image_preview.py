@@ -701,13 +701,15 @@ def test_the_chats_show_pictures_as_thumbnails_both_sides():
     assert "ChatThumbnails(client: client, sessionId: sessionId" in row
     assert "client: client, sessionId: session)" in comm
     assert ".picturePopup($picture, client: client)" in chat
-    assert "ChatPersonBubble(text: ImageLinks.withoutAttachedTail(bubble.text)," in chat
-    assert chat.count("thumbnails(bubble.text, trailing:") == 2
+    # The person's message and its echo are one view: pictures above words.
+    assert chat.count("ChatPersonMessage(client: client, sessionId: session") == 2
+    assert chat.count("thumbnails(bubble.text, trailing:") == 1
     tile = view[view.index("struct ChatThumbnail: View"):]
     assert "client.cachedImage(session: sessionId, path: path)" in tile
     assert "client.imagePreview(session: sessionId, path: path)" in tile
     models = _phone("ConversationModels.swift")
-    assert r"/\.dark-army/attachments/" in models
+    assert "SentPictures.split(text).pictures" in models
+    assert "/.dark-army/attachments/" in _phone("SentPictures.swift")
 
 
 # ---------------------------------------------------------------------------
@@ -752,6 +754,36 @@ def test_nothing_else_of_the_state_folder_opens(tmp_path):
                   str(folder / "drawing.svg"),
                   str(folder / "missing.png")):
         assert ip.attachment(given, folder=folder) == (None, None), given
+
+
+def test_a_gone_picture_says_it_is_not_there_any_more(monkeypatch, tmp_path):
+    state, folder = _attached(tmp_path)
+    monkeypatch.setattr("dark_army_daemon.paths.ATTACHMENTS_DIR", folder)
+    for given in (folder / "0275100b-6305-4ec1-98f8" / "gone.jpg",
+                  folder / "gone.png",
+                  folder / "aaaaaaaa-0000" / "gone.png"):
+        out = ip.preview("", str(given), projects=[])
+        assert out["available"] is False, given
+        assert out["reason"] == ip.MISSING, given
+
+
+def test_the_gone_words_are_said_about_the_attachments_folder_alone(
+        monkeypatch, tmp_path):
+    state, folder = _attached(tmp_path)
+    monkeypatch.setattr("dark_army_daemon.paths.ATTACHMENTS_DIR", folder)
+    away = tmp_path / "away"
+    away.mkdir()
+    (folder / "linked-folder").symlink_to(away)
+    (folder / "dangling.png").symlink_to(away / "nothing.png")
+    for given in (state / "gone.png",
+                  folder / ".." / "gone.png",
+                  folder / "linked-folder" / "gone.png",
+                  folder / "dangling.png",
+                  folder / "0275100b-6305-4ec1-98f8" / "inner" / "gone.png",
+                  folder / "gone.svg"):
+        out = ip.preview("", str(given), projects=[])
+        assert out["available"] is False, given
+        assert out["reason"] != ip.MISSING, given
 
 
 def test_preview_tries_the_attachments_folder_first(monkeypatch, tmp_path):

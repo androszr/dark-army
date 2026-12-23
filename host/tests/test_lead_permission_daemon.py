@@ -288,7 +288,8 @@ async def test_no_card_verbs_still_need_the_persons_word(world, action):
     cid = world.card()
     await world.hand(cid)
     ok, detail = await world.press(action, cid, root="/r")
-    assert not ok and detail == hv.WORD_REFUSAL
+    assert not ok and detail == (hv.REBUILD_WORD_REFUSAL
+                                 if action == "rebuild" else hv.WORD_REFUSAL)
 
 
 @pytest.mark.asyncio

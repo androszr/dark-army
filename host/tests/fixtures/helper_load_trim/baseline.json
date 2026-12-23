@@ -1220,6 +1220,11 @@
   }
  },
  "homes": {
+  "b262d7c259c3": {
+   "home": "CLAUDE.md",
+   "anchor": "cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider",
+   "why": "AGENTS.md no longer repeats the test commands; CLAUDE.md, Build and test, is their one home, so a whole run is never copied in its one-process form."
+  },
   "cf994d2145e0": {
    "home": "CLAUDE.md"
   },

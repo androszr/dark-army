@@ -142,13 +142,18 @@ enum CommTranscript {
         var speaker: CommChat.Role?
         for bubble in bubbles.sorted(by: { $0.id < $1.id }) where range.contains(bubble.id) {
             guard bubble.role == .person || bubble.role == .agent else { continue }
+            // The person's own words are what is on screen: a picture they
+            // sent is drawn, so its path is not copied.
+            let typed = bubble.role == .person && bubble.shape == nil && bubble.fold == nil
+                ? SentPictures.split(bubble.text).words : bubble.text
+            if bubble.role == .person && typed.isEmpty { continue }
             if speaker != bubble.role {
                 speaker = bubble.role
                 let who = bubble.role == .person ? "You" : name
                 let at = CommChat.clock(bubble.ts)
                 parts.append(at.isEmpty ? who : "\(who) · \(at)")
             }
-            parts.append(bubble.role == .person ? bubble.text : CommChat.plainText(bubble.text))
+            parts.append(bubble.role == .person ? typed : CommChat.plainText(bubble.text))
         }
         return parts.joined(separator: "\n\n")
     }

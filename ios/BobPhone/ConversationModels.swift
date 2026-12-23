@@ -260,33 +260,18 @@ enum ImageLinks {
         pattern: #"(?<![A-Za-z0-9_./~@+\-:\\])((?:~/|/)?(?:\.{1,2}/)*(?:[A-Za-z0-9_@+\-][A-Za-z0-9_.@+\-]*/)*[A-Za-z0-9_@+\-][A-Za-z0-9_.@+\-]*\.(?:png|jpe?g|gif|svg|webp|heic))(?![A-Za-z0-9_\-]|\.[A-Za-z0-9])"#,
         options: [.caseInsensitive])
 
-    /// The person's own photos, which the Mac appends to a sent line as
-    /// `(attached: /…/.dark-army/attachments/…)`: absolute paths inside a
-    /// hidden folder the pattern above skips, and the one hidden folder the
-    /// Mac shows (`image_preview.attachment`).
-    private static let attachedPattern: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"(?:~|/[^\s,()]+?)/\.dark-army/attachments/[^\s,()]+?\.(?:png|jpe?g|gif|webp|heic)(?=[\s,)]|$)"#,
-        options: [.caseInsensitive])
-
-    /// The attached photos a message carries, in the order written.
+    /// The person's own photos (`SentPictures`): absolute paths inside the
+    /// attachments folder, which the pattern above skips as a hidden folder
+    /// and which is the one hidden folder the Mac shows
+    /// (`image_preview.attachment`).
     static func attached(in text: String) -> [String] {
-        guard let attachedPattern, !text.isEmpty else { return [] }
-        let range = NSRange(text.startIndex..., in: text)
-        return attachedPattern.matches(in: text, range: range).compactMap {
-            Range($0.range, in: text).map { String(text[$0]) }
-        }
+        SentPictures.split(text).pictures
     }
 
-    /// The message's words without the `(attached: …)` tail: the photos
-    /// show as pictures under it, so their paths are not read out twice.
+    /// The message's words without the paths of the pictures sent with it:
+    /// those show as pictures, so they are not read out as words.
     static func withoutAttachedTail(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasSuffix(")"),
-              let open = trimmed.range(of: "(attached: ", options: .backwards),
-              !attached(in: String(trimmed[open.lowerBound...])).isEmpty
-        else { return text }
-        return String(trimmed[..<open.lowerBound])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        SentPictures.split(text).words
     }
 
     static func paths(in text: String) -> [String] {

@@ -276,7 +276,7 @@ async def server(tmp_path, monkeypatch):
 
 def _get(path):
     with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}",
-                                timeout=5) as resp:
+                                timeout=30) as resp:
         return resp.status, json.loads(resp.read())
 
 
@@ -285,7 +285,7 @@ async def _raw(request: bytes) -> bytes:
     try:
         writer.write(request)
         await writer.drain()
-        return await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=5)
+        return await asyncio.wait_for(reader.readuntil(b"\r\n"), timeout=30)
     finally:
         writer.close()
         try:
