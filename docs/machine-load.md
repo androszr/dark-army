@@ -188,8 +188,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   and the guard set, `docs/ship-efficiency.md`, *One full run per card*) takes
   four workers and no suite lock: targeted runs were never queued, waiting cost
   more than the overlap, and `host/tests/worker_share.py` already caps the
-  workers of all runs together. A pick that answers `full` is an ordinary
-  `pytest-full` and queues.
+  workers of all runs together. A pick answers `full` only when the picker
+  itself failed; that is an ordinary `pytest-full` and queues.
 
 ## Dark Army's own share
 

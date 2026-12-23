@@ -17,11 +17,12 @@
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
 #   gate.sh run <gate> <dispatch> -- <cmd…> run a gate, log it, count it, stop it
 #   gate.sh touched                        the tests this change touches, and why (tools/touched_tests.py); runs nothing
-#   gate.sh run pytest-touched|pytest-guard <dispatch>   no command: the pick (or the guard set) is computed; `full` becomes pytest-full
+#   gate.sh run pytest-touched|pytest-guard <dispatch>   no command: the pick (or the guard set) is computed; `full` (a failed picker) becomes pytest-full
 #   gate.sh run pytest-full <dispatch> --closing -- <cmd…>   the coordinator's one full run: its own budget, spent by red runs only
+#                                          (without --closing it is refused: exit 2, nothing runs)
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
 #   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
-#   gate.sh lane                           fast or full, from the delta alone
+#   gate.sh lane                           fast (door: small | looks) or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift | phone); `ios` is ios/ alone; writes nothing
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may the last green pytest-full | pytest-touched | swift | phone run stand?
@@ -553,6 +554,8 @@ IN_FLIGHT="$SCRATCH/in-flight.txt"
 # A pytest run red only on PRE-EXISTING ids is not counted, this many per gate per dispatch.
 FREE_RUNS=2
 FAST_LINES="${SHIP_FAST_LINES:-150}"
+# The fast lane's second door: a change that only redraws a screen.
+LOOKS_LINES=300
 # Binary artifacts a `git diff` cannot replay with `git apply` (no full
 # index line); a dirty packaged binary must not poison the baseline patch.
 SNAPSHOT_EXCLUDES=(
@@ -569,7 +572,36 @@ SNAPSHOT_EXCLUDES=(
 # The path and content floors the review phases grep for. Kept here so the
 # lane and `references/implement.md` cannot drift apart: the reference names
 # this script, this script holds the patterns.
-INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
+# Who is refused the fast lane, and nothing else: wider than the integration
+# review's floor, so a short change to these still meets the bug auditor.
+FULL_LANE_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
+# The integration review: installing and packaging (hooks and the pack),
+# saved data and what comes back after a restart, and a press that ends or
+# deletes something.
+INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process|pack_[A-Za-z0-9_]*)\.py|dark_army_menubar/agent_pack/|dark_army_daemon/(paths|board|[A-Za-z0-9_]*_store)\.py|panel/(Package\.swift|Sources/BobPanel/Lifecycle\.swift)|ios/BobPhone/(Receipts|Outbox)\.swift'
+# Read on product lines only (`product_lines`). A whole word is spelled with
+# bracket classes, which macOS grep -E reads.
+INTEGRATION_CONTENT='atomic_write|os\.replace|(CREATE|ALTER) TABLE|_PRIVATE_FILES|save_[A-Za-z0-9_]*\(|_[A-Za-z0-9_]*save\(|\.save\(|restoreHeld|UserDefaults|@AppStorage|close_terminal|stop_session|delete_[A-Za-z0-9_]*|board_delete|clear_done|press(Done|Stop|Close|Delete)|rmtree|unlink\(|removeItem|SIGTERM|SIGKILL|(^|[^A-Za-z0-9_])kill\('
+# The same kind in the apps' camel case.
+INTEGRATION_CONTENT="$INTEGRATION_CONTENT"'|(^|[^A-Za-z0-9_])delete[A-Z][A-Za-z0-9_]*\(|[A-Za-z0-9_]*[a-z0-9]Delete[A-Za-z0-9_]*\(|\.delete\(|[A-Za-z0-9_]*[cC]lear[A-Za-z]*Done[A-Za-z0-9_]*\(|boardReset|boardManualClear|(close|forceClose|dismiss)Terminal|closeTab|missionEnd|missionTabClose|stopSession|unpair[A-Za-z]*\(|unenrol[A-Za-z]*\(|forget(Pairing|PairedState)|revoke[A-Za-z]*\(|dismissAll\(|discard(Edits|StagedAttachments)|abandon\(|([Cc]lient|actions)[?!]?\.(stop|end)[A-Za-z]*\(|[Oo]utbox[?!]?\.(remove|clearDraft)\('
+# The phone passes the verb as a value.
+INTEGRATION_CONTENT="$INTEGRATION_CONTENT"'|PhoneActions\.([A-Za-z]*(Delete|ClearDone|ManualClear|End|Stop|Close)|delete|stop|close|end)[A-Za-z]*'
+# The looks door: drawing files, told by how they are named (anything else is
+# not one), the tests and docs beside them, and no line holding a listed
+# sending spelling (SENDING_CALLS; a view helper outside the list still passes).
+DRAWING_PATHS='^(panel/Sources/BobPanel|ios/BobPhone)/[^/]*(View|Views|Screen|Sheet|Pane|Rail|Bar|Bars|Card|Cards|Row|Rows|Banner|Tile|Tiles|Page|Pages|Tabs|Ring|Pill|Glass|Theme|Look|LookControls|Motion|Column|Header|Heading|Stack|Dense|Layout|Window)\.swift$'
+BESIDE_PATHS='^(host/tests/(test_[^/]*|ui_counts|slow_tier|swift_pin_keep)\.py|panel/Tests/.*|ios/BobPhoneTests/.*|docs/.*\.md)$'
+# Fails closed on the receiver: any method on something that talks to the Mac,
+# then the write verbs and bare calls the apps spell without one.
+SENDING_CALLS='(^|[^A-Za-z0-9_])[A-Za-z0-9_]*([Cc]lient|[Hh]ome|[Oo]utbox|[Tt]ransport|[Aa]ctions)(\(\))?[?!]?\.[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[({]'
+SENDING_CALLS="$SENDING_CALLS"'|(action|perform|on[A-Z][A-Za-z]*):[[:space:]]*[A-Za-z0-9_.?!]*([Cc]lient|[Aa]ctions)[?!]?\.|PhoneActions\.|enqueue\('
+SENDING_CALLS="$SENDING_CALLS"'|\.(act|post|send|perform|dispatch|press[A-Z]|start[A-Z]|stop|answer|approve|save|delete|unpairDevice|enroll|unenroll|setAway|terminalInput|outcomeWrite|scoutingDelete|upload|mergeAll|reviewMerge|reviewAndMerge|flagDelete|clearDone|closeTerminal|moveCard|refine|retry|createEpic|renameEpic|enrol|dismiss|lowPriority|switchLocal|wrapUp|reply|board(Delete|Update|Reorder|Reset|Review|Merge|Start|Create|Promote|Unqueue|Manual|SetProjectShown|ClearDone|EpicDelete|Dispatch))[A-Za-z0-9_]*[[:space:]]*[({]'
+SENDING_CALLS="$SENDING_CALLS"'|(^|[^A-Za-z0-9_.])(send|post|approve|answer[A-Z]|press[A-Z]|delete[A-Z]|dispatch[A-Z]|startCard)[A-Za-z0-9_]*\(|URLSession|URLRequest|httpMethod|\.resume\(\)'
+# The client handed to another object's method (the leading dot leaves a view's
+# constructor alone), and the listed sending helpers of a view.
+SENDING_CALLS="$SENDING_CALLS"'|\.[a-z][A-Za-z0-9_]*\(.*client:[[:space:]]*[A-Za-z0-9_.]*[Cc]lient'
+SENDING_HELPERS='(deploy|deployAll|endHeld|merge|mergeAll|mergeAllStop|reviewAndMerge|runReview|fixMerge|unqueue|promote|start|delete)'
+SENDING_CALLS="$SENDING_CALLS"'|(^|[^A-Za-z0-9_.])'"$SENDING_HELPERS"'\(|self\??\.'"$SENDING_HELPERS"'\(|(action|perform):[[:space:]]*(self\.)?'"$SENDING_HELPERS"'([^A-Za-z0-9_(:.]|$)'
 SECURITY_PATHS='ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth|HomeTransport|HostAddress|Outbox|LeaseReminder|BobPhoneApp)\.swift|ios/BobPhoneWidget/|dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py|panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift'
 SECURITY_CONTENT='LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token'
 # The phone's simulator tests run on this Mac only for a phone change. CI's
@@ -1052,6 +1084,12 @@ cmd_run() {
         [ "$gate" = pytest-full ] || { echo "gate.sh run: --closing is for pytest-full only" >&2; exit 2; }
         closing=1
         shift
+    fi
+    # A whole suite runs once a stage: after the reviews, with --closing. A
+    # failed picker sets the gate further down, so it still gets its run.
+    if [ "$gate" = pytest-full ] && [ -z "$closing" ]; then
+        echo "gate.sh run: the whole suite runs once, after the reviews (--closing); use \`gate.sh run pytest-touched <dispatch>\` now. Nothing ran, not an attempt." >&2
+        exit 2
     fi
     [ "${1:-}" = "--" ] && shift
     case "$gate" in
@@ -1757,24 +1795,64 @@ cmd_classify() {
     done
 }
 
+# product_lines <patch>: the changed lines outside test folders, docs/ and
+# .md files, told by the `diff --git` header above them. A line under no
+# header counts.
+product_lines() {
+    LC_ALL=C awk '
+        /^diff --git / {
+            path = $0
+            sub(/^.* "?b\//, "", path)
+            sub(/"$/, "", path)
+            skip = (path ~ /(^|\/)(tests|Tests|BobPhoneTests)\// || path ~ /^docs\// || path ~ /\.md$/)
+            headed = 1
+            body = 0
+            next
+        }
+        /^@@/ { body = 1; next }
+        headed && !body { next }
+        !skip && /^[+-]/ && (body || !/^(\+\+\+|---) /) { print }
+    ' "$1"
+}
+
 cmd_lane() {
     local paths="$SCRATCH/ship-delta-paths.txt" patch="$SCRATCH/ship-delta.patch"
     if [ ! -f "$paths" ] || [ ! -f "$patch" ]; then
         echo "LANE: full (no delta identity under $SCRATCH — refresh it first)"
         return 0
     fi
-    local lines integration security content
+    # Bytes, not characters: a patch holding a byte that is not UTF-8 must be
+    # read whole, and one that cannot be read is the full lane.
+    local LC_ALL=C
+    export LC_ALL
+    local lines product count integration words security content refused
+    if ! product="$(product_lines "$patch")"; then
+        echo "LANE: full (the delta patch cannot be read)"
+        return 0
+    fi
     lines="$(grep -cE '^[+-][^+-]' "$patch" || true)"
+    count="$(printf '%s' "$product" | grep -c '' || true)"
     integration="$(grep -E "$INTEGRATION_PATHS" "$paths" | tr '\n' ' ')"
+    words="$(printf '%s\n' "$product" | sed 's/^[+-]//' | grep -oE "$INTEGRATION_CONTENT" | sed 's/^[^A-Za-z0-9_@.]*//' | sort -u | tr '\n' ' ')"
     security="$(grep -E "$SECURITY_PATHS" "$paths" | tr '\n' ' ')"
-    content="$(grep -oE "$SECURITY_CONTENT" "$patch" | sort -u | tr '\n' ' ')"
-    local lane="fast"
-    [ "$lines" -le "$FAST_LINES" ] || lane="full"
-    [ -z "$integration" ] || lane="full"
-    [ -z "$security$content" ] || lane="full"
+    content="$(grep -aoE "$SECURITY_CONTENT" "$patch" | sort -u | tr '\n' ' ')"
+    refused="$integration$words$security$content$(grep -E "$FULL_LANE_PATHS" "$paths" | tr '\n' ' ' || true)"
+    local lane="full" door="none"
+    if [ -z "$refused" ]; then
+        if [ "$lines" -le "$FAST_LINES" ]; then
+            door="small"
+        elif [ "$count" -le "$LOOKS_LINES" ] \
+            && grep -qE "$DRAWING_PATHS" "$paths" \
+            && ! grep -vE "$BESIDE_PATHS" "$paths" | grep . | grep -E -v "$DRAWING_PATHS" | grep -q . \
+            && ! printf '%s\n' "$product" | grep -qE "$SENDING_CALLS"; then
+            door="looks"
+        fi
+    fi
+    [ "$door" = none ] || lane="fast"
     echo "LANE: $lane"
     echo "lines: $lines (fast at or under $FAST_LINES)"
-    echo "integration: ${integration:-no}"
+    echo "door: $door (product lines: $count)"
+    echo "integration: ${integration:-$([ -n "$words" ] || echo no)}${words:+content: $words}"
     echo "security: ${security:-no}${content:+ content: $content}"
 }
 

@@ -14,8 +14,8 @@ tools: Read, Glob, Grep, Bash
 > and a verdict.
 >
 > **When I run:** Last, before release — automatically in `/buildidea` Phase 6.8 when
-> the diff touches packaging, hooks, the API, persisted state or the panel
-> launch, and on demand via `/integration-pass`.
+> the diff touches packaging (installing, hooks, the pack), saved data or a press
+> that ends or deletes something, and on demand via `/integration-pass`.
 >
 > **What I may touch:** Nothing. It reads, searches and runs commands, and
 > never edits a file — the `tools:` line in this file's frontmatter is what
@@ -199,10 +199,10 @@ its subject. A path no pattern maps, or a boundary the delta reaches that the
 plan did not name, widens to every subject document. Your read access is not
 bounded by the packet: open whatever the delta reaches into.
 
-## Surfaces the path-based trigger misses
+## What to check beyond the three triggers
 
-You may be dispatched on judgment rather than because a watched file changed.
-These are integration-relevant regardless of which files they touch:
+Whether a floor or judgment dispatched you, these are integration-relevant
+whichever files they touch:
 
 - **Anything read off disk at runtime.** The trigger watches `setup.py`; it does
   not watch the module that quietly starts reading a new PNG.
