@@ -131,7 +131,8 @@ def launch_at(text):
 
 def findings(paths):
     repo = os.fsdecode(git("rev-parse", "--show-toplevel")).rstrip("\n")
-    listed = git("-C", repo, "ls-files", "-z", "-co", "--exclude-standard", "--", *paths)
+    # A path means what it means in the caller's folder; none is the whole project.
+    listed = git("ls-files", "-z", "-co", "--full-name", "--exclude-standard", "--", *(paths or [":/"]))
     for name in sorted(set(os.fsdecode(listed).split("\0"))):
         if not name.endswith(SUFFIXES) or "node_modules" in name.split("/"):
             continue
