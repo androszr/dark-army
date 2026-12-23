@@ -468,6 +468,14 @@ def test_a_panel_reply_is_the_persons_turn_with_the_tag_stripped():
     assert "</channel>" not in turn.text
 
 
+def test_a_sent_pictures_path_stays_in_the_turn_the_daemon_serves():
+    """The apps take the path out when they draw; the daemon serves the words
+    as typed, so echo matching and older apps keep working."""
+    text = "/Users/sam/.dark-army/attachments/0a1b2c3d-4e5f/shot.pngwhen?"
+    turns = _fold(_channel_record("2026-09-06T15:52:44.883Z", text))
+    assert [t.text for t in turns] == [text]
+
+
 def test_a_reply_under_the_new_channel_name_counts_too():
     turns = _fold(_channel_record(
         "2026-09-06T15:52:44.883Z", "Accept", source="dark-army",
@@ -1134,7 +1142,8 @@ let data = try! JSONSerialization.data(withJSONObject: out, options: [.sortedKey
 FileHandle.standardOutput.write(data)
 '''
     path = tmp_path / "CommHelperProbe.swift"
-    path.write_text("import Foundation\n" + src[start:] + "\n" + harness)
+    pictures = (PHONE / "SentPictures.swift").read_text()
+    path.write_text(pictures + "\n" + src[start:] + "\n" + harness)
     exe = tmp_path / "CommHelperProbe"
     swift_build.build([], name=exe.name, harness=path.read_text(encoding="utf-8"),
                       harness_name=path.name, timeout=180, missing="skip",
@@ -1430,7 +1439,10 @@ def test_unreadable_or_unknown_pictures_are_skipped(pictures_dir):
 
 def test_the_mac_chat_draws_the_persons_pictures():
     pane = (ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text()
-    assert "CommSentFiles(files: bubble.files, alignment: .trailing)" in pane
+    # The journal's pasted pictures and the ones named in the words are one
+    # list, above the words.
+    assert "CommSentFiles.merged(bubble.files, sent.pictures)" in pane
+    assert "CommSentFiles(files: files, alignment: .trailing," in pane
     rules = (ROOT / "panel/Sources/BobPanel/CommChat.swift").read_text()
     assert "ts: turn.ts, lastSeq: turn.seq, files: turn.files))" in rules
 

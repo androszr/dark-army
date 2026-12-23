@@ -338,7 +338,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # (`ChiefQueue.swift`, `docs/chief-agent.md`): 356 to 358.
     # 2026-12-22 the away link's outage line at the top of the panel
     # (`AwayLinkBanner`, `docs/transport-contract.md`): 358 to 359.
-    assert 80 <= count <= 359, (
+    # 2026-12-22 the large picture over the panel: the picture itself (full
+    # size and back), Open in Preview and close (`ChatPictureViewer.swift`):
+    # 359 to 362.
+    assert 80 <= count <= 362, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

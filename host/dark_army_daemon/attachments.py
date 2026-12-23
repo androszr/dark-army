@@ -28,6 +28,10 @@ ALLOWED_EXTENSIONS = frozenset({
     "pdf", "txt", "md", "markdown", "log", "json", "csv", "rtf",
 })
 ORPHAN_SWEEP_SECONDS = 24 * 3600
+#: How long a folder holding only pictures is kept when no card names it: a
+#: picture sent in a chat is named by no card and stays on screen.
+CHAT_PICTURE_KEEP_SECONDS = 30 * 24 * 3600
+_PICTURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic")
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
 _UNDERSCORES = re.compile(r"_+")
@@ -365,8 +369,28 @@ def remove_unreferenced(candidates: Iterable[str], keep: Iterable[str]) -> None:
         shutil.rmtree(resolved, ignore_errors=True)
 
 
+def _only_pictures(folder: Path) -> bool:
+    """True when ``folder`` holds at least one regular picture file and
+    nothing else (Finder's ``.DS_Store`` aside). A link, a folder or a
+    document makes it an ordinary staging folder."""
+    found = False
+    try:
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.name == ".DS_Store":
+                    continue
+                if not entry.is_file(follow_symlinks=False) \
+                        or not entry.name.lower().endswith(_PICTURE_SUFFIXES):
+                    return False
+                found = True
+    except OSError:
+        return False
+    return found
+
+
 def sweep_orphans(keep: Iterable[str], now: Optional[float] = None) -> int:
-    """Remove unreferenced staging folders older than ``ORPHAN_SWEEP_SECONDS``.
+    """Remove unreferenced staging folders older than ``ORPHAN_SWEEP_SECONDS``,
+    or ``CHAT_PICTURE_KEEP_SECONDS`` for a folder holding only pictures.
 
     The age guard is what protects a composer that is open right now with
     staged files: those folders are referenced by no card yet, and must not
@@ -400,7 +424,10 @@ def sweep_orphans(keep: Iterable[str], now: Optional[float] = None) -> int:
             mtime = resolved.stat().st_mtime
         except OSError:
             continue
-        if stamp - mtime < ORPHAN_SWEEP_SECONDS:
+        age = stamp - mtime
+        if age < ORPHAN_SWEEP_SECONDS:
+            continue
+        if age < CHAT_PICTURE_KEEP_SECONDS and _only_pictures(resolved):
             continue
         shutil.rmtree(resolved, ignore_errors=True)
         removed += 1
@@ -410,6 +437,7 @@ def sweep_orphans(keep: Iterable[str], now: Optional[float] = None) -> int:
 __all__ = [
     "MAX_ATTACHMENTS_PER_CARD", "MAX_ATTACHMENT_BYTES", "MAX_NAME_CHARS",
     "ALLOWED_EXTENSIONS", "ORPHAN_SWEEP_SECONDS",
+    "CHAT_PICTURE_KEEP_SECONDS",
     "ATTACHMENT_HEADER",
     "sanitize_name", "field_refusal", "read_refusal",
     "folder_name_ok", "store_upload",

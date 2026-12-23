@@ -47,7 +47,34 @@ Event `comm_completion_used {kind}`.
 **Picture tiles.** An `[image-N]` token the chat holds a file for draws as a
 44 px tile (radius 8, hairline, an × that takes the picture and its token out
 of the draft) in a strip above the pill; the send is unchanged
-(`CommImageRefs.expand`).
+(`CommImageRefs.expand`), which puts a space between the path and any
+neighbour that is not white space; the space counts against the length limit.
+
+**A sent picture is drawn as a picture** (22 Dec 2026). `SentPictures.split`,
+one rule byte-pinned between `panel/Sources/BobPanel/SentPictures.swift` and
+`ios/BobPhone/SentPictures.swift` from `enum SentPictures {` down
+(`test_sent_pictures.py` runs both), finds each picture the person's own
+message names inside `.dark-army/attachments/` (or the older
+`.bob-companion/attachments/`), at most twelve, and takes its path out of the
+words with whatever held only it (quotes, backticks, brackets, an emptied
+`(attached: …)`, the daemon's *Look at the attached file* when nothing else is
+left). The name ends at the first picture extension, so a path glued to the
+next word is still found; a word stuck in front stays. It runs on the person's
+messages only, never a fold or a card line, and everything that compares or
+sends (echo matching, `chipLabel`, folds, recall, restore) keeps the original
+text; copying a selection gives the words shown.
+
+On the Mac the pictures sit above the words (`CommSentFiles`), with no bubble
+when there are none. Each has a slot 240 pt tall from the first frame, the
+same loading, drawn and gone, fitted inside 240 by 360 pt and never enlarged.
+A path out of the words is opened only where its real file lies inside the
+attachments folder and is no link; else, and when it is gone, the slot reads
+*This picture is no longer on the Mac*. A press opens it large over the whole
+panel (`ChatPictureViewer`): fitted, a press on it for full size, *Open in
+Preview*, a close button; Escape or a press beside it closes it and that
+Escape reaches nothing else, the arrows walk the same message's pictures, and
+hiding the panel closes it. Pictures an agent sent open the same way. Events
+`comm_picture_opened` and `phone_comm_picture_opened`.
 
 ## Reading and history (13 Dec 2026)
 
