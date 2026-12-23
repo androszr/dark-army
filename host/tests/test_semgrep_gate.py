@@ -313,6 +313,15 @@ def test_a_listed_partly_read_file_is_clean_and_its_unread_lines_are_counted(tre
     assert "3 line(s)" in err
 
 
+def test_a_listed_file_that_is_fully_read_is_named_and_not_counted(tree, capsys):
+    tree.accept(partly_read=[{"path": "ios/BobPhone/Comm.swift",
+                              "reason": "nonisolated(unsafe) is not parsed"}])
+    code, token, headline, err = _scan(tree, capsys)
+    assert (code, token) == (0, "clean")
+    assert "0 partly read" in headline
+    assert "ios/BobPhone/Comm.swift is listed as partly read and was not" in err
+
+
 def test_no_files_to_scan_is_incomplete(tree, capsys):
     for name in ("host", "panel", "ios"):
         shutil.rmtree(tree.root / name)
@@ -510,9 +519,9 @@ def test_every_rule_is_serious_and_named_once(gate):
     assert len(re.findall(r"^  message:\s*\S", text, re.MULTILINE)) == 10
 
 
-def test_todays_two_findings_are_accepted_with_a_reason():
+def test_todays_findings_are_accepted_with_a_reason():
     data = json.loads((ROOT / "tools" / "semgrep" / "accepted.json").read_text())
-    assert len(data["findings"]) == 2
+    assert len(data["findings"]) == 3
     assert all(len(f["reason"]) >= 20 for f in data["findings"])
 
 
@@ -538,3 +547,18 @@ def test_the_real_engine_reads_this_checkout_and_its_samples(gate, capsys):
     code = gate.main(["scan"])
     out, err = capsys.readouterr()
     assert (code, out.splitlines()[0]) == (0, "clean"), out + err
+
+
+def test_the_real_engine_finds_every_planted_line_and_no_other(gate, tmp_path):
+    """The gate asks each rule to fire once; this asks for every way of writing
+    the mistake, so narrowing a rule shows."""
+    problem = gate.installed_problem(ROOT)
+    if problem:
+        pytest.skip(f"Semgrep is not installed: {problem}")
+    names = ["tools/semgrep/samples/" + name for name in gate._SAMPLE_FILES]
+    data = gate._run_engine(ROOT, names, tmp_path)
+    planted = {(name, number) for name in names
+               for number, line in enumerate((ROOT / name).read_text().split("\n"), 1)
+               if line.endswith(" MISTAKE")}
+    assert {(r["path"], r["start"]["line"]) for r in data["results"]} == planted
+    assert len(planted) == 15

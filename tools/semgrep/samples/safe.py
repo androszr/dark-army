@@ -14,6 +14,7 @@ def shell():
     subprocess.run(["ls", "-l"])
     subprocess.run("ls -l", shell=True)
     os.system("clear")
+    subprocess.run(args="ls -l", shell=True)
 
 
 def data_as_data(blob):
@@ -29,7 +30,7 @@ def certificate_check():
 
 
 def compare(token, given):
-    if token == "":
+    if token == "" or "" == token or token == None:  # noqa: E711
         return False
     return hmac.compare_digest(token, given)
 

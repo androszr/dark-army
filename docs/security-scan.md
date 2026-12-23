@@ -75,7 +75,8 @@ A new finding wins over an incomplete read.
 `tools/semgrep/rules.yml`, ours and offline: the Semgrep community rules'
 licence does not allow distributing them and this repository is public, so none
 are copied. Every rule is `severity: ERROR` with a one-sentence plain message.
-A new rule needs a planted line in `bad.py` / `bad.swift` and a safe look-alike.
+A new rule needs a planted line in `bad.py` / `bad.swift` and a safe look-alike;
+end each planted line with `MISTAKE`, which the real-engine test counts.
 The secret-comparison rule's `paths` match relative paths only.
 
 ## Exceptions

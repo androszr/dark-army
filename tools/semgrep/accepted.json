@@ -7,6 +7,12 @@
       "reason": "The phone's home-network door: off by default and sealed frames only (docs/transport-contract.md)."
     },
     {
+      "rule": "python-secret-compared-with-equals",
+      "path": "host/dark_army_daemon/api_server.py",
+      "line": "if _valid_state_digest(payload.get(\"digest\")) == digest:",
+      "reason": "A fingerprint of the picture the phone already holds, inside a verified sealed frame; not a secret."
+    },
+    {
       "rule": "python-shell-command-built-from-text",
       "path": "host/dark_army_menubar/statusline.py",
       "line": "done = subprocess.run(",

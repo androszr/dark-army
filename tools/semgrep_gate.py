@@ -357,10 +357,12 @@ def _judge(root: Path, scratch: Path):
         problems.append(f"{missed[0]} was not read ({len(missed)} file(s))")
     elif read - set(wanted):
         problems.append("the engine read files it was not given")
+    partly_read = set()
     for error in data["errors"]:
         kind, path, unread = _error_path(error if isinstance(error, dict) else {})
         name = shown(path) if path else "an unnamed file"
         if kind == "PartialParsing" and name in partly_listed:
+            partly_read.add(name)
             _note(f"note: {name} is only partly read, {unread} line(s) unread")
         elif kind == "PartialParsing":
             problems.append(f"{name} was only partly read")
@@ -406,6 +408,8 @@ def _judge(root: Path, scratch: Path):
     for entry in unused:
         _note(f"note: the exception for {entry['rule']} in {entry['path']} matches "
               "nothing; remove it")
+    for name in sorted(partly_listed - partly_read):
+        _note(f"note: {name} is listed as partly read and was not; remove the entry")
 
     # A new finding wins over anything that stayed unread.
     if new:
@@ -426,9 +430,8 @@ def _judge(root: Path, scratch: Path):
         for problem_line in problems:
             _note(f"not read: {problem_line}")
         raise NotScanned("incomplete", f"some code could not be read: {problems[0]}")
-    partly = len(partly_listed)
     return "clean", (f"no new serious findings in {len(files)} files; "
-                     f"{accepted} accepted, {partly} partly read")
+                     f"{accepted} accepted, {len(partly_read)} partly read")
 
 
 def _cut(text: str, limit: int = _HEADLINE_MAX) -> str:
