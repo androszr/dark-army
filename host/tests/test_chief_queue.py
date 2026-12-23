@@ -1085,13 +1085,15 @@ async def test_the_screenshots_question_reads_with_the_cards_name(
     item = await _screenshot(d, monkeypatch)
     wire = d.chief_asks_snapshot()[0]
     assert wire["question"] == SHOWN
-    assert [o["label"] for o in wire["options"]] == [
-        "Wait for a free place (recommended)",
-        TAKE.replace("3751d995", f'"{NAMED}"'),
-        LEAVE.replace("3751d995", f'"{NAMED}"')]
+    # The name and its explanation are split first, then the code is named.
+    name, why = TAKE.split(": ", 1)
+    assert [(o["label"], o["detail"]) for o in wire["options"]] == [
+        ("Wait for a free place (recommended)", ""),
+        (name, why.replace("3751d995", f'"{NAMED}"')),
+        (LEAVE.replace("3751d995", f'"{NAMED}"'), "")]
     assert wire["about"] == ABOUT
     # The stored item keeps what the agent wrote.
-    assert item["question"] == SEEN and "3751d995" in item["options"][1]["label"]
+    assert item["question"] == SEEN and "3751d995" in item["options"][1]["detail"]
     assert item["about"] == "Two of the three are done."
     awake = d.chief_queue_awake()[0]
     assert awake["question"] == SHOWN and item["question"] == SEEN
@@ -1240,3 +1242,25 @@ async def test_a_failed_publish_of_a_name_never_stops_the_pass(
     await d._chief_pass(1020.0)
     swept.assert_awaited_once()
     assert d.chief_asks_snapshot()[0]["question"] == SHOWN
+
+
+@pytest.mark.asyncio
+async def test_a_question_is_gone_from_the_queue_while_it_is_being_routed(
+        daemon, monkeypatch):
+    """The phone reads an absent question as answered, and one that comes back
+    on a later picture as asked again."""
+    d, _store = daemon
+    _as_bob(d, monkeypatch)
+    d.chief_queue_file("bob", "What next?", [{"label": "Merge it"}])
+    seen = []
+
+    async def route(*_args):
+        seen.append(d.chief_asks_snapshot())
+        return False, "no terminal"
+
+    monkeypatch.setattr(d, "reply_to_session", route)
+    ok, _ = await d.chief_queue_answer(
+        ask_id=d.chief_asks_snapshot()[0]["id"], option=1)
+    assert ok is False
+    assert seen == [[]]
+    assert len(d.chief_asks_snapshot()) == 1

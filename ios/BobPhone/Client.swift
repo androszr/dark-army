@@ -394,6 +394,68 @@ final class PhoneClient: ObservableObject {
     /// of reach. Filled at the end of `applyState`'s applied branch and
     /// restored once by `restoreHeldPicture()`; pairing-scoped.
     let heldPicture = HeldPictureStore()
+    /// The phone's own copy of Magpie's Recent (`MagpieRecentStore.swift`),
+    /// merged on every live answer; pairing-scoped. A `var` for the tests'
+    /// temporary folder.
+    var magpieStore = MagpieRecentStore()
+    private var magpieToken = ""
+    /// When the last answer was applied, 0 for none: what Recent measures a
+    /// missing send against. `magpieClock` is the test's handle on it.
+    private var magpieAnsweredAt: Double = 0
+    var magpieClock: () -> Double = { Date().timeIntervalSince1970 }
+    /// Whether an answer has been applied since this launch: only then may
+    /// Recent say it is empty, or that the Mac no longer lists a send.
+    @Published private(set) var magpieLive = false
+
+    /// The one Recent list (`MagpieRecent.rows`), records, live section and
+    /// saved copy together.
+    var magpieRecent: [MagpieRecentRow] {
+        let section = snapshot.magpie
+        return MagpieRecent.rows(
+            records: receipts.receipts,
+            sends: section.supported && section.enabled ? section.sends : nil,
+            saved: magpieStore.rows(for: magpieToken),
+            live: magpieLive, answeredAt: magpieAnsweredAt)
+    }
+
+    /// Merge what is on screen into the saved copy.
+    func keepMagpieRecent(token: String) {
+        magpieToken = token
+        // A row can change by age alone, on an answer that publishes nothing.
+        if magpieStore.save(magpieRecent, token: token) { objectWillChange.send() }
+    }
+
+    /// Before each lock: a press tapped since the last answer is saved too.
+    func flushMagpieRecent() {
+        guard !magpieToken.isEmpty else { return }
+        keepMagpieRecent(token: magpieToken)
+        magpieStore.flush()
+    }
+
+    /// DISCARD in the profile list. A Magpie press the Mac never took goes
+    /// from Recent too, or its Failed row would keep offering Try again.
+    func discardPress(_ id: String) {
+        if let receipt = receipts.receipts.first(where: { $0.id == id }),
+           receipt.action == PhoneActions.magpieAdd,
+           receipt.state != .accepted, receipt.state != .done {
+            let sendId = receipt.fields["send_id"] ?? ""
+            magpieStore.drop(sendId.isEmpty ? receipt.id : sendId, keepingMac: true)
+        }
+        receipts.remove(id)
+    }
+
+    /// Try again took over from this row: its record goes, so RETRY in the
+    /// profile list cannot send it twice, and so does a saved row the Mac
+    /// never held. The Mac's own row stays as history.
+    func dropMagpie(_ row: MagpieRecentRow) {
+        for receipt in receipts.receipts
+        where receipt.action == PhoneActions.magpieAdd
+            && (receipt.fields["send_id"] == row.id || receipt.id == row.id) {
+            receipts.remove(receipt.id)
+        }
+        if !row.fromMac { magpieStore.drop(row.id) }
+        objectWillChange.send()
+    }
     /// The buzzes this phone has seen (`NotificationLog.swift`): title,
     /// second line, when, and the opaque subject ids the push carried, so a
     /// tap with the Mac out of reach opens the card or agent from the held
@@ -563,6 +625,10 @@ final class PhoneClient: ObservableObject {
     /// it must hold no digest — nothing here goes to `UserDefaults` or the
     /// Keychain.
     private var heldStateDigest = ""
+    /// The newest picture applied, by the Mac's clock (`PictureOrder`). Kept
+    /// over `stop()` and `start()`: the screen keeps the picture too, and an
+    /// answer asked before a restart may still land. Not published.
+    private var heldOrder = PictureOrder.Held()
     /// The Mac's fingerprint of each section of the picture this phone is
     /// holding, quoted back as `sections` so a busy Mac can leave out the
     /// sections that did not move and name them in `sections_unchanged`.
@@ -703,6 +769,9 @@ final class PhoneClient: ObservableObject {
     @Published private(set) var conversationWatching: String?
     /// Last `available: false` reason per session, the status line's words.
     @Published private(set) var conversationUnavailable: [String: String] = [:]
+    /// The work card's reading per chat (`WorkInHandCard`): memory only,
+    /// never in the conversation cache.
+    @Published private(set) var workReadings: [String: WorkInHandReading] = [:]
     /// The watched conversation is being followed quickly — the agent is
     /// working or a sent message has not shown (`ConversationLive.follows`).
     /// Set by the screen; read by the home follow loop and `tookPush`.
@@ -786,6 +855,12 @@ final class PhoneClient: ObservableObject {
         readMemo.adopt(record.token)
         receipts.rebase(to: record.token)
         heldPicture.adopt(record.token)
+        magpieStore.adopt(record.token)
+        if magpieToken != record.token {
+            magpieToken = record.token
+            magpieLive = false
+            magpieAnsweredAt = 0
+        }
         notificationLog.adopt(record.token)
         linkTiming.adopt(record.token)
         PhoneAnalytics.shared.adopt(record.token)
@@ -1526,6 +1601,10 @@ final class PhoneClient: ObservableObject {
         if let queued = ReceiptLedger.queueScope(action: action, fields: fields) {
             return queued
         }
+        // Each link is its own subject, so a second one goes at once.
+        if let link = ReceiptLedger.magpieScope(action: action, fields: fields) {
+            return link
+        }
         if let sid = fields["session_id"], !sid.isEmpty { return sid }
         if let cid = fields["card_id"], !cid.isEmpty { return cid }
         return "verb:\(action)"
@@ -1584,6 +1663,8 @@ final class PhoneClient: ObservableObject {
         // A queue group names the items the person saw it cover.
         effect = ReceiptLedger.queueBaseline(effect, action: action,
                                              fields: fields, in: atTap)
+        effect = ReceiptLedger.magpieBaseline(effect, action: action,
+                                              fields: fields, in: atTap)
         // A row verb pressed on a row that is already out of the live
         // buckets (a Hide or Close offered on a finished row) is judged by
         // the row leaving every list: `.rowGone` would read as landed on
@@ -2733,8 +2814,10 @@ final class PhoneClient: ObservableObject {
     /// The test seam for the state applier, which stays private: a thin
     /// forward, so the pins that anchor on its signature keep their anchor.
     func applyStateForTests(_ body: Data, record: PairingRecord,
-                            route: Via, quotedBoard: String? = nil) -> StateOutcome {
-        applyState(body, record: record, route: route, quotedBoard: quotedBoard)
+                            route: Via, quotedBoard: String? = nil,
+                            asked: PictureOrder.Ask? = nil) -> StateOutcome {
+        applyState(body, record: record, route: route, quotedBoard: quotedBoard,
+                   asked: asked)
     }
 
     /// One whole check-in's synchronous work after the answer lands, in the
@@ -2769,7 +2852,8 @@ final class PhoneClient: ObservableObject {
     /// the fleet, the board and the needs-you count on every quiet poll.
     private func applyState(_ body: Data, record: PairingRecord,
                             route: Via, frame: StateFrame? = nil,
-                            quotedBoard: String? = nil) -> StateOutcome {
+                            quotedBoard: String? = nil,
+                            asked: PictureOrder.Ask? = nil) -> StateOutcome {
         // A picture held past its day goes on the next state, opened or not.
         if imageMemo.count > 0 { imageMemo.prune() }
         // Decoded once and read twice: the `unchanged` marker here, the
@@ -2781,12 +2865,22 @@ final class PhoneClient: ObservableObject {
             ?? StateAnswer()
         if answer.unchanged {
             guard answer.stateDigest == heldStateDigest else {
+                // Overtaken by a newer picture: what is held stands.
+                if PictureOrder.isLate(stamp: answer.generatedAt, token: record.token,
+                                       held: heldOrder, ask: asked) {
+                    return .unchanged
+                }
                 // Only reachable through a bug on either side. Apply nothing
                 // and drop the digest: the next poll asks for the whole
                 // picture.
                 heldStateDigest = ""
                 lastFullState = nil
                 return .unchanged
+            }
+            // A matching answer moves the held time on, unless it is late.
+            if !PictureOrder.isLate(stamp: answer.generatedAt, token: record.token,
+                                    held: heldOrder, ask: asked) {
+                holdStamp(answer.generatedAt, token: record.token)
             }
             // The keep branch. `snapshot`, `leaseExpiresAt` and the digest
             // can only change when the digest changes, so all three stand;
@@ -2811,7 +2905,8 @@ final class PhoneClient: ObservableObject {
             // press's backoff ends so a fresh press behind it on the same
             // scope is not held up to `backoffCap` for trouble that is over.
             receipts.releaseHolds()
-            receipts.settled(against: snapshot)
+            receipts.settled(against: snapshot, askedAt: asked?.at ?? 0)
+            noteMagpieAnswer(record)
             pruneAnswerDrafts()
             setIfChanged(\.status, .live)
             setIfChanged(\.lastError, "")
@@ -2834,6 +2929,13 @@ final class PhoneClient: ObservableObject {
         // unreadable, never a second try); absent, it is read here.
         guard var decoded = frame.map({ $0.snapshot }) ?? (try? JSONDecoder().decode(
             Snapshot.self, from: body)) else { return .unreadable }
+        // A picture older than the one on screen applies nothing and drops
+        // nothing: what is held is newer. Before the merges, or a late delta
+        // would read as a mismatch and drop good digests.
+        if PictureOrder.isLate(stamp: decoded.generatedAt, token: record.token,
+                               held: heldOrder, ask: asked) {
+            return .unchanged
+        }
         // A delta answer: the sections the Mac left out are named, never
         // silently absent, and each is taken from `heldWire` — the last
         // answer as it came off the wire, never the screen, whose board has
@@ -2894,6 +2996,8 @@ final class PhoneClient: ObservableObject {
         mergeDoneArchive(into: &freshBoard)
         decoded.board = freshBoard
         snapshot = decoded
+        // Before `settled`, which stamps what this picture confirms.
+        holdStamp(decoded.generatedAt, token: record.token)
         pruneSettling()
         pruneSettlingAnswers()
         pruneSettlingCards()
@@ -2903,7 +3007,9 @@ final class PhoneClient: ObservableObject {
         // The honest half: a press is *done* when something a person can see
         // says so, and `stuck` when nothing ever did. `settlingTimeout`
         // still decides only whether a control stops dimming.
-        receipts.settled(against: snapshot)
+        receipts.settled(against: snapshot, askedAt: asked?.at ?? 0)
+        // Every live answer, a delta too, reaches Recent's saved copy.
+        noteMagpieAnswer(record)
         pruneAnswerDrafts()
         setIfChanged(\.status, .live)
         setIfChanged(\.lastError, "")
@@ -2953,6 +3059,25 @@ final class PhoneClient: ObservableObject {
         return .applied
     }
 
+    /// Remember the newest applied picture's time. A time behind the held one
+    /// is the Mac's clock stepping back, which voids the stamps taken on it.
+    private func holdStamp(_ stamp: Double, token: String) {
+        guard stamp > 0 else { return }
+        if token == heldOrder.token, stamp < heldOrder.stamp {
+            receipts.forgetLandedStamps()
+        }
+        heldOrder = PictureOrder.Held(token: token, stamp: stamp)
+    }
+
+    /// A live answer was applied: Recent may trust the Mac's list, and its
+    /// saved copy follows. A background refresh writes nothing.
+    private func noteMagpieAnswer(_ record: PairingRecord) {
+        guard !backgroundRun else { return }
+        magpieAnsweredAt = magpieClock()
+        setIfChanged(\.magpieLive, true)
+        keepMagpieRecent(token: record.token)
+    }
+
     /// Draw the held picture, once, on a launch that has decoded nothing
     /// yet. The second permitted assignment of `snapshot`, and deliberately
     /// nothing else: no `status`, no `lastHeard`, no `heldStateDigest` (the
@@ -3000,6 +3125,8 @@ final class PhoneClient: ObservableObject {
             // The board digest this request quotes (see `pollViaRelay`): a
             // home probe while away can race a socket push.
             let quotedBoard = heldSectionDigests["board"] ?? ""
+            let asked = PictureOrder.Ask(at: Date().timeIntervalSince1970,
+                                         held: heldOrder)
             guard let answer = await home.request(
                 kind: "state", body: stateRequestBody(), host: host,
                 port: record.port, timeout: timeout) else { continue }
@@ -3042,7 +3169,8 @@ final class PhoneClient: ObservableObject {
             }
             guard applyState(answer.body, record: record,
                              route: .lan, frame: frame,
-                             quotedBoard: quotedBoard) != .unreadable else {
+                             quotedBoard: quotedBoard,
+                             asked: asked) != .unreadable else {
                 status = .unreachable
                 lastError = "The Mac sent something this app could not read."
                 return true
@@ -3082,6 +3210,8 @@ final class PhoneClient: ObservableObject {
         // The board digest this request quotes: a socket push may replace the
         // held board before the answer comes back (`applyState`'s `base`).
         let quotedBoard = heldSectionDigests["board"] ?? ""
+        let asked = PictureOrder.Ask(at: Date().timeIntervalSince1970,
+                                     held: heldOrder)
         let answer = await channel.request(kind: "state",
                                            body: stateRequestBody(),
                                            timeout: stateLeg)
@@ -3102,7 +3232,8 @@ final class PhoneClient: ObservableObject {
         guard answer.status == 200,
               applyState(answer.body, record: record,
                          route: .relay, frame: frame,
-                         quotedBoard: quotedBoard) != .unreadable else {
+                         quotedBoard: quotedBoard,
+                         asked: asked) != .unreadable else {
             status = .unreachable
             lastError = answer.detail.isEmpty
                 ? "The Mac sent something this app could not read."
@@ -3285,7 +3416,8 @@ final class PhoneClient: ObservableObject {
         var body: [String: Any] = [:]
         // A helper's key (`<session>#<agent>`) adds `agent`; a session's
         // query is unchanged (`ConversationSubject.query`).
-        body["query"] = ConversationSubject.query(key: sid, since: since, cursorKey: key)
+        body["query"] = ConversationSubject.query(key: sid, since: since, cursorKey: key,
+                                                  work: workReadings[sid]?.rev ?? "0")
         let answer: RelayChannel.Answer?
         if knowsItIsAway, let channel {
             answer = await channel.request(kind: "conversation", body: body,
@@ -3333,6 +3465,11 @@ final class PhoneClient: ObservableObject {
             // Written only on a change: a check-in that brought nothing
             // must not publish a screen of thousands of rows.
             if conversationUnavailable[sid] != nil { conversationUnavailable[sid] = nil }
+            let restarted = page.reset || (!key.isEmpty && page.key != key)
+            let held = restarted ? nil : workReadings[sid]
+            // Written only on a change: a new revision or a new minute.
+            let reading = WorkInHand.merged(page.work, into: held)
+            if workReadings[sid] != reading { workReadings[sid] = reading }
             conversationCache.apply(page, session: sid)
         } else if conversationUnavailable[sid] != page.reason {
             conversationUnavailable[sid] = page.reason
@@ -3912,6 +4049,7 @@ final class PhoneClient: ObservableObject {
         heldSectionDigests = [:]
         heldWire = Snapshot()
         lastFullState = nil
+        heldOrder = PictureOrder.Held()
         log = []
         lastLogFetch = .distantPast
         answerDrafts.prune(keeping: [])
@@ -3922,9 +4060,14 @@ final class PhoneClient: ObservableObject {
         // made against it must never be replayed here.
         cardCache.forget()
         conversationCache.forget()
+        workReadings = [:]
         readMemo.forget()
         receipts.forget()
         heldPicture.forget()
+        magpieStore.forget()
+        magpieToken = ""
+        magpieLive = false
+        magpieAnsweredAt = 0
         notificationLog.forget()
         // The buzzes banked in memory and not yet filed go with the log:
         // left there, the next unlock would file the old Mac's under the

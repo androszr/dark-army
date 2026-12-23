@@ -56,6 +56,13 @@ final class ChatAnswerHold: ObservableObject {
 // MARK: what a card needs from its pane
 
 struct ChatCardEnv {
+    /// The queue items a card may answer. The work card is the queue as it
+    /// is now, so a later question in the chat takes nothing from it.
+    static func entries(for shape: CommChat.Shape, all: [CommChat.QueueEntry],
+                        after id: Int, in bubbles: [CommChat.Bubble]) -> [CommChat.QueueEntry] {
+        shape.kind == .work ? all : CommChat.openEntries(all, after: id, in: bubbles)
+    }
+
     let session: String
     /// The name of the tab the chat belongs to, for a hand-off's header.
     let speaker: String
@@ -64,6 +71,14 @@ struct ChatCardEnv {
     let openCard: (String) -> Void
     let live: @MainActor () -> [String]
     let answer: @MainActor (String, Int) async -> String
+    /// The work card's live reading and what its presses need
+    /// (`WorkInHandCard.swift`).
+    var work: WorkInHandReading? = nil
+    var newestWork: Int? = nil
+    var linkDown = false
+    var visible = false
+    var openSession: (String) -> Void = { _ in }
+    var openBoard: () -> Void = {}
 
     static func entries(_ asks: [ChiefAsk]) -> [CommChat.QueueEntry] {
         asks.map { ask in
@@ -76,7 +91,7 @@ struct ChatCardEnv {
 }
 
 @MainActor
-private func trackCard(_ kind: String, _ action: String) {
+func trackCard(_ kind: String, _ action: String) {
     PanelAnalytics.track("comm_card_action",
                          ["surface": "mac", "kind": kind, "action": action])
 }
@@ -97,7 +112,7 @@ struct ChatCardButton<Label: View>: View {
 
 // MARK: small parts
 
-private struct ChatCardFrame<Content: View>: View {
+struct ChatCardFrame<Content: View>: View {
     var urgent = false
     @ViewBuilder let content: () -> Content
 
@@ -243,6 +258,8 @@ struct ChatQuestionBox: View {
     /// What the card says when the queue holds no such item.
     let question: String
     let written: [CommChat.ShapeOption]
+    /// The briefing line carrying `written` stopped short.
+    var cut = false
     let entry: CommChat.QueueEntry?
     /// Said under the plain options when there is no button to draw.
     let note: String
@@ -259,7 +276,7 @@ struct ChatQuestionBox: View {
             switch holds.state(key) {
             case .held(let pick):
                 HStack(spacing: 10) {
-                    Text("Answering: \(CommChat.optionLabel(pick.label))")
+                    Text("Answering: \(pick.label)")
                         .font(Theme.prose(12))
                         .foregroundStyle(Theme.accent)
                         .fixedSize(horizontal: false, vertical: true)
@@ -273,7 +290,7 @@ struct ChatQuestionBox: View {
                     }
                 }
             case .sending(let pick), .sent(let pick):
-                Text("\u{2713} \(CommChat.optionLabel(pick.label))")
+                Text("\u{2713} \(pick.label)")
                     .font(Theme.prose(12))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -309,9 +326,20 @@ struct ChatQuestionBox: View {
                 .foregroundStyle(Theme.faint)
         } else {
             ForEach(Array(written.enumerated()), id: \.offset) { index, option in
-                Text("\(index + 1). \(option.label)\(option.detail.isEmpty ? "" : " \u{2014} \(option.detail)")")
-                    .font(Theme.prose(12))
-                    .foregroundStyle(Theme.dim)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(index + 1). \(option.label)")
+                        .font(Theme.prose(12, weight: .semibold))
+                    if !option.detail.isEmpty {
+                        Text(option.detail).font(Theme.prose(11))
+                    }
+                }
+                .foregroundStyle(Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if cut {
+                Text(CommChat.optionsCutLine)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(note)
@@ -323,7 +351,8 @@ struct ChatQuestionBox: View {
     private func optionButton(_ entry: CommChat.QueueEntry, index: Int,
                               option: CommChat.ShapeOption) -> some View {
         let first = index == 0
-        let label = CommChat.optionLabel(option.label)
+        let label = first ? CommChat.optionLabel(option.label) : option.label
+        let detail = first ? CommChat.optionLabel(option.detail) : option.detail
         return ChatCardButton {
             let kind = self.kind
             holds.press(key, itemId: entry.id, option: index + 1, label: option.label,
@@ -334,8 +363,8 @@ struct ChatQuestionBox: View {
                 Text("\(index + 1)").font(Theme.mono(11, weight: .bold))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label).font(Theme.prose(12, weight: .semibold))
-                    if !option.detail.isEmpty {
-                        Text(option.detail).font(Theme.prose(11)).opacity(0.8)
+                    if !detail.isEmpty {
+                        Text(detail).font(Theme.prose(11)).opacity(0.8)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -351,7 +380,7 @@ struct ChatQuestionBox: View {
             .overlay(RoundedRectangle(cornerRadius: 8)
                 .stroke(first ? Theme.accent : Theme.control, lineWidth: 1))
         }
-        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")")
+        .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")\(detail.isEmpty ? "" : ". \(detail)")")
     }
 }
 
@@ -378,6 +407,20 @@ struct ChatCardView: View {
         case .question: question
         case .report: report
         case .handoff, .milestone: titled
+        case .work: work
+        }
+    }
+
+    // MARK: work
+
+    /// The reply's own line, then the card. Only the chat's newest one takes
+    /// the live reading; an older one folds.
+    private var work: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !shape.above.isEmpty { prose(shape.above) }
+            WorkInHandCard(env: env, counts: shape.counts,
+                           newest: env.newestWork.map { $0 == bubble.id } ?? true,
+                           turnAt: bubble.ts)
         }
     }
 
@@ -519,7 +562,7 @@ struct ChatCardView: View {
                 }
                 ChatQuestionBox(
                     key: "\(env.session)|\(bubble.id)|\(index)", question: row.ask,
-                    written: row.options,
+                    written: row.options, cut: row.optionsCut,
                     entry: CommChat.queueMatch(question: row.ask, who: row.who,
                                                prefix: true, among: env.entries),
                     note: CommChat.unmatchedLine(question: row.ask, who: row.who,

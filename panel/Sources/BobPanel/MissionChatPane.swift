@@ -41,6 +41,9 @@ struct CommChatLog: Equatable {
     var linkDown = false
     /// When the last good read landed, set as the link goes down.
     var lastGood: Double = 0
+    /// The work card's reading (`WorkInHand`): memory only, stored only when
+    /// its revision or its minute moved.
+    var work: WorkInHandReading?
 }
 
 /// The chat's memory, per session, for the life of the panel: switching
@@ -72,7 +75,8 @@ final class CommChatFeed: ObservableObject {
         for _ in 0..<6 {
             var log = self.log(session)
             guard let page = await client.conversationPage(
-                session: session, since: log.nextSeq, key: log.key) else {
+                session: session, since: log.nextSeq, key: log.key,
+                work: log.work?.rev ?? "0") else {
                 let n = (misses[session] ?? 0) + 1
                 misses[session] = n
                 if n >= CommChat.missesBeforeLost {
@@ -103,7 +107,9 @@ final class CommChatFeed: ObservableObject {
             if page.reset || (!log.key.isEmpty && page.key != log.key) {
                 log.turns = []
                 log.arrived = [:]
+                log.work = nil
             }
+            log.work = WorkInHand.merged(page.work, into: log.work)
             log.key = page.key
             log.total = page.total
             let known = Set(log.turns.map(\.seq))
@@ -243,6 +249,7 @@ struct CommChatPage {
     var total = 0
     var more = false
     var reason = ""
+    var work: WorkInHandPayload?
     /// Where the journal ends now. A long journal's first page stops well
     /// short of it, so `nextSeq` alone would call old turns new.
     var end: Int { max(nextSeq, total) }
@@ -255,6 +262,7 @@ struct CommChatPage {
         total = (json["total"] as? NSNumber)?.intValue ?? 0
         more = json["more"] as? Bool ?? false
         reason = json["reason"] as? String ?? ""
+        work = WorkInHand.payload(fromJSON: json["work"])
         let raw = json["turns"] as? [[String: Any]] ?? []
         turns = raw.map { t in
             CommChat.Turn(seq: (t["seq"] as? NSNumber)?.intValue ?? 0,
@@ -273,11 +281,19 @@ extension DaemonClient {
     /// One page of a session's journal, on loopback. The token rides
     /// `request(_:)`; a 403 is noted; anything else is nil.
     func conversationPage(session: String, since: Int, key: String) async -> CommChatPage? {
+        await conversationPage(session: session, since: since, key: key, work: "")
+    }
+
+    /// `work` is the work card's revision this chat holds, or "0"; "" asks
+    /// for none (the talk bubble reads the words instead).
+    func conversationPage(session: String, since: Int, key: String,
+                          work: String) async -> CommChatPage? {
         guard let s = session.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let k = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
         else { return nil }
         var path = "/api/conversation?session=\(s)&since=\(max(0, since))"
         if !k.isEmpty { path += "&key=\(k)" }
+        if !work.isEmpty { path += "&work=\(work)" }
         var req = request(path)
         req.timeoutInterval = 8
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
@@ -563,8 +579,8 @@ struct MissionChatPane: View {
     var canSend: Bool? = nil
     /// Lead Agents' suggested questions, in a row above the composer.
     var chips: Bool = true
-    /// The Chief Agent's own chat: his **Status & next** button is drawn
-    /// above the composer, always (`CommRules.chiefStatus`).
+    /// The Chief Agent's own chat: typing "/" in his box lists his phrases,
+    /// **Status & next** first (`CommRules.chiefChips`).
     var chief: Bool = false
     /// What the answer bars the agent's detail already draws (permission,
     /// questions, reply, wrap-up) are built from: drawn above the composer in
@@ -1223,8 +1239,9 @@ struct MissionChatPane: View {
             env: ChatCardEnv(
                 session: session,
                 speaker: row.flatMap { $0.0.nickname.isEmpty ? nil : $0.0.nickname } ?? name,
-                entries: CommChat.openEntries(ChatCardEnv.entries(facts.facts.asks),
-                                              after: bubble.id, in: bubbles),
+                entries: ChatCardEnv.entries(for: shape,
+                                             all: ChatCardEnv.entries(facts.facts.asks),
+                                             after: bubble.id, in: bubbles),
                 selection: selection,
                 openCard: { [client] id in
                     guard let card = client.snapshot.board.cards.first(where: { $0.id == id })
@@ -1235,6 +1252,16 @@ struct MissionChatPane: View {
                 answer: { [client] id, option in
                     let result = await client.chiefQueueAnswer(id: id, option: option)
                     return result.ok ? "" : result.detail
+                },
+                work: log.work,
+                newestWork: CommChat.newestWork(in: bubbles),
+                linkDown: log.linkDown,
+                visible: visible,
+                openSession: { id in
+                    NotificationCenter.default.post(name: .panelShowSession, object: id)
+                },
+                openBoard: {
+                    NotificationCenter.default.post(name: .panelOpenBoard, object: nil)
                 }),
             open: unfolded.contains(bubble.id),
             toggleOpen: {
@@ -1968,7 +1995,8 @@ private struct CommComposerMac: View, Equatable {
     let folder: String
     let busy: Bool
     let chips: Bool
-    /// The Chief Agent's chat: the status button is always drawn.
+    /// The Chief Agent's chat: "/" lists his phrases, and no row stands
+    /// above the box.
     let chief: Bool
     /// Any bubble or echo is drawn: the chips fold into the "…" menu.
     let hasMessages: Bool
@@ -2052,7 +2080,6 @@ private struct CommComposerMac: View, Equatable {
 
     var body: some View {
         VStack(spacing: 8) {
-            if chief { chiefRow }
             if !voiceNote.isEmpty {
                 Text(voiceNote)
                     .font(Theme.mono(10))
@@ -2060,7 +2087,7 @@ private struct CommComposerMac: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips {
+            if CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips, !chief {
                 chipRow
             }
             if !imageNumbers.isEmpty {
@@ -2200,6 +2227,8 @@ private struct CommComposerMac: View, Equatable {
             }
         }
         .onChange(of: canAsk) { _, now in
+            // A "/" typed before he could be asked gains his phrases now.
+            if now, focused { refreshCompletion() }
             guard now, awaitingAsk else { return }
             awaitingAsk = false
             if !focused, CommFocusGesture.mayAutoFocus(window: CommFocusRules.retryWindow) {
@@ -2261,18 +2290,50 @@ private struct CommComposerMac: View, Equatable {
         // may be mid-update, and the model publishes.
         let text = draft, at = caret.at ?? (draft as NSString).length
         let read = complete
+        let phrases = chiefPhraseRows
         DispatchQueue.main.async { [completion] in
-            completion.update(text: text, caret: at, fetch: read)
+            completion.update(text: text, caret: at, phrases: phrases, fetch: read)
+        }
+    }
+
+    /// The Chief Agent's phrases for the "/" word under the caret, only
+    /// while that word is everything in the box.
+    private var chiefPhraseRows: [CommCompletionItem] {
+        guard chief, canAsk, let query = CommRules.phraseQuery(in: draft),
+              CommComplete.trigger(in: draft,
+                                   caret: caret.at ?? (draft as NSString).length)?.query == query
+        else { return [] }
+        return CommRules.chiefPhrases(matching: query).map {
+            CommCompletionItem(name: $0.label, detail: $0.question, phrase: $0.key)
         }
     }
 
     private func insertCompletion() {
         guard let item = completion.chosen, let trigger = completion.trigger else { return }
+        guard item.phrase.isEmpty else { sendPhrase(item.phrase); return }
         let done = CommComplete.applying(item, trigger: trigger, to: draft)
         PanelAnalytics.track("comm_completion_used", ["kind": trigger.kind.rawValue])
         completion.close()
         draft = done.text
         caret.at = done.caret
+        focused = true
+    }
+
+    /// A picked phrase goes at once. The list can outlive the words it was
+    /// drawn for, so the box is read again as it fires.
+    private func sendPhrase(_ key: String) {
+        completion.close()
+        guard canAsk, CommRules.phraseQuery(in: draft) != nil,
+              let chip = CommRules.chiefChips.first(where: { $0.key == key }) else { return }
+        if chip.key == "status" {
+            PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
+        } else {
+            PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])
+        }
+        draft = ""
+        CommDrafts.set(session, "")
+        CommDrafts.flush()
+        press(chip.question)
         focused = true
     }
 
@@ -2282,7 +2343,10 @@ private struct CommComposerMac: View, Equatable {
             switch key {
             case .up: completion.move(-1); return true
             case .down: completion.move(1); return true
-            case .tab, .enter: insertCompletion(); return true
+            case .tab, .enter:
+                // Tab on a phrase does nothing: it would send, not insert.
+                if CommComplete.accepts(key, completion.chosen) { insertCompletion() }
+                return true
             case .escape: completion.dismiss(); return true
             }
         }
@@ -2339,26 +2403,6 @@ private struct CommComposerMac: View, Equatable {
         .clickable(canAsk)
         .accessibilityLabel("More for \(name)")
         .padding(.bottom, 2)
-    }
-
-    /// The Chief Agent's buttons, one line: Status & next first, then Go,
-    /// Fix it, Leads? and Lineup (`CommRules.chiefChips`). Wider than the
-    /// column, it scrolls sideways.
-    private var chiefRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(CommRules.chiefChips, id: \.key) { chip in
-                    CommChipButton(chip: (chip.label, chip.question), canAsk: canAsk) {
-                        if chip.key == "status" {
-                            PanelAnalytics.track("chief_status_pressed", ["surface": "mac"])
-                        } else {
-                            PanelAnalytics.track("chief_chip_pressed", ["surface": "mac", "chip": chip.key])
-                        }
-                        press(chip.question)
-                    }
-                }
-            }
-        }
     }
 
     private var chipRow: some View {

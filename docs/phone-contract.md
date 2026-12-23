@@ -1105,8 +1105,8 @@ Its grid also lights Accounts (*The Menu tab's Accounts page*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
-**The Dashboard is the first tab** (6 Dec 2026, `DashboardView.swift`), in
-Needs you's place and wearing its badge: the panel's dashboard on a phone's
+**The Dashboard is the first tab** (`DashboardView.swift`; a fresh launch
+opens it, `PhoneTab.launch`), in Needs you's place since 6 Dec 2026: the panel's dashboard on a phone's
 width and the app's gateway — the live headline and last-change clock, the
 Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
 now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
@@ -1131,10 +1131,12 @@ composer's figures and the widget stay Main's
 (`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
 bars name their account, never its email*).
 
-Four tabs (21 Dec 2026): **Chief** (first, badged `needsYouCount`), **Dashboard**
-(tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
-limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), Board and
-**Menu** (`MenuView.swift`). First launch lands on Chief. **Fleet** is a Menu
+Four tabs (22 Dec 2026): **Dashboard** (first;
+tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
+limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), **Chief
+Agent** (badged `needsYouCount`, a briefcase), Board and
+**Menu** (`MenuView.swift`). A fresh launch, or a saved place naming an
+unknown tab, lands on Dashboard. **Fleet** is a Menu
 tile (`MenuSection.fleet`); `PhoneTab.fleet` stays decodable and a link, draft or
 saved place naming it lands there (`landFleet`), as `comm` does. The Menu is a grid **two across at every size** of
 `MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
@@ -1258,7 +1260,11 @@ never on the poll. No path, token or raw rubric reaches the phone.
 
 **The Scouting tile opens an Ideas | Reports switch** against a Mac that publishes `scouting_supported` (`ScoutingScreen`): ticks, **Create plans** and **Delete** armed then confirmed through `Arm` and never banked, Reports unchanged; `scoutingAdd` and `scoutingPlan` are never replayed. The tick rule is byte-pinned with the Mac; the read is asked on appear, on pull and after its own writes, never on the poll: `docs/scouting.md`.
 
-**Magpie is a Menu tile with two parts: Send a link and Ask** (`MagpieScreen`), lit by the daemon's `magpie.supported` and only usable while `magpie.enabled` and `magpie.installed` are both true; otherwise the screen says which is missing. `magpie_add {url}` and `magpie_ask {question}` are on `LAN_ACTIONS`, `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`, never replayed (`Receipts.neverReplayed`), and refuse with `{"ok":false,"error","detail"}`: `magpie_off` 409, `magpie_missing` 409, `bad_link` 400, `bad_question` 400, `ask_busy` 409, `too_many` 429 (more than 30 sends in 10 minutes, or more than 20 asks in an hour), `enqueue_failed` 502. Both verbs answer 200 with an id (a remote action that is not 200 reads as failed); an ask's answer arrives on the `magpie` section (`running`, then `answered` or `failed`), so the screen asks for a refresh every 3 seconds while one runs. A send's state is `waiting` (still in Magpie's inbox), `queued`, `running`, `filed`, `failed` or `refused`; a send nobody picked up within two minutes reads `failed`. The answer is rebuilt on the Mac from Magpie's paragraphs with `[n]` markers (Magpie's own markdown ends in absolute links and is never sent; links, URLs and paths are stripped), capped at 8,000 characters; only the newest five asks carry their full body, older ones a 200-character preview. Sources carry a number and a title, never a path. A switched-off section carries no sends or asks, and the paired bot is never sent the section. The Mac's switch is Settings, Devices, *Magpie on the phone*; the daemon side is `docs/context-host.md`, *Magpie on the phone*.
+**Magpie is a Menu tile with two parts: Send a link and Ask** (`MagpieScreen`), lit by the daemon's `magpie.supported` and only usable while `magpie.enabled` and `magpie.installed` are both true; otherwise the screen says which is missing. `magpie_add {url}` and `magpie_ask {question}` are on `LAN_ACTIONS`, `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`, and refuse with `{"ok":false,"error","detail"}`: `magpie_off` 409, `magpie_missing` 409, `bad_link` 400, `bad_question` 400, `ask_busy` 409, `too_many` 429 (more than 30 sends in 10 minutes, or more than 20 asks in an hour), `enqueue_failed` 502. `magpie_ask` is never replayed (`Receipts.neverReplayed`); `magpie_add` follows the rule below. Both verbs answer 200 with an id (a remote action that is not 200 reads as failed); an ask's answer arrives on the `magpie` section (`running`, then `answered` or `failed`), so the screen asks for a refresh every 3 seconds while one runs. A send's state is `waiting` (still in Magpie's inbox), `queued`, `running`, `filed`, `failed` or `refused`; a send nobody picked up within two minutes reads `failed`. The answer is rebuilt on the Mac from Magpie's paragraphs with `[n]` markers (Magpie's own markdown ends in absolute links and is never sent; links, URLs and paths are stripped), capped at 8,000 characters; only the newest five asks carry their full body, older ones a 200-character preview. Sources carry a number and a title, never a path. A switched-off section carries no sends or asks, and the paired bot is never sent the section. The Mac's switch is Settings, Devices, *Magpie on the phone*; the daemon side is `docs/context-host.md`, *Magpie on the phone*.
+
+**A link is queued at the tap and reaches Magpie once.** `magpie_add` takes an optional `send_id` (letters, digits, `-`, at most 64; anything else reads as absent) that the phone mints per tap. The Mac puts the row carrying it in its list before it runs Magpie, so a second copy of the same id is answered from the row and runs nothing (a failed row answers its failure again), counted by neither the rate limit nor `magpie_link_sent`. The section says `takes_send_id` and names `send_id` on each send. The phone queues the press like any other (`PhoneClient.enqueue`, scope `magpie:<send_id>`, so a second link goes at once; a declined Face ID keeps the field and says so), and where the section takes ids the record's effect is `.magpieSent`: landed when a row carries the id (a picture without the section, or switched off, proves nothing), and **only then may a lost reply be sent again**, still stopping at `replayWindow`. Against an older Mac it is never replayed.
+
+**Recent is one list from three sources** (`MagpieRecent.rows`): this phone's records, the live section and the phone's own copy (`MagpieRecentStore`, `magpie-recent.json`, written `[.atomic, .completeFileProtection]` on each change and before each lock, read behind Face ID, stamped with the pairing and dropped on a change or un-pair; a background refresh writes nothing). The Mac keeps its last twenty sends across a restart too (`magpie-sends.json`; the asks are not kept). Rows merge on the send id, never the address. A press the Mac has not listed is drawn above the rest as Sending, or Failed with its reason; the Mac's row wins once a live answer names it, and the saved row wins over a restored, older picture. **No answer removes a row** — only the cap of twenty does. An unfinished send that an answer taken more than two minutes after it (or after the Mac accepted it) no longer lists reads "No word from the Mac on this one. Look in Magpie before you try again." — the clock alone, a stale picture or a suspended app never says so. An accepted press with no id (an older Mac) stays Sent until a Mac row for the same address, listed since the tap, replaces it; DISCARD on a press the Mac never took removes its row too. A Failed row offers **Try again**, a new press under a new id, until the same link has been sent again. The same link already on its way is not sent twice. The screen asks for a refresh on appear, then every ten seconds while a send has no end; before the first answer of a launch an empty list reads "Checking with the Mac…". A link typed and not sent is `magpieLink` in the saved place (below).
 
 **Scout reports open from the Menu's Scouting tile.** Against a Mac that
 publishes `scout_reports_supported` the tile is lit (`MenuSection.lit`) and
@@ -1473,7 +1479,14 @@ copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
 equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
 `weighted(_:)` outlines the one verb the rule names (Refine in Prep, Start in
 Backlog, Done in In progress, Answer in any column but Done while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
-verb draws dim.
+verb draws dim. While the Mac says a card is being worked on (`being_worked`,
+`docs/panel-window-contract.md`) In progress names no Done: **Done & close**
+is offered on an ended run, or once the field is `false` (the terminal may
+still be open; a card that never had a session says "Done"). On a live link
+it closes a terminal, so it arms and an inline pair confirms; on an ended run
+it is one press. A Mac too old to
+send the field changes nothing. By hand, Done stays in the column menu. A
+swipe never offers it.
 
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
 already serves (the `conversation` read), oldest first with the newest at
@@ -1518,6 +1531,17 @@ no receipts, no widget: a held picture is not evidence. The tab roots draw
 `FleetAge`'s clock — whenever the Mac is not answering and something has
 been decoded, beside `StaleBanner` and `ReconnectBar`, never in their place.
 Pinned by `test_phone_held_picture.py` and `HeldPictureTests.swift`.
+**And never goes back to an older one** (22 Dec 2026, `PictureOrder.swift`).
+Pictures overtake each other (a push passes a check-in still being read), so
+`applyState` compares the Mac's `generated_at`, the short `unchanged` answer's
+included, with the newest it applied. An older push is late. An older check-in
+is late only if something newer landed after it was asked for (`asked:`, which
+both check-in legs capture beside `quotedBoard`); if nothing did, the Mac's
+clock stepped back and the picture is current. A late picture applies nothing
+and keeps every digest, `heldWire` and the resync floor. No time (an older
+Mac), another pairing or an equal time is never late. The held time is kept
+over `stop()` and `start()` and cleared with the pairing. Pinned by
+`test_phone_picture_order.py` and `PictureOrderTests.swift`.
 A board that came as a per-card delta (`docs/transport-contract.md`, *The
 board rides as a per-card delta*) is merged by `BoardCardDelta.merge`
 against `heldWire.board.cards` before `heldWire = decoded` and `snapshot`,
@@ -1756,7 +1780,8 @@ offline line or a fresh relay round trip. Pinned by
 
 Every lock tears the hierarchy down, so the app keeps a small note of where
 the person was (26 Sep 2026): the tab, the Menu section, the profile push,
-the sheet trail and, per rung, the agent page and the text typed into it —
+the sheet trail, the link typed on the Magpie screen and not yet sent
+(`magpieLink`, `""` in an older file) and, per rung, the agent page and the text typed into it —
 an agent reply, a card's touched editors with the revision they were typed
 against (`draftTouched` stops the reseed and `editRevision` is what Save
 quotes, so a card changed since is refused with the Mac's copy, never
@@ -2129,7 +2154,13 @@ record's `createdAt`, which is when its **token** was minted. Left at the
 first tap, a RETRY of a STUCK rebuild older than fifteen minutes closed on
 `tooOldLine` again without sending, while that sentence told the person to
 RETRY. A retried record is its scope's newest, so it goes to the back of the
-QUEUE list and behind any newer press on its scope. The note a screen draws
+QUEUE list and behind any newer press on its scope. **Failed only on later
+evidence** (22 Dec 2026): an accepted press whose effect is absent past
+`effectDeadline` turns `.stuck` only on a picture **asked for after the Mac
+accepted it** (`settled(against:askedAt:)`, both times the phone's). A slow
+relay's picture from before the acceptance proves nothing, and a push, which
+nobody asked for, may confirm a press and never fails one. A queue press
+fails on `queueStillListedLine`, every other on `stuckLine`. The note a screen draws
 (`queueNote(for:)`) is bounded the
 same way: a refusal older than `refusedShown` is not the note, and a
 `.stuck` record wearing a `phoneAuthored` sentence never is — the QUEUE
@@ -2379,7 +2410,11 @@ kind) and how long ago it was asked. A queue with no blocking item draws the
 count alone; a count of 0 or an unknown one draws nothing. The line is one
 `lineLimit(1)` at a lower layout priority than the freshness text, so the card
 stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
-kind. The words of the question, the asker's name, the options and every id
+kind. The line is its own link (`FleetLinks.chiefQueueURL`,
+`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab on its
+Queue side, also when the tab was left on Chat (`PhoneRouter.takeQueue`); the
+rest of the card still opens the waiting agent. The words of the question, the
+asker's name, the options and every id
 never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
 `source`, `at` and `snoozed_until` alone). The phone composes the fields for its own start and
 update only where the board says `live_activity_queue` (absent means false), from
@@ -2655,9 +2690,28 @@ all ones it named at the tap (the wire carries the group alone; a question
 joining while the request is in flight is not covered). A group the Mac
 answered in part closes failed with the Mac's reason, on the questions still
 listed. A Chat card's press is refused while an answer to that question is in
-play. Both verbs stop at `replayWindow` on `tooOldLine`; a "no longer
-waiting" refusal of an item no longer listed closes done; a new press on a
-question removes its failed record, so RETRY cannot send the old pick. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
+play, and it draws its options dimmed with the record's word and no refusal
+(`ChiefQueueSend`, the queue's own reading). Both verbs stop at `replayWindow`
+on `tooOldLine`; a new press on a question removes its failed record, so RETRY
+cannot send the old pick.
+**An answered question stays answered** (22 Dec 2026). The accepted press reads
+"sent — waiting for the Mac to confirm". A queue press refused as "no longer
+waiting" (`queueGoneRefusals`) is what a resend meets when the first reply was
+lost, so it becomes `.accepted`, not a failure: the next picture without the
+item closes it, and one asked for afterwards that still lists it frees it after
+`effectDeadline`. The picture that closed an answer is remembered on the record
+(`Receipt.landedStamp`, the Mac's time; absent reads 0, no hold), and an older
+picture that lists the item reads "answered" with no buttons. A newer picture
+that lists it is the Mac asking again, and it is live. A snooze never holds,
+RETRY clears the stamp, and a Mac clock that steps back while the app is
+running clears every stamp (the held time is memory-only, so a step taken
+while it is closed clears none). The Chat card prints what its own press
+answered only while the question is listed and its record is neither in play
+nor done (`ChiefQueueSend.showsHeldRefusal`), and a ticked card whose record
+fails while the question is still listed offers its options again, with the
+reason. "Nothing in that group can be
+answered together" reads as accepted only on a resend; on a first send nothing
+went out, so it fails at once. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
 start: Queue when anything waits, else Chat. Dismiss stays on the Mac.
 Since 21 Dec 2026 a Blocking or Risky item has a **Snooze** menu made from the
 daemon's choices (`MissionSection.chiefQueueSnoozeChoices`, `[]` from an older
@@ -3110,7 +3164,9 @@ The same day the chips fold into a **"…" menu** once the page has any bubble
 or pending send (`CommRules.showsChips`, byte-pinned with the Mac): a 44pt
 hairline "…" at the dock's left, Needs me and Continue, a divider and *Clear
 chat…* (danger), which asks through a confirmation dialog before `/clear` is
-sent. An empty chat keeps the chip row. The phone has no `/` and `@`
+sent. An empty Lead Agents chat keeps the chip row; the Chief Agent's chat
+has no row, and "/" in his empty box lists his phrases
+(`docs/comm-composer.md`). The phone has no command or `@` file
 completion: the route is loopback-only and off both sealed doors.
 
 ## The Board tab filters beside its search

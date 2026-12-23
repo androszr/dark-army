@@ -153,9 +153,50 @@ def backup_settings(settings_path) -> str:
     return str(backup)
 
 
-def set_up(config_dir) -> tuple:
+#: Claude Code's own two settings Dark Army fills on a folder it looks
+#: after, where nothing is stored: sessions started by hand have Remote
+#: Control on, and Claude may send that account's phone a notification.
+REMOTE_CONTROL_KEY = "remoteControlAtStartup"
+PUSH_NOTIFY_KEY = "agentPushNotifEnabled"
+
+
+def fill_defaults(folder, account=None) -> bool:
+    """Set `REMOTE_CONTROL_KEY` and `PUSH_NOTIFY_KEY` to true in an account
+    folder's `settings.json`, each only where the key is **absent**: a
+    stored value of any kind is the person's. `remote_control: false` on the
+    account leaves the first out. Nothing is written when the file cannot be
+    read, when nothing is missing, or for a folder `refusal` turns away (the
+    main one included). True when it wrote."""
+    if refusal(folder) or not os.path.isdir(str(folder)):
+        return False
+    path = settings_path_for(folder)
+    ok, settings = hooks.read_claude_settings(for_write=True,
+                                              settings_path=path)
+    if not ok:
+        return False
+    keys = [PUSH_NOTIFY_KEY]
+    if not (isinstance(account, dict)
+            and account.get("remote_control") is False):
+        keys.insert(0, REMOTE_CONTROL_KEY)
+    missing = [k for k in keys if k not in settings]
+    if not missing:
+        return False
+    for key in missing:
+        settings[key] = True
+    try:
+        hooks.write_claude_settings(settings, settings_path=path)
+    except OSError:
+        logger.warning("could not write %s", path, exc_info=True)
+        return False
+    logger.info("Set %s in %s", ", ".join(missing), path)
+    return True
+
+
+def set_up(config_dir, account=None) -> tuple:
     """Prepare an account folder: copy first, then the hook groups, our
-    statusLine, the title env key and the session channel. `(ok, words)`.
+    statusLine, the title env key, Claude's two settings (`fill_defaults`,
+    reading the account entry's stored choice) and the session channel.
+    `(ok, words)`.
 
     Stops at the first settings write that cannot be made and says so; a
     channel that could not be registered is reported but is not a failure —
@@ -178,6 +219,7 @@ def set_up(config_dir) -> tuple:
                      "read its usage")
     if not hooks._set_claude_title_env(path):
         return False, "its settings file could not be written"
+    fill_defaults(folder, account)
     ok, detail = channel_install.install_in(folder, force=True)
     if not ok:
         notes.append(f"the session channel is not there yet ({detail})"
@@ -209,8 +251,9 @@ def resync(accounts) -> dict:
     """Keep every **managed** account whose folder exists prepared, at
     launch: a `stale` folder is rewritten (no extra copy — the main
     install's own rule on an ordinary rewrite) and the channel re-registered
-    when its signature moved. Never creates a folder, never touches an
-    unmanaged one. `{id: status}` after."""
+    when its signature moved; Claude's two settings are filled where absent
+    (`fill_defaults`), whatever the state. Never creates a folder, never
+    touches an unmanaged one. `{id: status}` after."""
     out = {}
     for acc in accounts or []:
         if not isinstance(acc, dict) or acc.get("managed") is not True:
@@ -227,6 +270,7 @@ def resync(accounts) -> dict:
                 statusline.install_statusline(path)
                 hooks._set_claude_title_env(path)
             state = status(folder)
+        fill_defaults(folder, acc)
         if state in ("current", "foreign_statusline", "stale"):
             ok, detail = channel_install.install_in(folder)
             if not ok:

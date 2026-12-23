@@ -2423,8 +2423,8 @@ class ApiServer:
                   else "lt_800" if n < 800 else "gte_800")
         tracker("comm_message_sent", {"surface": "phone", "target": target,
                                       "chars_bucket": bucket}, source=source)
-        # The Chief Agent's **Status & next** button, matched by its fixed
-        # line (`chief.STATUS_LINE`); the words are never sent. Imported
+        # The Chief Agent's **Status & next** phrase (listed on "/" in his
+        # chat), matched by its fixed line (`chief.STATUS_LINE`); the words are never sent. Imported
         # here, not at the top: `chief` pulls in the channel server.
         from . import chief as chief_mod
         if text == chief_mod.STATUS_LINE:
@@ -5834,7 +5834,9 @@ class ApiServer:
             if not isinstance(value, str) or handler is None:
                 return 400, "application/json", json.dumps(
                     {"error": "unknown action", "action": action}).encode()
-            status, body = await handler(value, surface="phone")
+            extra = ({"send_id": payload.get("send_id")}
+                     if action == "magpie_add" else {})
+            status, body = await handler(value, surface="phone", **extra)
             return status, "application/json", json.dumps(
                 body, allow_nan=False).encode()
         if action == "autopilot_fix":
@@ -9100,7 +9102,9 @@ class ApiServer:
         Query: `session` (required, ≤ 200 chars), `since` (an int in
         ``0..10**9``, default 0), `key` (≤ 64 chars of ``[A-Za-z0-9:_-]``,
         default empty), `agent` (optional, ``conversation.AGENT_ID_RE``:
-        one of the session's helpers, paged from its own journal). A repeated key is 400 in words. An unknown session
+        one of the session's helpers, paged from its own journal), `work`
+        (optional, the work card's revision the caller holds, or 0:
+        ``[0-9a-f]{1,16}``). A repeated key is 400 in words. An unknown session
         is 404 in words; every other page is 200 with the JSON as-is.
         """
         multi = parse_qs(query or "", keep_blank_values=True)
@@ -9132,6 +9136,12 @@ class ApiServer:
             return 400, "application/json", json.dumps(
                 {"error": "agent must be at most 64 letters, digits, "
                           "underscores or hyphens"}).encode()
+        work = params.get("work")
+        if work is not None and not re.fullmatch(r"[0-9a-f]{1,16}", work):
+            return 400, "application/json", json.dumps(
+                {"error": "work must be 1 to 16 lowercase hex digits"}
+            ).encode()
+        extra = {} if work is None else {"work": work}
         handler = getattr(self._daemon, "conversation_page", None)
         if handler is None:
             page = {"available": False,
@@ -9139,7 +9149,7 @@ class ApiServer:
         elif agent:
             page = await handler(session_id, since, key, agent=agent)
         else:
-            page = await handler(session_id, since, key)
+            page = await handler(session_id, since, key, **extra)
         if (isinstance(page, dict)
                 and page.get("available") is False
                 and page.get("reason") == conversation.UNKNOWN_SESSION_REFUSAL):

@@ -1135,11 +1135,12 @@ async def test_the_payload_is_re_cut_on_arrival():
     may be any age — the caps are re-applied here rather than trusted."""
     d = _daemon()
     await _ask(d, question={"text": "q" * 900, "header": "h" * 500,
-                            "options": ["o" * 300, "b", "c", "d", "e"],
+                            "options": ["o" * 600, "b", "c", "d", "e"],
                             "id": "toolu_02"})
     held = d._pending_questions["s1"]
     assert len(held["text"]) == ss.MAX_QUESTION_CHARS
     assert len(held["options"][0]) == ss.MAX_OPTION_CHARS
+    assert len(held["header"]) == ss.MAX_HEADER_CHARS
     assert len(held["options"]) == ss.MAX_OPTIONS
 
 

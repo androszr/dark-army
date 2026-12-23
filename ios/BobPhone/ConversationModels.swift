@@ -63,9 +63,11 @@ struct ConversationPage: Decodable {
     var total: Int = 0
     var more: Bool = false
     var reason: String = ""
+    /// The work card's reading (`WorkInHand`), where this Mac sent one.
+    var work: WorkInHandPayload? = nil
 
     enum CodingKeys: String, CodingKey {
-        case available, provider, key, reset, turns, total, more, reason
+        case available, provider, key, reset, turns, total, more, reason, work
         case nextSeq = "next_seq"
     }
 
@@ -94,6 +96,7 @@ struct ConversationPage: Decodable {
         total = c.value(.total, 0)
         more = c.value(.more, false)
         reason = c.value(.reason, "")
+        work = try? c.decodeIfPresent(WorkInHandPayload.self, forKey: .work)
     }
 }
 
@@ -183,10 +186,13 @@ enum ConversationSubject {
     /// The `conversation` read's query for a watched key. `agent` rides
     /// only for a helper, so a session's query is byte-for-byte what it
     /// always was.
-    static func query(key: String, since: Int, cursorKey: String) -> String {
+    /// `work` is the work card's revision held, or "0"; "" asks for none,
+    /// and a helper's page has no card.
+    static func query(key: String, since: Int, cursorKey: String,
+                      work: String = "") -> String {
         let (session, agent) = split(key)
         var q = "session=\(session)&since=\(since)&key=\(cursorKey)"
-        if !agent.isEmpty { q += "&agent=\(agent)" }
+        if !agent.isEmpty { q += "&agent=\(agent)" } else if !work.isEmpty { q += "&work=\(work)" }
         return q
     }
 }

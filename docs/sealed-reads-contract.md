@@ -144,6 +144,8 @@ by `test_conversation.py`.
 
 **`agent`** (1–64 `[A-Za-z0-9_-]`, else 400) pages that Claude session's own `subagents/agent-<id>.jsonl`, sidechain lines kept; a missing file or a non-Claude session is `available: false` in words. `subagent_conversation_supported` absent decodes false: no helper tabs.
 
+**`work`** (1–16 lowercase hex, else 400; `0` holds nothing) asks for the work card's `work: {rev, at, body}` (`docs/comm-composer.md`, *Work in hand*); not passed with `agent`.
+
 ## `done` is the tenth sealed read
 
 **`done` is the tenth sealed read**, `log`'s sibling and `log`'s rule:
@@ -179,7 +181,8 @@ refuse a Clear Done because somebody retitled a finished card. Each
 `done_scopes` entry's `token` is a membership token of the same kind, for one
 project.
 `done_view_token` is what a *held* copy can go stale against: membership,
-any revised column, a review and merge work (`_done_view_now`). `BoardStore.done_tokens()` reads both
+any revised column, a review, merge work and a Done card's `lead_label`
+(`_done_view_now`). `BoardStore.done_tokens()` reads both
 under one lock, so they can never disagree about which cards exist.
 
 ## `bearings` is a sealed read

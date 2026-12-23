@@ -192,8 +192,8 @@ def normalise(raw, home) -> list:
         cleaned = {"id": acc_id, "label": label, "config_dir": real,
                    "managed": bool(entry.get("managed") is True)}
         # `remote_control` is carried only when it was stored as a bool: an
-        # absent key means the default (`remote_control_for`), so a list
-        # written before the key existed reads exactly as it did.
+        # absent key means the default (`remote_control_for`: on), so a
+        # list written before the key existed gets the default.
         if isinstance(entry.get("remote_control"), bool):
             cleaned["remote_control"] = entry["remote_control"]
         out.append(cleaned)
@@ -641,23 +641,19 @@ def least_used(accounts: Iterable[Mapping], readings: Mapping, *,
     return None, "every account is at its limit"
 
 
-def remote_control_for(account: Optional[Mapping],
-                       accounts: Iterable[Mapping]) -> bool:
+def remote_control_for(account: Optional[Mapping]) -> bool:
     """Whether a Claude session launched on `account` starts with Remote
     Control on (`dispatch.remote_control_argv`). The account's own
-    `remote_control` when stored; otherwise on for the **second** Claude
-    account — the first registered one, Main being the first — and off for
-    every other. Main is always off: its launches stay byte-equal."""
+    `remote_control` when stored; otherwise on, for Main and for every
+    registered account. `other`, no id and anything that is not an account
+    are off."""
     if not isinstance(account, Mapping):
         return False
     acc_id = str(account.get("id") or "")
-    if not acc_id or acc_id in (MAIN_ID, OTHER_ID):
+    if not acc_id or acc_id == OTHER_ID:
         return False
     stored = account.get("remote_control")
-    if isinstance(stored, bool):
-        return stored
-    registered = [a for a in accounts if isinstance(a, Mapping)]
-    return bool(registered) and str(registered[0].get("id") or "") == acc_id
+    return stored if isinstance(stored, bool) else True
 
 
 def card_line(label) -> str:

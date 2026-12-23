@@ -235,18 +235,18 @@ rather than made for you.
 <img src="docs/images/showcase/walk-away-from-the-desk.png" alt="Walk away from the desk: three iPhone screens above the floating tab bar: Fleet with every agent on its own tile, Board with the cards, and an agent's card journey from idea to done." width="880">
 
 Pair once: Settings → **Devices** → *Pair a device…*, and scan the QR code with
-the phone. The app asks for Face ID on every open and has five tabs:
-Dashboard (what needs you now, the live fleet, Lead Agents, limits and the
-pipeline, with the full Needs you list one press away), Fleet, Board, Comm and
-a Menu, on a floating bar along the bottom that carries the Needs you count
-on Dashboard. Fleet shows each agent as a card tile with one state mark, the
+the phone. The app asks for Face ID on every open and has four tabs:
+Dashboard, which it opens on (what needs you now, limits and the Map, with the
+full Needs you list one press away), Chief Agent, Board and a Menu, on a
+floating bar along the bottom that carries the Needs you count on Chief Agent.
+Fleet, in the Menu, shows each agent as a card tile with one state mark, the
 same as the Mac's. Each card line on the Board carries its next step (Refine
 in Prep, Start in Backlog) as a button, the Board's FILTER and badges match
 the Mac's, and the Board also shows what is live after a deploy. A card opens
 on fixed tabs (Summary, Work, Plan, Messages, Edit), an agent reopens on the
 page you last left it on, its Main opens on what it needs from you and how
-far its card has come, and Comm pages through Lead Agents' terminals
-with a swipe. The Menu holds the Autopilot page, History and a read-only
+far its card has come, and Comm, in the Menu, pages through Lead
+Agents' terminals with a swipe. The Menu holds the Autopilot page, History and a read-only
 Flags list. Long-press a project chip to hide that
 project on the phone and the Mac alike. A Lock Screen card shows the agent at
 the top of Needs you, and the home-screen widget carries the dashboard: the
