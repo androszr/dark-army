@@ -1,0 +1,17 @@
+{
+  "findings": [
+    {
+      "rule": "python-listens-to-every-network",
+      "path": "host/dark_army_daemon/api_server.py",
+      "line": "self._lan_server = await asyncio.start_server(",
+      "reason": "The phone's home-network door: off by default and sealed frames only (docs/transport-contract.md)."
+    },
+    {
+      "rule": "python-shell-command-built-from-text",
+      "path": "host/dark_army_menubar/statusline.py",
+      "line": "done = subprocess.run(",
+      "reason": "Runs the status line command the person had configured before Dark Army; it is their own command."
+    }
+  ],
+  "partly_read": []
+}

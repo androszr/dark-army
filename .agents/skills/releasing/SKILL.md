@@ -110,6 +110,13 @@ git checkout main && git pull --ff-only
 git status --porcelain   # must print nothing
 ```
 
+**Then the security scan, before anything is tagged** (`docs/security-scan.md`).
+It must exit 0; `build.sh` scans the tag again in step 6, but by then the tag is
+public:
+```bash
+host/.venv/bin/python tools/semgrep_gate.py scan   # first line: clean
+```
+
 **5. Tag and push** — tag on `main` HEAD, then push it:
 ```bash
 git tag -a vX.Y.Z -m "Dark Army vX.Y.Z — <one-line summary>"
@@ -207,6 +214,8 @@ which is the point — nothing stale ships.
 |---|---|---|
 | 1–2 | `git pull --ff-only` stops because local `main` has diverged | Stop. Show the person `git log --oneline origin/main..main`. Those commits reach GitHub through a pull request first. Never reset `main` to get past it. |
 | 4 | `git status --porcelain` prints lines | Commit what belongs in the release through a pull request (steps 1–2), or set it aside with `git stash -u`, then check again. Build output (`host/dist/`, `host/build/`, `panel/.build`) never shows here, so a line that does is real work. |
+| 4 | The security scan prints `findings` (exit 4) | Fix it through a pull request (steps 1–2), or, where it is meant, add an entry with a reason to `tools/semgrep/accepted.json` the same way. Then scan again. |
+| 4 | The security scan says not scanned (exit 3) | `not_installed` or `wrong_version`: `host/.venv/bin/python tools/semgrep_gate.py install`. Otherwise read its details and say what failed. Never pass a flag to release unscanned. |
 | 5 | `git tag` says the tag already exists | The number is taken. Pick the next one (step 3). Never move or delete a tag that was pushed. |
 | 5 | `git push origin vX.Y.Z` is rejected | `git remote -v` must show `github.com/androszr/dark-army` as `origin`, and your Git credentials must be able to push there. Step 6 fetches the tag from GitHub, so nothing can be built until the push succeeds. |
 | 6 | *panel build failed* or *no Swift toolchain* | Install or select Xcode (`xcode-select -p`) and rerun the build. |

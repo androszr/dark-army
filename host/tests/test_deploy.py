@@ -234,6 +234,14 @@ def test_the_deploy_runs_every_ci_suite_whole_before_its_first_step():
     assert "every suite the project" in deploy_section and "whole" in deploy_section
 
 
+def test_the_deploy_scans_for_security_mistakes_before_the_push():
+    words = deploys.FULL_SUITE
+    assert "host/.venv/bin/python tools/semgrep_gate.py scan" in words
+    assert "exit 4 is a BLOCK" in words
+    assert "exit 3 does not stop the push" in words
+    assert "NOT SCANNED line is repeated word for word in the STEP push line" in words
+
+
 def test_the_deploy_archives_the_phone_app_before_the_push():
     words = deploys.FULL_SUITE
     assert ("python3 tools/suite_lock.py --timeout 1800 --label phone-archive "
