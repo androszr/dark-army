@@ -46,30 +46,22 @@ enum Cast {
 
     private static var portraits: [String: UIImage?] = [:]
 
-    /// The portraits folder inside the app bundle.
+    /// The still photograph for one slug, loaded once — `nil` where the
+    /// tree has none yet. Misses are cached too.
     ///
-    /// `Bundle.main`, **not** `Bundle.module`: the panel is a SwiftPM target
+    /// The folder is `FaceFile`'s: `portraits`, or `brand` for the Chief
+    /// Agent and Lead Agents. `Bundle.main`, **not** `Bundle.module`: the panel is a SwiftPM target
     /// with generated resource accessors and this is an Xcode app target with a
     /// blue-folder reference. Copying the panel's line verbatim compiles and
     /// then finds nothing at runtime — every face silently blank.
-    private static var portraitDirectory: URL? {
-        Bundle.main.url(forResource: "portraits", withExtension: nil)
-    }
-
-    /// The still photograph for one slug, loaded once — `nil` where the
-    /// tree has none yet. Misses are cached too.
     static func portrait(_ slug: String) -> UIImage? {
         let key = slug.lowercased()
         if let hit = portraits[key] { return hit }
-        // The Chief Agent's and Lead Agents' portraits live in the brand
-        // folder, outside the cast tree (`tools/chief_portrait_bake.py`).
-        let brand = Bundle.main.url(forResource: "brand", withExtension: nil)
-        let path = key == "chief"
-            ? brand?.appendingPathComponent("chief-agent.png").path
-            : leadFaces.contains(key)
-                ? brand?.appendingPathComponent("lead-\(key).png").path
-                : portraitDirectory?.appendingPathComponent("\(key).png").path
-        let image = path.flatMap { UIImage(contentsOfFile: $0) }
+        let url = FaceFile.place(for: key).flatMap { place in
+            Bundle.main.url(forResource: place.folder, withExtension: nil)?
+                .appendingPathComponent(place.file)
+        }
+        let image = url.flatMap { UIImage(contentsOfFile: $0.path) }
         portraits[key] = image
         return image
     }
@@ -102,6 +94,10 @@ enum Cast {
     /// so `Cipher-ab12` wears Cipher, not a hash of the whole string.
     /// Byte-equal to the panel's, pinned by `test_goal_thread_phone.py`.
     static func character(forNickname nickname: String) -> String {
+        // The Chief Agent and Lead Agents wear their own faces
+        // (`identity.CHIEF_FACE`, `identity.LEAD_FACES`), never a hashed one.
+        let whole = nickname.lowercased()
+        if whole == "chief" || leadFaces.contains(whole) { return whole }
         let stem = nickname.split(separator: "-").first.map(String.init) ?? nickname
         if let match = names.first(where: {
             $0.caseInsensitiveCompare(stem) == .orderedSame

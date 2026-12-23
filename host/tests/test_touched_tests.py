@@ -402,3 +402,115 @@ def test_the_picker_is_stdlib_only_and_parses_as_python_39():
             continue
         for name in names:
             assert name.split(".")[0] in sys.stdlib_module_names, name
+
+
+# --- files that say the changed piece's name ---------------------------------
+
+_MODULE = """\
+GRACE_SECONDS = 5
+
+
+def _handoff_card(x):
+    return x
+
+
+def open_door(x):
+    return _handoff_card(x)
+
+
+def quiet():
+    return 1
+
+
+def __getattr__(name):
+    return name
+"""
+
+
+def _commit(repo: Path, scratch: Path) -> None:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "named")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+
+
+def _named_tree(tree, module: str, says: "dict[str, str]"):
+    """`dark_army_daemon/<module>.py` holding `_MODULE`, and tests that only
+    say a name in it, never the module."""
+    repo, scratch = tree
+    _write(repo, f"host/dark_army_daemon/{module}.py", _MODULE)
+    for name, word in says.items():
+        _write(repo, f"host/tests/{name}", f"def test_x(d):\n    d.{word}(1)\n")
+    if module == "broad":
+        _write(repo, "host/tests/test_broad.py", "from dark_army_daemon import broad\n")
+    _commit(repo, scratch)
+    return repo, scratch
+
+
+def _change_module(repo: Path, module: str, old: str, new: str) -> None:
+    path = repo / f"host/dark_army_daemon/{module}.py"
+    path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+
+_SAYS = {"test_says_handoff.py": "_handoff_card", "test_says_door.py": "open_door",
+         "test_says_grace.py": "GRACE_SECONDS", "test_says_quiet.py": "quiet",
+         "test_says_dunder.py": "__getattr__"}
+
+
+def test_a_wide_module_picks_the_tests_named_for_its_changed_function(tree):
+    repo, scratch = _named_tree(tree, "broad", _SAYS)
+    _change_module(repo, "broad", "    return x\n", "    return x + 1\n")
+    lines = _pick(repo, scratch)
+    # The function and its direct caller, and nothing else in the file.
+    assert _picked(lines) == {"tests/test_broad.py", "tests/test_says_handoff.py",
+                              "tests/test_says_door.py"}, lines
+    (why,) = [l for l in lines if l.startswith("why: ") and "broad.py" in l]
+    assert "2 file(s)" in why, why
+
+
+def test_a_changed_constant_is_picked_by_name(tree):
+    repo, scratch = _named_tree(tree, "broad", _SAYS)
+    _change_module(repo, "broad", "GRACE_SECONDS = 5", "GRACE_SECONDS = 9")
+    assert _picked(_pick(repo, scratch)) == {"tests/test_broad.py", "tests/test_says_grace.py"}
+
+
+def test_a_narrow_module_picks_the_named_tests_too(tree):
+    repo, scratch = _named_tree(tree, "small", _SAYS)
+    _change_module(repo, "small", "    return 1\n", "    return 2\n")
+    picked = _picked(_pick(repo, scratch))
+    assert "tests/test_says_quiet.py" in picked and "tests/test_small.py" in picked
+    assert "tests/test_says_handoff.py" not in picked
+
+
+def test_a_function_deleted_from_a_module_is_still_named(tree):
+    repo, scratch = _named_tree(tree, "small", _SAYS)
+    _change_module(repo, "small", "def quiet():\n    return 1\n\n\n", "")
+    assert "tests/test_says_quiet.py" in _picked(_pick(repo, scratch))
+
+
+def test_a_dunder_name_is_skipped_for_named_picks(tree):
+    repo, scratch = _named_tree(tree, "small", _SAYS)
+    _change_module(repo, "small", "    return name\n", "    return name * 2\n")
+    assert "tests/test_says_dunder.py" not in _picked(_pick(repo, scratch))
+
+
+@pytest.mark.parametrize("count, added", [(8, True), (9, False)])
+def test_a_named_pick_is_only_made_up_to_eight_files(tree, count, added):
+    says = {f"test_says{n}.py": "quiet" for n in range(count)}
+    repo, scratch = _named_tree(tree, "small", says)
+    _change_module(repo, "small", "    return 1\n", "    return 2\n")
+    picked = _picked(_pick(repo, scratch))
+    assert ({f"tests/{n}" for n in says} <= picked) is added, picked
+    assert any(f"tests/{n}" in picked for n in says) is added
+
+
+def test_a_name_never_narrows_a_full_answer_for_a_named_module(tree):
+    """`mixin` is wide and nothing of its own reaches it, whatever a test says."""
+    repo, scratch = _named_tree(tree, "mixin", _SAYS)
+    _change_module(repo, "mixin", "    return 1\n", "    return 2\n")
+    _full(_pick(repo, scratch))
+
+
+def test_a_named_module_that_does_not_parse_answers_full(tree):
+    repo, scratch = _named_tree(tree, "small", _SAYS)
+    _change_module(repo, "small", "def quiet():", "def quiet(:")
+    assert "SyntaxError" in _full(_pick(repo, scratch))

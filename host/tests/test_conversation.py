@@ -700,6 +700,9 @@ async def test_the_source_is_resolved_per_provider(tmp_path, monkeypatch):
         def _chat_card_context(self, sid=""):
             return None
 
+        def _chat_namer(self, sid, fresh):
+            return None
+
         def __init__(self):
             self._conversations = ConversationReader()
             self._session_states = {
@@ -1444,7 +1447,7 @@ def test_the_mac_chat_draws_the_persons_pictures():
     assert "CommSentFiles.merged(bubble.files, sent.pictures)" in pane
     assert "CommSentFiles(files: files, alignment: .trailing," in pane
     rules = (ROOT / "panel/Sources/BobPanel/CommChat.swift").read_text()
-    assert "ts: turn.ts, lastSeq: turn.seq, files: turn.files))" in rules
+    assert "ts: turn.ts, lastSeq: turn.seq, files: turn.files," in rules
 
 
 def test_the_mac_chat_draws_sent_files_and_the_phone_tolerates_them():

@@ -21,8 +21,9 @@ final class NotificationService: UNNotificationServiceExtension {
         bestAttempt = content
         let slug = (original.userInfo["face"] as? String) ?? ""
         guard
-            let directory = Bundle.main.url(forResource: "portraits", withExtension: nil),
-            let file = NotificationFace.portraitURL(portraitsDirectory: directory, slug: slug)
+            let place = FaceFile.place(for: slug),
+            let directory = Bundle.main.url(forResource: place.folder, withExtension: nil),
+            let file = NotificationFace.portraitURL(directory: directory, slug: slug)
         else {
             finish(original)
             return

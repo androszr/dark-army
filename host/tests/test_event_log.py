@@ -12,6 +12,8 @@ import json
 import os
 import time
 
+import pytest
+
 from dark_army_daemon import event_log
 from dark_army_daemon.event_log import (
     EventLog, FORBIDDEN_KEYS, KINDS, MAX_ENTRIES, PRUNE_SLACK, PUBLISHED_KEYS,
@@ -59,7 +61,7 @@ def test_every_kind_has_a_sentence_case_here():
         "chief_briefing_sent", "chief_card_started", "chief_card_reviewed",
         "chief_card_done", "chief_delegated", "handoff_action",
             "chief_card_cancelled",
-        "mission_tab_opened",
+        "mission_tab_opened", "app_rebuilt",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
@@ -609,3 +611,11 @@ def test_goal_thread_refused_sentence_names_the_goal_and_holds_no_text():
             "over its hourly limit")
     assert sentence("goal_thread_refused", title="Goal: X",
                     detail={"poster": "pilot"}).startswith("The pilot's post")
+
+
+@pytest.mark.parametrize("by,words", [
+    ("chief", "the Chief Agent's decision"), ("person_word", "on your word"),
+    ("person", "you pressed it")])
+def test_the_rebuild_line_says_whose_decision_it_was(by, words):
+    assert sentence("app_rebuilt", detail={"decided_by": by, "cards": 1}) \
+        == f"Dark Army was rebuilt and restarted: {words}"

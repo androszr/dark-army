@@ -58,24 +58,9 @@ unresolved findings, and nothing else from the reviewers' prose.
 
 If the opening prompt carries a line starting `Partner: on`, add `partner: on`
 to the packet; otherwise `partner: off`. If it carries a line starting
-`Speed-up: on`, add `speed_up: on` too (*Splitting a sped-up card*, below).
-
-### Splitting a sped-up card
-
-Only under `Speed-up: on` (`docs/speed-up.md`), when the plan's `## Files to
-change` splits its `## Steps` into groups with **disjoint** files. The split
-is this session's (a sub-agent cannot spawn sub-agents).
-
-1. Name up to `3` parts: step numbers and files.
-2. Spawn that many `bc-implementer` agents **in one message**, each with
-   `isolation: "worktree"`, the packet plus `parts:`, each told to build
-   only the steps its `parts:` names; they run no gate,
-   verifier or reviewer and report the files they touched.
-3. Bring the parts back **one at a time** (`git -C <agent worktree> diff
-   <base> | git apply --3way`); a part that does not apply cleanly is re-done
-   serially by one `bc-implementer`. Remove each agent worktree after.
-4. The gates and Phase 6f onward then run exactly as today, once, serially.
-   The Workflow tool is not used.
+`Speed-up: on`, add `speed_up: on` too, and read
+`references/implement-speed-up.md` before spawning: it says when to split the
+build into parts.
 
 ### Phase 6.5: the run budget and the question
 
@@ -99,7 +84,7 @@ implement` run, verify cycles, audit iterations and `BLOCK` repairs counted
 together. "Max 2 verify cycles" and "Max 3 iterations" stay as written; the six
 sit above them.
 
-When the implementer reports `partial` with a spent gate budget, **or** a seventh dispatch would be needed, **stop and ask the person**: the question, its three options and its routes are `references/implement-questions.md`. Never continue past a spent budget on your own, and never relabel a retry as a new phase to escape the count.
+When the implementer reports `partial` with a spent gate budget and no confirming run left (`gate.sh`: one, for a fix already written; it was red or refused, or no fix is written), **or** a seventh dispatch would be needed, **stop and ask the person**: the question, its three options and its routes are `references/implement-questions.md`. Never continue past a spent budget on your own, and never relabel a retry as a new phase to escape the count.
 
 ### Reporting each step
 

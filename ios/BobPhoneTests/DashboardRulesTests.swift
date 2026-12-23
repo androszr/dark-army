@@ -39,6 +39,15 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertNotNil(UIImage(systemName: ChiefAgent.tabSymbol))
     }
 
+    func testBacklogSaysHowManyOfItsCardsAreQueued() {
+        let note = { (queued: Int) in
+            DashboardRules.stages(counts: ["backlog": 9], working: 0, queued: queued)
+                .first { $0.column == "backlog" }?.note
+        }
+        XCTAssertEqual(note(8), "planned, 8 of them queued")
+        XCTAssertEqual(note(0), "planned, ready to START")
+    }
+
     func testThePipelineSaysWhyInProgressIsEmpty() {
         let idle = DashboardRules.stages(counts: ["backlog": 2], working: 0)
         let inProgress = idle.first { $0.column == "in_progress" }

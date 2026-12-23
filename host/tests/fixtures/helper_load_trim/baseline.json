@@ -1319,7 +1319,9 @@
    "why": "card-worktree fallback: one clause added, the step is otherwise unchanged, 15 Dec 2026"
   },
   "1f97894298a7": {
-   "home": ".claude/skills/buildidea/references/implement-questions.md"
+   "home": ".claude/skills/buildidea/references/implement-questions.md",
+   "anchor": "When the implementer reports `partial` with a spent gate budget (three attempts on one gate, or the same test red on two consecutive attempts — its `LEDGER:` line says which)",
+   "why": "the question is now asked only when the one confirming run was red or refused"
   },
   "e9d290e6145b": {
    "home": ".claude/skills/buildidea/references/implement-questions.md"
@@ -1531,6 +1533,16 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "- Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: boot first (`xcrun simctl bootstatus '<iPhone>' -b`; leave it booted), then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test",
    "why": "Rewritten so the phone is built once per code through gate.sh run, in the suite lock; why the simulator is booted first stays in docs/machine-load.md, The phone's simulator tests."
+  },
+  "f9cb7a33baa3": {
+   "home": "CLAUDE.md",
+   "anchor": "A path no pattern maps, a surface the map does not know, an empty scope, conflicting instructions or a boundary discovered mid-work all select the **fallback**: every subject document.",
+   "why": "common.md repeated CLAUDE.md's What to read, which every load already holds"
+  },
+  "f5fdb7654b6c": {
+   "home": "CLAUDE.md",
+   "anchor": "Every full-file read is **bounded**: record the path, digest and ranges read and reread only what is missing;",
+   "why": "the bounded-read rule is CLAUDE.md's, which every load already holds"
   }
  }
 }

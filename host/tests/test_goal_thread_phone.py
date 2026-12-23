@@ -284,6 +284,8 @@ def test_the_cast_nickname_rule_is_written_exactly_as_the_panels():
     panel = squashed(block(read(PANEL_CAST), start))
     phone = squashed(block(read(PHONE_CAST), start))
     assert panel == phone
+    # Staff answer before the roster, or a name is hashed to a stranger.
+    assert panel.index("leadFaces.contains(") < panel.index("names.first")
     assert panel != squashed(block(
         read(PHONE_CAST).replace("&*", "*"), start))
 

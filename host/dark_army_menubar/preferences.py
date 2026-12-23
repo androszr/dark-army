@@ -92,6 +92,10 @@ DEFAULTS = {
     # waits for the reset the harness itself named, and it gives up after a
     # few tries — the session then waits for its person as it always did.
     "limit_resume": True,
+    # The Chief Agent may have Dark Army rebuilt and restarted once meaningful
+    # work is merged (daemon_rebuild.py). On by default: the person said yes;
+    # only they can change it.
+    "chief_rebuilds": True,
     # Learned command facts (repo_facts.py): a spelling that failed "not found"
     # and then a working variant, seen in three separate sessions, is told to
     # new sessions in that project at their start. Only the commands agents
@@ -341,6 +345,10 @@ DEFAULTS = {
     # look). **Off** by default. A panel-only look: the panel reads it off the
     # context push, the daemon never reads it. The key is never renamed.
     "classic_look": False,
+    # *Always dark* for the new look (the New look window's switch): the Mac's
+    # own light mode is ignored. **Off** by default. A panel-only look, the
+    # daemon never reads it. The key is never renamed.
+    "always_dark": False,
     # Whether the panel draws hosted terminals — Comm's Lead Agents and
     # every agent's Terminal tab — as a chat (Settings ▸ General ▸ Hosted
     # terminal ▸ Terminals as a chat) or as the raw terminal. **On** by default. A panel-only look: the pane reads it off the
