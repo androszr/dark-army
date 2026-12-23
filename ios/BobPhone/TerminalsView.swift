@@ -139,6 +139,11 @@ struct TerminalsView: View {
         .navigationDestination(isPresented: $startingTerminal) {
             NewTerminalSheet(client: client, sheets: sheets, activeProject: active)
         }
+        // The second press on the chosen chip: pushed from this page, which
+        // already sits above the Menu.
+        .navigationDestination(item: choice.binding(for: .menu)) { name in
+            ProjectScreen(client: client, name: name)
+        }
     }
 }
 

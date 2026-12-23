@@ -1248,15 +1248,10 @@ verdict and tip in one `record_review_verdict` only when complete. **Gates**:
 a Review & merge SHIP that left a field out (or out of its closed set) arms
 nothing and stops with `REVIEW_RUBRIC_MISSING_NOTE` naming it, the terminal
 left as a STOP leaves it; the next press starts over. A plain Run review
-stores a complete rubric and never gates. **One-way**: a complete one-way
-SHIP closes the helper's terminal and arms no `_review_merge_pending` (so the
-project's line moves on and Review & merge all counts it finished); the card
-then reads `REVIEW_ONE_WAY_LINE`, publishes `review_merge_offered: false`
-with MERGE still offered (Done outlines nothing; the verb the person presses
-is MERGE), and `review_merge_card` refuses `REVIEW_ONE_WAY_REFUSAL` while the
-branch is still the reviewed tip — a moved branch may be reviewed again. The
-snapshot cannot see a moved branch, so `review_merge_offered` stays false
-until Run review refreshes the verdict. **The merge commit**: every merge
+stores a complete rubric and never gates. **One-way**: since 13 Dec 2026 the
+press merges a one-way SHIP as it merges a two-way one (no second MERGE
+press), and a stored one-way SHIP left unmerged (its card reads
+`REVIEW_ONE_WAY_LINE`) is merged at its reviewed tip without a second review. **The merge commit**: every merge
 `_merge_run` builds passes `merges.merge_body(card, branch_tip)` as a second
 `-m` after the unchanged subject: for a verdict given at that tip, the
 Intent and System recap paragraphs, then the trailers `Card`, `Review`,

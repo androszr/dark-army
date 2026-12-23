@@ -169,6 +169,8 @@ struct FleetView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
+    /// The page's headline where this list is a tab's root.
+    var headline: String? = nil
     private var snapshot: Snapshot { client.snapshot }
     /// The `>` line's words (`ListSearch`): a filter over the rows already
     /// held, no request.
@@ -184,6 +186,17 @@ struct FleetView: View {
         // The rows and every fold of them, once per body.
         let fold = makeFold()
         List {
+            if let headline {
+                Text(headline)
+                    .lookFont(.headline)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .listRowInsets(EdgeInsets(top: 0, leading: Look.Size.edge,
+                                              bottom: 6, trailing: Look.Size.edge))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
             if client.refreshing {
                 AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                  spoken: "Checking with the Mac")
@@ -447,7 +460,7 @@ struct FleetView: View {
     }
 
     /// The row's STATE column word and the sentence word, both findable.
-    private static func stateWords(_ category: Category) -> String {
+    static func stateWords(_ category: Category) -> String {
         switch category {
         case .waiting: return "wait waiting needs you"
         case .running: return "run running working"

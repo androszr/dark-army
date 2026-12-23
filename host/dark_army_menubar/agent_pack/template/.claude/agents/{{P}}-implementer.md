@@ -118,7 +118,9 @@ retries are.
 
 **Every gate goes through the helper.** `.claude/skills/buildidea/gate.sh` runs a
 gate, keeps its log under `$SCRATCH`, appends the ledger row, refuses a run
-past the budget (exit 3) and stops on the same ids red twice running (exit 4):
+past the budget (exit 3) and stops on the same ids red twice running (exit 4);
+exit 5 means a file starts Chrome without the keychain flags: add them on the
+line it names and run again:
 
 ```bash
 SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh run <ledger key> <dispatch> -- bash -c '<the table's command>'

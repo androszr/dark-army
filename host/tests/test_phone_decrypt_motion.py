@@ -132,8 +132,10 @@ def test_destinations_and_control_bindings_inventory():
                  "AccessLogView", "MenuView"]:
         assert ".decryptSurface(" in (PHONE / f"{name}.swift").read_text(), name
     app = (PHONE / "BobPhoneApp.swift").read_text()
-    for tab in ["chief", "dashboard", "board", "menu"]:
-        assert f"selectedTab == .{tab} && sheets.top == nil" in app
+    # One page builder serves the four roots and the Menu pushed on one;
+    # Search has its own stack.
+    for tab in ["tab", ".search"]:
+        assert f"selectedTab == {tab} && sheets.top == nil" in app
     for name in ["CatchUpView", "OutcomeScreens", "ProfileView",
                  "AgentReportView", "LifecycleReportView", "KnowledgeView"]:
         text = (PHONE / f"{name}.swift").read_text()

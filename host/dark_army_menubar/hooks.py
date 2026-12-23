@@ -393,47 +393,46 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             return ""
 
 
-    # Lead Agents' brief rides `--agents` once, at spawn, and nothing
-    # re-reads it: a terminal opened before the brief changed keeps answering
-    # from the old one across /clear and /compact (5 Dec 2026 - a brief that
-    # gained the after-work Next question never reached a Lead Agents
-    # started five days earlier). So when the standing session restarts its
-    # context - any SessionStart but the first - the brief as it stands on
-    # disk is printed into it. Matched by the CLI's own `agent_type` (the
-    # `--agent` name, `mission.AGENT_NAME`), found by walking up from the
-    # hook's cwd (Lead Agents may have cd'd into host/), never into or
-    # past the home folder, and capped at `mission.MAX_BRIEF_BYTES`.
+    # A standing chat's brief rides `--agents` once, at spawn, so a compact or
+    # a resume keeps the old one in view. Point it at the file on disk in one
+    # short line: the whole brief (~32 KB) was cut by the CLI to a 2 KB
+    # preview that held none of it. A clear needs nothing here: Dark Army
+    # replaces a chat on old rules. Matched by the CLI's own `agent_type` (the
+    # `--agent` name), found by walking up from the hook's cwd (a Lead may
+    # have cd'd into host/), never into or past the home folder.
     MISSION_AGENT = "mission-control"
     MISSION_BRIEF_RELPATH = os.path.join("docs", "mission-control-brief.md")
-    MISSION_BRIEF_MAX_BYTES = 32768
-    MISSION_BRIEF_LEAD = (
-        "Dark Army's Lead Agents brief, as it stands on disk now. Where "
-        "it differs from the brief this terminal was started with, this one "
-        "wins - the older brief predates an edit that never reached you:"
+    RULES_BRIEFS = {
+        MISSION_AGENT: MISSION_BRIEF_RELPATH,
+        "chief-agent": os.path.join("docs", "chief-agent-brief.md"),
+    }
+    RULES_POINTER = (
+        "Dark Army: your current rules are in %s. Read that file whole now; "
+        "where it differs from the brief this chat was opened with, it wins."
     )
+    RULES_POINTER_MAX = 400
 
 
     def _mission_brief(hook):
-        """The current brief, led by MISSION_BRIEF_LEAD, for a Lead
-        Agents session restarting its context; '' otherwise. Never raises."""
+        """One line naming the brief on disk, for a standing chat whose context
+        was compacted or resumed; '' otherwise. Never raises."""
         try:
-            if str(_get(hook, "agent_type", "agentType") or "") != MISSION_AGENT:
+            relpath = RULES_BRIEFS.get(
+                str(_get(hook, "agent_type", "agentType") or ""))
+            if not relpath:
                 return ""
-            if str(_get(hook, "source", default="") or "") == "startup":
+            if str(_get(hook, "source", default="") or "") not in (
+                    "compact", "resume"):
                 return ""
             home = os.path.realpath(os.path.expanduser("~"))
             here = os.path.realpath(str(_get(hook, "cwd", default="") or ""))
             for _ in range(8):
                 if not here or here == home or here == os.path.dirname(here):
                     return ""
-                path = os.path.join(here, MISSION_BRIEF_RELPATH)
+                path = os.path.join(here, relpath)
                 if os.path.isfile(path):
-                    with open(path, "rb") as f:
-                        raw = f.read(MISSION_BRIEF_MAX_BYTES + 1)
-                    if not raw.strip() or len(raw) > MISSION_BRIEF_MAX_BYTES:
-                        return ""
-                    return (MISSION_BRIEF_LEAD + "\\n\\n"
-                            + raw.decode("utf-8", "replace"))
+                    line = RULES_POINTER % path
+                    return line if len(line) <= RULES_POINTER_MAX else ""
                 here = os.path.dirname(here)
         except (OSError, ValueError, TypeError):
             return ""
