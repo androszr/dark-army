@@ -652,10 +652,17 @@ async def test_a_briefing_waits_for_the_new_chiefs_opening_turn(world):
         w.mp.setattr(w.d, "_chief_due", lambda state, now: (0.0, "urgent"))
         await w.d._chief_pass(1_800_000_000.0)
         w.edit()
-        await w.clear(tab)
+        w.d._chief_state()["held_notes"] = ["gathered before"]
+        # A look while he is being replaced types nothing at the old chat,
+        # though his terminal is not named for the cleared chat yet.
+        await w.hook("cleared-1", w.term(tab).pid, "clear")
+        await w.d._chief_pass(1_800_000_050.0)
+        assert told == []
+        await w.settle()
         assert w.outcomes() == ["reopened"]
         new_sid = w.entry(tab)["session_id"]
         state = w.d._chief_state()
+        assert state["sid"] == new_sid
         state["held_notes"] = ["a note for him"]
         await w.d._chief_pass(1_800_000_100.0)
         assert told == []
@@ -663,6 +670,7 @@ async def test_a_briefing_waits_for_the_new_chiefs_opening_turn(world):
         await w.d._chief_pass(1_800_000_200.0)
         assert [sid for sid, _ in told] == [new_sid]
         assert "a note for him" in told[0][1]
+        assert "gathered before" in told[0][1]
     finally:
         await _close_all(w.d)
 
