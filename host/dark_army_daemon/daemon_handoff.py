@@ -808,12 +808,15 @@ class HandoffMixin:
             chief=is_chief)
         if not ok:
             return str(detail or "refused")
-        handle, canonical, _label, _digest, minted = spawned
+        handle, canonical, _label, digest, minted = spawned
         # The mission id was minted inside; the episode tracks that one.
         self._handoff_launch_map().pop(new_sid, None)
         ep.new_sid = minted
         self._handoff_launch_map()[minted] = ep
-        return {"handle": handle, "root": canonical, "sid": minted}
+        return {"handle": handle, "root": canonical, "sid": minted,
+                "brief_digest": digest,
+                "rules_digest": self._rules_digest_for(
+                    "chief" if is_chief else "lead", digest, canonical)}
 
     def _handoff_observed_model(self, sid: str) -> str:
         """The model the old session was last observed on (`stats.model` of its
@@ -1003,7 +1006,9 @@ class HandoffMixin:
                 str(spawned.get("handle") or ""), new_sid)
             self._mission = {**dict(self._mission or {}),
                              "handle": spawned.get("handle", ""),
-                             "session_id": new_sid}
+                             "session_id": new_sid,
+                             "brief_digest": spawned.get("brief_digest", ""),
+                             "rules_digest": spawned.get("rules_digest", "")}
         elif ep.kind == "mission_tab":
             tab_id = ep.lineage.split(":", 1)[1]
             self._permission_move(
@@ -1011,7 +1016,8 @@ class HandoffMixin:
                 str(spawned.get("handle") or ""), new_sid)
             self._set_mission_extras([
                 {**e, "handle": spawned.get("handle", ""),
-                 "session_id": new_sid} if e.get("id") == tab_id else e
+                 "session_id": new_sid,
+                 "rules_digest": spawned.get("rules_digest", "")} if e.get("id") == tab_id else e
                 for e in self._mission_extras()])
         if ep.kind in ("mission", "mission_tab"):
             await loop.run_in_executor(None, self._save_mission)

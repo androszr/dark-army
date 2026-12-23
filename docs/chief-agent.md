@@ -70,6 +70,40 @@ that happens below him. He never writes code.
 - **His row name** is `Bob - Ready`, then `[Chief]: ` followed by five
   words. A `BRIEFING` line is never his title.
 
+## New rules at a clear
+
+His brief, agent name, grant and denials are fixed on the command line at
+launch, and `/clear` keeps the process. So every spawn (the account hand-off
+included) records `rules_digest` beside the terminal (`mission.rules_digest`:
+the brief's digest, the agent's name and description, the grant built for
+**no** projects, the denials). Lead and Support Agents are covered the same
+way.
+
+When a `SessionStart` with source `clear` comes from the terminal's own pid
+and the value differs from the files' (an absent one differs; an unreadable
+brief never does), `daemon_rules.RulesMixin` replaces the chat: it opens the
+new one first (`chief.REOPEN_PROMPT` for him, so he says one sentence), waits
+for it to report in, moves the record entry (tab id, name, face, waiting
+lines, card permissions) and only then closes the old terminal. A typed
+prompt, an open question or permission request, the start switch off, a model
+no longer offered, a refused spawn or a silent new chat keeps the old one and
+the next clear tries again. While it runs, nothing is typed at that chat: a
+hand-off, waiting line or briefing waits for the new one's opening turn. A second clear
+while it opens joins the same replacement. A terminal whose close was not
+confirmed is never adopted as Lead Agents' main tab; that memory, and a
+replacement still waiting to report in, are lost if Dark Army restarts. A clear on current rules is
+untouched. `mission_tab_reopened` counts the outcomes.
+
+Until a clear, a Chief Agent on old rules gets `chief.RULES_LINE` in his
+briefing once per daemon run: reread the brief, and tell the person Clear
+completes the change.
+
+This is the replacement `open_mission` already makes for a stale brief, fired
+only by a clear that has happened; it is not an eighth place the daemon acts.
+
+A compact or resume of a Chief or Lead chat gets one line naming the brief on
+disk (`NOTIFY_SCRIPT`, `_mission_brief`).
+
 ## His verbs
 
 Only the Chief Agent may call any of them; the daemon resolves the caller from
@@ -78,8 +112,9 @@ the channel port, never from the message. A fourth,
 person's queue (*The question queue*, below); it types nothing and starts
 nothing, and `AskUserQuestion` is denied to him at launch
 (`chief.DISALLOWED_TOOLS`, `--disallowed-tools` in `_spawn_mission_terminal`,
-the account hand-off included). A Chief Agent session open before an update
-keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him.
+the account hand-off included). A Chief Agent opened before an update picks up
+new channel tools by itself, but not the pop-up denial or his brief until a
+clear replaces him (*New rules at a clear*).
 
 - **`dark_army_start_card`** (`chief_start_request`) is `dispatch_card(card_id)`
   with every guard: the kill switch, the parallel limit, the one-per-project
@@ -191,14 +226,14 @@ keeps its old tool list (no `dark_army_queue_ask`, no pop-up denial); reopen him
   branch, repairs BLOCK and FIX findings and merges on `VERDICT: SHIP`; a
   STOP, a conflict or a failed check stays the person's. The verb stays
   his, but his brief does not press it: by design he hands Review & merge
-  to Lead Agents with `dark_army_delegate`, only on the person's word (their
-  pick on one of his questions, or a numbered step they chose, counts), and reports that hand-off as the
-  normal route, never as a missing tool. **Lead Agents presses it**: the
+  to Lead Agents with `dark_army_delegate` (*He decides on Review & merge*).
+  **Lead Agents presses it**: the
   daemon's gate (`_may_review_merge`) lets Bob and every Lead Agents tab on
   Claude through and refuses Support Agents and every other session (20 Dec
   2026: the gate once let only Bob through, so the hand-off had no hands).
-  Presses on one project wait in its line, one card at a time, exactly as
-  the person's. Diary `chief_card_reviewed`, whoever pressed.
+  Presses on one project wait in its line exactly as the person's: one card
+  at a time, or two unrelated ones reviewed side by side in Dark Army's own
+  checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's
   hand-offs (20 Dec 2026: a delegate asked to close a card had only
@@ -425,7 +460,7 @@ plans and coordinates: it writes the plan (`/buildidea`), files it or
 attaches it (`attach_plan`), presses `start` itself on the person's behalf
 so the build runs as its own card session in its own worktree
 (`dispatch.guard` under `_dispatch_lock`, as the person's Start), answers
-the card's questions and, on the person's word, presses Review & merge. It
+the card's questions and presses Review & merge when it is done. It
 never edits product code in its own tab on Bob's hand-off; its own edits
 there stay board chores, reviews and rule or brief changes. It says "I'll
 start it and follow it through", never that Start is the person's press; a
@@ -464,7 +499,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `decision` | a question parked on the card (`decision_question`, unanswered); the tab answers with `answer` |
 | `waiting` | the card's session waits on a person with neither; the tab answers with `message` |
 | `planned` | a coordinated Prep or Backlog card's plan arrived; the tab presses `start` if its hand-off asked for the build |
-| `finished` | the card moved to Done, not yet merged; the tab presses Review & merge if its hand-off asked for it |
+| `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
 | `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
@@ -691,6 +726,78 @@ any Lead or card session and start, move, close and free nothing.
 
 His brief turns each briefing into a formatted update, needs-you first.
 
+## He decides on Review & merge
+
+The person's standing permission of 22 Dec 2026, for **Review & merge only**:
+whether a finished card is reviewed and merged is the Chief Agent's decision.
+It needs nobody's word. The review is the same review, with the same guards
+and tests, and merges only on `VERDICT: SHIP`. It covers every enrolled
+project and one-way changes too. Push, tag, release, install, delete,
+spending and permission prompts stay the person's.
+
+**Who presses.** The Lead following a card gets the `finished` milestone and
+presses at once. A finished card no Lead follows reaches him in a briefing:
+the `✓ Done` line ends "not merged and no Lead follows it: hand it to a Lead
+for Review & merge, or hold it", and a card that becomes pressable later is
+named once more (`✓ Ready for Review & merge:`). Another card's merge
+withdraws every offer for its length; a card already seen pressable is not
+named again until it leaves Done or its merge state or verdict changes
+(`chief.latch_pressable`, memory only). A running goal's card is Dark Army's
+to merge: its Lead gets no `finished` milestone for it. "Pressable" is one rule,
+`merges.awaits_press`: in Done, Review & merge offered, no merge recorded, no
+STOP, no hand check open (the press would record it as not checked; the Lead
+is told once the person settles it), not a running goal's card. The first look is a baseline, so older
+unmerged cards are not swept up. He does not press it himself.
+
+**Holding.** He may hold a card for a stated reason: order of work, a restart
+about to happen, or the person asked to see it first. A hand-off that holds
+starts `Hold the merge:`, and he tells the person why in one line, never as a
+question.
+
+**What stays the person's.** A STOP, a conflict or a failed check the review
+helper could not repair, and a card they asked to see first. A Lead does not
+press such a card again by itself.
+
+**Whose question it is.** A Lead's closing block that only asks whether to
+merge is his (`chief.merge_owned`, asked first by `chief.question_owner`;
+counted as `why: merge`): an urgent settle line, no queue item. Two readings:
+
+- **The question, its options and the block's own lines** are a closed list.
+  Each clause must be, whole, a way of asking to merge (the card named as
+  "the <up to four words>") or a known statement that nothing is wrong. An
+  unknown word, a second act joined on, a card called unreviewed, unfinished
+  or untested, or bad news keeps it with the person.
+- **The report above** is free prose about finished work, so only strong
+  signs count (`chief._report_stops`): a STOP, HOLD, BLOCK, ITERATE or FIX
+  verdict, a merge or review turned down, declined or negative, a conflict or
+  clashing branches, checks or tests red or not passing, a build that does not
+  compile, a reviewer's doubts, being asked or told to see it first, and "do
+  not merge" or "until you have seen it". A sentence saying a failure was
+  fixed is not one. Ordinary words ("error", "removed", "not pushed") do not
+  count.
+
+A STOP, conflict or failed check recorded on the card the words name (else
+the cards that Lead follows) keeps it with the person too, and a block about
+merging with such news is theirs whatever its marker. A denial that goes on
+to "except" or "but" is not a denial. A Lead's `finished` milestone never goes
+out for a card whose review said STOP.
+
+**His own filing.** A question or a part that asks whether to merge is
+refused (`chief.MERGE_ASK_REFUSAL`), unless the card it names (by `card_id` or
+title) has a STOP, a conflict or a failed check. A ready `merge` needs the person's words
+in `persons_word` (`chief.READY_MERGE_WORD_REFUSAL` without them), checked for
+being there, never stored, logged or sent. A refusal stores nothing.
+
+**The digest.** While he runs, a pressable card leaves *Needs your call* and
+is listed under *Underway* as waiting for him to have it merged. A STOP,
+conflict, failed check, open hand check or filed ready merge stays where it
+was; the chat's work card reads the same way. With him closed the digest reads as before. The Tally is unchanged.
+
+**An open chat.** His brief is fixed at launch, so the rule also travels in
+the briefing head (`chief.MERGE_RULE`, which outranks an older brief), the
+tool texts, the refusals and the Lead's milestones. Closing and opening his
+chat once gives him the whole new brief.
+
 ## He decides on Rebuild & restart
 
 The person's standing decision of 22 Dec 2026: once meaningful work is merged
@@ -815,7 +922,8 @@ the opening prompt and in every `BRIEFING` head (`chief.render`); the brief
 states it. He files a question with `dark_army_queue_ask` (lane `blocking`,
 or `risky` for spending, deleting or publishing, his recommendation first)
 only when the person must decide: a STOP, a conflict or failed check, or a
-question a card or delegate cannot settle. He also files, with `ready`,
+question a card or delegate cannot settle. Whether to merge is not one (*He
+decides on Review & merge*). He also files, with `ready`,
 something the person asked for that is finished and waits on their pick
 (*The question queue*, *Ready items*). He never files next steps or a
 stand-by offer, never asks again about what was answered or handed off, and
@@ -1075,7 +1183,9 @@ call is refused unless he names a `tab`. Without it the result names that
 Lead's questions still open.
 
 **Ready items.** `dark_army_queue_ask` takes `ready` (`design`, `plan`,
-`merge`), `link` and `card_id`. A design needs a link; a plan a card in Prep
+`merge`), `link` and `card_id`; a `merge` is only for a card the person asked
+to see first, with their words in `persons_word` (*He decides on Review &
+merge*). A design needs a link; a plan a card in Prep
 or Backlog with a plan, not queued or running; a merge a Done card with its
 own branch, not merged and with no Review & merge under way. `chief.clean_link`
 allows https with a host (no `%`), no user part, no control character or space,
@@ -1262,8 +1372,8 @@ keys are dropped only by the cap (1000, far above what can be open, and every
 open item's key is refreshed on each pass).
 
 **The paired bot** is refused, on his session and on any session whose
-process runs under his terminal, every sealed action that types into it or
-answers its dialog (`ApiServer.BOT_NEVER_INTO_CHIEF`, and the home
+process runs under his terminal (one being opened to replace him included),
+every sealed action that types into it or answers its dialog (`ApiServer.BOT_NEVER_INTO_CHIEF`, and the home
 terminal stream's keys, `BOT_CHIEF_REFUSAL`): what reaches that terminal
 reads as the person's.
 

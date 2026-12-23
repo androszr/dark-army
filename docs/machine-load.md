@@ -170,6 +170,11 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   baseline replay and `classify` (by id), and CI. A lock that cannot be opened
   at all (a sandbox that refuses `~/.dark-army`) runs the command unlocked with
   a line saying so; the lock is never the reason a run cannot happen.
+- **The landing's whole run.** In Dark Army's own checkout the merge check
+  (`tools/landing_check.py`, `docs/card-worktrees.md`, *The checks*) runs the
+  whole host suite on every merge commit, with `--timeout 900` so the queue's
+  wait and the suites fit the check's 1,800 s. A side-by-side review therefore
+  runs only what its change touches.
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
   else.
@@ -507,3 +512,38 @@ Before the orchestrator writes `ship-delta-paths.txt`, `gate.sh phone` reads
 the tree against the Phase 0 snapshot; an `ios/` file already dirty before the
 run with an unchanged status line reads as the person's and answers skip, which
 CI's phone job still covers.
+
+## One simulator at a time
+
+Two test runs driving one iPhone simulator kill each other. Both gate helpers
+(Dark Army's and the agent pack's) carry one byte-identical block, pinned by
+`test_simulator_lock.py`, that makes such runs take turns.
+
+**Which runs.** A command whose words name a `platform=<OS> Simulator`
+destination. The **device key** is that text: its `id=`, else its `name=`,
+else `unnamed`. Runs on different keys never wait for each other. The lock is
+a `flock` taken by macOS's own `/usr/bin/lockf`, so a killed holder frees the
+device at once, on `simulator-<key>.lock` in `~/.dark-army`
+(`DARK_ARMY_SIMULATOR_LOCK_DIR` overrides it). A waiting run prints
+`simulator lock: waiting for another run on <device>`.
+
+**How to get it.** `gate.sh run` does it itself; a command run by hand or by a
+verifier goes through `gate.sh simulator -- <command>`, a plain pass-through
+when no simulator is named, needing no `SCRATCH`.
+
+**The order: the test line first, then the iPhone.** In Dark Army's checkout
+the command is `suite_lock.py --label phone -- gate.sh simulator -- ...`, so a
+run still standing in line holds no iPhone. It also keeps the line's repeat on
+another iPhone right: the verb reads the new name and takes that lock.
+
+**The waits.** 1800 s outside the test line; 120 s inside it, because
+everybody stands behind a run that has its turn and the line ends one doing
+nothing for 300 s. `DARK_ARMY_SIMULATOR_LOCK_TIMEOUT` overrides both. A wait
+that runs out exits 75 and nothing ran; under `gate.sh run` it prints
+`LOCK TIMEOUT` and is not an attempt.
+
+**Never the reason a run cannot happen.** With no `lockf`, or a lock folder
+that cannot be written, the run goes unlocked and says `unavailable`. A run
+that already holds a device does not wait on itself. One limit: the same
+device named once by `name=` and once by `id=` takes two locks. The
+machine-wide suite lock (*One suite at a time*) is unchanged.

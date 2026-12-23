@@ -169,6 +169,9 @@ def _report(marker, words):
     (chief.ASK_MARKER, "Renew it and push?", True, "person"),
     (chief.ASK_MARKER, "Blue or red?", True, "person"),
     (chief.LEGACY_ASK_MARKER, "Renew the permission?", True, "chief"),
+    # Whether to merge is the Chief Agent's, marked or not; a STOP is not.
+    (chief.ASK_MARKER, "Should I merge the lamp card?", False, "chief"),
+    (chief.ASK_MARKER, "Review said STOP. Should I merge it?", False, "person"),
 ])
 def test_whose_question_it_is(marker, words, refused, want):
     assert chief.question_owner(_report(marker, words), refused) == want

@@ -10,7 +10,8 @@ import SwiftUI
 struct ProcessCensus: Decodable, Equatable {
     struct Share: Decodable, Equatable {
         var cpu: Double? = nil
-        var ramMb = 0
+        /// Nil is unknown: the Mac did not say how much memory is used.
+        var ramMb: Int? = nil
         var gpu: Double? = nil
 
         enum CodingKeys: String, CodingKey {
@@ -18,7 +19,7 @@ struct ProcessCensus: Decodable, Equatable {
             case ramMb = "ram_mb"
         }
 
-        init(cpu: Double? = nil, ramMb: Int = 0, gpu: Double? = nil) {
+        init(cpu: Double? = nil, ramMb: Int? = nil, gpu: Double? = nil) {
             self.cpu = cpu
             self.ramMb = ramMb
             self.gpu = gpu
@@ -27,7 +28,7 @@ struct ProcessCensus: Decodable, Equatable {
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             cpu = c.maybe(.cpu)
-            ramMb = c.value(.ramMb, 0)
+            ramMb = c.maybe(.ramMb)
             gpu = c.maybe(.gpu)
         }
     }
@@ -255,8 +256,9 @@ enum ProcessCensusRules {
         return String(format: "%.1f%%", pct)
     }
 
-    /// "18.0 GB" / "840 MB" / "<1 MB".
-    static func ramText(_ mb: Int) -> String {
+    /// "18.0 GB" / "840 MB" / "<1 MB" / "—".
+    static func ramText(_ mb: Int?) -> String {
+        guard let mb else { return "—" }
         if mb >= 1024 { return String(format: "%.1f GB", Double(mb) / 1024) }
         return mb < 1 ? "<1 MB" : "\(mb) MB"
     }
@@ -273,6 +275,47 @@ enum ProcessCensusRules {
     static func fraction(_ part: Double, of whole: Double) -> Double {
         guard whole > 0 else { return 0 }
         return min(1, max(0, part / whole))
+    }
+
+    /// The memory meter's words and bar lengths, from the daemon's figures.
+    struct MemoryMeter: Equatable {
+        var figure = "—"
+        var caption = ""
+        var inside: Double = 0
+        var outside: Double = 0
+        var insideText = "—"
+        var outsideText = "—"
+    }
+
+    static func memoryMeter(_ census: ProcessCensus) -> MemoryMeter {
+        let total = census.memTotalMb ?? 0
+        let used = census.memUsedMb
+        let inside = census.darkArmy.ramMb
+        let outside = census.outside.ramMb
+        var m = MemoryMeter()
+        if let used, total > 0 {
+            m.figure = ramText(used)
+            m.caption = "of \(ramText(total)) used"
+        }
+        m.inside = fraction(Double(inside ?? 0), of: Double(total))
+        m.outside = fraction(Double(outside ?? 0), of: Double(total))
+        m.insideText = ramText(inside)
+        m.outsideText = ramText(outside)
+        // Two figures rounded on their own can read a tenth away from the
+        // total above them. Where the parts do add up, the second is printed
+        // as the printed total less the printed first.
+        if let used, let inside, let outside, inside + outside == used,
+           outside >= 1024 {
+            let rest = tenthsOfGB(used) - tenthsOfGB(inside)
+            m.outsideText = String(format: "%.1f GB", Double(rest) / 10)
+        }
+        return m
+    }
+
+    /// The figure as `ramText` prints it in gigabytes, in tenths.
+    private static func tenthsOfGB(_ mb: Int) -> Int {
+        let printed = String(format: "%.1f", Double(mb) / 1024)
+        return Int(((Double(printed) ?? 0) * 10).rounded())
     }
 
     /// The one sentence under the meters: what to look at first.
@@ -368,7 +411,7 @@ struct ProcessesBoxBody: View {
                     .clickable()
                 }
                 Spacer()
-                Text("CPU: 100% = one core (this Mac has \(census.cores)) · memory is resident size")
+                Text("CPU: 100% = one core (this Mac has \(census.cores)) · memory rows are estimates; app rows can overlap")
                     .font(Theme.mono(9))
                     .foregroundStyle(Theme.faint)
             }
@@ -380,8 +423,7 @@ struct ProcessesBoxBody: View {
 
     private var meters: some View {
         let coresPct = Double(census.cores) * 100
-        let total = Double(census.memTotalMb ?? 0)
-        let used = Double(census.memUsedMb ?? 0)
+        let memory = ProcessCensusRules.memoryMeter(census)
         let gpuDA = census.darkArmy.gpu ?? 0
         let gpuOut = census.outside.gpu ?? 0
         let gpuWhole = gpuPct.map(Double.init) ?? min(100, gpuDA + gpuOut)
@@ -394,15 +436,13 @@ struct ProcessesBoxBody: View {
                   insideText: ProcessCensusRules.coresText(census.darkArmy.cpu),
                   outsideText: ProcessCensusRules.coresText(census.outside.cpu))
             Meter(title: "MEMORY",
-                  figure: total > 0 ? ProcessCensusRules.ramText(Int(used)) : "—",
-                  caption: total > 0 ? "of \(ProcessCensusRules.ramText(Int(total))) used" : "",
-                  inside: ProcessCensusRules.fraction(Double(census.darkArmy.ramMb), of: total),
-                  outside: min(ProcessCensusRules.fraction(Double(census.outside.ramMb), of: total),
-                               max(0, ProcessCensusRules.fraction(used, of: total)
-                                   - ProcessCensusRules.fraction(Double(census.darkArmy.ramMb), of: total))),
-                  insideText: ProcessCensusRules.ramText(census.darkArmy.ramMb),
-                  outsideText: ProcessCensusRules.ramText(census.outside.ramMb),
-                  used: total > 0 ? ProcessCensusRules.fraction(used, of: total) : nil)
+                  figure: memory.figure,
+                  caption: memory.caption,
+                  inside: memory.inside,
+                  outside: memory.outside,
+                  insideText: memory.insideText,
+                  outsideText: memory.outsideText,
+                  outsideLabel: MeterLegend.memoryOutsideLabel)
             if census.gpuAvailable {
                 Meter(title: "GPU",
                       figure: "\(Int(gpuWhole.rounded()))%",
@@ -678,9 +718,7 @@ private struct Meter: View {
     let outside: Double
     let insideText: String
     let outsideText: String
-    /// Memory only: the whole used fraction, which counts the system's own
-    /// share (wired, compressed) that no process's resident size names.
-    var used: Double? = nil
+    var outsideLabel = "other apps"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -694,10 +732,6 @@ private struct Meter: View {
                 let w = geo.size.width
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 3).fill(Theme.rule)
-                    if let used {
-                        RoundedRectangle(cornerRadius: 3).fill(Theme.dim.opacity(0.35))
-                            .frame(width: w * CGFloat(min(1, used)))
-                    }
                     HStack(spacing: 0) {
                         Rectangle().fill(Theme.phosphor)
                             .frame(width: w * CGFloat(inside))
@@ -708,20 +742,44 @@ private struct Meter: View {
                 }
             }
             .frame(height: 9)
-            HStack(spacing: 10) {
-                legend(Theme.phosphor, "Dark Army", insideText)
-                legend(Theme.amber, "other apps", outsideText)
-            }
+            MeterLegend(outsideLabel: outsideLabel,
+                        insideText: insideText, outsideText: outsideText)
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A meter's two names and figures: on one line where they fit, on two where
+/// they do not, so nothing is cut.
+struct MeterLegend: View {
+    /// Memory's other part is the rest of the used figure, the system's own
+    /// memory included.
+    static let memoryOutsideLabel = "other apps and macOS"
+
+    var outsideLabel = "other apps"
+    let insideText: String
+    let outsideText: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { entries }
+            VStack(alignment: .leading, spacing: 3) { entries }
+        }
+    }
+
+    @ViewBuilder private var entries: some View {
+        legend(Theme.phosphor, "Dark Army", insideText)
+        legend(Theme.amber, outsideLabel, outsideText)
     }
 
     private func legend(_ color: Color, _ who: String, _ value: String) -> some View {
         HStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 7, height: 7)
             Text(who).font(Theme.mono(9)).foregroundStyle(Theme.dim)
+                .lineLimit(1)
             Text(value).font(Theme.mono(9, weight: .bold).monospacedDigit())
                 .foregroundStyle(Theme.phosphorBright)
+                .lineLimit(1)
         }
     }
 }

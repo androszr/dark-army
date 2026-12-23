@@ -40,8 +40,12 @@ def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
     # needs none, and each boot was 1.5 s of xdist/asyncio/timeout imports.
     # The suite lock is a scratch file and the re-entry variable is dropped, so
     # a run of this file never queues behind (or ahead of) a real agent's suite.
-    env = {k: v for k, v in os.environ.items() if k != "DARK_ARMY_SUITE_LOCK_HELD"}
+    env = {k: v for k, v in os.environ.items() if k not in (
+        "DARK_ARMY_SUITE_LOCK_HELD", "DARK_ARMY_SIMULATOR_LOCK_HELD",
+        "DARK_ARMY_SIMULATOR_LOCK_TIMEOUT")}
+    # A phone case names a real iPhone: its lock is a scratch file too.
     env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
+               DARK_ARMY_SIMULATOR_LOCK_DIR=str(scratch / "simulator-locks"),
                PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
                DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
     env.update(extra_env or {})
