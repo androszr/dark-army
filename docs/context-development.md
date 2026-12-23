@@ -36,6 +36,8 @@ clean tree. Flags work in any order:
 | Flag | Effect |
 |---|---|
 | `--install` | Replace `/Applications/Dark Army.app` (same bundle identifier as the old install; it retires nothing). |
+| `--hold-install` | With `--install`: build as for an install but leave `/Applications` alone. |
+| `--install-built <commit>` | Build nothing: copy `dist/` to `/Applications`, only when its seal verifies and its release manifest names that commit. The two halves of the Chief Agent's Rebuild & restart (`docs/chief-agent.md`). |
 | `--dev` | Warn and continue without Swift; untagged version `0.0.0`. Never release with it. |
 | `--check-only` | Check version/panel, exit before py2app; dirty/untagged still refused. |
 | `--allow-untagged` | Bypass version gate only; panel freshness stays strict. Used by `dev_build.rebuild()`. |

@@ -366,6 +366,7 @@ enum SettingsMenuModel {
         "set_tool_suggestions_enabled",
         "set_stuck_nudge_enabled",
         "set_board_dispatch",
+        "set_chief_rebuilds",
         "set_board_autostart",
         "set_model_router",
         "set_launch_accounts_enabled",
@@ -524,6 +525,15 @@ enum SettingsMenuModel {
                 + "in the project's own terminal, and + TERMINAL on the Agents "
                 + "list, which opens one in a project you pick with no card "
                 + "behind it. Off means neither button is there at all."))
+
+        out.append(toggle(
+            "The Chief Agent may rebuild and restart Dark Army",
+            action: "set_chief_rebuilds", isOn: s.chiefRebuilds,
+            tooltip: "Once finished work that changes the app is merged, the "
+                + "Chief Agent has Dark Army rebuilt and restarted at a quiet "
+                + "moment and tells you what is new. At most once an hour. "
+                + "Off, only your own press rebuilds it. Only you can change "
+                + "this."))
 
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",

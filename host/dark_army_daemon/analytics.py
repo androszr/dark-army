@@ -114,6 +114,8 @@ DIARY_EVENTS = {
     # `action` enum (`daemon_handoff_verbs`), so the diary line sends nothing
     # (`SENT_AT_SOURCE`).
     "handoff_action": "handoff_action_used",
+    # Sent by `daemon_rebuild` with the outcome and the wait.
+    "app_rebuilt": "app_rebuild_ended",
     "local_speed_tested": "local_speed_tested",
     # The model router (`docs/local-model.md`): enums and counts only, never
     # a model name, key or address.
@@ -207,7 +209,8 @@ def clean_props(props: Optional[dict]) -> dict:
 
 #: Diary kinds whose event their own verb sends, with properties the diary
 #: line does not carry; mapped above for the catalogue, never sent from here.
-SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled"})
+SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled",
+                            "app_rebuilt"})
 
 
 def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:

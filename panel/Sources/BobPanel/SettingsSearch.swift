@@ -59,6 +59,7 @@ enum SettingsSearch {
             return "Sessions"
         case "toggle:set_board_dispatch", "toggle:set_board_close_terminal",
              "toggle:set_board_compact", "toggle:set_board_epics",
+             "toggle:set_chief_rebuilds",
              "send:regroup_epics", "info:epic-regroup":
             return "Board"
         case "toggle:set_classic_look":

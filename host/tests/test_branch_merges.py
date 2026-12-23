@@ -9,6 +9,7 @@ stubbed, a fake pty."""
 
 import pytest
 
+from dark_army_daemon import merges
 from dark_army_daemon import branch_merges, deploys, dispatch, review_run
 from dark_army_daemon.api_server import ApiServer
 
@@ -247,3 +248,38 @@ def test_merge_all_is_loopback_only():
         assert name not in ApiServer.LAN_ACTIONS
         assert name not in ApiServer.REMOTE_ACTIONS
         assert name in ApiServer.BRANCH_MERGE_ACTIONS
+
+
+# -- held for a Rebuild & restart ----------------------------------------------------
+
+
+@pytest.mark.parametrize("press", ["start_branch_merge", "merge_all_branches"])
+@pytest.mark.asyncio
+async def test_no_branch_merge_starts_while_dark_army_is_rebuilt(
+        daemon, project, press):
+    _branch(project, "one", filename="one.txt")
+    daemon._rb_phase = "building"
+    args = (str(project), "one") if press == "start_branch_merge" \
+        else (str(project),)
+    ok, detail = await getattr(daemon, press)(*args)
+    assert not ok and detail == merges.BATCH_HELD_REFUSAL
+    assert daemon.opened == [] and daemon._rb_starting == 0
+
+
+@pytest.mark.asyncio
+async def test_merge_all_waits_the_rebuild_out(daemon, project, monkeypatch):
+    from dark_army_daemon import daemon_deploy
+    monkeypatch.setattr(daemon_deploy, "MERGE_ALL_POLL_SECONDS", 0.0)
+    answers = [(False, merges.BATCH_HELD_REFUSAL), (True, "run")]
+    asked = []
+
+    async def start(root, branch):
+        asked.append(branch)
+        return answers.pop(0)
+
+    monkeypatch.setattr(daemon, "start_branch_merge", start)
+    root = dispatch.normalise_root(str(project))
+    daemon._merge_all_queues()[root] = ["two"]
+    await daemon._merge_all_rest(root)
+    assert asked == ["two", "two"]
+    assert not daemon._merge_all_notes().get(root)

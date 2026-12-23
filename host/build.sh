@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build the Dark Army menu bar .app bundle, with the native panel bundled.
 # Usage: cd host && ./build.sh [--install] [--dev] [--check-only]
-#                              [--allow-untagged]
+#                              [--allow-untagged] [--hold-install]
+#        cd host && ./build.sh --install-built <commit>
 #
 # Strict by default: the build REFUSES to produce an app unless the panel and
 # panel was built successfully in this run and is at least as new as its
@@ -19,6 +20,13 @@
 #                 mid-development is untagged every ordinary day and --dev
 #                 would silently reinstate the fallbacks that let a stale panel
 #                 ship.
+#   --hold-install
+#                 with --install: build as for an install but leave
+#                 /Applications alone, for a later --install-built.
+#   --install-built <commit>
+#                 build nothing: copy dist/ to /Applications, only when its
+#                 seal verifies and its release manifest names <commit>.
+#                 The two halves of the Chief Agent's Rebuild & restart.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -35,18 +43,30 @@ INSTALL=0
 DEV=0
 CHECK_ONLY=0
 ALLOW_UNTAGGED=0
-for arg in "$@"; do
-    case "$arg" in
+HOLD_INSTALL=0
+INSTALL_BUILT=""
+usage() {
+    echo "usage: ./build.sh [--install] [--dev] [--check-only] [--allow-untagged] [--hold-install]" >&2
+    echo "       ./build.sh --install-built <commit>" >&2
+    exit 2
+}
+while [ $# -gt 0 ]; do
+    case "$1" in
         --install) INSTALL=1 ;;
         --dev) DEV=1 ;;
         --check-only) CHECK_ONLY=1 ;;
         --allow-untagged) ALLOW_UNTAGGED=1 ;;
-        *)
-            echo "usage: ./build.sh [--install] [--dev] [--check-only] [--allow-untagged]" >&2
-            exit 2
-            ;;
+        --hold-install) HOLD_INSTALL=1 ;;
+        --install-built)
+            [ $# -ge 2 ] && [ -n "$2" ] || usage
+            INSTALL_BUILT="$2"
+            shift ;;
+        *) usage ;;
     esac
+    shift
 done
+
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 # A refusal names what is stale and how to build anyway; the footer is the
 # one place the escape hatch is spelled out, and it says what it is for.
@@ -63,6 +83,56 @@ die() {
     fi
     exit 1
 }
+
+# Copy the built app to /Applications.
+install_app() {
+    echo "==> Installing to /Applications..."
+    # Synced in place, not deleted and copied: the two .app folders keep
+    # their identity, so a Dock icon pinned from any build stays the one icon
+    # the next build lights up. rsync writes each file beside the old one and
+    # renames it over, so a running copy keeps the bytes it mapped. A synced
+    # copy that does not verify is replaced the old way.
+    if [ -d "/Applications/$APP_NAME.app" ] \
+            && rsync -a --delete "$APP/" "/Applications/$APP_NAME.app/" \
+            && codesign --verify --strict "/Applications/$APP_NAME.app" 2>/dev/null; then
+        :
+    else
+        rm -rf "/Applications/$APP_NAME.app"
+        cp -R "$APP" "/Applications/$APP_NAME.app"
+    fi
+    if [ -x "$LSREGISTER" ]; then
+        # Register the installed copy explicitly and unregister the build output
+        # again — the copy above can put dist back in the database.
+        "$LSREGISTER" -f "/Applications/$APP_NAME.app" >/dev/null 2>&1 || true
+        "$LSREGISTER" -u "$PWD/$APP" >/dev/null 2>&1 || true
+    fi
+    echo "==> Installed to /Applications/$APP_NAME.app"
+    # The copy on disk changed; the process did not. A daemon started from
+    # the previous bundle keeps running the previous code until it is
+    # relaunched, and nothing else says so — the menu bar's Rebuild & Deploy
+    # restarts itself, a manual --install does not. (Found the hard way: a
+    # rung added to daemon.py sat installed for hours while the old process
+    # kept raising the card it was written to withhold.)
+    if pgrep -f "/Applications/$APP_NAME.app/Contents/MacOS/$APP_NAME" >/dev/null 2>&1; then
+        echo "==> $APP_NAME is still running the previous build — restart it" >&2
+        echo "    (menu bar → Restart) for the install to take effect" >&2
+    fi
+}
+
+# Build nothing: put an earlier --hold-install build in place.
+if [ -n "$INSTALL_BUILT" ]; then
+    cd "$SCRIPT_DIR"
+    [ -d "$APP" ] || DIE_HINT="none" die "install: there is no built app in dist"
+    BUILT="$("$SCRIPT_DIR/.venv/bin/python" "${BUILD_CHECK[@]}" built-commit --app "$APP" 2>/dev/null || true)"
+    case "$INSTALL_BUILT" in
+        "${BUILT:-none}"*) ;;
+        *) DIE_HINT="none" die "install: dist was built from ${BUILT:-an unknown commit}, not ${INSTALL_BUILT}" ;;
+    esac
+    codesign --verify --strict "$APP" \
+        || DIE_HINT="none" die "install: the built app's signature does not verify"
+    install_app
+    exit 0
+fi
 
 # Fail fast with an actionable message rather than a bare "No such file".
 if [ ! -x "$SCRIPT_DIR/.venv/bin/python" ]; then
@@ -561,7 +631,6 @@ codesign --verify --strict "$APP"
 # Unregistered on every build, not only on `--install`: a checkout that builds
 # without installing has the same duplicate. The install below re-registers
 # /Applications, which is the copy that should own the identifier.
-LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [ -x "$LSREGISTER" ]; then
     "$LSREGISTER" -u "$PWD/$APP" >/dev/null 2>&1 || true
 fi
@@ -569,36 +638,6 @@ fi
 echo "==> Built: $APP"
 
 # Install if requested
-if [ "$INSTALL" = 1 ]; then
-    echo "==> Installing to /Applications..."
-    # Synced in place, not deleted and copied: the two .app folders keep
-    # their identity, so a Dock icon pinned from any build stays the one icon
-    # the next build lights up. rsync writes each file beside the old one and
-    # renames it over, so a running copy keeps the bytes it mapped. A synced
-    # copy that does not verify is replaced the old way.
-    if [ -d "/Applications/$APP_NAME.app" ] \
-            && rsync -a --delete "$APP/" "/Applications/$APP_NAME.app/" \
-            && codesign --verify --strict "/Applications/$APP_NAME.app" 2>/dev/null; then
-        :
-    else
-        rm -rf "/Applications/$APP_NAME.app"
-        cp -R "$APP" "/Applications/$APP_NAME.app"
-    fi
-    if [ -x "$LSREGISTER" ]; then
-        # Register the installed copy explicitly and unregister the build output
-        # again — the copy above can put dist back in the database.
-        "$LSREGISTER" -f "/Applications/$APP_NAME.app" >/dev/null 2>&1 || true
-        "$LSREGISTER" -u "$PWD/$APP" >/dev/null 2>&1 || true
-    fi
-    echo "==> Installed to /Applications/$APP_NAME.app"
-    # The copy on disk changed; the process did not. A daemon started from
-    # the previous bundle keeps running the previous code until it is
-    # relaunched, and nothing else says so — the menu bar's Rebuild & Deploy
-    # restarts itself, a manual --install does not. (Found the hard way: a
-    # rung added to daemon.py sat installed for hours while the old process
-    # kept raising the card it was written to withhold.)
-    if pgrep -f "/Applications/$APP_NAME.app/Contents/MacOS/$APP_NAME" >/dev/null 2>&1; then
-        echo "==> $APP_NAME is still running the previous build — restart it" >&2
-        echo "    (menu bar → Restart) for the install to take effect" >&2
-    fi
+if [ "$INSTALL" = 1 ] && [ "$HOLD_INSTALL" = 0 ]; then
+    install_app
 fi
