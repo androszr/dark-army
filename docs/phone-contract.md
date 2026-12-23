@@ -315,7 +315,15 @@ project counts `phone_board_project_chosen` (`scope` `one` or `all`,
 the pinned row. Pinned by `test_phone_board_project_filter.py` and
 `ios/BobPhoneTests/BoardPinnedProjectsTests.swift`.
 
-A `>` line (`BoardView.searchField`) sits above the four rows and below
+**The Queue row** (`docs/panel-window-contract.md`, *The Queue column*) sits
+between Backlog and In progress: the Mac's order, words and figures, drawn by
+`PhoneQueueGroup`, which the Pipeline page's queue list also is, so the two
+never list two orders. Each line has one button opening Start sooner, Start
+later, Start next and Take out of the queue (queued presses:
+`board_queue_move`, `board_unqueue`); no swipe or hold. The Pipeline tile's
+Backlog note says how many of its cards are queued.
+
+A `>` line (`BoardView.searchField`) sits above the rows and below
 `pipelineLink`, scrolling with them (UI audit Q10: PIPELINE and the search are
 the scroll's first content), never `.searchable` — the tab root hides the
 navigation bar, so a searchable field would draw into nothing. The rule is
@@ -1348,6 +1356,9 @@ of its own above the chat); a permission or the keyboard no longer scrolls, and 
 over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
 (`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
 reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
+On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
+a lazy column guesses the height of unbuilt rows and can leave the chat empty;
+iOS 17 keeps the lazy one.
 
 The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
 also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
@@ -1414,6 +1425,18 @@ sentence. `CommRules` is byte-pinned to the panel's copy
 (`test_comm_rules.py`).
 
 **Lead Agents' helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
+
+**Codes read as names in the phone's chat** (23 Dec 2026). A turn may carry
+`names` and a card shape `cards`; both are optional on the wire and in the
+phone's kept copy (turns held from before have none and draw as sent). The rule
+is `CommChat`'s, shared with the Mac (`docs/comm-composer.md`, *Names instead
+of codes*). The names pass both sealed doors: a code already in the text, a
+kind, a card id and a name, which is a card's title, a plan's words, a commit's
+first line or an agent's tab name; never a path, session id, key or token. A
+press on a card's name or button opens the card from the board the phone holds,
+else reads it from the Mac (an older finished card); when neither has it the
+chat says the card could not be read. Raw, Copy and everything sent use the
+words as sent.
 
 ## The phone does what the Mac does: six verbs, one marker
 
@@ -2135,7 +2158,7 @@ phone's own words (`PhoneClient.queuedTwiceRefusal`, in
 `OutboxStore.transportSentences` for `stillSendingRefusal`'s reason) — a
 true double-tap carries identical `fields`; a different press on the same
 subject and verb (a reply with other words, a verdict on a second prompt,
-the tool then the model, ▲ then ▼, the autostart dial on then off) queues
+the tool then the model, Start sooner then Start later, the autostart dial on then off) queues
 behind the first, and only the two answer verbs are keyed on `question_id`
 alone; a different verb on the same subject queues behind it too. **The app-open unlock is the face (25 Sep 2026):** `LockGate.unlock()` succeeding calls `RemoteAuth.grantForSession()`, so every `RemoteAuth.authorize()` below returns at once until the app locks again (`LockGate.lock()` → `RemoteAuth.reset()`, on every departure) — one Face ID per opening, none per action. An unlock that resolves after a `lock()` (the lock's `epoch` stepped meanwhile) or with the app in the background grants nothing and leaves the app locked. Un-pairing inside an opening resets the grant, so the new pairing's first away write asks once. The Mac's checks are unchanged: device token, away lease and `REMOTE_ACTIONS`, per request. The rest of this paragraph is the fail-closed path for a write made without that unlock. **Face ID is asked once, at the press**, before the record
 exists — a declined sheet leaves nothing queued — and remembered on it
@@ -2808,8 +2831,7 @@ the fleet row trading its five columns for labelled stacked lines.
 `AdaptiveStack` is the shared `HStack`-becomes-`VStack`; the threshold is
 always **read**, never measured off a `GeometryReader` or `UIScreen`.
 VoiceOver side: every icon-only control carries a label or is hidden,
-`PipelineView.controlButton` takes a **required** `label:` so ▲/▼/× are
-never silent, an arm-then-confirm button says which step it is on, and
+`PhoneQueueGroup`'s one button per line is labelled with its card, an arm-then-confirm button says which step it is on, and
 `PhoneProcessRow` / `PhoneBoardCard` / `RecentlyRow` / `UsageWindowRow`
 are each one element with a composed `spoken` — assembled **only** from
 the fields that row already draws, with the Mac's own sentences

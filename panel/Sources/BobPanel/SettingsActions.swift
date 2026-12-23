@@ -398,6 +398,8 @@ final class SettingsActions {
         // hand-off's: this entry serves only the Chief Agent's press.
         if case .custom(.restoreSettings) = row.kind { return false }
         if case .custom(.copyDeskToken) = row.kind { return false }
+        // Whether the Chief Agent may restart Dark Army is the person's alone.
+        if case .toggle("set_chief_rebuilds", _) = row.kind { return false }
         switch row.kind {
         case .toggle(let action, let isOn):
             sendToggle(action: action,

@@ -275,9 +275,10 @@ def reply_words(woken: Sequence[str], held: Sequence[str],
 
 
 def author_label(author: str, roster: Sequence[Member],
-                 kind: str = "") -> str:
+                 kind: str = "", names: Optional[Mapping] = None) -> str:
     """Who wrote a row: the person, Dark Army (a `note` is always the
-    daemon's), a member's label or a short session id."""
+    daemon's), a member's label, the agent's name (`names`, session id to
+    name) or "an agent". Never a session id."""
     author = str(author or "")
     if kind == "note":
         return "Dark Army"
@@ -286,10 +287,13 @@ def author_label(author: str, roster: Sequence[Member],
     for member in roster:
         if member.session_id and member.session_id == author:
             return member.label
-    return author[:8] or "someone"
+    if not author:
+        return "someone"
+    return str((names or {}).get(author) or "") or "an agent"
 
 
-def render_read(posts: Sequence[Mapping], roster: Sequence[Member]) -> str:
+def render_read(posts: Sequence[Mapping], roster: Sequence[Member],
+                names: Optional[Mapping] = None) -> str:
     """A read's answer: the last `READ_POSTS` rows oldest first, and the names
     a post may use."""
     rows = list(posts or ())[-READ_POSTS:]
@@ -298,7 +302,7 @@ def render_read(posts: Sequence[Mapping], roster: Sequence[Member]) -> str:
         lines.append(f"The last {len(rows)} on the goal thread, oldest first:")
         for row in rows:
             who = author_label(str(row.get("author") or ""), roster,
-                               str(row.get("kind") or ""))
+                               str(row.get("kind") or ""), names)
             text = _plain(row.get("text"), MAX_POST_CHARS)
             lines.append(f"- {who}: {text}")
             delivery = _plain(row.get("delivery"), 600)

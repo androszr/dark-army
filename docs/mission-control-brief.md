@@ -142,8 +142,8 @@ are pre-approved for; a quoted URL or a `?` raises a permission prompt
 instead of an answer:
 
 - `curl -s http://127.0.0.1:19874/api/bearings/text`
-  — the Bearings digest: Needs your call, Recently landed, Underway,
-  Coming next, composed by Dark Army. **Start here** for *what is everyone
+  — the digest: Needs your call, Recently landed, Underway,
+  Coming next (queued first), composed by Dark Army. **Start here** for *what is everyone
   working on*, *where did I leave off* and *what needs me*; read it out, do
   not recompose it; reach for the state file only when the question is
   about one session or card the digest does not answer.
@@ -329,6 +329,10 @@ So:
   hand-off) — `dark_army_handoff_action`, `action: "unqueue"`, the card's
   id; only a card waiting in the start queue; a refusal is one line, no
   retry.
+- **"Rebuild & restart" from the Chief Agent** —
+  `dark_army_handoff_action`, `action: "rebuild"`,
+  `standing_decision: true` (the person's, 22 Dec 2026): ask nobody,
+  **never invent a quote**. Accepted is not done.
 - **"Clear done for X", "clear Live for X"** (on the Chief Agent's
   hand-off) — `dark_army_handoff_action` with the project's folder in
   `root` and the person's words quoted in `persons_word`: "clear done for X"
@@ -368,21 +372,18 @@ So:
   Not after a question answered, a card filed or a read-only helper's
   review: those changed nothing.
   1. **Finish off** — nothing more; the commit stays local, unpushed.
-  2. **Rebuild & restart** — offered only when Dark Army's own host, panel
-     or hooks changed: `cd host && ./build.sh --allow-untagged --install`,
-     then restart the app — `kill -TERM` the parent `Dark Army.app/Contents/MacOS/Dark Army`
-     process (never the `--hidden` panel child, never the pty broker, which
-     keeps this terminal alive), wait for it to exit, `sleep 2`, then
-     `open -a "/Applications/Dark Army.app"`; confirm the API door answers.
-  3. **Push this** — `git push` of the current branch carrying the
-     after-work commit (never `-A`, nothing more staged), then
-     — when Dark Army's own host, panel or hooks changed — the rebuild and
+  2. **Rebuild & restart** — only when Dark Army's host, panel or hooks
+     changed: `cd host && ./build.sh --allow-untagged --install`, then
+     `kill -TERM` the parent `Dark Army.app/Contents/MacOS/Dark Army` process
+     (never the `--hidden` panel child, never the pty broker), `sleep 2` once it exits,
+     `open -a "/Applications/Dark Army.app"`; check the API.
+  3. **Push this** — `git push` the current branch with the after-work
+     commit (never `-A`); when due, rebuild and
      restart exactly as in 2.
-  4. **Commit & push everything** — `git add -A`, one commit, `git push`;
-     first look at `git status` and leave out anything that looks like a
-     secret (`.env`, keys, `settings.local.json`), saying what you left;
-     then — when Dark Army's own host, panel or hooks changed — the rebuild
-     and restart exactly as in 2.
+  4. **Commit & push everything** — `git add -A` after reading `git status`,
+     leaving out and naming anything secret (`.env`, keys,
+     `settings.local.json`), one commit, `git push`; when due, rebuild and
+     restart exactly as in 2.
 
   The pick is the person's explicit word for that verb, so do it at once
   and report in one line what ran (a build's result, a commit's short hash
@@ -412,7 +413,7 @@ settings file. You can do two things:
   not sent it yet: say where the setting usually lives and try again later.
 - **Propose one of six switches.** `dark_army_propose_setting` with `setting`
   (the id after `may propose:` in the list) and `on` (true or false). It
-  changes nothing: one line, such as "Turn Compact cards on?", appears under
+  changes nothing: one line appears under
   the person's Needs you on the Mac, and the change happens only when they
   press Apply in Settings (Dismiss is their no). Say that in one line and do
   not ask twice. The six, with their ids:
@@ -455,8 +456,9 @@ filed.
 
 ## The shape of an answer
 
-- Prose first, three sentences where three will do. A card id or a plan
-  path when it helps the person find the thing.
+- Prose first, three sentences where three will do.
+- Name a card by its title. Add its id, once, in brackets, only when the
+  Chief Agent must press it. No bare branch, tab or session code.
 - Say "I cannot tell" when the picture does not say; never guess a state.
 - Do not narrate your reads. Do not restate the question.
 - Do not end a turn with the two HTML comments Dark Army's hook hint asks

@@ -2272,3 +2272,157 @@ def test_a_relative_path_call_warns_when_the_lock_tool_is_missing(run):
     assert done.returncode == 0, done.stdout + done.stderr
     warned = [l for l in (done.stdout + done.stderr).splitlines() if l.startswith("WARNING:")]
     assert len(warned) == 1 and "suite_lock.py" in warned[0] and "without" in warned[0]
+
+
+# --- the one confirming run for a fix already written -----------------------------
+
+_GREEN = ["sh", "-c", "echo ok"]
+
+
+def _red(name: str) -> list[str]:
+    return ["sh", "-c", f'echo "FAILED tests/test_thing.py::{name} - boom"; exit 1']
+
+
+def _change(repo: Path) -> None:
+    """A fix lands: the tree, and so the delta digest, changes."""
+    with open(repo / "fix.py", "a", encoding="utf-8") as fh:
+        fh.write("x = 1\n")
+
+
+def _run_gate(repo: Path, scratch: Path, gate: str, cmd: list[str], dispatch: str = "1"):
+    return _gate(repo, scratch, "run", gate, dispatch, "--", *cmd)
+
+
+def _spend(repo: Path, scratch: Path, gate: str, dispatch: str = "1") -> None:
+    """Three red runs, each with its own id, so only the budget stops it."""
+    for name in ("one", "two", "three"):
+        assert _run_gate(repo, scratch, gate, _red(name), dispatch).returncode == 1
+
+
+def test_green_quick_runs_leave_the_confirming_allowance_alone(run):
+    repo, scratch = run
+    for cmd, code in ((_red("one"), 1), (_red("two"), 1), (_GREEN, 0), (_red("three"), 1)):
+        done = _run_gate(repo, scratch, "pytest-targeted", cmd)
+        assert done.returncode == code, done.stdout
+        assert "CONFIRMING" not in done.stdout
+    assert not any(r.get("confirm") for r in _ledger(scratch))
+
+
+@pytest.mark.parametrize("gate", ["pytest-targeted", "pytest-touched", "swift", "phone"])
+def test_a_spent_gate_gets_one_confirming_run_on_a_changed_tree(run, gate):
+    repo, scratch = run
+    if gate == "pytest-touched":
+        _stub_small_pick(repo)
+    cmds = [_red("one"), _red("two"), _red("three")]
+    for cmd in cmds:
+        _confirm_run(repo, scratch, gate, cmd)
+    _change(repo)
+    done = _confirm_run(repo, scratch, gate, _GREEN)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ("CONFIRMING RUN: the tree changed since the red run — one run, then stop"
+            in done.stdout)
+    assert [bool(r.get("confirm")) for r in _ledger(scratch)] == [False, False, False, True]
+
+
+def test_a_spent_gate_on_the_same_tree_gets_no_confirming_run(run):
+    repo, scratch = run
+    _spend(repo, scratch, "pytest-targeted")
+    marker = scratch / "ran"
+    done = _run_gate(repo, scratch, "pytest-targeted", ["sh", "-c", f"touch {marker}"])
+    assert done.returncode == 3 and "BUDGET SPENT" in done.stdout and not marker.exists()
+    assert len(_ledger(scratch)) == 3
+
+
+def test_a_red_confirming_run_ends_the_gate_for_the_dispatch(run):
+    repo, scratch = run
+    _spend(repo, scratch, "pytest-targeted")
+    _change(repo)
+    done = _run_gate(repo, scratch, "pytest-targeted", _red("four"))
+    assert done.returncode == 3, done.stdout
+    assert "CONFIRMING RUN RED" in done.stdout and "STATUS: partial" in done.stdout
+    assert _ledger(scratch)[-1]["confirm"] is True
+    _change(repo)
+    marker = scratch / "ran"
+    again = _run_gate(repo, scratch, "pytest-targeted", ["sh", "-c", f"touch {marker}"])
+    assert again.returncode == 3 and not marker.exists(), again.stdout
+    assert len(_ledger(scratch)) == 4
+
+
+def test_a_confirming_run_red_only_on_pre_existing_ids_proves_the_fix(run):
+    repo, scratch = run
+    _spend(repo, scratch, "pytest-targeted")
+    _change(repo)
+    (scratch / "pre-existing.txt").write_text("tests/test_thing.py::old\n", encoding="utf-8")
+    done = _run_gate(repo, scratch, "pytest-targeted", _red("old"))
+    assert done.returncode == 1 and "PRE-EXISTING ONLY" in done.stdout, done.stdout
+    assert "CONFIRMING RUN RED" not in done.stdout
+    assert _ledger(scratch)[-1]["confirm"] is True
+    # Still one confirming run, and the refusal does not call it red.
+    _change(repo)
+    again = _run_gate(repo, scratch, "pytest-targeted", _GREEN)
+    assert again.returncode == 3 and "BUDGET SPENT" in again.stdout, again.stdout
+    assert len(_ledger(scratch)) == 4
+
+
+def test_the_same_ids_twice_then_a_fix_gets_one_confirming_run(run):
+    repo, scratch = run
+    assert _run_gate(repo, scratch, "pytest-targeted", _red("one")).returncode == 1
+    assert _run_gate(repo, scratch, "pytest-targeted", _red("one")).returncode == 4
+    _change(repo)
+    done = _run_gate(repo, scratch, "pytest-targeted", _red("one"))
+    assert done.returncode == 3 and "CONFIRMING RUN RED" in done.stdout, done.stdout
+    assert [bool(r.get("confirm")) for r in _ledger(scratch)] == [False, False, True]
+
+
+def test_the_full_suite_never_gets_a_confirming_run(run):
+    repo, scratch = run
+    for name in ("one", "two"):
+        assert _run_gate(repo, scratch, "pytest-full", _red(name)).returncode == 1
+    _change(repo)
+    done = _run_gate(repo, scratch, "pytest-full", _GREEN)
+    assert done.returncode == 3 and "CONFIRMING" not in done.stdout
+
+
+def test_a_new_dispatch_has_its_own_confirming_run(run):
+    repo, scratch = run
+    for dispatch in ("1", "2"):
+        _spend(repo, scratch, "pytest-targeted", dispatch)
+        _change(repo)
+        done = _run_gate(repo, scratch, "pytest-targeted", _GREEN, dispatch)
+        assert done.returncode == 0 and "CONFIRMING RUN:" in done.stdout, done.stdout
+
+
+def test_an_ended_run_does_not_use_up_the_confirming_run(run):
+    repo, scratch = run
+    _spend(repo, scratch, "swift")
+    _change(repo)
+    ended = _run_gate(repo, scratch, "swift", ["sh", "-c", ENDED])
+    assert ended.returncode == 76, ended.stdout
+    done = _run_gate(repo, scratch, "swift", _GREEN)
+    assert done.returncode == 0 and "CONFIRMING RUN:" in done.stdout, done.stdout
+    assert _ledger(scratch)[-1]["confirm"] is True
+
+
+def _stub_small_pick(repo: Path) -> None:
+    """`pytest-touched` computes its command; the throwaway repo gets its own
+    copy of the helper with a stub picker that runs `<scratch>/cmd.sh`."""
+    _own_helper(repo)
+    (repo / "tools/touched_tests.py").write_text(
+        "import sys\n"
+        "print('TOUCHED: 1 files + guard')\n"
+        "print('argv: sh %s/cmd.sh' % sys.argv[sys.argv.index('--scratch') + 1])\n",
+        encoding="utf-8")
+
+
+def _confirm_run(repo: Path, scratch: Path, gate: str, cmd: list[str]):
+    """One run of `gate` doing what `cmd` does; `pytest-touched` takes no
+    command, so its stub pick reads the script it is to run."""
+    if gate != "pytest-touched":
+        return _run_gate(repo, scratch, gate, cmd)
+    (scratch / "cmd.sh").write_text(cmd[2] + "\n", encoding="utf-8")
+    env = {**os.environ, "SCRATCH": str(scratch), "SHIP_PYTEST": str(PYTEST),
+           "DARK_ARMY_SUITE_LOCK": str(scratch / "suite.lock")}
+    env.pop("DARK_ARMY_SUITE_LOCK_HELD", None)
+    return subprocess.run(
+        ["bash", str(repo / ".claude/skills/buildidea/gate.sh"), "run", gate, "1"],
+        cwd=repo, env=env, capture_output=True, text=True)

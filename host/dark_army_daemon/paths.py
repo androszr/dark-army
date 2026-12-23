@@ -256,6 +256,11 @@ MISSION_PATH = STATE_DIR / "mission.json"
 # themselves and digests of questions — so it is in `_PRIVATE_FILES`; a missing
 # or damaged file reads as empty.
 CHIEF_LINES_PATH = STATE_DIR / "chief-lines.json"
+# The Chief Agent's Rebuild & restart (`chief_rebuild.py`): where the last
+# press stands, so the process after a restart can say what became of it. The
+# daemon alone writes it; it holds card titles, so it is in `_PRIVATE_FILES`;
+# a missing or damaged file reads as empty and an older build ignores it.
+CHIEF_REBUILD_PATH = STATE_DIR / "chief-rebuild.json"
 # The person's question queue (`chief.py`'s `load_queue`, `daemon_chief.py`):
 # the Chief Agent's Next and the Leads' closing questions waiting on an answer.
 # It holds question words and session ids, so it is in `_PRIVATE_FILES`; a
@@ -490,6 +495,8 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # line is typed or handed back, like `steer_queue`.
                   CHIEF_LINES_PATH.name,
                   CHIEF_QUEUE_PATH.name,
+                  # The Chief Agent's Rebuild & restart record.
+                  CHIEF_REBUILD_PATH.name,
                   # The saved Magpie sends (daemon_magpie.py): links a
                   # person sent from the phone.
                   "magpie-sends.json",

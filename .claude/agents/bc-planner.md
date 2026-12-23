@@ -237,6 +237,14 @@ Each criterion must be checkable without judgment. Prefer, in order:
 
 "Looks right", "works correctly", and "is snappy" are not criteria.
 
+"Nothing outside X changed" is
+`git diff --name-only $(git merge-base main HEAD) -- X`, never against `main`
+or `main...HEAD`: main moves during a build.
+
+When the plan edits `CLAUDE.md`, `AGENTS.md`, a brief, a skill reference or a
+`docs/context-*.md`, run `python3 tools/ship_efficiency.py inventory --root .
+--check` and plan a move where the new text does not fit its `usable` room.
+
 ### The success criterion gets a criterion of its own
 
 When `objective` states a success criterion, **at least one acceptance

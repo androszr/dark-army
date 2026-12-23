@@ -201,7 +201,8 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   speed-up are the person's own presses, guards and all; only Lead
   Agents shares one (Review & merge), plus, on cards he handed,
   `dark_army_done_card` and `dark_army_handoff_action` (its Start also on
-  the person's word typed into a Lead tab). None pushes, merges
+  the person's word typed into a Lead tab), and its Rebuild & restart on the
+  Chief Agent's own decision. None pushes, merges
   by hand, answers a permission prompt or kills the pty broker
   (`docs/chief-agent.md`).
 - **Who may write what is the design of `board.py`**: three rings, the
@@ -232,7 +233,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`; each pair's pinning test is in `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`; each pair's pinning test is in `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   the board tile's rule, byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;
@@ -256,7 +257,8 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   `-A` on its own card branch, by path on `main` — and still never pushes,
   merges, tags, installs or releases (`docs/card-worktrees.md`); a Fix on
   unsaved edits on main also commits those edits on main, once, at the
-  person's press; a hand-off's Deploy is the person's quoted word. Never kill
+  person's press; a hand-off's Deploy is the person's quoted word, its
+  Rebuild & restart that or the Chief Agent's decision. Never kill
   the pty broker (`docs/pty-broker-contract.md`).
 
 ## What to read
