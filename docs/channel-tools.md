@@ -373,12 +373,19 @@ they did not have:
   question to the person (`docs/chief-agent.md`, *A card's question goes to
   its Lead first*). `queue_ask` also takes
   `ready` (`design`, `plan`, `merge`), `link` (https) and `card_id` for
-  something finished that waits on the person's pick, accepted once.
+  something finished that waits on the person's pick, accepted once. A ready
+  `merge` also needs `persons_word` (at most 300): the person's words for
+  asking to see that card first; whether to merge is otherwise the Chief
+  Agent's, and a question asking it is refused.
   `delegate` also takes `answers_question` (a queued question's first words):
   the message carries the person's answer and that one item leaves; no match
   sends nothing. `cards` (required: ids, `[]` for none) names what the Lead
   may press until each is finished or taken back, and `takes_back` (ids, or
-  `["all"]` with `tab`) takes them back. No delegation settles a question otherwise; an asker takes one
+  `["all"]` with `tab`) takes them back. `new_job` (required in the schema)
+  starts a named Lead in a fresh conversation; a call without it, from an older
+  session, continues (`docs/chief-agent.md`, *A new job starts afresh*). A
+  hand-off a Lead has no room for is refused whole, naming the cards it would
+  let go and who has room. No delegation settles a question otherwise; an asker takes one
   back by writing `Question withdrawn: <why>` in its report.
 - `dark_army_handoff_action` — Lead Agents' presses on a Chief Agent
   hand-off (`docs/chief-agent.md`, *What a hand-off may do*). Two of its
@@ -492,13 +499,31 @@ they did not have:
   waiting ideas and adds agents while the Mac and the budget allow; nothing
   running is ever stopped.
 
+- `dark_army_change_waits` — **the Chief Agent changes what a card waits on**
+  (`chief_waits_request`, `docs/chief-agent.md`, *Changing what a card waits
+  on*). `card_id` and `persons_word` required; `add` and `remove` are lists of
+  card ids or exact titles (at most 8 each). Only the Chief Agent's session is
+  answered, proved by the channel's secret; it lists on Claude only, after
+  `dark_army_speed_up`, and the channel waits `CANCEL_CALL_TIMEOUT` (45 s).
+  All or nothing, and it starts nothing.
+
 - `dark_army_cancel_card` — **the Chief Agent cancels a card**
   (`chief_cancel_request`, `docs/chief-agent.md`, *Cancelling a card*).
   `card_id` and `persons_word` (the person's quoted words), both required.
   Only the Chief Agent's session is answered, proved by the channel's secret;
-  it lists on Claude only, after `dark_army_speed_up`, and the channel waits
+  it lists on Claude only, after `dark_army_change_waits`, and the channel waits
   `CANCEL_CALL_TIMEOUT` (45 s) for the answer. Out of the queue or its agent
   stopped, back in Prep, nothing merged.
+
+- `dark_army_waiting` — **the Chief Agent's `/waiting`**
+  (`chief_waiting_request`, `docs/chief-agent.md`, *Typing /waiting*). One
+  field, `action`: `show`, `more` or `answer`; **none for an answer**, which
+  Dark Army reads from the person's own typed line. A risky decision is listed
+  and never answered from here (Mac or phone only). Only the Chief Agent's
+  session is answered, proved by the channel's secret; it lists on Claude
+  only, last, after `dark_army_cancel_card`, and the channel waits
+  `CANCEL_CALL_TIMEOUT`. With no reply the tool says to show the list again,
+  never that nothing was sent.
 
 ## Two names, one script
 

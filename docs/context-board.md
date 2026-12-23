@@ -141,7 +141,8 @@ night, once a day each, under the Light share, one Prep card a day per chore.
 
 **The Chief Agent can cancel a card** at the person's word
 (`daemon_chief_cancel.py`): back in Prep, nothing merged
-(`docs/chief-agent.md`, *Cancelling a card*).
+(`docs/chief-agent.md`, *Cancelling a card*). He can also change what a card
+waits on, at their word (`daemon_chief_waits.py`), which starts nothing.
 
 **A Chief Agent hand-off lends the person's presses**
 (`dark_army_handoff_action`): each is the press's own method, every guard
@@ -352,6 +353,10 @@ A person's (or their Lead's) change of a queued card's score re-places it
 through `move_queued`, by `board_queue.rescore_before_id`, in
 `update_card`; Dark Army's own score suggestion never does.
 
+**Review & merge lines up per project**, two unrelated cards side by side in
+Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`):
+`docs/card-worktrees.md`, *Review and merge*.
+
 **A project whose merges keep stopping starts nothing by itself** until a
 person's Resume (`_auto_start_hold`, asked by every automatic start):
 `docs/card-worktrees.md`, *Merges that keep stopping*.
@@ -467,8 +472,8 @@ re-derives none of this — what a queued card waits on arrives as
 `queue_reason`, composed per frame and never a column.
 
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
-after the plan gate and *before* `dispatch.guard`. **A queued card does not
-move.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependencies.md`.) The drain
+after the plan gate and *before* `dispatch.guard`. **A queued card keeps its
+column.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependencies.md`.) The drain
 (`_decide_queue_dispatches` on the executor, `_flush_queue_dispatches` on the
 loop) takes one card per project per pass: transient refusals **hold**,
 every other refusal **dequeues** with its words in `dispatch_error` — except
@@ -494,7 +499,7 @@ progress cards alone, is the separate reading that decides whether Done is
 the primary, `docs/panel-window-contract.md`);
 `run_active` is the same predicate minus that release and is what
 `Board.running(in:)` — the RUN count — reads; both published per card, never
-re-derived in Swift. Queue reordering is the phone's alone. Every ⌗ / `card ⌗` / banner reveal goes through
+re-derived in Swift. Both boards move the queue. Every ⌗ / `card ⌗` / banner reveal goes through
 `BoardState.requestReveal` → `BoardView.reveal`, the one place that widens
 the project filter, writes the `#card` query **and scrolls the card into
 view** (vertical alone; every row draws open while a search is up). **The
@@ -1142,7 +1147,8 @@ real columns and to what the prompt builders send.
   The switch is `board_isolation_by_root`. Dead registrations are forgotten once per
   process per enrolled git project, never a present folder
   (`docs/card-worktrees.md`, *Stale registrations*). In full:
-  `docs/card-worktrees.md`.
+  `docs/card-worktrees.md`. A folder a live session still works in refuses the
+  start (`docs/card-worktrees.md`, *Prepare, then dispatch*).
 
   **A Done card can be reviewed and merged** (v31, `merges.py`): MERGE
   builds the merge commit in the card's folder, runs the checks, then

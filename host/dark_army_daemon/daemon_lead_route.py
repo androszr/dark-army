@@ -108,7 +108,7 @@ class LeadRouteMixin:
         """`{session id: (dialog id, routine)}` for the pop-up standing."""
         return self.__dict__.setdefault("_lead_dialog_map", {})
 
-    def _lead_cards(self, session_id: str) -> list:
+    def _lead_session_cards(self, session_id: str) -> list:
         """Every card the published board links to this session."""
         return [c for c in (getattr(self, "_board_state", None) or {}).get(
             "cards") or () if isinstance(c, dict) and session_id
@@ -117,7 +117,7 @@ class LeadRouteMixin:
     def _lead_unmarked_pending(self, session_id: str, card=None) -> bool:
         """Whether **any** card of this session holds a parked question that
         is not its agent's routine one."""
-        cards = self._lead_cards(session_id) + ([card] if card else [])
+        cards = self._lead_session_cards(session_id) + ([card] if card else [])
         return any(
             board_queue.decision_pending(c)
             and (not board_queue.decision_marked(c)
@@ -230,7 +230,7 @@ class LeadRouteMixin:
         state = (self._session_states.get(session_id) or {}).get("state")
         return state in _LIVE_STATES and not self._turn_parked_over(session_id)
 
-    def _lead_record(self, lead_sid: str, action: str, card: dict,
+    def _lead_act_record(self, lead_sid: str, action: str, card: dict,
                      args: dict) -> dict:
         """What one Lead act is bound to, as read at the press. It travels
         with the words and is saved with them."""
@@ -326,7 +326,7 @@ class LeadRouteMixin:
                 "permission": sid in self._prompts_by_session(),
                 "dialog": self._lead_dialog_open(sid),
                 "pending": any(board_queue.decision_pending(c)
-                               for c in self._lead_cards(sid) + [card]),
+                               for c in self._lead_session_cards(sid) + [card]),
                 "failed": (state.get("state") == "error"
                            or limit_resume.is_limit_card(notification)
                            or (notification or {}).get("hook")
@@ -367,7 +367,7 @@ class LeadRouteMixin:
             asked = [standing_closing(str(state.get("transcript_path") or ""))]
         return "" if any(question in lr.squash(t) for t in asked) else "changed"
 
-    def _lead_line(self, act: dict, text: str) -> str:
+    def _lead_act_line(self, act: dict, text: str) -> str:
         """The words Dark Army types for a Lead: its own fixed line first."""
         label = act.get("label") or "a Lead"
         if act.get("row") == "word":
@@ -432,7 +432,7 @@ class LeadRouteMixin:
         if state is None:
             return
         self._lead_own_stopped(session_id)
-        cards = self._lead_cards(session_id)
+        cards = self._lead_session_cards(session_id)
         if not cards:
             state.pop("open_ask", None)           # unknown counts as open
             return
@@ -647,7 +647,7 @@ class LeadRouteMixin:
                                 reading: dict) -> bool:
         if self._lead_session_routes(session_id):
             return False
-        cards = [c for c in self._lead_cards(session_id)
+        cards = [c for c in self._lead_session_cards(session_id)
                  if self._lead_board_card(session_id, str(c.get("id")))]
         if (len(cards) != 1 or str(cards[0].get("id")) in self._lead_routes
                 or self._lead_dialog_reason(session_id, dialog)
@@ -861,6 +861,13 @@ class LeadRouteMixin:
                 changed = True
         if changed:
             self._chief_save_lines()
+
+    def _lead_route_landed(self, card_id: str, sid: str) -> None:
+        """The hand-over was typed: the conversation that read it is the one
+        that answers, also when a `/clear` replaced the one it waited for."""
+        route = self._lead_card_route(card_id)
+        if route is not None and route.stage == lr.STAGE_LEAD:
+            route.lead_sid = sid
 
     def _lead_route_undelivered(self, card_id: str) -> None:
         """The hand-over never reached its Lead: up, at once."""

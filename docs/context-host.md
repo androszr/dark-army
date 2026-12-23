@@ -360,7 +360,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     core, GPU from each client's `accumulatedGPUTime` — grouped into each
     session's tree, Dark Army's own and every other app by its outermost
     `.app`; awaited on the executor, memoised 2 s, a first reading waits a
-    second for its delta). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
+    second for its delta). A process's memory is the smaller of resident size
+    and physical footprint (`process_memory.py`); the outside share is used
+    memory minus Dark Army's (itself held at used), `null` when used is
+    unknown. `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
     route is on a sealed door, so process names never leave the Mac.
 
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,
@@ -469,7 +472,9 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     or a record with no digest (written by a daemon that compared
     nothing), closes the terminal and spawns the brief on disk; an
     unconfirmed close keeps what runs. An adopted terminal is stamped
-    current. **So is the folder**, on both rungs: a root that is not `_find_own_checkout()`
+    current. A clear on any Chief, Lead or Support terminal opened with older
+    rules replaces it (`daemon_rules`; `docs/chief-agent.md`, *New rules at a
+    clear*). **So is the folder**, on both rungs: a root that is not `_find_own_checkout()`
     (the main checkout, never a card's side folder) is replaced.
     `end_mission()` closes the terminal
     alone: the record is blanked only on a confirmed close
@@ -737,39 +742,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     `FocusRouter`; `show` rather than `toggle`); the button is **Open in
     Editor**. `Notification Settings…` deep-links to this app's row in
     System Settings.
-  - **`build_check.py`** — the build's own decision logic (`panel_freshness`,
-    `build_manifest`, `release_gate`, `home_path_verdict`), stdlib only, run by
-    `build.sh` as `python -m dark_army_menubar.build_check
-    panel|manifest|release|home`. It
-    lives here so py2app freezes it with no `setup.py` change, and imports
-    nothing from the runtime. It also **decides the release version**
-    (`release`): the git tag is the source of truth, a strict build **refuses**
-    a tree that is not a checkout, is untagged or is dirty (`--dev` allows an
-    unnumbered one), the OS's two version fields take the plain `X.Y.Z` — or
-    `0.0.0`, never a development string — and it writes
-    `release-manifest.json` into the bundle, numbers and no paths. `setup.py`
-    imports it; the runtime never does, and `version.py` keeps its own copy
-    of the git rule (pinned equal by `test_release_version.py`). The
-    `repo-root` stamp is `--install`-only; a strict zip build refuses a
-    `$HOME` checkout and scans the bundle (`home`).
-  - **`logsetup.py`** — a `TimedRotatingFileHandler` at midnight
-    whose `namer`/`rotator` **gzip** beside the live file, carrying the day's **mtime** onto the archive;
-    retention is `RETENTION_DAYS` (7). `roll_stale_log()` at startup answers
-    two stdlib timing bugs (rollover dated from the file's mtime; a file
-    written today can *start* weeks ago).
-    `build_handler()` runs **inside** `basicConfig(handlers=[…])`. Nothing
-    here may raise into startup.
-  - **`dev_build.py`** — build status and log warnings compare the selected
-    panel's mtime against Swift source (plus Python and icons when
-    frozen), both reading `PanelProcess.executable_path`, chosen once
-    at construction. Selection tries nested app, legacy bare
-    executable, checkout release/debug and PATH; missing source or artifact:
-    no build label.
-    `build.sh` stamps the checkout path into
-    `Contents/Resources/repo-root` (before signing) and `find_repo_root()`
-    reads it back **verified**: no `host/build.sh` there, no repo. An installed bundle's rebuild passes **`--install`**; the phone and
-    an agent's button reach `_on_rebuild` via `BobDaemon.request_rebuild`;
-    the Chief Agent's decision is `daemon_rebuild.py` (`docs/chief-agent.md`).
+  - **`build_check.py`**, **`logsetup.py`**, **`dev_build.py`** — the build's
+    decisions, the day-long log and the rebuild: `docs/menubar-app-contract.md`.
   - Restart spawns a **fresh detached process** rather than `os.execv`,
     which keeps the PID, so macOS will not re-register the
     `NSStatusItem`. The teardown (`_restart_now`) runs on a **worker thread**
@@ -873,7 +847,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   text, into a running goal's own card session that Dark Army started, only
   when it has stopped; `docs/session-state-contract.md`, *A goal's thread
   wakes a card by name*), and the Chief Agent's briefing
-  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_*.py`).
+  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_*.py`). A Lead's
+  fresh start before a new job and the close of a Lead with nothing left are
+  part of it (`daemon_lead_fresh.py`, rules in `lead_fresh.py`;
+  `docs/chief-agent.md`, *A new job starts afresh*).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same

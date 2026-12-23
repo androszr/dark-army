@@ -568,8 +568,8 @@ struct AgeLine: View {
 
 
 /// One portrait, loaded through `Bundle.main` — **which in an appex is the
-/// appex**, which is why the `portraits` folder is in the widget's own
-/// Resources phase. The panel's SwiftPM resource accessor compiles here and
+/// appex**, which is why the `portraits` and `brand` folders are in the
+/// widget's own Resources phase (`FaceFile` says which holds a slug). The panel's SwiftPM resource accessor compiles here and
 /// finds nothing at runtime: every face silently blank, and no gate in this
 /// repo would notice.
 ///
@@ -611,8 +611,10 @@ struct WidgetFacePortrait: View {
     private static func portrait(_ slug: String) -> UIImage? {
         let key = slug.lowercased()
         if let hit = cache[key] { return hit }
-        let url = Bundle.main.url(forResource: "portraits", withExtension: nil)?
-            .appendingPathComponent("\(key).png")
+        let url = FaceFile.place(for: key).flatMap { place in
+            Bundle.main.url(forResource: place.folder, withExtension: nil)?
+                .appendingPathComponent(place.file)
+        }
         let thumbnail = url
             .flatMap { UIImage(contentsOfFile: $0.path) }?
             .preparingThumbnail(of: CGSize(width: 132, height: 132))

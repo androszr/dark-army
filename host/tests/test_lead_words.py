@@ -83,7 +83,7 @@ class Words(World):
 
     def record(self, action="message", **args):
         card = self.d._board_state["cards"][0]
-        return self.d._lead_record("lead-main", action, card, args)
+        return self.d._lead_act_record("lead-main", action, card, args)
 
     async def hold_lane(self):
         """Occupy the card session's lane until the returned event is set."""

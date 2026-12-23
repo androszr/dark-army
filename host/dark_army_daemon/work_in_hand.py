@@ -182,13 +182,32 @@ def _merging(cards: list) -> list:
     return out
 
 
+def _drain_order(queued: list) -> list:
+    """Every project's line (`board_queue.line_order`, the order the drain and
+    the Queue column use), merged: ready cards before waiting ones, then each
+    project's next before anybody's second, as one drain pass takes them."""
+    lines: dict = {}
+    for card in queued:
+        lines.setdefault(_text(card.get("project")), []).append(card)
+    placed = []
+    for project, rows in lines.items():
+        held = {str(c.get("id") or "") for c in rows
+                if any(isinstance(e, dict) and not e.get("met")
+                       for e in c.get("dependencies") or ())}
+        line = board_queue.line_order(
+            rows, held, lambda c: c.get("queue_ready") is False)
+        since = _number(line[0][0].get("queued_at"))
+        placed += [((not ready, place, since, project), card)
+                   for place, (card, ready) in enumerate(line)]
+    return [card for _key, card in sorted(placed, key=lambda row: row[0])]
+
+
 def _queue(cards: list) -> tuple:
     """`(groups, more, total)`: the queue in drain order, each card once,
     under the unmet card it waits for."""
-    queued = sorted((c for c in cards
-                     if c.get("queue_state") == "queued"
-                     and c.get("column_name") != "done"),
-                    key=board_queue.queue_key)
+    queued = _drain_order([c for c in cards
+                           if c.get("queue_state") == "queued"
+                           and c.get("column_name") != "done"])
     running: dict = {}
     for card in cards:
         if card.get("work_active"):

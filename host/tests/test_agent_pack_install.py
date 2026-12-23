@@ -847,3 +847,40 @@ def test_the_retired_skill_sweep_never_follows_a_symlinked_folder(
         folder, "web", "xx", "sample-app")
     assert ok, detail
     assert (elsewhere / "SKILL.md").read_text(encoding="utf-8") == "keep\n"
+
+
+@pytest.mark.slow
+def test_a_resync_keeps_a_projects_own_launcher_and_the_check_names_it(
+        tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    root.mkdir()
+    monkeypatch.setattr(
+        "dark_army_daemon.paths.AGENT_PACK_PATH",
+        tmp_path / "agent-pack.json",
+    )
+    folder = _admit(monkeypatch, root)
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "web", "xx", "sample-app")
+    assert ok, detail
+    launcher = root / "tests" / "lib" / "chrome.mjs"
+    launcher.parent.mkdir(parents=True)
+    # real-keychain: fixture text written to a file; no browser starts here
+    own = b"const exe = 'Google Chrome';\nspawn(exe, ['--headless=new']);\n"
+    launcher.write_bytes(own)
+    owned = (".claude/skills/buildidea/gate.sh",
+             ".claude/skills/taste/taste_measure.py",
+             ".agents/skills/taste/taste_measure.py")
+    for key in owned:
+        (root / key).write_bytes(b"an older pack\n")
+    pack_install.resync_all()
+    today = pack_render.render("web", "xx", "sample-app")
+    for key in owned:
+        assert (root / key).read_bytes() == today[key], key
+    assert launcher.read_bytes() == own
+    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+    out = subprocess.run(
+        ["bash", ".claude/skills/buildidea/gate.sh", "chrome"], cwd=root,
+        capture_output=True, text=True)
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert out.stdout.count("CHROME KEYCHAIN:") == 1
+    assert "tests/lib/chrome.mjs:2 " in out.stdout

@@ -45,6 +45,16 @@ from typing import Iterable, Mapping, Optional, Sequence, Set
 CLAIMING_LINK_STATES = ("dispatching", "live")
 
 
+def in_open_projects(cards, projects) -> list:
+    """The cards filed in one of `projects` (the board's published
+    `[{name, root}]`), by root string. No list, or a card with no root,
+    gives nothing. Pure."""
+    roots = {str(p.get("root") or "") for p in projects or ()
+             if isinstance(p, dict)} - {""}
+    return [card for card in cards or ()
+            if isinstance(card, dict) and str(card.get("root") or "") in roots]
+
+
 def claims(cards: Iterable[Mapping], project: str,
            active_sessions: Optional[Set[str]] = None) -> list:
     """The cards holding this project's tree right now.
@@ -385,6 +395,38 @@ def queue_key(card: Mapping) -> tuple:
     rank = card.get("queue_rank")
     stamp = card.get("queued_at") or 0.0
     return (rank if rank is not None else stamp, str(card.get("id") or ""))
+
+
+def line_order(rows: Iterable[Mapping], held_ids=(),
+               scout_waits=None) -> list:
+    """One project's queued cards as `(card, ready)`, in the order they would
+    start.
+
+    The one order the drain picks from and the Queue column draws. Cards sort
+    by `queue_key`; a card is held when its id is in `held_ids`.
+    `scout_waits(card)` is asked **once**, of the first scout that is not held,
+    as the drain asks it: when it says yes, every scout waits. Ready scouts
+    come first, then ready code cards, then every waiting card, each part in
+    `queue_key` order. Pure: no I/O of its own.
+    """
+    ordered = sorted(rows or (), key=queue_key)
+    free = {str(c.get("id") or "") for c in eligible(ordered, held_ids)}
+    scouts_wait = False
+    if scout_waits is not None:
+        first = next((c for c in ordered if is_scout(c)
+                      and str(c.get("id") or "") in free), None)
+        if first is not None:
+            scouts_wait = bool(scout_waits(first))
+    scouts, code, waiting = [], [], []
+    for card in ordered:
+        scout = is_scout(card)
+        if str(card.get("id") or "") not in free or (scout and scouts_wait):
+            waiting.append((card, False))
+        elif scout:
+            scouts.append((card, True))
+        else:
+            code.append((card, True))
+    return scouts + code + waiting
 
 
 def _score(card: Mapping) -> int:

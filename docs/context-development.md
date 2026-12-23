@@ -93,7 +93,8 @@ changes, via `phone-tests.yml`, which TestFlight's upload `needs:`. Always on:
 `test_phone_offline_and_receipts.test_every_phone_source_parses` (`xcrun
 swiftc -parse` over `ios/`, ~4s). Locally **only for an `ios/` change** (`gate.sh phone`), once per code:
 `-skipPackagePluginValidation`, `-derivedDataPath` under `$SCRATCH/build`;
-`docs/machine-load.md`, *The phone's simulator tests*.
+`docs/machine-load.md`, *The phone's simulator tests*; simulator runs take
+turns per device (`docs/machine-load.md`, *One simulator at a time*).
 
 **A workflow is checked before it is pushed, and the upload never waits on one
 machine kind.** `test_ci_workflows_parse.py` parses every
@@ -136,6 +137,19 @@ tile — never a hashed stranger. `assets/cast/manifest.json` may declare only
 roster slugs (`test_identity.py`); `tools/portrait_ingest.py --check` pins the
 three portrait copies byte-identical (`test_portrait_tree.py`). Nothing at
 runtime reads either manifest except the menu-bar bake.
+
+**The five staff faces are not in the portrait trees.** The Lead Agents'
+(`identity.LEAD_FACES`) and the Chief Agent's (`CHIEF_FACE`) pictures are
+`lead-<slug>.png` and `chief-agent.png` in the `brand` folders
+(`tools/chief_portrait_bake.py`), so every loader of a face has to know both
+folders: `Cast.portrait` on the Mac; `ios/Shared/FaceFile.swift` for the
+phone app, the widget with its Lock Screen card and the notification
+extension, each of which must ship `portraits` **and** `brand` in its own
+Resources phase (`Bundle.main` in an extension is the extension); and
+`notifier._portrait_path` for Mac banners. The board's
+`Cast.character(forNickname:)` answers the five before the roster.
+`test_staff_faces.py` reads the five from `identity` and checks each target,
+so a new one with no picture turns it red.
 
 **`cast.character_for` is the panel's `Cast.character(for:)` rung for rung** —
 whole nickname, then the stem before `-`, then the session-id djb2 — a banner

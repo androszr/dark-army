@@ -42,6 +42,7 @@ _TABLE: tuple[tuple[str, str], ...] = (
     ("the terminal is not taking input right now", "busy"),
     ("already freeing space", "busy"),
     ("being refined", "busy"),
+    ("close it, then start the card again", "busy"),
     # Already done: the thing asked for is so.
     ("that item has changed or is already gone", "already"),
     ("that item is not waiting on you", "already"),

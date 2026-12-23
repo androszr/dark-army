@@ -30,6 +30,18 @@ MAX_WORK = 16
 MAX_HANDED_CARDS = 12
 MIN_PREFIX = 8
 
+#: Where a held card stands, for the order it is let go in (`over_cap`):
+#: one that only waits goes before one queued, and that before one being
+#: built or waiting for its merge.
+WAITING = 0
+QUEUED = 1
+BUSY = 2
+#: The cards a let-go or refusal line names by title, the title's length, and
+#: the longest the whole line is.
+NAMED_CARDS = 5
+NAMED_TITLE_CHARS = 40
+LET_GO_CHARS = 640
+
 #: A `takes_back` that cannot be read as one instruction.
 TAKE_BACK_ALL_NEEDS_TAB = "name the Lead to take every card back from"
 HANDED_AND_TAKEN_REFUSAL = ("one card cannot be handed over and taken back "
@@ -226,18 +238,177 @@ def clean_work(raw) -> dict:
     return {t: out[t] for t in newest}
 
 
-def over_cap(grants: dict, tab: str, finished_ids=()) -> list:
+def stage(card) -> int:
+    """`BUSY`, `QUEUED` or `WAITING` for one card row; an unknown card is
+    `WAITING`. A finished card is taken out by `finished_ids` first, so a
+    Done card here is one with something left to merge."""
+    card = card or {}
+    if (str(card.get("link_state") or "") in ("dispatching", "live")
+            or str(card.get("column_name") or "") in ("in_progress", "done")):
+        return BUSY
+    if str(card.get("queue_state") or "") == "queued":
+        return QUEUED
+    return WAITING
+
+
+def over_cap(grants: dict, tab: str, finished_ids=(), stages=None,
+             terminal: str = "") -> list:
     """The card ids to drop so that `tab` holds at most `MAX_HELD_PER_TAB`
-    and `MAX_GRANTS` records are kept: a finished card first, then the
-    oldest."""
+    and `MAX_GRANTS` records are kept: a finished card first, then a
+    take-back the person has typed after (it holds nothing), then held cards
+    by `stages`, oldest first. An untyped take-back still refuses its tab's
+    direct Start, so it goes last, when nothing else is left. With
+    `terminal`, only records on that terminal count towards the tab's
+    limit, as the tab holds them."""
     done = set(finished_ids)
+    stages = stages or {}
 
     def order(ids):
-        return sorted(ids, key=lambda c: (c not in done, grants[c]["at"]))
+        def kind(c):
+            if grants[c]["state"] != TAKEN_BACK:
+                return 1
+            return 0 if grants[c].get("typed") else 2
+
+        return sorted(ids, key=lambda c: (
+            c not in done, kind(c), stages.get(c, WAITING), grants[c]["at"]))
 
     held = [c for c, g in grants.items()
-            if g["tab"] == tab and g["state"] == HELD]
+            if g["tab"] == tab and g["state"] == HELD
+            and (not terminal or g["terminal"] == terminal)]
     drop = order(held)[:max(0, len(held) - MAX_HELD_PER_TAB)]
     rest = [c for c in grants if c not in drop]
     drop += order(rest)[:max(0, len(rest) - MAX_GRANTS)]
     return drop
+
+
+#: Stands for a tab with no terminal yet: it holds nothing but what is given.
+_NO_TERMINAL = "\x00new"
+
+
+def _holds_on(grants: dict, cid: str, tab: str, terminal: str) -> bool:
+    g = grants.get(cid)
+    return bool(g) and g["state"] == HELD and g["tab"] == tab \
+        and g["terminal"] == terminal
+
+
+def would_drop(grants: dict, tab: str, terminal: str, ids, incoming,
+               finished_ids=(), stages=None) -> list:
+    """The held, unfinished cards that would be let go if `tab` were given
+    `incoming` (hand-offs on their way) and then `ids`. `[]` when `ids`
+    brings nothing the tab does not hold or await already. Changes nothing."""
+    terminal = terminal or _NO_TERMINAL
+    coming = list(dict.fromkeys(incoming or ()))
+    new = [c for c in dict.fromkeys(ids or ())
+           if c not in coming and not _holds_on(grants, c, tab, terminal)]
+    if not new:
+        return []
+    after = dict(grants)
+    at = max((g["at"] for g in grants.values()), default=0.0)
+    for cid in coming + new:
+        if _holds_on(after, cid, tab, terminal):
+            continue
+        at += 1.0
+        after[cid] = {"tab": tab, "terminal": terminal, "at": at,
+                      "state": HELD}
+    done = set(finished_ids)
+    return [c for c in over_cap(after, tab, done, stages, terminal)
+            if after[c]["state"] == HELD and c not in done]
+
+
+def stopping(grants: dict) -> set:
+    """The untyped take-backs: each still takes a place among `MAX_GRANTS`."""
+    return {c for c, g in grants.items()
+            if g["state"] == TAKEN_BACK and not g.get("typed")}
+
+
+def room(grants: dict, tab: str, terminal: str, incoming,
+         finished_ids=()) -> int:
+    """How many more cards `tab` can be given with nothing let go."""
+    terminal = terminal or _NO_TERMINAL
+    done = set(finished_ids)
+    everyone = {c for c, g in grants.items() if g["state"] == HELD}
+    mine = {c for c in everyone if _holds_on(grants, c, tab, terminal)}
+    coming = set(incoming or ())
+    kept = everyone | stopping(grants)
+    return max(0, min(MAX_HELD_PER_TAB - len((mine | coming) - done),
+                      MAX_GRANTS - len((kept | coming) - done)))
+
+
+def names(cards) -> str:
+    """The cards a line names: the first `NAMED_CARDS` with their titles, the
+    rest by short id, so all of them can be handed over from the line. A card
+    another Lead held says whose it was (`held_by`)."""
+    out = []
+    rest = []
+    for n, card in enumerate(cards or ()):
+        cid = str(card.get("id") or "")[:8]
+        whose = str(card.get("held_by") or "")
+        whose = f", {whose}\u2019s" if whose else ""
+        title = " ".join(str(card.get("title") or "").split())
+        if len(title) > NAMED_TITLE_CHARS:
+            title = title[:NAMED_TITLE_CHARS - 1].rstrip() + "\u2026"
+        if n >= NAMED_CARDS:
+            rest.append(cid + whose)
+        elif title:
+            out.append(f"\u201c{title}\u201d ({cid}{whose})")
+        else:
+            out.append(f"a card ({cid}{whose})")
+    if rest:
+        out.append(f"and {len(rest)} more ({', '.join(rest)})")
+    return ", ".join(out)
+
+
+def _room_words(rooms) -> str:
+    return ", ".join(f"{label} {n}" for label, n in rooms or () if n > 0)
+
+
+def let_go_words(who: str, cards, rooms) -> str:
+    """The one line for cards already let go, without its opening mark. Past
+    `LET_GO_CHARS` (mark included) the rooms go, never a name."""
+    cards = list(cards)
+    one = len(cards) == 1
+    head = (f"{who} was full, so "
+            f"{'1 card was' if one else f'{len(cards)} cards were'} let go: "
+            f"{names(cards)}. No Lead holds {'it' if one else 'them'} now.")
+    tail = " Hand over again what is still wanted."
+    free = _room_words(rooms)
+    with_rooms = f"{head} Room: {free}.{tail}" if free else head + tail
+    return with_rooms if len(with_rooms) + 2 <= LET_GO_CHARS else head + tail
+
+
+def full_refusal(label: str, holds: int, cards, rooms, *, new_lead: int = 0,
+                 waiting: int = 0, overall: int = 0,
+                 taken: int = 0) -> str:
+    """The answer to a hand-off a full Lead cannot take. `label` empty: no
+    Lead was named and none has room. `overall`: the cards all Leads hold,
+    when that limit is what stops it, and `taken` the take-backs still
+    taking a place in it."""
+    cards = list(cards)
+    free = _room_words(rooms)
+    if new_lead > 0:
+        more = f"a new Lead {new_lead} (name no tab)"
+        free = f"{free}, {more}" if free else more
+    free = f"Room now: {free}" if free else "No Lead has room now"
+    go = f"this would let {len(cards)} go: {names(cards)}"
+    coming = (f" and {waiting} more {'is' if waiting == 1 else 'are'} on "
+              f"{'its' if waiting == 1 else 'their'} way to it"
+              if waiting else "")
+    if overall or taken:
+        still = (f" and {taken} taken back still take a place until the "
+                 "person types into that tab" if taken else "")
+        why = (f"the Leads hold {overall} of the {MAX_GRANTS} cards they can "
+               f"between them{still}, so {go}")
+    elif label:
+        why = (f"{label} holds {holds} of the {MAX_HELD_PER_TAB} cards it "
+               f"can{coming}, so {go}")
+    else:
+        why = ("no Lead has room for these cards and no other can be opened; "
+               f"at best {go}")
+    if taken:
+        how = "Hand over fewer, or wait for a held card to finish"
+    elif label and not overall:
+        how = ("Hand them to a Lead with room, split them, or take cards back "
+               "first")
+    else:
+        how = "Split them or take cards back first"
+    return f"nothing was handed over: {why}. {free}. {how}"

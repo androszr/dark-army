@@ -151,6 +151,7 @@ def test_each_on_demand_file_is_named_beside_its_trigger():
         "implement-check-file.md": ("Phase 7b",),
         "implement-release.md": ("Phase 8",),
         "implement-batch.md": ("Batch",),
+        "implement-speed-up.md": ("Phase 6: implement",),
     }
     for name, headings in expected.items():
         assert (ROOT / REFS / name).is_file(), name

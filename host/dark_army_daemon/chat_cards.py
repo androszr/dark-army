@@ -32,7 +32,7 @@ MARKS = frozenset((
     "\u2753", "\u21a9", "\u23f3", "\u26d4", "\u26a0", "\u23cf", "\u23f8",
     "\u21e2", "\u22ef", "\U0001f50d", "\u2714", "\u2934", "\u25b8",
     "\u2713", "\u21c4", "\uff0b", "\U0001f4c4", "\u2212", "\u23e9",
-    "\u23f9", "\U0001f4a4"))
+    "\u23f9", "\U0001f4a4", chief.LET_GO_MARK))
 
 _BRIEFING_OPENER = f"{chief.BRIEFING_HEAD} from Dark Army \u2014"
 _MORE_RE = re.compile(r"^\u2026 and (\d+) more$")
@@ -97,6 +97,9 @@ class Context:
     who: str = ""
     names: Optional[Callable] = None
     fresh: list = field(default_factory=list)
+    #: ``code -> {"id", "title"}`` or None: a code that is a card is no commit,
+    #: and a briefing row or a report carries every card it names.
+    cards_of: Optional[Callable] = None
     #: Whether this chat may raise the work card: the Chief Agent's and a
     #: Lead Agents tab's, never a card session's or a helper's.
     work: bool = False
@@ -107,12 +110,47 @@ def shape_of(kind: str, text: str, truncated: bool = False,
     """The card shape of one turn, or None for today's drawing."""
     try:
         shape = _shape(kind, str(text or "").strip(), truncated, context)
+        if shape is not None and context is not None and context.cards_of:
+            _card_buttons(shape, str(text or ""), context.cards_of)
         if shape is not None and context is not None and context.names:
             _name_cards(shape, context.names)
         return shape
     except Exception:
         logger.debug("could not read a turn's shape", exc_info=True)
         return None
+
+
+def _cards_named(cards_of: Callable, *texts) -> tuple:
+    """`(the cards the texts name, the codes that named them)`."""
+    cards: dict = {}
+    codes: set = set()
+    for code in chat_names.codes_in(*texts):
+        card = cards_of(code)
+        if not isinstance(card, dict):
+            continue
+        ident = str(card.get("id") or "")
+        title = chat_names.plain_title(card.get("title"))
+        if not ident or not title:
+            continue
+        codes.add(code)
+        cards.setdefault(ident, {"id": ident, "title": title})
+    return list(cards.values()), codes
+
+
+def _card_buttons(shape: dict, text: str, cards_of: Callable) -> None:
+    """A code that is a card leaves `commits`; rows and reports gain `cards`.
+    Run before the question's words are renamed."""
+    if shape["kind"] == "report":
+        cards, codes = _cards_named(cards_of, text)
+        shape["commits"] = [c for c in shape["commits"] if c["hash"] not in codes]
+        if cards:
+            shape["cards"] = cards
+    for row in shape.get("rows") or ():
+        cards, codes = _cards_named(
+            cards_of, row["text"], row["full"], row["quote"], row["ask"])
+        row["commits"] = [c for c in row["commits"] if c["hash"] not in codes]
+        if cards:
+            row["cards"] = cards
 
 
 def _name_cards(shape: dict, names: Callable) -> None:
@@ -183,14 +221,16 @@ def _row(line: str, context: Context) -> dict:
            "lead": "", "who": "", "about": "", "ask": "", "quote": "",
            "full": "", "card_id": "", "card_title": "", "commits": [],
            "options": []}
+    # A repeated line's count stays in `text`; everything is read without it.
+    words = chief.split_times(text)[0]
     if mark == "\u2753":
-        _fill_ask(row, text)
+        _fill_ask(row, words)
     elif mark == "\u21a9":
-        if text.startswith(_PERSON_ANSWERED):
+        if words.startswith(_PERSON_ANSWERED):
             row["needs"] = False
         else:
-            _fill_answer(row, text, context)
-    row["card_id"], row["card_title"] = _card_of(mark, text, context)
+            _fill_answer(row, words, context)
+    row["card_id"], row["card_title"] = _card_of(mark, words, context)
     return row
 
 

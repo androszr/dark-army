@@ -57,6 +57,8 @@ def _template_repo(tmp_path_factory):
     _git(root, "config", "user.name", "t")
     _git(root, "config", "core.trustctime", "false")
     _git(root, "config", "core.checkStat", "minimal")
+    # No detached `git maintenance run` racing the copy (`test_merge_card`).
+    _git(root, "config", "maintenance.auto", "false")
     (root / "a.txt").write_text("one\n")
     _git(root, "add", "a.txt")
     _git(root, "commit", "-q", "-m", "first")
@@ -2599,3 +2601,158 @@ async def test_any_other_refused_add_keeps_the_generic_words(
         handle.write("in the way\n")
     _p, _b, error = await d._prepare_worktree(card, repo)
     assert error == worktrees.ADD_FAILED_REFUSAL
+
+
+# --- a card's folder is worked in by one agent at a time ------------------------
+# plans/2026-12-21-one-session-per-worktree.md
+
+async def _ready_to_restart(d, store, repo, monkeypatch):
+    """A card with a prepared folder, back in Backlog with nothing linked: the
+    shape a run whose bind window ran out, or a card dragged back, leaves."""
+    card = await _prepared(d, store, repo, monkeypatch)
+    store.update(card["id"], {"link_state": "", "column_name": "backlog"},
+                 bump=False)
+    d._spawn_shell_pids.pop(card["id"], None)
+    d._spawn_pty_pids.pop(card["id"], None)
+    d._dispatch_attempts.clear()
+    opened: list = []
+    _stub(d, monkeypatch, repo, opened)
+    return store.get(card["id"]), opened
+
+
+@pytest.mark.asyncio
+async def test_start_is_refused_when_the_folder_is_occupied(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    d._agents_snapshot_cache = _inside_row(card["worktree_path"])
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert (ok, detail) == (False, dispatch.FOLDER_OCCUPIED_REFUSAL)
+    assert opened == []
+    got = store.get(card["id"])
+    assert got["column_name"] == card["column_name"]
+    assert got["link_state"] == card["link_state"]
+    assert got["dispatch_error"] == ""      # a person's press writes nothing
+
+
+@pytest.mark.asyncio
+async def test_a_session_in_a_subfolder_leaves_the_folder_occupied(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    inner = os.path.join(card["worktree_path"], "host")
+    os.makedirs(inner, exist_ok=True)
+    d._agents_snapshot_cache = _inside_row(inner)
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert (ok, detail) == (False, dispatch.FOLDER_OCCUPIED_REFUSAL)
+    assert opened == []
+
+
+@pytest.mark.asyncio
+async def test_a_queued_start_of_an_occupied_folder_is_dequeued_with_the_words(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    store.update(card["id"], {"queue_state": "queued",
+                              "queued_at": time.time()}, bump=False)
+    d._agents_snapshot_cache = _inside_row(card["worktree_path"])
+    ok, detail = await d.dispatch_card(card["id"], queued_replay=True)
+    assert (ok, detail) == (False, dispatch.FOLDER_OCCUPIED_REFUSAL)
+    got = store.get(card["id"])
+    assert got["queue_state"] == ""
+    assert got["dispatch_error"] == dispatch.FOLDER_OCCUPIED_REFUSAL
+    assert opened == []
+
+
+@pytest.mark.asyncio
+async def test_a_session_in_the_main_checkout_leaves_the_folder_unoccupied(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    d._agents_snapshot_cache = _inside_row(repo)
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert ok, detail
+    assert opened[0]["kw"]["cwd"] == card["worktree_path"]
+
+
+@pytest.mark.asyncio
+async def test_a_finished_session_does_not_leave_the_folder_occupied(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    gone = _inside_row(card["worktree_path"])["running"][0]
+    d._agents_snapshot_cache = {"finished": [gone]}
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert ok, detail
+    assert len(opened) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bound", [False, True])
+async def test_dark_armys_own_helper_counts_as_occupied_until_it_is_seen(
+        daemon, repo, monkeypatch, bound):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    entry = {"since": time.time(), "kind": "fix"}
+    if bound:
+        entry["bound"] = True
+    d._merge_helpers = {card["id"]: entry}
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    if bound:
+        assert ok, detail
+        assert len(opened) == 1
+    else:
+        assert (ok, detail) == (False, dispatch.FOLDER_OCCUPIED_REFUSAL)
+        assert opened == []
+
+
+@pytest.mark.asyncio
+async def test_an_occupied_folder_starts_once_the_session_has_gone(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    d._agents_snapshot_cache = _inside_row(card["worktree_path"])
+    ok, _ = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert not ok
+    d._agents_snapshot_cache = {}
+    d._dispatch_attempts.clear()
+    ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert ok, detail
+    assert opened[0]["kw"]["cwd"] == card["worktree_path"]
+
+
+def test_the_occupied_refusal_is_not_one_the_queue_waits_out():
+    assert dispatch.is_transient(dispatch.FOLDER_OCCUPIED_REFUSAL) is False
+
+
+@pytest.mark.asyncio
+async def test_a_refused_start_leaves_the_occupied_folder_as_it_was(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    path = card["worktree_path"]
+    before = _git(path, "status", "--porcelain", "--untracked-files=all")
+    synced: list = []
+    monkeypatch.setattr(d, "_sync_pack_copies",
+                        lambda *a: synced.append(a) or "")
+    d._agents_snapshot_cache = _inside_row(path)
+    ok, _ = await d.dispatch_card(card["id"], allow_unplanned=True)
+    assert not ok and opened == [] and synced == []
+    assert _git(path, "status", "--porcelain",
+                "--untracked-files=all") == before
+
+
+@pytest.mark.asyncio
+async def test_a_batch_head_in_an_occupied_folder_is_refused_and_unwritten(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    second = _make(store, repo, title="second")
+    d._agents_snapshot_cache = _inside_row(card["worktree_path"])
+    head = store.get(card["id"])
+    async with d._dispatch_lock:
+        ok, detail = await d._dispatch_card_locked(
+            card["id"], True, batch=[head, store.get(second["id"])])
+    assert (ok, detail) == (False, dispatch.FOLDER_OCCUPIED_REFUSAL)
+    assert opened == []
+    assert store.get(card["id"])["dispatch_error"] == ""

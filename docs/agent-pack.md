@@ -213,6 +213,13 @@ after a confirmed press per project.
   worktree it borrows the main checkout's runner and index, the same block as
   Dark Army's own helper, pinned by `test_agent_pack_gate.py`
   (`docs/card-worktrees.md`, *What a card run borrows from the main checkout*).
+  `simulator -- <cmd>` and every `run` take a per-device lock on a command
+  naming an iPhone simulator, through a second shared block, pinned by
+  `test_simulator_lock.py`
+  (`docs/machine-load.md`, *One simulator at a time*); that block also starts
+  the phone once and leaves it on (`simulator-pick` names one), and `run` does
+  not count a red run Apple's home screen crashed under, once per gate and
+  dispatch (*The phone's simulator tests*).
   Failing ids are read from pytest, XCTest, Jest/Vitest output or
   `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
   under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row
@@ -223,6 +230,26 @@ after a confirmed press per project.
   `snapshot`, `baseline` and `baseline --remove` also forget dead worktree
   registrations, guarded as `docs/card-worktrees.md`, *Stale registrations*
   states.
+  **The keychain check** (22 Dec 2026, two "Keychain not found" dialogs from a
+  headless Chrome run under an empty `HOME`): `gate.sh chrome [<path>…]` needs
+  no `SCRATCH`, and `run` calls it over the whole project before the budget is
+  read. It reads the tracked and untracked, never ignored, `.mjs .cjs .js .jsx
+  .ts .tsx .py .sh .rb .json` files (not `node_modules/`, links or over 1 MiB).
+  A file passes with both `--use-mock-keychain` and `--password-store=basic`,
+  or a comment `real-keychain: <reason>`. A file naming `playwright` or
+  `puppeteer` is a finding only with `ignoreDefaultArgs: true` (Playwright
+  passes both flags itself; Puppeteer's defaults were not checked); any other
+  is one when it names a Chromium-family browser and holds a launch switch
+  (`--headless`, `--remote-debugging-port`, `--remote-debugging-pipe`,
+  `--user-data-dir`). A finding prints `CHROME KEYCHAIN: <file>:<line> …` and
+  `run` exits **5**: the command does not run, no row is written and no attempt
+  is spent (the line tells it from pytest's own exit 5). It fails open outside
+  git and on any git or read error. It cannot see a launch split across files,
+  an unflagged launch beside a flagged one in one file, a command typed by
+  hand or a run outside the helper; the web profile's self-check paragraph is
+  the only cover for those. An existing project receives it with the
+  pack-owned `gate.sh` at the next resync, and its own launcher is never
+  edited.
 
 - **Every profile ships the whole crew, profiles are folders, and a profile
   picks its areas** (22 Sep 2026): the template carries generic
@@ -387,7 +414,7 @@ after a confirmed press per project.
   ride `template/.claude/settings.json`; the `taste_measure.py` row lets `url`
   fetch a web address without a prompt, while local files and `--out` are
   confined to the project and `$SCRATCH` and Dark Army's folders are refused
-  (`shot` takes only a `taste/<slug>/index.html`). Dark Army's own checkout has no copy
+  (`shot` takes only a `taste/<slug>/index.html`). Its browser is started with `--use-mock-keychain --password-store=basic`, so it never asks for the person's keychain. Dark Army's own checkout has no copy
   and no canvas. The skill runs only on a person's word, or as a goal's first
   card, and its last step writes the `taste` knowledge note (Claude only; the
   canvas on disk is what the daemon reads). **The start prompt:**

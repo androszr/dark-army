@@ -9,6 +9,7 @@ then dispatch*; `plans/2026-12-05-background-worktree-creation.md`.
 
 import asyncio
 import os
+import threading
 import time
 
 import pytest
@@ -35,6 +36,36 @@ def _record_views(d, store, monkeypatch, cid) -> list:
 
     monkeypatch.setattr(d, "_publish_board", spy)
     return views
+
+
+def _record_steps(d, store, monkeypatch, cid) -> list:
+    """The card's step number where it is recorded: after the preparation is
+    marked and after each step it notes. A publish runs a loop turn later and
+    may already read a newer step."""
+    steps: list = []
+
+    def spying(name):
+        real = getattr(d, name)
+
+        def spy(*a, **k):
+            real(*a, **k)
+            steps.append(_view(d, store, cid).get("step"))
+
+        monkeypatch.setattr(d, name, spy)
+
+    spying("_start_worktree_prepare")
+    spying("_note_prepare_phase")
+    return steps
+
+
+def _assert_published_forward_to_the_end(views) -> None:
+    """What the screen is promised: it never goes back and ends on the last
+    of the three steps. It may miss one that had already passed."""
+    running = [v for v in views if v]
+    assert running and all(
+        v["state"] == "running" and v["steps"] == 3 for v in running)
+    steps = [v["step"] for v in running]
+    assert steps == sorted(steps) and steps[-1] == 3, steps
 
 
 def _finish_calls(d, monkeypatch) -> list:
@@ -102,21 +133,61 @@ async def test_steps_publish_in_order_with_a_setup_script(
     _script(repo, "exit 0\n")
     card = _make(store, repo)
     views = _record_views(d, store, monkeypatch, card["id"])
+    recorded = _record_steps(d, store, monkeypatch, card["id"])
 
     ok, detail = await d.dispatch_card(card["id"], allow_unplanned=True)
     assert detail == worktrees.PREPARING_NOTE
     await _settle(d)
     assert len(opened) == 1
-    running = [v for v in views if v]
-    steps = []
-    for v in running:
-        assert v["state"] == "running" and v["steps"] == 3
-        if not steps or steps[-1] != v["step"]:
-            steps.append(v["step"])
-    assert steps == [1, 2, 3]
+    assert recorded == [1, 2, 3]
+    _assert_published_forward_to_the_end(views)
     assert not _view(d, store, card["id"]), "gone after the spawn"
     assert "worktree_prepare" not in d._decorate_card_for_snapshot(
         store.get(card["id"]), {})
+
+
+@pytest.mark.asyncio
+async def test_a_late_loop_may_skip_a_passed_step_and_loses_none(
+        daemon, repo, monkeypatch, tmp_path):
+    """A slow machine on purpose: the loop is held in the `copy` note until
+    the executor has reported `setup`, so both notes run before a publish."""
+    d, store = daemon
+    opened: list = []
+    _stub(d, monkeypatch, repo, opened)
+    _trust(monkeypatch, tmp_path, repo)
+    _script(repo, "exit 0\n")
+    card = _make(store, repo)
+    views = _record_views(d, store, monkeypatch, card["id"])
+    recorded = _record_steps(d, store, monkeypatch, card["id"])
+
+    # The script runs straight after `setup` is reported.
+    setup_reported = threading.Event()
+    real_run = d._run_worktree_setup
+
+    def run_setup(*a, **k):
+        setup_reported.set()
+        return real_run(*a, **k)
+
+    monkeypatch.setattr(d, "_run_worktree_setup", run_setup)
+    waited: list = []
+    real_note = d._note_prepare_phase
+
+    def late_note(card_id, token, step):
+        if step == "copy":
+            # Blocks the loop on purpose. The bound only stops a fault from
+            # hanging: wide, so a loaded machine never runs it out.
+            waited.append(setup_reported.wait(timeout=60))
+        real_note(card_id, token, step)
+
+    monkeypatch.setattr(d, "_note_prepare_phase", late_note)
+
+    await d.dispatch_card(card["id"], allow_unplanned=True)
+    await _settle(d)
+    assert waited == [True], "the loop was not late past the setup report"
+    assert recorded == [1, 2, 3]
+    _assert_published_forward_to_the_end(views)
+    assert len(opened) == 1
+    assert not _view(d, store, card["id"]), "no view left after the spawn"
 
 
 @pytest.mark.asyncio

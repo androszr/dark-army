@@ -41,6 +41,7 @@ WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
     "start", "start_here", "start_unplanned", "refine", "done", "reviewed",
     "review_merge", "review_run", "merge", "fix", "promote", "unqueue",
+    "queue_sooner", "queue_later", "queue_next",
     "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
@@ -85,16 +86,18 @@ COMM_FOLD_KINDS = ("briefing", "handoff", "milestone", "review", "wake", "nudge"
                    "account", "opening")
 #: The chat cards and what may be pressed on one (`ChatCardView.swift`).
 COMM_CARD_KINDS = ("briefing", "question", "answer", "handoff", "milestone", "report",
-                   "work")
-COMM_CARD_ACTIONS = ("option", "undo", "open_card", "copy_hash", "show_all", "raw",
-                     "answer", "open_board", "open_agent")
+                   "work", "message")
+COMM_CARD_ACTIONS = ("option", "undo", "open_card", "open_name", "copy_hash",
+                     "show_all", "raw", "answer", "open_board", "open_agent")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
 #: How a hold of the talk shortcut ended (never the words).
 TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
-COLUMNS = ("prep", "backlog", "in_progress", "done", "other")
+#: What a held press taken back was for (`UndoAction`).
+UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "other")
+COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
 #: Where the Hard rules window was opened from.
@@ -191,6 +194,7 @@ PANEL_EVENTS: dict = {
     "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
                              "reason": _set(REASONS),
                              "refusal": _set(REFUSAL_CODES)},
+    "panel_undo_pressed": {"action": _set(UNDO_ACTIONS)},
     "panel_retry_pressed": {"kind": IDENTIFIER,
                             "refusal": _set(REFUSAL_CODES)},
     "card_save_merged": {

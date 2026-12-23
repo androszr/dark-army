@@ -97,6 +97,8 @@ KINDS = (
     # stopped, and a review's verdict. Words only, never a path.
     "card_merged",
     "card_merge_blocked",
+    # A merge's checks ended on the merge commit: how, and how long.
+    "card_merge_check",
     "card_review_verdict",
     # A landed merge's cleanup card (`merge_cleanup.py`): filed, left out
     # because one already waits, or not writable. Words only.
@@ -209,6 +211,7 @@ KINDS = (
     "chief_card_reviewed",
     "chief_card_done",
     "chief_card_cancelled",
+    "chief_waits_changed",
     "chief_delegated",
     "handoff_action",
     "mission_tab_opened",
@@ -348,7 +351,7 @@ def _loop_sentence(kind: str, merged: dict, title: str) -> str:
 
 _CHIEF_KINDS = ("chief_briefing_sent", "chief_card_started",
                 "chief_card_reviewed", "chief_card_done", "chief_delegated",
-                "chief_card_cancelled",
+                "chief_card_cancelled", "chief_waits_changed",
                 "handoff_action", "mission_tab_opened")
 
 
@@ -369,6 +372,8 @@ def _chief_sentence(kind: str, merged: dict, title: str) -> str:
         return f"Review & merge was pressed for {card} for the Chief Agent"
     if kind == "chief_card_cancelled":
         return f"The Chief Agent cancelled {card}"
+    if kind == "chief_waits_changed":
+        return f"The Chief Agent changed what {card} waits on"
     if kind == "chief_card_done":
         text = f"{card} was moved to Done on the Chief Agent's hand-off"
         return text + (", with a check left for you"
@@ -508,6 +513,12 @@ def sentence(kind: str, **fields) -> str:
                 "checks_failed": "stopped on failed checks"}.get(
                     state, "was turned away")
         return f"The merge of {title or 'a card'} {word}"
+    if kind == "card_merge_check":
+        word = {"passed": "passed", "failed": "failed",
+                "timed_out": "ran out of time",
+                "lock_wait": "could not run: the test queue was busy"}.get(
+                    str(merged.get("status") or ""), "ended")
+        return f"The merge checks of {title or 'a card'} {word}{_in(project)}"
     if kind == "card_cleanup_filed":
         return (f"Dark Army filed a cleanup card after "
                 f"{title or 'a card'} was merged{_in(project)}")

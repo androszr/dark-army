@@ -14,7 +14,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import chat_cards, chief, conversation, mission, speed_up
+from dark_army_daemon import (chat_cards, chief, conversation,
+                              lead_permission, mission, speed_up)
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
@@ -57,6 +58,9 @@ def every_line():
                              {"k": {"title": "A card", "project": "dark-army",
                                     "card_id": "c1", "who": "Cipher"}}),
         chief.coordination_line("question", "A card", "Bravo"),
+        f"{chief.LET_GO_MARK} " + lead_permission.let_go_words(
+            "Lead Agents (Delta)", [{"id": "c1" * 16, "title": "A card"}],
+            [("Alpha", 9)]),
         speed_up.chief_start_line(record, 1),
         speed_up.chief_end_line(record, "stopped"),
     ] + chief.diff(
@@ -97,6 +101,12 @@ def test_a_briefing_from_the_composer_is_a_briefing():
     assert got["more"] == 0
 
 
+def test_the_number_of_decisions_adds_no_change_to_the_fold():
+    lines = ["\u25b8 Started: A (p)", "\u2713 Done: B (p)"]
+    with_line = chief.render(lines, waiting=chief.waiting_line([{}]))
+    assert shape("user", with_line) == shape("user", briefing(*lines))
+
+
 def test_the_counted_tail_is_carried_as_more():
     text = briefing(*[f"\uff0b New card in Prep: c{i}" for i in range(40)])
     got = shape("user", text)
@@ -126,6 +136,36 @@ def test_an_unknown_mark_is_a_plain_row():
 def test_needs_follows_the_rank_marks(mark):
     got = shape("user", briefing(f"{mark} something happened"))
     assert got["rows"][0]["needs"] is (mark in chief._RANK_MARKS)
+
+
+def test_the_let_go_line_is_a_quiet_update():
+    line = f"{chief.LET_GO_MARK} Lead Agents (Delta) was full"
+    row = shape("user", briefing(line))["rows"][0]
+    assert row["mark"] == chief.LET_GO_MARK and row["needs"] is False
+
+
+def test_a_counted_question_keeps_its_asker_and_options():
+    line = chief.ask_line("mission", ASK, "Alpha")
+    one = shape("user", briefing(line))["rows"][0]
+    two = shape("user", briefing(line, line))["rows"][0]
+    assert two["text"].endswith("(2 times)")
+    for key in ("who", "lead", "ask", "options", "about"):
+        assert two[key] == one[key], key
+
+
+def test_a_counted_answer_keeps_its_quote():
+    line = chief.answer_line("mission", "Still running.", "Charlie")
+    row = shape("user", briefing(line, line))["rows"][0]
+    assert row["quote"] == shape("user", briefing(line))["rows"][0]["quote"]
+    assert row["quote"] and "times" not in row["quote"]
+
+
+def test_a_counted_hand_on_line_keeps_its_card():
+    context = chat_cards.Context(cards=[
+        {"id": "c1", "title": "Build the thing", "project": "p"}])
+    line = "\u21e2 Handed on to Lead Agents: Build the thing"
+    row = shape("user", briefing(line, line), context=context)["rows"][0]
+    assert row["card_id"] == "c1" and row["text"].endswith("(2 times)")
 
 
 def test_the_person_answered_line_is_an_update():
@@ -745,6 +785,41 @@ async def test_a_chat_read_resolves_its_own_codes_then_publishes_once(
         publish.assert_awaited_once()
     finally:
         store.close()
+
+
+# --- card codes are buttons, never commits -------------------------------------
+
+_FIRST = "cd7253d9" + "1" * 24
+_SECOND = "ccc37480" + "2" * 24
+_BOARD = {"cd7253d9": {"id": _FIRST, "title": "Chat holds still"},
+          "ccc37480": {"id": _SECOND, "title": "Phrase list"}}
+
+
+def _with_cards():
+    return chat_cards.Context(cards_of=_BOARD.get)
+
+
+def test_the_reported_briefing_gives_two_card_buttons_and_no_commit():
+    answer = chief.answer_line(
+        "mission", "Still waiting (cd7253d9) behind ccc37480.", "Charlie")
+    row = shape("user", briefing(answer), context=_with_cards())["rows"][0]
+    assert [c["title"] for c in row["cards"]] == [
+        "Chat holds still", "Phrase list"]
+    assert row["commits"] == []
+    assert row["card_id"] == "" and row["card_title"] == ""
+
+
+def test_a_real_commit_is_still_a_commit_beside_a_card():
+    got = shape("agent", "## Work done\n\ncd7253d9 is merged as a12a456f",
+                context=_with_cards())
+    assert [c["hash"] for c in got["commits"]] == ["a12a456f"]
+    assert [c["id"] for c in got["cards"]] == [_FIRST]
+
+
+def test_a_shape_without_a_card_lookup_is_as_before():
+    got = shape("agent", "## Work done\n\nmerged as cd7253d9")
+    assert got["commits"][0]["hash"] == "cd7253d9"
+    assert "cards" not in got
 
 
 # --- the work mark ----------------------------------------------------------

@@ -689,7 +689,99 @@ async def test_the_typed_line_records_a_narrow_hand_over(world, monkeypatch):
     assert d._chief_state()["delegations"]["lead-main"]["route"] == "c1"
     assert d._handoff_scope("lead-main") == "c1"
     assert d._live_record("lead-main") is None
-    assert "lead-main" not in d._chief_state().get("handed", {})
+    # Counted as Dark Army's own line, never as a hand-off's words.
+    assert d._chief_state()["handed"]["lead-main"]["text"] == ""
+
+
+@pytest.mark.asyncio
+async def test_the_routed_lines_own_prompt_is_not_the_person_typing(
+        world, monkeypatch):
+    d = world.d
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(return_value=(True, "")))
+    lead = d._lead_of("lead-main")
+    d._work()[lead[0]] = {"terminal": lead[1], "at": time.time(), "open": True}
+    d._prompt_submits["lead-main"] = 5
+    d._chief_state()["handed"] = {"lead-main": {"text": "job", "submits": 4}}
+    ok, _ = await d._delegate_send(
+        "bob", "lead-main", "mission", "From Dark Army, for the card below",
+        "Bravo", kind="milestone", card="c1", route="c1")
+    assert ok
+    d._prompt_submits["lead-main"] = 6
+    d._permission_typed("lead-main")
+    assert d._work()[lead[0]]["open"]
+    d._prompt_submits["lead-main"] = 7          # the person's own prompt
+    d._permission_typed("lead-main")
+    assert not d._work()[lead[0]]["open"]
+
+
+@pytest.mark.asyncio
+async def test_a_question_keeps_its_leads_conversation(world):
+    """A new job never clears, and a rest never closes, the tab a question is
+    with."""
+    d = world.d
+    assert not d._coordination_holds("main")
+    world.stop()
+    assert world.route().tab == "main"
+    assert d._coordination_holds("main")
+    assert not d._delegate_free(world.pool[0])
+
+
+@pytest.mark.asyncio
+async def test_the_lead_that_reads_it_is_the_one_asked(world, monkeypatch):
+    """Queued behind a `/clear`, the question lands in the successor: that
+    conversation's answer counts and nothing climbs."""
+    d = world.d
+    world.stop()
+    world.run_pass()
+    world.pool[0]["session_id"] = "lead-new"
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(return_value=(True, "")))
+    ok, _ = await d._delegate_send(
+        "bob", "lead-new", "mission", "the question", "Bravo",
+        kind="milestone", card="c1", route="c1")
+    assert ok and world.route().lead_sid == "lead-new"
+    world.run_pass()
+    assert world.route().stage == lr.STAGE_LEAD
+
+
+@pytest.mark.asyncio
+async def test_a_question_already_in_the_queue_is_linked_not_filed_twice(
+        world, monkeypatch):
+    world.stop()
+    world.run_pass()
+    world.route().acted_at = time.time() - 61
+    world.run_pass()
+    monkeypatch.setattr(world.d, "_queue_board_card",
+                        lambda cid: world.d._board_state["cards"][0])
+    ok, ident = world.d.chief_queue_file("bob", "Which colour?",
+                                         ["red", "blue"])
+    assert ok and world.route().stage == lr.STAGE_CHIEF
+    ok, detail = world.d.chief_queue_file("bob", "Which colour?",
+                                          ["red", "blue"], card_id="c1")
+    assert not ok and detail == chief.ALREADY_OPEN_REFUSAL
+    assert world.route().stage == lr.STAGE_PERSON
+    assert world.route().ask_id == ident
+    assert [a["card_id"] for a in world.queue_items()] == ["c1"]
+
+
+def test_no_two_mixins_of_the_daemon_define_the_same_name():
+    """Python takes the first and says nothing, so a second one's callers
+    reach the wrong method."""
+    seen: dict = {}
+    twice = []
+    for cls in daemon_mod.BobDaemon.__mro__:
+        if not cls.__module__.startswith("dark_army_daemon"):
+            continue
+        for name, value in vars(cls).items():
+            if name.startswith("__") or not (
+                    callable(value) or isinstance(
+                        value, (staticmethod, classmethod, property))):
+                continue
+            if name in seen:
+                twice.append((name, seen[name], cls.__name__))
+            seen.setdefault(name, cls.__name__)
+    assert twice == []
 
 
 def test_a_routes_waiting_line_is_never_written_to_disk(world):

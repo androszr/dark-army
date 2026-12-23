@@ -6,13 +6,14 @@ import SwiftUI
 /// **It states what the Mac sends and works nothing out.** The RUN numerator
 /// is `Board.running(in:)` over the daemon's own `run_active`; the denominator
 /// is `Board.resolvedLimit`'s rule over the per-card `parallel_limit` with the
-/// board scalar as the older-Mac fallback; the queue order is the coalesced
-/// `queueRank ?? queuedAt ?? 0` then id. All three are copied from the panel,
+/// board scalar as the older-Mac fallback; the queue is `PhoneQueueGroup`, in
+/// the Mac's published places (the coalesced `queueRank ?? queuedAt ?? 0` then
+/// id from an older Mac), next card at the bottom. All three follow the panel,
 /// so the two surfaces cannot disagree about what runs next — a second count
 /// of what is running is the failure this rule exists to prevent.
 ///
 /// **Absent, never inert.** Every control here is drawn only where the Mac has
-/// said it will honour it: the queue's × and ▲/▼ behind `queueWritable`, the
+/// said it will honour it: the queue's moves behind `queueWritable`, the
 /// switch and the capacity picker behind `preferencesWritable`, and the picker
 /// additionally behind a project having a `root` to aim at, and START PROJECT
 /// behind `startProjectWritable` *and* `dispatchEnabled` *and* a root. An
@@ -183,9 +184,8 @@ struct PipelineView: View {
             }
             if !queued.isEmpty {
                 groupHeading("QUEUED (\(queued.count))")
-                ForEach(Array(queued.enumerated()), id: \.element.id) { index, card in
-                    row(card, kind: .queued(index: index, of: queued))
-                }
+                // The Board tab's Queue row, so the two never disagree.
+                PhoneQueueGroup(client: client, project: project, cards: queued)
             }
             // Two headings off one list, split by the word each card wears:
             // ENDED is a stopped run still in In progress, DONE is the Done
@@ -334,7 +334,6 @@ struct PipelineView: View {
     private enum RowKind {
         case refine
         case run
-        case queued(index: Int, of: [BoardCard])
         case finished
         /// Banked and not started. No controls: the press above the group is
         /// the whole gesture, and which of these cards will actually start is
@@ -375,9 +374,6 @@ struct PipelineView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                if case .queued(let index, let all) = kind, board.queueWritable {
-                    queueControls(card, index: index, of: all)
-                }
             }
             if let mark = client.queueMark(for: card.id) {
                 Text(mark)
@@ -388,13 +384,6 @@ struct PipelineView: View {
             // The Mac's words about the last queued press on this card,
             // else the queue's own immediate refusal (`notePipeline`).
             notice(for: card.id)
-            if case .queued = kind, !card.queueReason.isEmpty {
-                // The daemon's own sentence, drawn verbatim: what a queued
-                // card waits on is composed once, on the Mac, per frame.
-                Text(card.queueReason)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-            }
             if let notice = client.boardNotices[card.id], !notice.isEmpty {
                 Text(notice)
                     .font(Theme.mono(11))
@@ -411,73 +400,6 @@ struct PipelineView: View {
             return .agent(agent, category)
         }
         return .card(card)
-    }
-
-    /// `×` takes the card out of the line; `▲`/`▼` place it before its new
-    /// neighbour. Unarmed, the panel's rule: clearing a slot destroys nothing
-    /// and the undo is pressing Start again. Nothing here dims on a press in
-    /// play — a press is queued, not awaited, and the row wears the mark.
-    @ViewBuilder
-    private func queueControls(_ card: BoardCard, index: Int,
-                               of all: [BoardCard]) -> some View {
-        // Every label names its card. Three verbs on each of N queued rows
-        // is 3N controls that otherwise read identically, and one of them
-        // takes a card out of the line.
-        let subject = card.title.isEmpty ? "untitled" : card.title
-        HStack(spacing: 4) {
-            controlButton("▲", label: "Move \(subject) up",
-                          enabled: index > 0) {
-                // Before the card currently above it.
-                move(card, beforeId: all[index - 1].id)
-            }
-            controlButton("▼", label: "Move \(subject) down",
-                          enabled: index < all.count - 1) {
-                // Before the card two places down, or — past the last row —
-                // an empty `before_id`, which appends.
-                let target = index + 2
-                move(card, beforeId: target < all.count ? all[target].id : "")
-            }
-            controlButton("×", label: "Take \(subject) out of the queue",
-                          enabled: true) {
-                Task { @MainActor in
-                    let result = await client.enqueue(
-                        action: PhoneActions.boardUnqueue,
-                        fields: ["card_id": card.id], scope: card.id)
-                    client.notePipeline(card.id, result.detail)
-                }
-            }
-        }
-    }
-
-    /// The queue's immediate answer — a duplicate press, a declined Face
-    /// ID sheet — is drawn under the row (`notice(for:)`), never dropped;
-    /// a press written down clears the last one.
-    private func move(_ card: BoardCard, beforeId: String) {
-        Task { @MainActor in
-            let result = await client.enqueue(
-                action: PhoneActions.boardQueueMove,
-                fields: ["card_id": card.id, "before_id": beforeId],
-                scope: card.id)
-            client.notePipeline(card.id, result.detail)
-        }
-    }
-
-    /// `label` is not optional on purpose: ▲, ▼ and × are silent symbols, and
-    /// a screen reader reading three unnamed buttons in a row is exactly what
-    /// this parameter exists to stop.
-    private func controlButton(_ glyph: String, label: String, enabled: Bool,
-                               action: @escaping () -> Void) -> some View {
-        DecryptButton(action: action) {
-            Text(glyph)
-                .font(Theme.mono(13))
-                .foregroundStyle(enabled ? Theme.phosphor : Theme.rule)
-                .frame(minWidth: 44, minHeight: 44)
-                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(label)
     }
 
     /// The Mac's own refusal about one control: the one the queued press

@@ -492,7 +492,10 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "access_burst",
         # Review and merge (3 Oct 2026): a landed merge, one that stopped
         # and a review's verdict, words only.
-        "card_merged", "card_merge_blocked", "card_review_verdict",
+        "card_merged", "card_merge_blocked",
+        # A merge's checks ended on the merge commit.
+        "card_merge_check",
+        "card_review_verdict",
         "card_cleanup_filed", "card_cleanup_skipped", "card_cleanup_failed",
         # A step interrupted by a restart and not repeated
         # (`docs/action-journal.md`).
@@ -544,8 +547,8 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "loop_renewed", "loop_lapsed", "loop_reading", "loop_card_refused",
         # The Chief Agent's own moments (`docs/chief-agent.md`).
         "chief_briefing_sent", "chief_card_started", "chief_card_reviewed",
-        "chief_card_done", "chief_card_cancelled", "chief_delegated",
-        "handoff_action",
+        "chief_card_done", "chief_card_cancelled", "chief_waits_changed",
+        "chief_delegated", "handoff_action",
         "mission_tab_opened", "app_rebuilt",
     )
 

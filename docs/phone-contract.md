@@ -315,7 +315,15 @@ project counts `phone_board_project_chosen` (`scope` `one` or `all`,
 the pinned row. Pinned by `test_phone_board_project_filter.py` and
 `ios/BobPhoneTests/BoardPinnedProjectsTests.swift`.
 
-A `>` line (`BoardView.searchField`) sits above the four rows and below
+**The Queue row** (`docs/panel-window-contract.md`, *The Queue column*) sits
+between Backlog and In progress: the Mac's order, words and figures, drawn by
+`PhoneQueueGroup`, which the Pipeline page's queue list also is, so the two
+never list two orders. Each line has one button opening Start sooner, Start
+later, Start next and Take out of the queue (queued presses:
+`board_queue_move`, `board_unqueue`); no swipe or hold. The Pipeline tile's
+Backlog note says how many of its cards are queued.
+
+A `>` line (`BoardView.searchField`) sits above the rows and below
 `pipelineLink`, scrolling with them (UI audit Q10: PIPELINE and the search are
 the scroll's first content), never `.searchable` — the tab root hides the
 navigation bar, so a searchable field would draw into nothing. The rule is
@@ -1099,9 +1107,9 @@ record's `partner_words` is drawn verbatim under `shuntWords`, only where
 `partner_handoffs` is above zero. Tests: `test_phone_work_record.py`,
 `test_api_server.py -k partner`.
 
-## The Menu tab gathers Usage, Scouting and Manual checks
+## The Menu gathers the sections that have no tab
 
-Its grid also lights Accounts (*The Menu tab's Accounts page*).
+It also lists Accounts (*The Menu tab's Accounts page*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
@@ -1111,8 +1119,9 @@ width and the app's gateway — the live headline and last-change clock, the
 Mac's vitals, four tiles (needs you, working, to review, spend), **Decide
 now** (the first six `decisionItems`, each opened through `PhoneInboxRoute`),
 the live fleet (Lead Agents left out, `FleetView.rows`), Lead Agents'
-own sessions, the limits, the pipeline and a jump grid onto every tab, the
-Needs you list, New card, Catch up and every lit Menu section. It follows the
+own sessions, the limits, the pipeline and a jump grid onto the Needs you
+list, the Board, New card, Catch up and every lit Menu section (Comm among
+them, so it is written once). It follows the
 shared project choice (`DashboardRules.inScope`), carrying Fleet's chip strip
 under its prompt and narrowing the resources rows too
 (`DashboardRules.scopedOwners`), and says "N more waiting in
@@ -1124,34 +1133,105 @@ limits box opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`)
 With two Claude accounts connected the limits box lists each account's bars,
 every line ending with the account's name (`UsageChipText.accountCaption`,
 byte-equal with the panel's) — never an email, which the phone is never
-sent. The top bar draws **two rings** then, as the Mac's strip does: Main's
-headline ring, then the first other account's live five-hour ring
-(`UsageWords.otherAccountRing`), spoken with that account's name; the
+sent. The phone draws no ring in its top bar; the
 composer's figures and the widget stay Main's
 (`ComposerUsageRule.isMainAccount`; `docs/transport-contract.md`, *Usage
 bars name their account, never its email*).
 
-Four tabs (22 Dec 2026): **Dashboard** (first;
-tiles, then the **Map** — `FleetMapScreen`, a face press opens its sheet —
-limits, jumps; no Decide now, live fleet, Lead Agents or pipeline), **Chief
-Agent** (badged `needsYouCount`, a briefcase), Board and
-**Menu** (`MenuView.swift`). A fresh launch, or a saved place naming an
-unknown tab, lands on Dashboard. **Fleet** is a Menu
-tile (`MenuSection.fleet`); `PhoneTab.fleet` stays decodable and a link, draft or
-saved place naming it lands there (`landFleet`), as `comm` does. The Menu is a grid **two across at every size** of
-`MenuSection` tiles — History, Scouting, Manual checks, Plans, Rebuild &
-restart, Terminals, Files, Flags — with no Comm, Usage or Design system tile (the
-bundled Design system opens from Profile's ABOUT row), each pushed on the
-Menu's own stack with a back button. **A tile the Mac does not light is
-hidden, never dimmed** (`MenuView.visible`, 6 Dec 2026); a link naming one
-still lands on its page, which says what the Mac lacks (below). `PhoneTab(stored:)` tries `PhoneTab(rawValue:)` first, so an old `comm`
-draft, `bobphone://comm` and a saved place with `tab: "comm"` land on the Comm
-tab, and a section name still reads as `.menu`, so `bobphone://usage` lands. A
-saved place with `tab: "menu"` and `menuSection: "comm"` lands on the grid,
-the section being gone. Five is the tab bar's ceiling; a sixth would fold into
-More (four are drawn; `PhoneTab.allCases` still lists `fleet` and `comm`, which
-are never tab items). Pinned by
-`host/tests/test_phone_menu.py`.
+**Five tabs** (the redesign, step 2): **Dashboard** (first; badged
+`needsYouCount`), **Chief** (a briefcase), **Board**, **Agents** (`FleetView`,
+`PhoneTab.fleet`) and **Search**. On iOS 26 and later they are `Tab(value:)`
+with Search in the search role, its field up on selection; before that they are
+`.tabItem`s with Search last (`liquidTabs` / `classicTabs`, one page builder
+each). The Dashboard itself is the tiles, then the **Map**
+(`FleetMapScreen`, a face press opens its sheet), the limits and the jumps: no
+Decide now, live fleet, Lead Agents or pipeline. `menu` and `comm` stay readable and are never tab items. The tab bar is
+the system's glass, and solid by `LookRules.solid`. The floating bar of iOS 26
+and later does not draw its toolbar background, so solid is made two ways:
+`signalTabBarBackground` on the `TabView` (older systems) and
+`signalTabBarGround` on each page builder, which lays `bar` over the page's
+bottom safe area under the system's bar, keyboard excluded, taking no press
+(`testTheSolidTabBarHidesTheListUnderIt`). A fresh launch, or a saved
+place naming an unknown tab, lands on Dashboard. Pinned by
+`test_phone_tabs_and_search.py` and `test_phone_menu.py`.
+
+### Where a word lands
+
+`PhoneLanding` (Foundation only) is the one table every link, widget,
+notification, saved place and banked draft goes through; `ContentView` applies
+it behind the face check.
+
+| Word | Lands on |
+|---|---|
+| `dashboard`, `needs`, `review` | Dashboard |
+| `chief`, `board`, `search` | that tab; `worktrees` the Board |
+| `compose` | the composer over the Board |
+| `fleet` | the Agents tab |
+| `usage` | the Dashboard, its usage sheet open |
+| `menu` | the Menu over the Dashboard |
+| `comm` or a Menu section | that page of the Menu, over the tab in front |
+
+A saved place with `tab: "menu"` opens the Menu over its `menuHost`; a section
+`fleet` there opens the Agents tab, and `push: "profile"` opens Settings. A
+draft stamped with a tab that has no root (`menu`, `comm`, `search`) reopens on
+the Dashboard (`composerTab`). Any link closes an open Menu.
+
+### The top bar
+
+`PhoneTopBar`, one modifier over the shared `LookTopBar`, stands on Dashboard,
+Chief, Board, Agents and the Menu page: the **mask** (opens or closes the
+Menu), one **label** and a **plus**. It holds that page's composer and Needs
+you pushes, and a paused-project entry pushes the project screen on the page
+showing the list (under the Menu the Needs you list and Terminals push from
+their own page: a page underneath cannot). The label's order is `PillRule`'s: not paired, then
+not answering (with the
+picture's age), needs you, not sent, away, all clear; before the first picture
+it says `Connecting…`, never that the Mac is silent. A press counts as not
+sent when it was refused, is a waiting card, or has been in play more than 15
+seconds.
+
+- Needs you and All clear push the Needs you list.
+- Not sent opens a half-height sheet: the Profile's queue rows with Retry and
+  Discard, and the cards waiting for the Mac. Its words follow the state:
+  waiting presses go out by themselves; refused and given-up ones are counted
+  too but are said not to be sent again; emptied while open, it says *Nothing
+  left to send*.
+- Away, Connecting and not answering hang a panel over the page: one sentence
+  (the Mac's or the relay's own words where there are some), when it was last
+  heard, the `AwaySpan` line, how many presses wait, and **Check again**.
+- The plus hides when `away.canAct` is false; while the Mac is not answering a
+  refresh button takes its place. A lost pairing keeps `UnpairedBanner`, on
+  the tab roots, the Menu page and Search; the label says `Not paired`, with
+  no plus, and its panel shows the broken-link icon, no line about waiting
+  presses and no **Check again**.
+
+The bar's height never follows the link, so the page never moves. Its fade
+hangs `LookTopBar.fadeTail` below it, and `.lookBars` starts every page that
+far down, so the fade never lies on the first line.
+
+### The Menu
+
+The Menu (`MenuView.swift`) is the page behind the mask, pushed on the tab in
+front, one at a time: the headline, three unnamed groups of rows (Plans,
+Scouting, Files, Autopilot, Manual checks, Magpie; Comm, Map, Terminals,
+History; Accounts, Maintenance, Flags, Rebuild & restart, **Settings** and
+**Classic look**), each with one plain line and no live count. Settings is
+`ProfileView`; the bundled Design system opens from its ABOUT row. **A section
+the Mac does not light is hidden, never dimmed** (`MenuView.visible`); a link
+naming one still lands on its page, which says what the Mac lacks (below).
+
+### Search
+
+`SearchView` over `SearchRules`: one field over cards, agents, plans and
+reports, with four chips (Everything, Waiting for me, Mine, This week). Each
+group shows eight rows, then *Show all N*; a plan or report held from before
+draws first, then a fresh read; a report's text is searched from three
+characters after a pause, only where the Mac supports it. A failed read says so
+in its own group with Retry. A card names its column as the Board does, Queue
+included (`SearchRules.column`). Nothing on the phone
+stores or counts the typed words; from three characters they also go, sealed,
+to the Mac as `q` on `scout_reports` and are kept in memory as that read's memo
+key. The project choice does not narrow the search.
 
 **Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
 last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
@@ -1348,6 +1428,9 @@ of its own above the chat); a permission or the keyboard no longer scrolls, and 
 over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
 (`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
 reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
+On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
+a lazy column guesses the height of unbuilt rows and can leave the chat empty;
+iOS 17 keeps the lazy one.
 
 The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
 also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
@@ -1414,6 +1497,18 @@ sentence. `CommRules` is byte-pinned to the panel's copy
 (`test_comm_rules.py`).
 
 **Lead Agents' helpers are tabs** (`CommHelperTabs`, `subagent_conversation_supported`): each is read-only, its own turns watched as `<session>#<agent>` (`ConversationSubject`); a finished helper keeps an open tab, marked `done`.
+
+**Codes read as names in the phone's chat** (23 Dec 2026). A turn may carry
+`names` and a card shape `cards`; both are optional on the wire and in the
+phone's kept copy (turns held from before have none and draw as sent). The rule
+is `CommChat`'s, shared with the Mac (`docs/comm-composer.md`, *Names instead
+of codes*). The names pass both sealed doors: a code already in the text, a
+kind, a card id and a name, which is a card's title, a plan's words, a commit's
+first line or an agent's tab name; never a path, session id, key or token. A
+press on a card's name or button opens the card from the board the phone holds,
+else reads it from the Mac (an older finished card); when neither has it the
+chat says the card could not be read. Raw, Copy and everything sent use the
+words as sent.
 
 ## The phone does what the Mac does: six verbs, one marker
 
@@ -1529,7 +1624,7 @@ and sets `pictureAsOf` — and nothing else. No `status`, no `lastHeard`, no
 no receipts, no widget: a held picture is not evidence. The tab roots draw
 `HeldPictureBanner` — `// as of 5m ago · the Mac is out of reach` on
 `FleetAge`'s clock — whenever the Mac is not answering and something has
-been decoded, beside `StaleBanner` and `ReconnectBar`, never in their place.
+been decoded, beside `ReconnectBar`, never in its place.
 Pinned by `test_phone_held_picture.py` and `HeldPictureTests.swift`.
 **And never goes back to an older one** (22 Dec 2026, `PictureOrder.swift`).
 Pictures overtake each other (a push passes a check-in still being read), so
@@ -1772,14 +1867,16 @@ lock (`LAContext` cannot present from a backgrounded app; a queued press
 would close `.stuck` with no prompt shown); they wait for `wake()`'s
 check-in, made after the person unlocked. What a return inside the window shows: the
 picture you left, the AWAY badge still up (`status` stays `.live`),
-possibly a brief `StaleBanner` until the check-in lands — never the
+until the check-in lands — never the
 offline line or a fresh relay round trip. Pinned by
 `test_phone_background_grace.py` and `BackgroundGraceTests.swift`.
 
 ## The phone comes back where you left it
 
 Every lock tears the hierarchy down, so the app keeps a small note of where
-the person was (26 Sep 2026): the tab, the Menu section, the profile push,
+the person was (26 Sep 2026): the tab, the Menu section and the tab the Menu stood on (`menuHost`, `""` in an
+older file; while the Menu is in front `tab` is `menu`, so an older build still
+restores it), the Settings push (`push: "profile"`),
 the sheet trail, the link typed on the Magpie screen and not yet sent
 (`magpieLink`, `""` in an older file) and, per rung, the agent page and the text typed into it —
 an agent reply, a card's touched editors with the revision they were typed
@@ -1942,7 +2039,10 @@ closed pair in `PushRoute`) goes through `PhoneRouter.open` as
 **A buzz about one agent may wear that agent's portrait.** The notification
 service extension (`ios/BobPhoneNotification`) wakes only when the payload
 carries `mutable-content`. It reads `userInfo["face"]` and loads one
-portrait from the appex's own `portraits` folder. When the signed
+portrait from the appex's own bundle, from the folder `FaceFile`
+(`ios/Shared/FaceFile.swift`) names: `portraits` for the roster, `brand` for
+the Lead Agents and the Chief Agent. The app, the widget and the Lock Screen
+card read the same rule. When the signed
 entitlements include the communication capability it builds an
 `INSendMessageIntent` and applies `updating(from:)`, then writes the
 original title, subtitle and body back if those three were rewritten, so
@@ -2141,7 +2241,7 @@ phone's own words (`PhoneClient.queuedTwiceRefusal`, in
 `OutboxStore.transportSentences` for `stillSendingRefusal`'s reason) — a
 true double-tap carries identical `fields`; a different press on the same
 subject and verb (a reply with other words, a verdict on a second prompt,
-the tool then the model, ▲ then ▼, the autostart dial on then off) queues
+the tool then the model, Start sooner then Start later, the autostart dial on then off) queues
 behind the first, and only the two answer verbs are keyed on `question_id`
 alone; a different verb on the same subject queues behind it too. **The app-open unlock is the face (25 Sep 2026):** `LockGate.unlock()` succeeding calls `RemoteAuth.grantForSession()`, so every `RemoteAuth.authorize()` below returns at once until the app locks again (`LockGate.lock()` → `RemoteAuth.reset()`, on every departure) — one Face ID per opening, none per action. An unlock that resolves after a `lock()` (the lock's `epoch` stepped meanwhile) or with the app in the background grants nothing and leaves the app locked. Un-pairing inside an opening resets the grant, so the new pairing's first away write asks once. The Mac's checks are unchanged: device token, away lease and `REMOTE_ACTIONS`, per request. The rest of this paragraph is the fail-closed path for a write made without that unlock. **Face ID is asked once, at the press**, before the record
 exists — a declined sheet leaves nothing queued — and remembered on it
@@ -2275,8 +2375,7 @@ is the one site that computes that pause: it returns the `UInt64` the
 loop sleeps **and** stamps `link` (`LinkAttempt` — consecutive failures,
 the instant the sleep ends, its length in seconds, and the route from the
 same `via` read), so the countdown drawn and the sleep taken are the same
-number by construction. `ReconnectBar` (`BrandBar.swift`, beside
-`StaleBanner`) draws that under the offline sentence — which is the Mac's
+number by construction. `ReconnectBar` (`BrandBar.swift`) draws that under the offline sentence — which is the Mac's
 or `Trouble`'s own words, verbatim, never composed there — as
 `RECONNECTING… attempt n · retry in Ns · <route>` with one block cell per
 real second, inside the one `ConnectivityBanner` (below). It holds no
@@ -2814,8 +2913,7 @@ the fleet row trading its five columns for labelled stacked lines.
 `AdaptiveStack` is the shared `HStack`-becomes-`VStack`; the threshold is
 always **read**, never measured off a `GeometryReader` or `UIScreen`.
 VoiceOver side: every icon-only control carries a label or is hidden,
-`PipelineView.controlButton` takes a **required** `label:` so ▲/▼/× are
-never silent, an arm-then-confirm button says which step it is on, and
+`PhoneQueueGroup`'s one button per line is labelled with its card, an arm-then-confirm button says which step it is on, and
 `PhoneProcessRow` / `PhoneBoardCard` / `RecentlyRow` / `UsageWindowRow`
 are each one element with a composed `spoken` — assembled **only** from
 the fields that row already draws, with the Mac's own sentences
@@ -3054,8 +3152,8 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   prose at the body role; Lead Agents' replies are prose too
   (`MarkdownText`, base 15).
 - **Wayfinding.** Board's tab icon is `rectangle.split.3x1`, Menu's
-  `line.3.horizontal`. The brand bar's prompt is the tab's path plus one state
-  word: `N need you`, `offline`, or `all quiet` (never the old product name).
+  none (the Menu is behind the mask). The top bar's one label carries the state
+  (*The top bar*, above).
 - **Pairing.** The screen scrolls. One line names where the QR is on the
   Mac — Dark Army › Settings… (⌘,) › Devices › Phone access on, then
   *Pair a device…* (`SettingsMenuModel.deviceRows`). A camera that is denied,
@@ -3064,8 +3162,9 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
   again when the app returns to the front. Each field is at least 44pt; the
   button is the primary `Pair`.
 - **One link banner.** `ConnectivityBanner` (`BrandBar.swift`) is the one
-  shape for every link state: an icon, the line at the `meta` role (13pt,
-  scaled), a tinted fill, one action. `StaleBanner`, `HeldPictureBanner` and
+  shape for a banner (a lost pairing; the link's standing is the top bar's label
+  and panel): an icon, the line at the `meta` role (13pt,
+  scaled), a tinted fill, one action. `HeldPictureBanner` and
   `ReconnectBar` offer **Retry now** (`PhoneClient.refreshNow`, one check-in;
   the poll loop's schedule is untouched); the unpaired status bar is
   `UnpairedBanner`, alarm-toned, offering **Pair again**, which forgets the
@@ -3327,7 +3426,7 @@ that keeps things; swiping the sheet away keeps. Nothing real uses
 `LookPresses.shared` before step 3. Allow, Deny and the existing dialogs are
 unchanged.
 
-**Still to come:** the tab bar and search (step 2), the message field in a
+**Still to come:** the message field in a
 `LookBarShell` (step 7), the widgets and Lock Screen (step 11) and light across
 the whole app (step 12).
 

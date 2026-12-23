@@ -13,7 +13,7 @@ import WidgetKit
 ///
 /// A singleton mirror of `PhoneClient.via` / `leaseExpiresAt` rather than
 /// two more parameters threaded through every tab scaffold: exactly one
-/// object produces this state, the brand bar on every tab consumes it, and
+/// object produces this state, the top bar on every tab consumes it, and
 /// the scaffolds in between have nothing to say about it.
 @MainActor
 final class AwayState: ObservableObject {
@@ -4300,8 +4300,9 @@ final class PhoneClient: ObservableObject {
             ? DashboardRules.columnCounts(board.cards.map(\.column)) : board.counts
         let deploy = board.deploy.projects.reduce(0) { $0 + $1.cards.count }
         let short = ["in_progress": "Run", "backlog": "Backlog"]
+        let queued = board.cards.filter { $0.isQueued && $0.column == "backlog" }.count
         return DashboardRules.stages(counts: counts, working: snapshot.counts.working,
-                                     deploy: deploy)
+                                     deploy: deploy, queued: queued)
             .map { FleetSummary.Stage(column: $0.column, name: short[$0.column] ?? $0.name,
                                       count: $0.count, warn: $0.warn) }
     }

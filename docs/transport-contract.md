@@ -364,7 +364,7 @@ own line on `LAN_ACTIONS` and on `REMOTE_ACTIONS`, each home and away its own
 decision. The three board verbs also sit in `_LAN_BOARD`; the other three are
 routed by `_lan_run` to the helpers the panel's intercepts call, never the
 `_foo_request` intercepts, which check the loopback token.
-`parity_verbs_writable` on `_pipeline_writable()` is their version marker. **The paired bot is refused three of them**, `board_accept_outcome`, `board_request_revision` and `spawn_terminal` (`ApiServer.BOT_NEVER_ACTIONS`, `BOT_NEVER_REFUSAL`): the bot inherits both tuples and `_sealed_run` asks only its Write grant, so `_lan_run` judges it by the verified sender, the way `set_bot_access` refuses the bot itself, at home and away, Write on or not. A Write grant lets the bot move the board and talk to sessions; deciding an outcome is a person's call, and an agent never starts card-less work.
+`parity_verbs_writable` on `_pipeline_writable()` is their version marker. **The paired bot is refused three of them**, `board_accept_outcome`, `board_request_revision` and `spawn_terminal` (`ApiServer.BOT_NEVER_ACTIONS`, `BOT_NEVER_REFUSAL`): the bot inherits both tuples and `_sealed_run` asks only its Write grant, so `_lan_run` judges it by the verified sender, the way `set_bot_access` refuses the bot itself, at home and away, Write on or not. A Write grant lets the bot move the board and talk to sessions; deciding an outcome is a person's call, and an agent never starts card-less work. On the Chief Agent's session alone the bot is also refused what types into it or answers its dialog (`BOT_NEVER_INTO_CHIEF`, the stream's `I` frames; `BOT_CHIEF_REFUSAL`), because `/waiting` reads that terminal as the person's own words (`docs/chief-agent.md`, *Typing /waiting*).
 `scouting_add`, `scouting_plan` and `scouting_delete` (16 Dec 2026) join both tuples and `BOT_NEVER_ACTIONS` on their own lines, take one string each, re-check every idea at the press, and the phone never replays the first two (`docs/scouting.md`). `autopilot_fix` (13 Dec 2026, **Fix with an agent** on an Autopilot goal's Trouble) joins both tuples and `BOT_NEVER_ACTIONS` and is never replayed by the phone: one field, `goal`, bounded to 80 characters; the Mac composes the prompt and picks the goal's own folder, and the reply is `started` or a refusal in words. `spawn_terminal` runs `open_adhoc_terminal` with every guard it has under
 `_dispatch_lock` (the launcher switch, the cooldown, the launch bounds, the
 enrolment ledger) and answers `started`, never the launcher's detail, which
@@ -639,7 +639,9 @@ Clamped to `PUSH_NEED_CHARS` (120, trailing `…`) on the Mac and again by
 `push.js`'s `MAX_NEED_CHARS` (pinned equal), joined only in `push_alert`'s
 allow-list, and rendered as `aps.alert.body` only when non-empty, on the
 alert leg; the live card carries no `need`. The agent's own summary now
-transits Apple in plaintext (2026-09-20). What still never rides is the
+transits Apple in plaintext (2026-09-20). A card code in those words is sent as
+the card's title, so `need` may hold the title of a card the text named; a tool
+approval's words are left as they were. What still never rides is the
 command preview, the tool's `description`, a path, the project and the
 branch (one exception, the person's decision of 3 Oct 2026: a `picks` buzz and card with no nickname known — e.g. an unbound review run — name the project in the plaintext title and card nickname) — those stay on `body` / `subtitle`, which `_compose_push_need`
 never reads (`test_alert_delivery.py` bans the keys). The phone reads none
@@ -725,8 +727,14 @@ by `test_push_subject.py`, `test_lock_screen_actions.py` and
 **And it may name one agent's face.** A single alert of kind `question`,
 `permission` or `finished` (`alerts.FACE_KINDS`) may carry `face`, the
 slug already on `Alert.character`, only when it is in
-`relay_client.PUSH_FACE_SLUGS` (`identity.NAMES` lowercased, every one
-ASCII; the live card checks its `slug` against the same list). **Absent**, never empty, for
+`relay_client.PUSH_FACE_SLUGS` (`identity.NAMES` lowercased, then the four
+Lead Agents and `chief`, `STAFF_FACE_SLUGS`; every one
+ASCII; the live card checks its `slug` against the same list). **A mailbox
+deployed before the staff faces** drops one from a buzz but answers 400 to a
+live-card body naming it, so `push_activity_outcome` sends that body **once**
+more with `slug` empty and leaves staff faces empty for that mailbox address
+until the app restarts; the pair is one send to the bucket and to the health
+record, and a 400 with no staff face is not resent (`test_live_activity.py`). **Absent**, never empty, for
 a collapsed buzz, attention and security. `push_alert` copies a member
 and drops anything else — a miss is not a failed buzz. The alert leg of
 `push.js` copies a member onto the payload and sets `aps["mutable-content"]`
@@ -836,7 +844,7 @@ on `_pipeline_writable()` is the version marker.
 token and env re-read at the moment of use, the **same `_push_bucket`**
 (`PUSH_MAX_PER_MINUTE` across both legs), and a body joined **only** in
 shape — `tok`, `env`, `event` ∈ `ACTIVITY_EVENTS` (`update` / `end`),
-`nickname`, `slug` by `ACTIVITY_SLUG_SHAPE`, `kind` ∈ `ACTIVITY_KINDS`
+`nickname`, `slug` by `PUSH_FACE_SLUGS`, `kind` ∈ `ACTIVITY_KINDS`
 (`permission` / `question` / `picks` / `attention` = `alerts.KINDS` minus
 `security` and `finished`; an update with any other word sends nothing, an
 end may carry none), `work` clamped to `PUSH_WORK_CHARS`, `since` a finite
@@ -1325,3 +1333,43 @@ the answer waits, `docs/steering-queue.md`); `question_answered_own_words` carri
 `outcome` and `chars_bucket` only; `door` is the entry's `source`. The fixtures under
 `host/tests/fixtures/ask_own_words/` were written by hand from the installed
 client's label and pointer (2.1.352), not recorded.
+
+## The panel's terminal pane is one socket
+
+**The pane is one socket, not
+requests** (`terminal_stream.py`, `TerminalStream.swift`): `GET
+/api/terminal/stream?session=` with the write token is answered `200` and
+held open as a framed stream both ways — `D` bytes / `X` exit / `E` refusal
+down, `I` keys / `S` size up, `kind + u32 length + payload`. The opening
+paint is `Screen.paint()` — the emulator's own drawing, scrollback and DEC
+modes included — **never the raw ring**, which starts mid-sequence — as
+**one or more `D` frames** under `PAINT_CHUNK_BYTES` / the codec's
+`max_plain`, so a picture past `MAX_FRAME_BYTES` arrives whole; a send
+failing for anything but a hang-up logs and sends
+`STREAM_SEND_FAILED_REFUSAL`, held by `TerminalNoteHold`. Keys go up in
+order with no drain wait and **no permission-prompt refusal** (the dialog
+is on this screen; the phone's line route keeps every refusal). SwiftTerm
+is fed straight from the socket, never through `@State` (hidden, it buffers
+in `HiddenTerminalBuffer`), and owns the pty size (`sizeChanged`, debounced; a repeated size is not sent). The look is VS
+Code's Dark Modern (`TerminalLook`; *The hosted terminal wears the cyber cursor*,
+`docs/panel-window-contract.md`). The emulator parses on *read*
+(`Screen.defer`, `LAG_SYNC_BYTES`) — the loop's pty reader parses nothing
+— and the broker carries bytes as `b64`, so the two counters agree across a split. **The phone draws the same emulator** (SwiftTerm in
+`ios/BobPhone/TerminalPane.swift`): at home on the same stream, sealed
+per frame on the phone door (`POST /api/terminal/stream`, `SealedCodec`,
+a kind on `_home_open` and never an action); away fed by the sealed
+`terminal` read's `since_bytes` leg — bounded by `TERMINAL_POLL_RAW_BYTES`
+with `data_more`, the paint on `-1` or a fallen-off cursor too
+(`_terminal_paint_tail` holds the rest), `grid=0` skipping the rows — and
+typing raw `bytes` on `terminal_input`
+under the desk's rules. **The width has one owner at a time**: the Mac
+while the pane is showing the session (`_panel_focused_sessions()`, whose
+one input is the pane's own `panel_terminal` heartbeat — it states the
+session id only while the panel can be seen, so nothing is anded onto
+it), the
+phone once it is not (`terminal_phone_resize`, the hand-back
+`_panel_pane_size`).
+`terminal_stream_supported` on `_pipeline_writable()` is the marker; long
+form `docs/transport-contract.md`, `docs/phone-contract.md`. Pinned by
+`test_terminal_socket.py`,
+`test_terminal_stream.py` and `test_phone_terminal.py`.

@@ -90,6 +90,10 @@ enum Cast {
     /// whose filing session is gone. The stem before `-` is the roster match
     /// so `Cipher-ab12` wears Cipher, not a hash of the whole string.
     static func character(forNickname nickname: String) -> String {
+        // The Chief Agent and Lead Agents wear their own faces
+        // (`identity.CHIEF_FACE`, `identity.LEAD_FACES`), never a hashed one.
+        let whole = nickname.lowercased()
+        if whole == "chief" || leadFaces.contains(whole) { return whole }
         let stem = nickname.split(separator: "-").first.map(String.init) ?? nickname
         if let match = names.first(where: {
             $0.caseInsensitiveCompare(stem) == .orderedSame
