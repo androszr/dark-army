@@ -22,8 +22,8 @@ import contextlib
 import logging
 import time
 
-from . import (branch_merges, chief_rebuild, deploys, dispatch, merges, paths,
-               rebuild_state, review_run, work_record)
+from . import (branch_merges, chief, chief_rebuild, deploys, dispatch, merges,
+               paths, rebuild_state, review_run, work_record)
 
 logger = logging.getLogger(__name__)
 
@@ -249,8 +249,10 @@ class StandingRebuildMixin:
             return
         state = self._chief_state()
         line = self._rb_offer[1]
-        if line not in (state.get("held_notes") or []) \
-                and line not in (state.get("lines") or []):
+        gathered = {chief.split_times(x)[0] for x in
+                    [*(state.get("held_notes") or []),
+                     *(state.get("lines") or [])]}
+        if line not in gathered:
             self._chief_tell(line)
             self._chief_nudge()
 

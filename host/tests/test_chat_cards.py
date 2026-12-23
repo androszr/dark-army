@@ -14,7 +14,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import chat_cards, chief, conversation, mission, speed_up
+from dark_army_daemon import (chat_cards, chief, conversation,
+                              lead_permission, mission, speed_up)
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
@@ -57,6 +58,9 @@ def every_line():
                              {"k": {"title": "A card", "project": "dark-army",
                                     "card_id": "c1", "who": "Cipher"}}),
         chief.coordination_line("question", "A card", "Bravo"),
+        f"{chief.LET_GO_MARK} " + lead_permission.let_go_words(
+            "Lead Agents (Delta)", [{"id": "c1" * 16, "title": "A card"}],
+            [("Alpha", 9)]),
         speed_up.chief_start_line(record, 1),
         speed_up.chief_end_line(record, "stopped"),
     ] + chief.diff(
@@ -132,6 +136,36 @@ def test_an_unknown_mark_is_a_plain_row():
 def test_needs_follows_the_rank_marks(mark):
     got = shape("user", briefing(f"{mark} something happened"))
     assert got["rows"][0]["needs"] is (mark in chief._RANK_MARKS)
+
+
+def test_the_let_go_line_is_a_quiet_update():
+    line = f"{chief.LET_GO_MARK} Lead Agents (Delta) was full"
+    row = shape("user", briefing(line))["rows"][0]
+    assert row["mark"] == chief.LET_GO_MARK and row["needs"] is False
+
+
+def test_a_counted_question_keeps_its_asker_and_options():
+    line = chief.ask_line("mission", ASK, "Alpha")
+    one = shape("user", briefing(line))["rows"][0]
+    two = shape("user", briefing(line, line))["rows"][0]
+    assert two["text"].endswith("(2 times)")
+    for key in ("who", "lead", "ask", "options", "about"):
+        assert two[key] == one[key], key
+
+
+def test_a_counted_answer_keeps_its_quote():
+    line = chief.answer_line("mission", "Still running.", "Charlie")
+    row = shape("user", briefing(line, line))["rows"][0]
+    assert row["quote"] == shape("user", briefing(line))["rows"][0]["quote"]
+    assert row["quote"] and "times" not in row["quote"]
+
+
+def test_a_counted_hand_on_line_keeps_its_card():
+    context = chat_cards.Context(cards=[
+        {"id": "c1", "title": "Build the thing", "project": "p"}])
+    line = "\u21e2 Handed on to Lead Agents: Build the thing"
+    row = shape("user", briefing(line, line), context=context)["rows"][0]
+    assert row["card_id"] == "c1" and row["text"].endswith("(2 times)")
 
 
 def test_the_person_answered_line_is_an_update():
