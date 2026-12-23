@@ -360,7 +360,10 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     core, GPU from each client's `accumulatedGPUTime` — grouped into each
     session's tree, Dark Army's own and every other app by its outermost
     `.app`; awaited on the executor, memoised 2 s, a first reading waits a
-    second for its delta). `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
+    second for its delta). A process's memory is the smaller of resident size
+    and physical footprint (`process_memory.py`); the outside share is used
+    memory minus Dark Army's (itself held at used), `null` when used is
+    unknown. `spend` is in `_LOOPBACK_ONLY_SECTIONS`; neither
     route is on a sealed door, so process names never leave the Mac.
 
     **The per-frame log pair is behind a switch**: `_log_broadcast` is DEBUG,

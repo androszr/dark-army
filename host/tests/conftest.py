@@ -108,6 +108,16 @@ def _no_real_fleet_load(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_footprints(monkeypatch):
+    """A test's made-up pid (7, 100) may be a real process on this Mac; no
+    test reads its footprint. The reader's own tests hand it a fake library
+    (`test_process_memory.py`)."""
+    from dark_army_daemon import process_memory
+    monkeypatch.setattr(process_memory, "read_footprint",
+                        lambda pid, lib=None: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_sensors(monkeypatch):
     """A test's daemon never opens this Mac's `AppleSMC`; the reader's own
     tests hand it a fake transport (`test_machine_sensors.py`)."""
