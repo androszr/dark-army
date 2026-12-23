@@ -56,6 +56,8 @@ FOLDERS = {
 #: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
+    # The top bar's "+" says "+ Terminal" (22 Dec 2026).
+    "AdhocTerminal.swift": 1,
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
