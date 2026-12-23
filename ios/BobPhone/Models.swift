@@ -5698,8 +5698,10 @@ enum ImagePreviewWords {
         return "\(s / 86400)d ago"
     }
 
-    static func spoken(_ p: ImagePreview) -> String {
-        var words = "Picture \(p.name.isEmpty ? (p.path as NSString).lastPathComponent : p.name)"
+    /// A picture the person sent is read out with no name.
+    static func spoken(_ p: ImagePreview, sent: Bool = false) -> String {
+        var words = sent ? "Picture you sent"
+            : "Picture \(p.name.isEmpty ? (p.path as NSString).lastPathComponent : p.name)"
         if p.width > 0, p.height > 0 { words += ", \(p.width) by \(p.height)" }
         return words
     }

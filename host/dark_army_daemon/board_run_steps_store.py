@@ -78,6 +78,18 @@ class RunStepsStoreMixin:
                 " ORDER BY ts, rowid", (str(card_id),)).fetchall()
         return [dict(r) for r in rows]
 
+    def latest_run_steps(self, card_ids) -> dict:
+        """`{card_id: its newest report}`, with the session that sent it."""
+        ids = [str(i) for i in card_ids or () if i][:200]
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT card_id, " + _COLUMNS + " FROM card_run_steps WHERE"
+                f" card_id IN ({marks}) ORDER BY ts, rowid", ids).fetchall()
+        return {str(r["card_id"]): dict(r) for r in rows}
+
     def run_step_counts(self) -> dict:
         """`{card_id: how many reports}`, one `GROUP BY` for a whole frame."""
         with self._lock:

@@ -628,6 +628,18 @@ the stretch re-arms only after the tab has worked again. The line is an offer
 for his reply's numbered steps: planning (`/buildidea` through `dark_army_delegate`),
 never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
 
+**Only open projects, never while a queue is full** (22 Dec 2026, the person:
+"those projects are not opened and iwe are not running them"; "if que is full
+- it should not look t oother projects or cards"). Only cards of the board's
+open projects (the published `_board_state["projects"]`, matched by root) are
+named or counted in the run queue (`chief.in_open_projects`); no list means no
+line. There is none at all, from any project, while any open project's queue
+holds `MAX_QUEUED_PER_PROJECT` cards (`chief.queue_full`). That silence uses up
+nothing: the stretch is not marked told, so the line comes once a place opens
+and the Lead is still idle. A line gathered but not yet delivered is taken
+back, and its tabs re-armed, when the queue fills or a card it names is no
+longer one to suggest; no other line is touched.
+
 **Held run places** (`⏏`, 21 Dec 2026). A card in In progress whose
 `work_active` is true holds one of its project's run places. When its session
 is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
