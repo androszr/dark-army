@@ -118,11 +118,17 @@ PUSH_KINDS = ("security", "battery", "permission", "question", "picks",
 #: nothing else; the phone maps it to `bobphone://<route>`. Pinned equal to
 #: `relay/api/push.js`'s `ROUTES`.
 PUSH_ROUTES = ("scouting", "worktrees", "needs")
-#: Cast slugs a buzz may name as its portrait. `identity.NAMES` lowercased,
+#: The Lead Agents' and the Chief Agent's slugs: the newest faces on the wire,
+#: which a mailbox deployed before them refuses on the live card with a 400.
+STAFF_FACE_SLUGS = tuple(
+    name.lower() for name in identity.LEAD_FACES + (identity.CHIEF_FACE,))
+#: Cast slugs a buzz may name as its portrait. `identity.NAMES` lowercased
+#: then `STAFF_FACE_SLUGS`,
 #: every one ASCII (`test_identity.py` pins that). The live card's slug is
 #: checked against the same tuple (`push_activity`).
 #: A value outside the tuple is dropped, never a failed buzz.
-PUSH_FACE_SLUGS = tuple(name.lower() for name in identity.NAMES)
+PUSH_FACE_SLUGS = (
+    tuple(name.lower() for name in identity.NAMES) + STAFF_FACE_SLUGS)
 #: The most a buzz's second line may be. A banner's subtitle shows about this
 #: much before iOS truncates it, and both possible sources are far longer: a
 #: card title runs to `board.MAX_TITLE_CHARS` (200) and a session's own name is
@@ -364,6 +370,9 @@ class RelayConnector:
         #: One informational line per connector run about a mailbox whose
         #: push route is not deployed yet. Not an outage, so not a failure.
         self._push_route_missing_said = False
+        #: Mailbox addresses that refused a live card naming a staff face:
+        #: staff faces go to them empty until the app restarts.
+        self._staff_faceless: set[str] = set()
         #: Monotonic moment until which a relay that answered "bad act" to
         #: `question` is believed to still be old (`push_alert`).
         self._push_question_until = 0.0
@@ -954,7 +963,8 @@ class RelayConnector:
                 return "skipped"
             kind = ""
         slug = str(body.get("slug") or "")
-        if slug not in PUSH_FACE_SLUGS:
+        if slug not in PUSH_FACE_SLUGS or (
+                slug in STAFF_FACE_SLUGS and url in self._staff_faceless):
             slug = ""
         try:
             since = float(body.get("since") or 0)
@@ -1029,6 +1039,15 @@ class RelayConnector:
         try:
             status, reply = await self._http("POST", post, payload,
                                              headers=headers)
+            if status == 400 and fields["slug"] in STAFF_FACE_SLUGS:
+                # A mailbox deployed before the staff faces refuses the whole
+                # card over one. Send it once more without the face: a missing
+                # face must never cost the update. One send to the bookkeeping.
+                self._staff_faceless.add(url)
+                fields["slug"] = ""
+                payload = json.dumps(fields).encode("utf-8")
+                status, reply = await self._http("POST", post, payload,
+                                                 headers=headers)
         except asyncio.CancelledError:
             raise
         except Exception:
