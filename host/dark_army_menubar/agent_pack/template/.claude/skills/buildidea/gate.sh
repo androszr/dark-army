@@ -24,11 +24,14 @@
 #   gate.sh lane [<path regex>…]           fast or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI, needs no SCRATCH; in a card worktree, main's runner and index (reads only)
+#   gate.sh chrome [<path>…]               files starting Chrome without the keychain flags (exit 1), needs no SCRATCH
 #
 # Exit codes of `run`: the gate's own, or 3 when the attempt budget is spent
 # and the gate did not run, or 4 when the same ids failed twice running —
 # both mean stop and report `STATUS: partial`, never a fourth try; a failed run
 # red only on PRE-EXISTING ids is not counted (two per gate per dispatch).
+# Exit 5: `chrome` found a launch without the flags; nothing ran, no row and
+# no attempt spent. Add them on the line it names and run again.
 set -u
 
 # --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
@@ -78,6 +81,92 @@ gitnexus_route() {
 }
 # --- end gitnexus route ---
 if [ "${1:-}" = gitnexus ]; then shift; gitnexus_route "$@"; exit $?; fi
+
+# chrome [<path>…]: refuse a project file that would start a Chrome without the
+# stand-in password store, which puts a "Keychain not found" message on the
+# person's screen. Exit 1 with a `CHROME KEYCHAIN:` line per finding; it fails
+# open (exit 0) outside git and on any git or read error. Needs no SCRATCH.
+chrome_route() {
+    # -I: a project file named like a stdlib module must never be imported.
+    python3 -I - "$@" <<'PY'
+import os, re, subprocess, sys
+
+SUFFIXES = (".mjs", ".cjs", ".js", ".jsx", ".ts", ".tsx", ".py", ".sh", ".rb", ".json")
+FLAGS = ("--use-mock-keychain", "--password-store=basic")
+# A comment opener, then the marker with a reason, on one line. Two searches:
+# one regex would rescan the rest of the line from every opener (quadratic).
+OPENER = re.compile(r"#|//|/\*|^\s*\*")
+REASON = re.compile(r"real-keychain:[ \t]*(?!\*/)\S")
+DRIVER_DEFAULTS_OFF = re.compile(r"ignoreDefaultArgs['\"]?\s*:\s*true")
+BROWSER = re.compile(r"chrome|chromium|microsoft edge|msedge|brave", re.I)
+SWITCH = re.compile(r"""(?<=["'` \t=(\[])--(?:headless|remote-debugging-port|remote-debugging-pipe|user-data-dir)""")
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, check=True).stdout
+
+
+def marked(text):
+    if "real-keychain:" not in text:
+        return False
+    for line in text.split("\n"):
+        if "real-keychain:" in line:
+            opener = OPENER.search(line)
+            if opener and REASON.search(line, opener.end()):
+                return True
+    return False
+
+
+def launch_at(text):
+    """Where an unflagged launch starts in `text`, or None."""
+    if all(flag in text for flag in FLAGS) or marked(text):
+        return None
+    lower = text.lower()
+    if "playwright" in lower or "puppeteer" in lower:
+        hit = DRIVER_DEFAULTS_OFF.search(text)
+    else:
+        hit = SWITCH.search(text) if BROWSER.search(text) else None
+    return None if hit is None else hit.start()
+
+
+def findings(paths):
+    repo = os.fsdecode(git("rev-parse", "--show-toplevel")).rstrip("\n")
+    listed = git("-C", repo, "ls-files", "-z", "-co", "--exclude-standard", "--", *paths)
+    for name in sorted(set(os.fsdecode(listed).split("\0"))):
+        if not name.endswith(SUFFIXES) or "node_modules" in name.split("/"):
+            continue
+        full = os.path.join(repo, name)
+        try:
+            if os.path.islink(full) or not os.path.isfile(full) or os.path.getsize(full) > 1 << 20:
+                continue
+            with open(full, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        at = launch_at(text)
+        if at is not None:
+            yield name, text.count("\n", 0, at) + 1
+
+
+def say(line):
+    sys.stdout.buffer.write((line + "\n").encode("utf-8", "replace"))
+
+
+try:
+    found = list(findings(sys.argv[1:]))
+except Exception:  # fail open: only a finding refuses
+    sys.exit(0)
+if not found:
+    sys.exit(0)
+for name, line in found:
+    say("CHROME KEYCHAIN: %s:%d starts Chrome without --use-mock-keychain and "
+        "--password-store=basic, so macOS may show a \"Keychain not found\" "
+        "message on the person's screen" % (name, line))
+say("Adding those two flags on each line named is in scope for any run: add them and run again.")
+sys.exit(1)
+PY
+}
+if [ "${1:-}" = chrome ]; then shift; chrome_route "$@"; exit $?; fi
 
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
@@ -301,6 +390,9 @@ cmd_run() {
     if [ "${1:-}" = "--budget" ]; then budget="$2"; shift 2; fi
     [ "${1:-}" = "--" ] && shift
     [ $# -gt 0 ] || { echo "gate.sh run: no command after --" >&2; exit 2; }
+    # Only a finding (1) refuses: the check itself fails open.
+    chrome_route
+    [ $? -ne 1 ] || exit 5
     if [ -z "$budget" ]; then
         case "$gate" in *-full) budget=2 ;; *) budget=3 ;; esac
     fi
@@ -726,5 +818,5 @@ case "${1:-}" in
     classify) shift; cmd_classify "$@" ;;
     lane) shift; cmd_lane "$@" ;;
     digest) delta_digest ;;
-    *) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
