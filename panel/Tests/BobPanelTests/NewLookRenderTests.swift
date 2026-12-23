@@ -40,6 +40,14 @@ final class NewLookRenderTests: XCTestCase {
         return host.sizeThatFits(in: NSSize(width: width, height: 20_000))
     }
 
+    /// The value this machine draws: Increase Contrast has its own two sets.
+    private func drawn(_ colour: LookColor, dark: Bool) -> LookRGBA {
+        if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            return dark ? colour.darkContrast : colour.lightContrast
+        }
+        return dark ? colour.dark : colour.light
+    }
+
     /// How many pixels of `url` are `value`, within three levels a channel.
     private func pixels(of value: LookRGBA, in url: URL) throws -> Int {
         let rep = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)))
@@ -71,11 +79,11 @@ final class NewLookRenderTests: XCTestCase {
                 state.options.solidBars = true
                 let url = folder.appendingPathComponent("\(part.rawValue)-\(dark).png")
                 try draw(state, size: NSSize(width: 900, height: 700), to: url)
-                let canvas = dark ? Look.canvas.dark : Look.canvas.light
+                let canvas = drawn(Look.canvas, dark: dark)
                 XCTAssertGreaterThan(try pixels(of: canvas, in: url), 2000,
                                      "\(part) \(dark): the canvas is that set's colour")
                 if part == .toolbar {
-                    let bar = dark ? Look.bar.dark : Look.bar.light
+                    let bar = drawn(Look.bar, dark: dark)
                     XCTAssertGreaterThan(try pixels(of: bar, in: url), 500,
                                          "\(dark): a solid bar is the set's bar colour")
                 }

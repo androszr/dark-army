@@ -1020,7 +1020,8 @@ Mac's new look*.
   seconds goes at once. So an id names the subject and the action. ⌘Z presses
   Undo except while the person types in a field. `lookAsk` is a pop-up on the
   pressed button: keep is filled green (Esc), the act is red words (Return,
-  a fresh press only); a click outside keeps.
+  a fresh press only); a click outside keeps. One answer: a key pressed while
+  the pop-up fades does nothing.
 - **The question card**, while it holds the keyboard: 1 to 9 mark an answer,
   Return sends the marked or else the recommended one, O opens *Something
   else…*; a click answers at once. With nothing marked or recommended, Return
