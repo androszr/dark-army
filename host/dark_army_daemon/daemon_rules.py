@@ -120,7 +120,8 @@ class RulesMixin:
         """A SessionStart with source `clear` from `pid`. Only the terminal's
         own program counts: a nested assistant inherits the stamp, not the
         pid. The new id is marked at once, before anything can be typed at
-        it."""
+        it, and so is the recorded one: the tab answers to it until its
+        terminal is named for the cleared chat."""
         pty = getattr(self, "_pty", None)
         if pty is None or not sid:
             return
@@ -131,11 +132,14 @@ class RulesMixin:
                 return
         except (AttributeError, TypeError, ValueError):
             return
-        tab = next((t for t, entry, held, _sid in self._open_lead_tabs()
-                    if str(entry.get("handle") or "") == handle), "")
+        tab, recorded = next(
+            ((t, str(entry.get("session_id") or ""))
+             for t, entry, _term, _sid in self._open_lead_tabs()
+             if str(entry.get("handle") or "") == handle), ("", ""))
         if not tab:
             return
-        self.__dict__.setdefault("_rules_reopening", set()).add(sid)
+        self.__dict__.setdefault("_rules_reopening", set()).update(
+            {sid, recorded} - {""})
         self.__dict__.setdefault("_rules_latest", {})[tab] = sid
         running = self.__dict__.setdefault("_rules_running", {})
         if tab in running:
@@ -145,7 +149,8 @@ class RulesMixin:
             return
         running[tab] = {sid}
         tasks = self.__dict__.setdefault("_rules_tasks", set())
-        task = asyncio.ensure_future(self._reopen_after_clear(tab, handle))
+        task = asyncio.ensure_future(self._reopen_after_clear(
+            tab, handle, recorded))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
@@ -199,7 +204,8 @@ class RulesMixin:
             args["local"] = tag
         return args
 
-    async def _reopen_after_clear(self, tab: str, handle: str) -> None:
+    async def _reopen_after_clear(self, tab: str, handle: str,
+                                  recorded: str) -> None:
         entry = self._rules_entry(tab)
         kind, outcome, new_handle, new_sid = "", "", "", ""
         spawned_set = self.__dict__.setdefault("_rules_spawned", set())
@@ -273,7 +279,7 @@ class RulesMixin:
                     spawned_set.discard(new_handle)
             finally:
                 self.__dict__.get("_rules_reopening", set()).difference_update(
-                    held)
+                    held | {recorded})
                 if outcome:
                     self._rules_count(kind, outcome)
 
@@ -300,7 +306,7 @@ class RulesMixin:
         meta = (state.get("pending_meta") or {}).get(tab)
         if meta:
             meta["fresh"] = True
-        if state.get("sid") in held:
+        if state.get("sid") and (self._rules_entry(tab) or {}).get("chief"):
             # The same Chief to the briefing: nothing gathered is dropped, and
             # the new one has no old rules to reread.
             state["sid"] = new_sid
