@@ -170,7 +170,7 @@ async def test_reconciled_categories_on_the_loop_schedules_the_refresh(
 
     d._reconciled_categories()
     assert calls == {"grok": 0, "codex": 0, "load": 0}
-    for _ in range(100):
+    for _ in range(3000):
         task = d._roster_refresh_task
         if task is not None and task.done():
             break

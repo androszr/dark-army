@@ -143,10 +143,11 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertTrue(done(), what)
     }
 
-    private func open(_ count: Int = 45, running: Bool = false) throws -> Chat {
+    private func open(_ count: Int = 45, running: Bool = false,
+                      list: [ConversationTurn]? = nil) throws -> Chat {
         let client = PhoneClient()
         feed(client, running: running)
-        hold(client, turns(count), reset: true)
+        hold(client, list ?? turns(count), reset: true)
         let around = Around()
         let host = UIHostingController(rootView: Hosted(client: client, around: around,
                                                         session: session))
@@ -159,11 +160,12 @@ final class ChatHoldsStillTests: XCTestCase {
         windows.append(window)
         wait("the chat never drew") {
             host.view.layoutIfNeeded()
-            return !self.all(ChatPlaceMarkView.self, in: host.view).isEmpty
+            // The probe, not a message's mark: a dark chat has no mark.
+            return !self.all(ChatPlaceProbe.View.self, in: host.view).isEmpty
         }
         settle(host.view, 40)
-        let mark = try XCTUnwrap(all(ChatPlaceMarkView.self, in: host.view).first)
-        var parent: UIView? = mark
+        let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: host.view).first)
+        var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
         return Chat(client: client, around: around, view: host.view,
                     scroll: try XCTUnwrap(parent as? UIScrollView), window: window)
@@ -176,8 +178,8 @@ final class ChatHoldsStillTests: XCTestCase {
             - (scroll.contentOffset.y + scroll.bounds.height)
     }
 
-    /// Where following rests: the foot row on the lower edge, the stack's
-    /// 12 pt of padding below it.
+    /// Where following rests at the latest: the end, or in the helper's pane
+    /// the foot row on the lower edge with 12 pt of padding below it.
     private static let resting: CGFloat = 13
 
     /// The person scrolls to `y`: a finger down for as long as it moves.
@@ -600,5 +602,213 @@ final class ChatHoldsStillTests: XCTestCase {
         chat.around.echoes = [CommChat.Echo(id: "own", text: "and one more thing", sentAt: now)]
         settle(chat.view, 50)
         atNewest(chat.scroll, "their own message")
+    }
+
+    // MARK: - Never dark
+
+    /// Mixed like the Chief Agent's chat: one-liners, lists, a table, code and
+    /// long reports. Rows of one height never showed the fault.
+    private func mixed(_ i: Int) -> String {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        switch (i * 7) % 11 {
+        case 0, 1, 2: return "M\(i). Go."
+        case 3, 4: return "M\(i). " + line
+        case 5, 6: return "M\(i).\n\n" + (0..<6).map { "- **Item \($0)**: \(line)" }.joined(separator: "\n")
+        case 7: return "M\(i).\n\n" + Array(repeating: line, count: 30).joined(separator: "\n\n")
+        case 8: return "M\(i).\n\n```\n" + Array(repeating: "let x = 1", count: 25).joined(separator: "\n") + "\n```\n\n" + line
+        case 9: return "M\(i).\n\n| a | b |\n|---|---|\n" + (0..<12).map { "| row \($0) | \(line) |" }.joined(separator: "\n")
+        default: return "M\(i). " + Array(repeating: line, count: 4).joined(separator: "\n\n")
+        }
+    }
+
+    private func mixedTurn(_ i: Int) -> ConversationTurn {
+        ConversationTurn(seq: i, kind: i % 3 == 0 ? "user" : "agent",
+                         ts: now - 4000 + Double(i), text: mixed(i))
+    }
+
+    private func mixedTurns(_ count: Int) -> [ConversationTurn] { (0..<count).map(mixedTurn) }
+
+    /// Points of message rows inside the visible part of the chat: 0 is dark.
+    private func drawn(_ chat: Chat) -> CGFloat {
+        let seen = CGRect(origin: chat.scroll.contentOffset, size: chat.scroll.bounds.size)
+        return all(ChatPlaceMarkView.self, in: chat.view)
+            .filter { $0.window != nil }
+            .map { $0.convert($0.bounds, to: chat.scroll).intersection(seen) }
+            .reduce(0) { $0 + ($1.isNull ? 0 : $1.height) }
+    }
+
+    /// Messages are on screen in every committed frame while `change` plays
+    /// out, and still are at the end.
+    private func assertNeverDark(_ chat: Chat, _ what: String, file: StaticString = #filePath,
+                                 line: UInt = #line, _ change: () -> Void) {
+        XCTAssertGreaterThan(drawn(chat), 0, "\(what): it opened dark", file: file, line: line)
+        var dark = 0, total = 0
+        let watch = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 3_000_000) { [unowned self] _, _ in
+                MainActor.assumeIsolated {
+                    total += 1
+                    if self.drawn(chat) < 1 { dark += 1 }
+                }
+            }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+        change()
+        settle(chat.view, 50)
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
+        print("DRAWN \(what): dark in \(dark) of \(total) frames, \(drawn(chat)) pt at the end, gap \(gap(chat.scroll))")
+        XCTAssertEqual(dark, 0, "\(what): dark in \(dark) of \(total) frames", file: file, line: line)
+        XCTAssertGreaterThan(drawn(chat), 0, "\(what): it stayed dark", file: file, line: line)
+    }
+
+    private func helpers(_ chat: Chat, _ count: Int) {
+        var agent = Agent()
+        agent.sessionId = session
+        agent.nickname = "Holds"
+        agent.subagentRows = (0..<count).compactMap { n in
+            try? JSONDecoder().decode(SubagentRow.self, from: Data(
+                #"{"agent_id": "h\#(n)", "subagent_type": "Explore", "description": "Reads the part"}"#.utf8))
+        }
+        var snap = chat.client.snapshot
+        snap.generatedAt += 1
+        snap.agents.running = [agent]
+        snap.agents.sleeping = []
+        chat.client.snapshot = snap
+    }
+
+    func testHelpersComingAndGoingNeverEmptyTheChat() throws {
+        let chat = try open(list: mixedTurns(40))
+        assertNeverDark(chat, "helpers") {
+            for n in [3, 1, 4, 0] { helpers(chat, n); settle(chat.view, 20) }
+        }
+        atNewest(chat.scroll, "helpers")
+    }
+
+    func testMessagesInTurnNeverEmptyTheChat() throws {
+        var list = mixedTurns(40)
+        let chat = try open(list: list)
+        assertNeverDark(chat, "five in turn") {
+            for _ in 0..<5 {
+                list.append(mixedTurn(list.count))
+                hold(chat.client, list)
+                settle(chat.view, 25)
+            }
+        }
+        atNewest(chat.scroll, "five in turn")
+    }
+
+    func testAPressAfterAMessageArrivedAboveLandsOnTheNewest() throws {
+        let chat = try open(list: mixedTurns(40))
+        scrollUp(chat, 1500)
+        hold(chat.client, mixedTurns(41))
+        wait("the count: \(label(chat))") { self.label(chat) == "1 new message, go to it" }
+        assertNeverDark(chat, "a press after a message") { button(chat)?.press() }
+        XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "not at the end")
+        XCTAssertNil(button(chat), "the button stayed")
+    }
+
+    func testAPressFromFarUpLandsOnTheNewest() throws {
+        for (count, pages) in [(45, 1), (200, 6)] {
+            let chat = try open(list: mixedTurns(count))
+            for _ in 0..<pages { drag(chat, to: 0) }
+            assertNeverDark(chat, "a press from \(pages) pages up") { button(chat)?.press() }
+            XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "\(pages) pages up: not at the end")
+            XCTAssertNil(button(chat), "\(pages) pages up: the button stayed")
+        }
+    }
+
+    /// A finger or its fling is still moving the chat as the button is pressed.
+    func testAPressDuringAFlingLandsOnTheNewest() throws {
+        let chat = try open(list: mixedTurns(60))
+        drag(chat, to: max(0, chat.scroll.contentOffset.y - 6000))
+        let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
+        assertNeverDark(chat, "a press in a fling") {
+            keeper.touchedInTest = true
+            button(chat)?.press()
+            settle(chat.view, 5)
+            keeper.touchedInTest = false
+        }
+        XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "not at the end")
+    }
+
+    /// The correction after the press is held off (a finger down), so only
+    /// the animated scroll decides where the chat rests. Its last frame can
+    /// land after that correction on a busy phone, and must be the end too.
+    func testThePressItselfAimsAtTheEnd() throws {
+        let chat = try open(list: mixedTurns(45))
+        drag(chat, to: max(0, chat.scroll.contentOffset.y - 3000))
+        let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
+        keeper.touchedInTest = true
+        button(chat)?.press()
+        settle(chat.view, 50)
+        keeper.touchedInTest = false
+        XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "the scroll aimed short of the end")
+    }
+
+    func testAChatOpensOnItsNewestWhateverItHolds() throws {
+        for count in [31, 40, 45, 60, 90, 120] {
+            let chat = try open(list: mixedTurns(count))
+            XCTAssertGreaterThan(drawn(chat), 0, "\(count) messages: it opened dark")
+            atNewest(chat.scroll, "\(count) messages")
+        }
+    }
+
+    /// Opened with nothing held yet: the messages land in a chat already on
+    /// screen, whole or a page at a time. Its top passing by on the way is
+    /// not the reader scrolling up to it.
+    func testAChatFilledAfterItOpenedRestsOnItsNewest() throws {
+        for steps in [[45], [120], [10, 31, 60, 120]] {
+            let chat = try open(list: [])
+            for count in steps {
+                hold(chat.client, mixedTurns(count))
+                settle(chat.view, 10)
+            }
+            settle(chat.view, 40)
+            XCTAssertGreaterThan(drawn(chat), 0, "\(steps): it stayed dark")
+            atNewest(chat.scroll, "\(steps)")
+            XCTAssertNil(button(chat), "\(steps): the button came, and nobody scrolled")
+            XCTAssertLessThanOrEqual(Set(all(ChatPlaceMarkView.self, in: chat.view).map(\.id)).count,
+                                     CommChat.shownAtFirst, "\(steps): an earlier page loaded by itself")
+        }
+    }
+
+    /// Reaching the top loads one earlier page, above the words being read.
+    func testReachingTheTopLoadsOnePageAndHoldsThePlace() throws {
+        let chat = try open(list: mixedTurns(200))
+        let rows = { Set(self.all(ChatPlaceMarkView.self, in: chat.view).map(\.id)) }
+        let before = rows()
+        drag(chat, to: 0)
+        let after = rows()
+        XCTAssertEqual(after.count, before.count + CommChat.shownPerPress, "not one page")
+        XCTAssertGreaterThan(drawn(chat), 0, "it went dark")
+        let first = try XCTUnwrap(before.min())
+        let y = try XCTUnwrap(place(first, chat))
+        XCTAssertLessThan(abs(y - top(of: chat.scroll)), 120, "the words being read moved")
+    }
+
+    /// Messages taller than the screen, one close behind another: the chat's
+    /// own scroll to them is not the reader leaving, so no button comes.
+    func testTallMessagesAtTheBottomAreFollowed() throws {
+        for turnsApart in [1, 4, 10, 40] {
+            var list = mixedTurns(40)
+            let chat = try open(list: list)
+            for _ in 0..<4 {
+                list.append(ConversationTurn(seq: list.count, kind: "agent", ts: now + Double(list.count),
+                                             text: mixed(12)))
+                hold(chat.client, list)
+                settle(chat.view, turnsApart)
+            }
+            settle(chat.view, 60)
+            atNewest(chat.scroll, "tall messages, \(turnsApart) turns apart")
+            XCTAssertNil(button(chat), "\(turnsApart) turns apart: the button came, and nobody scrolled")
+        }
+    }
+
+    /// The helper's pane is lazy too, with no jump of its own onto a guess.
+    func testTheHelperPaneNeverGoesDark() throws {
+        let (client, view, scroll) = try openHelper()
+        for count in [46, 48, 51] {
+            holdHelper(client, plus(turns(45), count - 45))
+            settle(view, 40)
+            atNewest(scroll, "the helper's pane at \(count)")
+        }
     }
 }

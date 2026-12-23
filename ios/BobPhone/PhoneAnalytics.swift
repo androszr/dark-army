@@ -442,7 +442,7 @@ final class PhoneAnalytics {
     /// A card sheet opened.
     func cardOpened(column: String?, how: PhoneArrival) {
         guard foreground || how == .restore else { return }
-        let known: Set<String> = ["prep", "backlog", "in_progress", "done"]
+        let known: Set<String> = ["prep", "backlog", "queue", "in_progress", "done"]
         let word = column.flatMap { known.contains($0) ? $0 : nil } ?? "other"
         let via: String
         switch how {
@@ -585,6 +585,11 @@ final class PhoneAnalytics {
     /// `CommChat.FoldKind`'s raw value. Never the line's words.
     func chatFoldExpanded(kind: String) {
         track("phone_comm_fold_expanded", ["kind": .word(kind)])
+    }
+
+    /// A picture in a chat opened full screen. `from` is `person` or `agent`.
+    func chatPictureOpened(from: String) {
+        track("phone_comm_picture_opened", ["from": .word(from)])
     }
 
     /// A press on a chat card: `kind` is the card's, `action` the press.

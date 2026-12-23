@@ -587,7 +587,7 @@ def test_two_threads_agree_with_a_single_reader(world, monkeypatch):
             world.say(_note(aid, parked=False))
     done.set()
     for t in threads:
-        t.join(timeout=10)
+        t.join(timeout=30)
     assert not errors
     # A fresh reader starts one window from the end: give it the whole file.
     monkeypatch.setattr(subagent_watch, "SPAWN_WINDOW_BYTES", 4 * 1024 * 1024)

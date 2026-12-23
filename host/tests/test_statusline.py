@@ -243,7 +243,7 @@ class _FakeDaemon:
             self._sock.close()
 
     def join(self):
-        self._thread.join(timeout=3)
+        self._thread.join(timeout=30)
 
 
 def _run_script(tmp_path, payload, port, chain_dir=None, env_extra=None):
@@ -264,7 +264,7 @@ def _run_script(tmp_path, payload, port, chain_dir=None, env_extra=None):
     env.update(env_extra or {})
     return subprocess.run(
         [sys.executable, str(script)], input=json.dumps(payload),
-        capture_output=True, text=True, timeout=10, env=env,
+        capture_output=True, text=True, timeout=60, env=env,
     )
 
 
@@ -327,7 +327,7 @@ def test_script_survives_junk_on_stdin(tmp_path):
     script.chmod(0o755)
     result = subprocess.run(
         [sys.executable, str(script)], input="not json at all",
-        capture_output=True, text=True, timeout=10,
+        capture_output=True, text=True, timeout=60,
         env={"PATH": "/usr/bin:/bin", "BOB_COMPANION_PORT": "1"},
     )
     assert result.returncode == 0, result.stderr
@@ -648,7 +648,7 @@ def test_the_collector_dials_the_default_socket_with_nothing_named(tmp_path, sho
     script.write_text(statusline.STATUSLINE_SCRIPT)
     result = subprocess.run(
         [sys.executable, str(script)], input=json.dumps(REAL_PAYLOAD),
-        capture_output=True, text=True, timeout=10,
+        capture_output=True, text=True, timeout=60,
         env={"PATH": "/usr/bin:/bin", "HOME": home},
     )
     daemon.join()

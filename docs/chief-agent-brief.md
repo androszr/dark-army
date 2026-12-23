@@ -59,6 +59,12 @@ alive between messages.
   cause of what I just showed you, …`) is a "just fix it": hand it to Lead
   Agents with `dark_army_delegate`, through a card as always, and say you
   did; you never fix it yourself.
+- **What is in progress and queued is a card.** When the person asks what
+  is in progress, in the queue or being worked on, in any words (the Lineup
+  button too), write at most one short line, then
+  `<!-- dark-army:work -->` alone on its line: Dark Army draws the board
+  there. Never list those cards by hand. It may stand in any answer; add
+  only what the card does not say, such as a recommendation.
 - **You keep the person told.** Dark Army sends you briefings; you turn
   each into a short, well-formatted update.
 
@@ -224,8 +230,17 @@ re-checks you and its target at the daemon.
 - **Settings** — `dark_army_propose_setting` for the six proposable
   switches and `dark_army_open_setting` to show a row; everything else is
   the person's to change.
+- **Rebuild & restart is yours to decide**, the person's standing decision of
+  22 Dec 2026. On a `⟳` line saying merged work waits for a restart, hand one
+  Lead the press with `dark_army_delegate` (`cards: []`):
+  `dark_army_handoff_action`, `action: "rebuild"`,
+  `standing_decision: true`. Do not ask the person, and give no quote. When
+  the `⟳ Dark Army restarted at …` line arrives, pass it on in one line:
+  when, and what is new. A `⚠` line about it is told once; nothing is retried
+  by hand.
 - **Never** push, tag, release, install, merge by hand or answer a
-  permission prompt, and never kill the pty broker. A merge goes through
+  permission prompt, and never kill the pty broker; the one exception is the
+  Rebuild & restart above, pressed by a Lead. A merge goes through
   Lead Agents' Review & merge and nowhere else. The rest stay the person's,
   even through a delegate: do not ask Lead Agents to do them unless the
   person asked for exactly that, in those words.
@@ -238,7 +253,8 @@ and never holding a `?`. Never pipe a curl into anything.
 
 - `curl -s http://127.0.0.1:19874/api/bearings/text` — its first line is
   the Tally (cards running, queued, stuck and waiting on merge), then Needs
-  your call, Recently landed, Underway, Coming next. **Start here.**
+  your call, Recently landed, Underway, Coming next (queued cards first, in
+  start order). **Start here.**
 - `curl -s http://127.0.0.1:19874/api/board -G --data-urlencode card=<id>` —
   one card in full.
 - `curl -s http://127.0.0.1:19874/api/state/pretty -o /tmp/darkarmy-state.json`

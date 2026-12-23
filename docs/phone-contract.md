@@ -315,7 +315,15 @@ project counts `phone_board_project_chosen` (`scope` `one` or `all`,
 the pinned row. Pinned by `test_phone_board_project_filter.py` and
 `ios/BobPhoneTests/BoardPinnedProjectsTests.swift`.
 
-A `>` line (`BoardView.searchField`) sits above the four rows and below
+**The Queue row** (`docs/panel-window-contract.md`, *The Queue column*) sits
+between Backlog and In progress: the Mac's order, words and figures, drawn by
+`PhoneQueueGroup`, which the Pipeline page's queue list also is, so the two
+never list two orders. Each line has one button opening Start sooner, Start
+later, Start next and Take out of the queue (queued presses:
+`board_queue_move`, `board_unqueue`); no swipe or hold. The Pipeline tile's
+Backlog note says how many of its cards are queued.
+
+A `>` line (`BoardView.searchField`) sits above the rows and below
 `pipelineLink`, scrolling with them (UI audit Q10: PIPELINE and the search are
 the scroll's first content), never `.searchable` — the tab root hides the
 navigation bar, so a searchable field would draw into nothing. The rule is
@@ -867,6 +875,16 @@ swapped after the cover has gone, never while it is up). The rules are
 
 **A picture an agent names opens in a sheet.** `ImageLinks.paths` finds each picture path in an agent's message (a bare name right after a path takes that folder; web addresses and hidden folders never match; at most twelve) and `ConversationImageChips` draws them as chips under the message, outside its combined accessibility element. A tap opens **that one picture** in its own sheet (`PicturePopup`, `.picturePopup` on `ConversationScreen` and `HelperConversationPane`) presented over the conversation, never a rung on the sheet trail — a rung replaced the agent screen, which came back rebuilt on Main at the top — so Close or a drag down returns to the same tab at the same scroll position; and only a tapped picture is ever asked of the Mac, which serves it only from Dark Army's own checkout or an onboarded project, never Documents, Desktop or elsewhere at home (the sealed `image` read, `docs/sealed-reads-contract.md`) — no prefetch, no neighbours, no filmstrip. The sheet draws it with pinch and double-tap zoom (`ZoomablePicture`, a `UIScrollView`, so a GIF still moves), the Mac's facts about the file and what was shrunk, and offers **no way to save it**: no Share, no Photos. The phone's only copy is `ImageMemo` — memory only, never disk, sixteen at most, each dropped a day after it arrived (pruned on every applied state) and all of them with the pairing.
 
+**A picture the person sent is drawn above their words** (22 Dec 2026).
+`SentPictures.split`, the Mac's rule byte for byte (`docs/comm-composer.md`),
+takes the paths out of the message; `ChatPersonMessage` and the agent's
+Conversation tab draw the pictures as 104 pt tiles above the bubble, and no
+bubble when no words are left. A sent picture carries no path and no file
+name, seen or spoken: the tile, the full-screen sheet (`PicturePick.sent`) and
+VoiceOver say *a picture you sent*. A picture the Mac no longer holds reads
+*This picture is no longer on the Mac*. A picture an agent names keeps its
+name and the rule above. Pinned by `ChatPicturesTests`.
+
 **Main carries the card's journey** (`CardJourney`, `JourneyRail` in
 `AgentDetailView.swift`, 26 Sep 2026): under the lead, on a session working
 or planning a card, five stops — Idea, Plan, Build, Check, Done. The current
@@ -1338,6 +1356,9 @@ of its own above the chat); a permission or the keyboard no longer scrolls, and 
 over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
 (`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
 reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
+On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
+a lazy column guesses the height of unbuilt rows and can leave the chat empty;
+iOS 17 keeps the lazy one.
 
 The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
 also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
@@ -2134,7 +2155,7 @@ phone's own words (`PhoneClient.queuedTwiceRefusal`, in
 `OutboxStore.transportSentences` for `stillSendingRefusal`'s reason) — a
 true double-tap carries identical `fields`; a different press on the same
 subject and verb (a reply with other words, a verdict on a second prompt,
-the tool then the model, ▲ then ▼, the autostart dial on then off) queues
+the tool then the model, Start sooner then Start later, the autostart dial on then off) queues
 behind the first, and only the two answer verbs are keyed on `question_id`
 alone; a different verb on the same subject queues behind it too. **The app-open unlock is the face (25 Sep 2026):** `LockGate.unlock()` succeeding calls `RemoteAuth.grantForSession()`, so every `RemoteAuth.authorize()` below returns at once until the app locks again (`LockGate.lock()` → `RemoteAuth.reset()`, on every departure) — one Face ID per opening, none per action. An unlock that resolves after a `lock()` (the lock's `epoch` stepped meanwhile) or with the app in the background grants nothing and leaves the app locked. Un-pairing inside an opening resets the grant, so the new pairing's first away write asks once. The Mac's checks are unchanged: device token, away lease and `REMOTE_ACTIONS`, per request. The rest of this paragraph is the fail-closed path for a write made without that unlock. **Face ID is asked once, at the press**, before the record
 exists — a declined sheet leaves nothing queued — and remembered on it
@@ -2807,8 +2828,7 @@ the fleet row trading its five columns for labelled stacked lines.
 `AdaptiveStack` is the shared `HStack`-becomes-`VStack`; the threshold is
 always **read**, never measured off a `GeometryReader` or `UIScreen`.
 VoiceOver side: every icon-only control carries a label or is hidden,
-`PipelineView.controlButton` takes a **required** `label:` so ▲/▼/× are
-never silent, an arm-then-confirm button says which step it is on, and
+`PhoneQueueGroup`'s one button per line is labelled with its card, an arm-then-confirm button says which step it is on, and
 `PhoneProcessRow` / `PhoneBoardCard` / `RecentlyRow` / `UsageWindowRow`
 are each one element with a composed `spoken` — assembled **only** from
 the fields that row already draws, with the Mac's own sentences

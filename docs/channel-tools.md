@@ -382,7 +382,9 @@ they did not have:
   (deletes for good) and `hide_live` (only hides in Live), each taking `root`
   and `persons_word`; `delete_done` also takes `expected_count` (integer, at
   least 1) and `expected_token` (64 characters), both forwarded by the
-  channel. Without the true pair the refusal states them.
+  channel. Without the true pair the refusal states them. `rebuild` takes
+  `persons_word`, or `standing_decision` (boolean) for the Chief Agent's own
+  decision (*He decides on Rebuild & restart*).
 - `dark_army_propose_setting` — **Lead Agents proposes one Settings
   switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`). Claude
   only. The schema is `{setting: string ≤ 64, on: boolean}`, both required,

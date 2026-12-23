@@ -96,12 +96,22 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
     """Actionable waiters only: permission, question, look, check, stopped,
     awaiting review, and the awake items of the person's question queue.
     Nothing FYI."""
+    return [entry["item"] for entry in call_entries(
+        snapshot, prompts, notified, cards, acks, skip_sessions, queue)]
+
+
+def call_entries(snapshot, prompts, notified, cards, acks,
+                 skip_sessions=(), queue=()) -> list[dict]:
+    """`needs_your_call` before it is rendered, in the same order: each entry
+    holds the digest's `item` and where it came from (`source` `session` /
+    `queue` / `card`), for the work card (`work_in_hand.py`)."""
     snapshot = snapshot or {}
     prompts = prompts or {}
     skip = _skip_set(skip_sessions)
     ack_set = _ack_set(acks)
     rows = _row_map(snapshot)
     items: list[tuple[int, tuple, str, dict]] = []
+    extras: dict[int, dict] = {}
 
     for waiter in live_activity.waiters(snapshot, prompts, notified, cards):
         sid = str(waiter.get("session_id") or "")
@@ -136,11 +146,10 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
         )
         if fp_kind and ("s:" + sid, fp_kind[0], fp_kind[1]) in ack_set:
             continue
-        items.append(_rank_item(
-            wire, who, sid,
-            _item(text=text, kind=wire, session_id=sid,
-                  project=str(row.get("project") or "")),
-        ))
+        item = _item(text=text, kind=wire, session_id=sid,
+                     project=str(row.get("project") or ""))
+        extras[id(item)] = {"source": "session", "who": who}
+        items.append(_rank_item(wire, who, sid, item))
 
     merge_listed: set[str] = set()
     for ask in queue or ():
@@ -151,11 +160,12 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
         who = str(ask.get("who") or "").strip() or "an agent"
         if ask.get("ready") == "merge":
             merge_listed.add(str(ask.get("card_id") or ""))
-        items.append(_rank_item(
-            "question", who, ident,
-            _item(text=f"{who} asks: {ask.get('question') or ''}",
-                  kind="question"),
-        ))
+        item = _item(text=f"{who} asks: {ask.get('question') or ''}",
+                     kind="question")
+        extras[id(item)] = {"source": "queue", "who": who, "ask_id": ident,
+                            "title": str(ask.get("question") or ""),
+                            "at": ask.get("at")}
+        items.append(_rank_item("question", who, ident, item))
 
     seen_cards: set[str] = set()
     for card in _card_list(cards):
@@ -194,15 +204,15 @@ def needs_your_call(snapshot, prompts, notified, cards, acks,
             kind = "awaiting_review"
         else:
             continue
-        items.append(_rank_item(
-            kind, title, cid,
-            _item(text=text, kind=kind, card_id=cid,
-                  session_id=str(card.get("session_id") or ""),
-                  project=project),
-        ))
+        item = _item(text=text, kind=kind, card_id=cid,
+                     session_id=str(card.get("session_id") or ""),
+                     project=project)
+        extras[id(item)] = {"source": "card", "title": title}
+        items.append(_rank_item(kind, title, cid, item))
 
     items.sort(key=lambda row: row[:3])
-    return [row[3] for row in items[:MAX_ITEMS]]
+    return [{**extras[id(row[3])], "item": row[3]}
+            for row in items[:MAX_ITEMS]]
 
 
 def recently_landed(events, since=None) -> list[dict]:
@@ -391,11 +401,22 @@ def underway(snapshot, cards, skip_sessions=()) -> list[dict]:
 
 
 def coming_next(cards) -> list[dict]:
-    """Backlog in board order. Prep is not next: it has no plan."""
+    """Queued cards first, by project and place in line (`queue_place`), then
+    the rest of Backlog in board order. A queued scout is stored in Prep and is
+    listed with the queued; any other Prep card has no plan and is not next. A
+    queued card without a place sorts as Backlog order has it."""
+    rows = _card_list(cards)
+    queued = sorted(
+        (c for c in rows
+         if str(c.get("queue_state") or "") == "queued"
+         and str(c.get("column_name") or "") in ("backlog", "prep")
+         and c.get("queue_place")),
+        key=lambda c: (str(c.get("project") or ""), int(c["queue_place"])))
+    placed = {id(c) for c in queued}
+    rest = [c for c in rows if id(c) not in placed
+            and str(c.get("column_name") or "") == "backlog"]
     out = []
-    for card in _card_list(cards):
-        if str(card.get("column_name") or "") != "backlog":
-            continue
+    for card in queued + rest:
         title = str(card.get("title") or "").strip() or "a card"
         project = str(card.get("project") or "")
         text = f"{title}{_in(project)}"

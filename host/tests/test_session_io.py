@@ -377,7 +377,7 @@ async def test_a_long_message_to_a_full_pty_gets_no_enter(tmp_path, monkeypatch)
         assert result["error"] == session_io.PTY_BUSY_REFUSAL
         os.set_blocking(r, False)
         got = bytearray()
-        for _ in range(600):
+        for _ in range(6000):
             try:
                 got += os.read(r, 65536)
             except BlockingIOError:

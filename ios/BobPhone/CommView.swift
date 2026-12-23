@@ -1618,7 +1618,12 @@ struct HelperConversationPane: View {
                 expanded: expanded.contains(turn.seq),
                 result: result(for: turn),
                 onToggle: { toggle(turn.seq) },
-                onImage: { path in picture = PicturePick(sessionId: session, path: path) },
+                onImage: { path in
+                    picture = PicturePick(
+                        sessionId: session, path: path,
+                        sent: turn.kind == "user"
+                            && SentPictures.split(turn.text).pictures.contains(path))
+                },
                 client: client, sessionId: session)
         case .run(let tools):
             ConversationRunRow(

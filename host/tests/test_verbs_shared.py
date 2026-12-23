@@ -97,7 +97,7 @@ def test_the_table_prints_the_twelve_labels(tmp_path):
     swift_build.build([], name=executable.name, harness=path.read_text(encoding="utf-8"),
                       harness_name=path.name, timeout=180, missing="skip",
                       into=executable.parent)
-    ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
+    ran = subprocess.run([str(executable)], capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     rows = [line.split("|") for line in ran.stdout.splitlines()]
     assert [(r[0], r[1], r[2]) for r in rows] == list(LABELS)

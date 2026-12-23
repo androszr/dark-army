@@ -20,7 +20,11 @@ Deploys (push, tag, release, TestFlight upload through the Deploy press;
 rebuild, install and restart through Rebuild & restart) and the Settings
 rows on the Security and Devices pages also need `persons_word`: the
 person's words, quoted, that asked for exactly that. It is written to the
-diary beside the act, never sent anywhere.
+diary beside the act, never sent anywhere. One press has a second way:
+`rebuild` with `standing_decision: true` is the Chief Agent's own decision,
+under the person's standing word of 22 Dec 2026
+(`daemon_rebuild.request_standing_rebuild`, *He decides on Rebuild &
+restart*). The mark is never a quote and opens nothing else.
 
 Two actions clear finished cards for **one** enrolled project, both needing
 `root` and `persons_word`: `delete_done` deletes its Done cards for good and
@@ -51,7 +55,8 @@ import os
 import time
 
 from . import (board, dispatch, enrollment, lead_permission, scout_report,
-               setting_asks)
+               setting_asks,
+               rebuild_state)
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +79,14 @@ REMOVABLE_COLUMNS = ("prep", "backlog")
 #: The Settings pages whose rows also need the person's quoted word.
 GUARDED_SETTING_SECTIONS = frozenset({"security", "devices", "advanced"})
 #: Rows no hand-off presses: the desk key opens every write on this Mac.
-PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken"})
+PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken",
+                              "toggle:set_chief_rebuilds"})
 PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
+CHIEF_REBUILDS_REFUSAL = (
+    "only the person may change whether the Chief Agent rebuilds Dark Army")
+#: Footer rows that restart or stop the app: they need the person's word,
+#: or the guards on Rebuild & restart would have a way round.
+WORD_ROWS = frozenset({"send:restart", "send:quit_app"})
 #: How long a pressed row waits for the panel, as `OPEN`'s freshness.
 PRESS_FRESH_SECONDS = 30
 MAX_WORD_CHARS = 300
@@ -87,6 +98,9 @@ HANDOFF_REFUSAL = (
 UNKNOWN_ACTION_REFUSAL = "no such hand-off action"
 WORD_REFUSAL = (
     "this needs the person's word: quote what they said, in persons_word")
+REBUILD_WORD_REFUSAL = (
+    f"{WORD_REFUSAL}, or, when it is the Chief Agent's own decision, send "
+    "standing_decision: true")
 NO_CARD_REFUSAL = "no card has that id"
 REMOVE_COLUMN_REFUSAL = "only Prep and Backlog cards can be removed"
 REPORT_NOT_SCOUT = board.REPORT_NOT_SCOUT_REFUSAL
@@ -144,6 +158,10 @@ class HandoffVerbsMixin:
         via = "live"
         args = dict(args or {})
         word = str(args.get("persons_word") or "").strip()[:MAX_WORD_CHARS]
+        # Only `rebuild`, only the exact boolean, and the person's own word
+        # wins: then it is their press.
+        standing = (action == "rebuild" and not word
+                    and args.get("standing_decision") is True)
         if action in CARD_ACTIONS:
             # Read before the press: only machine wakes since the last line
             # Dark Army typed here keep this start the hand-off's.
@@ -171,9 +189,13 @@ class HandoffVerbsMixin:
                 note = self._wake_note(session_id, card_id)
                 if note:
                     detail = f"{detail} {note}"
+        elif standing:
+            ok, detail = await self.request_standing_rebuild(session_id)
+            title = ""
         elif action in DEPLOY_ACTIONS:
             if not word:
-                return False, WORD_REFUSAL, ""
+                return False, (REBUILD_WORD_REFUSAL if action == "rebuild"
+                               else WORD_REFUSAL), ""
             ok, detail, title = await self._handoff_deploy(action, args)
         elif action in PROJECT_ACTIONS:
             ok, detail, title = await self._handoff_project(action, args)
@@ -191,7 +213,8 @@ class HandoffVerbsMixin:
                                     "handoff": via in (
                                         "handed", "turn", "milestone",
                                         "live"),
-                                    "persons_word": word})
+                                    "persons_word": word,
+                                    "standing_decision": standing})
         except Exception:
             logger.debug("could not log a hand-off action", exc_info=True)
         self._track_handoff(action, outcome_for(ok), via)
@@ -458,7 +481,13 @@ class HandoffVerbsMixin:
 
     async def _handoff_deploy(self, action: str, args: dict) -> tuple:
         if action == "rebuild":
+            # The diary's *on your word*, noted before the app reports the
+            # build it starts.
+            self._rb_next_by = "person_word"
             ok, detail = self.request_rebuild()
+            # `already` and a replay start no build to put a name to.
+            if not ok or detail != rebuild_state.REBUILD_STARTED:
+                self._rb_next_by = ""
             return bool(ok), str(detail or ""), ""
         root = str(args.get("root") or "").strip()
         if not root:
@@ -558,9 +587,13 @@ class HandoffVerbsMixin:
         if row.get("kind") == "submenu":
             return False, SETTING_KIND_REFUSAL, str(row.get("title") or "")
         if row.get("id") in PERSON_ONLY_ROWS:
-            return False, PERSON_ONLY_REFUSAL, str(row.get("title") or "")
+            refusal = (CHIEF_REBUILDS_REFUSAL
+                       if row.get("id") == "toggle:set_chief_rebuilds"
+                       else PERSON_ONLY_REFUSAL)
+            return False, refusal, str(row.get("title") or "")
         section = str(row.get("section") or "")
-        if needs_word("setting", section) and not word:
+        if (needs_word("setting", section)
+                or row.get("id") in WORD_ROWS) and not word:
             return False, WORD_REFUSAL, str(row.get("title") or "")
         on = args.get("on")
         wanted = ("on" if on is True else "off" if on is False else "")

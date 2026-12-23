@@ -518,3 +518,13 @@ def test_the_brief_keeps_the_settings_section_whole():
     settings = brief.index("## Settings: propose, never set")
     never = brief.index("- **Never** push, tag, install or release")
     assert act < never < settings
+
+
+@pytest.mark.asyncio
+async def test_the_chiefs_rebuild_switch_cannot_be_proposed(monkeypatch):
+    daemon = _daemon(monkeypatch)
+    assert "set_chief_rebuilds" in setting_asks.HANDS_ONLY
+    assert "set_chief_rebuilds" not in ApiServer.LAN_ACTIONS
+    reply = await _propose(daemon, "set_chief_rebuilds", False)
+    assert reply["ok"] is False
+    assert _snapshot(daemon)["proposals"] == []

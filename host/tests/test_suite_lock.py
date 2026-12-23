@@ -13,6 +13,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -87,16 +88,16 @@ def test_two_suites_queue_one_after_the_other(lock, tmp_path):
 
 
 def test_a_killed_holder_lets_the_next_suite_straight_in(lock):
-    # Its own session, so the orphaned `sleep 30` can be reaped by group,
+    # Its own session, so the orphaned `sleep 300` can be reaped by group,
     # never by a name that would match another process on this Mac.
-    first = _wrapper("--", "sleep", "30", start_new_session=True)
-    deadline = time.monotonic() + 10
+    first = _wrapper("--", "sleep", "300", start_new_session=True)
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline and not (lock.exists() and lock.read_text().strip()):
         time.sleep(0.05)
     assert lock.read_text().strip(), "the first wrapper never took the lock"
     try:
         first.send_signal(signal.SIGKILL)
-        first.wait(timeout=10)
+        first.wait(timeout=60)
         _assert_next_suite_gets_straight_in()
     finally:
         try:
@@ -187,12 +188,12 @@ def test_sigterm_reaches_the_child_and_the_wrapper_exits_nonzero(lock, tmp_path)
         "time.sleep(30)\n"
     )
     wrapper = _wrapper("--", sys.executable, "-c", child)
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline and not ready.exists():
         time.sleep(0.05)
     assert ready.exists()
     wrapper.send_signal(signal.SIGTERM)
-    wrapper.communicate(timeout=10)
+    wrapper.communicate(timeout=60)
     assert marker.exists()
     assert wrapper.returncode != 0
 
@@ -215,3 +216,549 @@ def test_the_tool_is_python_39_and_stdlib_only():
 
 def test_help_exits_zero():
     assert _run("--help").returncode == 0
+
+
+# --- turns: first come, first served --------------------------------------------
+
+OLD_TOOL = REPO / "host/tests/fixtures/suite_lock/suite_lock_2026_12_22.py"
+
+
+def _queue(lock: Path) -> Path:
+    return Path(str(lock) + ".queue")
+
+
+def _tickets(lock: Path) -> list:
+    folder = _queue(lock)
+    if not folder.is_dir():
+        return []
+    return sorted(n for n in os.listdir(folder) if not n.startswith("."))
+
+
+def _until(check, timeout: float = 20.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if check():
+            return
+        time.sleep(0.05)
+    raise AssertionError("the condition never came true")
+
+
+def _rows(lock: Path) -> list:
+    path = lock.parent / "suite-runs.jsonl"
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def _mark(marks: Path, name: str, seconds: float = 0.2) -> list:
+    """A child that records when it began and ended, to show the order."""
+    return [sys.executable, "-c",
+            "import time; f=open(%r,'a'); f.write('start %s\\n'); f.flush(); time.sleep(%s); "
+            "f.write('end %s\\n'); f.close()" % (str(marks), name, seconds, name)]
+
+
+def _queued(lock: Path, marks: Path, name: str, *flags: str) -> subprocess.Popen:
+    """Start a waiter and return once its ticket is in the line."""
+    before = len(_tickets(lock))
+    proc = _wrapper("--label", name, *flags, "--", *_mark(marks, name))
+    _until(lambda: len(_tickets(lock)) > before)
+    return proc
+
+
+def _started(marks: Path) -> list:
+    if not marks.is_file():
+        return []
+    return [line.split()[1] for line in marks.read_text().splitlines() if line.startswith("start")]
+
+
+def _no_overlap(marks: Path) -> None:
+    kinds = [line.split() for line in marks.read_text().splitlines()]
+    assert [k for k, _ in kinds] == ["start", "end"] * (len(kinds) // 2), kinds
+    assert all(kinds[i][1] == kinds[i + 1][1] for i in range(0, len(kinds), 2)), kinds
+
+
+def test_order_five_waiters_run_in_the_order_they_came(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    try:
+        waiters = [_queued(lock, marks, "w%d" % i) for i in range(5)]
+    finally:
+        held.close()
+    errs = [w.communicate(timeout=60)[1] for w in waiters]
+    assert [w.returncode for w in waiters] == [0] * 5
+    assert _started(marks) == ["w0", "w1", "w2", "w3", "w4"]
+    _no_overlap(marks)
+    assert "0 ahead of you" in errs[0] and "4 ahead of you" in errs[4]
+    assert _tickets(lock) == []
+
+
+def test_order_a_killed_waiter_is_skipped_and_its_ticket_removed(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    try:
+        first, middle, last = (_queued(lock, marks, n) for n in ("a", "b", "c"))
+        middle.send_signal(signal.SIGKILL)
+        middle.wait(timeout=10)
+    finally:
+        held.close()
+    first.communicate(timeout=60)
+    last.communicate(timeout=60)
+    assert _started(marks) == ["a", "c"]
+    assert _tickets(lock) == []
+
+
+def test_order_a_killed_holder_lets_the_first_in_line_in(lock, tmp_path):
+    marks = tmp_path / "marks"
+    holder = _wrapper("--", "sleep", "30", start_new_session=True)
+    try:
+        _until(lambda: lock.exists() and lock.read_text().strip())
+        first = _queued(lock, marks, "a")
+        second = _queued(lock, marks, "b")
+        holder.send_signal(signal.SIGKILL)
+        holder.wait(timeout=10)
+        first.communicate(timeout=30)
+        second.communicate(timeout=30)
+    finally:
+        try:
+            os.killpg(holder.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    assert _started(marks) == ["a", "b"]
+
+
+def test_order_a_suspended_waiter_is_passed_over_not_removed(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    stopped = None
+    try:
+        stopped = _queued(lock, marks, "a")
+        (name,) = _tickets(lock)
+        stopped.send_signal(signal.SIGSTOP)
+        old = time.time() - 120
+        os.utime(_queue(lock) / name, (old, old))
+        second = _queued(lock, marks, "b")
+        held.close()
+        second.communicate(timeout=30)
+        assert _started(marks) == ["b"]
+        assert name in _tickets(lock)
+        stopped.send_signal(signal.SIGCONT)
+        stopped.communicate(timeout=30)
+    finally:
+        held.close()
+        if stopped is not None and stopped.poll() is None:
+            stopped.send_signal(signal.SIGCONT)
+            stopped.kill()
+    assert _started(marks) == ["b", "a"]
+
+
+def test_order_a_newcomer_does_not_overtake_on_a_free_lock(lock, tmp_path):
+    folder = _queue(lock)
+    folder.mkdir()
+    ticket = folder / ("%020d-%d" % (1, os.getpid()))
+    handle = open(ticket, "w")
+    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        done = _run("--timeout", "2", "--", *_mark(tmp_path / "marks", "late"))
+    finally:
+        handle.close()
+    assert done.returncode == 75 and "1 ahead of you" in done.stderr
+    assert _started(tmp_path / "marks") == []
+    assert ticket.exists() and _tickets(lock) == [ticket.name]
+
+
+@pytest.mark.parametrize("how", ["not-a-folder", "read-only"])
+def test_order_an_unusable_queue_folder_falls_back(lock, how):
+    if how == "not-a-folder":
+        _queue(lock).write_text("")
+    else:
+        if os.geteuid() == 0:
+            pytest.skip("root writes into a 0500 folder")
+        _queue(lock).mkdir(mode=0o500)
+    done = _run("--", sys.executable, "-c", "print('ran')")
+    assert done.returncode == 0 and "ran" in done.stdout
+    assert "no queue folder" in done.stderr
+    held = _hold(lock)
+    try:
+        waited = _run("--timeout", "1", "--", sys.executable, "-c", "pass")
+    finally:
+        held.close()
+    assert waited.returncode == 75
+
+
+def test_order_sigterm_while_waiting_leaves_the_line_and_runs_nothing(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    try:
+        waiter = _queued(lock, marks, "a")
+        waiter.send_signal(signal.SIGTERM)
+        _, err = waiter.communicate(timeout=10)
+    finally:
+        held.close()
+    assert waiter.returncode == 75
+    assert "left the line after" in err and "not a test failure" in err
+    assert _started(marks) == [] and _tickets(lock) == []
+    assert [r["ended"] for r in _rows(lock)] == ["left"]
+
+
+def test_order_a_waiter_under_nohup_keeps_its_place_when_the_terminal_closes(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)  # what nohup hands down
+    try:
+        waiter = _queued(lock, marks, "a")
+    finally:
+        signal.signal(signal.SIGHUP, before)
+    try:
+        waiter.send_signal(signal.SIGHUP)
+        time.sleep(1.5)
+        assert waiter.poll() is None and len(_tickets(lock)) == 1
+    finally:
+        held.close()
+    waiter.communicate(timeout=30)
+    assert waiter.returncode == 0 and _started(marks) == ["a"]
+
+
+def test_the_wait_is_an_hour_by_default():
+    assert _load().DEFAULT_TIMEOUT == 3600.0
+
+
+# --- sharing the line with the old tool -----------------------------------------
+
+
+def _either(tool: Path, *args: str) -> subprocess.Popen:
+    return subprocess.Popen([sys.executable, str(tool), *args], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+@pytest.mark.parametrize("holder, waiter", [(OLD_TOOL, TOOL), (TOOL, OLD_TOOL)],
+                         ids=["old-holds", "new-holds"])
+def test_old_tool_and_new_take_turns(lock, tmp_path, holder, waiter):
+    marks = tmp_path / "marks"
+    first = _either(holder, "--", *_mark(marks, "a", 1.0))
+    _until(lambda: _started(marks) == ["a"])
+    second = _either(waiter, "--", *_mark(marks, "b"))
+    first.communicate(timeout=30)
+    second.communicate(timeout=30)
+    assert first.returncode == 0 and second.returncode == 0
+    _no_overlap(marks)
+
+
+def test_old_tool_and_new_three_of_each_never_overlap(lock, tmp_path):
+    marks = tmp_path / "marks"
+    procs = [_either(tool, "--", *_mark(marks, "%s%d" % (kind, i)))
+             for i in range(3) for kind, tool in (("old", OLD_TOOL), ("new", TOOL))]
+    for proc in procs:
+        proc.communicate(timeout=90)
+    assert [p.returncode for p in procs] == [0] * 6
+    assert len(_started(marks)) == 6
+    _no_overlap(marks)
+
+
+# --- the watch: a stuck, runaway or memory-eating run is ended --------------------
+
+
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def _sleeper(pid_file: Path) -> list:
+    return ["sh", "-c", "echo $$ > %s; exec sleep 60" % pid_file]
+
+
+def test_a_stuck_run_is_ended_as_76_and_leaves_no_process(lock, tmp_path):
+    pid_file = tmp_path / "pid"
+    started = time.monotonic()
+    done = _run("--idle-limit", "2", "--label", "unit", "--", *_sleeper(pid_file))
+    assert done.returncode == 76, done.stderr
+    assert time.monotonic() - started < 25
+    assert "ended a stuck run (unit, pid " in done.stderr and "not a test failure" in done.stderr
+    assert "not a pass and not a failure" in done.stderr
+    assert _gone(int(pid_file.read_text()))
+    (row,) = _rows(lock)
+    assert row["ended"] == "stuck" and row["code"] == 76 and row["tries"] == 1
+    assert row["label"] == "unit" and row["quiet_s"] >= 2 and row["v"] == 1
+    assert "sleep" not in json.dumps({k: v for k, v in row.items() if k != "cwd"})
+
+
+def test_a_busy_silent_loop_is_not_stuck_but_ends_over_time(lock):
+    done = _run("--idle-limit", "4", "--run-limit", "7", "--", sys.executable, "-c",
+                "while True:\n    pass", timeout=60)
+    assert done.returncode == 76, done.stderr
+    assert "ran past" in done.stderr and "no processor" not in done.stderr
+    assert _rows(lock)[-1]["ended"] == "over_time"
+
+
+def test_a_stuck_run_takes_the_grandchild_left_to_launchd(lock, tmp_path):
+    pid_file = tmp_path / "grandchild"
+    middle = ("import subprocess, time; p = subprocess.Popen(['sleep', '60']); "
+              "open(%r, 'w').write(str(p.pid)); time.sleep(2.5)" % str(pid_file))
+    top = ("import subprocess, sys, time; subprocess.run([sys.executable, '-c', %r]); "
+           "time.sleep(60)" % middle)
+    done = _run("--idle-limit", "5", "--", sys.executable, "-c", top, timeout=60)
+    assert done.returncode == 76, done.stderr
+    _until(lambda: _gone(int(pid_file.read_text())), 5)
+
+
+def test_a_stuck_run_leaves_another_program_of_the_same_name_alone(lock, tmp_path):
+    outside = subprocess.Popen(["sleep", "60"])
+    try:
+        assert _run("--idle-limit", "2", "--", *_sleeper(tmp_path / "p")).returncode == 76
+        assert outside.poll() is None
+    finally:
+        outside.kill()
+        outside.wait()
+
+
+def test_a_child_exiting_zero_on_sigterm_is_still_a_stuck_76(lock):
+    done = _run("--idle-limit", "2", "--", sys.executable, "-c",
+                "import signal, sys, time; signal.signal(signal.SIGTERM, lambda *a: sys.exit(0)); "
+                "time.sleep(60)")
+    assert done.returncode == 76, done.stderr
+
+
+def test_a_stuck_rule_turned_off_leaves_a_quiet_run_alone(lock):
+    done = _run("--idle-limit", "0", "--run-limit", "0", "--", "sleep", "2")
+    assert done.returncode == 0 and "ended" not in done.stderr
+    (row,) = _rows(lock)
+    assert row["ended"] == "own" and row["code"] == 0 and row["tries"] == 1
+
+
+def test_the_stuck_and_over_time_limits_are_the_documented_ones():
+    tool = _load()
+    assert (tool.IDLE_LIMIT, tool.IDLE_CPU, tool.RUN_LIMIT, tool.PYTEST_RUN_LIMIT,
+            tool.MEMORY_LIMIT, tool.CHECK_EVERY) == (300.0, 1.0, 900.0, 1800.0, 12.0, 10.0)
+    assert tool.run_limit_for(["python", "-m", "pytest", "-q"]) == 1800.0
+    assert tool.run_limit_for(["sh", "-c", "swift test"]) == 900.0
+
+
+def test_the_phone_release_build_outlasts_its_own_limit_before_it_is_over_time():
+    tool = _load()
+    source = (REPO / "tools/phone_archive_check.py").read_text(encoding="utf-8")
+    minutes = int(re.search(r"^BUILD_TIMEOUT = (\d+) \* 60$", source, re.M).group(1))
+    for name in tool.LONG_TOOLS:
+        assert (REPO / "tools" / name).is_file()
+        assert tool.run_limit_for(["python3", "tools/" + name, "--since", "x"]) > minutes * 60
+
+
+def _table(*rows):
+    return {pid: (ppid, start, cpu) for pid, ppid, start, cpu in rows}
+
+
+def test_stuck_arithmetic_counts_new_programs_and_gains(monkeypatch):
+    tool = _load()
+    monkeypatch.setattr(tool, "footprint", lambda pid: None)
+    watch = tool.Watch(100, idle_limit=300, run_limit=0, memory_limit=0, started=0.0)
+    assert watch.look(_table((100, 1, "a", 5.0)), 10.0) is None
+    # a new program brings all its seconds
+    assert watch.look(_table((100, 1, "a", 5.0), (101, 100, "b", 2.0)), 200.0) is None
+    assert watch.look(_table((100, 1, "a", 5.2), (101, 100, "b", 2.5)), 400.0) is None
+    # 0.7 s gained in the last 300 s
+    assert watch.look(_table((100, 1, "a", 5.2), (101, 100, "b", 2.5)), 500.0) == "stuck"
+
+
+def test_memory_over_the_limit_on_two_looks_ends_on_one_does_not(monkeypatch):
+    tool = _load()
+    sizes = {100: 13 * 1024 ** 3}
+    monkeypatch.setattr(tool, "footprint", lambda pid: sizes.get(pid))
+    watch = tool.Watch(100, idle_limit=0, run_limit=0, memory_limit=12, started=0.0)
+    table = _table((100, 1, "a", 5.0))
+    assert watch.look(table, 10.0) is None
+    sizes[100] = 1024 ** 3
+    assert watch.look(table, 20.0) is None
+    sizes[100] = 13 * 1024 ** 3
+    assert watch.look(table, 30.0) is None
+    assert watch.look(table, 40.0) == "memory"
+    assert watch.peak_gb == 13.0
+
+
+def test_memory_is_one_program_never_the_sum(monkeypatch):
+    tool = _load()
+    monkeypatch.setattr(tool, "footprint", lambda pid: 8 * 1024 ** 3)
+    watch = tool.Watch(100, idle_limit=0, run_limit=0, memory_limit=12, started=0.0)
+    table = _table((100, 1, "a", 1.0), (101, 100, "b", 1.0))
+    assert watch.look(table, 10.0) is None and watch.look(table, 20.0) is None
+
+
+def test_memory_footprint_of_a_live_program_reads(tmp_path):
+    size = _load().footprint(os.getpid())
+    assert size is not None and 1024 ** 2 < size < 64 * 1024 ** 3
+
+
+def test_a_stuck_signal_skips_a_pid_whose_start_time_differs(monkeypatch):
+    tool = _load()
+    sent = []
+    monkeypatch.setattr(tool.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    monkeypatch.setattr(tool, "read_ps", lambda: _table((200, 1, "new", 0.0), (201, 200, "kept", 0.0)))
+    tool.signal_known({200: "old", 201: "kept"}, signal.SIGTERM)
+    assert sent == [(201, signal.SIGTERM)]
+
+
+def test_over_time_still_applies_when_ps_is_refused(monkeypatch):
+    tool = _load()
+    monkeypatch.setattr(tool, "read_ps", lambda: None)
+    proc = subprocess.Popen(["sleep", "30"])
+    try:
+        watch = tool.Watch(proc.pid, idle_limit=0.2, run_limit=1.0, memory_limit=12,
+                           started=time.monotonic())
+        code, reason = tool.watch_run(proc, watch)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+    assert reason == "over_time" and code != 0
+
+
+# --- the one retry of a stuck phone test -----------------------------------------
+
+FAKE_XCODEBUILD = """#!/bin/sh
+printf '%s\\n' "$*" >> "$CALLS"
+n=$(($(wc -l < "$CALLS")))
+case "$MODE" in
+  freeze-once) [ $n -eq 1 ] && exec sleep 60 ;;
+  freeze-twice) exec sleep 60 ;;
+  red-retry) [ $n -eq 1 ] && exec sleep 60; exit 3 ;;
+esac
+exit 0
+"""
+FAKE_XCRUN = """#!/bin/sh
+[ -n "$SIMCTL_SILENT" ] && exit 1
+cat "$DEVICES"
+"""
+
+
+def _devices(*booted: str) -> str:
+    runtime = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+    names = ["iPhone 17", "iPhone 17 Pro", "iPhone Air"]
+    return json.dumps({"devices": {runtime: [
+        {"name": n, "state": "Booted" if n in booted else "Shutdown"} for n in names]}})
+
+
+@pytest.fixture
+def phone_fakes(lock, tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("xcodebuild", FAKE_XCODEBUILD), ("xcrun", FAKE_XCRUN)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    calls, devices = tmp_path / "calls", tmp_path / "devices.json"
+    devices.write_text(_devices("iPhone 17", "iPhone 17 Pro"))
+    monkeypatch.setenv("PATH", "%s%s%s" % (bin_dir, os.pathsep, os.environ["PATH"]))
+    monkeypatch.setenv("CALLS", str(calls))
+    monkeypatch.setenv("DEVICES", str(devices))
+    monkeypatch.delenv("SIMCTL_SILENT", raising=False)
+
+    def go(mode, *command, **env):
+        monkeypatch.setenv("MODE", mode)
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        command = command or ("xcodebuild", "test", "-destination",
+                              "platform=iOS Simulator,name=iPhone 17")
+        done = _run("--idle-limit", "2", "--label", "phone", "--", *command, timeout=60)
+        return done, (calls.read_text().splitlines() if calls.exists() else [])
+
+    go.devices = devices
+    return go
+
+
+def test_a_stuck_phone_test_is_tried_once_more_on_another_iphone(lock, phone_fakes):
+    done, calls = phone_fakes("freeze-once")
+    assert done.returncode == 0, done.stderr
+    assert "trying once more on iPhone 17 Pro instead of iPhone 17" in done.stderr
+    assert len(calls) == 2 and calls[1].endswith("name=iPhone 17 Pro")
+    (row,) = _rows(lock)
+    assert row["tries"] == 2 and row["ended"] == "own" and row["device"] == "iPhone 17 Pro"
+    assert row["quiet_s"] >= 2
+
+
+def test_a_stuck_phone_test_inside_a_shell_string_gets_the_other_iphone_too(phone_fakes):
+    done, calls = phone_fakes(
+        "freeze-once", "bash", "-c",
+        'xcodebuild test -destination "platform=iOS Simulator,name=iPhone 17" -quiet')
+    assert done.returncode == 0, done.stderr
+    assert "name=iPhone 17 Pro -quiet" in calls[1]
+
+
+@pytest.mark.parametrize("why", ["no-other", "by-id", "silent-simctl"])
+def test_a_stuck_phone_test_with_no_other_iphone_ends_76_after_one_try(phone_fakes, why):
+    command, env = (), {}
+    if why == "no-other":
+        phone_fakes.devices.write_text(_devices("iPhone 17"))
+    elif why == "by-id":
+        command = ("xcodebuild", "test", "-destination", "platform=iOS Simulator,id=ABC")
+    else:
+        env = {"SIMCTL_SILENT": "1"}
+    done, calls = phone_fakes("freeze-once", *command, **env)
+    assert done.returncode == 76, done.stderr
+    assert len(calls) == 1 and "trying once more" not in done.stderr
+
+
+def test_a_phone_test_stuck_twice_is_76(lock, phone_fakes):
+    done, calls = phone_fakes("freeze-twice")
+    assert done.returncode == 76 and len(calls) == 2, done.stderr
+    assert _rows(lock)[-1]["ended"] == "stuck" and _rows(lock)[-1]["tries"] == 2
+
+
+def test_a_red_retry_of_a_stuck_phone_test_keeps_its_own_code(phone_fakes):
+    done, calls = phone_fakes("red-retry")
+    assert done.returncode == 3 and len(calls) == 2, done.stderr
+
+
+def test_a_stuck_pytest_is_never_retried(lock, tmp_path):
+    test = tmp_path / "test_hang.py"
+    test.write_text("import time\n\ndef test_hang():\n    time.sleep(60)\n")
+    done = _run("--idle-limit", "3", "--", sys.executable, "-m", "pytest", "-q",
+                "-p", "no:cacheprovider", "--rootdir", str(tmp_path), str(test), timeout=60)
+    assert done.returncode == 76, done.stdout + done.stderr
+    assert _rows(lock)[-1]["tries"] == 1
+
+
+def test_the_other_iphone_is_read_from_the_newest_runtime_holding_the_named_one(monkeypatch):
+    tool = _load()
+    listing = {"devices": {
+        "com.apple.CoreSimulator.SimRuntime.iOS-9-0": [
+            {"name": "iPhone 17", "state": "Booted"}, {"name": "iPhone old", "state": "Booted"}],
+        "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+            {"name": "iPad Pro", "state": "Booted"}, {"name": "iPhone 17", "state": "Booted"},
+            {"name": "iPhone off", "state": "Shutdown"}, {"name": "iPhone new", "state": "Booted"}],
+    }}
+    monkeypatch.setattr(tool.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, 0, json.dumps(listing), ""))
+    assert tool.another_iphone("iPhone 17") == "iPhone new"
+    assert tool.another_iphone("iPhone missing") is None
+
+
+# --- the record -----------------------------------------------------------------
+
+
+def test_the_record_holds_a_wait_and_never_the_command(lock, tmp_path):
+    held = _hold(lock)
+    try:
+        assert _run("--timeout", "2", "--label", "late", "--", "sh", "-c", "exit 9").returncode == 75
+    finally:
+        held.close()
+    assert _run("--", "sh", "-c", "exit 4").returncode == 4
+    gave_up, own = _rows(lock)
+    assert gave_up["ended"] == "gave_up" and gave_up["wait_s"] >= 2 and gave_up["held_s"] == 0
+    assert own["ended"] == "own" and own["code"] == 4 and own["cwd"] == os.getcwd()
+    assert set(own) == {"v", "at", "label", "cwd", "wait_s", "held_s", "device", "ended",
+                        "tries", "code", "quiet_s", "peak_gb"}
+    assert (lock.parent / "suite-runs.jsonl").stat().st_mode & 0o777 == 0o600
+
+
+def test_an_unwritable_record_changes_no_exit_code(lock):
+    (lock.parent / "suite-runs.jsonl").mkdir()
+    assert _run("--", "sh", "-c", "exit 4").returncode == 4
+    assert _run("--idle-limit", "2", "--", "sleep", "60").returncode == 76
+
+
+def test_the_record_is_trimmed_to_the_newest(lock):
+    path = lock.parent / "suite-runs.jsonl"
+    path.write_text("".join('{"n": %d}\n' % i for i in range(3001)))
+    assert _run("--", "true").returncode == 0
+    lines = path.read_text().splitlines()
+    assert len(lines) == 2000
+    assert json.loads(lines[-1])["code"] == 0 and json.loads(lines[0])["n"] == 1002

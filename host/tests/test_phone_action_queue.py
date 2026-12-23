@@ -1014,7 +1014,9 @@ def test_duplicate_reads_the_payload_so_a_different_press_queues(queue_bin):
     # The queue controls surface the queue's answer rather than dropping it.
     view = _text("PipelineView.swift")
     assert "_ = await client.enqueue(" not in view
-    controls = _block(view, "    private func move(_ card: BoardCard, beforeId: String)", 600)
+    queue = _text("BoardQueueGroup.swift")
+    assert "_ = await client.enqueue(" not in queue
+    controls = _block(queue, "    private func press(_ card: BoardCard, action: String", 600)
     assert "client.notePipeline(card.id, result.detail)" in controls
 
 
@@ -1193,12 +1195,18 @@ def test_needs_you_queues_each_dismiss_under_its_own_subject():
 
 
 def test_the_pipeline_screen_queues_its_presses_and_reads_the_queue_note():
-    """Four presses queue. START PROJECT stays on the synchronous `post`:
+    """The two dials queue here, the queue's own presses in
+    `PhoneQueueGroup`. START PROJECT stays on the synchronous `post`:
     its 200's `detail` is the Mac's report of what started and what was
     left alone, which the screen draws, and a queue cannot carry a reply
     body back (the plan's rule for Save, create and Clear done)."""
     view = _text("PipelineView.swift")
-    assert view.count("client.enqueue(") == 4
+    assert view.count("client.enqueue(") == 2
+    group = _text("BoardQueueGroup.swift")
+    assert group.count("client.enqueue(") == 1
+    assert "PhoneActions.boardQueueMove" in group
+    assert "PhoneActions.boardUnqueue" in group
+    assert "client.queueNote(for: key)?.text ?? client.pipelineNotices[key]" in group
     assert view.count("client.post(") == 1
     start = _block(view, "    private func startProjectButton(root: String)", 900)
     assert "client.post(" in start
