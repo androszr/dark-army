@@ -11,9 +11,12 @@ import XCTest
 /// re-derive none of them, so this file is the whole decision.
 final class BoardRowFoldTests: XCTestCase {
 
-    /// Four rows, in the board's own order, spelled as the daemon's column ids.
-    func testTheRowsAreTheFourColumnIdsInOrder() {
-        XCTAssertEqual(BoardRowFold.rows, ["prep", "backlog", "in_progress", "done"])
+    /// Five rows, in the board's own order: the daemon's column ids, and
+    /// `queue`, the view of the queued cards.
+    func testTheRowsAreTheFiveRowIdsInOrder() {
+        XCTAssertEqual(BoardRowFold.rows,
+                       ["prep", "backlog", "queue", "in_progress", "done"])
+        XCTAssertFalse(BoardRowFold.defaultFolded("queue"))
     }
 
     /// Done starts folded; nothing else does.

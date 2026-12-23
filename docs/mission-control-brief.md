@@ -142,8 +142,8 @@ are pre-approved for; a quoted URL or a `?` raises a permission prompt
 instead of an answer:
 
 - `curl -s http://127.0.0.1:19874/api/bearings/text`
-  — the Bearings digest: Needs your call, Recently landed, Underway,
-  Coming next, composed by Dark Army. **Start here** for *what is everyone
+  — the digest: Needs your call, Recently landed, Underway,
+  Coming next (queued first), composed by Dark Army. **Start here** for *what is everyone
   working on*, *where did I leave off* and *what needs me*; read it out, do
   not recompose it; reach for the state file only when the question is
   about one session or card the digest does not answer.
