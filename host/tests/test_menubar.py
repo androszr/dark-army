@@ -4120,3 +4120,22 @@ def test_the_startup_feed_and_the_context_push_carry_the_three_keys():
     for key in ("launch_account_five_hour_percent",
                 "launch_account_seven_day_percent", "account_handoff_enabled"):
         assert f'"{key}"' in push
+
+
+def test_a_staff_portrait_is_read_from_the_brand_folder_beside_them(tmp_path, monkeypatch):
+    """The Lead Agents' and the Chief Agent's pictures are not in `portraits`;
+    a banner that looked only there went out faceless."""
+    from dark_army_menubar import notifier
+
+    import shutil
+
+    pytest.importorskip("AppKit")
+    tree = _portrait_tree(tmp_path)
+    brand = tmp_path / "brand"
+    brand.mkdir()
+    shutil.copy(tree / "relay.png", brand / "lead-alpha.png")
+    monkeypatch.setattr(notifier, "_portrait_dir", lambda: tree)
+    notifier._avatar_cache.clear()
+    assert notifier._avatar_png("Alpha")
+    assert notifier._avatar_png("Chief") is None   # no file: faceless
+    notifier._avatar_cache.clear()

@@ -181,6 +181,11 @@
 		FACE0A7E0000000000000002 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FACE0A7E0000000000000001 /* NotificationService.swift */; };
 		FACE0A7E0000000000000004 /* NotificationFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = FACE0A7E0000000000000003 /* NotificationFace.swift */; };
 		FACE0A7E0000000000000007 /* portraits in Resources */ = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001C1 /* portraits */; };
+		FACE0A7E0000000000000019 /* brand in Resources */ = {isa = PBXBuildFile; fileRef = 7B0B0E1A0000000000000095 /* brand */; };
+		FACEF11E0000000000000002 /* FaceFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = FACEF11E0000000000000001 /* FaceFile.swift */; };
+		FACEF11E0000000000000003 /* FaceFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = FACEF11E0000000000000001 /* FaceFile.swift */; };
+		FACEF11E0000000000000004 /* FaceFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = FACEF11E0000000000000001 /* FaceFile.swift */; };
+		FACEF11E0000000000000005 /* FaceFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = FACEF11E0000000000000001 /* FaceFile.swift */; };
 		FACE0A7E0000000000000009 /* BobPhoneNotification.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FACE0A7E0000000000000008 /* BobPhoneNotification.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7B0B0E1A0000000000000116 /* BobPhoneWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7B0B0E1A0000000000000108 /* BobPhoneWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DEC1510A000000000000000B /* CatchUpState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC1510A0000000000000001; };
@@ -611,6 +616,7 @@ DEC1510B000000000000003C = {isa = PBXFileReference; explicitFileType = wrapper.c
 		1A5E4C72000000000000A6 /* IntentWriteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/IntentWriteTests.swift; sourceTree = SOURCE_ROOT; };
 		1A5E4C72000000000000A7 /* WriteButtonsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneWidgetTests/WriteButtonsTests.swift; sourceTree = SOURCE_ROOT; };
 		1A5E4C710000000000000001 /* NeedsYouActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/NeedsYouActivity.swift; sourceTree = SOURCE_ROOT; };
+		FACEF11E0000000000000001 /* FaceFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/FaceFile.swift; sourceTree = SOURCE_ROOT; };
 		1A5E4C710000000000000005 /* LiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/LiveActivity.swift; sourceTree = SOURCE_ROOT; };
 		1A5E4C710000000000000007 /* NeedsYouActivityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneWidget/NeedsYouActivityViews.swift; sourceTree = SOURCE_ROOT; };
 		1A5E4C71000000000000000A /* LiveActivityRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/LiveActivityRuleTests.swift; sourceTree = SOURCE_ROOT; };
@@ -901,6 +907,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				7B0B0E1A0000000000000102 /* FleetSummary.swift */,
 				1A5E4C710000000000000001 /* NeedsYouActivity.swift */,
 				1A5E4C72000000000000A1 /* WriteIntents.swift */,
+				FACEF11E0000000000000001 /* FaceFile.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -1086,6 +1093,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 			buildActionMask = 2147483647;
 			files = (
 				FACE0A7E0000000000000007 /* portraits in Resources */,
+				FACE0A7E0000000000000019 /* brand in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1096,6 +1104,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FACEF11E0000000000000002 /* FaceFile.swift in Sources */,
 				AC0220000000000000000004 /* CollaborationView.swift in Sources */,
 				AC0220000000000000000002 /* Collaboration.swift in Sources */,
 				B0B051EE0000000000000004,
@@ -1298,6 +1307,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FACEF11E0000000000000003 /* FaceFile.swift in Sources */,
 				7B0B0E1A0000000000000114 /* BobPhoneWidget.swift in Sources */,
 				7B0B0E1A0000000000000115 /* WidgetViews.swift in Sources */,
 				A51A1D000000000000000005 /* SignalTokens.generated.swift in Sources */,
@@ -1317,13 +1327,14 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FACEF11E0000000000000004 /* FaceFile.swift in Sources */,
 				FACE0A7E0000000000000002 /* NotificationService.swift in Sources */,
 				FACE0A7E0000000000000004 /* NotificationFace.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 DEC1510A000000000000003E = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (DA5DB0A00000000000000002, AC0220000000000000000006, B0B051EE0000000000000006, C0DEF0A1DEF0000000000002, DEC090900000000000000000E, DEC090900000000000000000C, DEC1510A0000000000000028, DEC1510A0000000000000029, DEC1510A000000000000002A, DEC1510A000000000000002B, C4F0C4F00000000000000104, C4F0C4F00000000000000204, DEC1510A000000000000002C, DEC1510A000000000000002D, DEC1510A000000000000002E, DEC1510A000000000000002F, DEC1510A0000000000000030, DEC1510A0000000000000091, L1F3C7C10000000000000006, H1570EE70000000000000008 /* HistoryWeekTests.swift in Sources */, A1B2010A0000000000000004, D5E0510A0000000000000002, E5A5C0DE000000000000000A, E5A5C0DE000000000000000C, E5A5C0DE0000000000000304, E5A5C0DE0000000000000504, E5A5C0DE0000000000000508, BA7C4E1F0000000000000004, E5A5C0DE0000000000000608, E5A5C0DE000000000000060A, 1A5E4C71000000000000000B, 1A5E4C72000000000000BB /* IntentWriteTests.swift in Sources */, E5A5C0DE0000000000000404 /* ComposerUsageRuleTests.swift in Sources */, E5A5C0DE000000000000080A /* ConversationCacheTests.swift in Sources */, E5A5C0DE000000000000080C /* AgentScreenTests.swift in Sources */, A65EEAD00000000000000004, A65EEAD00000000000000014, 4D15510A0000000000000004 /* MissionPagesTests.swift in Sources */, 7E5A6E5A0000000000000004 /* TerminalPagesTests.swift in Sources */, CA5D5E1D00000000000000004, C4A70500000000000000000B, C4A7D0000000000000000004 /* ChatPicturesTests.swift in Sources */, E5A5C0DE000000000000080E, E5A5C0DE0000000000000904, 5C0A7E500000000000000008 /* ScoutReportSearchTests.swift in Sources */, 5C0A7E510000000000000008 /* PlanSearchTests.swift in Sources */, B07A0CC50000000000000004 /* BotAccessTests.swift in Sources */, E5A5C0DE0000000000000A04 /* PhonePlaceTests.swift in Sources */, BA7C4E1F0000000000000104, 0D1C0DE50000000000000004 /* QuickDecisionsTests.swift in Sources */, BA7C4E1F0000000000000204, C0FFEE5B0000000000000008 /* RebuildRulesTests.swift in Sources */, A7C0DE590000000000000006 /* ProjectChoiceTests.swift in Sources */, 9A17C0DE0000000000000102 /* ParityVerbsTests.swift in Sources */, A7C0DE5B0000000000000006 /* ListSearchTests.swift in Sources */, A57A7E000000000000000032 /* AgentStateMarkTests.swift in Sources */, 5C0A7E7000000000000000D2 /* ScoutingRulesTests.swift in Sources */, C0F160100000000000000002 /* QuietPollTests.swift in Sources */, C0F160120000000000000002 /* BoardDeltaApplyTests.swift in Sources */, E5A5C0DE0000000000000B02 /* RelayPassTests.swift in Sources */, ACC0A0000000000000000008 /* AccountsRulesTests.swift in Sources */, 9A0E5A00000000000000000F /* PhoneAnalyticsTests.swift in Sources */, FAC7B0A000000000000000A4 /* BoardFacetsTests.swift in Sources */, B0A2D0000000000000000A04 /* BoardPinnedProjectsTests.swift in Sources */, 5EF05A1000000000000000A4, 100C0510A080000000000002 /* LookRulesTests.swift in Sources */, 100C0510A090000000000002 /* LookPicturesTests.swift in Sources */, 3A9B1E000000000000000032 /* MagpieRecentTests.swift in Sources */, B0CA4D000000000000000103 /* WorkInHandCardTests.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
-DEC1510B000000000000003E = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (DEC1510B0000000000000028, DEC1510B0000000000000029, DEC1510B000000000000002A, DEC1510B000000000000002B, DEC1510B000000000000002C, DEC1510B000000000000002D, 1A5E4C710000000000000004, 1A5E4C710000000000000009, 1A5E4C71000000000000000D, 1A5E4C72000000000000BC, 1A5E4C72000000000000B3, 1A5E4C72000000000000B6, 1A5E4C72000000000000B8, 1A5E4C72000000000000BA, A51A1D000000000000000006 /* SignalTokens.generated.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+DEC1510B000000000000003E = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (FACEF11E0000000000000005 /* FaceFile.swift in Sources */, DEC1510B0000000000000028, DEC1510B0000000000000029, DEC1510B000000000000002A, DEC1510B000000000000002B, DEC1510B000000000000002C, DEC1510B000000000000002D, 1A5E4C710000000000000004, 1A5E4C710000000000000009, 1A5E4C71000000000000000D, 1A5E4C72000000000000BC, 1A5E4C72000000000000B3, 1A5E4C72000000000000B6, 1A5E4C72000000000000B8, 1A5E4C72000000000000BA, A51A1D000000000000000006 /* SignalTokens.generated.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */

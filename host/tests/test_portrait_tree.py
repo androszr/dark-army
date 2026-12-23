@@ -211,7 +211,8 @@ def test_both_copies_look_up_a_portrait_by_slug_and_cache_the_miss():
     # The panel resolves off the installed app (`PanelResources`, pinned by
     # `test_panel_resources.py`), never a bare `Bundle.module`.
     assert 'PanelResources.url(folder: "portraits"' in panel
-    assert 'Bundle.main.url(forResource: "portraits"' in phone
+    # The phone's folder is the shared rule's (`ios/Shared/FaceFile.swift`).
+    assert "Bundle.main.url(forResource: place.folder" in phone
     # The trap the phone file documents: `Bundle.module` may be *named* in a
     # comment there, never called.
     code = [l for l in phone.splitlines() if not l.lstrip().startswith("///")]
