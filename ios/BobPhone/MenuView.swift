@@ -29,13 +29,46 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The tiles the grid may draw: every section but Usage, which the top
-    /// bar's ring opens as a sheet on every tab, and Design system, which
-    /// lives behind Profile (a reference page, not a daily destination).
-    /// The grid then hides any of these the Mac does not light
-    /// (`MenuView.visible`) — a dim tile that opens a "not yet" page is a
+    /// The rows the Menu may draw: every section but Usage, which is the
+    /// Dashboard's sheet, Design system, which lives behind Settings (a
+    /// reference page, not a daily destination), and Fleet, which is the
+    /// Agents tab. The Menu then hides any of these the Mac does not light
+    /// (`MenuView.visible`) — a dim row that opens a "not yet" page is a
     /// promise the phone cannot keep, so it is simply absent.
-    static var onGrid: [MenuSection] { allCases.filter { $0 != .usage && $0 != .designSystem } }
+    static var onGrid: [MenuSection] {
+        allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }
+    }
+
+    /// The Menu's three unnamed groups. Settings and Classic look close the
+    /// third.
+    static let groups: [[MenuSection]] = [
+        [.plans, .scouting, .files, .autopilot, .checks, .magpie],
+        [.comm, .map, .terminals, .history],
+        [.accounts, .maintenance, .flags, .rebuild],
+    ]
+
+    /// One plain line on what is inside. No live counts.
+    var detail: String {
+        switch self {
+        case .usage: return "Limits and what spends them"
+        case .history: return "What got done, week by week"
+        case .scouting: return "Ideas and investigation reports"
+        case .checks: return "Things only you can check"
+        case .plans: return "Every plan your agents wrote"
+        case .rebuild: return "Build Dark Army again and reopen it"
+        case .designSystem: return "Colours, type and controls"
+        case .terminals: return "Open terminals on your Mac"
+        case .files: return "Each project's changed files"
+        case .flags: return "Feature switches by project"
+        case .autopilot: return "Goals Dark Army is working through"
+        case .accounts: return "Claude accounts and hand-off"
+        case .maintenance: return "Chores Dark Army runs on a schedule"
+        case .magpie: return "Send a link or ask a question"
+        case .comm: return "Talk to Lead Agents"
+        case .map: return "Who is working on what"
+        case .fleet: return "Every agent"
+        }
+    }
 
     /// The tile's name, and the pushed screen's title.
     var title: String {
@@ -134,36 +167,32 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
-/// The Menu tab: a grid of sections, two across, each an icon over its
-/// name. Only the sections this Mac lights are drawn; an unavailable one is
-/// hidden, never dimmed. A tile pushes its section onto this tab's own
-/// stack, so the system back button returns to the grid.
-///
-/// The destination is registered on the scroll view, never inside the lazy
-/// grid — a `navigationDestination` inside a lazy container is the
-/// documented failure mode of this API.
+/// The Menu: the page behind the mask, pushed on the tab in front. A plain
+/// headline over the places in three unnamed groups, Settings and the
+/// Classic look switch last. Only the sections this Mac lights are drawn; an
+/// unavailable one is hidden, never dimmed. A row pushes its section onto the
+/// same stack, so the system back button returns here; the mask closes the
+/// Menu.
 struct MenuView: View {
     @ObservedObject var client: PhoneClient
-    /// Held by `ContentView`, so a deep link (`bobphone://usage`) can open a
-    /// section and so Comm knows when it is the screen in front.
+    @ObservedObject var pairing: PairingStore
+    @ObservedObject var outbox: OutboxStore
+    let onForget: () -> Void
+    /// Held by `ContentView`, so a link can open a section.
     @Binding var open: MenuSection?
-    /// Whether the Menu tab is the one showing.
-    let selected: Bool
+    /// Settings, pushed from here.
+    @Binding var settings: Bool
+    /// The tab in front, and the one the Menu stands on.
+    @Binding var front: PhoneTab
+    let host: PhoneTab
+    let close: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("look.classic") private var classicLook = false
 
-    /// Two across at every text size: a half-width tile holds "Rebuild &
-    /// restart" on one line at the default size and wraps cleanly at an
-    /// accessibility size, where four across never could.
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
-              count: 2)
-    }
-
-    /// The grid's tiles: `onGrid` less every section this Mac does not
-    /// light. Hidden, not dimmed — a link naming one still lands on its
-    /// page, which says what the Mac lacks.
+    /// Every row's section: `onGrid` less every one this Mac does not light.
+    /// Hidden, not dimmed — a link naming one still lands on its page, which
+    /// says what the Mac lacks.
     private var visible: [MenuSection] {
         MenuSection.onGrid.filter(lit)
     }
@@ -191,78 +220,100 @@ struct MenuView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                PromptLine(path: "~/menu")
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(visible) { section in
-                        tile(section)
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                Text("Menu")
+                    .lookFont(.headline)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 6)
+                group(MenuSection.groups[0])
+                group(MenuSection.groups[1])
+                LookCard {
+                    VStack(spacing: 0) {
+                        ForEach(MenuSection.groups[2].filter(visible.contains)) { section in
+                            row(section)
+                            divider
+                        }
+                        LookRow(symbol: "gearshape", title: "Settings",
+                                detail: "This phone, your Mac and pairing") { settings = true }
+                        divider
+                        classicLookRow
                     }
                 }
-                classicLookRow
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Look.Size.edge)
+            .padding(.bottom, Look.Size.gap)
+            .containerRelativeFrame(.horizontal, alignment: .leading)
         }
-        .background(Theme.bg)
+        .background(Look.canvas)
         .decryptSurface("MenuView")
+        .modifier(PhoneTopBar(tab: host, pushes: .menu, client: client, outbox: outbox,
+                              pairing: pairing, onForget: onForget, onMask: close))
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .bottom) {
+            if client.status == .unpaired {
+                UnpairedBanner(message: client.lastError.isEmpty
+                               ? "no longer paired" : client.lastError,
+                               onPairAgain: onForget)
+            }
+        }
         .navigationDestination(item: $open) { section in
             MenuSectionScreen(section: section, client: client,
-                              selected: selected && open == section)
+                              selected: front == host && open == section)
+        }
+        .navigationDestination(isPresented: $settings) {
+            ProfileView(client: client, pairing: pairing,
+                        receipts: client.receipts, onForget: onForget)
         }
     }
 
+    @ViewBuilder
+    private func group(_ sections: [MenuSection]) -> some View {
+        let shown = sections.filter(visible.contains)
+        if !shown.isEmpty {
+            LookCard {
+                VStack(spacing: 0) {
+                    ForEach(shown) { section in
+                        if section != shown.first { divider }
+                        row(section)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ section: MenuSection) -> some View {
+        LookRow(symbol: section.symbol, title: section.title, detail: section.detail) {
+            open = section
+        }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Look.line).frame(height: 1)
+            .padding(.leading, dynamicTypeSize.isAccessibilitySize
+                     ? 0 : LookRow.iconSide + Look.Size.gap)
+            .accessibilityHidden(true)
+    }
+
     /// The phone's own look switch (`look.classic`, off by default): on, every
-    /// glass call draws the opaque Signal look from before Liquid Glass.
+    /// glass call draws the opaque look from before Liquid Glass.
     private var classicLookRow: some View {
         Toggle(isOn: $classicLook) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Classic look")
-                    .font(Theme.Text.body.prose(.medium))
-                    .foregroundStyle(Theme.text)
+                    .lookFont(.strong)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("The opaque look from before Liquid Glass. Older iOS always uses it.")
-                    .font(Theme.Text.meta.prose())
-                    .foregroundStyle(Theme.muted)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tint(Theme.phosphor)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
-            .stroke(Theme.control, lineWidth: 1))
+        .tint(Look.accent)
+        .padding(.vertical, 8)
         .accessibilityHint("Switches off Liquid Glass")
-    }
-
-    private func tile(_ section: MenuSection) -> some View {
-        DecryptButton(action: { open = section }) {
-            VStack(spacing: 8) {
-                Image(systemName: section.symbol)
-                    .font(Theme.mono(22))
-                    .frame(height: 28)
-                    .accessibilityHidden(true)
-                Text(section.title)
-                    .font(Theme.Text.body.prose(.medium))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(Theme.phosphor)
-            .padding(.vertical, 12)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: 88)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
-                .stroke(Theme.control, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(section.title)
-        .accessibilityHint("Opens \(section.title)")
-        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -291,7 +342,7 @@ struct MenuSectionScreen: View {
             // Unreachable from the grid and from a link; kept only because
             // the case still parses the old word. It points at the ring.
             MenuNotYet(path: "~/usage",
-                       sentence: "Usage lives behind the ring at the top right of every tab.")
+                       sentence: "Usage is on the Dashboard, in the limits box.")
                 .navigationTitle("usage")
         case .history:
             // The week only against a Mac that serves it; an older Mac keeps

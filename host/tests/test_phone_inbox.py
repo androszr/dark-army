@@ -705,7 +705,8 @@ def test_one_projected_list_and_shared_count_consumers():
     assert "client.decisionItems.isEmpty" in needs
     app = APP.read_text()
     assert ".badge(client.needsYouCount)" in app
-    assert "needsYouCount: client.needsYouCount" in app
+    top_bar = APP.with_name("PhoneTopBar.swift").read_text()
+    assert "needsYou: client.needsYouCount" in top_bar
     models = PHONE_MODELS.read_text()
     assert "var needsYouCount: Int { decisionItems.count }" in models
     assert "agents.waiting.count + board.needsYouCards.count" not in models

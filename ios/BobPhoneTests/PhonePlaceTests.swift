@@ -128,6 +128,23 @@ final class PhonePlaceTests: XCTestCase {
         XCTAssertEqual(place.trail, [])
         XCTAssertEqual(place.menuSection, "")
         XCTAssertEqual(place.magpieLink, "")
+        XCTAssertEqual(place.menuHost, "")
+    }
+
+    /// The Menu's host rides a new key; an older build ignores it and still
+    /// finds `tab`, `menuSection` and the typed link where it looks.
+    func testTheMenusHostRoundTripsAndAnOlderBuildStillReadsTheRest() throws {
+        let saved = PhonePlace(tab: "menu", menuSection: "plans", push: "profile",
+                               trail: [], magpieLink: "https://example.com",
+                               menuHost: "board")
+        let data = try JSONEncoder().encode(saved)
+        XCTAssertEqual(try JSONDecoder().decode(PhonePlace.self, from: data), saved)
+        struct Older: Decodable { let tab, menuSection, push, magpieLink: String }
+        let older = try JSONDecoder().decode(Older.self, from: data)
+        XCTAssertEqual(older.tab, "menu")
+        XCTAssertEqual(older.menuSection, "plans")
+        XCTAssertEqual(older.push, "profile")
+        XCTAssertEqual(older.magpieLink, "https://example.com")
     }
 
     func testANewerFileWithUnknownKeysDecodes() throws {

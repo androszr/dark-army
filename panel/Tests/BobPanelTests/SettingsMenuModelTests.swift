@@ -170,7 +170,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Group cards into epics automatically",
             "Regroup now",
             "Not regrouped yet",
-            "Panel size", "Classic look",
+            "Panel size", "Classic look", "New look",
             "Hosted terminal",
             "Analytics",
             "Dictation",

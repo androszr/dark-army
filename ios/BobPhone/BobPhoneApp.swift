@@ -473,17 +473,17 @@ struct LockedView: View {
 
 /// The tabs, named so a banked draft can say which one it was written
 /// on. Raw values are persisted in `draft.json`; a value an older build does
-/// not know reads back as its first tab. The bar holds four (Fleet and Comm open
-/// from the Menu); a sixth would fold into More. The Dashboard took Needs you's place on
-/// 6 Dec 2026; the Needs you list is one press inside it, and `needs` —
-/// a stored draft's tab, the widget's link, a buzz — lands on it.
+/// not know reads back as its first tab. The bar holds Dashboard, Chief,
+/// Board, Agents (`fleet`) and Search; where each word lands is
+/// `PhoneLanding`'s table. The Needs you list is one press inside the
+/// Dashboard, and `needs` — a stored draft's tab, the widget's link, a buzz —
+/// lands on it.
 enum PhoneTab: String, CaseIterable, Hashable {
     case dashboard, fleet, board, chief, menu
-    /// Comm left the bar for the Menu on 20 Dec 2026, when the Chief
-    /// Agent took its place (`chief`). The value stays so a draft, a link or a
-    /// jump naming `comm` still lands — on the Menu's Comm
-    /// (`ContentView.landComm`). Never a tab item.
+    /// Comm is a page of the Menu; the value stays so a draft, a link or a
+    /// jump naming `comm` still lands. Like `menu`, never a tab item.
     case comm
+    case search
 
     /// The tab a fresh launch opens, and where a saved place naming no tab
     /// this build knows lands: the first one on the bar.
@@ -528,9 +528,16 @@ struct ContentView: View {
 
     /// Bound so a resumed draft can bring its own tab to the front.
     @State private var selectedTab: PhoneTab = .launch
-    /// The section open on the Menu tab, `nil` for the grid itself. Held
-    /// here so a deep link can open one after bringing the tab forward.
+    /// The tab whose stack shows the Menu, `nil` while it is closed: one
+    /// Menu at a time.
+    @State private var menuHost: PhoneTab?
+    /// The section open on the Menu, `nil` for the Menu itself.
     @State private var menuOpen: MenuSection?
+    /// Settings, pushed from the Menu.
+    @State private var menuSettings = false
+    /// The section a landing is about to open, one turn after the Menu.
+    @State private var menuPending: MenuSection?
+    @Environment(\.phoneClassicTabs) private var forcedOldBar
     @StateObject private var sheets = PhoneSheetRouter()
     /// The one project choice every tab reads (`ProjectChoice.swift`).
     @StateObject private var projectChoice = PhoneProjectChoice()
@@ -545,6 +552,32 @@ struct ContentView: View {
     private struct PlaceLanding: Equatable {
         var tab: PhoneTab
         var section: MenuSection?
+    }
+
+    /// What the Menu shows, watched as one.
+    private struct MenuState: Equatable {
+        var host: PhoneTab?
+        var open: MenuSection?
+        var settings: Bool
+    }
+
+    private var menuState: MenuState {
+        MenuState(host: menuHost, open: menuOpen, settings: menuSettings)
+    }
+
+    /// Whether the Menu is what the person sees.
+    private var menuInFront: Bool { menuHost == selectedTab }
+
+    /// The screen in front, as the usage notes name it: the Menu counts only
+    /// while its host tab is the one showing.
+    private struct FrontScreen: Equatable {
+        var tab: String
+        var menu: String?
+    }
+
+    private var frontScreen: FrontScreen {
+        FrontScreen(tab: menuInFront ? PhoneTab.menu.rawValue : selectedTab.rawValue,
+                    menu: menuInFront ? menuOpen?.rawValue : nil)
     }
 
     // `body` is split into small stages on purpose: one long modifier chain
@@ -611,69 +644,180 @@ struct ContentView: View {
         // The place moves: kept in memory at once, on disk after a pause,
         // and flushed whole at the lock.
         .onChange(of: selectedTab) { dropWaitingTrailIfMoved(); stashPlace() }
-        .onChange(of: selectedTab) { PhoneAnalytics.shared.setTab(selectedTab.rawValue) }
         // A tab change retires the Mac's last refusal of a project show or hide.
         .onChange(of: selectedTab) { projectChoice.clearRefusal() }
-        .onChange(of: selectedTab) { landComm(); landFleet() }
-        .onChange(of: menuOpen) { dropWaitingTrailIfMoved(); stashPlace() }
-        .onChange(of: menuOpen) { PhoneAnalytics.shared.setMenu(menuOpen?.rawValue) }
+        .onChange(of: menuState) { menuMoved() }
+        .onChange(of: frontScreen) {
+            PhoneAnalytics.shared.setTab(frontScreen.tab)
+            PhoneAnalytics.shared.setMenu(frontScreen.menu)
+        }
         .onChange(of: sheets.stack) { stashPlace() }
     }
 
     private var tabs: some View {
-        TabView(selection: $selectedTab) {
-            // First, and where a fresh launch opens: the centre of the app —
-            // the headline, the tiles and the Map, the full Needs you list one
-            // press in (`DashboardView.swift`), every other place a jump away.
-            NavigationStack {
-                PhoneTabRoot(path: "~/dashboard", tab: .dashboard, client: client, pairing: pairing,
-                             outbox: outbox, onForget: forget, scrollsBar: true) {
-                    DashboardView(client: client)
-                }
+        Group {
+            if #available(iOS 26, *), !forcedOldBar {
+                liquidTabs
+            } else {
+                classicTabs
             }
-            .tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
-            .tag(PhoneTab.dashboard)
-            .environment(\.decryptActive, selectedTab == .dashboard && sheets.top == nil)
-
-            // Second, and badged: the Chief Agent, one tap from anywhere (`ChiefAgent.swift`):
-            // The Chief Agent's conversation drawn as a chat. Comm is in the Menu.
-            NavigationStack {
-                PhoneTabRoot(path: "~/chief", tab: .chief, client: client, pairing: pairing,
-                             outbox: outbox, onForget: forget) {
-                    CommView(client: client, selected: selectedTab == .chief, chief: true)
-                }
-            }
-            .tabItem { Label(ChiefAgent.tabLabel, systemImage: ChiefAgent.tabSymbol) }
-            .badge(client.needsYouCount)
-            .tag(PhoneTab.chief)
-            .environment(\.decryptActive, selectedTab == .chief && sheets.top == nil)
-
-            NavigationStack {
-                PhoneTabRoot(path: "~/board", tab: .board, client: client, pairing: pairing,
-                             outbox: outbox, onForget: forget) {
-                    BoardView(client: client, outbox: outbox)
-                }
-            }
-            .tabItem { Label("Board", systemImage: "rectangle.split.3x1") }
-            .tag(PhoneTab.board)
-            .environment(\.decryptActive, selectedTab == .board && sheets.top == nil)
-
-            // Usage, Scouting and Manual checks, as a grid; a tile pushes its section onto this
-            // tab's own stack and the back button returns to the grid.
-            NavigationStack {
-                PhoneTabRoot(path: "~/menu", tab: .menu, client: client, pairing: pairing,
-                             outbox: outbox, onForget: forget) {
-                    MenuView(client: client, open: $menuOpen,
-                             selected: selectedTab == .menu)
-                }
-            }
-            .tabItem { Label("Menu", systemImage: "line.3.horizontal") }
-            .tag(PhoneTab.menu)
-            .environment(\.decryptActive, selectedTab == .menu && sheets.top == nil)
         }
         .environmentObject(projectChoice)
         .tint(Theme.phosphor)
         .signalTabBarBackground()
+    }
+
+    /// iOS 26 and later: search is the system's own button beside the bar.
+    /// The badge is on the Dashboard, where the count's list is.
+    @available(iOS 26, *)
+    private var liquidTabs: some View {
+        TabView(selection: $selectedTab) {
+            Tab("Dashboard", systemImage: "square.grid.2x2", value: PhoneTab.dashboard) {
+                dashboardPage
+            }
+            .badge(client.needsYouCount)
+            Tab(ChiefAgent.tabLabel, systemImage: ChiefAgent.tabSymbol, value: PhoneTab.chief) {
+                chiefPage
+            }
+            Tab("Board", systemImage: "rectangle.split.3x1", value: PhoneTab.board) {
+                boardPage
+            }
+            Tab("Agents", systemImage: "person.2", value: PhoneTab.fleet) {
+                agentsPage
+            }
+            Tab("Search", systemImage: "magnifyingglass", value: PhoneTab.search, role: .search) {
+                searchPage
+            }
+        }
+        .tabViewSearchActivation(.searchTabSelection)
+    }
+
+    /// Before iOS 26: search is an ordinary fifth tab.
+    private var classicTabs: some View {
+        TabView(selection: $selectedTab) {
+            dashboardPage
+                .tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
+                .badge(client.needsYouCount)
+                .tag(PhoneTab.dashboard)
+            chiefPage
+                .tabItem { Label(ChiefAgent.tabLabel, systemImage: ChiefAgent.tabSymbol) }
+                .tag(PhoneTab.chief)
+            boardPage
+                .tabItem { Label("Board", systemImage: "rectangle.split.3x1") }
+                .tag(PhoneTab.board)
+            agentsPage
+                .tabItem { Label("Agents", systemImage: "person.2") }
+                .tag(PhoneTab.fleet)
+            searchPage
+                .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                .tag(PhoneTab.search)
+        }
+    }
+
+    /// First, and where a fresh launch opens: the headline, the tiles and the
+    /// Map, the full Needs you list one press in (`DashboardView.swift`).
+    private var dashboardPage: some View {
+        page(.dashboard) { DashboardView(client: client) }
+    }
+
+    /// The Chief Agent's conversation drawn as a chat (`ChiefAgent.swift`).
+    private var chiefPage: some View {
+        page(.chief) { CommView(client: client, selected: selectedTab == .chief, chief: true) }
+    }
+
+    private var boardPage: some View {
+        page(.board) { BoardView(client: client, outbox: outbox) }
+    }
+
+    /// The `fleet` tab, labelled Agents: every link and saved place says
+    /// `fleet`.
+    private var agentsPage: some View {
+        page(.fleet) { FleetView(client: client, headline: "Agents") }
+    }
+
+    private var searchPage: some View {
+        NavigationStack {
+            SearchView(client: client, onForget: forget)
+        }
+        .environment(\.decryptActive, selectedTab == .search && sheets.top == nil)
+    }
+
+    private func page<Content: View>(_ tab: PhoneTab,
+                                     @ViewBuilder content: @escaping () -> Content) -> some View {
+        NavigationStack {
+            PhoneTabRoot(tab: tab, client: client, pairing: pairing, outbox: outbox,
+                         onForget: forget, menuShown: menuShown(on: tab),
+                         onMask: { toggleMenu(on: tab) },
+                         menu: { menuPage(on: tab) }, content: content)
+        }
+        .environment(\.decryptActive, selectedTab == tab && sheets.top == nil)
+    }
+
+    private func menuPage(on tab: PhoneTab) -> MenuView {
+        MenuView(client: client, pairing: pairing, outbox: outbox, onForget: forget,
+                 open: $menuOpen, settings: $menuSettings, front: $selectedTab,
+                 host: tab, close: { closeMenu() })
+    }
+
+    // MARK: - the Menu
+
+    private func menuShown(on tab: PhoneTab) -> Binding<Bool> {
+        Binding(get: { menuHost == tab },
+                set: { if !$0, menuHost == tab { closeMenu() } })
+    }
+
+    /// The mask: opens the Menu over this tab, pressed again closes it.
+    private func toggleMenu(on tab: PhoneTab) {
+        let open = menuHost != tab
+        closeMenu()
+        if open { menuHost = tab }
+    }
+
+    private func closeMenu() {
+        menuHost = nil
+        menuOpen = nil
+        menuSettings = false
+        menuPending = nil
+        projectChoice.open[.menu] = nil
+    }
+
+    /// The Menu over `tab`, with a section or Settings open on it.
+    private func openMenu(section: MenuSection?, settings: Bool, over tab: PhoneTab) {
+        let host = PhoneLanding.hosts.contains(tab.rawValue) ? tab : .dashboard
+        selectedTab = host
+        if menuHost == host {
+            menuOpen = section
+            menuSettings = settings
+            return
+        }
+        closeMenu()
+        menuHost = host
+        menuPending = section
+        // A turn later: never two pushes in one update.
+        Task { @MainActor in
+            guard menuHost == host else { return }
+            menuPending = nil
+            menuOpen = section
+            menuSettings = settings
+        }
+    }
+
+    /// Where `PhoneLanding` said to go. The Menu closes before a tab changes.
+    private func apply(_ spot: PhoneLanding.Spot) {
+        let tab = spot.tab.flatMap(PhoneTab.init(rawValue:))
+        if spot.menu {
+            openMenu(section: MenuSection(rawValue: spot.section), settings: spot.settings,
+                     over: tab ?? selectedTab)
+        } else {
+            closeMenu()
+            selectedTab = tab ?? .launch
+        }
+    }
+
+    private func menuMoved() {
+        dropWaitingTrailIfMoved()
+        place.noteProfile(menuSettings, on: PhoneTab.menu.rawValue)
+        stashPlace()
     }
 
     /// The saved place, taken once: the tab and the Menu section at once,
@@ -687,12 +831,11 @@ struct ContentView: View {
         }
         guard let saved = place.take() else { return }
         PhoneAnalytics.shared.arrive(.restore)
-        selectedTab = PhoneTab(stored: saved.tab) ?? .launch
-        // A place saved on the old Usage screen lands on the grid: Usage
-        // is the top bar's sheet now, never a pushed section.
-        menuOpen = MenuSection(rawValue: saved.menuSection).flatMap { $0 == .usage ? nil : $0 }
+        apply(PhoneLanding.place(tab: saved.tab, section: saved.menuSection,
+                                 push: saved.push, menuHost: saved.menuHost,
+                                 sections: Set(MenuSection.allCases.map(\.rawValue))))
         pendingTrail = saved.trail.isEmpty ? nil : saved.trail
-        placeLanding = PlaceLanding(tab: selectedTab, section: menuOpen)
+        placeLanding = PlaceLanding(tab: selectedTab, section: menuOpen ?? menuPending)
         applyPlaceTrailIfReady()
     }
 
@@ -700,7 +843,8 @@ struct ContentView: View {
     /// section the person has moved to meanwhile; its typed text is kept.
     private func dropWaitingTrailIfMoved() {
         guard let trail = pendingTrail, let landing = placeLanding,
-              landing != PlaceLanding(tab: selectedTab, section: menuOpen) else { return }
+              landing != PlaceLanding(tab: selectedTab, section: menuOpen ?? menuPending)
+        else { return }
         place.keepDrafts(of: trail)
         pendingTrail = nil
         placeLanding = nil
@@ -744,11 +888,18 @@ struct ContentView: View {
 
     /// Where the person is now, for the store's `compose` and its stash.
     private func currentPlace() -> PhonePlace {
-        PhonePlace(pairing: place.identity, tab: selectedTab.rawValue,
-                   menuSection: menuOpen?.rawValue ?? "",
-                   push: place.profileShowing(on: selectedTab.rawValue) ? "profile" : "",
-                   trail: pendingTrail ?? sheets.placeTrail(),
-                   magpieLink: place.magpieLink)
+        // While the Menu is in front it is saved as the `menu` tab, so an
+        // older build still restores it, with the tab it stands on.
+        let menu = menuInFront
+        let section = menu ? (menuOpen ?? menuPending)?.rawValue ?? "" : ""
+        let settings = menu && place.profileShowing(on: PhoneTab.menu.rawValue)
+        return PhonePlace(pairing: place.identity,
+                          tab: menu ? PhoneTab.menu.rawValue : selectedTab.rawValue,
+                          menuSection: section,
+                          push: settings ? "profile" : "",
+                          trail: pendingTrail ?? sheets.placeTrail(),
+                          magpieLink: place.magpieLink,
+                          menuHost: menu ? selectedTab.rawValue : "")
     }
 
     private func stashPlace() {
@@ -765,24 +916,6 @@ struct ContentView: View {
         }
     }
 
-    /// Comm is a Menu section now: anything that asks for the `comm` tab —
-    /// a jump, a link, a draft, a saved place — lands on the Menu's Comm.
-    private func landComm() {
-        guard selectedTab == .comm else { return }
-        selectedTab = .menu
-        menuOpen = .comm
-    }
-
-    /// Fleet left the tab bar (21 Dec 2026): the Chief, the Dashboard with
-    /// its Map, the Board and the Menu are the four. Anything that asks for
-    /// the `fleet` tab — a jump, a link, a draft, a saved place — lands on
-    /// the Menu's Fleet.
-    private func landFleet() {
-        guard selectedTab == .fleet else { return }
-        selectedTab = .menu
-        menuOpen = .fleet
-    }
-
     private func applyPendingTab() {
         if router.pendingTab != nil || router.pendingReceipt != nil {
             // A tap or a link wins over the saved place — even one already
@@ -795,9 +928,13 @@ struct ContentView: View {
             // A link or a notification asked for this tab; an in-app jump
             // has no label and reads as a tap.
             PhoneAnalytics.shared.arrive(PhoneAnalytics.shared.takeRouterArrival() ?? .tap)
-            selectedTab = tab; sheets.close()
+            sheets.close()
+            let word = router.takeSection()?.rawValue ?? tab.rawValue
+            if let spot = PhoneLanding.link(
+                word, sections: Set(MenuSection.allCases.map(\.rawValue))) {
+                apply(spot)
+            }
         }
-        if let section = router.takeSection() { menuOpen = section }
         if let route = router.pendingReceipt {
             PhoneAnalytics.shared.arrive(.notification)
             sheets.route(route)
@@ -846,11 +983,12 @@ struct ContentView: View {
     }
 }
 
-/// One tab's chrome: the identity bar on top, the freshness banner under it,
-/// the connection line at the bottom, scanlines over the lot.
+/// One tab's chrome: the shared top bar (`PhoneTopBar`), the page, the lost
+/// pairing's banner at the bottom, scanlines over the lot, and the Menu where
+/// this tab hosts it.
 ///
 /// A struct instantiated once per tab rather than a method on `ContentView`,
-/// because the two navigation booleans must be **per-tab**: state held on
+/// because the navigation booleans must be **per-tab**: state held on
 /// `ContentView` would be one switch shared by every stack, and setting it
 /// would push the destination in every tab at once. A consequence, accepted:
 /// `TabView` keeps inactive tabs' hierarchies alive, so two tabs can each
@@ -860,21 +998,7 @@ struct ContentView: View {
 /// views sharing one staging id. Accepted residual, last-writer-wins — and
 /// strictly better than the old behaviour, where all four died at the first
 /// lock.
-/// The tab root's identity bar, handed to a root that scrolls it with its
-/// page (`PhoneTabRoot.scrollsBar`); nil everywhere else.
-private struct PhoneScrollingBrandBarKey: EnvironmentKey {
-    static let defaultValue: AnyView? = nil
-}
-
-extension EnvironmentValues {
-    var phoneScrollingBrandBar: AnyView? {
-        get { self[PhoneScrollingBrandBarKey.self] }
-        set { self[PhoneScrollingBrandBarKey.self] = newValue }
-    }
-}
-
 struct PhoneTabRoot<Content: View>: View {
-    let path: String
     /// Which tab this root is, so a banked draft can be reopened where it
     /// was written and so the composer can stamp its own tab on every stash.
     let tab: PhoneTab
@@ -882,18 +1006,16 @@ struct PhoneTabRoot<Content: View>: View {
     @ObservedObject var pairing: PairingStore
     @ObservedObject var outbox: OutboxStore
     let onForget: () -> Void
-    /// The bar scrolls with the page rather than pinning over it: the root's
-    /// content draws `\.phoneScrollingBrandBar` at the top of its scroll.
-    var scrollsBar: Bool = false
+    /// Whether the Menu is pushed on this tab's stack (`ContentView`).
+    let menuShown: Binding<Bool>
+    /// The mask's press.
+    let onMask: () -> Void
+    let menu: () -> MenuView
     @ViewBuilder let content: () -> Content
 
-    @State private var composing = false
     @ObservedObject private var router = PhoneRouter.shared
-    @State private var showingProfile = false
-    /// The usage sheet the bar's ring opens, per tab like the profile.
+    /// The usage sheet, per tab like the composer.
     @State private var showingUsage = false
-    /// The saved place's profile push is reapplied through here.
-    @ObservedObject private var place = PhonePlaceStore.shared
     /// The second press on the chosen project chip lands here as a push of
     /// the project screen, on the tab the press was made on only.
     @EnvironmentObject private var projectChoice: PhoneProjectChoice
@@ -916,81 +1038,31 @@ struct PhoneTabRoot<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .overlay(ScanlineOverlay())
-        // The identity bar replaces the system one on every tab root. The
+        .modifier(PhoneTopBar(tab: tab, answersSignals: true, client: client,
+                              outbox: outbox, pairing: pairing, onForget: onForget,
+                              onMask: onMask))
+        // The shared bar replaces the system one on every tab root. The
         // pushed detail keeps its own, for the back button.
         .toolbar(.hidden, for: .navigationBar)
         // Programmatic navigation, registered on the tab's root content —
         // never inside a lazy container, which is the documented failure
-        // mode of this API. The bar's buttons only flip the booleans.
-        .navigationDestination(isPresented: $composing) {
-            ComposerView(client: client, outbox: outbox, tab: tab,
-                         pairing: pairing, onForget: onForget)
-        }
-        .navigationDestination(isPresented: $showingProfile) {
-            ProfileView(client: client, pairing: pairing,
-                        receipts: client.receipts, onForget: onForget)
-        }
+        // mode of this API.
+        .navigationDestination(isPresented: menuShown) { menu() }
         .navigationDestination(item: projectChoice.binding(for: tab)) { name in
             ProjectScreen(client: client, name: name)
         }
-        // The ring's sheet, per tab like the profile push.
         .sheet(isPresented: $showingUsage) {
             UsageSheet(client: client)
         }
-        // The bar alone, a fixed height: the link's trouble is the chip's
-        // colour and a press on it drops the details down over the page.
-        // A banner here grew and shrank the inset with every missed
-        // check-in, and pushed the page out from under the reader.
-        //
-        // A root that `scrollsBar` (the Dashboard) is handed the bar through
-        // the environment and draws it as the first row of its own scroll, so
-        // it scrolls away with the page instead of staying pinned; while
-        // connecting there is no page, so the bar stays an inset.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if !scrollsBar || connecting { brandBar }
-        }
-        .environment(\.phoneScrollingBrandBar,
-                     scrollsBar && !connecting ? AnyView(brandBar) : nil)
         .safeAreaInset(edge: .bottom) { statusBar }
-        .decryptSurface("tab")
-        // Both hooks are load-bearing: `TabView` mounts a never-visited tab
-        // lazily, so a root selected *by* the resume does not exist to hear
-        // the signal and its first chance to ask is `.onAppear`.
-        .onAppear { applyResume() }
-        .onChange(of: outbox.resumeSignal) { applyResume() }
-        .onChange(of: place.pushSignal) { applyResume() }
-        .onChange(of: router.composeSignal) { applyResume() }
-        .onChange(of: router.usageSignal) { applyResume() }
-        .onChange(of: showingProfile) { _, showing in
-            place.noteProfile(showing, on: tab.rawValue)
-            if let now = place.compose?() { place.stash(now) }
-        }
+        // `TabView` mounts a never-visited tab lazily, so a root the link
+        // brought forward first asks in `.onAppear`.
+        .onAppear { applyUsage() }
+        .onChange(of: router.usageSignal) { applyUsage() }
     }
 
-    /// The identity bar: an inset over the page, or the first row of a root
-    /// that `scrollsBar`.
-    private var brandBar: some View {
-        ClockReader(clock: client.clock) {
-            PhoneBrandBar(
-                path: path,
-                connected: client.status == .live,
-                status: client.status,
-                lastHeard: client.lastHeard,
-                details: { away in linkDetails(away: away) },
-                needsYouCount: client.needsYouCount,
-                onCompose: { composing = true },
-                onProfile: { showingProfile = true },
-                onUsage: { showingUsage = true },
-                usage: client.usage
-            )
-        }
-    }
-
-    private func applyResume() {
-        if outbox.takeResume(for: tab) { composing = true }
-        if router.takeCompose(for: tab) { composing = true }
+    private func applyUsage() {
         if router.takeUsage(for: tab) { showingUsage = true }
-        if place.takePush(for: tab.rawValue) == "profile" { showingProfile = true }
     }
 
     /// A first connect, not a lost one: the status is still settling *and*
@@ -1000,8 +1072,8 @@ struct PhoneTabRoot<Content: View>: View {
             && client.snapshot.generatedAt == 0
     }
 
-    /// `Retry now` on every connectivity banner: one check-in at once. The
-    /// poll loop keeps its own schedule; this only spends one extra poll.
+    /// `Retry now` on the connecting screen: one check-in at once. The poll
+    /// loop keeps its own schedule; this only spends one extra poll.
     private func retryNow() {
         Task { await client.refreshNow() }
     }
@@ -1017,82 +1089,18 @@ struct PhoneTabRoot<Content: View>: View {
                 onPairAgain: onForget)
         }
     }
-
-    /// What the bar's link chip drops down over the page: the quiet line,
-    /// the held picture's age and, while the Mac cannot be reached, the
-    /// reconnection bar — each with `Retry now`.
-    @ViewBuilder
-    private func linkDetails(away: Bool) -> some View {
-        VStack(spacing: 0) {
-            // The two clocks a quiet check-in moves live on `client.clock`;
-            // only this small view watches them.
-            LinkBanners(client: client, clock: client.clock, away: away,
-                        onRetry: retryNow)
-            if client.status == .unreachable {
-                // The sentence is the Mac's or the relay's own, verbatim; the
-                // bar adds the standing of the retry beside it and invents
-                // nothing — every figure is stamped by the poll loop.
-                ClockReader(clock: client.clock) {
-                    ReconnectBar(
-                        sentence: client.lastError.isEmpty
-                            ? "Could not reach the Mac." : client.lastError,
-                        link: client.link,
-                        phase: client.phase,
-                        onRetry: retryNow)
-                }
-            }
-        }
-        .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
-    }
 }
 
-/// The stale banner and the held-picture line, apart from the tab root: they
-/// are the readers of the two clocks a quiet check-in moves (`LinkClock`), so
-/// a tick of either redraws these two lines and nothing else.
-struct LinkBanners: View {
-    @ObservedObject var client: PhoneClient
-    @ObservedObject var clock: LinkClock
-    /// Whether this phone is away, handed down by the bar — the threshold
-    /// for "quiet" is the chip's own (`LinkStanding.quietAfter`).
-    var away: Bool = false
-    /// `Retry now`, handed down from the tab root.
-    var onRetry: (() -> Void)? = nil
+private struct PhoneClassicTabsKey: EnvironmentKey {
+    static let defaultValue = false
+}
 
-    var body: some View {
-        if let heard = staleSince {
-            StaleBanner(lastHeard: heard, onRetry: onRetry)
-        } else if client.status == .live, let heard = client.lastHeard {
-            // Opened while all is well: say so, with the same retry.
-            ConnectivityBanner(icon: "checkmark.circle", action: onRetry) {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text("// the Mac is answering · last heard \(Int(context.date.timeIntervalSince(heard)))s ago")
-                }
-            }
-        }
-        // A picture drawn while the Mac is out of reach says how old
-        // it is; `StaleBanner` and `ReconnectBar` are untouched and
-        // this line sits beside them, never in their place.
-        if let asOf = heldSince {
-            HeldPictureBanner(asOf: asOf,
-                              reaching: client.status != .unreachable,
-                              onRetry: onRetry)
-        }
-    }
-
-    /// The Mac has gone quiet. Measured on this phone's own clock — clock skew
-    /// between two machines must never fake staleness.
-    private var staleSince: Date? {
-        guard client.status == .live, let heard = client.lastHeard else { return nil }
-        return Date().timeIntervalSince(heard) > LinkStanding.quietAfter(away: away) ? heard : nil
-    }
-
-    /// The picture on screen is a held one: the Mac is not answering and
-    /// something has been decoded — a restored picture on a cold launch, or
-    /// the last live one after the link dropped.
-    private var heldSince: Date? {
-        guard client.status != .live, client.status != .unpaired,
-              client.snapshot.generatedAt != 0 else { return nil }
-        return client.pictureAsOf
+extension EnvironmentValues {
+    /// Draws the tab bar iOS 17 and 18 get on any system, for the pictures
+    /// (`TabsPicturesTests`); the app never sets it.
+    var phoneClassicTabs: Bool {
+        get { self[PhoneClassicTabsKey.self] }
+        set { self[PhoneClassicTabsKey.self] = newValue }
     }
 }
 

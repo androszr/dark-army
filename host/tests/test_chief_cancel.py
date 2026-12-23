@@ -573,7 +573,7 @@ async def test_the_list_survives_a_restart_and_an_old_file_reads_empty(world):
 def test_the_tool_needs_the_card_and_the_persons_word():
     tool = channel_server.CANCEL_CARD_TOOL
     assert set(tool["inputSchema"]["required"]) == {"card_id", "persons_word"}
-    assert channel_server.VERBS[-1] == "cancel_card"
+    assert channel_server.VERBS[-2:] == ("cancel_card", "waiting")
     names = [t["name"] for t in channel_server.tools_for_host(
         channel_server.HOST_CODEX, channel_server.CURRENT_NAME)]
     assert tool["name"] not in names

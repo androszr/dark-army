@@ -159,6 +159,39 @@ class ChiefMixin:
         """True when `session_id` is Bob's (`_chief_session_ids`)."""
         return bool(session_id) and session_id in self._chief_session_ids()
 
+    def chief_owns(self, session_id: str = "", handle: str = "") -> bool:
+        """Whether a terminal handle, or a session, is the Chief Agent's.
+        A session is also placed by its process, the way the typing verbs
+        place it (`ptyhost.owns`): one he spawned runs under his terminal,
+        and words sent to it land on his input line."""
+        held = {str(e.get("handle") or "") for e in self._mission_extras()
+                if e.get("chief")} - {""}
+        if handle:
+            return handle in held
+        if not session_id:
+            return False
+        if (self._is_chief_session(session_id)
+                or self._pty_handle_for(session_id) in held):
+            return True
+        state = self._session_states.get(session_id)
+        pid = ((self._ensure_session_pid(session_id, state) if state else None)
+               or self._roster_pid(session_id))
+        return bool(pid) and self._pty.owns(pid) in held
+
+    def chief_input_target(self, payload: dict) -> bool:
+        """Whether a sealed door's action would reach the Chief Agent's
+        session: named by session, by its permission request or by a card
+        bound to it. The paired bot is refused there: what reaches that
+        terminal is read as the person's own words (/waiting)."""
+        asked = (getattr(self, "_permission_requests", None) or {}).get(
+            str(payload.get("request_id") or "")) or {}
+        card_id = str(payload.get("card_id") or "")
+        card = next((c for c in self._board_cards()
+                     if card_id and c.get("id") == card_id), {})
+        return any(self.chief_owns(str(sid or "")) for sid in (
+            payload.get("session_id"), asked.get("session_id"),
+            card.get("session_id")))
+
     def _chief_state(self) -> dict:
         state = self.__dict__.get("_chief")
         if state is None:
@@ -179,6 +212,9 @@ class ChiefMixin:
                      # The card items already pointed out, in the same file:
                      # the items themselves are rebuilt from the board.
                      "reminded_cards": chief.load_reminded_cards(
+                         paths.CHIEF_QUEUE_PATH),
+                     # What the queue ever marked risky (`chief.hold_risky`).
+                     "risky_marks": chief.load_risky_marks(
                          paths.CHIEF_QUEUE_PATH),
                      # Memory only: lines waiting for his next briefing, how
                      # many passes an asker's row has been missing, and the
@@ -2667,12 +2703,22 @@ class ChiefMixin:
 
     # --- the questions waiting on the person ---------------------------------
 
+    def _queue_hold_risky(self) -> bool:
+        """Apply and record the queue's risky marks on the open items
+        (`chief.hold_risky`). The one place a mark is kept: on every save,
+        on every card sweep and before the chat is served."""
+        state = self._chief_state()
+        return chief.hold_risky(state.get("open_asks") or [],
+                                state.setdefault("risky_marks", []))
+
     def _queue_save(self) -> None:
         """Write `chief-queue.json` after a change to the queue. The payload
         is copied on the loop and written on the executor (a write is never
         awaited inside a snapshot); where no loop runs it is written at once.
         Writes land in order; only `chief` and `delegate` items are written
         (`chief.queue_payload`)."""
+        self._queue_hold_risky()
+        marks = list(self._chief_state().get("risky_marks") or [])
         items = [dict(a) for a in
                  (self._chief_state().get("open_asks") or [])
                  if a.get("source") in ("chief", "delegate")]
@@ -2690,7 +2736,7 @@ class ChiefMixin:
                     return                          # a newer one already landed
                 try:
                     chief.save_queue(path, items, snoozed, ready_asked,
-                                     reminded)
+                                     reminded, marks)
                 except OSError:
                     logger.warning("could not save the question queue",
                                    exc_info=True)
@@ -3140,6 +3186,26 @@ class ChiefMixin:
                     logger.debug("could not count a queued card",
                                  exc_info=True)
         state["cards_baselined"] = True
+        # A card's mark goes only when a board that was read says it no
+        # longer asks and no open risky item names it. Coordinated or not
+        # listed for a while, it still asks.
+        pruned = False
+        if board.get("available") is not False:
+            marks = state.setdefault("risky_marks", [])
+            live = {f"card:{c.get('id')}" for c in board.get("cards") or ()
+                    if isinstance(c, dict)
+                    and str(c.get("decision_question") or "").strip()
+                    and not str(c.get("decision_answer") or "").strip()
+                    and str(c.get("column_name") or "") != "done"}
+            live |= {f"card:{a.get('card_id')}" for a in asks
+                     if a.get("lane") == "risky"}
+            kept = [m for m in marks
+                    if not m.startswith("card:") or m in live]
+            pruned = len(kept) != len(marks)
+            marks[:] = kept
+        if self._queue_hold_risky() or pruned:
+            changed = True
+            self._queue_save()
         seen = state.get("card_seen_at")
         if isinstance(seen, dict):
             for ident in [i for i in seen if i not in want]:
@@ -3651,6 +3717,26 @@ class ChiefMixin:
 
     # --- filing a decision: dark_army_queue_ask ---------------------------------
 
+    @staticmethod
+    def _queue_already_open(state: dict, question: str, parts: list,
+                            card_id: str, link: str) -> list:
+        """The open items that ask these folded words. Two items that each
+        name a different card, or a different link, are two decisions."""
+        def words(item_question, item_parts):
+            return ([chief._fold(p.get("question")) for p in item_parts or []]
+                    or [chief._fold(item_question)])
+
+        wanted = words(question, parts)
+        found = []
+        for item in state.get("open_asks") or []:
+            if words(item.get("question"), item.get("questions")) != wanted:
+                continue
+            if any(new and item.get(key) and item.get(key) != new
+                   for key, new in (("card_id", card_id), ("link", link))):
+                continue
+            found.append(item)
+        return found
+
     def chief_queue_file(self, session_id: str, question: str, options=None,
                          lane: str = "", about: str = "",
                          questions=None, ready: str = "", link: str = "",
@@ -3721,6 +3807,20 @@ class ChiefMixin:
             if refusal:
                 return False, refusal
         state = self._chief_state()
+        # One question waits once, so the number of decisions is the number
+        # of distinct ones. Checked before a ready key is used up.
+        same = self._queue_already_open(state, question, parts, card_id, link)
+        if same:
+            # A second filing in the risky lane must not be lost with the
+            # duplicate: the open one takes the mark.
+            if lane == "risky":
+                unmarked = [a for a in same if a.get("lane") != "risky"]
+                for item in unmarked:
+                    item["lane"] = "risky"
+                if unmarked:
+                    self._queue_save()
+                    self._notify_board()
+            return False, chief.ALREADY_OPEN_REFUSAL
         key = ""
         if ready:
             tip = str(tip or (card or {}).get("review_tip") or "")
@@ -3798,7 +3898,8 @@ class ChiefMixin:
     async def chief_queue_answer(self, ask_id: str = "", option=0,
                                  text: str = "", group: str = "",
                                  surface: str = "mac", parts=None) -> tuple:
-        """The person answers a queued question, on the Mac or the phone.
+        """The person answers a queued question, on the Mac, the phone or in
+        the Chief Agent's chat (`daemon_chief_waiting.py`).
         `(ok, detail)`. Exactly one of `option` (1-based) or `text` for an
         `ask_id`; or a `group`, which answers each of its bulk-answerable
         items with option 1. The item is taken out and saved **before** it is
@@ -3807,7 +3908,7 @@ class ChiefMixin:
         one `(option, text)` per part, and nothing less; a plain `option` or
         `text` on it is refused. The words never reach analytics, the diary
         or a log line."""
-        surface = "phone" if surface == "phone" else "mac"
+        surface = surface if surface in ("phone", "chat") else "mac"
         ask_id = str(ask_id or "").strip()
         group = str(group or "").strip()
         text = str(text or "").strip()
@@ -3919,6 +4020,13 @@ class ChiefMixin:
                 chief.multi_reply_text(len(questions), answer)
         ) > self.MAX_REPLY_CHARS:
             return False, "keep the answers shorter: they must fit one reply"
+        # Read on the live item as the answer is applied, with no await
+        # before it leaves the queue: every chat answer passes here.
+        if surface == "chat" and self._queue_hold_risky():
+            self._queue_save()
+            self._notify_board()
+        if surface == "chat" and chief.chat_risky(item):
+            return False, chief.CHAT_RISKY_REFUSAL
         asks = state.get("open_asks") or []
         if item not in asks:
             return False, "that question is no longer waiting"
@@ -4331,7 +4439,9 @@ class ChiefMixin:
         batch = list(state["lines"])
         ruled = state.setdefault("ruled", {}).get(bob)
         rules = ruled is None or now - ruled >= chief.RULE_REPEAT_SECONDS
-        text, left = chief.compose(batch, rules=rules)
+        text, left = chief.compose(
+            batch, rules=rules,
+            waiting=chief.waiting_line(self.chief_queue_awake()))
         delivered = await self._chief_deliver(bob, text)
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])

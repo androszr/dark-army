@@ -766,6 +766,7 @@ class _Request:
 
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
+BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
 
 
 class _PayloadOnly:
@@ -5399,6 +5400,13 @@ class ApiServer:
         "magpie_ask",
     )
 
+    #: Actions that type into, or answer a dialog of, one session. The bot is
+    #: refused these on the Chief Agent's session alone: `/waiting` reads what
+    #: reaches that terminal as the person's own words.
+    BOT_NEVER_INTO_CHIEF = frozenset({
+        "reply", "terminal_input", "answer_question", "answer_questions",
+        "permission_verdict", "wrap_up", "low_priority", "board_message"})
+
     #: Verbs the paired bot never reaches, whatever its Write grant says. It
     #: inherits `REMOTE_ACTIONS` and `LAN_ACTIONS` for the rest, but accepting
     #: an outcome or asking for a revision is a person's decision, and an
@@ -5495,14 +5503,20 @@ class ApiServer:
         phone that *sent* it, never one the payload names, and the bot must
         be refused by who it is when it aims at its own grants.
         """
-        if device_id and action in self.BOT_NEVER_ACTIONS \
-                and devices.is_bot(device_id):
+        refused = ""
+        if device_id and devices.is_bot(device_id):
+            if action in self.BOT_NEVER_ACTIONS:
+                refused = BOT_NEVER_REFUSAL
+            elif (action in self.BOT_NEVER_INTO_CHIEF
+                    and self._daemon.chief_input_target(payload)):
+                refused = BOT_CHIEF_REFUSAL
+        if refused:
             # Judged by the verified sender, never a payload name, the way
             # `set_bot_access` refuses the bot itself: a Write grant lets the
             # bot move the board and talk to sessions, never decide an
             # outcome and never start card-less work.
             return 403, "application/json", json.dumps(
-                {"error": BOT_NEVER_REFUSAL, "detail": BOT_NEVER_REFUSAL}
+                {"error": refused, "detail": refused}
             ).encode()
         if (action == "mission_tab_open" and device_id
                 and devices.is_bot(device_id)):
@@ -9012,6 +9026,9 @@ class ApiServer:
             refusal = self._bot_refusal(device_id, "write")
             if refusal:
                 return False, refusal
+            if devices.is_bot(device_id) and self._daemon.chief_owns(
+                    handle=handle):
+                return False, BOT_CHIEF_REFUSAL
             return self._daemon.terminal_stream_input(handle, blob)
         return on_input
 

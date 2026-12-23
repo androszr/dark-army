@@ -13,7 +13,7 @@ import WidgetKit
 ///
 /// A singleton mirror of `PhoneClient.via` / `leaseExpiresAt` rather than
 /// two more parameters threaded through every tab scaffold: exactly one
-/// object produces this state, the brand bar on every tab consumes it, and
+/// object produces this state, the top bar on every tab consumes it, and
 /// the scaffolds in between have nothing to say about it.
 @MainActor
 final class AwayState: ObservableObject {
