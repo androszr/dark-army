@@ -131,6 +131,25 @@ final class BoardQueueScreenTests: XCTestCase {
         XCTAssertEqual(held.projectScreenCards(in: "done").map(\.id), [finished.id])
     }
 
+    func testMoveUpTradesWithTheCardAboveAndNeverWithAQueuedOne() {
+        let above = card(1, place: nil)
+        let queued = card(2, place: 1)
+        let below = card(3, place: nil)
+        let elsewhere = card(4, project: "beta", place: nil)
+        let held = board([above, queued, elsewhere, below])
+        func up(_ card: BoardCard, in board: Board) -> String? {
+            PhoneCardReorder.slot(
+                moving: card.id, up: true, column: card.column,
+                in: board.reorderNeighbours(of: card)
+                    .map { (id: $0.id, priority: $0.priority) })?.beforeId
+        }
+        XCTAssertEqual(up(below, in: held), above.id)
+        XCTAssertNil(up(queued, in: held), "a column move would take it out of the queue")
+        // An older Mac draws the queued card in Backlog, so it is a neighbour.
+        let older = board([above, queued, elsewhere, below], supported: false)
+        XCTAssertEqual(up(below, in: older), queued.id)
+    }
+
     func testNothingIsWiderThanTheWindowAtTheLargestText() throws {
         for size in sizes {
             let cards = queue(3)

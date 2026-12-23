@@ -22,8 +22,8 @@ import Foundation
 /// Foundation only. The phone draws lines too, always and with no choice,
 /// by its own smaller rule (`PhoneCardLine`): there is nothing to pin.
 enum BoardRowDensity {
-    /// The rows that draw as lines while the choice is on: all four the
-    /// daemon speaks. An id it does not speak draws tiles.
+    /// The rows that draw as lines while the choice is on: every row the
+    /// board has. An id it does not have draws tiles.
     static let rows = ["prep", "backlog", "queue", "in_progress", "done"]
 
     /// Drawn as lines right now, given the Settings choice. Queue always
