@@ -170,6 +170,11 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   baseline replay and `classify` (by id), and CI. A lock that cannot be opened
   at all (a sandbox that refuses `~/.dark-army`) runs the command unlocked with
   a line saying so; the lock is never the reason a run cannot happen.
+- **The landing's whole run.** In Dark Army's own checkout the merge check
+  (`tools/landing_check.py`, `docs/card-worktrees.md`, *The checks*) runs the
+  whole host suite on every merge commit, with `--timeout 900` so the queue's
+  wait and the suites fit the check's 1,800 s. A side-by-side review therefore
+  runs only what its change touches.
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
   else.

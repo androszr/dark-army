@@ -231,8 +231,9 @@ clear replaces him (*New rules at a clear*).
   daemon's gate (`_may_review_merge`) lets Bob and every Lead Agents tab on
   Claude through and refuses Support Agents and every other session (20 Dec
   2026: the gate once let only Bob through, so the hand-off had no hands).
-  Presses on one project wait in its line, one card at a time, exactly as
-  the person's. Diary `chief_card_reviewed`, whoever pressed.
+  Presses on one project wait in its line exactly as the person's: one card
+  at a time, or two unrelated ones reviewed side by side in Dark Army's own
+  checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's
   hand-offs (20 Dec 2026: a delegate asked to close a card had only
