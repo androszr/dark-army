@@ -1196,7 +1196,8 @@ seconds.
 - The plus hides when `away.canAct` is false; while the Mac is not answering a
   refresh button takes its place. A lost pairing keeps `UnpairedBanner`, on
   the tab roots, the Menu page and Search; the label says `Not paired`, with
-  no plus, and its panel no **Check again**.
+  no plus, and its panel shows the broken-link icon, no line about waiting
+  presses and no **Check again**.
 
 The bar's height never follows the link, so the page never moves. Its fade
 hangs `LookTopBar.fadeTail` below it, and `.lookBars` starts every page that
@@ -1617,7 +1618,7 @@ and sets `pictureAsOf` — and nothing else. No `status`, no `lastHeard`, no
 no receipts, no widget: a held picture is not evidence. The tab roots draw
 `HeldPictureBanner` — `// as of 5m ago · the Mac is out of reach` on
 `FleetAge`'s clock — whenever the Mac is not answering and something has
-been decoded, beside `StaleBanner` and `ReconnectBar`, never in their place.
+been decoded, beside `ReconnectBar`, never in its place.
 Pinned by `test_phone_held_picture.py` and `HeldPictureTests.swift`.
 **And never goes back to an older one** (22 Dec 2026, `PictureOrder.swift`).
 Pictures overtake each other (a push passes a check-in still being read), so
@@ -1860,7 +1861,7 @@ lock (`LAContext` cannot present from a backgrounded app; a queued press
 would close `.stuck` with no prompt shown); they wait for `wake()`'s
 check-in, made after the person unlocked. What a return inside the window shows: the
 picture you left, the AWAY badge still up (`status` stays `.live`),
-possibly a brief `StaleBanner` until the check-in lands — never the
+until the check-in lands — never the
 offline line or a fresh relay round trip. Pinned by
 `test_phone_background_grace.py` and `BackgroundGraceTests.swift`.
 
@@ -2359,8 +2360,7 @@ is the one site that computes that pause: it returns the `UInt64` the
 loop sleeps **and** stamps `link` (`LinkAttempt` — consecutive failures,
 the instant the sleep ends, its length in seconds, and the route from the
 same `via` read), so the countdown drawn and the sleep taken are the same
-number by construction. `ReconnectBar` (`BrandBar.swift`, beside
-`StaleBanner`) draws that under the offline sentence — which is the Mac's
+number by construction. `ReconnectBar` (`BrandBar.swift`) draws that under the offline sentence — which is the Mac's
 or `Trouble`'s own words, verbatim, never composed there — as
 `RECONNECTING… attempt n · retry in Ns · <route>` with one block cell per
 real second, inside the one `ConnectivityBanner` (below). It holds no
@@ -3149,7 +3149,7 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
 - **One link banner.** `ConnectivityBanner` (`BrandBar.swift`) is the one
   shape for a banner (a lost pairing; the link's standing is the top bar's label
   and panel): an icon, the line at the `meta` role (13pt,
-  scaled), a tinted fill, one action. `StaleBanner`, `HeldPictureBanner` and
+  scaled), a tinted fill, one action. `HeldPictureBanner` and
   `ReconnectBar` offer **Retry now** (`PhoneClient.refreshNow`, one check-in;
   the poll loop's schedule is untouched); the unpaired status bar is
   `UnpairedBanner`, alarm-toned, offering **Pair again**, which forgets the
