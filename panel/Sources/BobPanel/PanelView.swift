@@ -307,7 +307,7 @@ struct PanelView: View {
     /// The fleet fold, kept between frames (`FleetFoldCache`).
     @State private var fleetFolds = FleetFoldCache()
     @State private var sessionCardCache = SessionCardCache()
-    /// + TERMINAL's sheet, and the two fields it is filling in. View state
+    /// The New terminal sheet, and the two fields it is filling in. View state
     /// only: an assistant started this way has no card, so there is nothing
     /// to bank and nothing to remember once the sheet closes.
     @State private var adhocSheetShown = false
@@ -741,6 +741,13 @@ struct PanelView: View {
                         ? {
                             PanelUsage.shared.stamp(.back)
                             _ = returnToDashboard()
+                        } : nil,
+                     onNewTerminal: offersAdhocTerminal
+                        ? {
+                            adhocRefusal = ""
+                            adhocSheetShown = true
+                            PanelAnalytics.track("new_terminal_opened",
+                                                 ["place": "top_bar"])
                         } : nil)
             .onChange(of: boardMirror.searchFocused) { _, focused in
                 keys.editing = focused || filterFocused || stripEditing
@@ -833,6 +840,11 @@ struct PanelView: View {
         .sheet(isPresented: $keysLegendShown) {
             ShortcutSheet(close: { keysLegendShown = false })
         }
+        // A sheet on the panel window, `DraftsSheet`'s pattern. It hangs here
+        // and not on the Chief column, which ⌥⌘0 takes away. Nothing under it
+        // is `.disabled` while it is up: `isEnabled` propagates into the
+        // sheet and would grey out its own Cancel.
+        .sheet(isPresented: $adhocSheetShown) { adhocSheet }
         .sheet(isPresented: $paletteShown, onDismiss: runPalettePending) {
             CommandPaletteView(entries: paletteEntries,
                                choose: { action in
@@ -2680,12 +2692,6 @@ struct PanelView: View {
             counts: {
                 VStack(spacing: 0) {
                     header
-                    if offersAdhocTerminal {
-                        AdhocTerminalButton {
-                            adhocRefusal = ""
-                            adhocSheetShown = true
-                        }
-                    }
                     checklistBand
                     enrolmentBanner
                 }
@@ -2714,25 +2720,6 @@ struct PanelView: View {
                             preference: client.context.settings.commChat)
                     })
             })
-        // A sheet on the panel window, `DraftsSheet`'s pattern. The column
-        // is deliberately **not** `.disabled` while it is up: `isEnabled`
-        // propagates into the sheet and would grey out its own Cancel.
-        .sheet(isPresented: $adhocSheetShown) {
-            AdhocTerminalSheet(
-                projects: snapshot.enrollment.enrolled,
-                tools: snapshot.board.tools,
-                installed: snapshot.board.installed,
-                root: $adhocRoot, tool: $adhocTool,
-                localChoices: AdhocSpawn.localChoices(
-                    tool: adhocTool,
-                    models: snapshot.board.localModels + snapshot.board.routerModels,
-                    terminalSupported: snapshot.localModel.terminalSupported),
-                localNote: snapshot.board.localNote,
-                routerNote: snapshot.board.routerNote,
-                localModel: $adhocLocalModel,
-                refusal: adhocRefusal, working: adhocWorking,
-                start: spawnAdhocTerminal)
-        }
     }
 
     /// A fleet tile's press: a Lead or Support tab, a session or a gone card.
@@ -2839,7 +2826,26 @@ struct PanelView: View {
         }
     }
 
-    /// Whether + TERMINAL is drawn. One read of `AdhocSpawn.shouldOffer`, so
+    /// The New terminal window's content.
+    @ViewBuilder
+    private var adhocSheet: some View {
+        AdhocTerminalSheet(
+            projects: snapshot.enrollment.enrolled,
+            tools: snapshot.board.tools,
+            installed: snapshot.board.installed,
+            root: $adhocRoot, tool: $adhocTool,
+            localChoices: AdhocSpawn.localChoices(
+                tool: adhocTool,
+                models: snapshot.board.localModels + snapshot.board.routerModels,
+                terminalSupported: snapshot.localModel.terminalSupported),
+            localNote: snapshot.board.localNote,
+            routerNote: snapshot.board.routerNote,
+            localModel: $adhocLocalModel,
+            refusal: adhocRefusal, working: adhocWorking,
+            start: spawnAdhocTerminal)
+    }
+
+    /// Whether the top bar's "+" is drawn. One read of `AdhocSpawn.shouldOffer`, so
     /// the view decides nothing the enum does not.
     private var offersAdhocTerminal: Bool {
         AdhocSpawn.shouldOffer(
