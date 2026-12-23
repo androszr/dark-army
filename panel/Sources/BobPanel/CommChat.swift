@@ -1566,6 +1566,7 @@ extension CommChat {
         case "\u{1F50D}": return "magnifyingglass"
         case "\u{FF0B}": return "plus"
         case "\u{1F4C4}": return "doc.text"
+        case "\u{21E0}": return "tray.and.arrow.up"
         default: return "circle"
         }
     }
@@ -1596,6 +1597,7 @@ extension CommChat {
         case "\u{2714}": return "approved"
         case "\u{22EF}": return "waiting for review"
         case "\u{21E2}": return "handed on"
+        case "\u{21E0}": return "Lead full"
         case "\u{21A9}": return "answered"
         case "\u{23E9}": return "sped up"
         case "\u{23F9}": return "speed-up ended"

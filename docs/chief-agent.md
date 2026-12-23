@@ -343,13 +343,38 @@ card handed to another Lead moves, with its coordination. The result says who
 holds what, and names any open card the message mentions but does not list.
 A card the Lead files (`dark_army_add_card`, the channel proved) while it
 works on a hand-off, answer or milestone is held too, for six hours and until
-the person types into the tab. At most 24 held cards a tab and 96 in all: a
-finished card goes first, then the oldest, with one line to Bob. The records
+the person types into the tab. At most 24 held cards a tab and 96 in all
+(*A full Lead*, below). The records
 are `grants` and `work` in `chief-lines.json`, so a restart, a `/clear`, a
 returned helper or a long queue wait ends nothing; Dark Army replacing its
 own Lead terminal (an account hand-off, a main tab on an older brief) moves
 them, and a tab closed and opened again inherits nothing. A tab holding a
 card is never `/clear`ed for an unnamed hand-off.
+
+**A full Lead** (22 Dec 2026: twelve cards onto a Lead holding 22 let ten go,
+one unnamed `⚠` line each). A `mission` hand-off whose cards would not fit is
+**refused whole**, before anything is given, queued, cleared, opened or typed
+(`lead_permission.would_drop`, the same order the drop uses). The answer names
+the cards that would go and which Leads have room, or says a new Lead has.
+Hand-offs already on their way to the tab count (in its line, waiting on its
+`/clear` or opening, being typed); with `replaces`, the ones it withdraws do
+not. Cards the tab already holds and finished cards never cause a refusal, and
+a `takes_back` in the same call has already made room. With no `tab`, only a
+Lead with room for the whole list is picked (the list is never split), else
+one more is opened, else the call is refused.
+
+The limit can still be passed later (a waiting line landing in a tab that
+filled, a card the tab files or presses, the limit over all Leads). The check
+is then made **once per hand-off**, and cards go in this order, oldest first
+in each: finished (silently), a take-back the person has typed after (it holds
+nothing), waiting, queued, then being built or waiting for its merge. A
+take-back the person has not typed after still refuses that tab's direct
+Start, so it counts towards the 96 and goes only when nothing else is left;
+it is never named as a wanted card. Only still-wanted cards are
+named, in **one** `⇠` line: the first five by title, the rest by short id, and
+who has room, at most 640 characters (the rooms go first, never a name).
+Measured as `lead_handoff_overflowed` (`outcome` `refused` / `let_go`,
+`count`, `leads_free`).
 
 `lead_permission.decide`, the first row that fits:
 
@@ -580,6 +605,7 @@ never wakes itself.
 | ✓ | a card done |
 | ⇄ | a card moved |
 | ⚠ | a run turned worrying |
+| ⇠ | cards a full Lead let go: his to hand over again, drawn quietly |
 | − | a card removed |
 | ↩ | a delegate's answer, or the person's own answer already delivered |
 | ❓ | a delegate's question for the person |
@@ -605,7 +631,7 @@ stays gathered for the next tick.
 |---|---|---|
 | `now` | `❓ ⏳ ⛔ ⧗ ⚠ ⏏ ⏩ ⏹ 💤`, a question taken back (`− … took back its question`), and any mark it does not know | the pass that sees it |
 | `soon` | `↩` (a Lead's answer) | at once when quiet, else `SOON_SECONDS` (120) after the last briefing, so answers that come close together are one |
-| `digest` | `⤴ ✓ 📄` | `DIGEST_SECONDS` (600) after the last briefing |
+| `digest` | `⤴ ✓ 📄 ⇠` | `DIGEST_SECONDS` (600) after the last briefing |
 | `ride` | `＋ ▸ ⇄ − ⋯ 🔍 ✔ ⇢ ⏸` (of `−`, a removed card), and `↩ The person answered` | with the next briefing; alone only after `RIDE_SECONDS` (an hour) |
 
 One report takes a class its mark does not say: a Lead's answer to a merged
@@ -616,7 +642,10 @@ something else when the notice came, and every other milestone comes at once.
 
 A line with no stamp is due at once. Old progress is folded as the briefing is
 composed (`fold_progress`): of one card's `⋯ 🔍 ✔ ⤴` only the last stays, and
-of the `⏸` lines only the newest.
+of the `⏸` lines only the newest. **Equal lines are one** (`fold_equal`):
+lines with exactly the same words become one with ` (N times)`, whatever sent
+them; the count adds up across briefings and held notes, survives clipping,
+and is read off before a chat card parses the line.
 
 **The room** is `BRIEFING_CHARS` (1,900) characters, under the typed line's
 2,000, and at most `MAX_LINES` (24) lines (21 Dec 2026: 111 `−` lines made
@@ -635,8 +664,8 @@ it is one short sentence, his brief saying the rest.
 
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. A Lead's answer still held when his
-tab is cleared or closed is kept for his next conversation
-(`_undelivered_answers`); the other gathered lines are dropped. Diary `chief_briefing_sent`, with
+tab is cleared or closed is kept for his next conversation, and so is a `⇠`
+line (`_undelivered_answers`); the other gathered lines are dropped. Diary `chief_briefing_sent`, with
 `state` (`urgent` or `digest`), `count` (lines) and `kind`, the class that made
 it due: `decision`, `answer`, `landed` or `progress`. This is the daemon's
 seventh place of acting on a session (`docs/context-host.md`).
@@ -1016,6 +1045,9 @@ prompt keeps its name.
 - `handoff_action_used` (`action`, `outcome`, `via`),
   `lead_permission_ended` (`reason`, `how`, `hours`) and
   `lead_question_settled` (`why`: `marked` / `permission`).
+- `lead_handoff_overflowed` (`outcome`, `count`, `leads_free`): a full Lead
+  refused a hand-off or let wanted cards go. `lead_permission_ended`'s reason
+  `full` means a wanted card only.
 - `lead_idle_noted` (`leads`, `cards`, `queue_full`).
 - `run_slot_held_noted` (`reason`, `minutes`, `queued`, `coordinated`).
 - The panel's `chief_opened` (`surface: rail` / `banner` / `column` / `palette` / `talk`).
