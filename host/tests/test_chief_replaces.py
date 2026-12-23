@@ -455,7 +455,7 @@ async def test_a_move_that_fails_goes_back_behind_the_change(
     monkeypatch.setattr(d, "_delegate_pool", lambda target: [
         {"tab": "main", "session_id": "l1", "label": "Alpha"},
         {"tab": "t2", "session_id": "l2", "label": "Bravo"}])
-    monkeypatch.setattr(d, "_delegate_pick", lambda pool: pool[0])
+    monkeypatch.setattr(d, "_delegate_pick", lambda pool, room=False: pool[0])
     monkeypatch.setattr(d, "_chief_save_lines", lambda: None)
 
     async def refused(*args, **kw):

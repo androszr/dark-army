@@ -266,8 +266,12 @@ def test_a_coordinating_idle_tab_takes_an_addressed_message(daemon, monkeypatch)
     _pool(d, monkeypatch, {"main": "l1"}, {"l1": "sleeping"})
     d._chief_state()["coordinating"]["c1"] = {"tab": "main"}
     entry = {"tab": "main", "session_id": "l1", "label": "Alpha"}
+    # A card the board does not know still holds untargeted work off.
     assert d._delegate_free(entry) is False
     assert d._delegate_free(entry, addressed=True) is True
+    # A quiet one does not.
+    d._board_state = {"cards": [{"id": "c1", "column_name": "backlog"}]}
+    assert d._delegate_free(entry) is True
 
 
 def test_an_open_dialog_still_holds_an_addressed_message(daemon, monkeypatch):

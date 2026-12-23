@@ -255,6 +255,91 @@ REVIEW_MERGE_PLACE_LINE = ("Review & merge queued, {0} in line — starts "
                            "when the one before it has merged or stopped.")
 REVIEW_MERGE_UNQUEUED_NOTE = "taken out of the Review & merge queue"
 
+# --- side by side (`docs/card-worktrees.md`, *Review and merge*) --------------
+#: How many Review & merge helpers of one project may review at once, where
+#: the project is side by side (`daemon_merge_lanes`).
+REVIEW_LANES = 2
+#: The landing's checks ran nothing (the test queue never let them in), or
+#: proved nothing: `tools/landing_check.py` exits with this.
+LANDING_LOCK_EXIT = 75
+#: How many times one SHIP's landing may end with nothing tested, or with the
+#: main line moved under it, before it stops in words.
+LANDING_RETRIES = 3
+#: Another card's title, cut in a lane's sentence.
+LANE_TITLE_CHARS = 60
+REVIEW_BESIDE_LINE = ('Reviewing beside "{0}": they change different parts '
+                      'of the code.')
+REVIEW_WAITING_RELATED_LINE = ('Waiting for "{0}": both change the same part '
+                               'of the code.')
+REVIEW_WAITING_PLACE_LINE = "Waiting for a free place: two reviews are running."
+#: `.format(ordinal(place))`; the landing under way counts as 1st.
+LANDING_WAITING_LINE = "Reviewed. Waiting to land, {0} in line."
+LANDED_FIRST_NOTE = ('Looked at again: "{0}" landed first and changed the '
+                     'same part.')
+#: A second round after red checks: `.format(check, log)`.
+LANDING_RED_NOTE = ("the tests failed on the merge commit ({0}); the log is "
+                    "at {1}.")
+LANDING_BUSY_NOTE = ("Merge needs you: the test queue was busy three times, "
+                     "so nothing was tested.")
+LANDING_MOVED_NOTE = ("Merge needs you: the main line moved three times while "
+                      "the tests ran, so nothing was merged. Press Review & "
+                      "merge again.")
+LANDING_ROUNDS_NOTE = ("Merge needs you: other cards kept landing first in "
+                       "the same part of the code. Press Review & merge "
+                       "again.")
+LANDING_SCRIPT_NOTE = ("Merge needs you: Dark Army's own landing check is "
+                       "missing or changed, so nothing was merged. Press "
+                       "Review & merge to review it again.")
+CHECK_UNTESTED_NOTE = ("Merge needs you: the test queue was busy, so nothing "
+                       "was tested. Press MERGE again.")
+
+
+def lane_title(title) -> str:
+    """A card's title in a lane's sentence: one line, cut at
+    `LANE_TITLE_CHARS`. Pure."""
+    title = _SPACES.sub(" ", str(title or "")).strip() or "another card"
+    if len(title) > LANE_TITLE_CHARS:
+        title = title[:LANE_TITLE_CHARS - 1].rstrip() + "…"
+    return title
+
+
+#: The hunk heading of `argv_changed_lines`: the nearest declaration above a
+#: change, indented or not, in Python, Swift and JavaScript.
+DECLARATION_XFUNCNAME = (
+    r"^[ \t]*([A-Za-z@_]+[ \t]+)*"
+    r"(def|func|function|class|struct|enum|extension|protocol)[ \t]+"
+    r"[A-Za-z_].*$")
+_LANDED_SUBJECT = re.compile(r"^Merge card/[0-9a-f]{8}: (.+)$")
+
+
+def argv_changed_lines(root: str, base: str, tip: str) -> list:
+    """The changed lines from `base` to `tip` with no context, each hunk
+    headed by the declaration it sits under."""
+    return work_record._git_read(root) + [
+        "-c", "diff.default.xfuncname=" + DECLARATION_XFUNCNAME,
+        "diff", *work_record.DIFF_HARDENING, "--no-color", "--no-renames",
+        "-U0", str(base), str(tip), "--"]
+
+
+def argv_first_parents(root: str, base: str, tip: str) -> list:
+    """What the main line gained from `base` to `tip`, one landing a line,
+    newest first: `<sha>\x1f<subject>`."""
+    return work_record._git_read(root) + [
+        "log", "--first-parent", "--no-color", "--format=%H%x1f%s", "-n", "20",
+        f"{base}..{tip}", "--"]
+
+
+def parse_landings(output) -> list:
+    """`[(sha, card title or "")]` off `argv_first_parents`."""
+    out = []
+    for line in bytes(output or b"").decode("utf-8", "replace").splitlines():
+        sha, _, subject = line.partition("\x1f")
+        if not is_tip(sha):
+            continue
+        found = _LANDED_SUBJECT.match(subject)
+        out.append((sha, found.group(1) if found else ""))
+    return out
+
 
 def awaits_press(card) -> bool:
     """Whether a card is finished and may be pressed now: in Done, Review &

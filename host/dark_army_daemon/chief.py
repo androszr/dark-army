@@ -29,8 +29,8 @@ from datetime import datetime
 from typing import NamedTuple, Optional
 from pathlib import Path
 
-from . import channel_server, lead_permission, merges, mission, paths
-from .board_queue import CLAIMING_LINK_STATES
+from . import channel_server, lead_fresh, lead_permission, merges, mission, paths
+from .board_queue import CLAIMING_LINK_STATES, in_open_projects
 
 #: The person-facing role and the persona.
 NAME = "Chief Agent"
@@ -235,6 +235,21 @@ CLEAR_CONFIRM_SECONDS = 20
 QUEUED_WAIT_SECONDS = 3 * 3600
 #: The most hand-offs one tab's line holds.
 MAX_QUEUED_PER_TAB = 6
+#: How long a new job for a named Lead waits for something that passes (a
+#: background watch, a rebuild, an account move) before it goes into the old
+#: conversation after all (`docs/chief-agent.md`, *A new job starts afresh*).
+FRESH_WAIT_SECONDS = 600
+#: How long a Lead has to write its note before a fresh start.
+NOTE_WAIT_SECONDS = 120
+#: How long the hand-over's own turn has to show itself before the job is
+#: typed anyway.
+HANDOVER_SETTLE_SECONDS = 20
+#: A conversation or screen read this recent keeps a Lead open.
+LOOKING_SECONDS = 60
+#: A timer a Lead set for itself keeps it open this long.
+LEAD_TIMER_SECONDS = 2 * 3600
+#: The hand-over's first words (`lead_fresh.handover_text`).
+HANDOVER_HEAD = lead_fresh.HANDOVER_HEAD
 #: How a delegate asks the person anything: never `AskUserQuestion` (only
 #: Bob interviews the person), but a block at the end of its report that
 #: starts with this, which Dark Army carries to Bob as an urgent line. Only a
@@ -280,7 +295,10 @@ MIN_CLIPPED_LINE = 120
 #: The class of a briefing line, by its opening mark (`wake_class`). A mark
 #: not named here is `now`: an unknown line must never wait.
 _SOON_MARK = "\u21a9"
-_DIGEST_MARKS = ("\u2934", "\u2713", "\U0001f4c4")
+#: Cards a full Lead let go (`⇠`, the mirror of `⇢`): his to act on, but
+#: quiet, so it is not a rank mark and waits with landed work.
+LET_GO_MARK = "\u21e0"
+_DIGEST_MARKS = ("\u2934", "\u2713", "\U0001f4c4", LET_GO_MARK)
 _RIDE_MARKS = ("\uff0b", "\u25b8", "\u21c4", "\u2212", "\u22ef",
                "\U0001f50d", "\u2714", "\u21e2", "\u23f8")
 #: A removed card rides; the other `\u2212` line, a question taken back, does
@@ -673,6 +691,9 @@ HELD_LINE_MARK = "\u29d7"
 HELD_WHY_WORDS = {
     "clearing": ("it is being cleared for a hand-off", "being cleared"),
     "gone": ("its tab is closed", "tab closed"),
+    "note": ("it is writing down where things stand before a fresh start",
+             "writing its note"),
+    "fresh": ("it is not ready to start afresh yet", "waiting to start afresh"),
     "prompt": ("it is waiting on a permission prompt", "permission prompt"),
     "question": ("it is waiting on an open question", "open question"),
     "limit": ("it is stopped on its usage limit", "usage limit"),
@@ -2402,6 +2423,52 @@ def fold_progress(lines: list) -> list:
             if keys[i] is None or last[keys[i]] == i]
 
 
+#: Only a count `fold_equal` writes, 2 or more: a Lead's own "(0 times)" stays.
+_TIMES_RE = re.compile(r"\A(.*) \(([2-9]|[1-9][0-9]{1,5}) times\)\Z", re.S)
+
+
+def split_times(line) -> tuple:
+    """`(words, n)`: a line without its ` (N times)`, and the count."""
+    text = str(line)
+    found = _TIMES_RE.match(text)
+    if found is None:
+        return text, 1
+    return found.group(1), int(found.group(2))
+
+
+def fold_equal(lines: list) -> list:
+    """One line per exact words, where the last of them was, ` (N times)`
+    when said more than once. Folding again adds up. A `Riding` line stays
+    one and never mixes with a plain line. Pure."""
+    keys = []
+    counts: dict = {}
+    last: dict = {}
+    for i, raw in enumerate(lines):
+        base, n = split_times(raw)
+        key = (isinstance(raw, Riding), base)
+        keys.append(key)
+        counts[key] = counts.get(key, 0) + n
+        last[key] = i
+    out = []
+    for i, raw in enumerate(lines):
+        riding, base = key = keys[i]
+        if last[key] != i:
+            continue
+        total = counts[key]
+        line = f"{base} ({total} times)" if total > 1 else base
+        out.append(Riding(line) if riding else line)
+    return out
+
+
+def _clip_counted(line: str, limit: int) -> str:
+    """`_clip` that cuts the words and keeps the ` (N times)`."""
+    base, n = split_times(line)
+    if n == 1:
+        return _clip(line, limit)
+    suffix = f" ({n} times)"
+    return _clip(base, max(1, limit - len(suffix))) + suffix
+
+
 def _shares(lines: list, room: int, cap: int = MAX_LINES,
             first: bool = True) -> tuple:
     """`(shown, left, room left)` for the needs-you lines: each gets an equal
@@ -2426,7 +2493,7 @@ def _shares(lines: list, room: int, cap: int = MAX_LINES,
         share[i] = min(len(taking[i]) + 1, spare // (len(order) - n))
         spare -= share[i]
     shown = [line if share[i] >= len(line) + 1
-             else _clip(line, max(1, share[i] - 1))
+             else _clip_counted(line, max(1, share[i] - 1))
              for i, line in enumerate(taking)]
     return shown, lines[count:], spare
 
@@ -2466,7 +2533,8 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     progress with none is counted as "… and N more". `rules` False says the
     head's short form. `waiting` is `waiting_line`'s sentence, put in the
     head (both apps' folds count the lines below it)."""
-    ordered = sorted(fold_progress([str(x) for x in lines]), key=_rank)
+    ordered = sorted(fold_equal(fold_progress([str(x) for x in lines])),
+                     key=_rank)
     asked = any(line.startswith("\u2753") for line in ordered)
     if rules:
         words = ("tell the person what changed, formatted for reading, "
@@ -2482,7 +2550,8 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
         by_class[wake_class(line)].append(line)
     rest = by_class["digest"] + by_class["ride"]
     # Room for the lines: the header, and a counted tail should one be needed.
-    room = limit - len(head) - len(f"\n\u2026 and {len(rest)} more")
+    tail = sum(split_times(x)[1] for x in rest)
+    room = limit - len(head) - len(f"\n\u2026 and {tail} more")
     shown, left, room = _shares(by_class["now"], room)
     answers, waiting, room = _shares(by_class["soon"], room,
                                      cap=MAX_LINES - len(shown),
@@ -2499,9 +2568,9 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
                 if landed:
                     left.append(line)
                 else:
-                    counted += 1
+                    counted += split_times(line)[1]
                 continue
-            line = _clip(line, max(1, room - 1))
+            line = _clip_counted(line, max(1, room - 1))
         shown.append(line)
         room -= len(line) + 1
     if counted:
@@ -2561,9 +2630,9 @@ def report_digest(words) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
 
-def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
-    """The start of what a waiting hand-off said: the Chief's own message
-    without the standing preamble `delegation_text` put around it."""
+def delegation_body(text) -> str:
+    """The Chief's own message out of a hand-off, without the standing
+    preamble `delegation_text` put around it, on one line."""
     body = " ".join(str(text or "").split())
     body = _DELEGATION_HEAD_RE.sub("", body, count=1)
     if body.startswith(REPLACES_LINE):
@@ -2571,7 +2640,12 @@ def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
     cut = body.find(_DELEGATION_TAIL)
     if cut > 0:
         body = body[:cut]
-    return _one_line(body, limit)
+    return body
+
+
+def held_excerpt(text, limit: int = HELD_EXCERPT_CHARS) -> str:
+    """The start of what a waiting hand-off said (`delegation_body`)."""
+    return _one_line(delegation_body(text), limit)
 
 
 _HELD_WHY = {
@@ -2629,6 +2703,9 @@ def _clean_entry(raw):
              [:lead_permission.MAX_HANDED_CARDS]
              if isinstance(cards, list) else None)
     return {"kind": kind, "card": str(raw.get("card") or "")[:64],
+            "new_job": raw.get("new_job") is True,
+            "handover": str(raw.get("handover") or "")
+            [:lead_fresh.HANDOVER_CHARS],
             "cards": cards,
             "now": raw.get("now") is True, "withdrawn": withdrawn,
             "text": text[:MAX_DELEGATION_CHARS * 2], "at": at,
@@ -2666,7 +2743,8 @@ def load_lines(path) -> dict:
     `fresh` true (nothing is known, so nothing already in a Lead's last turn
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
-           "cancelled": {}, "grants": {}, "work": {}, "fresh": True}
+           "cancelled": {}, "grants": {}, "work": {}, "leads": {},
+           "rested": {}, "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -2678,6 +2756,8 @@ def load_lines(path) -> dict:
     out["cancelled"] = clean_cancelled(raw.get("cancelled"))
     out["grants"] = lead_permission.clean_grants(raw.get("grants"))
     out["work"] = lead_permission.clean_work(raw.get("work"))
+    out["leads"] = lead_fresh.clean_leads(raw.get("leads"))
+    out["rested"] = lead_fresh.clean_rested(raw.get("rested"))
     queued = raw.get("queued")
     if isinstance(queued, dict):
         for tab, items in queued.items():
@@ -2688,6 +2768,9 @@ def load_lines(path) -> dict:
                 # Cancel notices sit over the cap (`_delegate_queue`).
                 over = sum(1 for e in kept
                            if e["now"] and e["kind"] == "milestone")
+                # A job that was on its way through a clear sits first and
+                # beside a full line.
+                over += 1 if kept[0]["new_job"] else 0
                 out["queued"][tab[:32]] = kept[:MAX_QUEUED_PER_TAB + over]
     delivered = raw.get("delivered")
     if isinstance(delivered, dict):
@@ -2724,7 +2807,9 @@ def save_lines(path, data: dict) -> None:
         "coordinating": _clean_coordinated(data.get("coordinating")),
         "cancelled": clean_cancelled(data.get("cancelled")),
         "grants": lead_permission.clean_grants(data.get("grants")),
-        "work": lead_permission.clean_work(data.get("work"))})
+        "work": lead_permission.clean_work(data.get("work")),
+        "leads": lead_fresh.clean_leads(data.get("leads")),
+        "rested": lead_fresh.clean_rested(data.get("rested"))})
 
 
 # --- idle Leads and held run places (21 Dec 2026) ----------------------------
@@ -2819,16 +2904,6 @@ def queued_count(cards, project=None) -> int:
                and str(card.get("queue_state") or "") == "queued"
                and (project is None
                     or str(card.get("project") or "") == str(project)))
-
-
-def in_open_projects(cards, projects) -> list:
-    """The cards filed in one of `projects` (the board's published
-    `[{name, root}]`), by root string. No list, or a card with no root,
-    gives nothing. Pure."""
-    roots = {str(p.get("root") or "") for p in projects or ()
-             if isinstance(p, dict)} - {""}
-    return [card for card in cards or ()
-            if isinstance(card, dict) and str(card.get("root") or "") in roots]
 
 
 def queue_full(cards, projects, limit: int) -> bool:

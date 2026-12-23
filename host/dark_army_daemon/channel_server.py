@@ -1261,7 +1261,7 @@ DELEGATE_TOOL = {
         "its answer, or its question for the person, comes back to you in a "
         "Dark Army briefing naming the tab by its name (Alpha, Bravo, "
         "Charlie, Delta). Give `tab` (that name, its id, or 'main') "
-        "to continue one conversation, uncleared — how you pass the "
+        "to reach that conversation — how you pass the "
         "person's answer back to a delegate that asked. A named tab that is "
         "busy holds the message in its line and gets it the moment it "
         "finishes, so send it now rather than later. Without `tab`, a Lead "
@@ -1275,6 +1275,8 @@ DELEGATE_TOOL = {
         "none): the Lead may press those, and cards it files for the work, "
         "until each is merged, removed or taken back, and no other. "
         "`takes_back` takes cards back (ids, or [\"all\"] with `tab`). "
+        "A Lead holds at most 24 cards: a hand-off that would let one go is "
+        "refused whole, naming those and who has room. "
         "Set `replaces` (with `tab`) when the person changed their mind: your "
         "hand-offs still waiting for that tab are taken back and listed to "
         "you, and this one reaches it at its next step, mid-turn, never over "
@@ -1306,6 +1308,13 @@ DELEGATE_TOOL = {
                 "description": "Only when this message carries the person's "
                                "answer: the queued question's first words. "
                                "That one question leaves the queue."},
+            "new_job": {
+                "type": "boolean",
+                "description": "true when the message starts a new job for "
+                               "the named tab: it starts a fresh conversation "
+                               "and keeps its cards. false for more of the "
+                               "same job, a follow-up or the person's answer. "
+                               "Without `tab` every message is a new job."},
             "cards": {"type": "array", "maxItems": 12,
                       "items": {"type": "string", "maxLength": 64},
                       "description": "The cards handed over: full ids, or "
@@ -1319,7 +1328,7 @@ DELEGATE_TOOL = {
                                         "hand-offs to that tab. Needs "
                                         "`tab`."},
         },
-        "required": ["target", "message", "cards"],
+        "required": ["target", "message", "cards", "new_job"],
     },
 }
 
@@ -1441,7 +1450,9 @@ REVIEW_MERGE_TOOL = {
         "person's press would: a Claude helper reviews the card's branch, "
         "fixes what it finds and merges when its verdict is SHIP. Every "
         "guard still applies, and presses on one project wait their turn "
-        "in its line, one card at a time. The Chief Agent or Lead Agents "
+        "in its line, one card at a time (in Dark Army's own checkout two "
+        "unrelated cards are reviewed side by side and still merge one at a "
+        "time). The Chief Agent or Lead Agents "
         "may call it, and need nobody's word: a Lead presses it on a finished "
         "card it follows or was handed, or that the person names in its tab, "
         "unless told to hold it. A STOP, a conflict or a failed check stays "
@@ -3326,6 +3337,9 @@ class ChannelServer:
             "answers_question": " ".join(
                 str(args.get("answers_question") or "").split())[:600],
             "replaces": args.get("replaces") is True,
+            # Missing stays missing: the daemon reads it as a continuation.
+            "new_job": (args.get("new_job")
+                        if isinstance(args.get("new_job"), bool) else None),
         })
         if reply is None:
             return self._tool_result(

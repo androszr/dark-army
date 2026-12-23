@@ -10,7 +10,7 @@ import UIKit
 /// `UsageView`'s shape: a plain `List` on `Theme.bg`, `PhoneSectionHeader`
 /// headings, `Theme.mono` everywhere, dark-only, no decorative animation.
 /// The one clock is the last-heard row, isolated in its own `TimelineView`
-/// exactly as `StaleBanner` is, so nothing else re-renders once a second.
+/// so nothing else re-renders once a second.
 ///
 /// It shows the pairing's addresses and identity, and never its secret.
 /// The device name is `UIDevice.current.name` live — `PairingRecord` stores
@@ -487,7 +487,7 @@ struct ProfileView: View {
 
     /// "last heard Ns ago", ticking on the phone's own clock. Only this text
     /// sits inside the `TimelineView`, so the tick redraws nothing else —
-    /// `StaleBanner`'s rule, the one clock the design system allows.
+    /// the one clock the design system allows.
     private func lastHeardRow(_ heard: Date) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text("last heard")
