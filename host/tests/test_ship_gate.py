@@ -70,6 +70,8 @@ def _template_repo(tmp_path_factory) -> tuple[Path, str]:
     _git(repo, "init", "-q", ".")
     _git(repo, "config", "core.trustctime", "false")
     _git(repo, "config", "core.checkStat", "minimal")
+    # No detached `git maintenance run` racing the copy (`test_merge_card`).
+    _git(repo, "config", "maintenance.auto", "false")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "init")
     return repo, _git(repo, "rev-parse", "HEAD")
