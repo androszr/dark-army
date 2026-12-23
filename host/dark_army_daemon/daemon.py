@@ -3288,7 +3288,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         mission_sid = str((self.mission_snapshot() or {}).get("session_id") or "")
         skip = (mission_sid,) if mission_sid else ()
         awake = getattr(self, "chief_queue_awake", None)
+        chief_alive = getattr(self, "_chief_session_id", None)
         return bearings.compose(
+            chief_on=bool(chief_alive and chief_alive()),
             queue=awake() if awake else (),
             snapshot=snapshot,
             prompts=prompts,

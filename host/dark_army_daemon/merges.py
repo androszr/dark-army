@@ -256,6 +256,19 @@ REVIEW_MERGE_PLACE_LINE = ("Review & merge queued, {0} in line — starts "
 REVIEW_MERGE_UNQUEUED_NOTE = "taken out of the Review & merge queue"
 
 
+def awaits_press(card) -> bool:
+    """Whether a card is finished and may be pressed now: in Done, Review &
+    merge offered, no merge recorded, no STOP, and not a running goal's (Dark
+    Army merges those itself). Pure; a missing key reads false."""
+    if not isinstance(card, dict):
+        return False
+    return bool(str(card.get("column_name") or "") == "done"
+                and card.get("review_merge_offered")
+                and not str(card.get("merge_state") or "")
+                and str(card.get("review_verdict") or "") != "stop"
+                and not card.get("goal_merging"))
+
+
 def ordinal(n: int) -> str:
     """1 -> "1st", 2 -> "2nd", 11 -> "11th". Pure."""
     n = int(n)
