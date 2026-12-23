@@ -71,7 +71,7 @@ REFLOW = (
     "UsageView.swift",
     "PipelineView.swift",
     "RecentlyView.swift",
-    "BrandBar.swift",
+    "LookBars.swift",
     "FleetView.swift",
     "BoardView.swift",
     "AgentDetailView.swift",

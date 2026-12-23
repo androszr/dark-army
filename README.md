@@ -224,8 +224,8 @@ rather than made for you.
   average, the chosen day pinned beside it, the costliest cards, and
   breakdowns by project, model and helper. The phone has a compact copy
   under its Menu.
-- **The phone's top bar** carries a usage ring (Claude's five-hour window, or
-  the seven-day one when that is nearly full); a tap opens the same meters.
+- **The phone's Dashboard** carries the limits (Claude's five-hour and
+  seven-day windows); a tap opens the same meters.
 - Session titles, card priorities and **Prepare** use small helper calls on
   your own Claude account (Haiku). A card set to Codex or Grok prepares on that
   assistant's own cheap model instead.
@@ -235,11 +235,13 @@ rather than made for you.
 <img src="docs/images/showcase/walk-away-from-the-desk.png" alt="Walk away from the desk: three iPhone screens above the floating tab bar: Fleet with every agent on its own tile, Board with the cards, and an agent's card journey from idea to done." width="880">
 
 Pair once: Settings → **Devices** → *Pair a device…*, and scan the QR code with
-the phone. The app asks for Face ID on every open and has four tabs:
+the phone. The app asks for Face ID on every open and has five tabs:
 Dashboard, which it opens on (what needs you now, limits and the Map, with the
-full Needs you list one press away), Chief Agent, Board and a Menu, on a
-floating bar along the bottom that carries the Needs you count on Chief Agent.
-Fleet, in the Menu, shows each agent as a card tile with one state mark, the
+full Needs you list one press away), Chief, Board, Agents and Search, on a
+floating bar along the bottom that carries the Needs you count on Dashboard.
+Everything used less often is behind the mask at the top left, and one search
+finds cards, agents, plans and reports.
+Agents shows each agent as a card tile with one state mark, the
 same as the Mac's. Each card line on the Board carries its next step (Refine
 in Prep, Start in Backlog) as a button, the Board's FILTER and badges match
 the Mac's, and the Board also shows what is live after a deploy. A card opens

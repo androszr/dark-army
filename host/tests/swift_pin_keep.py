@@ -50,6 +50,7 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "FlagRules": (_T + "test_feature_flag_rules.py",),
     "GoalThreadRule": (_T + "test_goal_thread_phone.py",),
     "SentPictures": (_T + "test_sent_pictures.py",),
+    "LookRules": (_T + "test_mac_look.py",),
     "RefusalRecovery": (_T + "test_refusal_recovery.py",),
     "AgentStateMark": (_T + "test_agent_state_mark.py",),
     "WorkInHand": (_T + "test_work_in_hand_swift.py",),

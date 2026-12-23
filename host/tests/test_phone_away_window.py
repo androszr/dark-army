@@ -41,12 +41,14 @@ def test_the_expiry_is_read_in_exactly_four_places():
     that draw it. A fifth reader would be a second derivation."""
     named = {p.name for p in _swift_files()
              if "leaseExpiresAt" in p.read_text()}
+    # `BrandBar.swift` is `AwaySpan` itself; the top bar's link panel and
+    # the profile draw it.
     assert named == {"Models.swift", "Client.swift", "BrandBar.swift",
-                     "ProfileView.swift"}
+                     "PhoneTopBar.swift", "ProfileView.swift"}
 
 
 def test_both_away_surfaces_go_through_one_formatter():
-    for name in ("BrandBar.swift", "ProfileView.swift"):
+    for name in ("PhoneTopBar.swift", "ProfileView.swift"):
         body = (IOS / "BobPhone" / name).read_text()
         assert "AwaySpan.line(" in body, name
 

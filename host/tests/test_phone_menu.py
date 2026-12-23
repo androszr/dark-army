@@ -1,6 +1,7 @@
-"""Pins for the phone's Menu tab.
+"""Pins for the phone's Menu, the page behind the mask.
 
-Usage and Comm moved off the tab bar into a Menu grid, four across, beside
+Usage and Comm moved off the tab bar into the Menu (a grid then, three lists
+now), beside
 History, Scouting, Manual checks, Plans, Flags and the bundled Design system (built
 by `plans/2026-09-25-phone-history-screen.md`,
 `plans/2026-09-25-scout-reports-section.md`,
@@ -60,31 +61,33 @@ def test_the_grid_holds_sections_in_order():
     assert '"Review"' not in menu and '"Worktrees"' not in menu
 
 
-def test_the_grid_is_two_columns_at_every_size():
-    # UI audit Q11: two across, so every tile name fits at the default size
-    # and wraps cleanly at an accessibility size.
+def test_the_places_are_rows_in_three_groups():
     view = _read(MENU)
-    assert "dynamicTypeSize.isAccessibilitySize ? 2 : 4" not in view
-    cols = view.split("private var columns: [GridItem] {", 1)[1].split("\n    }\n", 1)[0]
-    assert "count: 2)" in cols
-    assert "LazyVGrid(columns: columns" in view
+    assert "static let groups: [[MenuSection]] = [" in view
+    groups = view[view.index("static let groups"):]
+    groups = groups[:groups.index("\n    ]\n")]
+    listed = re.findall(r"\.(\w+)", groups)
+    assert listed == ["plans", "scouting", "files", "autopilot", "checks", "magpie",
+                      "comm", "map", "terminals", "history",
+                      "accounts", "maintenance", "flags", "rebuild"]
+    assert "LazyVGrid" not in view
 
 
-def test_every_tile_has_an_icon_and_a_name():
+def test_every_row_has_an_icon_a_name_and_a_line():
     view = _read(MENU)
-    assert "Image(systemName: section.symbol)" in view
-    assert "Text(section.title)" in view
-    assert ".accessibilityLabel(section.title)" in view
+    assert ("LookRow(symbol: section.symbol, title: section.title, "
+            "detail: section.detail)") in view
+    assert 'title: "Settings"' in view
+    assert "classicLookRow" in view
 
 
-def test_a_tile_pushes_onto_the_tab_stack_with_a_back_button():
+def test_a_row_pushes_onto_the_tab_stack_with_a_back_button():
     view = _read(MENU)
     code = re.sub(r"//[^\n]*", "", view)
-    # Registered on the scroll view, never inside the lazy grid.
-    grid_at = code.index("LazyVGrid(")
+    # Registered on the scroll view, never inside a group's card.
+    surface_at = code.index('.decryptSurface("MenuView")')
     dest_at = code.index(".navigationDestination(item: $open)")
-    grid_end = code.index(".decryptSurface(\"MenuView\")")
-    assert grid_at < grid_end < dest_at
+    assert code.index("group(MenuSection.groups[0])") < surface_at < dest_at
     assert ".toolbar(.visible, for: .navigationBar)" in code
 
 
@@ -98,7 +101,7 @@ def test_the_unbuilt_sections_say_so():
     assert "case .flags: return flags" in view
     assert 'MenuNotYet(path: "~/flags"' in view
     assert "MenuSection.onGrid.filter(lit)" in view
-    assert "ForEach(visible) { section in" in view
+    assert "sections.filter(visible.contains)" in view
     assert '"Not built yet"' not in view
     assert "lit ? Theme.phosphor : Theme.faint" not in view
 
@@ -106,32 +109,34 @@ def test_the_unbuilt_sections_say_so():
 def test_design_system_lives_behind_profile():
     # UI audit Q11: a reference page, not a daily tile.
     menu = _read(MENU)
-    assert "allCases.filter { $0 != .usage && $0 != .designSystem }" in menu
+    assert "allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }" in menu
     profile = _read(PHONE / "ProfileView.swift")
     assert "MenuSectionScreen(section: .designSystem, client: client" in profile
 
 
-def test_the_menu_tab_replaces_usage_and_comm():
+def test_the_menu_is_behind_the_mask_and_on_no_tab():
     app = _read(APP)
-    # The tab bar's own icons say what each tab is: three lanes for the
-    # board, the plain hamburger for the menu (no two grids side by side).
-    assert 'Label("Menu", systemImage: "line.3.horizontal")' in app
+    assert 'Label("Menu"' not in app
+    assert 'Tab("Menu"' not in app
     assert 'Label("Board", systemImage: "rectangle.split.3x1")' in app
     assert "square.grid.3x3" not in app
-    assert 'PhoneTabRoot(path: "~/menu", tab: .menu' in app
-    assert "MenuView(client: client, open: $menuOpen," in app
-    assert "if let section = router.takeSection() { menuOpen = section }" in app
+    assert ".navigationDestination(isPresented: menuShown) { menu() }" in app
+    assert "MenuView(client: client, pairing: pairing, outbox: outbox" in app
+    assert "onMask: { toggleMenu(on: tab) }" in app
+    # A link lands through the one table.
+    assert "PhoneLanding.link(" in app
 
 
 def test_old_names_are_read_through_the_stored_initialiser():
-    assert "PhoneTab(stored: d.tab) ?? .dashboard" in _read(OUTBOX)
+    outbox = _read(OUTBOX)
+    assert "PhoneLanding.composerTab(d.tab)" in outbox
     router = _read(ROUTER)
     assert 'PhoneTab(stored: url.host ?? "")' in router
-    assert 'pendingSection = MenuSection(rawValue: url.host ?? "")' in router
+    assert "PhoneLanding.link(url.host" in router
     assert "PhoneTab(rawValue:" not in router
     # The widget's meter still links by the old word.
     assert 'URL(string: "bobphone://usage")' in _read(WIDGET)
-    # ...and it opens the top bar's usage sheet, never a pushed section.
+    # ...and it opens the usage sheet, never a pushed section.
     assert "pendingUsage = true" in router
 
 
@@ -139,7 +144,8 @@ def test_a_fresh_launch_reads_the_named_launch_tab():
     app = _read(APP)
     assert "static let launch: PhoneTab = .dashboard" in _enum(app, "PhoneTab")
     assert "@State private var selectedTab: PhoneTab = .launch\n" in app
-    assert "selectedTab = PhoneTab(stored: saved.tab) ?? .launch\n" in app
+    assert "apply(PhoneLanding.place(tab: saved.tab, section: saved.menuSection," in app
+    assert 'static let launch = "dashboard"' in _read(PHONE / "PhoneLanding.swift")
 
 
 def test_every_word_a_notification_may_carry_is_checked_below():
@@ -187,7 +193,9 @@ check(PhoneTab(stored: "worktrees") == .board, "worktrees lands on the board")
 check(MenuSection(rawValue: "review") == nil, "no review section")
 check(PhoneTab(stored: "review") == .dashboard, "review lands on the dashboard")
 check(MenuSection(rawValue: "board") == nil, "section board")
-check(PhoneTab.allCases.count == 6, "five tabs on the bar, plus comm")
+check(PhoneTab(stored: "fleet") == .fleet, "fleet is the Agents tab")
+check(PhoneTab(stored: "search") == .search, "search")
+check(PhoneTab.allCases.count == 7, "five tabs on the bar, plus menu and comm")
 """,
     ])
     swift_build.build([], name="menu", harness=source, timeout=120,
