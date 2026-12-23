@@ -2453,13 +2453,15 @@ RED_PHONE = {"STUB_PHONE_EXIT": "65"}
 
 
 def _report(folder: Path, proc: str, bundle: str, udid: str = "", asi: str = "",
-            stem: str = "") -> None:
+            stem: str = "", path: str = "") -> None:
     body = {"procName": proc, "bundleInfo": {"CFBundleIdentifier": bundle},
             "coalitionName": (f"com.apple.CoreSimulator.SimDevice.{udid}"
                               if udid else "com.bob-companion.menubar"),
             "termination": {"indicator": "Abort trap: 6"}}
     if asi:
         body["asi"] = {"libsystem_c.dylib": [asi]}
+    if path:
+        body["procPath"] = path
     folder.mkdir(exist_ok=True)
     (folder / f"{stem or proc}-2026-12-22-083000.ips").write_text(
         json.dumps({"app_name": proc, "bundleID": bundle}) + "\n" + json.dumps(body, indent=2))
@@ -2527,6 +2529,49 @@ def test_a_red_run_is_counted_when_the_simulator_crash_is_not_the_whole_story(si
     done = _phone_run(repo, scratch, env, **RED_PHONE)
     assert done.returncode == 65, done.stdout + done.stderr
     assert "SIMULATOR CRASHED" not in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def _poster_twice(folder: Path, udid: str = SIM_18_PRO) -> None:
+    for stem in ("PosterBoard", "PosterBoard-again"):
+        _report(folder, "PosterBoard", "com.apple.PosterBoard", udid, stem=stem,
+                path="/x/PosterBoard.app/PosterBoard")
+
+
+def test_a_looping_run_is_not_an_attempt_and_the_second_is_counted(sim):
+    repo, scratch, env, reports = sim
+    _poster_twice(reports)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "SIMULATOR LOOPING: Apple's PosterBoard on iPhone 18 Pro" in done.stdout
+    assert ("SIMULATOR CRASHED: Apple's PosterBoard on iPhone 18 Pro crashed during "
+            "this run") in done.stdout
+    assert _rows_of(scratch) == []
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED AGAIN" in done.stdout
+    assert [r["exit"] for r in _rows_of(scratch)] == [70]
+    assert "exit: 70" in (scratch / "gate-phone-d1-a0.log").read_text()
+
+
+def test_a_looping_run_beside_our_own_crash_is_counted_at_once(sim):
+    repo, scratch, env, reports = sim
+    _poster_twice(reports)
+    _report(reports, "BobPhone", "com.robertandrosz.bobphone", SIM_18_PRO)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def test_a_home_screen_crash_and_then_a_looping_run_share_one_free_repeat(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    assert _phone_run(repo, scratch, env, **RED_PHONE).returncode == 75
+    (reports / "SpringBoard-2026-12-22-083000.ips").unlink()
+    _poster_twice(reports)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
     assert len(_rows_of(scratch)) == 1
 
 
