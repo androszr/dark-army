@@ -622,7 +622,7 @@ def test_the_phone_chat_knows_whose_chat_it_draws():
     chat = (PHONE / "CommChatView.swift").read_text()
     for needle in ("var name: String = CommChat.title",
                    "ChatAgentHeader(name: name)",
-                   '"\\(name): \\(bubble.text)"', "isMission"):
+                   '"\\(name): \\(CommChat.named(bubble.text', "isMission"):
         assert needle in chat, needle
 
 

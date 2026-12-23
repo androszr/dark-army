@@ -61,15 +61,17 @@ def test_no_background_path_reads_a_card():
 
 
 def test_the_card_screen_is_the_caller():
-    """Three callers, and all are screens somebody opened: the card screen,
+    """Four callers, and all are screens somebody opened: the card screen,
     the agent sheet's Main tab, whose journey rail times the card the
-    agent is on from the same read (`loadJourney`), and a Quick decisions
-    page, read once when the page appears, never on the poll."""
+    agent is on from the same read (`loadJourney`), a Quick decisions page,
+    read once when the page appears, and a press in the chat on a card the
+    board no longer holds, never on the poll."""
     assert "client.fetchCard(" in _read(DETAIL)
     callers = [q.name for q in PHONE.rglob("*.swift")
                if _CALL.search(_read(q))]
     assert sorted(callers) == ["AgentDetailView.swift", "CardDetailView.swift",
-                               "Client.swift", "QuickDecisionsView.swift"]
+                               "Client.swift", "CommChatView.swift",
+                               "QuickDecisionsView.swift"]
     agent = _read(PHONE / "AgentDetailView.swift")
     assert len(_CALL.findall(agent)) == 1
     load = agent[agent.index("private func loadJourney("):]
