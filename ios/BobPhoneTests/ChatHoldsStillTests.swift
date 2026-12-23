@@ -736,6 +736,39 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
+    /// Opened with nothing held yet: the messages land in a chat already on
+    /// screen, whole or a page at a time. Its top passing by on the way is
+    /// not the reader scrolling up to it.
+    func testAChatFilledAfterItOpenedRestsOnItsNewest() throws {
+        for steps in [[45], [120], [10, 31, 60, 120]] {
+            let chat = try open(list: [])
+            for count in steps {
+                hold(chat.client, mixedTurns(count))
+                settle(chat.view, 10)
+            }
+            settle(chat.view, 40)
+            XCTAssertGreaterThan(drawn(chat), 0, "\(steps): it stayed dark")
+            atNewest(chat.scroll, "\(steps)")
+            XCTAssertNil(button(chat), "\(steps): the button came, and nobody scrolled")
+            XCTAssertLessThanOrEqual(Set(all(ChatPlaceMarkView.self, in: chat.view).map(\.id)).count,
+                                     CommChat.shownAtFirst, "\(steps): an earlier page loaded by itself")
+        }
+    }
+
+    /// Reaching the top loads one earlier page, above the words being read.
+    func testReachingTheTopLoadsOnePageAndHoldsThePlace() throws {
+        let chat = try open(list: mixedTurns(200))
+        let rows = { Set(self.all(ChatPlaceMarkView.self, in: chat.view).map(\.id)) }
+        let before = rows()
+        drag(chat, to: 0)
+        let after = rows()
+        XCTAssertEqual(after.count, before.count + CommChat.shownPerPress, "not one page")
+        XCTAssertGreaterThan(drawn(chat), 0, "it went dark")
+        let first = try XCTUnwrap(before.min())
+        let y = try XCTUnwrap(place(first, chat))
+        XCTAssertLessThan(abs(y - top(of: chat.scroll)), 120, "the words being read moved")
+    }
+
     /// Messages taller than the screen, one close behind another: the chat's
     /// own scroll to them is not the reader leaving, so no button comes.
     func testTallMessagesAtTheBottomAreFollowed() throws {
