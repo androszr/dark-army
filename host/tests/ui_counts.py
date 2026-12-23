@@ -151,7 +151,7 @@ PHONE_NAVIGATION_TITLES = {
     '"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
     '"knowledge"', '"access log"', '"usage"', '"project"',
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
-    '"Design system"', '"plans"', '"plan"', '"history"', '"rebuild"',
+    '"Design system"', '"plans"', '"history"', '"rebuild"',
     '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
     '"needs you"', '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"', '"fleet"'}
 

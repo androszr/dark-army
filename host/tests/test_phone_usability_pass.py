@@ -121,7 +121,7 @@ def test_the_type_floor_is_a_floor_on_the_base_size_and_no_ceiling():
 
 def test_a_failed_forced_card_read_keeps_the_full_read():
     card = _read("CardDetailView.swift")
-    body = card.split("private func loadFull(")[1].split("// MARK: - Correcting")[0]
+    body = card.split("func loadFull(")[1].split("func sendMessage()")[0]
     assert "if answer != nil || !force { cardFull = answer }" in body
 
 

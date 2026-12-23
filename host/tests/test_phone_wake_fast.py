@@ -107,7 +107,12 @@ def test_the_app_open_unlock_covers_every_away_write():
     time (25 Sep 2026)."""
     auth = _read("RemoteAuth.swift")
     authorize = auth.split("func authorize(")[1].split("\n    }")[0]
-    assert authorize.index("if sessionGranted { return true }") < authorize.index(
+    # The grant is read through `hasPass`, which also answers the held writes
+    # and never prompts.
+    has_pass = auth.split("var hasPass: Bool {")[1].split("\n    }")[0]
+    assert "if sessionGranted { return true }" in has_pass
+    assert "LAContext" not in has_pass
+    assert authorize.index("if hasPass { return true }") < authorize.index(
         "LAContext()"), "the opening's grant must be read before any prompt"
     grant = auth.split("func grantForSession() {")[1].split("\n    }")[0]
     assert "sessionGranted = true" in grant

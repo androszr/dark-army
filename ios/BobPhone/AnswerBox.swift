@@ -717,10 +717,38 @@ extension AnswerBox {
                             client: PhoneClient) async -> String {
         let result = await queue(
             client: client, action: PhoneActions.answerQuestion,
-            fields: ["session_id": session, "question_id": question.id,
-                     "option_index": String(index)],
+            fields: pickFields(index: index, question: question, session: session),
             scope: session)
         return result.ok ? "" : result.detail
+    }
+
+    private static func pickFields(index: Int, question: AgentQuestion,
+                                   session: String) -> [String: String] {
+        ["session_id": session, "question_id": question.id,
+         "option_index": String(index)]
+    }
+
+    /// Whether a press on a session's scope is an answer to its question.
+    static func isAnswer(_ action: String?) -> Bool {
+        action == PhoneActions.answerQuestion
+    }
+
+    /// The same pick from a press held with Undo (the card's bar): sent with
+    /// no wait, and dropped where the session has moved on to another
+    /// question, because `option_index` belongs to `question_id`.
+    @MainActor
+    @discardableResult
+    static func pick(index: Int, question: AgentQuestion, session: String,
+                     client: PhoneClient) -> PhoneActionResult {
+        guard let (agent, _) = client.fleetRow(session: session),
+              agent.question.id == question.id,
+              agent.question.options == question.options else {
+            return PhoneActionResult(ok: false, detail: "This was already answered.")
+        }
+        return client.enqueueHeld(
+            action: PhoneActions.answerQuestion,
+            fields: pickFields(index: index, question: question, session: session),
+            scope: session)
     }
 
     /// A line that matches none of his options, answered in the person's own

@@ -1629,11 +1629,8 @@ final class PhoneClient: ObservableObject {
         }
         PhoneAnalytics.shared.notePress()
         let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
-        // Same subject, same verb, **same payload**: a double-tap. A
-        // different press on the same subject queues behind the first.
-        if ReceiptLedger.duplicate(action: action, scope: scopeKey,
-                                   fields: fields, in: receipts.receipts) {
-            return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
+        if let refused = refusedAsTwice(action: action, scope: scopeKey, fields: fields) {
+            return refused
         }
         // Read before Face ID: a check-in may land while its sheet is up.
         let atTap = snapshot
@@ -1643,6 +1640,56 @@ final class PhoneClient: ObservableObject {
                                          detail: ReceiptLedger.faceNeededLine)
             }
         }
+        writeDown(action: action, scope: scopeKey, fields: fields, atTap: atTap,
+                  pairingToken: record.token, authorised: knowsItIsAway)
+        kickSender()
+        return PhoneActionResult(ok: true, detail: "")
+    }
+
+    /// The send for a press held with Undo: every guard of `enqueue`, with no
+    /// wait and no prompt, so a flush before the lock records it while the
+    /// unlock still holds. Away with no pass the record is written and closed
+    /// STUCK, the "not sent" row whose Try again asks for Face ID; nothing is
+    /// sent without a pass and nothing is marked authorised without one.
+    @discardableResult
+    func enqueueHeld(action: String, fields: [String: String],
+                     scope: String) -> PhoneActionResult {
+        guard let record else {
+            return PhoneActionResult(ok: false, detail: "no longer paired")
+        }
+        PhoneAnalytics.shared.notePress()
+        let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
+        if let refused = refusedAsTwice(action: action, scope: scopeKey, fields: fields) {
+            return refused
+        }
+        let away = knowsItIsAway
+        let pass = !away || RemoteAuth.shared.hasPass
+        let receipt = writeDown(action: action, scope: scopeKey, fields: fields,
+                                atTap: snapshot, pairingToken: record.token,
+                                authorised: away && pass)
+        guard pass else {
+            receipts.gaveUp(receipt.id, why: ReceiptLedger.faceNeededLine)
+            return PhoneActionResult(ok: false, detail: ReceiptLedger.faceNeededLine)
+        }
+        kickSender()
+        return PhoneActionResult(ok: true, detail: "")
+    }
+
+    /// Same subject, same verb, **same payload**: a double-tap. A different
+    /// press on the same subject queues behind the first.
+    private func refusedAsTwice(action: String, scope: String,
+                                fields: [String: String]) -> PhoneActionResult? {
+        guard ReceiptLedger.duplicate(action: action, scope: scope,
+                                      fields: fields, in: receipts.receipts) else { return nil }
+        return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
+    }
+
+    /// The queue's record of one press, judged against the picture it was
+    /// made on.
+    @discardableResult
+    private func writeDown(action: String, scope scopeKey: String, fields: [String: String],
+                           atTap: Snapshot, pairingToken: String,
+                           authorised: Bool) -> Receipt {
         var effect = ReceiptLedger.effect(for: action, fields: fields,
                                           scope: scopeKey)
         // A reply on a waiting row takes the answer hold: judged by the row
@@ -1676,12 +1723,10 @@ final class PhoneClient: ObservableObject {
                 .contains { $0.sessionId == sid }
             if !live { effect = .rowGoneAnywhere(sessionId: sid) }
         }
-        receipts.enqueue(action: action, scope: scopeKey, fields: fields,
-                         effect: effect,
-                         pairingToken: record.token,
-                         authorised: knowsItIsAway)
-        kickSender()
-        return PhoneActionResult(ok: true, detail: "")
+        return receipts.enqueue(action: action, scope: scopeKey, fields: fields,
+                                effect: effect,
+                                pairingToken: pairingToken,
+                                authorised: authorised)
     }
 
     /// The word a scope's pressed control wears — `QUEUED`, `SENDING…`,

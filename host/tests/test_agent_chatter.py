@@ -326,8 +326,8 @@ def test_the_captions_that_are_facts_survive():
     # The queue's own mark while the press is in play; the literal only
     # once the Mac accepted the Delete and the card is on its way out.
     card = _read(PHONE_DIR / "CardDetailView.swift")
-    assert 'if pressed == .delete { return mark }' in card
-    assert 'if settlingHere { return "SENDING…" }' in card
+    assert 'spoken: "Deleting this card"' in card
+    assert 'words: "Removing"' in _read(PHONE_DIR / "CardBarRule.swift")
     assert "Text(PhoneClient.cardLeavingLine)" in _read(PHONE_DIR / "BoardView.swift")
     assert ("ReconnectBar(sentence: sentence, link: link, phase: phase,\n"
             "                             onRetry: onRetry)") in _read(PHONE_DIR / "BrandBar.swift")

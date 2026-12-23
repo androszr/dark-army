@@ -47,14 +47,21 @@ final class RemoteAuth {
     /// counter would guard a case that cannot lock.
     private(set) var prompting = false
 
-    /// Whether a remote write may proceed. Prompts when the grace has
-    /// lapsed; a refusal or an unavailable authenticator fails closed.
-    func authorize(reason: String = "Confirm it's you to act on your Mac from away") async -> Bool {
+    /// Whether a write may go without asking: `authorize()`'s own two early
+    /// answers. It never prompts.
+    var hasPass: Bool {
         if sessionGranted { return true }
         if let last = lastSuccess,
            Date().timeIntervalSince(last) < Self.graceSeconds {
             return true
         }
+        return false
+    }
+
+    /// Whether a remote write may proceed. Prompts when the grace has
+    /// lapsed; a refusal or an unavailable authenticator fails closed.
+    func authorize(reason: String = "Confirm it's you to act on your Mac from away") async -> Bool {
+        if hasPass { return true }
         let context = LAContext()
         var check: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication,

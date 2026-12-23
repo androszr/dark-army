@@ -58,10 +58,45 @@ TABS_DRAWINGS = {
     "confirm": ("agents-confirmations",),
 }
 
+#: The same for `CardPicturesTests`, step 5's card screen.
+CARD_DRAWINGS = {
+    "summary": ("board-card-summary", "board-card-bar"),
+    "idea": ("board-card-bar-menus",),
+    "running": ("board-card-running",),
+    "decision": ("board-card-decision", "board-card-messages"),
+    "check": ("board-card-check", "agents-outcome-card"),
+    "ended": ("board-card-ended",),
+    "merge": ("board-card-merge",),
+    "merge-stop": ("board-card-merge-stop",),
+    "scout": ("board-card-scout",),
+    "plan": ("board-card-plan",),
+    "plan-reader": ("board-plan-reader",),
+    "work": ("agents-work-record",),
+    "files": ("agents-work-record", "agents-work-file"),
+    "details": (),
+    "edit": ("board-card-edit",),
+    "conflict": ("board-card-conflict",),
+    "confirm": ("agents-confirmations",),
+    "decision-long": ("board-card-decision",),
+    "parked": ("board-card-decision",),
+    "open-agent": ("board-card-decision",),
+    "answer-own": ("board-card-decision",),
+    "holding": ("board-card-bar",),
+    "refused": ("board-card-bar",),
+    "in-line": ("board-card-bar",),
+    "starting": ("board-card-bar",),
+    "check-result": ("board-card-check",),
+    "failed": ("board-card-check",),
+    "not-quite": ("agents-outcome-card",),
+    "merged": ("board-card-merge",),
+    "live": ("board-card-merge",),
+}
+
 #: test class -> its shots and the index's heading.
 TESTS = {
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
+    "CardPicturesTests": (CARD_DRAWINGS, "A card, its state first, step 5"),
 }
 
 #: variant -> the drawing of the whole look it stands beside.
