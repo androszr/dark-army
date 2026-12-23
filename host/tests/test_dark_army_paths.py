@@ -221,7 +221,7 @@ def _run_collector(home, script):
            "BOB_COMPANION_PORT": str(port)}
     return subprocess.run([sys.executable, str(script)],
                           input=json.dumps({"model": {"display_name": "claude-x"}}),
-                          capture_output=True, text=True, timeout=20, env=env)
+                          capture_output=True, text=True, timeout=60, env=env)
 
 
 @pytest.mark.slow

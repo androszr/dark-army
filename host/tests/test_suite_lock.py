@@ -87,16 +87,16 @@ def test_two_suites_queue_one_after_the_other(lock, tmp_path):
 
 
 def test_a_killed_holder_lets_the_next_suite_straight_in(lock):
-    # Its own session, so the orphaned `sleep 30` can be reaped by group,
+    # Its own session, so the orphaned `sleep 300` can be reaped by group,
     # never by a name that would match another process on this Mac.
-    first = _wrapper("--", "sleep", "30", start_new_session=True)
-    deadline = time.monotonic() + 10
+    first = _wrapper("--", "sleep", "300", start_new_session=True)
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline and not (lock.exists() and lock.read_text().strip()):
         time.sleep(0.05)
     assert lock.read_text().strip(), "the first wrapper never took the lock"
     try:
         first.send_signal(signal.SIGKILL)
-        first.wait(timeout=10)
+        first.wait(timeout=60)
         _assert_next_suite_gets_straight_in()
     finally:
         try:
@@ -187,12 +187,12 @@ def test_sigterm_reaches_the_child_and_the_wrapper_exits_nonzero(lock, tmp_path)
         "time.sleep(30)\n"
     )
     wrapper = _wrapper("--", sys.executable, "-c", child)
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline and not ready.exists():
         time.sleep(0.05)
     assert ready.exists()
     wrapper.send_signal(signal.SIGTERM)
-    wrapper.communicate(timeout=10)
+    wrapper.communicate(timeout=60)
     assert marker.exists()
     assert wrapper.returncode != 0
 

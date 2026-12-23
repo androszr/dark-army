@@ -292,7 +292,8 @@ parking rungs and not as one of them, raises no card and writes `idle`
 report with a summary are untouched. Claude only; `test_quiet_finish.py`.
 
 A `tab_gone` row says "tab gone" and draws the same `# work done` block
-(`WorkReport`, `test_work_report_parse.py`; *A Grok turn outlives its tab*).
+(`WorkReport`, `test_work_report_parse.py`; *A Grok turn outlives its tab*). The
+`work` card (`WorkInHand`, `test_work_in_hand_swift.py`): `docs/comm-composer.md`, *Work in hand*.
 
 **At most one item per row and one per card, and a card bound to a session
 is one subject with it** (`Inbox.oneEntryPerSubject`, the phone's twin: after
@@ -926,6 +927,9 @@ Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
 Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
+A picture the person sent is drawn above their words and opens large over the
+panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
+down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.
 Copy (hover row, code header), earlier messages at the top, day dividers,
 selecting across messages: *Reading and history* there; event
 `comm_copy_pressed {surface, what}`.

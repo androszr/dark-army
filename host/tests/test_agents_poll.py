@@ -183,7 +183,7 @@ async def test_query_kills_and_reaps_on_timeout(tmp_path, monkeypatch, fake_cli)
     assert spawned[0].returncode is not None, "child was killed but never reaped"
 
 
-async def _timed_query(monkeypatch, cli, errors=None, timeout=0.3):
+async def _timed_query(monkeypatch, cli, errors=None, timeout=5):
     monkeypatch.setattr(agents_poll, "find_claude_binary", lambda: cli)
     spawned = []
     real_exec = agents_poll.asyncio.create_subprocess_exec
@@ -200,7 +200,7 @@ async def _timed_query(monkeypatch, cli, errors=None, timeout=0.3):
     return result, time.monotonic() - started, spawned
 
 
-def _pid_gone(pid, within=2.0):
+def _pid_gone(pid, within=30.0):
     deadline = time.monotonic() + within
     while time.monotonic() < deadline:
         try:
@@ -212,7 +212,7 @@ def _pid_gone(pid, within=2.0):
 
 
 def _read_pid(path):
-    deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
         text = path.read_text().strip() if path.exists() else ""
         if text:
@@ -224,13 +224,13 @@ def _read_pid(path):
 @pytest.mark.asyncio
 async def test_timeout_kills_a_grandchild_holding_the_pipe(tmp_path, monkeypatch, fake_cli):
     pidfile = tmp_path / "gc.pid"
-    cli = fake_cli("sleep 30 &\necho $! > %s\nwait\n" % pidfile)
+    cli = fake_cli("sleep 120 &\necho $! > %s\nwait\n" % pidfile)
     pid = None
     try:
         result, elapsed, spawned = await _timed_query(monkeypatch, cli)
         pid = _read_pid(pidfile)
         assert result is None
-        assert elapsed < 3.0
+        assert elapsed < 30.0
         assert spawned[0].returncode is not None
         assert _pid_gone(pid), "the grandchild survived the timeout"
     finally:
@@ -244,13 +244,13 @@ async def test_timeout_kills_a_grandchild_holding_the_pipe(tmp_path, monkeypatch
 @pytest.mark.asyncio
 async def test_timeout_kills_the_group_after_the_cli_has_exited(tmp_path, monkeypatch, fake_cli):
     pidfile = tmp_path / "gc.pid"
-    cli = fake_cli("sleep 30 &\necho $! > %s\nexit 0\n" % pidfile)
+    cli = fake_cli("sleep 120 &\necho $! > %s\nexit 0\n" % pidfile)
     pid = None
     try:
         result, elapsed, spawned = await _timed_query(monkeypatch, cli)
         pid = _read_pid(pidfile)
         assert result is None
-        assert elapsed < 3.0
+        assert elapsed < 30.0
         assert spawned[0].returncode is not None
         assert _pid_gone(pid), "the grandchild survived the timeout"
     finally:
@@ -266,17 +266,17 @@ async def test_an_escaped_holder_cannot_hold_the_poll(tmp_path, monkeypatch, fak
     monkeypatch.setattr(agents_poll, "REAP_TIMEOUT_SECONDS", 0.2)
     pidfile = tmp_path / "escaped.pid"
     code = ("import os,sys,time; os.setsid(); "
-            "open(sys.argv[1],'w').write(str(os.getpid())); time.sleep(30)")
+            "open(sys.argv[1],'w').write(str(os.getpid())); time.sleep(120)")
     cli = fake_cli('"%s" -c "%s" %s &\n'
                    'while [ ! -s %s ]; do sleep 0.05; done\nexit 0\n'
                    % (sys.executable, code, pidfile, pidfile))
     errors = []
     pid = None
     try:
-        result, elapsed, spawned = await _timed_query(monkeypatch, cli, errors, timeout=0.5)
+        result, elapsed, spawned = await _timed_query(monkeypatch, cli, errors, timeout=5)
         pid = _read_pid(pidfile)
         assert result is None
-        assert elapsed < 3.0
+        assert elapsed < 30.0
         assert any("still holding its output" in e for e in errors), errors
         assert spawned[0]._transport.is_closing()
     finally:

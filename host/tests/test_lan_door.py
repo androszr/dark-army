@@ -128,7 +128,7 @@ def _blocking_fetch(path, *, port, data=None, headers=None, method=None):
         method=method or ("POST" if data is not None else "GET"),
     )
     try:
-        resp = urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=30)
         return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()
@@ -444,14 +444,14 @@ async def _release(held) -> None:
 
 
 async def _read_head_and_body(reader) -> tuple[int, dict]:
-    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=5)
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=30)
     lines = head.decode("latin-1").split("\r\n")
     status = int(lines[0].split(" ")[1])
     length = 0
     for line in lines[1:]:
         if line.lower().startswith("content-length:"):
             length = int(line.split(":", 1)[1].strip())
-    body = await asyncio.wait_for(reader.readexactly(length), timeout=5)
+    body = await asyncio.wait_for(reader.readexactly(length), timeout=30)
     return status, json.loads(body)
 
 

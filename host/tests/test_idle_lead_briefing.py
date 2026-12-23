@@ -9,12 +9,15 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from dark_army_daemon import chief
+from dark_army_daemon import board, chief
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
 
 CHARLIE = {"tab": "main", "session_id": "lead-c", "label": "Charlie"}
 DELTA = {"tab": "t2", "session_id": "lead-d", "label": "Delta"}
+OPEN = {"name": "dark-army", "root": "/p/dark-army"}
+P = {"name": "p", "root": "/p/p"}
+CLOSED = {"name": "shut", "root": "/p/shut"}
 
 
 # --- pure policy -------------------------------------------------------------
@@ -59,7 +62,8 @@ def test_due_spells_backdates_with_a_positive_hint_and_never_mutates():
 
 def _prep(cid, priority=0, **kw):
     return {"id": cid, "title": f"Idea {cid}", "column_name": "prep",
-            "project": "dark-army", "plan_path": "", "kind": "",
+            "project": "dark-army", "root": OPEN["root"],
+            "plan_path": "", "kind": "",
             "link_state": "", "priority": priority, **kw}
 
 
@@ -128,7 +132,28 @@ def test_the_marks_rank_last_and_survive_a_crowded_briefing():
 # --- through the Chief Agent's pass --------------------------------------------
 
 
-def _wire(d, monkeypatch, cards, ready=("lead-c", "lead-d")):
+def _queued(cid, project=OPEN):
+    return {"id": cid, "title": f"Waits {cid}", "column_name": "backlog",
+            "project": project["name"], "root": project["root"],
+            "session_id": "", "queue_state": "queued"}
+
+
+def _full(project=OPEN, short=0):
+    return [_queued(f"q-{project['name']}-{i}", project)
+            for i in range(board.MAX_QUEUED_PER_PROJECT - short)]
+
+
+def _board(cards, projects=(OPEN, P)):
+    return {"cards": cards, "projects": [dict(p) for p in projects]}
+
+
+def _idle_lines(pushed):
+    return [ln for t in pushed for ln in t.splitlines()
+            if ln.startswith(chief.IDLE_LEAD_MARK)]
+
+
+def _wire(d, monkeypatch, cards, ready=("lead-c", "lead-d"),
+          projects=(OPEN, P)):
     monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
     monkeypatch.setattr(d, "_is_chief_session", lambda sid: sid == "bob")
     monkeypatch.setattr(d, "_mission_session_ids",
@@ -160,7 +185,7 @@ def _wire(d, monkeypatch, cards, ready=("lead-c", "lead-d")):
                  "_forget_session"):
         forbidden[name] = MagicMock()
         monkeypatch.setattr(d, name, forbidden[name], raising=False)
-    d._board_state = {"cards": cards}
+    d._board_state = _board(cards, projects)
     d._agents_snapshot_cache = {"waiting": []}
     return ready_set, pools, events, pushed, forbidden
 
@@ -212,8 +237,8 @@ async def test_no_line_without_unplanned_prep_and_one_when_it_appears(
         d, monkeypatch, [_prep("p1", plan_path="plans/x.md")])
     await _run(d, 1000.0, 1030.0, 1700.0, 2400.0)
     assert pushed == [] and events == []
-    d._board_state = {"cards": [_prep("p1", plan_path="plans/x.md"),
-                                _prep("p9", title="Fresh idea")]}
+    d._board_state = _board([_prep("p1", plan_path="plans/x.md"),
+                             _prep("p9", title="Fresh idea")])
     await _run(d, 2430.0, 3100.0, 2430.0 + chief.RIDE_SECONDS)
     assert sum("Idle Leads" in t for t in pushed) == 1
     await _run(d, 6700.0)
@@ -225,7 +250,8 @@ async def test_a_lead_looking_after_a_stuck_card_is_not_named_but_a_queued_one_i
         daemon, monkeypatch):
     d, _ = daemon
     queued_card = {"id": "k1", "title": "Waits", "column_name": "backlog",
-                   "project": "p", "session_id": "", "queue_state": "queued"}
+                   "project": "p", "root": P["root"], "session_id": "",
+                   "queue_state": "queued"}
     stuck = {"id": "k2", "title": "Stuck", "column_name": "in_progress",
              "project": "p", "session_id": "card-s"}
     _, _, _, pushed, _ = _wire(d, monkeypatch, [_prep("p1"), queued_card, stuck])
@@ -266,7 +292,7 @@ async def test_a_pending_clear_a_queued_line_or_a_delegation_keeps_a_tab_out(
 async def test_a_queue_shows_in_the_line_and_the_event(daemon, monkeypatch):
     d, _ = daemon
     queued = {"id": "k1", "title": "Waits", "column_name": "backlog",
-              "project": "p", "queue_state": "queued"}
+              "project": "p", "root": P["root"], "queue_state": "queued"}
     _, _, events, pushed, _ = _wire(d, monkeypatch, [_prep("p1"), queued])
     await _run(d, 1000.0, 1030.0, 1700.0, 1700.0 + chief.RIDE_SECONDS)
     assert "1 cards wait in the run queue" in "\n".join(pushed) or \
@@ -289,7 +315,7 @@ async def test_no_chief_gathers_nothing(daemon, monkeypatch):
 async def test_idle_types_nothing(daemon, monkeypatch):
     d, _ = daemon
     queued = {"id": "k1", "title": "Waits", "column_name": "backlog",
-              "project": "p", "queue_state": "queued"}
+              "project": "p", "root": P["root"], "queue_state": "queued"}
     cards = [_prep("p1"), queued]
     _, _, _, pushed, forbidden = _wire(d, monkeypatch, cards)
     before = [dict(c) for c in cards]
@@ -299,3 +325,149 @@ async def test_idle_types_nothing(daemon, monkeypatch):
     for name, mock in forbidden.items():
         assert not mock.called, name
     assert d._board_state["cards"] == before
+
+
+# --- only open projects, never while a queue is full (22 Dec 2026) -----------
+
+
+def test_in_open_projects_keeps_only_cards_of_the_listed_roots():
+    cards = [_prep("a"), _prep("b", root=CLOSED["root"]), _prep("c", root="")]
+    assert chief.in_open_projects(cards, [OPEN, {"name": "x", "root": ""}]) \
+        == [cards[0]]
+    assert chief.in_open_projects(cards, []) == []
+    assert chief.in_open_projects(cards, None) == []
+    assert chief.in_open_projects([], [OPEN]) == []
+    assert chief.in_open_projects(None, [OPEN]) == []
+
+
+def test_queue_full_counts_by_name_for_listed_projects_only():
+    limit = board.MAX_QUEUED_PER_PROJECT
+    assert chief.queue_full(_full(), [P, OPEN], limit)
+    assert not chief.queue_full(_full(short=1), [OPEN], limit)
+    assert not chief.queue_full(_full(CLOSED), [OPEN], limit)
+    assert not chief.queue_full(_full(), [], limit)
+    assert not chief.queue_full([], None, limit)
+
+
+FIRST = (1000.0, 1030.0, 1700.0, 1700.0 + chief.RIDE_SECONDS)
+
+
+@pytest.mark.asyncio
+async def test_a_closed_projects_higher_idea_is_never_named(
+        daemon, monkeypatch):
+    d, _ = daemon
+    cards = [_prep("shut1", 90, project="shut", root=CLOSED["root"]),
+             _prep("open1", 1)]
+    before = [dict(c) for c in cards]
+    _, _, events, pushed, _ = _wire(d, monkeypatch, cards)
+    await _run(d, *FIRST)
+    [line] = _idle_lines(pushed)
+    assert "Idea open1" in line and "shut1" not in line
+    assert events[0][1]["cards"] == 1
+    assert d._board_state["cards"] == before
+
+
+@pytest.mark.asyncio
+async def test_only_closed_ideas_say_nothing_until_the_project_opens(
+        daemon, monkeypatch):
+    d, _ = daemon
+    cards = [_prep("shut1", project="shut", root=CLOSED["root"])]
+    _, _, events, pushed, _ = _wire(d, monkeypatch, cards)
+    await _run(d, *FIRST)
+    assert _idle_lines(pushed) == [] and events == []
+    d._board_state = _board(cards, (OPEN, CLOSED))
+    await _run(d, 6000.0, 6000.0 + chief.RIDE_SECONDS)
+    assert "Idea shut1" in _idle_lines(pushed)[0]
+    assert [e for e, _ in events] == ["lead_idle_noted"]
+
+
+@pytest.mark.asyncio
+async def test_a_closed_projects_queued_cards_are_not_counted(
+        daemon, monkeypatch):
+    d, _ = daemon
+    cards = [_prep("p1"), _queued("k1", CLOSED), _queued("k2", CLOSED)]
+    _, _, events, pushed, _ = _wire(d, monkeypatch, cards)
+    await _run(d, *FIRST)
+    [line] = _idle_lines(pushed)
+    assert "Idea p1" in line and "run queue" not in line
+    assert events[0][1]["queue_full"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_full_queue_silences_every_project_and_uses_up_nothing(
+        daemon, monkeypatch):
+    d, _ = daemon
+    cards = [_prep("p1", project="p", root=P["root"])] + _full()
+    _, _, events, pushed, _ = _wire(d, monkeypatch, cards)
+    await _run(d, *FIRST)
+    assert _idle_lines(pushed) == [] and events == []
+    spells = d._chief_state()["idle_leads"]
+    assert spells and not any(s["told"] for s in spells.values())
+    # A place opens with the Leads still idle: one line, once.
+    d._board_state = _board(cards[:-1])
+    await _run(d, 6000.0, 6000.0 + chief.RIDE_SECONDS, 20000.0, 30000.0)
+    [line] = _idle_lines(pushed)
+    assert "Idea p1" in line
+    assert [e for e, _ in events] == ["lead_idle_noted"]
+
+
+@pytest.mark.asyncio
+async def test_one_under_the_limit_and_a_closed_full_queue_do_not_silence(
+        daemon, monkeypatch):
+    d, _ = daemon
+    cards = [_prep("p1")] + _full(short=1) + _full(CLOSED)
+    _, _, events, pushed, _ = _wire(d, monkeypatch, cards)
+    await _run(d, *FIRST)
+    assert "Idea p1" in _idle_lines(pushed)[0]
+    assert len(events) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_undelivered_line_is_taken_back_when_the_queue_fills(
+        daemon, monkeypatch):
+    d, _ = daemon
+    cards = [_prep("p1")]
+    _, _, events, pushed, _ = _wire(d, monkeypatch, cards)
+    await _run(d, 1000.0, 1030.0, 1700.0)
+    state = d._chief_state()
+    assert any(ln.startswith(chief.IDLE_LEAD_MARK) for ln in state["lines"])
+    other = "\uff0b Another line that stays"
+    d._chief_gather(state, [other], 1700.0)
+    d._board_state = _board(cards + _full())
+    await _run(d, 1730.0)
+    assert other in state["lines"] or any(other in t for t in pushed)
+    await _run(d, 1700.0 + 2 * chief.RIDE_SECONDS)
+    assert _idle_lines(pushed) == []
+    assert any(other in t for t in pushed)
+    d._board_state = _board(cards)
+    await _run(d, 20000.0, 20000.0 + chief.RIDE_SECONDS, 40000.0)
+    assert len(_idle_lines(pushed)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_line_naming_a_card_of_a_project_since_closed_is_taken_back(
+        daemon, monkeypatch):
+    d, _ = daemon
+    cards = [_prep("gone", 9),
+             _prep("kept", 1, project="p", root=P["root"])]
+    _, _, _, pushed, _ = _wire(d, monkeypatch, cards)
+    await _run(d, 1000.0, 1030.0, 1700.0)
+    assert pushed == []
+    d._board_state = _board(cards, (P,))
+    await _run(d, 1730.0, 1700.0 + 2 * chief.RIDE_SECONDS, 20000.0)
+    assert not any("Idea gone" in t for t in pushed)
+    [line] = _idle_lines(pushed)
+    assert "Idea kept" in line
+
+
+@pytest.mark.asyncio
+async def test_no_published_projects_means_no_line(daemon, monkeypatch):
+    d, _ = daemon
+    _, _, events, pushed, _ = _wire(d, monkeypatch, [_prep("p1")])
+    d._board_state = {"cards": [_prep("p1")]}
+    await _run(d, *FIRST)
+    assert _idle_lines(pushed) == [] and events == []
+    assert d._chief_state()["idle_leads"]
+    d._board_state = _board([_prep("p1")])
+    await _run(d, 6000.0, 6000.0 + chief.RIDE_SECONDS)
+    assert len(_idle_lines(pushed)) == 1

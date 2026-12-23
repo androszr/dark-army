@@ -53,7 +53,28 @@ enum CommImageRefs {
         var out = text
         // Highest first, so `[image-1]` never eats the front of `[image-12]`.
         for (number, path) in held.sorted(by: { (Int($0.key) ?? 0) > (Int($1.key) ?? 0) }) {
-            out = out.replacingOccurrences(of: label(Int(number) ?? 0), with: path)
+            out = replacing(label(Int(number) ?? 0), with: path, in: out)
+        }
+        return out
+    }
+
+    /// Each `token` in `text` given back as `path`, with a space between it
+    /// and any neighbour that is not white space: a word typed straight after
+    /// a picture never becomes part of its file name.
+    private static func replacing(_ token: String, with path: String, in text: String) -> String {
+        var out = text
+        var from = out.startIndex
+        while let hit = out.range(of: token, range: from..<out.endIndex) {
+            var piece = path
+            if hit.lowerBound > out.startIndex, !out[out.index(before: hit.lowerBound)].isWhitespace {
+                piece = " " + piece
+            }
+            if hit.upperBound < out.endIndex, !out[hit.upperBound].isWhitespace {
+                piece += " "
+            }
+            let offset = out.distance(from: out.startIndex, to: hit.lowerBound) + piece.count
+            out.replaceSubrange(hit, with: piece)
+            from = out.index(out.startIndex, offsetBy: offset)
         }
         return out
     }

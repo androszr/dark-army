@@ -14,6 +14,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -815,7 +816,7 @@ def test_implement_reads_the_plan_where_it_lives():
 
 
 def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
-    for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
+    for path in (IMPLEMENTER, VERIFIER, IMPLEMENT, REPO / "CLAUDE.md"):
         text = _flat(path)
         assert ".venv/bin/pytest -q -n 8 -p no:cacheprovider" in text, path
         assert "tools/suite_lock.py" in text, f"{path}: the suite lock is not named"
@@ -825,6 +826,16 @@ def test_the_full_suite_runs_across_workers_everywhere_it_is_named():
     assert "timeout = 300" in ini and "-n" not in ini.split("timeout")[-1]
     dev = (REPO / "host/requirements-dev.txt").read_text(encoding="utf-8")
     assert "pytest-xdist" in dev and "pytest-timeout" in dev
+
+
+@pytest.mark.parametrize("name", ["CLAUDE.md", "AGENTS.md", "GEMINI.md"])
+def test_no_root_file_shows_the_whole_host_suite_in_one_process(name):
+    """A review reads these for its commands; a whole run shown without
+    workers is a fifteen-minute run somebody copies."""
+    slow = [line for line in (REPO / name).read_text(encoding="utf-8").splitlines()
+            if re.search(r"pytest\s+-q", line)
+            and "tests/" not in line and "-n 8" not in line]
+    assert not slow, slow
 
 
 # The agents check a panel change with the debug build plus the panel's own

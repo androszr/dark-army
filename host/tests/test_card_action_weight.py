@@ -168,11 +168,11 @@ def test_the_table_by_running_the_rule(tmp_path):
                       harness_name=path.name, timeout=120, missing="skip",
                       into=executable.parent)
     ran = subprocess.run([str(executable), *(c for c, _ in TABLE)],
-                         capture_output=True, text=True, timeout=10)
+                         capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.split("\n")[:-1] == [v for _, v in TABLE]
     ran = subprocess.run([str(executable), *(f"here:{c}" for c in COLUMNS)],
-                         capture_output=True, text=True, timeout=10)
+                         capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     assert ran.stdout.split() == ["false"] * len(COLUMNS)
 

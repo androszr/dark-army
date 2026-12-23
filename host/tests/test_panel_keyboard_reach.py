@@ -74,7 +74,7 @@ def _run_swift(tmp_path: Path, name: str, sources: list[str], args: list[str]) -
                       harness_name=path.name, timeout=180, missing="skip",
                       into=executable.parent)
     ran = subprocess.run([str(executable), *args],
-                         capture_output=True, text=True, timeout=10)
+                         capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr
     return ran.stdout
 

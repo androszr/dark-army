@@ -64,8 +64,12 @@ cd panel && swift build -c release
 cd ../host && .venv/bin/python -m dark_army_menubar
 ```
 
-Tests: `cd host && .venv/bin/pytest -q` (the whole suite across eight workers, through the suite lock:
-`cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider`) and `cd panel && swift test`.
+Tests, each suite whole, once, on finished code:
+
+```bash
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
+cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'
+```
 
 ## How it works
 

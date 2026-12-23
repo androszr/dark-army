@@ -81,7 +81,7 @@ central 60%.
 ## Testing
 
 ```bash
-cd host && .venv/bin/pytest -q
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
 ```
 
 There is no separate art test suite. Judge art by rendering it at true size on

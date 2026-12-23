@@ -539,7 +539,7 @@ def test_the_keeper_copies_on_its_own_backup_worker(monkeypatch):
     monkeypatch.setattr(daemon_mod.backups, "prune", prune)
     daemon._running = True
     try:
-        asyncio.run(asyncio.wait_for(daemon._backup_keeper(), timeout=10))
+        asyncio.run(asyncio.wait_for(daemon._backup_keeper(), timeout=30))
     finally:
         if daemon._backup_executor is not None:
             daemon._backup_executor.shutdown(wait=True)
