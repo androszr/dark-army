@@ -1848,6 +1848,19 @@ class ApiServer:
                 status, ctype, body = self._access_log_report_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/board-source" and request.method == "GET":
+                # Where the board is kept (offsite.py): this Mac's panel's
+                # business only. Desk token only; never the URL.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                report = {}
+                if hasattr(self._daemon, "board_source_status"):
+                    report = self._daemon.board_source_status()
+                await self._respond(writer, 200, "application/json",
+                                    json.dumps(report).encode())
+                return
             if request.path == "/api/scratch-space" and request.method == "GET":
                 # Token-gated although a read, as `/api/access-log`: how much
                 # room the agents' temporary folders take is this Mac's own
@@ -2080,6 +2093,11 @@ class ApiServer:
                 return
             # Free temporary-folder space is awaited because the amount freed
             # is the news the presser needs.
+            source = self._board_source_request(request)
+            if source is not None:
+                status, ctype, body = await self._board_source_action(source)
+                await self._respond(writer, status, ctype, body)
+                return
             scratch_action = self._scratch_request(request)
             if scratch_action is not None:
                 status, ctype, body = await self._scratch_action(scratch_action)
@@ -3339,6 +3357,31 @@ class ApiServer:
         ok, detail = self._daemon.request_rebuild()
         body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
         return (200 if ok else 409), "application/json", body
+
+    #: Where the board is kept: the first-run checklist's and Settings'
+    #: Local/Remote choice (offsite.py). Desk token only; on neither
+    #: `LAN_ACTIONS` nor `REMOTE_ACTIONS`, so no phone and no agent.
+    BOARD_SOURCE_ACTIONS = ("board_source_set",)
+
+    def _board_source_request(self, request: _Request):
+        """``(source, database_url)`` for an authorised `board_source_set`
+        POST, else None."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") not in self.BOARD_SOURCE_ACTIONS:
+            return None
+        return (str(payload.get("source") or ""),
+                str(payload.get("database_url") or "")[:2048])
+
+    async def _board_source_action(self, choice):
+        if not hasattr(self._daemon, "set_board_source"):
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, words = await self._daemon.set_board_source(*choice)
+        body = {"ok": bool(ok), "detail": words or ""}
+        return (200 if ok else 409), "application/json", json.dumps(body).encode()
 
     #: The one temporary-folder verb: Settings' Free. Desk token only; on
     #: neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`, so no phone and no agent.

@@ -53,62 +53,10 @@ final class BoardSearchTests: XCTestCase {
         XCTAssertTrue(BoardSearch.placeholder.contains("summary"))
         XCTAssertTrue(BoardSearch.placeholder.contains("project"))
     }
-
-    // MARK: the line's NEEDS YOU and ATTENTION marks (`PhoneCardLine.marks`)
-
-    private func lineCard(_ fields: [String: Any]) -> BoardCard {
-        var json: [String: Any] = ["id": "c1", "column_name": "backlog"]
-        for (key, value) in fields { json[key] = value }
-        let data = try! JSONSerialization.data(withJSONObject: json)
-        return try! JSONDecoder().decode(BoardCard.self, from: data)
-    }
-
-
-    func testNeedsYouLeadsTheInProgressMarks() {
-        let working = lineCard(["link_state": "live", "column_name": "in_progress"])
-        XCTAssertEqual(PhoneCardLine.marks(working, bucket: "waiting"), ["NEEDS YOU"])
-        let check = lineCard(["link_state": "live", "column_name": "in_progress",
-                              "manual_check_due": true])
-        XCTAssertEqual(PhoneCardLine.marks(check, bucket: "waiting"),
-                       ["MANUAL CHECK", "NEEDS YOU"])
-        let done = lineCard(["column_name": "done", "link_state": "live",
-                             "closed_by": "s1"])
-        // The view hands a Done card an empty bucket (`sessionBucket`).
-        XCTAssertEqual(PhoneCardLine.marks(done, bucket: ""), ["REVIEW"])
-        // The change-risk word sits right after REVIEW, a label only.
-        let risky = lineCard(["column_name": "done", "link_state": "live",
-                              "closed_by": "s1", "change_risk": "sensitive"])
-        XCTAssertEqual(PhoneCardLine.marks(risky, bucket: ""),
-                       ["REVIEW", "SENSITIVE"])
-        let unknown = lineCard(["column_name": "done", "link_state": "live",
-                                "closed_by": "s1", "change_risk": "fourth"])
-        XCTAssertEqual(PhoneCardLine.marks(unknown, bucket: ""), ["REVIEW"])
-    }
-
-    func testARunningGoalAndItsMergingCardReadAutopilot() {
-        let goal = lineCard(["column_name": "in_progress", "link_state": "live",
-                             "kind": "goal", "goal_on": true])
-        XCTAssertEqual(PhoneCardLine.marks(goal, bucket: "sleeping"), ["AUTOPILOT"])
-        XCTAssertEqual(PhoneCardLine.marks(goal, bucket: "running"), ["WORKING"])
-        let merging = lineCard(["column_name": "done", "closed_by": "s1",
-                                "goal_merging": true])
-        XCTAssertEqual(PhoneCardLine.marks(merging, bucket: ""), ["AUTOPILOT"])
-    }
-
-    func testAttentionFollowsTheMacsBit() {
-        let card = lineCard(["column_name": "in_progress",
-                             "run_health": ["attention": true]])
-        XCTAssertEqual(PhoneCardLine.marks(card, attention: true), ["ATTENTION"])
-        XCTAssertEqual(PhoneCardLine.marks(card), [])
-        XCTAssertEqual(PhoneCardLine.marks(card, bucket: "running", attention: true),
-                       ["ATTENTION", "WORKING"])
-    }
 }
 
 /// The Board tab scrolls without stalling: the state answer is read off the
-/// main actor in one parse, and a poll that did not move a card redraws no
-/// tile. See `StateFrame` (Models.swift), `BoardView.projectCards(in:)` and
-/// `extension PhoneBoardCard: Equatable`.
+/// main actor in one parse. See `StateFrame` (Models.swift).
 final class BoardScrollTests: XCTestCase {
     private func card(_ id: String, column: String = "backlog",
                       extra: String = "") -> String {
@@ -182,172 +130,36 @@ final class BoardScrollTests: XCTestCase {
         XCTAssertEqual(frame.snapshot?.board.cards.map(\.id), ["a"])
     }
 
-    // MARK: a poll that moved no card redraws no tile
-
-    func testAnAgentsOnlyPollLeavesEveryTileEqual() throws {
-        let cards = (0..<180).map { card("c\($0)", column: $0 % 2 == 0 ? "backlog" : "prep") }
-        let before = try JSONDecoder().decode(Snapshot.self, from: state(cards: cards))
-        // The next poll: a fresh parse of the same board, one agent more.
-        let after = try JSONDecoder().decode(Snapshot.self, from: state(
-            cards: cards,
-            agents: #"[{"session_id": "s1", "project": "dark-army"}]"#))
-        XCTAssertEqual(before.board.cards, after.board.cards)
-        for (old, new) in zip(before.board.cards, after.board.cards) {
-            XCTAssertEqual(PhoneBoardCard(card: old), PhoneBoardCard(card: new))
-        }
-    }
-
-    func testACarriedBoardIsTheSameBoard() throws {
-        let held = try JSONDecoder().decode(Snapshot.self,
-                                            from: state(cards: [card("a"), card("b")]))
-        var delta = try JSONDecoder().decode(Snapshot.self, from: Data("""
-        {"generated_at": 101, "state_digest": "d3", "sections_unchanged": ["board"]}
-        """.utf8))
-        XCTAssertTrue(delta.carry("board", from: held))
-        XCTAssertEqual(delta.board.cards, held.board.cards)
-    }
-
-    func testEveryDrawnInputStillRedrawsItsTile() throws {
-        let base = try JSONDecoder().decode(BoardCard.self, from: Data(card("a").utf8))
-        let tile = PhoneBoardCard(card: base)
-        var moved = base
-        moved.title = "Renamed"
-        XCTAssertNotEqual(tile, PhoneBoardCard(card: moved))
-        moved = base
-        moved.linkState = "dispatching"
-        XCTAssertNotEqual(tile, PhoneBoardCard(card: moved))
-        moved = base
-        moved.revision += 1
-        XCTAssertNotEqual(tile, PhoneBoardCard(card: moved))
-        XCTAssertNotEqual(tile, PhoneBoardCard(card: base, notice: "gave up"))
-        XCTAssertNotEqual(tile, PhoneBoardCard(card: base, leaving: true))
-        XCTAssertNotEqual(tile, PhoneBoardCard(card: base, live: ["verifier"]))
-        XCTAssertNotEqual(tile, PhoneBoardCard(card: base, tick: .open))
-        XCTAssertNotEqual(tile, PhoneBoardCard(card: base, face: .line))
-        XCTAssertNotEqual(PhoneBoardCard(card: base, face: .line),
-                          PhoneBoardCard(card: base, face: .opened))
-        XCTAssertEqual(tile, PhoneBoardCard(card: base))
-    }
-
-    // MARK: one line per card (`PhoneCardLine`)
-
-    private func lineCard(_ fields: [String: Any]) -> BoardCard {
-        var json: [String: Any] = ["id": "c1", "column_name": "backlog"]
-        for (key, value) in fields { json[key] = value }
-        let data = try! JSONSerialization.data(withJSONObject: json)
-        return try! JSONDecoder().decode(BoardCard.self, from: data)
-    }
-
-    /// A line is a full-size touch target.
-    func testALineIsAFullSizeTarget() {
-        XCTAssertGreaterThanOrEqual(PhoneCardLine.minHeight, 44)
-    }
-
-    /// A line keeps room for its verb only where the card has one: an
-    /// icon, or the word once it is armed or its press is out.
-    func testALineKeepsRoomForItsVerb() {
-        XCTAssertEqual(PhoneCardLine.verbSlot(primary: false, worded: false), 0)
-        XCTAssertEqual(PhoneCardLine.verbSlot(primary: false, worded: true), 0)
-        XCTAssertEqual(PhoneCardLine.verbSlot(primary: true, worded: false),
-                       PhoneCardLine.verbIconWidth)
-        XCTAssertEqual(PhoneCardLine.verbSlot(primary: true, worded: true),
-                       PhoneCardLine.verbWordWidth)
-        XCTAssertEqual(PhoneCardLine.armedLabel("START"), "START?")
-        XCTAssertNotEqual(PhoneCardLine.verbIcon(.start), PhoneCardLine.verbIcon(.refine))
-    }
-
-    /// The opened card lists every verb the Board can send, then the way
-    /// on to the card's screen — which is all In progress and Done offer.
-    func testTheOpenedCardOffersEveryBoardVerbThenViewMore() {
-        XCTAssertEqual(PhoneCardLine.actions(primary: .refine, canStart: true,
-                                             deletes: true, selects: true),
-                       [.refine, .start, .delete, .select, .more])
-        XCTAssertEqual(PhoneCardLine.actions(primary: .refine, canStart: false,
-                                             deletes: true, selects: false),
-                       [.refine, .delete, .more])
-        XCTAssertEqual(PhoneCardLine.actions(primary: .start, canStart: true,
-                                             deletes: true, selects: false),
-                       [.start, .delete, .more])
-        XCTAssertEqual(PhoneCardLine.actions(primary: nil, canStart: false,
-                                             deletes: false, selects: false),
-                       [.more])
-    }
-
-    /// The opened card offers its assistant tiles while the assistant is
-    /// still the person's to choose: no session, not starting, not Done.
-    func testTheOpenedCardOffersTheAssistantUntilItRuns() {
-        var card = BoardCard()
-        card.column = "backlog"
-        XCTAssertTrue(PhoneCardLine.retools(card))
-        card.linkState = "dispatching"
-        XCTAssertFalse(PhoneCardLine.retools(card))
-        card.linkState = ""
-        card.sessionId = "s1"
-        XCTAssertFalse(PhoneCardLine.retools(card))
-        card.sessionId = ""
-        card.column = "done"
-        XCTAssertFalse(PhoneCardLine.retools(card))
-    }
-
-    /// The marks, most pressing first, and none on a card with nothing to say.
-    func testLineMarksAreOrderedByWhoseTurnItIs() {
-        XCTAssertEqual(PhoneCardLine.marks(lineCard([:])), [])
-        let busy = lineCard(["manual_check_due": true, "dispatch_error": "no",
-                             "link_state": "dispatching", "refine_state": "live",
-                             "queue_state": "queued", "dependency_line": "Waits on x",
-                             "run_health": ["class": "worrying", "attention": true]])
-        XCTAssertEqual(PhoneCardLine.marks(busy, leaving: true, noticed: true,
-                                           attention: true),
-                       ["DELETING", "MANUAL CHECK", "REFUSED", "ATTENTION", "STARTING",
-                        "REFINING", "QUEUED", "WAITS"])
-        XCTAssertEqual(PhoneCardLine.marks(busy, noticed: true, attention: true),
-                       ["MANUAL CHECK", "REFUSED", "ATTENTION", "NOTICE", "STARTING",
-                        "REFINING", "QUEUED", "WAITS"])
-        XCTAssertEqual(PhoneCardLine.marks(lineCard(["link_state": "live",
-                                                     "column_name": "in_progress"]),
-                                           bucket: "running"),
-                       ["WORKING"])
-        // A live link with no fleet row is no mark: the Mac's rule.
-        XCTAssertEqual(PhoneCardLine.marks(lineCard(["link_state": "live",
-                                                     "column_name": "in_progress"])),
-                       [])
-        // A Done card asserts nothing outstanding but a review.
-        let done = lineCard(["column_name": "done", "link_state": "live",
-                             "closed_by": "s1"])
-        XCTAssertEqual(PhoneCardLine.marks(done), ["REVIEW"])
-    }
-
     // MARK: the one-pass partition (`BoardVisibleCards`)
 
-    private func partition(_ query: String, project: String)
-        -> BoardVisibleCards<String> {
+    private func partition(project: String) -> BoardVisibleCards<String> {
         let cards = ["prep": ["alpha dark", "beta desk"], "backlog": ["gamma dark"],
                      "in_progress": [], "done": []]
         return BoardVisibleCards(
             columns: ["prep", "backlog", "in_progress", "done"],
             cards: { cards[$0] ?? [] },
-            keepProject: { project.isEmpty || $0.hasSuffix(project) },
-            keepSearch: { query.isEmpty || $0.contains(query) })
+            keepProject: { project.isEmpty || $0.hasSuffix(project) })
     }
 
-    func testTheProjectThenTheSearchLeaveWhatBothKeep() {
-        let p = partition("alpha", project: "dark")
-        XCTAssertEqual(p.projectCards(in: "prep"), ["alpha dark"])
+    func testTheProjectRuleLeavesWhatItKeeps() {
+        let table = ["prep": ["alpha dark", "beta desk"], "backlog": ["gamma dark"]]
+        let p = BoardVisibleCards<String>(
+            columns: ["prep", "backlog", "done"],
+            cards: { table[$0] ?? [] },
+            keepProject: { $0.hasSuffix("dark") })
         XCTAssertEqual(p.visible(in: "prep"), ["alpha dark"])
-        XCTAssertEqual(p.projectCards(in: "backlog"), ["gamma dark"])
-        XCTAssertEqual(p.visible(in: "backlog"), [])
+        XCTAssertEqual(p.visible(in: "backlog"), ["gamma dark"])
     }
 
     func testAColumnWithNothingIsEmptyAndNotMissing() {
-        let p = partition("", project: "")
+        let p = partition(project: "")
         XCTAssertEqual(p.visible(in: "done"), [])
         XCTAssertEqual(p.visible(in: "nowhere"), [])
         XCTAssertEqual(p.visible(in: "prep").count, 2)
     }
 
     func testAnyVisibleIsTrueOnlyWhenAColumnDrawsACard() {
-        XCTAssertTrue(partition("", project: "").anyVisible)
-        XCTAssertFalse(partition("zzqx", project: "").anyVisible)
-        XCTAssertFalse(partition("", project: "nobody").anyVisible)
+        XCTAssertTrue(partition(project: "").anyVisible)
+        XCTAssertFalse(partition(project: "nobody").anyVisible)
     }
 }

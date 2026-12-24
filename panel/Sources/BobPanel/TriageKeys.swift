@@ -18,8 +18,6 @@ enum TriageKeys {
         (key: "s", intent: .stop, word: Verbs.stop.label.lowercased()),
         (key: "r", intent: .retire, word: Verbs.delete.label.lowercased()),
         (key: "w", intent: .wrapUp, word: Verbs.closeTerminal.label.lowercased()),
-        (key: "/", intent: .focusFilter, word: "filter"),
-        (key: "?", intent: .toggleKeys, word: "keys"),
     ]
 
     /// Keys the monitor reads by key code rather than by character. Listed
@@ -30,7 +28,6 @@ enum TriageKeys {
         (glyph: "⏎", word: "jump"),
     ]
     static let trailing: [(glyph: String, word: String)] = [
-        (glyph: "⌃⇥", word: "rail tabs"),
         (glyph: "⎋", word: "back"),
     ]
 
@@ -54,40 +51,10 @@ enum TriageKeys {
         return detailChords.first { $0.keyCode == keyCode }?.intent
     }
 
-    /// The window's own chords, by key code: 40 is K and 29 is 0 wherever
-    /// the layout puts them. ⌘K opens the command palette and ⌥⌘0 hides or
-    /// shows the fleet rail (UI audit B4, 6 Dec 2026). **Never ⌘J**: the
-    /// jump list is its own card. With the caret in a hosted terminal ⌘K
-    /// stays the terminal's clear (`TerminalKeys`), and ⌥⌘0 still reaches
-    /// the rail.
-    static let windowChords: [(keyCode: UInt16, option: Bool, intent: TriageIntent,
-                               glyph: String, word: String)] = [
-        (keyCode: 40, option: false, intent: .openPalette, glyph: "⌘K", word: "commands"),
-        (keyCode: 29, option: true, intent: .toggleFleetRail, glyph: "⌥⌘0", word: "fleet rail"),
-    ]
-
-    /// The window chord a press is, or nil. ⌘ down, ⌃ and ⇧ up, and ⌥
-    /// exactly as the row asks: ⌘K is not ⌥⌘K, ⌥⌘0 is not ⌘0.
-    static func windowChord(keyCode: UInt16, command: Bool, option: Bool,
-                            control: Bool, shift: Bool) -> TriageIntent? {
-        guard command, !control, !shift else { return nil }
-        return windowChords.first { $0.keyCode == keyCode && $0.option == option }?.intent
-    }
-
-    /// The board's keys, performed where they are drawn (the project
-    /// rail's `.keyboardShortcut`s and a focused tile), listed here so the
-    /// sheet names them.
-    static let board: [(glyph: String, word: String)] = [
-        (glyph: "⌘1–⌘9", word: "one project"),
-        (glyph: "⌘P", word: "more projects"),
+    /// A focused card's and control's own keys, listed for the sheet.
+    static let controls: [(glyph: String, word: String)] = [
         (glyph: "⇥", word: "next control"),
         (glyph: "⏎", word: "open focused card"),
-    ]
-
-    /// The window's keys the app menu performs, named for the sheet.
-    static let window: [(glyph: String, word: String)] = [
-        (glyph: "⌘,", word: "settings"),
-        (glyph: "⌘W", word: "close window"),
     ]
 
     /// The intent a typed character sends, or nil where it is not a triage
@@ -132,10 +99,9 @@ enum TriageKeys {
     }
 }
 
-/// The shortcut sheet the **?** button and the `?` key open: four groups,
-/// Navigation, Agent, Board and Window, every key drawn as a keycap chip.
-/// Composed from the tables above, so every key the monitor performs by
-/// table is named exactly once (`test_panel_keyboard_reach.py`).
+/// The ⌘/ shortcut sheet: six groups, every key a keycap chip. Composed from
+/// the window's key table (`WindowCommands.table`) and the triage tables
+/// above, so every key that is performed is named exactly once.
 enum TriageLegend {
     struct Key: Equatable {
         let glyph: String
@@ -147,28 +113,46 @@ enum TriageLegend {
         let keys: [Key]
     }
 
-    static let titles = ["Navigation", "Agent", "Board", "Window"]
-
-    /// The table rows each group takes, by intent.
-    private static let navigationIntents: [TriageIntent] = [.focusFilter]
-    private static let windowIntents: [TriageIntent] = [.toggleKeys]
+    static var titles: [String] {
+        WindowCommands.SheetGroup.allCases.map(\.rawValue)
+    }
 
     static var groups: [Group] {
-        func rows(_ keep: (TriageIntent) -> Bool) -> [Key] {
-            TriageKeys.table.filter { keep($0.intent) }
-                .map { Key(glyph: TriageKeys.glyph(for: $0.key), word: $0.word) }
+        WindowCommands.SheetGroup.allCases.map { group in
+            var keys: [Key] = []
+            for row in WindowCommands.table where row.group == group {
+                if case .project = row.command { continue }
+                guard let key = row.keys.first else { continue }
+                keys.append(Key(glyph: key.glyph, word: row.title))
+            }
+            if group == .projects {
+                keys.insert(Key(glyph: "⌃1–⌃9", word: "One project"), at: 0)
+            }
+            if group == .selected {
+                keys += TriageKeys.leading.map { Key(glyph: $0.glyph, word: $0.word) }
+                keys += TriageKeys.table.map {
+                    Key(glyph: TriageKeys.glyph(for: $0.key), word: $0.word)
+                }
+                keys += TriageKeys.detailChords.map { Key(glyph: $0.glyph, word: $0.word) }
+                keys += TriageKeys.controls.map { Key(glyph: $0.glyph, word: $0.word) }
+                keys += TriageKeys.trailing.map { Key(glyph: $0.glyph, word: $0.word) }
+            }
+            return Group(title: group.rawValue, keys: keys)
         }
-        let navigation = TriageKeys.leading.map { Key(glyph: $0.glyph, word: $0.word) }
-            + rows { navigationIntents.contains($0) }
-            + TriageKeys.trailing.map { Key(glyph: $0.glyph, word: $0.word) }
-        let agent = rows { !navigationIntents.contains($0) && !windowIntents.contains($0) }
-            + TriageKeys.detailChords.map { Key(glyph: $0.glyph, word: $0.word) }
-        let board = TriageKeys.board.map { Key(glyph: $0.glyph, word: $0.word) }
-        let window = TriageKeys.windowChords.map { Key(glyph: $0.glyph, word: $0.word) }
-            + rows { windowIntents.contains($0) }
-            + TriageKeys.window.map { Key(glyph: $0.glyph, word: $0.word) }
-        return zip(titles, [navigation, agent, board, window])
-            .map { Group(title: $0.0, keys: $0.1) }
+    }
+
+    /// The groups holding only the keys whose glyph or word has every typed
+    /// word; all of them for an empty search.
+    static func matching(_ query: String) -> [Group] {
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return groups }
+        return groups.compactMap { group in
+            let keys = group.keys.filter { key in
+                let hay = "\(key.glyph) \(key.word)".lowercased()
+                return words.allSatisfy { hay.contains($0) }
+            }
+            return keys.isEmpty ? nil : Group(title: group.title, keys: keys)
+        }
     }
 
     /// The whole sheet as one line, for VoiceOver and for the tests.

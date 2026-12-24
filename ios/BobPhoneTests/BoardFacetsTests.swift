@@ -76,13 +76,8 @@ final class BoardFacetsTests: XCTestCase {
         let visible = BoardVisibleCards<BoardCard>(
             columns: ["prep", "backlog", "in_progress", "done"],
             cards: { id in cards.filter { $0.column == id } },
-            keepProject: { _ in true },
-            keepSearch: { c in
-                BoardSearch.matches(query: "", title: c.title, summary: c.summary,
-                                    project: c.project, id: c.id)
-                    && BoardFacets.keeps(sel, source: c.source, kind: c.kind,
-                                         area: c.area, tool: c.tool, needsYou: false)
-            })
+            keepProject: { c in BoardFacets.keeps(sel, source: c.source, kind: c.kind,
+                                         area: c.area, tool: c.tool, needsYou: false) })
         XCTAssertEqual(visible.visible(in: "prep").map(\.id), ["a1"])
         XCTAssertEqual(visible.visible(in: "backlog").map(\.id), ["a2"])
         XCTAssertEqual(visible.visible(in: "in_progress").map(\.id), [])
@@ -106,13 +101,8 @@ final class BoardFacetsTests: XCTestCase {
         let visible = BoardVisibleCards<BoardCard>(
             columns: ["prep", "backlog", "in_progress", "done"],
             cards: { id in cards.filter { $0.column == id } },
-            keepProject: { _ in true },
-            keepSearch: { c in
-                BoardSearch.matches(query: "", title: c.title, summary: c.summary,
-                                    project: c.project, id: c.id)
-                    && BoardFacets.keeps(sel, source: c.source, kind: c.kind,
-                                         area: c.area, tool: c.tool, needsYou: false)
-            })
+            keepProject: { c in BoardFacets.keeps(sel, source: c.source, kind: c.kind,
+                                         area: c.area, tool: c.tool, needsYou: false) })
         XCTAssertEqual(visible.visible(in: "prep").map(\.id), ["p1"])
         XCTAssertEqual(visible.visible(in: "backlog").map(\.id), [])
         XCTAssertEqual(visible.visible(in: "in_progress").map(\.id), ["p2"])

@@ -198,7 +198,11 @@ tests, then **runs every suite the project's CI runs, whole**
 panel's `swift test` and the phone app's release build,
 `tools/phone_archive_check.py --since <remote>/<branch>` through
 `tools/suite_lock.py`, whose exit 1 or 2 is a BLOCK and whose `GAP:` line is
-repeated word for word in the `STEP push` line; *When GitHub goes red*). Covering tests never reach
+repeated word for word in the `STEP push` line; *When GitHub goes red*) and
+the security scan, `host/.venv/bin/python tools/semgrep_gate.py scan`, outside
+the suite queue: exit 4 is a BLOCK; exit 3 does not stop the push, and its
+`NOT SCANNED` line is repeated word for word in the `STEP push` line
+(`docs/security-scan.md`). Covering tests never reach
 the repository-wide guards — a role's context budget, the tooltip allowlist,
 a byte cap — which fail on files the change never touched; each failure is a
 BLOCK, fixed and the suite rerun whole, and a suite still red or not runnable
@@ -455,10 +459,11 @@ counts, the run line and its tone). It is Foundation-only and **the whole
 file** is byte-equal between `panel/Sources/BobPanel/` and `ios/BobPhone/`,
 pinned and run by `test_deploy_rules.py`. The Mac draws `DeployGroupView`
 under the last row of the board's row stack, observing `BoardFeed`; a card
-row reveals the card. The phone draws `PhoneDeployGroupView` after the rows,
-only with `deploy_writable` for the presses; a card row searches the board
-for it and opens it in place. Neither client derives a fact. An armed press
-disarms, and old refusals clear, whenever `DeployRules.signature` changes
+row reveals the card. The phone draws the same group on its Ship page
+(`ShipView`, pushed from Done), with `deploy_writable` for the presses and
+each asked once; a card row opens the card. Neither client derives a fact. An
+armed press or an open question goes, and old refusals clear, whenever
+`DeployRules.signature` changes
 (a project's offer, what it would push or its run). On the phone both verbs
 are on `neverReplayed`: a lost reply is never sent again.
 

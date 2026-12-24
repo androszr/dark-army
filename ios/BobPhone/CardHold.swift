@@ -21,7 +21,7 @@ enum PhoneCardHold {
     static let maximumDistance: CGFloat = 10
 
     /// The rows a hold may open: the two whose batch verb the Mac takes.
-    static let rows = ["prep", "backlog"]
+    static let rows = ["prep", "backlog", "done"]
 
     /// Whether holding `card` in `column` enters select mode: the row is one
     /// of `rows`, the Mac takes the row's batch verb (`supported`), the row's
@@ -39,6 +39,17 @@ enum PhoneCardHold {
             && PhoneRowSelection.offersSelect(column, cards: cards,
                                               dispatchEnabled: dispatchEnabled)
     }
+
+    /// A hold where the stage has a batch verb and fewer than two cards can
+    /// be ticked: said under the card instead of doing nothing.
+    static func tooFew(column: String, cards: [BoardCard], supported: Bool,
+                       dispatchEnabled: Bool) -> Bool {
+        rows.contains(column) && supported
+            && !PhoneRowSelection.offersSelect(column, cards: cards,
+                                               dispatchEnabled: dispatchEnabled)
+    }
+
+    static let tooFewLine = "Only one card here can be chosen."
 
     /// How long after a hold its release may still be swallowed. A release
     /// that never reaches the tile (the tile is swapped for its select-mode
@@ -63,8 +74,9 @@ enum PhoneCardHold {
     /// What a screen reader says for the bar as one group; empty for no row.
     static func barLabel(column: String?, count: Int) -> String {
         switch column {
-        case "prep": return "Batch refine, \(count) selected"
+        case "prep": return "Batch plan, \(count) selected"
         case "backlog": return "Batch start, \(count) selected"
+        case "done": return "Merge several, \(count) selected"
         default: return ""
         }
     }

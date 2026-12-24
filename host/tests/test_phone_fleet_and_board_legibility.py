@@ -152,16 +152,15 @@ def test_the_command_line_prefers_the_card_title():
     assert body.index("agent.cardTitle") < body.index("agent.name")
 
 
-def test_the_manual_badge_is_the_panel_s_own_words():
+def test_a_due_manual_check_is_named_on_both():
     panel = _read(PANEL_CARD)
     assert f'Text("{BADGE}")' in panel, (
         f"panel BoardCardView.swift no longer carries {BADGE!r}")
-    phone = _read(BOARD) + _read(CARD_DETAIL)
-    assert f'Text("{BADGE}")' in phone, (
-        f"phone board/detail no longer carry {BADGE!r}")
-    # Byte-identical, not a paraphrase.
-    assert BADGE in phone
+    # The phone says it in `CardStateRule`'s words, on the Board and the card.
+    rule = _read(BOARD.parent / "CardStateRule.swift")
+    assert 'say(.check, headline, "Your check"' in rule
     assert BADGE in panel
+
 
 
 def test_the_phone_posts_actions_and_never_opens_sse():

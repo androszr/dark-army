@@ -2062,6 +2062,12 @@ def test_an_answered_card_falls_back_to_the_sessions_own_stopped_entry():
     assert live_activity.subject(snap, {}, cards=cards)["session_id"] == "w1"
 
 
+def test_a_routed_row_is_no_subject():
+    """A question with a Lead or the Chief Agent buckets as sleeping."""
+    row = {**_row("s1", "Vex", 30), "with_who": "Bravo"}
+    assert live_activity.subject({"sleeping": [row]}, {}) is None
+
+
 # --- a relay that does not know the staff faces yet --------------------------------
 
 

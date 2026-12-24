@@ -245,8 +245,9 @@ def test_neither_read_rides_the_poll_or_the_background_refresh():
             if count:
                 callers[(path.name, name)] = count
     assert callers == {
-        # The load and the text search.
-        ("ScoutReportsView.swift", "scoutReportsIndex("): 2,
+        ("ScoutReportsView.swift", "scoutReportsIndex("): 1,
+        # A project's page counts its reports.
+        ("ProjectScreen.swift", "scoutReportsIndex("): 1,
         # The Search tab's load and text search.
         ("SearchView.swift", "scoutReportsIndex("): 2,
         ("ScoutReportReaderView.swift", "scoutReportBody("): 1,
@@ -264,32 +265,29 @@ def test_every_new_phone_file_is_in_the_project():
 
 
 def test_titles_are_literals_and_prose_is_never_clipped():
-    assert '.navigationTitle("scout reports")' in _read(PHONE / "ScoutReportsView.swift")
-    assert '.navigationTitle("report")' in _read(PHONE / "ScoutReportReaderView.swift")
+    assert 'title: "Library"' in _read(PHONE / "LibraryView.swift")
+    assert 'title: "Report"' in _read(PHONE / "ScoutReportReaderView.swift")
     for name in PHONE_FILES:
         assert ".lineLimit(" not in _read(PHONE / name), name
 
 
 def test_the_list_rows_speak_as_one_element_from_what_they_draw():
-    text = _read(PHONE / "ScoutReportsView.swift")
-    row = text.split("struct ScoutReportListRow", 1)[1]
-    assert ".accessibilityElement(children:" in row
-    assert ".accessibilityLabel(spoken)" in row
-    spoken = row.split("private var spoken: String", 1)[1]
-    for forbidden in ("snapshot", "filter(", ".count"):
-        assert forbidden not in spoken, forbidden
-    assert ".accessibilityHidden(true)" in row, "the › glyph is decorative"
+    card = _read(PHONE / "ScoutReportsView.swift").split("struct ScoutReportCard", 1)[1]
+    card = card.split("enum ScoutDateLines", 1)[0]
+    assert ".accessibilityElement(children: .combine)" in card
+    assert '.accessibilityHint("Opens the report")' in card
+    assert ".accessibilityHidden(true)" in card, "the answer glyph is decorative"
 
 
 def test_the_body_is_fetched_on_open_and_drawn_under_its_header():
     reader = _read(PHONE / "ScoutReportReaderView.swift")
     assert "client.scoutReportBody(path:" in reader
     assert "ScoutReportHeader.rows(" in reader
-    assert "MarkdownText(source: report.body, base: 12, mono: true)" in reader
-    assert reader.index("ScoutReportHeader.rows(") < reader.index("MarkdownText(")
+    assert "LookProse(report.body)" in reader
+    assert reader.index("ScoutReportHeader.rows(") < reader.index("LookProse(report.body)")
     assert ".textSelection(.enabled)" in reader
     lst = _read(PHONE / "ScoutReportsView.swift")
-    assert "ReportsLoad.apply(" in lst and 'let requested = "index"' in lst
+    assert "ReportsLoad.apply(" in lst and 'requested: "index"' in lst
     assert "scoutReportBody" not in lst, "the list never fetches a body"
 
 
@@ -297,12 +295,13 @@ def test_the_menu_gates_scouting_on_the_macs_marker():
     menu = _read(PHONE / "MenuView.swift")
     assert "scoutReportsSupported" in menu
     screen = menu.rsplit("case .scouting:", 1)[1]
-    assert "if client.snapshot.board.scoutReportsSupported" in screen
-    # The Scouting page's switch (16 Dec 2026) sits between the tile and the
-    # list: Ideas first where the Mac serves them, Reports unchanged.
+    # The ideas where the Mac serves them, else the reports in the Library.
     assert "ScoutingScreen(client: client)" in screen
-    switch = _read(PHONE / "ScoutingScreen.swift")
-    assert "ScoutReportsView(client: client)" in switch
+    assert "if client.snapshot.board.scoutReportsSupported" in screen or (
+        "else if client.snapshot.board.scoutReportsSupported" in screen)
+    assert "LibraryView(client: client, part: .reports)" in screen
+    library = _read(PHONE / "LibraryView.swift")
+    assert "ScoutReportsView(client: client, project: project, fetched: reports)" in library
     assert "MenuNotYet(" in screen, "an older Mac keeps the page that says so"
     models = _read(PHONE / "Models.swift")
     assert 'case scoutReportsSupported = "scout_reports_supported"' in models
@@ -313,10 +312,10 @@ def test_the_mac_has_a_reports_tab_and_pane():
     panel = _read(PANEL / "PanelView.swift")
     assert 'case reports = "Reports"' in panel
     assert "ScoutReportsPane(" in panel and "ScoutReportsRail(" in panel
-    assert "keys.reportsOpen = page == .reports" in panel
+    assert "keys.reportOpen = page == .reports && !openReportPath.isEmpty" in panel
     layout = _read(PANEL / "RailLayout.swift")
     assert "case reports" in layout
-    assert "case closeReport" in layout and "case leaveReports" in layout
+    assert "case closeReport" in layout and "case back" in layout
     client = _read(PANEL / "BoardClient.swift")
     assert '"/api/scout-reports' in client and '"/api/scout-report?path=' in client
     pane = _read(PANEL / "ScoutReportsPane.swift")
@@ -366,12 +365,12 @@ def test_the_phone_asks_for_the_text_search_in_the_sealed_body():
 
 
 def test_both_apps_debounce_and_merge_and_the_phone_gates_on_the_marker():
-    phone = _read(PHONE / "ScoutReportsView.swift")
+    # The phone's one search reads the reports' text (`SearchView`).
+    phone = _read(PHONE / "SearchView.swift")
     assert "scoutReportsBodySearchSupported" in phone
     assert "300_000_000" in phone
-    assert "ScoutReportSearch.merge(" in phone
+    assert "ScoutReportSearch.merge(" in _read(PHONE / "SearchRules.swift")
     assert ".task(id: bodyKey)" in phone
-    assert 'words += ". found: " + row.snippet' in phone
     pane = _read(PANEL / "ScoutReportsPane.swift")
     assert "300_000_000" in pane
     assert "ScoutReportSearch.merge(" in pane

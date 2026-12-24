@@ -176,7 +176,10 @@ enum InboxFingerprint {
             return value(kind: name, material: card?.decisionQuestion ?? "")
         case .reviewPicks, .mergeTrip:
             return value(kind: name, material: material)
-        case .permission, .endedWork:
+        case .endedWork:
+            // The Mac's mark for this stop; empty from an older Mac.
+            return value(kind: name, material: card?.needsYouMark ?? "")
+        case .permission:
             return value(kind: name, material: "")
         }
     }
@@ -561,12 +564,15 @@ enum PhoneInbox {
                 detail = card.decisionQuestion
             } else if card.needsYou {
                 wire = .endedWork
-                // What the ended session reported, where its row carries a
-                // report; the card's summary else — the Mac's rule.
+                // The Mac's line, then the run's own headline; an older Mac
+                // sends none — the Mac's rule.
                 let reported = reportedHeadline(session: card.sessionId, in: snapshot)
-                detail = card.noWorkDue
-                    ? PhoneInbox.nothingToDoDetail(card.noWorkNote)
-                    : (reported.isEmpty ? card.summary : reported)
+                detail = !card.needsYouLine.isEmpty
+                    ? [card.needsYouLine, reported].filter { !$0.isEmpty }
+                        .joined(separator: " ")
+                    : card.noWorkDue
+                        ? PhoneInbox.nothingToDoDetail(card.noWorkNote)
+                        : (reported.isEmpty ? card.summary : reported)
             } else if card.manualCheckDue {
                 wire = .manualCheck
                 detail = card.manualSteps

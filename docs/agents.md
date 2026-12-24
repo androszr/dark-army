@@ -92,6 +92,12 @@ shape: readers ignore unknown keys and default missing ones. The event log
 keeps only a day, so the retrospective's API-error figure is the last day,
 machine-wide.
 
+**`flaky-tests.jsonl`** sits beside it, 0600, one JSON line per `FLAKY` answer
+of `tools/flaky_tests.py`, trimmed from 5,000 to 4,000 lines: `v` (1), `at`,
+`test`, `card`, `root`, `head`, `digest`, `load`, `cores`, `failure` (at most
+300 characters), `log` (the red gate log, one row each). Readers ignore
+unknown keys, default missing ones and skip a broken line.
+
 ## The step map
 
 `/buildidea`'s route is also declared once, as data, in

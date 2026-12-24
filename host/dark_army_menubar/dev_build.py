@@ -11,10 +11,12 @@ Replacing that file updates this reading, but an already open panel needs the
 existing successful-rebuild restart to load the replacement.
 """
 
+import json
 import os
 import subprocess
 import sys
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -218,14 +220,51 @@ def check_staleness(repo_root: Optional[Path],
     }
 
 
+#: The reasons a bundle was not scanned, in the words the build line says.
+#: The keys are `tools/semgrep_gate.py`'s `REASONS`.
+SCAN_WORDS = {
+    "not_installed": "Semgrep is not installed",
+    "wrong_version": "another Semgrep version is installed",
+    "timed_out": "the scan took too long",
+    "failed": "the scan failed",
+    "incomplete": "some code could not be read",
+}
+
+
+@lru_cache(maxsize=1)
+def security_scan() -> str:
+    """What the security scan said about the running bundle: `clean`, a key of
+    `SCAN_WORDS`, `unknown` (no note, an older build, a word this one does not
+    know) or `source` outside a bundle.
+
+    Cached, and first called as the app starts: a rebuild replaces the bundle
+    under the running process, and the answer must stay the running one's."""
+    if not is_frozen():
+        return "source"
+    bundle = bundle_path()
+    if bundle is None:
+        return "unknown"
+    try:
+        note = bundle / "Contents" / "Resources" / "build-manifest.json"
+        state = json.loads(note.read_text(encoding="utf-8")).get("security_scan")
+    except (OSError, ValueError, AttributeError):
+        return "unknown"
+    if isinstance(state, str) and (state == "clean" or state in SCAN_WORDS):
+        return state
+    return "unknown"
+
+
 def artifact_label(info: Optional[dict]) -> str:
-    """Short menu line describing build freshness."""
+    """Short menu line describing build freshness, and saying when the running
+    bundle was not security-scanned. It never claims a clean scan."""
     if info is None:
-        return "Build: release (no source)"
-    when = time.strftime("%b %d %H:%M", time.localtime(info["artifact_mtime"]))
-    if info["stale"]:
-        return f"⚠ Build stale (built {when}) — Rebuild"
-    return f"Build: up to date ({when})"
+        label = "Build: release (no source)"
+    else:
+        when = time.strftime("%b %d %H:%M", time.localtime(info["artifact_mtime"]))
+        label = (f"⚠ Build stale (built {when}) — Rebuild" if info["stale"]
+                 else f"Build: up to date ({when})")
+    words = SCAN_WORDS.get(security_scan())
+    return f"{label} · not security-scanned ({words})" if words else label
 
 
 def deploys_on_rebuild(repo_root: Optional[Path]) -> bool:

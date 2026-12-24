@@ -1,0 +1,7 @@
+Building for debugging...
+error: Process '/Applications/Xcode.app/Contents/Developer/usr/bin/xctest -XCTest BobPanelTests.CaptureJarTests/testJarHoldsThree,BobPanelTests.CaptureJarTests/testLabelIsGlued,BobPanelTests.CaptureJarTests/testLidStaysShut /work/repo/panel/.build/out/Products/Debug/BobPanelTests.xctest' exited with unexpected signal code 5
+Test Suite 'Selected tests' started at 2026-12-24 02:42:03.244.
+Test Suite 'BobPanelTests.xctest' started at 2026-12-24 02:42:03.245.
+Test Suite 'CaptureJarTests' started at 2026-12-24 02:42:03.245.
+Test Case '-[BobPanelTests.CaptureJarTests testJarHoldsThree]' started.
+BobPanelTests/AccountsModelsTests.swift:53: Fatal error: jar cracked

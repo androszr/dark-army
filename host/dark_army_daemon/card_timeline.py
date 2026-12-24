@@ -378,7 +378,7 @@ def open_state(card: dict, steps: list, now) -> Optional[dict]:
         return {"kind": "manual_check", "label": "Waiting for your check",
                 "since": last("manual_flagged")}
     if column == "in_progress" and link == "ended":
-        return {"kind": "ended", "label": "Finished, waiting on you",
+        return {"kind": "ended", "label": "Stopped, not marked done",
                 "since": _stamp(card.get("session_ended_at"))}
     # Only a *declared* close awaits a review: `mark_reviewed` refuses a
     # card with no `closed_by` (a hand drag into Done), the same rule

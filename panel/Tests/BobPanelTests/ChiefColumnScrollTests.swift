@@ -128,14 +128,13 @@ final class ChiefColumnScrollTests: XCTestCase {
         return client
     }
 
-    private typealias Column = ChiefColumn<AnyView, ChiefQueueList, Probe, AnyView>
+    private typealias Column = ChiefColumn<ChiefQueueList, Probe, AnyView>
 
     private func column(_ client: DaemonClient, missionShown: Bool,
                         missionOpen: Bool? = nil, team: AnyView? = nil) -> Column {
         ChiefColumn(client: client, missionShown: missionShown,
                     missionOpen: missionOpen ?? missionShown,
                     hasOwnQuestion: false, onOpenChief: {},
-                    counts: { AnyView(Color.clear.frame(height: 24)) },
                     asks: { [unowned client] in self.list(client.snapshot.mission.chiefAsks) },
                     chat: { Probe(name: "chat") },
                     team: { team ?? AnyView(Color.clear.frame(height: 700)) })

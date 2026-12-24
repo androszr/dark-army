@@ -830,6 +830,7 @@ final class PhoneClient: ObservableObject {
     var isPolling: Bool { task != nil }
 
     init() {
+        receipts.onStopped = { PhoneClient.keepMergeStop($0) }
         receiptsForwarding = receipts.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
@@ -1790,6 +1791,48 @@ final class PhoneClient: ObservableObject {
         return receipts.receipts
             .filter { $0.scope == scope && $0.action == action }
             .max { $0.createdAt < $1.createdAt }?.state
+    }
+
+    private static let mergeVerbs: Set<String> = [PhoneActions.boardReviewMerge,
+                                                  PhoneActions.boardMergeFix]
+
+    /// A merge or a fix that stopped is saved beside the merge result at once.
+    static func keepMergeStop(_ receipt: Receipt) {
+        // A card waiting its turn shows no change for a while: the phone's own
+        // "nothing has changed" is no refusal, and must not stand in for one.
+        guard mergeVerbs.contains(receipt.action),
+              receipt.lastError != ReceiptLedger.stuckLine,
+              let card = receipt.fields["card_id"] else { return }
+        let store = UserDefaults.standard
+        guard let notes = MergeRunRule.keeping(
+            store.string(forKey: MergeRunRule.notesKey) ?? "",
+            run: store.string(forKey: MergeRunRule.key) ?? "",
+            card: card, why: receipt.lastError) else { return }
+        store.set(notes, forKey: MergeRunRule.notesKey)
+    }
+
+    /// The Mac's words about this card's last merge or fix press. Another
+    /// verb's refusal says nothing about the merge.
+    func mergeRefusal(for card: String) -> QueueNote? {
+        ReceiptLedger.note(for: card,
+                           in: receipts.receipts.filter { Self.mergeVerbs.contains($0.action) },
+                           now: Date().timeIntervalSince1970)
+    }
+
+    /// A merge or a fix for this card is still on its way.
+    func mergeInPlay(_ card: String) -> Bool {
+        ReceiptLedger.marked(for: card, in: receipts.receipts.filter {
+            Self.mergeVerbs.contains($0.action)
+        }) != nil
+    }
+
+    /// The Mac refused this verb on this subject, in a press made at or
+    /// after `since`.
+    func refused(action: String, scope: String, since: Date) -> Bool {
+        receipts.receipts.contains {
+            $0.action == action && $0.scope == scope && !$0.lastError.isEmpty
+                && $0.createdAt >= since.timeIntervalSince1970
+        }
     }
 
     /// The Mac's words about a scope's last press have been **drawn on the
@@ -4148,6 +4191,11 @@ final class PhoneClient: ObservableObject {
         // left there, the next unlock would file the old Mac's under the
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
+        // A merge's result is about this Mac's cards.
+        UserDefaults.standard.removeObject(forKey: MergeRunRule.key)
+        UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
+        // A press held for this pairing is never sent to the next.
+        LookPresses.shared.undo()
         linkTiming.forget()
         PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil
@@ -4817,7 +4865,13 @@ extension PhoneClient {
     func heldScoutReportsIndex(query: String = "") -> ScoutReportIndex? {
         readMemo.held(ReadMemo.key("scout_reports", ["q": query]))
     }
-    func heldPlansIndex() -> PlanIndex? { readMemo.held(ReadMemo.key("plans")) }
+    func heldPlansIndex(root: String = "") -> PlanIndex? {
+        readMemo.held(Self.plansKey(root))
+    }
+    /// One project's list is held apart from the all-projects one.
+    private static func plansKey(_ root: String) -> String {
+        root.isEmpty ? ReadMemo.key("plans") : ReadMemo.key("plans", ["root": root])
+    }
     func heldHistoryWeek() -> HistoryWeekReport? {
         readMemo.held(ReadMemo.key("history_week"))
     }
@@ -4825,9 +4879,11 @@ extension PhoneClient {
         readMemo.held(ReadMemo.key("history_insights", ["range": range]))
     }
 
-    func plansIndex() async -> PlanIndex? {
+    func plansIndex(root: String = "") async -> PlanIndex? {
         guard let record, !backgroundRun else { return nil }
-        let body: [String: Any] = [:]
+        // One enrolled project's list is bounded apart, so its old plans are
+        // not cut by every other project's newer ones.
+        let body: [String: Any] = root.isEmpty ? [:] : ["root": root]
         let answer: RelayChannel.Answer?
         if knowsItIsAway, let channel {
             answer = await channel.request(kind: "plans", body: body,
@@ -4841,7 +4897,7 @@ extension PhoneClient {
               answer.failure.isEmpty, answer.status == 200 else { return nil }
         guard let decoded = try? JSONDecoder().decode(PlanIndex.self, from: answer.body)
         else { return nil }
-        readMemo.hold(decoded, for: ReadMemo.key("plans"))
+        readMemo.hold(decoded, for: Self.plansKey(root))
         return decoded
     }
 

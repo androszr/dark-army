@@ -62,6 +62,9 @@ PREPARE_NEEDS_MAC = "Prepare needs the Mac, which is out of reach right now."
 OLD_JOINED = "Prepare needs the Mac. This card"
 
 
+UNSENT = BOARD_VIEW.parent / "PhoneTopBar.swift"
+
+
 def _read(path: Path) -> str:
     assert path.is_file(), f"missing file: {path}"
     text = path.read_text()
@@ -223,46 +226,48 @@ def test_a_worded_refusal_backs_off_instead_of_hammering_every_poll():
 
 def test_the_backoff_has_a_visible_retry_beside_remove():
     """The hold must never read as a stuck queue: a person can override it,
-    and their press resets the doubling — it is a fresh decision, not
+    and their press resets the doubling - it is a fresh decision, not
     attempt n+1."""
     outbox = _read(OUTBOX)
     retry = _swift_function(outbox, "func retryNow(")
     assert "entry.heldUntil = 0" in retry
     assert "entry.retryDelay = 0" in retry
-    board = _read(BOARD_VIEW)
-    # The label swaps to SENDING… while the sweep is actually running, so the
-    # button is matched on its idle word rather than on the whole call.
-    assert '"Retry"' in board
-    assert "outbox.retryNow(entry.id)" in board
-    # Beside REMOVE, on the entry, and only where a refusal is worn.
-    row = _swift_function(board, "struct OutboxRow")
+    sheet = _read(UNSENT)
+    assert "outbox.retryNow(entry.id)" in sheet
+    # Beside Discard, on the entry, and only where a refusal is worn.
+    row = sheet[sheet.index("struct UnsentIdeaRow"):]
+    row = row[:row.index(".lookAsk($ask)")]
     assert '"Retry"' in row
-    assert '"Remove"' in row
-    assert "!entry.lastError.isEmpty" in row
+    assert '"Discard"' in row
+    assert "if stopped {" in row and "!entry.lastError.isEmpty" in row
 
 
 # --- the visible queue --------------------------------------------------------
 
 
 def test_the_queue_is_shown_on_prep_and_on_the_no_board_screen():
+    """An unsent idea is named on Prep and on the page without a board, and
+    the row opens the page that lists them."""
     text = _read(BOARD_VIEW)
-    assert text.count("waitingSection") >= 3
-    assert 'WAITING FOR THE MAC' in text
+    assert "if stage == .prep { unsentRow }" in text
+    missing = text.split("private var unavailable: some View", 1)[1]
+    assert "unsentRow" in missing.split("// MARK: - Pushed pages", 1)[0]
+    assert "page = .unsent" in text
+    assert "UnsentSheet(client: client, outbox: outbox)" in text
 
 
-def test_removing_a_queued_card_takes_two_presses_on_that_card():
-    """Two presses, and both of them on the *same row*. This is the app's
-    only list drawn over one `Arm`, so the confirm has to name the row it
-    confirms — see `test_phone_writes.py`'s own pin — or a card armed here
-    lets a first press anywhere else in the queue delete un-armed."""
-    text = _read(BOARD_VIEW)
-    assert "arm.confirm(.deleteCard, id: entry.id)" in text
-    assert "arm.arm(.deleteCard, id: entry.id)" in text
-    assert "arm.disarm()" in text
+def test_removing_a_queued_card_asks_about_that_card():
+    """One question, naming the entry it is about, before an idea that was
+    never sent is thrown away."""
+    sheet = _read(UNSENT)
+    row = sheet[sheet.index("struct UnsentIdeaRow"):]
+    assert "ask = LookAsk(" in row
+    assert "id: entry.id" in row and "perform: onDiscard" in row
+    assert "outbox.discardUnlessSending(entry.id)" in sheet
 
 
 def test_a_refusal_is_shown_in_the_mac_s_own_words():
-    text = _read(BOARD_VIEW)
+    text = _read(UNSENT)
     assert "entry.lastError.isEmpty" in text
     assert "OutboxStore.waitingLine" in text
 

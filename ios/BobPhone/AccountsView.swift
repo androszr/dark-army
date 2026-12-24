@@ -27,7 +27,7 @@ struct AccountsView: View {
                 ForEach(section.accounts) { tile in
                     accountCard(tile)
                 }
-                if let note = client.pipelineNotices.values.first(where: { !$0.isEmpty }) {
+                if let note = AccountsScreen.note(in: client.pipelineNotices) {
                     Text(note)
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.amber)

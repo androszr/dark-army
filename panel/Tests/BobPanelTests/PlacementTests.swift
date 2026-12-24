@@ -114,7 +114,7 @@ final class PlacementTests: XCTestCase {
         let visible = NSRect(x: 0, y: 0, width: 1600, height: 1000)
         // Fully off the right and above the top — a frame stored on a screen
         // that has since been unplugged.
-        let stranded = NSRect(x: 3000, y: 2000, width: 600, height: 400)
+        let stranded = NSRect(x: 3000, y: 2000, width: 1000, height: 650)
         let frame = PanelPlacement.clamped(stranded, to: visible)
 
         XCTAssertTrue(visible.contains(frame),
@@ -161,7 +161,7 @@ final class PlacementTests: XCTestCase {
     /// show, so it must be a no-op for the common case.
     func testClampedLeavesGoodFrameAlone() {
         let visible = NSRect(x: 0, y: 0, width: 1600, height: 1000)
-        let good = NSRect(x: 200, y: 150, width: 900, height: 700)
+        let good = NSRect(x: 200, y: 150, width: 1000, height: 700)
         XCTAssertEqual(PanelPlacement.clamped(good, to: visible), good)
     }
 }

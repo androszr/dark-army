@@ -858,6 +858,14 @@ def test_both_clients_decode_and_draw_the_goal_words(models, view):
     assert 'case goalMarkTone = "goal_mark_tone"' in model
     assert 'goalMarkTone = c.value(.goalMarkTone, "")' in model
     drawn = (ROOT / view).read_text()
+    if view.startswith("ios/"):
+        # The Board hands the two sentences to its card, which draws them.
+        tile = (ROOT / "ios/BobPhone/BoardTiles.swift").read_text()
+        assert "goalLine: card.goalLine, goalMark: card.goalMark" in drawn
+        assert 'goalWarns: card.goalMarkTone == "warn"' in drawn
+        assert "words(facts.goalLine" in tile and "words(facts.goalMark" in tile
+        assert "facts.goalWarns ? Look.warning" in tile
+        return
     assert "Text(card.goalLine)" in drawn
     assert "Text(card.goalMark)" in drawn
     assert 'card.goalMarkTone == "warn" ? Theme.amber' in drawn
