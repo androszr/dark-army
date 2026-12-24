@@ -502,10 +502,30 @@ floor the `host` job and the verifier rely on.
 -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS
 Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath
 "$SCRATCH/build/phone"'`, where the name is what `gate.sh simulator-pick`
-prints (`gate.sh run phone` queues and boots by itself). This project's
-`.claude/settings.json` refuses a direct `xcodebuild test`,
-`test-without-building` and `xcrun simctl shutdown`; Codex and Grok do not read
-it.
+prints (`gate.sh run phone` queues and boots by itself).
+
+**What needs no approval** (the person's word, 23 Dec 2026):
+
+- the queue command above, `gate.sh run phone` and `gate.sh simulator --`;
+- the look pictures: `python3 tools/suite_lock.py -- python3
+  tools/phone_look_pictures.py --device '<iPhone>' --derived-data <dir>
+  --drawings <dir> --out <dir>`.
+
+**What is refused.** A direct `xcodebuild test` or `test-without-building`, by
+`tools/phone_test_guard.py`, a `PreToolUse` hook in this project's
+`.claude/settings.json` whose refusal names the queue; and `xcrun simctl
+shutdown`, by a deny row. The pictures tool puts back only the phone it started
+itself.
+
+**Why a hook and not deny rows.** Auto mode read the two `xcodebuild` rows as a
+ban on the tests themselves and refused 3 of 38 queue calls on the afternoon of
+23 Dec (0 of 223 before the rows).
+
+The hook is a pointer, not a security boundary: any failure is an allow, and a
+command spelled another way gets through. Codex and Grok read neither it nor
+the deny rows. A new session, and a card folder cut after this landed, has the
+hook at once; an older card folder keeps its own copy of the settings until
+main is merged into it.
 
 **Why the helper boots** (22 Dec 2026). `xcodebuild test` shuts down a
 simulator it booted itself, so every run that finds it off is another cold

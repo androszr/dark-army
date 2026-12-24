@@ -117,13 +117,16 @@ simulator. Only the macOS menu bar around the real strip, the generic
 terminals on the problem slide and the iPhone bezel and status bar are drawn
 by the deck. The phone screens (Fleet, Board and Cipher's sheet on Main,
 with his card's journey) come from `DemoShotsTests.testRenderPhoneShots` on a
-throwaway simulator, deleted afterwards; the folder must be absolute:
+throwaway simulator, deleted afterwards; the folder must be absolute. It goes
+through the test queue, like every phone test (`docs/machine-load.md`, *The
+phone's simulator tests*):
 
 ```bash
-TEST_RUNNER_BOB_DEMO_SHOTS_OUT=/abs/out xcodebuild test -project ios/BobPhone.xcodeproj \
-  -scheme BobPhone -destination 'platform=iOS Simulator,id=<throwaway udid>' \
-  -only-testing:BobPhoneTests/DemoShotsTests CODE_SIGNING_ALLOWED=NO \
-  -skipPackagePluginValidation
+python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- sh -c '
+  TEST_RUNNER_BOB_DEMO_SHOTS_OUT=/abs/out xcodebuild test -project ios/BobPhone.xcodeproj \
+    -scheme BobPhone -destination "platform=iOS Simulator,id=<throwaway udid>" \
+    -only-testing:BobPhoneTests/DemoShotsTests CODE_SIGNING_ALLOWED=NO \
+    -skipPackagePluginValidation'
 ```
 
 `-skipPackagePluginValidation` is required: SwiftTerm's build-tool plugin
