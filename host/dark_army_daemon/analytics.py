@@ -83,6 +83,7 @@ DIARY_EVENTS = {
     "card_cleanup_filed": "cleanup_card_filed",
     "card_cleanup_skipped": "cleanup_card_skipped",
     "card_cleanup_failed": "cleanup_card_failed",
+    "merge_body_scrubbed": "merge_text_scrubbed",
     "action_interrupted": "action_interrupted",
     "steer_not_delivered": "steer_dropped",
     "steer_replayed": "steer_replayed",

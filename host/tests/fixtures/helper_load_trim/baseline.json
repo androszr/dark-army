@@ -1543,6 +1543,21 @@
    "home": "CLAUDE.md",
    "anchor": "Every full-file read is **bounded**: record the path, digest and ranges read and reread only what is missing;",
    "why": "the bounded-read rule is CLAUDE.md's, which every load already holds"
+  },
+  "6a027883b0a9": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "prints `LANE: fast` through one of two doors, else `LANE: full` (the patterns live in `gate.sh`, the one copy).",
+   "why": "The lane gained a second door for drawing-only changes; the patterns stay in gate.sh."
+  },
+  "d5c840abd7ae": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "Packaging, saved data and destructive presses require integration review; access and secrets require security review.",
+   "why": "The integration review is narrowed to the three kinds of finding it caught."
+  },
+  "80fdebf23106": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "Three triggers, over this run's baseline delta: packaging (installing, hooks and the agent pack), saved data",
+   "why": "The path list moved to gate.sh alone; the section names the three triggers and the two floors."
   }
  }
 }
