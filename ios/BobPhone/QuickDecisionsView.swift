@@ -171,7 +171,7 @@ private struct QuickDecisionPage: View {
             return mark
         }
         let plain = QuickDecisions.label(item.verb)
-        return armedHere ? PhoneCardLine.armedLabel(plain) : plain
+        return armedHere ? PhoneCardSwipe.armedLabel(plain) : plain
     }
 
     var body: some View {

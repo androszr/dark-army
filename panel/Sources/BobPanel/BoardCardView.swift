@@ -595,7 +595,8 @@ struct BoardCardView: View {
             review: card.column == BoardColumn.done.rawValue && card.awaitsReview
                 && !card.goalMerging,
             needsYou: bucket == "waiting",
-            ended: card.sessionEnded && card.column != BoardColumn.done.rawValue,
+            ended: card.sessionEnded && !card.waitsToStart
+                && card.column != BoardColumn.done.rawValue,
             refining: isRefining,
             working: bucket == "running",
             autopilot: (card.goalOn && isLive && bucket != "running" && bucket != "waiting")
@@ -1291,7 +1292,7 @@ struct BoardCardView: View {
     /// apart.
     private var endedBannerDrawn: Bool {
         card.column == BoardColumn.inProgress.rawValue
-            && card.sessionEnded && !card.isAgentClosed
+            && card.sessionEnded && !card.isAgentClosed && !card.waitsToStart
     }
 
     @ViewBuilder
@@ -1587,7 +1588,7 @@ struct BoardCardView: View {
                     jumpChip(to: row, help: "Jump to this card's terminal")
                 }
             }
-        } else if card.sessionEnded {
+        } else if card.sessionEnded && !card.waitsToStart {
             // Never moved to Done by Dark Army. A session ending says nothing about
             // whether the work was finished. Where the "SESSION ENDED · NO
             // REPORT" band is drawn above, it states the fact and this line

@@ -21,7 +21,7 @@
 #   gate.sh run pytest-full <dispatch> --closing -- <cmd…>   the coordinator's one full run: its own budget, spent by red runs only
 #                                          (without --closing it is refused: exit 2, nothing runs)
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
-#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
+#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT / FLAKY per id
 #   gate.sh lane                           fast (door: small | looks) or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift | phone); `ios` is ios/ alone; writes nothing
@@ -49,7 +49,7 @@
 # or a confirming run was red; 4 when the same ids failed twice running — stop,
 # report `STATUS: partial`. A stopped gate whose tree changed since its red run
 # gets one confirming run (never pytest-full). Green pytest-targeted/-touched runs
-# and runs red only on PRE-EXISTING ids (two a gate) are not counted. `pytest-full`,
+# and runs red only on PRE-EXISTING or FLAKY ids (two a gate) are not counted. `pytest-full`,
 # `pytest-fast`, `swift` and `phone` queue on the machine-wide suite lock
 # (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
 # a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
@@ -1067,7 +1067,16 @@ TOOLS_ROOT="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd)"
 LOW_PRIORITY="$SCRIPT_DIR/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
-# A pytest run red only on PRE-EXISTING ids is not counted, this many per gate per dispatch.
+# `<tree key><TAB><id>`: an id is excused only for the tree it was judged on. The
+# key is `fingerprint flaky`: HEAD and every tracked or untracked path with its
+# mode and bytes, so a commit, a merge or a rename ends the excuse.
+FLAKY="$SCRATCH/flaky.txt"
+# More unowned reds at once than this are not chance: none is called FLAKY.
+FLAKY_MOST=20
+# Seconds all the flaky checks of one classify share, after the baseline
+# replays: under the 600 s an agent's own call may last.
+FLAKY_BUDGET_S=300
+# A pytest run red only on PRE-EXISTING or FLAKY ids is not counted, this many per gate per dispatch.
 FREE_RUNS=2
 FAST_LINES="${SHIP_FAST_LINES:-150}"
 # The fast lane's second door: a change that only redraws a screen.
@@ -1227,9 +1236,9 @@ PY
 # of run, the closing ones (`closing` non-empty) or the others, never both;
 # `spent` counts a closing run only when it was red.
 ledger_field() {
-    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" <<'PY'
+    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" "$FLAKY" <<'PY'
 import json, sys
-path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over = sys.argv[1:]
+path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over, flaky_path = sys.argv[1:]
 def read_ids(p):
     try:
         with open(p, encoding="utf-8") as fh:
@@ -1256,10 +1265,16 @@ if what == "attempts":
     sys.exit(0)
 rows = [r for r in rows if bool(r.get("closing")) == bool(closing)]
 pre = read_ids(pre_path)
+flaky_lines = read_ids(flaky_path)
+def flaky(row, ident):
+    return bool(row.get("tree")) and "%s\t%s" % (row.get("tree"), ident) in flaky_lines
 def pre_only(row):
     ids = row.get("all_failing_ids")
     return (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
-            and isinstance(ids, list) and bool(ids) and all(i in pre for i in ids))
+            and isinstance(ids, list) and bool(ids)
+            and all(i in pre or flaky(row, i) for i in ids))
+def still_red(row, skip):
+    return [i for i in (row.get("failing_ids") or []) if i not in skip and not flaky(row, i)]
 if what == "confirm":
     if any(r.get("confirm") and r.get("exit") != 0 and not pre_only(r) for r in rows):
         print("ended")
@@ -1269,8 +1284,7 @@ if what == "confirm":
             or rows[-1].get("exit") == 0 or rows[-1].get("delta_digest") == digest):
         sys.exit(0)
     skip = pre | read_ids(fly_path)
-    red = [sorted(i for i in (r.get("failing_ids") or []) if i not in skip)
-           for r in rows[-2:] if r.get("exit") != 0]
+    red = [sorted(still_red(r, skip)) for r in rows[-2:] if r.get("exit") != 0]
     if over or (len(red) == 2 and red[0] and red[0] == red[1]):
         print("offer")
 elif what == "spent":
@@ -1283,7 +1297,7 @@ elif what == "spent":
     print(len(rows) - free)
 elif rows:
     skip = pre | read_ids(fly_path)
-    print("\n".join(i for i in (rows[-1].get("failing_ids") or []) if i not in skip))
+    print("\n".join(still_red(rows[-1], skip)))
 PY
 }
 
@@ -1311,6 +1325,8 @@ if os.environ.get("ROW_CLOSING"):
     row["closing"] = True
 if os.environ.get("ROW_CONFIRM"):
     row["confirm"] = True
+if os.environ.get("ROW_TREE"):
+    row["tree"] = os.environ["ROW_TREE"]
 if os.environ.get("ROW_IOS_DIGEST"):
     row["ios_digest"] = os.environ["ROW_IOS_DIGEST"]
 with open(path, "a", encoding="utf-8") as fh:
@@ -1533,11 +1549,18 @@ failed_tests() { read_failures tests "$1"; }
 error_lines() { read_failures errors "$1"; }
 # --- end failure reader ---
 
-# excluded <id>: an id already classed PRE-EXISTING or IN-FLIGHT never lands
-# in `failing_ids`, so it cannot trip the same-failure stop.
+# flaky_now <id> <tree key>: classed FLAKY on exactly this tree.
+flaky_now() {
+    [ -n "$2" ] && [ -f "$FLAKY" ] && grep -qxF -- "$2"$'\t'"$1" "$FLAKY"
+}
+
+# excluded <id> [tree key]: an id already classed PRE-EXISTING or IN-FLIGHT, or
+# FLAKY for this tree, never lands in `failing_ids`, so it cannot trip the
+# same-failure stop.
 excluded() {
     { [ -f "$PRE_EXISTING" ] && grep -qxF -- "$1" "$PRE_EXISTING"; } ||
-    { [ -f "$IN_FLIGHT" ] && grep -qxF -- "$1" "$IN_FLIGHT"; }
+    { [ -f "$IN_FLIGHT" ] && grep -qxF -- "$1" "$IN_FLIGHT"; } ||
+    flaky_now "$1" "${2:-}"
 }
 
 # prune_stale_worktrees: forget git's registrations whose folders are gone
@@ -1735,9 +1758,10 @@ pick_tests() {
 }
 
 # cpu_seconds <times-file>: the children's user + system seconds off the
-# shell's own `times` (its second line).
+# shell's own `times` (its second line). In the C locale: under one that writes
+# `0,1` the ledger row could not be read back, and no attempt was ever recorded.
 cpu_seconds() {
-    awk 'NR == 2 { gsub(",", "."); n = 0
+    LC_ALL=C awk 'NR == 2 { gsub(",", "."); n = 0
                    for (i = 1; i <= NF; i++) { split($i, p, /[ms]/); n += p[1] * 60 + p[2] }
                    printf "%.3f", n }' "$1"
 }
@@ -1935,7 +1959,7 @@ cmd_run() {
     wall=$(( wall - $(lock_wait "$log") ))
     [ "$wall" -ge 0 ] || wall=0
     local cpu
-    cpu="$(awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
+    cpu="$(LC_ALL=C awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
     echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
     if [ -n "$fp0" ]; then
         fp1="$(fingerprint "$gate")"
@@ -1967,13 +1991,15 @@ cmd_run() {
     if simulator_spoiled "$started" "$code" "$sim_device" "$log" "$gate" "$dispatch"; then
         exit 75
     fi
-    local ids="" id raw=""
+    local ids="" id raw="" digest tree=""
+    digest="$(delta_digest)"
+    [[ "$gate" != pytest* ]] || tree="$(fingerprint flaky)"
     case "$gate" in
         pytest*)
             while IFS= read -r id; do
                 [ -n "$id" ] || continue
                 raw="${raw}${id}"$'\n'
-                excluded "$id" && continue
+                excluded "$id" "$tree" && continue
                 ids="${ids}${id}"$'\n'
             done < <(failing_ids "$log")
             ;;
@@ -2005,24 +2031,31 @@ cmd_run() {
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last "$closing")"
-    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" ROW_TREE="$tree" append_row "$gate" "$attempt" "$digest" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
-    local all_pre=""
-    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
+    local all_pre="" any_flaky=""
+    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ]; then
         all_pre=1
         while IFS= read -r id; do
             [ -n "$id" ] || continue
-            grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
+            if [ -f "$PRE_EXISTING" ] && grep -qxF -- "$id" "$PRE_EXISTING"; then continue; fi
+            if flaky_now "$id" "$tree"; then any_flaky=1; else all_pre=""; fi
         done <<< "$raw"
         if [ -n "$all_pre" ]; then
-            if [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -le "$spent" ]; then
+            local free=""
+            [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -gt "$spent" ] || free=1
+            if [ -z "$any_flaky" ] && [ -n "$free" ]; then
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); list them under PRE-EXISTING: and carry on"
-            else
+            elif [ -z "$any_flaky" ]; then
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
+            elif [ -n "$free" ]; then
+                echo "KNOWN REDS ONLY: every red id is PRE-EXISTING or FLAKY — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); name them in the report and carry on"
+            else
+                echo "KNOWN REDS ONLY: every red id is PRE-EXISTING or FLAKY, but the $FREE_RUNS free runs are used — this run is counted"
             fi
         fi
     fi
-    # A confirming run red only on PRE-EXISTING ids proved the fix.
+    # A confirming run red only on PRE-EXISTING or FLAKY ids proved the fix.
     if [ -n "$confirm" ] && [ "$code" != "0" ] && [ -z "$all_pre" ]; then
         echo "CONFIRMING RUN RED: $gate is still red after the fix — stop and report STATUS: partial"
         exit 3
@@ -2361,6 +2394,33 @@ sys.exit(0 if needle in lines else 1)
 PY
 }
 
+# flaky_verdict <id>: the one line for an unowned id that is green at the
+# baseline. tools/flaky_tests.py may answer FLAKY, with proof; a missing tool,
+# a non-zero exit or a line that is not about this id is the YOURS it always
+# was.
+flaky_verdict() {
+    local id="$1" tool="$TOOLS_ROOT/tools/flaky_tests.py" tree answer="" left
+    [ -n "$FLAKY_DEADLINE" ] || FLAKY_DEADLINE=$(( $(date +%s) + FLAKY_BUDGET_S ))
+    left=$(( FLAKY_DEADLINE - $(date +%s) ))
+    if [ "$left" -le 0 ]; then
+        echo "YOURS $id (green at baseline) — the time for flaky checks in this classify is spent"
+        return 0
+    fi
+    tree="$(fingerprint flaky)"
+    if [ -n "$tree" ] && [ -f "$tool" ]; then
+        answer="$(python3 "$tool" check --root "$REPO" --scratch "$SCRATCH" --pytest "$PYTEST" \
+            --digest "$(delta_digest)" --within "$left" "$id" 2>/dev/null)" || answer=""
+    fi
+    case "$answer" in
+        *$'\n'*) echo "YOURS $id (green at baseline)" ;;
+        "FLAKY $id "*)
+            flaky_now "$id" "$tree" || printf '%s\t%s\n' "$tree" "$id" >> "$FLAKY"
+            printf '%s\n' "$answer" ;;
+        "YOURS $id "*) printf '%s\n' "$answer" ;;
+        *) echo "YOURS $id (green at baseline)" ;;
+    esac
+}
+
 # first_flight: a candidate dirty now, clean at baseline, absent from delta.
 # Candidates arrive on stdin; the Python program is a -c string so stdin
 # stays the pipe (a heredoc would swallow it).
@@ -2404,7 +2464,9 @@ sys.exit(1)
 # baseline is YOURS too (the rule fails toward fixing). The note goes after
 # the closing parenthesis. Before any of that, a candidate dirty now, clean
 # at baseline and absent from the delta is IN-FLIGHT (another run's work),
-# and an id with no owner at all is replayed and then checked the same way.
+# and an id with no owner at all is replayed and then checked the same way;
+# green at the baseline and not in flight, it may still be FLAKY
+# (`flaky_verdict`, at most $FLAKY_MOST such ids in a call).
 # A file dirty at baseline and changed again stays YOURS.
 cmd_classify() {
     [ $# -gt 0 ] || { echo "gate.sh classify: no test ids" >&2; exit 2; }
@@ -2458,6 +2520,7 @@ cmd_classify() {
     [ ${#pending[@]} -eq 0 ] || all+=("${pending[@]}")
     [ ${#replay[@]} -eq 0 ] || all+=("${replay[@]}")
     local verdicts line i
+    FLAKY_DEADLINE=""
     verdicts="$(cmd_baseline "${all[@]}")"
     if [ ${#replay[@]} -gt 0 ]; then
         for i in "${!replay[@]}"; do
@@ -2481,7 +2544,11 @@ cmd_classify() {
             echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
             grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || printf '%s\n' "$id" >> "$IN_FLIGHT"
         else
-            echo "YOURS $id ${line#* $id }"
+            if [[ "$line" == "YOURS $id (green at baseline)"* ]] && [ "${#pending[@]}" -le "$FLAKY_MOST" ]; then
+                flaky_verdict "$id"
+            else
+                echo "YOURS $id ${line#*"$id" }"
+            fi
         fi
     done
 }

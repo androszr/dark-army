@@ -21,7 +21,8 @@ def test_the_line_jump_no_longer_skips_done():
 
 
 def test_the_done_tile_draws_the_arrow_and_no_status():
-    done = _between("} else if isDone {", "} else if card.sessionEnded {")
+    # The next arm also asks `!card.waitsToStart` (card c00a7fec).
+    done = _between("} else if isDone {", "} else if card.sessionEnded && ")
     assert "row.isJumpable" in done
     assert 'jumpChip(to: row, help: "Jump to this card\'s terminal")' in done
     for word in ("Text(", "liveLabel", "PixelMark"):

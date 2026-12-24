@@ -18,6 +18,8 @@ import sqlite3
 from pathlib import Path
 
 DAEMON = Path(__file__).resolve().parents[1] / "dark_army_daemon"
+#: The remote board's tables: Postgres runs them, never SQLite.
+_POSTGRES = {"offsite.py"}
 _CREATE = re.compile(
     r"CREATE TABLE(?: IF NOT EXISTS)? (\w+)\s*\(.*?\n\s*\);?", re.S)
 
@@ -40,6 +42,8 @@ def _old_sqlite_cut_lands_in_a_comment(sql: str, last: str) -> bool:
 
 def _tables():
     for path in sorted(DAEMON.rglob("*.py")):
+        if path.name in _POSTGRES:
+            continue
         for match in _CREATE.finditer(path.read_text(encoding="utf-8")):
             yield path.name, match.group(1), match.group(0)
 

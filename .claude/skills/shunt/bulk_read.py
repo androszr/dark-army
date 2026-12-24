@@ -222,7 +222,7 @@ def parse_answer(provider, stdout):
 # Army's own. A file is refused by name, never opened.
 KEY_DIR_NAMES = (".dark-army", ".bob-companion")
 STATE_SECRETS = ("api-token", "relay.json", "devices.json", "grok-bot.json",
-                 "grok-bot.secrets", "grok-bot-mcp-token")
+                 "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env")
 
 
 def _protected_file(path):

@@ -231,6 +231,11 @@ class SteeringMixin:
     async def _steer_body(self, kind: str, session_id: str, payload: dict):
         """Run the kind's `_now` body with its recorded arguments."""
         p = payload or {}
+        # A Lead's words carry what they were allowed for; a saved record that
+        # cannot be read is judged as unreadable and dropped.
+        lead = {}
+        if "lead" in p:
+            lead = {"lead": p["lead"] if isinstance(p["lead"], dict) else {}}
         if kind == "reply":
             return await self._reply_to_session_now(session_id, p.get("text"))
         if kind == "wrap_up":
@@ -240,7 +245,8 @@ class SteeringMixin:
         if kind == "answer":
             if "option_indexes" in p:
                 return await self._answer_questions_now(
-                    session_id, p.get("question_id"), p.get("option_indexes"))
+                    session_id, p.get("question_id"), p.get("option_indexes"),
+                    **lead)
             if p.get("other_text"):
                 return await self._answer_question_now(
                     session_id, p.get("question_id"), p.get("option_index"),
@@ -249,7 +255,7 @@ class SteeringMixin:
                 session_id, p.get("question_id"), p.get("option_index"))
         if kind == "card_message":
             return await self._message_card_now(
-                p.get("card_id"), p.get("text"))
+                p.get("card_id"), p.get("text"), **lead)
         if kind == "card_ask":
             return await self._ask_card_push_now(
                 p.get("card_id"), p.get("text"))
@@ -285,6 +291,7 @@ class SteeringMixin:
                 {"entry_id": entry.id, "kind": entry.kind,
                  "source": entry.source})
         state = "typed"
+        self._steer_persons_words(entry)
         try:
             ok, detail = await self._steer_run(entry)
         except asyncio.CancelledError:
@@ -299,6 +306,8 @@ class SteeringMixin:
             ok = bool(ok)
             detail = str(detail or "")
             state = "typed" if ok else "refused"
+            if ok:
+                self._steer_persons_words(entry, arrived=True)
         await self._journal_result(
             intent, "typed" if ok else "refused", detail)
         if not ok:
@@ -311,6 +320,22 @@ class SteeringMixin:
             else:
                 await self._steer_surface_entry(entry, "not_delivered", detail)
         return ok, detail
+
+    def _steer_persons_words(self, entry: steering.Entry,
+                             arrived: bool = False) -> None:
+        """The person's own words, noted at their turn in the lane
+        (`daemon_lead_route.py`), so one sent again or typed after a restart
+        counts and one cancelled while it waited does not. Never raises."""
+        if not entry.from_door:
+            return
+        try:
+            if not arrived:
+                self._lead_person_words(entry.session_id)
+            elif entry.kind == "reply":
+                self.note_person_reply(entry.session_id)
+        except Exception:
+            logger.warning("steering: could not note the person's words",
+                           exc_info=True)
 
     async def _steer_settle(self, entry: steering.Entry, state: str, ok: bool,
                             detail: str) -> None:

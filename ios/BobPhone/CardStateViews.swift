@@ -90,16 +90,19 @@ struct LookProgressBar: View {
     private let value: Double
     private let spoken: String
 
-    init(value: Double, spoken: String) {
+    private let fill: LookColor
+
+    init(value: Double, spoken: String, fill: LookColor = Look.accent) {
         self.value = value
         self.spoken = spoken
+        self.fill = fill
     }
 
     var body: some View {
         GeometryReader { room in
             ZStack(alignment: .leading) {
                 Capsule().fill(Look.line)
-                Capsule().fill(Look.accent)
+                Capsule().fill(fill)
                     .frame(width: room.size.width * min(max(value, 0), 1))
             }
         }

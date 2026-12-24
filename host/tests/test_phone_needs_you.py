@@ -277,7 +277,9 @@ def test_the_list_moves_no_card_and_arms_only_the_permission_verdict():
     arms = re.findall(r"arm\.(?:confirm|arm)\((\.\w+)", source)
     assert not arms, arms
     detail = _read(PHONE / "CardDetailView.swift")
-    assert '["card_id": live.id, "column_name": "done"]' in detail
+    assert "PhoneCardSwipe.doneWrite(card: card, closes: showsDoneClose)" in detail
+    swipe = _read(PHONE / "CardSwipe.swift")
+    assert '["card_id": card.id, "column_name": "done"]' in swipe
     assert "PhoneActions.boardReset" in detail
 
 

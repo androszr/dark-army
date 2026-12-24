@@ -163,6 +163,30 @@ final class PhonePlaceTests: XCTestCase {
         XCTAssertEqual(place.trail.first?.cardDraft?.touched, true)
     }
 
+    /// A place saved by an older build on the Files page, which has no Menu
+    /// row any more, still lands on it (now the Changes).
+    func testASavedFilesPlaceFromAnOlderBuildLands() throws {
+        try assertOlderPlaceLands("files")
+    }
+
+    /// A saved `scouting` is the Menu's ideas, not the buzz's reports.
+    func testASavedScoutingPlaceFromAnOlderBuildLands() throws {
+        try assertOlderPlaceLands("scouting")
+    }
+
+    private func assertOlderPlaceLands(_ section: String) throws {
+        let data = Data("""
+        {"version": 1, "pairing": "p", "tab": "menu", "menuSection": "\(section)"}
+        """.utf8)
+        let place = try JSONDecoder().decode(PhonePlace.self, from: data)
+        let spot = PhoneLanding.place(
+            tab: place.tab, section: place.menuSection, push: place.push,
+            menuHost: place.menuHost,
+            sections: Set(MenuSection.allCases.map(\.rawValue)))
+        XCTAssertEqual(spot, PhoneLanding.Spot(tab: "dashboard", menu: true,
+                                               section: section))
+    }
+
     // --- the rules -----------------------------------------------------------
 
     private func entry(_ kind: String, _ key: String) -> PhonePlace.Entry {

@@ -3,9 +3,42 @@ import SwiftUI
 
 // Taking a press back, and asking before one that cannot be taken back.
 
-/// The one held press: it waits five seconds with Undo, then is sent. There
-/// is no shared instance yet; the first real press brings it, with its flush
-/// on hide and quit.
+/// Writes a quit must not overtake: a held press is sent as the panel goes,
+/// and `terminate` in the same turn would end the process before it left.
+@MainActor
+enum LastSends {
+    private(set) static var count = 0
+    /// Under `PanelExit.backstopSeconds`, so a quit still wins its own exit.
+    nonisolated static let limit: TimeInterval = 0.7
+
+    static func run(_ send: @escaping @MainActor () async -> Void) {
+        count += 1
+        Task { @MainActor in
+            await send()
+            count -= 1
+        }
+    }
+
+    /// `then`, at once when nothing is on the wire, else when the last one
+    /// has answered or `limit` has passed.
+    static func settle(within limit: TimeInterval = limit,
+                       then: @escaping @MainActor () -> Void) {
+        guard count > 0 else {
+            then()
+            return
+        }
+        Task { @MainActor in
+            let deadline = Date().addingTimeInterval(limit)
+            while count > 0, Date() < deadline {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            then()
+        }
+    }
+}
+
+/// The one held press: it waits five seconds with Undo, then is sent. The
+/// window's one instance is `shared`; hiding the panel and quitting flush it.
 @MainActor
 final class LookPresses: ObservableObject {
     struct Press: Identifiable, Equatable {
@@ -14,10 +47,13 @@ final class LookPresses: ObservableObject {
         let since: Date
     }
 
+    static let shared = LookPresses()
+
     @Published private(set) var current: Press?
     let seconds: Double
     private let count: (UndoAction) -> Void
-    private var held: (action: UndoAction?, send: @MainActor () -> Void)?
+    private var held: (action: UndoAction?, send: @MainActor () -> Void,
+                       onDrop: (@MainActor () -> Void)?)?
     private var wait: Task<Void, Never>?
 
     init(seconds: Double = BoardUndoOffer.seconds,
@@ -31,11 +67,13 @@ final class LookPresses: ObservableObject {
     /// Undo can be seen. The same id pressed again is a change of mind: the
     /// held one is dropped unsent and the new one takes its place. So an id
     /// names both the subject and the action. `counts` is what a taken-back
-    /// press is counted as; nil (a sample) counts nothing.
+    /// press is counted as; nil (a sample) counts nothing. `onDrop` runs
+    /// when the held press is dropped unsent, never for one that went.
     func press(id: String, words: String, counts: UndoAction?,
-               expiresIn: TimeInterval? = nil, send: @escaping @MainActor () -> Void) {
+               expiresIn: TimeInterval? = nil, onDrop: (@MainActor () -> Void)? = nil,
+               send: @escaping @MainActor () -> Void) {
         if current?.id == id {
-            drop()
+            dropUnsent()
         } else {
             flush()
         }
@@ -45,7 +83,7 @@ final class LookPresses: ObservableObject {
             return
         }
         current = Press(id: id, words: words, since: Date())
-        held = (counts, send)
+        held = (counts, send, onDrop)
         wait = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -57,7 +95,7 @@ final class LookPresses: ObservableObject {
     func undo() {
         let action = held?.action
         guard current != nil else { return }
-        drop()
+        dropUnsent()
         if let action { count(action) }
     }
 
@@ -66,6 +104,12 @@ final class LookPresses: ObservableObject {
         let send = held?.send
         drop()
         send?()
+    }
+
+    private func dropUnsent() {
+        let dropped = held?.onDrop
+        drop()
+        dropped?()
     }
 
     private func drop() {

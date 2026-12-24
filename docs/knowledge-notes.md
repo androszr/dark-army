@@ -197,7 +197,7 @@ as a person and does not confirm or un-stale. There is no delete verb.
 `knowledge_supported` / `knowledge_writable` ride `_pipeline_writable()`.
 Absent decodes false: Settings → Knowledge and the phone screen are drawn
 **absent**, never empty. Mac: Settings → Projects, one reused knowledge
-window. Phone: Profile → Knowledge, picker over enrolled roots, read-only.
+window. Phone: the Library's Notes and a project's page, read-only.
 
 `render_knowledge` prefixes `STALE` when `stale=='1'` and `UNCONFIRMED` when
 `last_confirmed` is missing/0. The `[key]` token stays. Cap semantics

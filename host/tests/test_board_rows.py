@@ -146,20 +146,22 @@ def test_the_habit_file_gained_a_new_key_and_never_reads_the_retired_one():
 # --- the phone: no pager, folds remembered ------------------------------------
 
 
-def test_the_phone_board_is_four_foldable_rows_in_one_scroll():
+def test_the_phone_board_is_one_stage_at_a_time_in_one_scroll():
     text = _read(PHONE_BOARD)
     code = _code(text)
     assert "TabView(" not in code
     assert '"board.column"' not in text
     assert "columnSelectionChanged" not in text
-    assert code.count('@AppStorage("board.rowFlips")') == 1
-    assert "BoardRowFold.decode(joined: rowFlipsJoined)" in code
-    assert "BoardRowFold.drawnFolded(item.id, flipped: rowFlips," in code
-    assert "private func rowHeading(for item:" in code
-    assert "private func rowBody(for id: String," in code
-    for gone in ("chipStrip", "private var heading", "private func page(for id"):
+    assert '@AppStorage("board.rowFlips")' not in code
+    body = code.split("var body: some View", 1)[1].split("private var projectStrip", 1)[0]
+    assert "List {" in body
+    # The one other scroll: Queue's stages, which stand above the list, only
+    # where they cannot fit (the largest text).
+    assert body.count("ScrollView {") == 1
+    assert "ViewThatFits(in: .vertical)" in body
+    assert "ScrollView { head(project: activeProject) }" in body
+    for gone in ("chipStrip", "rowHeading", "rowBody"):
         assert gone not in code, gone
-    # The whole file carries no cap now that the chip strip is gone.
     assert ".lineLimit(" not in code
 
 

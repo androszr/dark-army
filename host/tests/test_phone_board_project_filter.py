@@ -117,63 +117,38 @@ def test_the_board_resolves_through_the_shared_choice():
     names_fn = _block(choice, "func names(board: Board)")
     assert "board.projects.map(\\.name)" in names_fn
     # ALL stays reachable while a stale choice is up — Fleet's condition.
-    assert "if !projects.isEmpty || !activeProject.isEmpty {" in board
+    assert "(!projects.isEmpty || !activeProject.isEmpty) {" in board
     # Only open windows name a chip — a card's project alone never does.
     assert "allCards" not in _block(board, "private var projects")
 
 
-def test_the_filter_narrows_every_row_before_the_search():
+def test_the_filter_narrows_every_stage():
     board = _code(_read(BOARD))
-    partition = _block(board, "private var visibleCards: BoardVisibleCards<BoardCard>")
-    assert "BoardProjects.matches(project: $0.project, active: activeProject)" in partition
-    assert partition.index("keepProject:") < partition.index("keepSearch:")
-    # The project rule runs first inside the partition, the search on its result.
-    struct = _code(_read(PHONE / "BoardVisibleCards.swift"))
-    assert struct.index("cards(id).filter(keepProject)") \
-        < struct.index("inProject.filter(keepSearch)")
-    heading = _block(board, "private func rowHeading(for item:")
-    assert "searching || !activeProject.isEmpty" in heading
+    rule = _block(board, "private func inProject(_ card: BoardCard")
+    assert "BoardProjects.matches(project: card.project, active: project)" in rule
+    cards = _block(board, "private func stageCards(")
+    assert "keepProject: { inProject($0, project) }" in cards
 
 
-def test_a_draw_reads_the_choice_once_per_row_not_once_per_card():
+def test_a_draw_reads_the_choice_once_not_once_per_card():
     """`activeProject` walks every card on the board; read inside the
-    filter's closure it made each row O(cards²) — half a second of main
-    thread per publish on a 180-card board, the Board tab's frozen scroll.
-    And a poll that moved no card redraws no tile."""
+    filter's closure it made a draw O(cards^2) - half a second of main
+    thread per publish on a 180-card board."""
     board = _code(_read(BOARD))
-    # One partition per redraw: the project rule and the search rule are each
-    # written once, and the per-row helper that re-filtered is gone.
-    partition = _block(board, "private var visibleCards: BoardVisibleCards<BoardCard>")
-    hoist = partition.index("let activeProject = activeProject")
-    assert hoist < partition.index("BoardProjects.matches(")
-    assert board.count("BoardSearch.matches(") == 1
-    assert board.count("BoardProjects.matches(") == 1
-    assert "visibleCards(in" not in board
-    assert "func projectCards(in" not in board
-    assert "struct BoardVisibleCards" in _code(_read(PHONE / "BoardVisibleCards.swift"))
-    columns_body = _block(board, "private var columnsBody")
-    assert columns_body.count("visibleCards") == 1
+    assert board.count("BoardProjects.matches(project: card.project") == 1
+    rows = _block(board, "private var stageRows")
+    assert rows.count("activeProject") == 1
+    assert "let project = activeProject" in rows
     active = _block(board, "private var activeProject")
     assert active.index("guard !choice.name.isEmpty") \
         < active.index("choice.active(")
-    assert "extension PhoneBoardCard: Equatable {}" in board
-    link = _block(board, "private func cardLink(_ card: BoardCard,")
-    assert ".equatable()" in link
-    tickable = _block(board, "private func tickableCard(_ card: BoardCard)")
-    assert ".equatable()" in tickable
 
 
 def test_a_filtered_out_list_says_so_in_words():
     board = _code(_read(BOARD))
-    body = _block(board, "private func rowBody(for id: String,")
-    # Row genuinely empty first, then emptied by the filter, then by search.
-    empty = body.index('CommentLine(text: "nothing here")')
-    filtered = body.index("BoardProjects.rowLine(project: activeProject)")
-    searched = body.index('CommentLine(text: "no cards match")')
-    assert empty < filtered < searched
-    columns = _block(board, "private var columnsBody")
-    assert "BoardProjects.boardLine(project: activeProject)" in columns
-    assert "!activeProject.isEmpty && !visible.anyVisible" in columns
+    empty = _block(board, "private func empty(_ stage: BoardStage")
+    assert "!project.isEmpty && !board.shownCards(in: stage.column).isEmpty" in empty
+    assert "elsewhere: elsewhere" in empty
 
 
 # --- the pinned strip (the phone's Board) ---------------------------------------
@@ -181,14 +156,10 @@ def test_a_filtered_out_list_says_so_in_words():
 
 def test_the_board_pins_the_project_strip_above_the_scroll():
     """Scrolled well down, the projects are still under the header: the strip
-    sits above the list's one `ScrollView`, and the rest scrolls with it."""
-    board = _code(_read(BOARD))
-    columns = _block(board, "private var columnsBody")
-    scroll = columns.index("ScrollView {")
-    assert columns.count("projectStrip") == 1
-    assert columns.index("projectStrip") < scroll
-    assert columns.index("pipelineLink") > scroll
-    assert columns.index("searchField") > scroll
+    sits above the page's one `List`, and the rest scrolls with it."""
+    body = _block(_code(_read(BOARD)), "var body: some View")
+    assert body.count("projectStrip") == 1
+    assert body.index("projectStrip") < body.index("List {")
 
 
 def test_only_the_board_asks_for_the_slimmer_pinned_strip():
@@ -206,15 +177,12 @@ def test_the_column_row_and_its_jump_are_gone():
         assert gone not in board, gone
 
 
-def test_a_project_change_lands_at_the_top_and_writes_no_fold():
+def test_a_project_change_lands_at_the_top():
     board = _code(_read(BOARD))
-    columns = _block(board, "private var columnsBody")
-    assert ".onChange(of: activeProject) { _, _ in landAtTop(proxy) }" in columns
-    assert ".id(Self.listTop)" in columns
-    landing = _block(board, "private func landAtTop(")
+    assert ".onChange(of: activeProject) { _, _ in land(proxy) }" in board
+    assert ".id(Self.listTop)" in board
+    landing = _block(board, "private func land(_ proxy")
     assert "proxy.scrollTo(Self.listTop, anchor: .top)" in landing
-    assert "rowFlips" not in landing
-    assert board.count("rowFlipsJoined =") == 1
 
 
 def test_a_chip_tap_that_changes_the_project_is_counted_without_a_name():
@@ -333,7 +301,7 @@ def test_a_pressed_show_or_hide_settles_when_the_board_agrees(probe):
 @pytest.mark.slow
 def test_the_one_pass_partition_runs(tmp_path):
     """`BoardVisibleCards` is Foundation-only and generic, so it runs under
-    `swiftc` on plain strings: project first, search on its result, one pass
+    `swiftc` on plain strings: the project rule, one pass
     per column, an unknown column empty."""
     source = tmp_path / "main.swift"
     source.write_text(_read(PHONE / "BoardVisibleCards.swift") + r'''
@@ -342,11 +310,9 @@ let table = ["prep": ["alpha dark", "beta desk"], "backlog": ["gamma dark"]]
 let p = BoardVisibleCards<String>(
     columns: ["prep", "backlog", "done"],
     cards: { asked += 1; return table[$0] ?? [] },
-    keepProject: { $0.hasSuffix("dark") },
-    keepSearch: { $0.contains("alpha") })
+    keepProject: { $0.hasSuffix("dark") })
 var out: [String: Any] = [:]
 out["asked"] = asked
-out["project"] = p.projectCards(in: "prep")
 out["visible"] = p.visible(in: "prep")
 out["backlog"] = p.visible(in: "backlog")
 out["unknown"] = p.visible(in: "nowhere")
@@ -360,8 +326,8 @@ print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .
     ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     got = json.loads(ran.stdout)
-    assert got == {"asked": 3, "project": ["alpha dark"], "visible": ["alpha dark"],
-                   "backlog": [], "unknown": [], "any": True}
+    assert got == {"asked": 3, "visible": ["alpha dark"],
+                   "backlog": ["gamma dark"], "unknown": [], "any": True}
 
 
 def test_every_strip_carries_the_live_marks():

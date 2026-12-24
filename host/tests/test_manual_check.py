@@ -519,7 +519,7 @@ async def test_a_person_clearing_a_check_settles_the_ended_run_under_it(tmp_path
         assert daemon.inbox_snapshot()["acks"] == []
         ok, detail = await daemon.clear_manual_check(card["id"])
         assert ok is True, detail
-        acks = daemon.inbox_snapshot()["acks"]
+        acks = daemon._inbox_acks.records()
         assert [(a["key"], a["kind"]) for a in acks] == [
             ("c:" + card["id"], "ended_work")]
         # The same ack Dismiss would have written: it matches what the card

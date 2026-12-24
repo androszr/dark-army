@@ -81,6 +81,9 @@ broker — relocated from `docs/context-host.md` on 25 Sep 2026 (the
 *trim role load context host* plan; `docs/ship-efficiency.md` tracks the
 paragraph as `3171734ffe6d`).
 
+An argument of another process that is not UTF-8 never costs an event: the
+handler's `ps` listing is read with the bad bytes replaced.
+
 > **It carries two standing hints into every Claude session.** On
 > `session_start`, for Claude only (never Grok), the handler prints
 > `TLDR_HINT` and `WORK_REPORT_HINT` on stdout, unconditionally; a third,
@@ -151,8 +154,8 @@ paragraph as `3171734ffe6d`).
 > lets the size guard run). It is a **partial guard**: it reads the command's
 > text and is not a lock on the file. Protected: `key` in a `.dark-army` or
 > `.bob-companion` folder anywhere but directly under home, and `api-token`,
-> `relay.json`, `devices.json`, `grok-bot.json`, `grok-bot.secrets` and
-> `grok-bot-mcp-token` in Dark Army's own. **Refused:** a `Read` of one (a
+> `relay.json`, `devices.json`, `grok-bot.json`, `grok-bot.secrets`,
+> `grok-bot-mcp-token` and `offsite.env` in Dark Army's own. **Refused:** a `Read` of one (a
 > link followed); a shell command whose argument or `<` source names an
 > existing one, spelled out or with a wildcard matched against that short
 > list (no folder is ever listed, a leading dot must be typed and letter case
