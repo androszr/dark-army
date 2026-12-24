@@ -515,10 +515,10 @@ every reuse of a recorded folder.
   status never lists those), which covers a lost manifest. The manifest is read through `is_pack_path` and never trusted
   to name a path outside the pack.
 - **Only the pack's own writes?** Not enforced: `pack_digests` in the ledger
-  holds only the managed region of the project-filled files, not whole-file
-  bytes (and none for merged files such as `.claude/settings.json`), so it
-  cannot tell the pack's write from the person's own uncommitted edit under a
-  pack path. Every uncommitted change under a pack path travels.
+  now records every whole pack file (`docs/agent-pack.md`, *A file the project
+  changed is the project's*; none for merged files such as
+  `.claude/settings.json`), but the carry does not read them, so every
+  uncommitted change under a pack path travels.
 - **Release.** Before `git worktree remove`, `_unskip_edited_pack_copies`
   un-marks every file whose bytes no longer match the manifest, so git refuses
   and the folder is kept with `KEPT_NOTE`: nothing an agent wrote is thrown
@@ -1326,10 +1326,19 @@ Intent and System recap paragraphs, then the trailers `Card`, `Review`,
 `Reviewed-Tip` and, from a rubric stored for that tip, `Door`, `Cleanup`,
 `What-To-Delete` and `Risk`; otherwise `Card: <id>` and `Review: none`.
 Every value goes through `merges.public_text` (one line, control and
-direction characters gone, home and absolute paths `<path>`, `Merge card/`
-and `Merge branch '` rewritten so `argv_landed` and Deploy still find cards
-by subject alone), clamped to `MAX_BODY_CHARS` with the trailers kept
-whole. A later push carries it to the remote (`docs/deploy.md`). **The
+format characters gone; home and absolute paths `<path>`; a URL's user name
+and password dropped; emails `<email>`; IPv4 addresses, with a port,
+`<address>`; names ending `.local`, `.lan`, `.internal`, `.home` or
+`.home.arpa` `<host>`; GitHub issue and pull-request URLs, `owner/repo#N`,
+`GH-N` and `#N` rewritten `issue N`, so a push neither closes nor links an
+issue; `Merge card/` and `Merge branch '` rewritten so `argv_landed` and
+Deploy still find cards by subject alone; every rewrite idempotent, the
+clamp last), clamped to `MAX_BODY_CHARS` with the trailers kept whole.
+`dispatch.RUBRIC_ORDERS` tells the reviewer to write none of these. The
+patterns do not catch everything (a private repository's ordinary URL, a
+person's name, an IPv6 address, an `@handle`), so Deploy's security step
+stays the second guard. A review answer with anything replaced logs
+`merge_body_scrubbed` (event `merge_text_scrubbed`: a count and a kind). A later push carries it to the remote (`docs/deploy.md`). **The
 Changes read** adds `review.rubric_lines` (`merges.rubric_lines`: Dark
 Army's words, plus `PLAN_ONE_WAY_KEPT_LINE` where the plan kept a two-way
 answer one-way), `[]` unless the verdict is current and the stored rubric

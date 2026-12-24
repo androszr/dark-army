@@ -14,7 +14,7 @@ import pytest
 
 from dark_army_daemon import (api_server, board, daemon, daemon_board,
                               dispatch, inbox_ack, refusals, relay,
-                              session_io)
+                              session_io, steering)
 from dark_army_daemon.api_server import ApiServer
 
 # (constant's text, expected code)
@@ -64,6 +64,12 @@ _CONSTANTS = [
     ("this card is being refined — wait for the planner", "busy"),
     ("no such card", "gone"),
     ("no such epic", "gone"),
+    (steering.STEER_CANCEL_TYPING, "gone"),
+    (steering.STEER_GONE, "gone"),
+    (steering.STEER_CANCEL_UNRECORDED, "other"),
+    (steering.STEER_CANCEL_RESTARTING, "other"),
+    (steering.STEER_RESEND_MOVED, "other"),
+    (steering.STEER_CANCELLED, "other"),
 ]
 
 

@@ -11,8 +11,8 @@ description: Turn a request for a change in {{PROJECT}} into a written plan on
 
 <!-- This file is the canonical /buildidea skill. `.agents/skills/buildidea/` (Codex and
      Grok) is a byte copy produced by Dark Army's agent-pack sync. Edit here, then
-     run the sync. A hand edit to the copy is overwritten on the next run and
-     leaves the managed copies out of step. -->
+     run the sync. A project that edits either copy keeps it, and neither then
+     takes the pack's updates. -->
 
 # ship
 

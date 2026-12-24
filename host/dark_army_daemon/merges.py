@@ -143,6 +143,72 @@ _PRIVATE_PATH = re.compile(
     r"(?:(?<![\w/.:~$])(?:\$\{?HOME\}?|~(?:[A-Za-z_][\w.\-]*)?|/Users"
     r"|/home|/private|/var|/tmp|/Volumes)|/Users|/Volumes)"
     r"/[^\s'\"`<>()\[\]{}]*", re.IGNORECASE)
+#: A URL's `user@` or `user:password@`; group 1 is the scheme, which stays
+#: with the host. The scheme is anchored and bounded (32 characters): an
+#: unbounded one is quadratic on a long `a.a.a.` run.
+_URL_USERINFO = re.compile(
+    r"(?i)(?<![a-z0-9+.\-])([a-z][a-z0-9+.\-]{0,31}://)(?:[^\s/@?#<>]+@)+")
+#: A GitHub issue, pull-request or discussion URL; code and commit URLs, and
+#: the sentence's closing punctuation, are spared.
+_ISSUE_URL = re.compile(
+    r"(?i)(?<![^\W_])(?<![.\-])(?:https?://)?(?:www\.)?github\.com/"
+    r"([\w.\-]+/[\w.\-]+)/(?:issues|pull|pulls|discussions)/(\d+)"
+    r"(?:[/?#](?:[^\s'\"`<>()\[\]{}]*[^\s'\"`<>()\[\]{}.,;:!])?)?")
+#: An email address. It needs a dotted domain with a lettered last label, so
+#: `pkg@latest`, `pkg@1.2.3`, `@types/node` and `icon@2x.png` are spared. An
+#: `_` or `-` may follow it (`_a@b.com_`, `a@b.com-based`).
+_EMAIL = re.compile(
+    r"(?<![\w.+\-])(?:[\w.+\-]+@(?![0-9]+x\.)"
+    r"(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}"
+    r"(?![^\W_])(?<!\.issue(?= \d)))+")
+_OCTET = r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
+#: Any IPv4 address, with its port. Three- and five-part versions and `v1.2.3.4`
+#: are spared; a bare four-part version is not.
+_IPV4 = re.compile(
+    rf"(?<![^\W_])(?<!\.){_OCTET}(?:\.{_OCTET}){{3}}(?::\d{{1,5}})?"
+    r"(?!\.?\d)(?![^\W_])")
+#: A home-network machine name, with its port. `settings.local.json`, a bare
+#: `.local`, the word `home`, a public `my.home-assistant.io`, an identifier
+#: (`self.local_port`) and an empty call (`Path.home()`) are spared. An `_`
+#: may touch it, so each label is bounded (DNS's 63): unbounded, a long
+#: `a_a_a` run is quadratic. An `_` that joins it to another such name
+#: (`a.lan_b.lan`) does not spare it.
+_HOME_SUFFIX = r"\.(?:home\.arpa|local|lan|internal|home)"
+_HOME_HOST = re.compile(
+    r"(?i)(?<![^\W_])(?<![.\-])[a-z0-9](?:[\w\-]{0,61}[a-z0-9])?"
+    r"(?:\.[a-z0-9\-]{1,63})*"
+    + _HOME_SUFFIX + r"(?::\d{1,5})?"
+    r"(?![^\W_]|\(\)|\.[\w\-]|-[A-Za-z0-9\-]{0,63}\.\w"
+    r"|_+(?![\w\-]{0,61}(?:\.[a-z0-9\-]{1,63}){0,4}" + _HOME_SUFFIX
+    + r"(?![^\W_]))[^\W_])")
+#: Not straight after the `_` inside a word or a path segment
+#: (`asyncio_task/index#3`, `page_#12`): that is an identifier or a URL.
+_NOT_MID_WORD = r"(?<![^\W_]_)(?<![^\W_]__)(?<![/.~\-]_)(?<![/.~\-]__)"
+#: `owner/repo#N`; a URL's fragment is spared, with or without a scheme
+#: (`host:8080/x#1`). The halves are bounded to GitHub's own lengths.
+_REPO_ISSUE = re.compile(
+    r"(?<![^\W_])(?<![/.~\-])" + _NOT_MID_WORD + r"(?!(?<=:)\d{1,5}/)"
+    r"([A-Za-z0-9][\w.\-]{0,38}/[\w.][\w.\-]{0,99})#(\d+)(?![^\W_])")
+#: `GH-N`, in any case.
+_GH_ISSUE = re.compile(r"(?i)(?<![^\W_])(?<!\-)GH-(\d+)(?![^\W_])")
+#: `#N`; `C#`, `&#123;`, `#12abc` and a URL's fragment are spared.
+_BARE_ISSUE = re.compile(
+    r"(?<![^\W_])(?<![&/#])" + _NOT_MID_WORD + r"#(\d+)(?![^\W_])")
+#: The `/#N/#M` still joined to a rewritten reference (`#12/#13`).
+_CHAINED_ISSUE = re.compile(r"(issue \d+)((?:/#\d+(?![^\W_]))+)")
+#: The scrubs after the path one, in the order they run: each one's kind (the
+#: analytics word), pattern and replacement. No replacement matches any scrub
+#: again, so the text can be scrubbed twice.
+_SCRUBS = (
+    ("credential", _URL_USERINFO, r"\1"),
+    ("issue_ref", _ISSUE_URL, r"\1 issue \2"),
+    ("email", _EMAIL, "<email>"),
+    ("address", _IPV4, "<address>"),
+    ("host", _HOME_HOST, "<host>"),
+    ("issue_ref", _REPO_ISSUE, r"\1 issue \2"),
+    ("issue_ref", _GH_ISSUE, r"issue \1"),
+    ("issue_ref", _BARE_ISSUE, r"issue \1"),
+)
 #: A numbered-list lead (`1.`, `2)`) on a rubric line.
 _LIST_NUMBER = re.compile(r"^\d{1,2}[.)]\s+")
 #: A line that opens markdown structure — a heading, a table row, a rule,
@@ -1138,13 +1204,9 @@ def _clamp(text: str, limit: int) -> str:
     return text
 
 
-def public_text(value, limit: int = RUBRIC_FIELD_MAX_CHARS) -> str:
-    """Reviewer-written words made fit for a commit message that a later push
-    makes public: one line, control and direction-override characters gone,
-    every home or absolute path on this Mac replaced with `<path>`, every
-    `Merge card/` (the subject's own words, which `argv_landed` greps the
-    whole message for) and `Merge branch '` (git's own) rewritten, clamped
-    to `limit`."""
+def _scrub(value) -> tuple:
+    """`public_text` before its clamp, and how many items each kind of
+    `_SCRUBS` replaced."""
     text = _text(value)
     text = _SPACES.sub(" ", text)
     # Control characters, and every format character (direction overrides
@@ -1153,8 +1215,40 @@ def public_text(value, limit: int = RUBRIC_FIELD_MAX_CHARS) -> str:
     text = "".join(ch for ch in text
                    if unicodedata.category(ch) not in ("Cc", "Cf"))
     text = _PRIVATE_PATH.sub("<path>", text)
+    tally: dict = {}
+    # Twice: a replacement can open a token the first pass could not see (the
+    # space in `issue 3-nas.local`, the `>` before `~/x`).
+    for _pass in range(2):
+        for kind, pattern, replacement in _SCRUBS:
+            text, found = pattern.subn(replacement, text)
+            if found:
+                tally[kind] = tally.get(kind, 0) + found
+        chained = sum(m.group(2).count("#")
+                      for m in _CHAINED_ISSUE.finditer(text))
+        if chained:
+            tally["issue_ref"] = tally.get("issue_ref", 0) + chained
+            text = _CHAINED_ISSUE.sub(
+                lambda m: m.group(1) + m.group(2).replace("#", "issue "),
+                text)
+        text = _PRIVATE_PATH.sub("<path>", text)
     text = text.replace("Merge card/", "merge of card/")
     text = text.replace("Merge branch '", "merge of branch '")
+    return text, tally
+
+
+def public_text(value, limit: int = RUBRIC_FIELD_MAX_CHARS) -> str:
+    """Reviewer-written words made fit for a commit message that a later push
+    makes public, in this order: one line, control and direction-override
+    characters gone; every home or absolute path on this Mac `<path>`; a
+    URL's user name and password dropped; a GitHub issue or pull-request URL
+    `owner/repo issue N`; emails `<email>`; IPv4 addresses `<address>`;
+    home-network names `<host>`; `owner/repo#N`, `GH-N` and `#N` rewritten
+    `issue N`, so a push neither closes nor links an issue; every
+    `Merge card/` (the subject's own words, which `argv_landed` greps the
+    whole message for) and `Merge branch '` (git's own) rewritten; clamped
+    to `limit` last, so no half-cut address slips past. Idempotent: the
+    stored rubric is scrubbed again by `merge_body`."""
+    text, _tally = _scrub(value)
     return _clamp(text.strip(), int(limit))
 
 
@@ -1201,26 +1295,15 @@ def _rubric_label(raw: str) -> str:
     return _RUBRIC_LABELS.get(label, "")
 
 
-def parse_rubric(text) -> tuple:
-    """`(rubric, missing)` off a review's answer. The first non-empty line
-    must be the `VERDICT:` line (else `({}, ("verdict",))`); blank lines
-    after it are skipped, then up to `RUBRIC_MAX_LINES` labelled lines are
-    read as `Label: value` (one blank line between fields tolerated), a
-    leading bullet, number, backticks and bold tolerated; a line with no
-    label straight after a field is a hard wrap joined onto its value (and
-    not counted) unless it opens markdown structure (`_MARKDOWN_LEAD`),
-    which, like one after a blank line, ends the block; at most
-    `RUBRIC_MAX_SCAN_LINES` lines are scanned; labels in any case, unknown
-    labels ignored, the first of each kept. `rubric` carries every `RUBRIC_KEYS` key (`door` and `cleanup` as
-    their closed words or `""`); `missing` names, in the form's order, each
-    field absent or outside its closed set, and What to delete when Cleanup
-    is `needed` without it."""
+def _rubric_fields(text):
+    """The unscrubbed `{key: value}` under a review answer's `VERDICT:` line,
+    as `parse_rubric` describes, or `None` without that line."""
     lines = _text(text).splitlines()
     at = 0
     while at < len(lines) and not lines[at].strip():
         at += 1
     if at >= len(lines) or not _VERDICT.match(lines[at]):
-        return {}, ("verdict",)
+        return None
     at += 1
     while at < len(lines) and not lines[at].strip():
         at += 1
@@ -1259,6 +1342,26 @@ def parse_rubric(text) -> tuple:
         if key and key not in raw:
             raw[key] = _unquote(found.group(2))
             last = key
+    return raw
+
+
+def parse_rubric(text) -> tuple:
+    """`(rubric, missing)` off a review's answer. The first non-empty line
+    must be the `VERDICT:` line (else `({}, ("verdict",))`); blank lines
+    after it are skipped, then up to `RUBRIC_MAX_LINES` labelled lines are
+    read as `Label: value` (one blank line between fields tolerated), a
+    leading bullet, number, backticks and bold tolerated; a line with no
+    label straight after a field is a hard wrap joined onto its value (and
+    not counted) unless it opens markdown structure (`_MARKDOWN_LEAD`),
+    which, like one after a blank line, ends the block; at most
+    `RUBRIC_MAX_SCAN_LINES` lines are scanned; labels in any case, unknown
+    labels ignored, the first of each kept. `rubric` carries every `RUBRIC_KEYS` key (`door` and `cleanup` as
+    their closed words or `""`); `missing` names, in the form's order, each
+    field absent or outside its closed set, and What to delete when Cleanup
+    is `needed` without it."""
+    raw = _rubric_fields(text)
+    if raw is None:
+        return {}, ("verdict",)
     rubric = {key: public_text(raw.get(key, "")) for key in RUBRIC_KEYS}
     rubric["door"] = door_word(raw.get("door", ""))
     rubric["cleanup"] = cleanup_word(raw.get("cleanup", ""))
@@ -1268,6 +1371,22 @@ def parse_rubric(text) -> tuple:
     if rubric["cleanup"] == "needed" and not rubric["delete"]:
         missing.append("What to delete")
     return rubric, tuple(missing)
+
+
+def scrub_tally(text) -> tuple:
+    """`(count, kind)` of what the scrubs replace in the fields of a review's
+    answer that a merge body carries: `kind` is one `_SCRUBS` word or
+    `mixed`, `(0, "")` when nothing was replaced. Counted off the answer,
+    because the stored rubric is already clean. Paths are not counted."""
+    raw = _rubric_fields(text) or {}
+    total: dict = {}
+    for key in ("intent", "recap", "delete", "risk"):
+        for kind, found in _scrub(raw.get(key, ""))[1].items():
+            total[kind] = total.get(kind, 0) + found
+    if not total:
+        return 0, ""
+    kind = next(iter(total)) if len(total) == 1 else "mixed"
+    return sum(total.values()), kind
 
 
 def settle_door(rubric, plan_door) -> dict:

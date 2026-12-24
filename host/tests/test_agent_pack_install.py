@@ -81,7 +81,7 @@ def test_second_resync_writes_zero_bytes(tmp_path, monkeypatch):
     assert after == before
 
 
-def test_editing_managed_region_rewrites_only_that_file(tmp_path, monkeypatch):
+def test_editing_managed_region_is_kept(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     root.mkdir()
     monkeypatch.setattr(
@@ -109,8 +109,8 @@ def test_editing_managed_region_rewrites_only_that_file(tmp_path, monkeypatch):
         for p in root.rglob("*") if p.is_file()
     }
     changed = [key for key, stamp in after.items() if stamp != before[key]]
-    assert changed == ["AGENTS.md"]
-    assert "CHANGED" not in target.read_text(encoding="utf-8")
+    assert changed == []
+    assert "CHANGED" in target.read_text(encoding="utf-8")
 
 
 def test_handwritten_context_is_left_whole(tmp_path, monkeypatch):
@@ -905,6 +905,11 @@ def test_a_resync_keeps_a_projects_own_launcher_and_the_check_names_it(
              ".agents/skills/taste/taste_measure.py")
     for key in owned:
         (root / key).write_bytes(b"an older pack\n")
+    # What an older pack wrote there is on record, so it is still the pack's.
+    digests = pack_ledger.digests_of(pack_ledger.entry(folder))
+    for key in owned:
+        digests[key] = pack_render.file_digest(b"an older pack\n")
+    pack_ledger.update(folder, pack_digests=digests)
     pack_install.resync_all()
     today = pack_render.render("web", "xx", "sample-app")
     for key in owned:

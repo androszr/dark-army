@@ -13,7 +13,10 @@ unmerged branch and succeeds after the fast-forward
 from __future__ import annotations
 
 import os
+import random
+import re
 import subprocess
+import time
 
 import pytest
 
@@ -630,6 +633,234 @@ def test_merge_body_clamp_keeps_the_trailers_whole():
     assert len(body) <= 400
     assert body.endswith("Risk: low")
     assert "Review: SHIP" in body and "Door: two-way" in body
+
+
+def test_public_text_drops_url_userinfo_and_replaces_emails():
+    assert merges.public_text("https://rob:pw@example.com/x") \
+        == "https://example.com/x"
+    assert merges.public_text("https://a@b@localhost/x") \
+        == "https://localhost/x"
+    assert merges.public_text("mail rob@example.com.") == "mail <email>."
+    assert merges.public_text("a.b+c@sub.example.co.uk") == "<email>"
+    for spared in ("bunx gitnexus@latest", "pkg@1.2.3", "@types/node",
+                   "icon@2x.png"):
+        assert merges.public_text(spared) == spared
+
+
+def test_public_text_replaces_ipv4_and_home_network_names():
+    for raw, want in (
+            ("at 192.168.1.20.", "at <address>."),
+            ("10.0.0.1:8080/x", "<address>/x"),
+            ("robs-mbp.local", "<host>"),
+            ("nas.lan:5000", "<host>"),
+            ("x.home.arpa", "<host>"),
+            ("printer.internal,", "<host>,"),
+            ("ssh://git@host.lan/x", "ssh://<host>/x"),
+            ("17.0.1.2", "<address>")):
+        assert merges.public_text(raw) == want, raw
+    for spared in ("version 1.2.3", "1.2.3.4.5", "999.1.1.1", "v10.0.0.1",
+                   "settings.local.json", "go home."):
+        assert merges.public_text(spared) == spared
+
+
+def test_public_text_rewrites_every_issue_reference():
+    cases = (
+        ("Fixes #12", "Fixes issue 12"),
+        ("closes: #3 and GH-4", "closes: issue 3 and issue 4"),
+        ("o/r#12", "o/r issue 12"),
+        ("see https://github.com/o/r/issues/12#c1", "see o/r issue 12"),
+        ("https://github.com/o/r/pull/12, then", "o/r issue 12, then"),
+        ("see https://github.com/o/r/issues/12.", "see o/r issue 12."),
+        ("#1 priority", "issue 1 priority"))
+    for raw, want in cases:
+        got = merges.public_text(raw)
+        assert got == want, raw
+        assert not re.search(r"(^|\s)#\d", got)
+    for spared in ("C# code", "&#123;", "#12abc",
+                   "https://example.com/page#12"):
+        assert merges.public_text(spared) == spared
+
+
+def test_public_text_is_idempotent():
+    mixed = ("see /Users/x/a.py, mail rob@example.com via "
+             "https://rob:pw@example.com/x at 10.0.0.1:22 on nas.local; "
+             "Fixes #12, o/r#3, GH-4, https://github.com/o/r/issues/5 "
+             "after Merge card/ab12:")
+    once = merges.public_text(mixed)
+    assert merges.public_text(once) == once
+
+
+#: CPU time, never the wall clock: a loaded CI runner stalls a test, and only
+#: a quadratic pattern (minutes on these inputs) spends this much work.
+_SCRUB_CPU_SECONDS = 3.0
+
+
+def test_public_text_stays_fast_on_long_runs():
+    for raw in ("a." * 50000, "a-" * 50000 + "@x", "a@" * 50000,
+                "1." * 50000, "x://" * 30000, "a/" * 50000,
+                "a.b/" * 25000, "#1" * 50000,
+                "github.com/o/r/issues/1/" + "." * 50000 + " x"):
+        began = time.process_time()
+        got = merges.public_text(raw)
+        assert time.process_time() - began < _SCRUB_CPU_SECONDS, raw[:20]
+        assert len(got) <= merges.RUBRIC_FIELD_MAX_CHARS
+
+
+def test_public_text_rewrites_every_slash_joined_number():
+    for raw, want in (
+            ("#12/#13", "issue 12/issue 13"),
+            ("fixes #12/#13/#14", "fixes issue 12/issue 13/issue 14"),
+            ("o/r#12/#14", "o/r issue 12/issue 14"),
+            ("GH-4/#5", "issue 4/issue 5")):
+        assert merges.public_text(raw) == want, raw
+    answer = _BLOCK.replace("Risk: low", "Risk: #12/#13")
+    assert merges.scrub_tally(answer) == (2, "issue_ref")
+
+
+def test_public_text_reaches_a_repository_after_a_colon_or_a_dot_name():
+    for raw, want in (
+            ("x:o/r#12", "x:o/r issue 12"),
+            ("Fixes:o/r#12", "Fixes:o/r issue 12"),
+            ("o/.github#12", "o/.github issue 12"),
+            ("o/_repo#12", "o/_repo issue 12"),
+            ("_o/r#12_", "_o/r issue 12_")):
+        assert merges.public_text(raw) == want, raw
+    for spared in ("https://example.com/page#12",
+                   "https://example.com:8080/a/b#12",
+                   "example.com:8080/x#1"):
+        assert merges.public_text(spared) == spared
+
+
+def test_public_text_scrubs_through_underscores_and_hyphens():
+    for raw, want in (
+            ("_rob@example.com_", "<email>_"),
+            ("__rob@example.com__", "<email>__"),
+            ("rob@example.com-based", "<email>-based"),
+            ("_192.168.1.20_", "_<address>_"),
+            ("_nas.local_", "_<host>_"),
+            ("nas.local-only", "<host>-only"),
+            ("_#12_", "_issue 12_"),
+            ("_GH-12", "_issue 12")):
+        assert merges.public_text(raw) == want, raw
+    for spared in ("settings.local.json", "v10.0.0.1", "icon@2x.png",
+                   "#12abc", "my.home-assistant.io"):
+        assert merges.public_text(spared) == spared
+
+
+def test_public_text_leaves_a_name_a_bracket_follows():
+    for spared in ("Path.home()", "threading.local()", "see x.internal()."):
+        assert merges.public_text(spared) == spared
+
+
+def test_public_text_scrubs_a_path_written_against_a_replacement():
+    for raw, want in (
+            ("see 10.0.0.1~/x", "see <address><path>"),
+            ("nas.lan~/x", "<host><path>"),
+            ("a@b.com~/x", "<email><path>")):
+        once = merges.public_text(raw)
+        assert once == want, raw
+        assert merges.public_text(once) == once
+    once = merges.public_text("#12~/x")
+    assert once == "issue 12~/x" or merges.public_text(once) == once
+
+
+def test_public_text_is_idempotent_on_glued_pieces():
+    pieces = ("10.0.0.1", "nas.local", "a@b.com", "#12", "GH-3", "o/r", "/",
+              "~/x", "_", "-", ".", ":", " ", "(", "https://", "u:p@",
+              "github.com/o/r/issues/4", "/tmp/a", "$HOME/y", "8080")
+    chooser = random.Random(7)
+    for _ in range(20000):
+        raw = "".join(chooser.choice(pieces)
+                      for _n in range(chooser.randint(1, 6)))
+        once = merges.public_text(raw)
+        assert merges.public_text(once) == once, raw
+
+
+def test_public_text_is_idempotent_on_glued_names_and_addresses():
+    for raw in ("x.home_x.home", "@host.lan_x.home", "a@b.com_10.0.0.1a@b.com",
+                "u:p@1.#12", "x.home-a_x.home",
+                ".GH-3-nas.local$HOME/y", ".GH-3.nas.local)>"):
+        once = merges.public_text(raw)
+        assert merges.public_text(once) == once, raw
+
+
+def test_public_text_leaves_identifiers_that_start_like_a_home_name():
+    for spared in ("self.local_port", "paths.local_model", "card.home_path",
+                   "self.internal_state", "self.local__port"):
+        assert merges.public_text(spared) == spared
+    for raw, want in (("_nas.local_", "_<host>_"),
+                      ("__nas.local__", "__<host>__"),
+                      ("a.lan_b.lan_c.lan", "<host>_<host>_<host>")):
+        assert merges.public_text(raw) == want, raw
+
+
+def test_public_text_keeps_a_fragment_on_a_path_with_underscores():
+    for spared in ("https://example.com/user_guide/setup#2",
+                   "https://docs.python.org/3/library/asyncio_task/index#3",
+                   "https://example.com/_private/x#1",
+                   "https://example.com/a__b/c#1",
+                   "https://my_host.com/page#12",
+                   "https://example.com/page_#12",
+                   "https://example.com/page__#12"):
+        assert merges.public_text(spared) == spared
+    for raw, want in (("_o/r#12_", "_o/r issue 12_"),
+                      ("__o/r#12", "__o/r issue 12"),
+                      ("_#12_", "_issue 12_")):
+        assert merges.public_text(raw) == want, raw
+
+
+def test_public_text_spares_only_an_empty_call():
+    for spared in ("Path.home()", "threading.local()"):
+        assert merges.public_text(spared) == spared
+    assert merges.public_text("nas.local(the NAS)") == "<host>(the NAS)"
+
+
+def test_public_text_stays_fast_on_underscore_and_chain_runs():
+    for raw in ("a_" * 50000, "_" * 50000, "#1/" * 30000, "a-" * 50000,
+                "_a." * 30000, "a_a@" * 30000, "a_o/" * 30000,
+                "x.home-" * 20000, "_1.1.1.1" * 15000, "_#1" * 30000):
+        began = time.process_time()
+        merges.public_text(raw)
+        assert time.process_time() - began < _SCRUB_CPU_SECONDS, raw[:20]
+
+
+def _leaky_answer():
+    return (_BLOCK
+            .replace("the merge carries the review",
+                     "mail rob@example.com, Fixes #12")
+            .replace("Risk: low", "Risk: 192.168.1.20 is exposed")
+            .replace("Cleanup: none",
+                     "Cleanup: needed\nWhat to delete: the nas.local entry"))
+
+
+def test_merge_body_scrubs_reviewer_text_end_to_end():
+    parsed, missing = merges.parse_rubric(_leaky_answer())
+    assert not missing
+    card = {"id": "d5730b78aa", "review_verdict": "ship",
+            "review_tip": _TIP_A,
+            "review_rubric": merges.rubric_json(parsed, _TIP_A, "")}
+    body = merges.merge_body(card, _TIP_A)
+    for wanted in ("<email>", "issue 12", "<address>", "<host>"):
+        assert wanted in body
+    assert "@" not in body and "#1" not in body
+    for trailer in ("Card: d5730b78aa", "Review: SHIP",
+                    f"Reviewed-Tip: {_TIP_A}"):
+        assert trailer in body.splitlines()
+
+
+def test_scrub_tally_counts_what_the_merge_body_will_have_replaced():
+    assert merges.scrub_tally(_leaky_answer()) == (4, "mixed")
+    one = _BLOCK.replace("Risk: low", "Risk: #3 and #4")
+    assert merges.scrub_tally(one) == (2, "issue_ref")
+    for word, kind in (("https://a:b@example.com", "credential"),
+                       ("a@example.com", "email"), ("10.1.1.1", "address"),
+                       ("nas.lan", "host")):
+        text = _BLOCK.replace("Risk: low", f"Risk: {word}")
+        assert merges.scrub_tally(text) == (1, kind)
+    # Paths and prose outside the form are not counted.
+    clean = _BLOCK.replace("Risk: low", "Risk: /Users/x/a") + "\n\nsee #9"
+    assert merges.scrub_tally(clean) == (0, "")
+    assert merges.scrub_tally("no verdict here #1") == (0, "")
 
 
 def test_argv_merge_with_and_without_a_body():

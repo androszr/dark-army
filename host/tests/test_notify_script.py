@@ -850,6 +850,19 @@ def test_the_process_table_survives_argv_with_spaces(monkeypatch):
     assert 44 not in table
 
 
+def test_the_process_table_survives_argv_that_is_not_utf8(tmp_path,
+                                                          monkeypatch):
+    """`ps` lists every process on the Mac, and argv is bytes: one stranger's
+    0xff must not fail the hook, nor hide the rows around it."""
+    ps = tmp_path / "ps"
+    ps.write_bytes(b"#!/bin/sh\nprintf '  7  1 odd \\377 arg\\n"
+                   b" 43  7 claude --resume abc\\n'\n")
+    ps.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    table = _script_namespace()["_process_table"]()
+    assert table == {7: (1, "odd \ufffd arg"), 43: (7, "claude --resume abc")}
+
+
 class _FakeOS:
     """Just the two things the walk reads from `os`."""
     def __init__(self, ppid, environ=None):

@@ -35,18 +35,56 @@ after a confirmed press per project.
   refused every autopilot merge. A card worktree never carries this file
   either (`pack_install.is_carried_pack_path`). Pinned by
   `test_agent_pack_filled.py`.
-- **An adapted `scripts/` or `.github/workflows/` file is the project's**
-  (24 Sep 2026, after a resync put the iOS profile's stock
-  `check-entitlements.py` and `check-privacy-strings.py` over arpg-web's
-  adapted ones and its gate went red on files nobody there had touched).
-  Same rule as above on the whole file, since these carry no markers:
-  `pack_render.PROJECT_ADAPTED_PREFIXES`, `pack_render.file_digest`
-  (SHA-256, CRLF normalised) in `pack_digests`. The pack writes only when the
-  file is absent, equals today's render, or is exactly what the pack last
-  wrote; a file that differs with no digest on record is kept. Pinned by
-  `test_agent_pack_adapted.py`. The shipped entitlements guard also finds its
-  Debug twin under either `{{APP}}-Debug.entitlements` or
-  `{{APP}}.entitlements`.
+- **A file the project changed is the project's** (23 Dec 2026, after every
+  restart put the older `taste_measure.py` over bob-2's committed
+  improvement, its test went red and a night build stopped). Every whole pack
+  file, and the managed block of the spliced ones, is replaced only while it
+  is still the pack's (`pack_install._classify`): absent, equal to today's
+  render, or what the pack last wrote there (`pack_render.pack_digest`, in
+  `pack_digests`: the managed region of a spliced file, a brief or shim
+  without its model and effort lines, the whole file otherwise, CRLF
+  normalised). Anything else, or an unreadable file, is left. A record is set
+  only after that write went through; a pass that raises saves what it wrote.
+  - A kept brief or shim still takes the Agent models setting: its `model` and
+    effort lines alone are rewritten from the render (`carry_pins`).
+    `workers.json` and its twin are wholly Settings' and always written.
+  - A kept skill file holds its `.agents` / `.claude` twin too, so a refresh
+    never drifts the two apart; a twin that is absent is seeded as usual.
+  - A leftover under `.agents/skills`, `.codex/agents` or `.grok/agents` is
+    deleted only while it is still the pack's; the retired `ship` skill
+    folders go as before.
+  - **Named when there is another version.** A kept file whose record is not
+    today's render (or is missing) is listed in the row's `pack_behind` and in
+    `last_result` (`ok; kept N changed file(s), the kit has another version:
+    …`), which Settings ▸ Projects and the readiness `pack` row draw, and
+    logged once per project. `docs/context.md` is never listed. The count
+    goes out as `agent_pack_files_kept` when the list changes.
+  - **The one-time time rule.** A row an older build synced has no record. The
+    row's `digests_sync_at` equals `last_sync_at` after a pass that records;
+    when they differ and `last_result` starts `ok`, a file neither modified
+    nor changed (`st_mtime`, `st_ctime`) after `last_sync_at` counts as
+    untouched. Never for a link, a file those builds already protected
+    (`docs/context.md`, `scripts/`, workflows, security-audit, seed-once) or
+    anything outside the frozen list of what they shipped
+    (`pre_digest_scope`, never extended). It can guess wrong once: an edit in
+    the seconds between the old pass's write and its stamp, or a folder moved
+    in with old files (git still holds a committed version; the log counts
+    what was replaced this way). It can also keep too much (a fresh clone, a
+    restored backup), and names it. After a downgrade it runs once more.
+  - **The cost:** a changed file stops taking the kit's fixes. Where files
+    work together (`gate.sh` and the briefs that call it) they can stop
+    fitting, which is why the line names them. An older kit version put back
+    by hand, or records lost by Stop syncing, read as the project's too.
+  - **Taking the kit's version:** delete the file, and its `.agents` copy if
+    that was edited too, then **Re-sync agent packs** before committing the
+    deletion. In `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` or `.claude/review.md`
+    delete only the Dark Army block, markers included: the rest of the file is
+    the project's own, and the note says so. A committed deletion means never again
+    (`_deleted_by_project`: gone from `HEAD`, deleted in history).
+  - Pinned by `test_agent_pack_keeps_edits.py` and
+    `test_agent_pack_adapted.py`. The shipped entitlements guard finds its
+    Debug twin under either `{{APP}}-Debug.entitlements` or
+    `{{APP}}.entitlements`.
 - **The pack's new files are committed where they land** (19 Dec 2026, after
   magpie's goal stopped: the pack was written after the project's first
   commit and left untracked, so step 1, which also wrote `docs/context.md`,
@@ -404,7 +442,7 @@ after a confirmed press per project.
   the folder is not from starter-pack. The update skill,
   `.claude/skills/security-audit-update/`, is Dark Army-only and absent from
   the template: the template inside Dark Army's checkout is the master, so
-  a project running it would change only a copy the next resync overwrites.
+  a project running it would change only its own copy, never the pack.
   Pinned by `test_security_audit_skill.py`, `test_security_audit_upstream.py`,
   `test_agent_pack_render.py`, `test_agent_pack_gitignore.py` and
   `test_third_party_notices.py`.

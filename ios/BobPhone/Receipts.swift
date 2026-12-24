@@ -1513,6 +1513,24 @@ final class ReceiptLedger: ObservableObject {
         return nil
     }
 
+    /// *Approve and start* is two presses written down in one moment. Where
+    /// the approval did not go through, the Start that came with it is not
+    /// sent: with no approval on record the Mac starts a plan as it reads
+    /// now, which may not be the text the person approved. Nil for any other
+    /// Start, one pressed by itself after a refused approval included.
+    nonisolated static func approvalStop(for receipt: Receipt,
+                                         in receipts: [Receipt]) -> String? {
+        guard receipt.action == PhoneActions.boardDispatch,
+              let approval = receipts.last(where: {
+                  $0.action == PhoneActions.boardApprovePlan
+                      && $0.scope == receipt.scope
+                      && ($0.state == .stuck || $0.state == .refused)
+                      && abs(receipt.createdAt - $0.createdAt) < 1
+              }) else { return nil }
+        return "The plan was not approved, so nothing was started. "
+            + approval.lastError
+    }
+
     /// Whether the same press — same scope **and** same action — is already
     /// in play. Wider than "queued and not yet sent" on purpose: the bug the
     /// old per-scope lock existed for was a double-tap on a confirmed
