@@ -343,7 +343,8 @@ def _swift_cases(path: str, enum: str) -> list:
 
 def test_every_grid_menu_section_has_a_screen():
     """A Menu page with no screen name is counted as `other`, and only the
-    simulator run used to notice. Off the grid: `usage`, `designSystem`.
+    simulator run used to notice. Off the grid and skipped: `usage`,
+    `designSystem`. Off the grid and still checked: `fleet`.
     Exempt: `accounts`, `maintenance`, `magpie`, the same three as
     `testEveryTabMenuSectionAndSheetKindHasAScreen` in
     `ios/BobPhoneTests/PhoneAnalyticsTests.swift`; the two move together.
