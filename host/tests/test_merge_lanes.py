@@ -444,7 +444,7 @@ async def test_the_backstop_timeout_is_never_red_and_is_not_retried(side, monkey
     await side.ship(a)
     before = _rev(side.repo)
     side.set("sleep", "20")
-    monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 2.0)
+    monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 6.0)
     await side.flush()
     await side.flush()
     row = side.row(a)
@@ -463,7 +463,7 @@ async def test_the_backstop_timeout_is_never_red_and_is_not_retried(side, monkey
 async def test_a_plain_merge_that_meets_the_backstop_timeout_says_so(side, monkeypatch):
     a, _b = await _two(side)
     side.set("sleep", "20")
-    monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 2.0)
+    monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 6.0)
     before = _rev(side.repo)
     assert (await side.d.merge_card(a["id"]))[0]
     await _settle(side.d)
@@ -482,14 +482,14 @@ async def test_another_projects_check_keeps_its_timeout_and_is_red(
     side = Side(d, store, repo, monkeypatch)
     a, _b = await _two(side)
     side.set("sleep", "20")
-    monkeypatch.setattr(merges, "MERGE_CHECK_TIMEOUT_SECONDS", 2.0)
+    monkeypatch.setattr(merges, "MERGE_CHECK_TIMEOUT_SECONDS", 6.0)
     seen = _spy_limit(side)
     assert (await side.d.merge_card(a["id"]))[0]
     await _settle(side.d)
     row = side.row(a)
     assert row["merge_state"] == "checks_failed"
     assert "timed out" in row["merge_note"]
-    assert seen == [(2.0, None)]
+    assert seen == [(6.0, None)]
     assert _budget(side) == ["none"]
 
 

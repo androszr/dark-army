@@ -814,13 +814,17 @@ def test_front_goes_before_three_waiting_builders(lock, tmp_path):
 
 
 def test_front_waits_for_the_run_in_progress_which_ends_with_its_own_code(lock, tmp_path):
-    marks = tmp_path / "marks"
+    marks, go = tmp_path / "marks", tmp_path / "go"
+    # It runs until told, so a slow start of the waiter cannot outlast it.
     holder = _wrapper("--label", "busy", "--", sys.executable, "-c",
-                      "import time, sys; time.sleep(2.5); sys.exit(5)")
+                      "import os, sys, time\n"
+                      "while not os.path.exists(sys.argv[1]): time.sleep(0.05)\n"
+                      "sys.exit(5)", str(go))
     _until(lambda: lock.exists() and lock.read_text().strip())
     front = _join(lock, marks, "f0", "--front")
     time.sleep(1.2)
     assert holder.poll() is None and _started(marks) == []
+    go.write_text("")
     _finish(holder, front)
     assert holder.returncode == 5 and front.returncode == 0
     assert _started(marks) == ["f0"]
