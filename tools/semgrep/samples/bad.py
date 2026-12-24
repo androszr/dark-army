@@ -41,5 +41,13 @@ def compare_a_digest_call(blob, given):
     return hashlib.sha256(blob).hexdigest() == given  # MISTAKE
 
 
+def compare_a_looked_up_secret(payload, given):
+    return payload["token"] == given  # MISTAKE
+
+
+def compare_a_fetched_secret(payload, given):
+    return given != payload.get("token")  # MISTAKE
+
+
 def every_network(server):
     server.bind(("0.0.0.0", 8080))  # MISTAKE
