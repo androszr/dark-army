@@ -494,7 +494,7 @@ would otherwise build `/buildidea implement <missing path>`. A person's press,
 `start_project` and `_auto_start_after_refine` all still ask. **The board is
 the one place a card is drawn on the Mac**: the rail's pipeline band and
 Backlog tab are gone;
-the phone's `PipelineView` stays. `work_active` is the queue gate's published
+the phone has a Queue stage. `work_active` is the queue gate's published
 per-card answer (`board_queue.holds`, released on `manual_steps`; `being_worked`, on In
 progress cards alone, is the separate reading that decides whether Done is
 the primary, `docs/panel-window-contract.md`);

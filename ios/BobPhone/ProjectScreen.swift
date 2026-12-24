@@ -68,6 +68,9 @@ struct ProjectScreen: View {
                 cardsGroup
                 terminalsGroup
                 worktreesGroup
+                if board.outcomesSupported {
+                    PhoneOutcomeProjects(client: client, preset: listed?.root ?? "")
+                }
                 hideFooter
             }
             .padding(.horizontal, 14)

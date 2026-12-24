@@ -108,6 +108,8 @@ struct PhoneOutcomeCard: View {
 struct PhoneOutcomeProjects: View {
     @Environment(\.decryptFeedback) private var decryptFeedback
     @ObservedObject var client: PhoneClient
+    /// The project this is drawn under, chosen at the start.
+    var preset = ""
     @State private var root = ""
     @State private var expanded = false
     @State private var report: OutcomeReport?
@@ -134,6 +136,7 @@ struct PhoneOutcomeProjects: View {
         }
         .font(Theme.mono(12))
         .padding(8)
+        .onAppear { if root.isEmpty { root = preset } }
         .task(id: "\(expanded)-\(root)") { await load() }
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             if expanded && Date().timeIntervalSince(lastFetch) >= 30 { Task { await load() } }

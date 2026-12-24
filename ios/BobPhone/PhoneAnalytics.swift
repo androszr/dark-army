@@ -316,6 +316,9 @@ final class PhoneAnalytics {
     /// A link carried a label (`FleetLinks.entry(of:)`), or a notification
     /// was tapped. Read by the next `appOpened()` and by the arrival of the
     /// screen it asked for.
+    /// Whether the Board's stage was changed since the app opened.
+    private var stageChanged = false
+
     func noteEntry(_ entry: FleetLinks.Entry) {
         notedEntry = entry
         routerArrival = entry == .notification ? .notification : .link
@@ -324,6 +327,7 @@ final class PhoneAnalytics {
     /// The app is in front and unlocked. One note per opening from the
     /// background (or a cold start), never per glance.
     func appOpened() {
+        stageChanged = false
         guard wantsOpenNote else { return }
         wantsOpenNote = false
         track("phone_app_opened", [
@@ -543,13 +547,20 @@ final class PhoneAnalytics {
         ])
     }
 
-    /// A facet value was toggled in the Board tab's Filter, or the filters
-    /// were cleared. The words are `BoardFacets`' closed lists, never a
-    /// title, a project or anything typed.
-    func boardFilterChanged(facet: String, value: String, on: Bool, active: Int) {
-        track("phone_board_filter_changed", [
-            "facet": .word(facet), "value": .word(value), "on": .flag(on),
-            "active": .number(max(0, min(20, active))),
+    /// Another stage of the Board pressed. `first` is the first change
+    /// since the app opened, so a visit that needed no change is countable.
+    func boardStageChosen(_ stage: BoardStage, previous: BoardStage) {
+        track("phone_board_stage_chosen", [
+            "stage": .word(stage.rawValue), "previous": .word(previous.rawValue),
+            "first": .flag(!stageChanged),
+        ])
+        stageChanged = true
+    }
+
+    /// A verb behind a swipe was pressed. Never a card's name or title.
+    func boardCardSwiped(stage: BoardStage, side: String, verb: String) {
+        track("phone_board_card_swiped", [
+            "stage": .word(stage.rawValue), "side": .word(side), "verb": .word(verb),
         ])
     }
 

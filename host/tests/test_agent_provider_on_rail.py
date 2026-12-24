@@ -26,7 +26,7 @@ DETAIL = PANEL / "AgentDetailPane.swift"
 ROW_BARS = PANEL / "RowBars.swift"
 SWITCH = PANEL / "ProviderSwitch.swift"
 PHONE = ROOT / "ios" / "BobPhone" / "ProcessTable.swift"
-PHONE_PIPELINE = ROOT / "ios" / "BobPhone" / "PipelineView.swift"
+PHONE_PIPELINE = ROOT / "ios" / "BobPhone" / "BoardQueueGroup.swift"
 PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
 PHONE_MARK = ROOT / "ios" / "BobPhone" / "UsageView.swift"
 

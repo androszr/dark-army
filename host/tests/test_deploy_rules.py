@@ -181,11 +181,12 @@ def test_both_deploy_groups_follow_the_project_choice():
     mac = (ROOT / "panel" / "Sources" / "BobPanel" / "DeployGroupView.swift").read_text()
     assert "state.showsProject($0.project)" in mac
     assert "DeployRules.offeredRoots(group)" in mac
-    phone = (ROOT / "ios" / "BobPhone" / "PhoneDeployGroupView.swift").read_text()
-    assert "BoardProjects.matches(project: $0.project, active: activeProject)" in phone
+    phone = (ROOT / "ios" / "BobPhone" / "ShipView.swift").read_text()
+    assert "BoardProjects.matches(project: $0.project, active: project)" in phone
+    assert "Self.group(board, project: activeProject)" in phone
     assert '["roots": DeployRules.offeredRoots(group).joined(separator: "\\n")]' in phone
     board = (ROOT / "ios" / "BobPhone" / "BoardView.swift").read_text()
-    assert "PhoneDeployGroupView(client: client, activeProject: activeProject," in board
+    assert "ShipView(client: client, activeProject: activeProject)" in board
 
 
 def test_the_branch_words(rules_bin):
@@ -283,7 +284,7 @@ def test_deploy_is_drawn_beside_end_only_for_an_idle_holder(
 
 def test_both_views_place_the_press_and_the_link_by_the_shared_rule():
     for path in (ROOT / "panel" / "Sources" / "BobPanel" / "DeployGroupView.swift",
-                 ROOT / "ios" / "BobPhone" / "PhoneDeployGroupView.swift"):
+                 ROOT / "ios" / "BobPhone" / "ShipView.swift"):
         text = path.read_text()
         assert "DeployRules.deployBesideEnd(project)" in text, path.name
         assert "DeployRules.checkURL(project.run)" in text, path.name

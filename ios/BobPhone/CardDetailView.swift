@@ -382,23 +382,9 @@ struct PhoneCardDetailView: View {
     }
 
     var stateFacts: CardStateFacts {
-        var facts = CardStateFacts()
-        if let row = sessionRow {
-            facts.bucket = row.bucket == "waiting" || row.bucket == "running" ? row.bucket : ""
-            facts.agent = row.agent.nickname
-            let now = client.snapshot.generatedAt
-            if row.agent.quietSince > 0 {
-                facts.waitingSince = row.agent.quietSince
-            } else if now > 0 && row.agent.idleSeconds > 0 {
-                facts.waitingSince = now - row.agent.idleSeconds
-            }
-        }
+        var facts = client.cardStateFacts(for: card)
         // The bar asks for an answer, so the first sentence says so too.
         if sessionQuestion != nil { facts.bucket = "waiting" }
-        facts.checking = liveStageNames.contains("bc-verifier")
-            || liveStageNames.contains("bc-bug-auditor")
-        facts.place = CardStateRule.place(of: card.id, in: board.cards)
-        facts.isLive = CardStateRule.isLive(card, in: board.live)
         return facts
     }
 
@@ -964,12 +950,7 @@ struct PhoneCardDetailView: View {
     /// Done closes the terminal first where the run is over and still bound
     /// (`close_terminal` with `by_person`), else it is the plain move.
     private func doneWrite() -> (action: String, fields: [String: String]) {
-        let live = card
-        if showsDoneClose && live.linkState == "live" && !live.sessionId.isEmpty {
-            return (PhoneActions.closeTerminal,
-                    ["session_id": live.sessionId, "by_person": "1"])
-        }
-        return (PhoneActions.boardUpdate, ["card_id": live.id, "column_name": "done"])
+        PhoneCardSwipe.doneWrite(card: card, closes: showsDoneClose)
     }
 
     private func performDone() {

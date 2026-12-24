@@ -4148,6 +4148,11 @@ final class PhoneClient: ObservableObject {
         // left there, the next unlock would file the old Mac's under the
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
+        // A merge's result is about this Mac's cards.
+        UserDefaults.standard.removeObject(forKey: MergeRunRule.key)
+        UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
+        // A press held for this pairing is never sent to the next.
+        LookPresses.shared.undo()
         linkTiming.forget()
         PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil

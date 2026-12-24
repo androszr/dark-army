@@ -199,30 +199,31 @@ def test_models_decodes_the_token_and_the_writable_flag():
     assert "var hasSafeDoneClearToken: Bool" in src
 
 
-def test_arm_has_the_clear_done_slot():
-    src = _read(PHONE / "Arm.swift")
-    assert "case clearDone" in src
-    assert "var clearDone: String?" in src
+def test_the_clear_is_one_question_with_no_arm_slot():
+    assert "clearDone" not in _read(PHONE / "Arm.swift")
+    scope = _read(PHONE / "ClearDoneScope.swift")
+    assert '"Clear all \\(count) now"' in scope
+    assert '"Clear \\(count) in \\(displayName) now"' in scope
+    assert "There is no undo." in scope
 
 
 def test_the_done_page_posts_the_verb_with_id_and_token():
     src = _read(PHONE / "BoardView.swift")
     assert "PhoneActions.boardClearDone" in src
-    assert 'arm.confirm(.clearDone, id:' in src
     assert '"expected_done_token"' in src
     assert "hasSafeDoneClearToken" in src
     assert "clearDoneWritable" in src
-    assert "AgentChatterView(.caret, wait: .clearingDone" in src
-    start = src.index("private var clearDoneChrome")
-    chrome = src[start:src.index("private func armClearDone")]
-    # UI audit B2/F5: the confirm is an inline Cancel / Clear pair, each an
-    # `AlarmOutline` variant, whose own floor is the 48pt phone control
-    # (`SignalTokens.Size.phoneControl`) — larger than the old 44pt frames.
-    assert chrome.count(".buttonStyle(AlarmOutline(variant: .quiet))") == 1
-    assert chrome.count(".buttonStyle(AlarmOutline(variant: .danger))") == 1
-    assert "board_delete" not in chrome
-    assert "delete_card" not in chrome
-    assert ".lineLimit(" not in chrome
+    assert "wait: .clearingDone" in src
+    asked = src[src.index("private func askClear"):
+                src.index("private func confirmClear")]
+    assert "ask = LookAsk(" in asked and "scope.warning" in asked
+    confirm = src[src.index("private func confirmClear"):
+                  src.index("private func noteClearSnapshot")]
+    # What was asked about is compared again at the moment it fires.
+    assert confirm.index("currentClear(expected) != expected") \
+        < confirm.index("client.post(")
+    assert "enqueue" not in confirm
+    assert "board_delete" not in confirm and "delete_card" not in confirm
 
 
 def test_clear_done_cards_still_does_not_wrap_up_a_session():

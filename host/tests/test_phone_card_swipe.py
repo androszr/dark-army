@@ -1,17 +1,13 @@
-"""A Prep or Backlog card is swiped on the phone's Board tab.
+"""A card swipes both ways on the phone's Board.
 
-`plans/2026-10-03-phone-card-swipe-actions.md`. A sideways swipe on a card in
-the Prep or Backlog row shows two buttons: the card's one next action (Start,
-or Refine in Prep) and Delete. Under one confirmation rule (UI audit B2)
-Refine and a planned Start send on the first press; an unplanned Start and
-Delete arm, and an inline `[Cancel] [Verb]` pair confirms.
-The rule (`ios/BobPhone/CardSwipe.swift`) is Foundation-only and runs here
-under `swiftc`, beside the Mac's `CardActionWeight`; the wiring in
-`BoardView.swift` and the card screen is pinned by source greps; the
-XCTest twin is `ios/BobPhoneTests/CardSwipeTests.swift`. The gesture itself
-is the one thing only a real phone can confirm.
-Contract: `docs/phone-contract.md`, *A Prep or Backlog card is swiped on
-the Board tab*.
+Right for the next step, left for the rest; a side with nothing does not
+open and a full swipe fires nothing. The gates and the arithmetic
+(`ios/BobPhone/CardSwipe.swift`) are Foundation-only and run here under
+`swiftc`, beside the Mac's `CardActionWeight`; which stage offers what is
+`BoardStageRule` (`test_phone_board_stages.py`). The wiring is pinned by
+source greps; the XCTest twin is `ios/BobPhoneTests/CardSwipeTests.swift`.
+The gesture itself is the one thing only a real phone can confirm.
+Contract: `docs/phone-contract.md`, *The Board shows one stage at a time*.
 """
 
 from __future__ import annotations
@@ -35,6 +31,7 @@ RULE = PHONE / "CardSwipe.swift"
 ROW_RULE = PHONE / "RowSelection.swift"
 WEIGHT = ROOT / "panel" / "Sources" / "BobPanel" / "CardActionWeight.swift"
 BOARD = PHONE / "BoardView.swift"
+SWIPE_ROW = PHONE / "BoardSwipeRow.swift"
 CARD = PHONE / "CardDetailView.swift"
 XCTEST = ROOT / "ios" / "BobPhoneTests" / "CardSwipeTests.swift"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
@@ -88,22 +85,20 @@ enum Runner {
             print("COLUMN \(column) \(r.map { "\($0)" } ?? "nil")")
         }
         print("LABEL start \(PhoneCardSwipe.startLabel)")
-        print("LABEL refine \(PhoneCardSwipe.refineLabel)")
-        print("LABEL delete \(PhoneCardSwipe.deleteLabel)")
-        print("LABEL delete-spoken \(PhoneCardSwipe.deleteSpoken)")
-        print("LABEL delete-icon \(PhoneCardSwipe.deleteIcon)")
-        print("ROWS " + PhoneCardSwipe.rows.joined(separator: ","))
-        print("WIDTHS \(PhoneCardSwipe.minimumDrag) \(PhoneCardSwipe.revealTravel) \(PhoneCardSwipe.actionsWidth)")
+        print("WIDTHS \(PhoneCardSwipe.minimumDrag) \(PhoneCardSwipe.revealTravel) \(PhoneCardSwipe.buttonWidth)")
+        func name(_ side: PhoneCardSwipe.Side?) -> String { side.map { "\($0)" } ?? "shut" }
+        let sides: [(String, PhoneCardSwipe.Side?)] = [("shut", nil), ("next", .next), ("rest", .rest)]
         for t in p.translations {
-            print("OFFSET \(t) shut \(PhoneCardSwipe.offset(forTranslation: CGFloat(t), revealed: false))")
-            print("OFFSET \(t) open \(PhoneCardSwipe.offset(forTranslation: CGFloat(t), revealed: true))")
-            print("AFTER \(t) shut \(PhoneCardSwipe.revealAfter(translation: CGFloat(t), revealed: false))")
-            print("AFTER \(t) open \(PhoneCardSwipe.revealAfter(translation: CGFloat(t), revealed: true))")
+            for (word, side) in sides {
+                print("OFFSET \(t) \(word) \(PhoneCardSwipe.offset(forTranslation: CGFloat(t), open: side, next: 92, rest: 184))")
+                print("AFTER \(t) \(word) \(name(PhoneCardSwipe.openAfter(translation: CGFloat(t), open: side)))")
+            }
         }
         print("FLICK \(PhoneCardSwipe.flickSpeed)")
-        for (t, v, open) in [(-20, -400, false), (-20, -100, false), (20, 400, true),
-                             (20, 100, true), (20, -400, false), (-80, 0, false)] {
-            print("FLICKAFTER \(t) \(v) \(open ? "open" : "shut") \(PhoneCardSwipe.revealAfter(translation: CGFloat(t), velocity: CGFloat(v), revealed: open))")
+        for (t, v, side) in [(-20, -400, "shut"), (-20, -100, "shut"), (20, 400, "rest"),
+                             (20, 100, "rest"), (20, 400, "shut"), (-80, 0, "shut")] {
+            let open = sides.first { $0.0 == side }!.1
+            print("FLICKAFTER \(t) \(v) \(side) \(name(PhoneCardSwipe.openAfter(translation: CGFloat(t), velocity: CGFloat(v), open: open)))")
         }
         print("DOMINANT 30 10 \(PhoneCardSwipe.dominantHorizontal(dx: 30, dy: 10))")
         print("DOMINANT 10 30 \(PhoneCardSwipe.dominantHorizontal(dx: 10, dy: 30))")
@@ -220,9 +215,9 @@ def test_primary_agrees_with_card_action_weight_on_both_rows(rule_bin):
     assert (out["prep"], out["backlog"]) == ("refine", "nil")
 
 
-def test_an_in_progress_card_never_swipes_worked_on_or_not(rule_bin):
-    """No swipe ever offers Done: In progress has no swipe verb whether the
-    Mac says it is worked on, says it is not, or is too old to say."""
+def test_an_in_progress_card_has_no_column_verb_of_its_own(rule_bin):
+    """The column rule offers an In progress card nothing; Active's Mark as
+    done is `BoardStageRule`'s, read off `being_worked` as the Mac says it."""
     cards = [_card(id="yes", column_name="in_progress", being_worked=True),
              _card(id="no", column_name="in_progress", being_worked=False),
              _card(id="old", column_name="in_progress")]
@@ -231,51 +226,32 @@ def test_an_in_progress_card_never_swipes_worked_on_or_not(rule_bin):
     assert _table(lines, "PRIMARY") == {"yes": "nil", "no": "nil", "old": "nil"}
 
 
-def test_the_labels_are_the_card_screens_words(rule_bin):
-    lines = _run(rule_bin, {})
-    labels = {}
-    for line in lines:
-        if line.startswith("LABEL "):
-            _, name, value = line.split(" ", 2)
-            labels[name] = value
-    assert labels == {
-        "start": "Start",
-        "refine": "Refine",
-        "delete": "Delete",
-        "delete-spoken": "Delete card",
-        "delete-icon": "trash",
-    }
+def test_the_start_word_and_the_card_screens_questions(rule_bin):
+    assert "LABEL start Start" in _run(rule_bin, {})
     card = _read(CARD)
     # The card screen asks in one sheet, never a relabelled second press.
     for word in ("Start without a plan?", "Start unplanned", "Remove this card?"):
         assert f'"{word}"' in card, word
 
 
-def test_the_gesture_helpers_clamp_and_threshold(rule_bin):
-    lines = _run(rule_bin, {"translations": [-300, -57, -55, 0, 55, 57, 300]})
-    assert "ROWS prep,backlog" in lines
-    assert "WIDTHS 20.0 56.0 148.0" in lines
-    offsets = {}
-    after = {}
+def test_the_card_never_travels_past_a_sides_buttons(rule_bin):
+    lines = _run(rule_bin, {"translations": [-300, -56, -55, 0, 55, 56, 300]})
+    assert "WIDTHS 20.0 56.0 92.0" in lines
+    offsets, after = {}, {}
     for line in lines:
         parts = line.split(" ")
         if parts[0] == "OFFSET":
             offsets[(float(parts[1]), parts[2])] = float(parts[3])
         if parts[0] == "AFTER":
-            after[(float(parts[1]), parts[2])] = parts[3] == "true"
-    for (_, _), value in offsets.items():
-        assert -148 <= value <= 0
-    assert offsets[(-300.0, "shut")] == -148
-    assert offsets[(-57.0, "shut")] == -57
-    assert offsets[(0.0, "open")] == -148
-    assert offsets[(300.0, "open")] == 0
-    assert offsets[(300.0, "shut")] == 0
-    assert after[(-57.0, "shut")] is True
-    assert after[(-55.0, "shut")] is False
-    assert after[(57.0, "open")] is False
-    assert after[(0.0, "open")] is True
-    assert after[(55.0, "open")] is True
-    assert after[(0.0, "shut")] is False
+            after[(float(parts[1]), parts[2])] = parts[3]
+    assert all(-184 <= value <= 92 for value in offsets.values())
+    assert offsets[(300.0, "shut")] == 92 and offsets[(-300.0, "shut")] == -184
+    assert offsets[(0.0, "next")] == 92 and offsets[(0.0, "rest")] == -184
+    assert after[(56.0, "shut")] == "next" and after[(55.0, "shut")] == "shut"
+    assert after[(-56.0, "shut")] == "rest" and after[(-55.0, "shut")] == "shut"
+    # One drag shuts an open side; it never crosses to the other.
+    assert after[(-300.0, "next")] == "shut"
+    assert after[(300.0, "rest")] == "shut"
     assert "DOMINANT 30 10 true" in lines
     assert "DOMINANT 10 30 false" in lines
     assert "DOMINANT -30 10 true" in lines
@@ -285,12 +261,12 @@ def test_a_quick_flick_opens_or_shuts_whatever_the_travel(rule_bin):
     """The system's swipe rows answer a flick; so does the card."""
     lines = _run(rule_bin, {})
     assert "FLICK 300.0" in lines
-    assert "FLICKAFTER -20 -400 shut true" in lines      # a short fast flick opens
-    assert "FLICKAFTER -20 -100 shut false" in lines     # a short slow drag does not
-    assert "FLICKAFTER 20 400 open false" in lines       # a fast flick back shuts
-    assert "FLICKAFTER 20 100 open true" in lines
-    assert "FLICKAFTER 20 -400 shut false" in lines      # speed against the travel is ignored
-    assert "FLICKAFTER -80 0 shut true" in lines         # travel alone still opens
+    assert "FLICKAFTER -20 -400 shut rest" in lines      # a short fast flick opens
+    assert "FLICKAFTER -20 -100 shut shut" in lines      # a short slow drag does not
+    assert "FLICKAFTER 20 400 shut next" in lines
+    assert "FLICKAFTER 20 400 rest shut" in lines        # a fast flick back shuts
+    assert "FLICKAFTER 20 100 rest rest" in lines
+    assert "FLICKAFTER -80 0 shut rest" in lines         # travel alone still opens
 
 
 # --- source pins ---------------------------------------------------------------
@@ -321,93 +297,54 @@ def test_the_card_screen_reads_the_moved_gate():
 
 
 def test_the_swipe_is_wired_to_the_card_screens_presses():
-    raw = _read(BOARD)
-    board = _code(raw)
-    assert board.count("client.enqueue(action: PhoneActions.boardDispatch") == 1
-    assert board.count("client.enqueue(action: PhoneActions.boardRefine,") == 1
-    assert board.count("client.enqueue(action: PhoneActions.boardDelete") == 1
-    # Clear done, batch Start, Review & merge all, Move up / Move down
-    # (`moveCard`, 3 Dec 2026: never banked), and Clear's close-terminal leg
-    # (5 Dec 2026: awaited, so a refused close deletes nothing).
-    assert board.count("client.post(") == 6
-    finish = board.split("    private func pressSwipeFinish(", 1)[1].split("\n    }\n", 1)[0]
-    assert finish.index("PhoneActions.closeTerminal") < finish.index("guard closed.ok")
-    assert finish.index("guard closed.ok") < finish.rindex("sendSwipeDelete(card)")
-    assert '"by_person": "1"' in finish
-    # One confirmation rule (UI audit B2, 6 Dec 2026): the swipe's verb and
-    # its VoiceOver action go through the line's `pressArmed`, so an
-    # unplanned Start arms and only the inline pair under the line sends it
-    # with `skip_plan_gate`; Refine and a planned Start still send at once.
+    board = _code(_read(BOARD))
+    press = board.split("    private func press(_ verb: CardVerb", 1)[1].split(
+        "    private func write(", 1)[0]
+    # One confirmation rule for every surface.
+    assert "CardVerbWords.confirm(verb," in press
+    assert "CardPress.hold(verb" in press and "ask = verb == .done" in press
+    assert press.index("card.planPath.isEmpty && !card.isScout") < press.index(
+        "verb = .startUnplanned")
     assert board.count("skip_plan_gate") == 1
-    start = board.split("    private func pressSwipeStart(", 1)[1].split("\n    }\n", 1)[0]
-    assert "arm." not in start
-    assert start.index("card.planPath.isEmpty && !card.isScout") < start.index("skip_plan_gate")
-    refine = board.split("    private func pressSwipeRefine(", 1)[1].split("\n    }\n", 1)[0]
-    assert "arm." not in refine
-    buttons = board.split("    private func swipeButtons(for", 1)[1].split("\n    }\n", 1)[0]
-    assert "sendSwipeDelete(card)" in buttons
-    assert "pressArmed(primary, card)" in buttons and "pressSwipe(" not in buttons
-    confirms = board.split("    private func lineConfirms(", 1)[1].split("\n    }\n", 1)[0]
-    assert "case .refine, .reviewMerge: return false" in confirms
-    assert "case .start: return card.planPath.isEmpty && !card.isScout" in confirms
-    assert "case .fix, .finish: return true" in confirms
-    # pressSwipe is reached only from pressArmed's at-once branch and the
-    # confirming half of the inline pair.
-    assert board.count("pressSwipe(primary, card)") == 2
-    pair = board.split("    private func lineConfirm(for", 1)[1].split("\n    }\n", 1)[0]
-    assert pair.index("PhoneCardSwipe.cancelLabel") < pair.index("pressSwipe(primary, card)")
+    # Clear closes the terminal first, sent at once and awaited.
+    clear = board.split("    private func clear(_ card: BoardCard)", 1)[1].split(
+        "\n    }\n", 1)[0]
+    assert clear.index("PhoneActions.closeTerminal") < clear.index("guard closed.ok")
+    assert clear.index("guard closed.ok") < clear.rindex("delete(card)")
+    assert '"by_person": "1"' in clear and "client.post(" in clear
+    rest = board.split("    private func pressRest(", 1)[1].split(
+        "    private func delete(", 1)[0]
+    assert 'act: "Remove card"' in rest and "delete(card)" in rest
+    assert "PhoneActions.boardUnqueue" in rest
     assert "own_terminal" not in board
-    assert board.count(
-        ".simultaneousGesture(DragGesture(minimumDistance: PhoneCardSwipe.minimumDrag") == 1
-    # iOS 18+: one UIKit pan the scroll view waits on, begun only sideways
-    # (the reason a SwiftUI drag in a ScrollView took two or three swipes).
-    assert board.count(".gesture(") == 1
-    assert board.count("tile.gesture(CardSwipePan(") == 1
-    pan = board.split("private struct CardSwipePan", 1)[1]
-    assert "PhoneCardSwipe.dominantHorizontal(dx: velocity.x, dy: velocity.y)" in pan
-    assert "other is UIPanGestureRecognizer && other.view is UIScrollView" in pan
-    assert "shouldBeRequiredToFailBy" in pan
-    assert "case .cancelled, .failed:" in pan
     assert ".highPriorityGesture(" not in board
     assert ".confirmationDialog(" not in board
-    assert "role: .destructive" not in board
-    link = board.split("    private func cardLink(_ card: BoardCard,", 1)[1].split(
-        "    // MARK:", 1)[0]
-    assert link.count(".accessibilityActions {") == 1
-    actions = link.split(".accessibilityActions {", 1)[1].split("DecryptButton(PhoneCardSwipe.deleteSpoken)", 1)[0]
-    assert "pressArmed(primary, card)" in actions and "pressSwipe(" not in actions
-    primary = board.split("    private func swipePrimary(for", 1)[1].split("\n    }\n", 1)[0]
-    assert 'PhoneRowSelection.tickable("prep"' in primary
-    assert "PhoneCardSwipe.canStart(" in primary
     assert "withAnimation(" not in board
-    assert board.count("revealed = nil") >= 4
-    # The slide honours Reduce Motion; no raw Button.
-    assert "Motion.animation(.snappy, reduced: reduceMotion)" in board
     assert not re.search(r"(?<![A-Za-z])Button\(", board)
     assert ".lineLimit(" not in board
 
 
 def test_the_swipe_survives_a_cancelled_drag_and_reads_every_note():
-    board = _code(_read(BOARD))
-    row = board.split("private struct SwipeRevealRow", 1)[1].split(
-        "private struct CardSwipePan", 1)[0]
+    row = _code(_read(SWIPE_ROW))
     # iOS 17's drag resets itself on a cancel; iOS 18's pan zeroes its travel
-    # on end, cancel and failure, so the tile never stays part-slid.
+    # on end, cancel and failure, so the card never stays part-slid.
     assert "@GestureState private var legacyDrag" in row
     assert ".updating($legacyDrag)" in row and ".onChanged" not in row
-    assert row.count("PhoneCardSwipe.dominantHorizontal(") == 2
+    assert row.count("PhoneCardSwipe.dominantHorizontal(") == 3
     assert row.count("panDrag = 0") == 2
-    arrived = board.split("    private func swipeNoteArrived(", 1)[1].split("\n    }\n", 1)[0]
-    assert "client.readQueueNote(for: card.id)" in arrived
-    assert "isPlanGateRefusal" not in arrived
+    assert "other is UIPanGestureRecognizer && other.view is UIScrollView" in row
+    assert "shouldBeRequiredToFailBy" in row
+    assert "case .cancelled, .failed:" in row
+    assert "Motion.animation(.snappy, reduced: reduceMotion)" in row
+    # Every button is a VoiceOver action on the card.
+    assert ".accessibilityActions {" in row and "next + rest" in row
+    board = _code(_read(BOARD))
+    card = board.split("    private func cardRow(", 1)[1].split(
+        "    private func drawnOrder(", 1)[0]
+    assert "client.readQueueNote(for: card.id)" in card
     # The Mac's note is drawn ahead of the phone's own refusal.
-    note = board.split("    private func swipeNote(for", 1)[1].split("\n    }\n", 1)[0]
-    assert note.index("client.queueNote(for: card.id)?.text") < note.index("swipeRefusal[card.id]")
-    assert "PhoneActions.boardDelete" in note and "client.queueMark(for: card.id)" in note
-    assert ".onChange(of: client.queueMark(for: card.id))" in board
-    # A reveal change, and only one, disarms.
-    assert board.count("arm.disarm()") >= 3
-    assert "deleting = card" not in board
+    assert card.index("client.queueNote(for: card.id)?.text") < card.index(
+        "client.pipelineNotices[card.id]")
 
 
 def test_the_doors_already_carry_the_three_verbs():
@@ -432,27 +369,19 @@ def test_xctest_names_the_same_cases():
     for case in (
         "testCanStartMirrorsTheCardScreensSevenTerms",
         "testPrimaryFollowsTheColumnAndTheGates",
-        "testTheLabelsAreTheCardScreensWords",
-        "testTheGestureHelpersClampAndThreshold",
+        "testTheCardNeverTravelsPastASidesButtons",
+        "testBothDirectionsThresholdsAndFlicks",
+        "testAnOpenSideOnlyShutsAndOneDragNeverCrossesTheMiddle",
     ):
         assert f"func {case}()" in xctest, case
 
 
 def test_the_contract_says_so():
     contract = _read(CONTRACT)
-    heading = "## A Prep or Backlog card is swiped on the Board tab"
+    heading = "## The Board shows one stage at a time"
     assert contract.count("\n" + heading + "\n") == 1
     section = contract.split(heading, 1)[1].split("\n## ", 1)[0]
-    for word in ("CardSections.nextAction", "enqueue", "Delete card",
-                 "first press", "VoiceOver", "test_phone_card_swipe.py"):
+    for word in ("Swipe right for the next step", "BoardSwipeRow", "PhoneCardSwipe",
+                 "VoiceOver", "CardVerbWords.confirm", "test_phone_card_swipe.py"):
         assert word in section, word
-    assert "A Prep or Backlog card swipes on the phone too" in _read(PANEL_DOC)
-
-
-def test_the_swipe_actions_stay_hidden_while_the_line_is_at_rest():
-    # The swipe buttons are taller than a one-line card; drawn at rest, the
-    # Start button's green outline peeked out above and below every line.
-    board = _code(_read(BOARD))
-    row = board.split("private struct SwipeRevealRow", 1)[1].split(
-        "private struct CardSwipePan", 1)[0]
-    assert ".opacity(revealed || drag != 0 ? 1 : 0)" in row
+    assert "a card swiping\nboth ways" in _read(PANEL_DOC)

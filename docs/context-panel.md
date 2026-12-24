@@ -465,30 +465,21 @@ whole board**, Settings ▸ Board ▸ Compact cards: `board_compact` (on, never
 renamed, panel-only, off `PHONE_PREFERENCES`), carried to
 `BoardState.compactCards` by `PanelView`.
 
-**The phone's Prep row has a select mode too**: SELECT, a
-tick on every card whose own screen offers Refine (`PhoneRowSelection`),
-one armed-then-confirmed press sending
-`board_refine_batch` through the press queue, drawn only where the board
-says `refine_batch_supported`. In full, batch planning session too: `docs/phone-contract.md`.
-
-**The phone's Backlog row selects too**: the same ticks,
-judged by the Start rule, and one armed-then-confirmed press sending
-`board_start_batch` synchronously, never queued, behind
-`start_batch_supported`. In full in `docs/phone-contract.md`.
+**The phone chooses several cards on a page of its own** (Prep,
+Backlog, Done; `board_refine_batch`, `board_start_batch`,
+`board_review_merge`), and a refining member says its batch planning session: `docs/phone-contract.md`.
 
 **The agent sheet swipes to the next agent in Needs you** and **The card sheet swipes to the next In progress card** (28 Sep 2026): `docs/phone-contract.md`.
 
-**A Prep or Backlog card swipes on the phone too**, with the "2 of 5"
-mark: `docs/phone-contract.md`.
-
-**A held phone card opens the batch bar** (3 Oct 2026): a half-second hold on a Prep or Backlog card enters that row's select mode with the card ticked, and the verb, CANCEL and the assistant row sit in a bar above the tab bar; in full in `docs/phone-contract.md`.
+**The phone's Board shows one stage at a time**, a card swiping
+both ways: `docs/phone-contract.md`.
 
 **The Mac board's ticks outlive looking away too**: a
 search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
 
-**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips, on the Mac and the phone; `docs/card-sources.md`.
+**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
 
 **Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
 
