@@ -6,6 +6,7 @@ listening on loopback.
 import contextlib
 import json
 import os
+import signal
 import socket
 import stat
 import subprocess
@@ -18,6 +19,7 @@ import pytest
 
 from dark_army_menubar.hooks import NOTIFY_SCRIPT
 from dark_army_daemon.protocol import hook_payload_to_daemon_message
+from tests import waits
 from tests.free_ports import free_port
 
 
@@ -29,7 +31,8 @@ def _free_port() -> int:
 
 
 def _run_notify_script(payload, port, *, home=None, grok_session=None,
-                       env_extra=None, timeout=30.0, script=None):
+                       env_extra=None, timeout=waits.PROCESS_WAIT_S,
+                       script=None, python=None):
     """NOTIFY_SCRIPT as an installed file, run once with `payload` on stdin.
 
     The environment is this process's minus two things it may be carrying
@@ -56,8 +59,9 @@ def _run_notify_script(payload, port, *, home=None, grok_session=None,
     os.chmod(path, 0o755)
     try:
         stdin = json.dumps(payload).encode("utf-8")
-        return subprocess.run([sys.executable, path], env=env, timeout=timeout,
-                              input=stdin, capture_output=True)
+        return subprocess.run([python or sys.executable, path], env=env,
+                              timeout=timeout, input=stdin,
+                              capture_output=True)
     finally:
         os.unlink(path)
 
@@ -173,13 +177,17 @@ _WAITING_MUTATIONS: dict[str, tuple[str, str]] = {
 }
 
 
-def _sent_by_script(payload: dict, port: int, home=None, grok_session=None) -> dict:
+def _sent_by_script(payload: dict, port: int, home=None, grok_session=None,
+                    *, script=None, python=None, after_empty_accept=None) -> dict:
     """What the script sends for `payload`: the last JSON line a stand-in
     daemon listening on `port` heard, or {} when nothing arrived.
 
     Records every connection: a PermissionRequest first sends
     ``permission_ask``, then on silence falls back to the legacy
     ``permission`` message, and tests of that conversion need the last one.
+
+    The script must exit 0: a crash is not "it sends nothing".
+    ``after_empty_accept(stop)`` runs once, to hold the listener there.
     """
     received = []
     stop = threading.Event()
@@ -193,14 +201,23 @@ def _sent_by_script(payload: dict, port: int, home=None, grok_session=None) -> d
     srv.settimeout(0.02)
 
     def server():
+        hold = after_empty_accept
         try:
-            while not stop.is_set():
+            while True:
+                # Asked before `accept`: what connected before the stop is
+                # already queued, and is taken before the listener leaves.
+                ending = stop.is_set()
                 try:
                     conn, _ = srv.accept()
                 except socket.timeout:
+                    if ending:
+                        break
+                    if hold is not None:
+                        once, hold = hold, None
+                        once(stop)
                     continue
                 data = b""
-                conn.settimeout(2.0)
+                conn.settimeout(waits.LISTENER_WAIT_S)
                 while True:
                     try:
                         chunk = conn.recv(4096)
@@ -225,11 +242,16 @@ def _sent_by_script(payload: dict, port: int, home=None, grok_session=None) -> d
     listener.start()
 
     try:
-        _run_notify_script(payload, port, home=home, grok_session=grok_session)
+        proc = _run_notify_script(payload, port, home=home,
+                                  grok_session=grok_session, script=script,
+                                  python=python)
     finally:
         stop.set()
 
-    listener.join(timeout=30)
+    listener.join(timeout=waits.LISTENER_WAIT_S)
+    assert proc.returncode == 0, (
+        f"the hook script exited {proc.returncode}: "
+        f"{proc.stderr.decode('utf-8', 'replace')}")
     return received[-1] if received else {}
 
 
@@ -278,11 +300,63 @@ def test_notify_script_does_not_treat_the_grok_leader_as_a_session():
     every live Grok hook started stamping the leader pid again.
     """
     assert "agent\\s+leader" in NOTIFY_SCRIPT
-    assert "2026-12-20-native-blocks" in NOTIFY_SCRIPT
+    assert "2026-12-24-any-argument" in NOTIFY_SCRIPT
     # Walking past the leader onto its parent TUI is the bug that stamped
     # one tab's pid on every Grok session.
     assert "if prefer_grok:" in NOTIFY_SCRIPT
     assert "break" in NOTIFY_SCRIPT
+
+
+# --- The stand-in hears what arrived, and says why when nothing did ---------
+
+_STOPPED = {"hook_event_name": "Stop", "session_id": "one"}
+
+
+@pytest.mark.parametrize("python", [sys.executable, "/usr/bin/python3"],
+                         ids=["suite", "system"])
+def test_an_unreadable_argument_elsewhere_never_costs_an_event(tmp_path, python):
+    """One process anywhere with bytes that are not UTF-8 in its arguments is
+    in the script's `ps` listing."""
+    stranger = subprocess.Popen(["/bin/sh", "-c", b"sleep 30; : \xff\xfe"],
+                                start_new_session=True)
+    try:
+        sent = _sent_by_script(dict(_STOPPED, cwd=str(tmp_path)), _free_port(),
+                               python=python)
+    finally:
+        os.killpg(stranger.pid, signal.SIGKILL)  # the group made just above
+        stranger.wait()
+    assert (sent.get("event"), sent.get("hook")) == ("add", "Stop")
+
+
+def test_a_listener_held_after_an_empty_accept_still_hears_the_event(tmp_path):
+    """The script connects, sends and exits while the listener is elsewhere,
+    and the stop is set before it looks again."""
+    def held(stop):
+        assert stop.wait(waits.PROCESS_WAIT_S)
+
+    sent = _sent_by_script(dict(_STOPPED, cwd=str(tmp_path)), _free_port(),
+                           after_empty_accept=held)
+    assert sent.get("event") == "add"
+
+
+def test_a_paused_script_is_still_heard(tmp_path):
+    # Connected first, then 2.5 s, then the body sends.
+    script = _replace_once(
+        NOTIFY_SCRIPT, "with _hook_connect(3.0) as sock:",
+        "with _hook_connect(3.0) as sock, __import__('contextlib').nullcontext("
+        "__import__('time').sleep(2.5)):")
+    sent = _sent_by_script(dict(_STOPPED, cwd=str(tmp_path)), _free_port(),
+                           script=script)
+    assert sent.get("event") == "add"
+
+
+def test_a_script_crash_is_named(tmp_path):
+    script = _replace_once(NOTIFY_SCRIPT, "def _process_table():\n",
+                           "def _process_table():\n"
+                           "    raise RuntimeError('planted crash')\n")
+    with pytest.raises(AssertionError, match="planted crash"):
+        _sent_by_script(dict(_STOPPED, cwd=str(tmp_path)), _free_port(),
+                        script=script)
 
 
 # --- The script and the daemon-side converter read a payload the same way ---
@@ -374,7 +448,7 @@ def _run_script_stdout(payload: dict, port: int, home, listen: bool = True,
     def server(srv):
         try:
             conn, _ = srv.accept()
-            conn.settimeout(2.0)
+            conn.settimeout(waits.LISTENER_WAIT_S)
             with contextlib.suppress(socket.timeout):
                 data = b""
                 while True:
@@ -400,7 +474,7 @@ def _run_script_stdout(payload: dict, port: int, home, listen: bool = True,
         # As long as the script itself may take (30 s): on a loaded machine
         # a slow interpreter start outlived a 5 s accept, and a missed
         # connection reads as "nobody heard", which silences the hint.
-        srv.settimeout(30.0)
+        srv.settimeout(waits.PROCESS_WAIT_S)
         t = threading.Thread(target=server, args=(srv,), daemon=True)
         t.start()
 
@@ -1094,15 +1168,19 @@ class _BrokerDaemon:
         self._srv.close()
 
     def _serve(self):
-        while not self._stop.is_set():
+        while True:
+            # Read before `accept`: a queued connection is taken after a stop.
+            ending = self._stop.is_set()
             try:
                 conn, _ = self._srv.accept()
             except socket.timeout:
+                if ending:
+                    return
                 continue
             except OSError:
                 return
             with conn:
-                conn.settimeout(3.0)
+                conn.settimeout(waits.LISTENER_WAIT_S)
                 buf = b""
                 try:
                     while b"\n" not in buf:
@@ -1125,7 +1203,8 @@ class _BrokerDaemon:
                         pass
 
 
-def _run_broker(payload, port, *, home=None, timeout=30.0, env_extra=None,
+def _run_broker(payload, port, *, home=None, timeout=waits.PROCESS_WAIT_S,
+                env_extra=None,
                 script=None):
     """Run the script against whatever is (or is not) on `port`."""
     return _run_notify_script(payload, port, home=home, env_extra=env_extra,
@@ -1361,15 +1440,19 @@ class _StandIn:
         self._srv.close()
 
     def _serve(self):
-        while not self._stop.is_set():
+        while True:
+            # Read before `accept`: a queued connection is taken after a stop.
+            ending = self._stop.is_set()
             try:
                 conn, _ = self._srv.accept()
             except socket.timeout:
+                if ending:
+                    return
                 continue
             except OSError:
                 return
             with conn:
-                conn.settimeout(3.0)
+                conn.settimeout(waits.LISTENER_WAIT_S)
                 buf = b""
                 try:
                     while b"\n" not in buf:
@@ -1404,7 +1487,8 @@ def short_home():
         shutil.rmtree(path, ignore_errors=True)
 
 
-def _run_with_env(payload, home, *, script=None, timeout=30.0, **named):
+def _run_with_env(payload, home, *, script=None,
+                  timeout=waits.PROCESS_WAIT_S, **named):
     """NOTIFY_SCRIPT (or `script`, the module global read at call time when
     None) with every hook-address variable cleared, then exactly the ones
     named here set."""
@@ -1513,16 +1597,20 @@ def test_a_regression_that_waits_is_slowed_by_the_rewrite(mutation, tmp_path,
     payload = _ask_payload(tmp_path)
     if mutation == "hold_ignored":
         with _BrokerDaemon(_free_port(), [{"hold": 0}]) as daemon:
-            proc = _run_broker(payload, daemon.port, script=script, timeout=30.0)
+            proc = _run_broker(payload, daemon.port, script=script,
+                               timeout=waits.PROCESS_WAIT_S)
     elif mutation == "eof_waits":
         with _BrokerDaemon(_free_port(), [None, None]) as daemon:
-            proc = _run_broker(payload, daemon.port, script=script, timeout=30.0)
+            proc = _run_broker(payload, daemon.port, script=script,
+                               timeout=waits.PROCESS_WAIT_S)
     elif mutation == "refused_waits":
-        proc = _run_broker(payload, _free_port(), script=script, timeout=30.0)
+        proc = _run_broker(payload, _free_port(), script=script,
+                               timeout=waits.PROCESS_WAIT_S)
     else:
         quiet = {"hook_event_name": "SessionStart", "session_id": "quiet",
                  "source": "startup"}
-        proc = _run_with_env(quiet, short_home, script=script, timeout=30.0,
+        proc = _run_with_env(quiet, short_home, script=script,
+                               timeout=waits.PROCESS_WAIT_S,
                              DARK_ARMY_HOOK_SOCKET="/dev/null",
                              BOB_COMPANION_PORT=_free_port())
     assert f"slept {wait!r}" in proc.stderr.decode("utf-8", "replace")

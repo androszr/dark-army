@@ -47,13 +47,49 @@ final class RailLayoutTests: XCTestCase {
     func testEscapePopsDrill() {
         XCTAssertEqual(RailLayout.escapeRung(editing: false, filterActive: false,
                                              detailOpen: false, drilledIn: true),
-                       .back)
+                       .popDrill)
     }
 
-    func testEscapeHidesWhenNothingIsOpen() {
-        XCTAssertEqual(RailLayout.escapeRung(editing: false, filterActive: false,
-                                             detailOpen: false, drilledIn: false),
-                       .hide)
+    func testEscapeGoesBackWhenNothingIsOpenAndNeverHides() {
+        XCTAssertEqual(RailLayout.escapeRung(editing: false, filterActive: false), .back)
+    }
+
+    /// The ladder, innermost first: end typing, the list, the floating
+    /// column, a report, the agent, then Back.
+    func testEscapesLadderInOrder() {
+        func rung(editing: Bool = true, list: Bool = true, column: Bool = true,
+                  report: Bool = true, agent: Bool = true) -> RailLayout.EscapeRung {
+            RailLayout.escapeRung(editing: editing, filterActive: false,
+                                  listOpen: list, columnOpen: column,
+                                  reportOpen: report, detailOpen: agent)
+        }
+        XCTAssertEqual(rung(), .endEditing)
+        XCTAssertEqual(rung(editing: false), .closeList)
+        XCTAssertEqual(rung(editing: false, list: false), .closeColumn)
+        XCTAssertEqual(rung(editing: false, list: false, column: false), .closeReport)
+        XCTAssertEqual(rung(editing: false, list: false, column: false, report: false),
+                       .deselect)
+        XCTAssertEqual(rung(editing: false, list: false, column: false, report: false,
+                            agent: false), .back)
+    }
+
+    func testEveryPlaceHasItsPane() {
+        func pane(_ place: WindowPlace, _ agent: String? = nil) -> RailLayout.LeftPane {
+            RailLayout.pane(for: WindowSpot(place, agent: agent))
+        }
+        XCTAssertEqual(pane(.dashboard), .board)
+        XCTAssertEqual(pane(.board), .board)
+        XCTAssertEqual(pane(.board, "s1"), .detail("s1"))
+        XCTAssertEqual(pane(.terminals, "s1"), .terminals)
+        XCTAssertEqual(pane(.chief), .terminals)
+        XCTAssertEqual(pane(.leads), .terminals)
+        XCTAssertEqual(pane(.support), .terminals)
+        XCTAssertEqual(pane(.library, "s1"), .reports)
+        XCTAssertEqual(pane(.autopilot), .autopilot)
+        XCTAssertEqual(pane(.scouting), .scouting)
+        XCTAssertEqual(pane(.history), .history)
+        XCTAssertEqual(RailLayout.page(for: .library), .reports)
+        XCTAssertNil(RailLayout.page(for: .board))
     }
 
     func testEditingBeatsDetail() {
@@ -70,19 +106,6 @@ final class RailLayoutTests: XCTestCase {
                        .deselect)
     }
 
-    func testEscapeOnHistoryLeavesAtOnce() {
-        // History holds no day or run to close first any more.
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            historyOpen: true), .leaveHistory)
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: true, drilledIn: false,
-            historyOpen: true), .leaveHistory)
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: true, filterActive: false, detailOpen: false, drilledIn: false,
-            historyOpen: true), .endEditing)
-    }
-
     // MARK: the Reports tab
 
     func testReportsCoversTheBoardWithOrWithoutASelection() {
@@ -90,17 +113,12 @@ final class RailLayoutTests: XCTestCase {
         XCTAssertEqual(RailLayout.leftPane(tab: .reports, selected: nil), .reports)
     }
 
-    func testEscapeOnReportsClosesTheReportThenLeaves() {
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            reportOpen: true, reportsOpen: true), .closeReport)
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            reportsOpen: true), .leaveReports)
+    func testEscapeOnReportsClosesTheReportThenGoesBack() {
+        XCTAssertEqual(RailLayout.escapeRung(editing: false, filterActive: false,
+                                             reportOpen: true), .closeReport)
         // A caret in the search line is given up before anything closes.
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: true, filterActive: false, detailOpen: false, drilledIn: false,
-            reportOpen: true, reportsOpen: true), .endEditing)
+        XCTAssertEqual(RailLayout.escapeRung(editing: true, filterActive: false,
+                                             reportOpen: true), .endEditing)
     }
 
     // MARK: the Autopilot tab
@@ -110,40 +128,6 @@ final class RailLayoutTests: XCTestCase {
         XCTAssertEqual(RailLayout.leftPane(tab: .autopilot, selected: nil), .autopilot)
         XCTAssertTrue(PanelView.Tab.tucked.contains(.autopilot))
         XCTAssertFalse(PanelView.Tab.primary.contains(.autopilot))
-    }
-
-    func testEscapeOnAutopilotLeavesItAfterTheCaret() {
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            autopilotOpen: true), .leaveAutopilot)
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: true, filterActive: false, detailOpen: false, drilledIn: false,
-            autopilotOpen: true), .endEditing)
-        // The page is left before the agent detail behind it is closed.
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: true, drilledIn: true,
-            autopilotOpen: true), .leaveAutopilot)
-    }
-
-    func testAHistoryFlagAloneLeavesHistoryNotReports() {
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            historyOpen: true, reportOpen: false, reportsOpen: false), .leaveHistory)
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            historyOpen: false, reportsOpen: false), .hide)
-    }
-
-    func testEscapeClosesTheTerminalsViewBeforeDeselectingOrHiding() {
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: true, drilledIn: false,
-            terminalsOpen: true), .closeTerminals)
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: false, filterActive: false, detailOpen: false, drilledIn: false,
-            terminalsOpen: true), .closeTerminals)
-        XCTAssertEqual(RailLayout.escapeRung(
-            editing: true, filterActive: false, detailOpen: false, drilledIn: false,
-            terminalsOpen: true), .endEditing)
     }
 
     // MARK: selectionAfterTap

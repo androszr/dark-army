@@ -212,7 +212,7 @@ enum UsageDialRules {
     }
 
     /// How many rings the top bar keeps when it cannot show them all.
-    static let topBarRoom = [4, 2]
+    static let topBarRoom = [4, 2, 1]
 
     /// The `room` fullest windows (a window with no live figure ranks last,
     /// ties keep their order), drawn in their original order, and how many
@@ -234,7 +234,7 @@ enum UsageDialRules {
     }
 
     /// What the top bar tries, widest first: everything, the busiest four, the
-    /// busiest two, then "+n" alone.
+    /// busiest two, the busiest one (one ring stays), then "+n" alone.
     static func topBarCandidates(_ rings: [WindowRing]) -> [(shown: [WindowRing], more: Int)] {
         [(rings, 0)]
             + topBarRoom.filter { $0 < rings.count }.map { busiest(rings, room: $0) }

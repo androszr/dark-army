@@ -33,6 +33,11 @@ DEFAULTS = {
     # How long a session may go without an event before the daemon evicts
     # it — the one value the daemon reads at startup.
     "session_timeout": 300,
+    # Where the board is kept (offsite.py, docs/backups.md, *The off-machine
+    # copy*): "local" (this Mac only) or "remote" (a Postgres database is
+    # the source of truth; the connection string lives in offsite.env,
+    # never here). Chosen on the first-run checklist or in Settings.
+    "board_source": "local",
     # Dark Army naming a session Claude Code no longer names (session_title.py).
     # The ⋯ row is gone; the key stays so a stored false still wins — this
     # is the one preference that sends transcript-derived text off the

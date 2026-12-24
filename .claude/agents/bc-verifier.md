@@ -126,7 +126,7 @@ is the folder `gate.sh venv` prints.
 
 | Check | Command | Pass condition |
 |---|---|---|
-| Tests (closing pass; *Two passes*) | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (eight workers (`-n 8`), never one per core) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned — or every red id classed `PRE-EXISTING` or `IN-FLIGHT` by `gate.sh classify` (note below). A `YOURS` id is a FAIL |
+| Tests (closing pass; *Two passes*) | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (eight workers (`-n 8`), never one per core) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned — or every red id classed `PRE-EXISTING`, `IN-FLIGHT` or `FLAKY` by `gate.sh classify` (note below). A `YOURS` id is a FAIL |
 | Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
 | Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
@@ -194,7 +194,8 @@ Notes on the standing checks, learned the hard way:
   not touch it — including a phone grep whose dirty source is a sibling
   under `ios/BobPhone/` outside this delta, or a test whose dirty source is a
   sibling under `docs/` or the agent trees `.claude/agents/`,
-  `.codex/agents/`, `.grok/agents/`) or `YOURS`. Quote the line as the
+  `.codex/agents/`, `.grok/agents/`), `FLAKY` (the change does not reach it
+  and it passes alone) or `YOURS`. Quote the line as the
   row's evidence; the log it names is on disk. Never wave a bare red through.
 - **Never grep `host/` wholesale.** `host/dist/` holds the frozen py2app bundle —
   numpy and friends — and `host/build/` its intermediates. A repo-wide

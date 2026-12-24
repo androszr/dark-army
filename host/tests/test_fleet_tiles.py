@@ -50,17 +50,14 @@ def test_no_second_bucket_rule_is_written():
 
 def test_a_tile_press_leaves_the_dashboard_shows_the_row_and_routes():
     body = _block(_read("PanelView.swift"), "private func openFleetRow(")
-    leave = body.index("leaveDashboardForRail()")
-    show = body.index("show(row)")
-    route = body.index("routeTerminals(to:")
-    assert leave < show < route
+    # `show` moves the window through `WindowNav`, so nothing is left first.
+    assert body.index("show(row)") < body.index("routeTerminals(to:")
 
 
 def test_the_arrow_goes_through_the_process_tables_own_jump():
     view = _read("PanelView.swift")
     body = _block(view, "private func jumpFromFleet(")
     assert "actions.jump(row.agent, client: client)" in body
-    assert "leaveDashboardForRail()" in body
     assert "followProject(of: row.agent)" in body
     assert "reveal_session" not in body and ".panelShowSession" not in body
     tile = _read("FleetTileView.swift") + _read("ChiefTeam.swift")

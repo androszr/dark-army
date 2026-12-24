@@ -313,10 +313,10 @@ def test_the_mac_has_a_reports_tab_and_pane():
     panel = _read(PANEL / "PanelView.swift")
     assert 'case reports = "Reports"' in panel
     assert "ScoutReportsPane(" in panel and "ScoutReportsRail(" in panel
-    assert "keys.reportsOpen = page == .reports" in panel
+    assert "keys.reportOpen = page == .reports && !openReportPath.isEmpty" in panel
     layout = _read(PANEL / "RailLayout.swift")
     assert "case reports" in layout
-    assert "case closeReport" in layout and "case leaveReports" in layout
+    assert "case closeReport" in layout and "case back" in layout
     client = _read(PANEL / "BoardClient.swift")
     assert '"/api/scout-reports' in client and '"/api/scout-report?path=' in client
     pane = _read(PANEL / "ScoutReportsPane.swift")

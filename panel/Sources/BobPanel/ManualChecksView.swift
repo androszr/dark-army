@@ -151,7 +151,7 @@ struct ManualChecksView: View {
                 }
                 ScrollView {
                     if let document = state.document, document.available {
-                        MarkdownText(source: document.text)
+                        DocumentProseView(source: document.text, base: 11, reader: .checksWindow)
                             .equatable()
                             .padding(8)
                             .frame(maxWidth: .infinity, alignment: .leading)
