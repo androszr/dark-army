@@ -22,6 +22,7 @@ import subprocess
 import pytest
 
 from tests import swift_build
+from tests import card_screen
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -455,14 +456,14 @@ def test_a_restored_edit_quotes_the_revision_it_was_typed_against():
     # The editor reopens only with its own text (audit, dispatch 3).
     assert fill.index("guard touched, let baseRevision") < fill.index("held.editing = editing")
     assert fill.index("held.editRevision = baseRevision") < fill.index("held.draftTouched = true")
-    card = _code(_read(PHONE / "CardDetailView.swift"))
-    shown = _block(card, "private var shownRevision: Int")
+    card = _code(card_screen.source())
+    shown = _block(card, "var shownRevision: Int")
     assert "if draftTouched, let base = retained.editRevision { return base }" in shown
-    touched = _block(card, "private var draftTouched: Bool")
+    touched = _block(card, "var draftTouched: Bool")
     assert "retained.editRevision = seedRevision" in touched
     assert "if !newValue { retained.editRevision = nil }" in touched
-    save = _block(card, "private func saveCard(expecting: Int? = nil) async")
-    assert '"expected_revision": String(expecting ?? shownRevision)' in save
+    save = _block(card, "func saveCard(expecting: Int? = nil) async")
+    assert 'fields["expected_revision"] = String(expecting ?? shownRevision)' in save
 
 
 def test_the_status_note_is_the_macs_words_and_never_saved():
