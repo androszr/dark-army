@@ -444,6 +444,8 @@ struct ReportReaderView: View {
     var headerAction: ((String, String) -> ReportHeaderAction?)? = nil
     /// A line under the header for what a press there answered (a refusal).
     var note = ""
+    /// Which reader a copy of the text is counted under.
+    var proseReader: DocumentProse.Reader = .reportsPane
     let onBack: () -> Void
 
     var body: some View {
@@ -490,7 +492,7 @@ struct ReportReaderView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !text.isEmpty {
-                        MarkdownText(source: text)
+                        DocumentProseView(source: text, base: 11, reader: proseReader)
                             .equatable()
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
