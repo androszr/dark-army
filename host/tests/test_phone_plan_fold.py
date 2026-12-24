@@ -72,18 +72,19 @@ def test_the_marker_is_the_templates_heading():
 
 
 def test_both_plan_sections_fold():
-    for path in (PANEL_VIEW, PHONE_VIEW):
-        section = _member(_read(path), "private var planSection")
-        # The phone folds through `PlanSplitMemo` (one fold per plan text,
-        # not one per redraw), which calls `PlanSplit.split`.
-        call = "PlanSplitMemo.split(" if path == PHONE_VIEW else "PlanSplit.split("
-        assert call in section, path
-        assert "planDetailOpen" in section, path
-        assert '"TECHNICAL DETAIL"' in section, path
+    section = _member(_read(PANEL_VIEW), "private var planSection")
+    assert "PlanSplit.split(" in section
+    assert "planDetailOpen" in section
+    assert '"TECHNICAL DETAIL"' in section
+    # The phone folds through `PlanSplitMemo` (one fold per plan text, not
+    # one per redraw), which calls `PlanSplit.split`.
+    phone = (ROOT / "ios" / "BobPhone" / "CardPlanBody.swift").read_text()
+    assert "PlanSplitMemo.split(source)" in phone
     assert "PlanSplit.split(text)" in _read(PHONE_VIEW)
-    phone = _member(_read(PHONE_VIEW), "private var planSection")
+    assert "detailOpen.toggle()" in phone
     assert '.accessibilityLabel("Technical detail")' in phone
     assert ".accessibilityValue(" in phone
+    assert "detailOpen: $retained.planDetailOpen" in _read(PHONE_VIEW)
 
 
 def test_the_fold_is_view_state_only():

@@ -6,9 +6,9 @@ description: "Review a change — working tree, a recent commit, a branch or a P
 <!-- This file is the /review skill Dark Army's agent pack installs in this
      project. `.agents/skills/review/SKILL.md` (Codex and Grok) is a byte copy
      of it, made by Dark Army's pack renderer each time Dark Army installs or
-     resyncs the pack. Both copies belong to the pack: a hand edit to either
-     is overwritten on the next resync, so change the text in Dark Army's
-     pack template instead. -->
+     resyncs the pack. A copy this project edits is kept, its twin with it,
+     and both stop taking the pack's updates; deleting the edited copies and
+     re-syncing brings the pack's text back. -->
 
 # /review
 

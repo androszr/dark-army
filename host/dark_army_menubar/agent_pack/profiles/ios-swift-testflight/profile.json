@@ -33,7 +33,7 @@
     "Bash(python3 scripts/check-privacy-strings.py)",
     "Bash(python3 scripts/check-keychain-group.py)",
     "Bash(python3 -m unittest discover -s scripts/tests -p 'test_*.py')",
-    "Bash(plutil:*)",
+    "Bash(plutil -extract aps-environment raw -o - -)",
     "Bash(codesign -d:*)",
     "Bash(xcrun simctl list:*)",
     "Bash(xcrun simctl boot:*)",
