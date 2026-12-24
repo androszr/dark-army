@@ -518,10 +518,10 @@ def test_every_phone_message_opens_a_pressed_name():
 
     view = (Path(__file__).resolve().parents[2]
             / "ios/BobPhone/CommChatView.swift").read_text()
-    for row in ("ChatFoldRow(fold: bubble.fold!",
+    for row in ("ChatFoldRow(pill: asksInField, fold: bubble.fold!",
                 "ChatPersonMessage(client: client, sessionId: session, "
                 "text: bubble.text",
-                "MarkdownText(source: bubble.text, base: 15)"):
+                "MarkdownText(source: bubble.text, base: asksInField ? 17 : 15)"):
         assert view.count(row) == 1
         after = view[view.index(row):]
         assert "OpenURLAction { openName($0) }" in after[:900], row

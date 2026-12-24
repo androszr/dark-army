@@ -102,7 +102,12 @@ def test_the_held_time_outlives_a_restart_and_not_a_pairing():
 def test_the_chat_card_reads_the_record_of_the_answer():
     chat = _read("ChatCardPhoneView.swift")
     assert "ChiefQueueSend.state(" in chat
-    assert "ReceiptLedger.queueGoneRefusals.contains(result.detail)" in chat
+    # The answer is written down at once, and the ledger reads "No longer
+    # waiting" as a lost reply, not a failure.
+    assert "enqueueHeld(action: PhoneActions.chiefQueueAnswer" in chat
+    refuse = _read("Receipts.swift").split("func refuse(", 1)[1][:700]
+    assert "Self.queueGoneRefusals.contains(detail)" in refuse
+    assert "$0.state = .accepted" in refuse
     # A sent answer whose record failed offers its options again.
     assert "if unlanded(key, entry) != nil { holds.reopen(key) }" in chat
     assert "if let reason = unlanded(key, entry) {" in chat

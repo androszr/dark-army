@@ -18,6 +18,7 @@ from tests import swift_build
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 RULES = PHONE / "MissionPages.swift"
+DRAFTS = PHONE / "ChatDrafts.swift"
 COMM = PHONE / "CommView.swift"
 CHAT = PHONE / "CommChatView.swift"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
@@ -26,9 +27,14 @@ MAIN = r'''
 import Foundation
 
 typealias M = MissionPages
-typealias P = MissionPages.Parked
+typealias D = ChatDrafts
 
 let three = ["a", "b"]
+
+@MainActor func store() -> D {
+    D(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString))
+}
 
 switch CommandLine.arguments[1] {
 case "ids_main_only":
@@ -67,78 +73,74 @@ case "neighbour_unknown_is_nil":
     precondition(M.neighbour(of: "zz", extra: three, forward: true) == nil)
     precondition(M.neighbour(of: "zz", extra: three, forward: false) == nil)
 case "arrive_listed_pending_is_promoted":
-    let r = M.arrive(kept: "", pending: "c", extra: ["a", "c"])
+    let r = D.arrive(kept: "", pending: "c", extra: ["a", "c"])
     precondition(r.shown == "c" && r.pending == "")
 case "arrive_unlisted_pending_waits":
-    let r = M.arrive(kept: "a", pending: "c", extra: ["a"])
+    let r = D.arrive(kept: "a", pending: "c", extra: ["a"])
     precondition(r.shown == "a" && r.pending == "c")
 case "arrive_empty_pending_keeps":
-    let r = M.arrive(kept: "a", pending: "", extra: ["a"])
+    let r = D.arrive(kept: "a", pending: "", extra: ["a"])
     precondition(r.shown == "a" && r.pending == "")
 case "arrive_vanished_kept_is_the_callers":
     // The vanish rule is MissionTabRules.selection's, applied by the caller:
     // whatever it passes as kept is what shows while nothing is pending.
-    let r = M.arrive(kept: "", pending: "", extra: [])
+    let r = D.arrive(kept: "", pending: "", extra: [])
     precondition(r.shown == "" && r.pending == "")
-case "swap_parks_the_leaving_page":
-    let r = M.swap(current: P(draft: "hello", staged: ["s1/p.jpg"], stagingId: "s1"),
-                   parked: [:], leaving: "", arriving: "a", fresh: "f1")
-    precondition(r.parked[""] == P(draft: "hello", staged: ["s1/p.jpg"], stagingId: "s1"))
-case "swap_restores_the_arriving_page":
-    let kept = P(draft: "for b", staged: [], stagingId: "sb")
-    let r = M.swap(current: P(draft: "", staged: [], stagingId: "s0"),
-                   parked: ["b": kept], leaving: "", arriving: "b", fresh: "f1")
-    precondition(r.current == kept)
-    precondition(r.parked["b"] == nil)
-case "swap_fresh_when_nothing_parked":
-    let r = M.swap(current: P(draft: "x", staged: [], stagingId: "s0"),
-                   parked: [:], leaving: "", arriving: "a", fresh: "f1")
-    precondition(r.current == P(draft: "", staged: [], stagingId: "f1"))
-case "swap_hello_never_becomes_another_pages_message":
-    let a = M.swap(current: P(draft: "hello", staged: [], stagingId: "s0"),
-                   parked: [:], leaving: "", arriving: "a", fresh: "f1")
-    precondition(a.current.draft != "hello")
-    precondition(a.current.draft == "")
-    // And back again: main's words are still there, unsent; #2's box is empty.
-    let back = M.swap(current: a.current, parked: a.parked,
-                      leaving: "a", arriving: "", fresh: "f2")
-    precondition(back.current.draft == "hello")
-    precondition(back.current.stagingId == "s0")
-    precondition(back.parked["a"] == nil)
-case "swap_empty_draft_parks_nothing":
-    precondition(!P(draft: "", staged: [], stagingId: "s0").holdsAnything)
-    precondition(P(draft: "", staged: ["s0/p.jpg"], stagingId: "s0").holdsAnything)
-    let r = M.swap(current: P(draft: "", staged: [], stagingId: "s0"),
-                   parked: ["": P(draft: "old", staged: [], stagingId: "s9")],
-                   leaving: "", arriving: "a", fresh: "f1")
-    precondition(r.parked.isEmpty)
-case "swap_same_page_changes_nothing":
-    let cur = P(draft: "keep", staged: [], stagingId: "s0")
-    let r = M.swap(current: cur, parked: [:], leaving: "a", arriving: "a", fresh: "f1")
-    precondition(r.current == cur && r.parked.isEmpty)
-case "swap_uploading_empty_page_gets_its_folder_back":
-    // A photo still on its way into main's empty message: main parks its
-    // folder, and coming back restores it rather than a fresh one.
-    let away = M.swap(current: P(draft: "", staged: [], stagingId: "s0"),
-                      parked: [:], leaving: "", arriving: "a", fresh: "f1",
-                      uploading: true)
-    precondition(away.parked[""] == P(draft: "", staged: [], stagingId: "s0"))
-    precondition(away.current.stagingId == "f1")
-    let back = M.swap(current: away.current, parked: away.parked,
-                      leaving: "a", arriving: "", fresh: "f2")
-    precondition(back.current.stagingId == "s0")
-    // Without the flag an empty page still parks nothing.
-    let idle = M.swap(current: P(draft: "", staged: [], stagingId: "s0"),
-                      parked: [:], leaving: "", arriving: "a", fresh: "f1",
-                      uploading: false)
-    precondition(idle.parked.isEmpty)
+case "hello_never_becomes_another_pages_message":
+    MainActor.assumeIsolated {
+        let d = store()
+        d.setText("hello", for: D.leadKey(""))
+        precondition(d.text(D.leadKey("a")) == "" && d.text(D.chiefKey) == "")
+        precondition(d.text(D.leadKey("")) == "hello")
+    }
+case "each_page_keeps_its_own_words_and_folder":
+    MainActor.assumeIsolated {
+        let d = store()
+        let main = d.stagingId(for: D.leadKey(""))
+        precondition(main == d.stagingId(for: D.leadKey("")))
+        precondition(main != d.stagingId(for: D.leadKey("a")))
+        d.setText("for b", for: D.leadKey("b"))
+        precondition(d.text(D.leadKey("b")) == "for b")
+    }
+case "a_picture_lands_on_the_page_it_was_picked_for":
+    MainActor.assumeIsolated {
+        let d = store()
+        let folder = d.stagingId(for: D.leadKey(""))
+        let picture = D.Picture(data: Data([1]), name: "p.jpg")
+        d.add(picture, to: D.leadKey(""))
+        precondition(d.draft(D.leadKey("")).uploading)
+        d.setText("x", for: D.leadKey("a"))
+        d.finished(picture.id, on: D.leadKey(""), path: "s1/p.jpg")
+        precondition(d.draft(D.leadKey("")).paths == ["s1/p.jpg"])
+        precondition(d.draft(D.leadKey("a")).paths.isEmpty)
+        precondition(d.stagingId(for: D.leadKey("")) == folder)
+    }
+case "sent_clears_only_its_page":
+    MainActor.assumeIsolated {
+        let d = store()
+        d.setText("m", for: D.leadKey(""))
+        d.setText("x", for: D.leadKey("a"))
+        let folder = d.stagingId(for: D.leadKey("a"))
+        d.clear(D.leadKey("a"))
+        precondition(!d.draft(D.leadKey("a")).holdsAnything)
+        precondition(d.stagingId(for: D.leadKey("a")) != folder)
+        precondition(d.text(D.leadKey("")) == "m")
+    }
 case "prune_drops_a_closed_tab_never_main":
-    let parked = ["": P(draft: "m", staged: [], stagingId: "s0"),
-                  "a": P(draft: "x", staged: [], stagingId: "s1"),
-                  "b": P(draft: "y", staged: [], stagingId: "s2")]
-    let r = M.prune(parked, extra: ["b"])
-    precondition(Set(r.keys) == ["", "b"])
-    precondition(Set(M.prune(parked, extra: []).keys) == [""])
+    MainActor.assumeIsolated {
+        let d = store()
+        d.setText("m", for: D.leadKey(""))
+        d.setText("c", for: D.chiefKey)
+        d.setText("x", for: D.leadKey("a"))
+        d.setText("y", for: D.leadKey("b"))
+        // A stale picture drops nothing.
+        d.prune(keeping: [D.leadKey("b")], fresh: false)
+        precondition(d.text(D.leadKey("a")) == "x")
+        d.prune(keeping: [D.leadKey("b")], fresh: true)
+        precondition(d.text(D.leadKey("a")) == "" && d.text(D.leadKey("b")) == "y")
+        d.prune(keeping: [], fresh: true)
+        precondition(d.text(D.leadKey("")) == "m" && d.text(D.chiefKey) == "c")
+    }
 default:
     fatalError("unknown case")
 }
@@ -162,13 +164,10 @@ CASES = [
     "arrive_unlisted_pending_waits",
     "arrive_empty_pending_keeps",
     "arrive_vanished_kept_is_the_callers",
-    "swap_parks_the_leaving_page",
-    "swap_restores_the_arriving_page",
-    "swap_fresh_when_nothing_parked",
-    "swap_hello_never_becomes_another_pages_message",
-    "swap_empty_draft_parks_nothing",
-    "swap_same_page_changes_nothing",
-    "swap_uploading_empty_page_gets_its_folder_back",
+    "hello_never_becomes_another_pages_message",
+    "each_page_keeps_its_own_words_and_folder",
+    "a_picture_lands_on_the_page_it_was_picked_for",
+    "sent_clears_only_its_page",
     "prune_drops_a_closed_tab_never_main",
 ]
 
@@ -176,7 +175,7 @@ CASES = [
 @pytest.fixture(scope="module")
 def rules_binary(tmp_path_factory):
     folder = tmp_path_factory.mktemp("mission-pages")
-    return swift_build.build([RULES], name="rules",
+    return swift_build.build([RULES, DRAFTS], name="rules",
                              harness=MAIN, timeout=240,
                              missing="skip", into=folder)
 
@@ -219,28 +218,32 @@ def test_the_pager_pages_by_tab_id():
 
 def test_the_pager_keeps_one_typing_field_outside_the_pages():
     code = _code(COMM.read_text())
-    assert code.count("CyberTextField(") == 1
+    assert code.count("MessageField(") == 1
+    assert _code((PHONE / "MessageField.swift").read_text()).count("CyberTextField(") == 1
     page = _between(code, "private func missionPage(", "private var dock")
-    assert "CyberTextField(" not in page and "chipRow" not in page
-    assert "stagedStrip" not in page and "refusal" not in page
+    assert "MessageField(" not in page and "refusal" not in page
     body = _between(code, "var body: some View", ".background(Theme.bg)")
     assert body.index("TabView(selection: $terminalTab)") < body.index("dock")
 
 
 def test_the_header_speaks_steps_and_renames():
     code = _code(COMM.read_text())
-    header = _between(code, "private var terminalHeader", "private func tabName(")
+    header = _between(code, "private var leadBar", "private func chooseTerminal(")
+    bars = _code((PHONE / "LookBars.swift").read_text())
     assert "MissionPages.spoken(" in header
-    assert ".accessibilityAdjustableAction" in header
+    # The bar's face carries VoiceOver's up and down.
+    assert ".accessibilityAdjustableAction" in bars and "adjust: { forward in" in header
     assert "MissionPages.neighbour(" in header
-    assert ".accessibilityElement(children: .combine)" in header
+    assert ".accessibilityElement(children: .combine)" in bars
     assert ".contextMenu" in header and "PhoneTabRename.renameLabel" in header
     assert "PhoneTabRename.resetLabel" in header
     assert "parityVerbsWritable" in header
-    assert "MissionTabRules.addLabel" in header and "addTab()" in header
+    # Another lead is opened from the picker the name opens.
+    assert "LeadPicker(" in code and "open: { addTab() }" in code
+    assert '"Open another lead"' in (PHONE / "ChatHeader.swift").read_text()
     assert "MissionPages.showsDots(" in header
     assert ".frame(minWidth: 44, minHeight: 44)" in header
-    assert "Button(" not in header.replace("DecryptButton(", "")
+    assert "Button(" not in header.replace("DecryptButton(", "").replace("LookBarButton(", "")
     assert ".lineLimit(" not in header
 
 
@@ -248,30 +251,30 @@ def test_the_page_change_runs_every_side_effect():
     code = _code(COMM.read_text())
     change = _between(code, ".onChange(of: terminalTab)", '.alert("Rename terminal"')
     assert "arm.disarm()" in change
-    assert "MissionPages.swap(" in change
+    # Each page's draft is its own (`ChatDrafts`): nothing is moved.
+    assert "drafts." not in change
+    assert "fullHeight = false" in change
     assert "composerFocused = false" in change
-    # Dictation writes from a base frozen at its start: it stops before the
-    # swap, or the leaving page's words land in the arriving page's message.
+    # Dictation writes from a base frozen at its start: it stops, or the
+    # leaving page's words land in the arriving page's message.
     assert "DictationEngine.shared.stop(" in change
-    assert change.index("DictationEngine.shared.stop(") < change.index("MissionPages.swap(")
     # Only Comm's own mic: a field elsewhere keeps listening.
     assert 'if DictationEngine.shared.isListening("comm.ask") {' in change
     assert change.index('isListening("comm.ask")') < change.index("DictationEngine.shared.stop(")
-    # A page whose photo is still uploading parks its folder even when empty.
-    assert "uploading: uploadingOwners.contains(stagingId)" in change
     assert 'note = ""' in change
     assert 'helper = ""' in change
     choose = _between(code, "private func chooseTerminal(", "private func addTab(")
-    assert "arm.disarm()" not in choose and "MissionPages.swap(" not in choose
+    assert "arm.disarm()" not in choose
 
 
 def test_the_tab_list_change_keeps_the_page_and_promotes_a_new_one():
     code = _code(COMM.read_text())
     tabs = _between(code, ".onChange(of: mission.tabs.map(\\.id))", ".onChange(of: terminalTab)")
     assert "MissionTabRules.selection(" in tabs
-    assert "MissionPages.arrive(" in tabs
-    assert tabs.index("MissionTabRules.selection(") < tabs.index("MissionPages.arrive(")
-    assert "MissionPages.prune(" in tabs
+    assert "ChatDrafts.arrive(" in tabs
+    assert tabs.index("MissionTabRules.selection(") < tabs.index("ChatDrafts.arrive(")
+    assert "drafts.prune(" in tabs
+    assert "fresh: client.status == .live" in tabs
     add = _between(code, "private func addTab()", "private func closeTab()")
     assert "pendingTab = result.detail" in add
     assert "terminalTab = result.detail" not in add
@@ -282,13 +285,12 @@ def test_the_tab_list_change_keeps_the_page_and_promotes_a_new_one():
 
 def test_the_drafts_follow_their_page():
     code = _code(COMM.read_text())
-    assert "@State private var parked: [String: MissionPages.Parked] = [:]" in code
-    upload = _between(code, "private func upload(", "private func keepPhoto(")
-    assert "let owner = stagingId" in upload
-    assert "client.upload(stagingId: owner" in upload
-    assert "keepPhoto(" in upload and "staged.append(" not in upload
-    keep = _between(code, "private func keepPhoto(", "private func controls(")
-    assert "stagingId == owner" in keep
+    assert "chief ? ChatDrafts.chiefKey : ChatDrafts.leadKey(terminalTab)" in code
+    upload = _between(code, "private func upload(", "struct HelperConversationPane")
+    assert "let folder = drafts.stagingId(for: key)" in upload
+    assert "client.upload(stagingId: folder" in upload
+    # The picture lands on the page it was picked for, whatever shows now.
+    assert "drafts.finished(id, on: key" in upload
 
 
 def test_the_follow_guard_keeps_a_neighbour_quiet():
@@ -313,14 +315,10 @@ def test_the_contract_says_pages():
 
 
 def test_the_upload_state_belongs_to_its_page():
+    drafts = _code((PHONE / "ChatDrafts.swift").read_text())
+    assert "var uploading: Bool { pictures.contains" in drafts
     code = _code(COMM.read_text())
-    assert "@State private var uploadingOwners: Set<String> = []" in code
-    assert "private var uploading: Bool { uploadingOwners.contains(stagingId) }" in code
-    assert "@State private var uploading =" not in code
-    upload = _between(code, "private func upload(", "private func keepPhoto(")
-    assert upload.index("let owner = stagingId") < upload.index("uploadingOwners.insert(owner)")
-    assert "defer { uploadingOwners.remove(owner) }" in upload
-    assert 'note = "' not in upload.split('note = ""', 1)[1]
+    assert "@State private var uploading" not in code
 
 
 def test_a_late_refusal_stays_on_its_page():
@@ -341,12 +339,13 @@ def test_a_late_refusal_stays_on_its_page():
 
 def test_phone_closes_an_extra_terminal_from_its_name():
     """6 Dec 2026: press and hold the terminal's name offers Close terminal
-    on an extra terminal (never main), through the same confirmation."""
-    code = (Path(__file__).resolve().parents[2] / "ios" / "BobPhone"
-            / "CommView.swift").read_text()
-    at = code.index("private var terminalHeader: some View")
-    header = code[at:code.index("/// The name a person gave this tab", at)]
-    assert "if !terminalTab.isEmpty {" in header
-    assert "DecryptButton(MissionTabRules.closeVerb, role: .destructive)" in header
-    assert header.count("confirmClose = true") == 2, "menu item and VoiceOver action"
-    assert "accessibilityAction(named: MissionTabRules.closeVerb)" in header
+    on an extra terminal (never main), through one confirmation."""
+    code = _code(COMM.read_text())
+    verbs = _between(code, "private var moreVerbs", "private func askClose(")
+    assert "if !terminalTab.isEmpty {" in verbs
+    assert "DecryptButton(MissionTabRules.closeVerb, role: .destructive) { askClose() }" in verbs
+    ask = _between(code, "private func askClose()", "private func askEnd()")
+    assert "title: MissionTabRules.closeQuestion" in ask
+    assert "perform: { closeTab() }" in ask
+    bar = _between(code, "private var leadBar", "private var moreVerbs")
+    assert ".contextMenu { moreVerbs }" in bar and ".accessibilityActions" in bar

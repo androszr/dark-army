@@ -36,12 +36,18 @@ struct PhoneTopBar: ViewModifier {
     let onMask: () -> Void
     @ObservedObject var away: AwayState = .shared
     @ObservedObject private var router = PhoneRouter.shared
+    @ObservedObject private var chrome = ChatChrome.shared
     @Environment(\.phoneBarOpens) private var opens
 
     @State private var composing = false
     @State private var showingNeedsYou = false
     @State private var showingLink = false
     @State private var showingUnsent = false
+    /// The Chief Agent's questions, pushed from his label or the queue link.
+    @State private var showingQuestions = false
+
+    /// The Chief Agent's own tab: his face, his count and no plus.
+    private var chiefTab: Bool { tab == .chief && answersSignals }
 
     func body(content: Content) -> some View {
         content
@@ -51,6 +57,9 @@ struct PhoneTopBar: ViewModifier {
             .navigationDestination(isPresented: $composing) {
                 ComposerView(client: client, outbox: outbox, tab: tab,
                              pairing: pairing, onForget: onForget)
+            }
+            .navigationDestination(isPresented: $showingQuestions) {
+                ChiefQuestionsPage(client: client, page: pushes ?? tab)
             }
             .navigationDestination(isPresented: $showingNeedsYou) {
                 NeedsYouView(client: client, page: pushes ?? tab)
@@ -67,6 +76,7 @@ struct PhoneTopBar: ViewModifier {
             // signal, so `.onAppear` asks too.
             .onAppear {
                 applyResume()
+                applyQueue()
                 if opens == .link { showingLink = true }
                 if opens == .unsent { showingUnsent = true }
                 if opens == .needsYou { showingNeedsYou = true }
@@ -76,6 +86,15 @@ struct PhoneTopBar: ViewModifier {
             // in one update.
             .onChange(of: router.composeSignal) {
                 Task { @MainActor in applyResume() }
+            }
+            // A talk link leaves Questions: his chat has the stop button.
+            .onChange(of: router.talkSignal) {
+                guard chiefTab else { return }
+                showingQuestions = false
+                showingNeedsYou = false
+            }
+            .onChange(of: router.queueSignal) {
+                Task { @MainActor in applyQueue() }
             }
             // A tap or link arriving puts its own screen up.
             .onChange(of: router.signal) {
@@ -91,9 +110,67 @@ struct PhoneTopBar: ViewModifier {
         if router.takeCompose(for: tab) { composing = true }
     }
 
+    /// `bobphone://chief?pane=queue` opens Questions, on his tab's root only.
+    private func applyQueue() {
+        guard chiefTab, router.takeQueue() else { return }
+        showingQuestions = true
+    }
+
     // MARK: - the bar
 
+    @ViewBuilder
     private var bar: some View {
+        if chiefTab { chiefBar } else { plainBar }
+    }
+
+    /// His face and state, then the label; the strip while his field has
+    /// the caret.
+    private var chiefBar: some View {
+        ClockReader(clock: client.clock) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let now = ChiefNow(client)
+                let picked = PillRule.chief(state(at: context.date), questions: now.questions)
+                let face = LookTopFace(slug: "chief", state: now.face)
+                if chrome.fieldOwner == "chief" {
+                    FocusStrip(face: face, name: ChiefAgent.role,
+                               state: ChatPageRules.stateWords(
+                                   status: now.status, waiting: now.waiting,
+                                   silent: client.silentWords(at: context.date),
+                                   working: client.workingSeconds(now.sessionId,
+                                                                  now: context.date)),
+                               count: count(picked.state),
+                               openCount: { press(picked.state, questions: picked.questions) })
+                } else {
+                    ChatHeader(lead: .menu(onMask), name: ChiefAgent.role, face: face,
+                               status: now.status, waiting: now.waiting,
+                               session: now.sessionId,
+                               pill: LookPill(kind: kind(picked.state, at: context.date),
+                                              spoken: picked.questions
+                                                  ? spoken(questions: now.questions) : nil) {
+                                   press(picked.state, questions: picked.questions)
+                               },
+                               buttons: buttons(picked.state).filter { $0.id != "new-card" },
+                               client: client)
+                }
+            }
+        }
+    }
+
+    private func spoken(questions: Int) -> String {
+        questions == 1 ? "1 question from the Chief Agent, open it"
+            : "\(questions) questions from the Chief Agent, open them"
+    }
+
+    private func count(_ state: PillRule.State) -> Int {
+        if case .needsYou(let count) = state { return count }
+        return 0
+    }
+
+    private func press(_ state: PillRule.State, questions: Bool) {
+        if questions { showingQuestions = true } else { press(state) }
+    }
+
+    private var plainBar: some View {
         ClockReader(clock: client.clock) {
             // Silence and the age of the picture are time passing, which
             // publishes nothing.

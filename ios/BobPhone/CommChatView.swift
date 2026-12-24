@@ -28,6 +28,11 @@ struct CommChatView: View {
     let status: String
     /// What the person sent that the journal has not recorded yet.
     let echoes: [CommChat.Echo]
+    /// Messages the journal has not recorded yet (`ChatOutgoing`), with the
+    /// two presses a message that did not go offers.
+    var outgoing: [ChatOutgoing.Bubble] = []
+    var retry: (String) -> Void = { _ in }
+    var edit: (String) -> Void = { _ in }
     /// Whose chat this is: Lead Agents by default; an agent's sheet
     /// passes "nickname · provider".
     var name: String = CommChat.title
@@ -37,6 +42,18 @@ struct CommChatView: View {
     var typing: Bool = false
     /// Tests: stands in for the client's "checking with the Mac" state.
     var checking: Bool? = nil
+    /// The screen draws what asks the person in the field's place and the
+    /// working sign over it (the Chief's and a lead's chat). False, the
+    /// agent sheet: its own dock, permission card and working line.
+    var asksInField: Bool = false
+    /// Whose message field folds the bar into the strip over this chat.
+    var chromeOwner: String = ""
+    /// The empty chat's own page.
+    var emptyPage: AnyView? = nil
+    /// *Edit and send again* on the person's own message.
+    var reuse: (String) -> Void = { _ in }
+    /// The working sign, drawn on the jump's line.
+    var beside: AnyView?
 
     private var isMission: Bool { name == CommChat.title }
 
@@ -63,7 +80,6 @@ struct CommChatView: View {
     /// references, so setting them redraws nothing.
     @State private var held = ChatHold()
     @State private var keeper = ChatPlaceKeeper()
-    @State private var jump = 0
     /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
     /// *Show earlier* adds `CommChat.shownPerPress`.
     @State private var shown = CommChat.shownAtFirst
@@ -86,6 +102,14 @@ struct CommChatView: View {
     @State private var dockHeld: Double = 0
     @State private var dockClearedAt: Double?
     @State private var chatHeight: Double = 0
+    @State private var chatWidth: Double = 0
+    /// "Copied", for a moment after a copy.
+    @State private var copied = false
+    @ObservedObject private var chrome = ChatChrome.shared
+
+    static let failedTitle = "This chat did not load"
+    static let failedSafe = "Your messages are safe there."
+    static let copiedWord = "Copied"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let foot = "commchat.foot"
@@ -153,7 +177,11 @@ struct CommChatView: View {
                                                                    helpers: helpers.count))
     }
 
-    private var waiting: Int { echoes.filter { $0.refusal.isEmpty }.count }
+    private var waiting: Int {
+        echoes.filter { $0.refusal.isEmpty }.count
+            + outgoing.filter { $0.shape == .sending || $0.shape == .sent }.count
+    }
+    private var nothingSent: Bool { echoes.isEmpty && outgoing.isEmpty }
 
     private var following: Bool { selected && (running || waiting > 0 || burst) }
 
@@ -191,8 +219,13 @@ struct CommChatView: View {
             refreshLine
             ScrollView {
                 ChatStack {
-                    if bubbles.isEmpty, echoes.isEmpty {
-                        if settled { empty } else { loadingRow }
+                    if bubbles.isEmpty, nothingSent {
+                        if asksInField {
+                            if let reason = failure { failedPage(reason) }
+                            else if !settled { loadingShapes }
+                            else if let emptyPage { emptyPage }
+                            else { empty }
+                        } else if settled { empty } else { loadingRow }
                     }
                     // Only the newest bubbles are drawn: a long chat held
                     // whole made the phone slow and hungry.
@@ -241,16 +274,19 @@ struct CommChatView: View {
                         }
                     }
                     ForEach(echoes) { echo in echoView(echo) }
-                    if running {
+                    ForEach(outgoing) { message in outgoingView(message) }
+                    if running, !asksInField {
                         ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
                     }
-                    ForEach(helpers) { helper in
+                    ForEach(asksInField ? [] : helpers) { helper in
                         ChatHelperLine(helper: helper, open: openHelpers.contains(helper.id)) {
                             if openHelpers.contains(helper.id) { openHelpers.remove(helper.id) }
                             else { openHelpers.insert(helper.id) }
                         }
                     }
-                    ForEach(client.snapshot.permissions.filter { $0.sessionId == session }) { prompt in
+                    ForEach(client.snapshot.permissions.filter {
+                        !asksInField && $0.sessionId == session
+                    }) { prompt in
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
                     // The foot holds the space below the last message, so
@@ -288,12 +324,9 @@ struct CommChatView: View {
             .tint(Theme.phosphor)
             .background {
                 // The empty chat: a quiet matrix rain behind the welcome.
-                if settled, bubbles.isEmpty, echoes.isEmpty {
+                if !asksInField, settled, bubbles.isEmpty, nothingSent {
                     CommMatrixRainPhone(paused: !selected)
                 }
-            }
-            .overlay(alignment: .bottom) {
-                if !atBottom { newPill }
             }
             .onAppear {
                 keeper.reading = { [held] in held.reading }
@@ -317,12 +350,18 @@ struct CommChatView: View {
                 // stay pending and yank a reader who has since scrolled up.
                 if old < 0, new >= 0, atBottom { keepAtEnd() }
             }
-            .onChange(of: echoes.count) { old, new in
+            .onChange(of: echoes.count + outgoing.count) { old, new in
                 if new > old {
                     startBurst()
-                    // Their own message: go to it, wherever they were.
+                    // Their own message: go to it, wherever they were. From
+                    // further up it takes the jump's way (`ChatJump`).
+                    let reading = !atBottom
                     toBottom()
-                    scrollDown(proxy)
+                    if reading {
+                        keeper.jumpToEnd(reduced: reduceMotion)
+                    } else {
+                        scrollDown(proxy)
+                    }
                 }
             }
             .onChange(of: running) { _, _ in
@@ -335,33 +374,52 @@ struct CommChatView: View {
             .onChange(of: client.snapshot.permissions.filter { $0.sessionId == session }.count) { old, new in
                 if new > old, atBottom { scrollDown(proxy) }
             }
-            .onChange(of: jump) { _, _ in
-                toBottom()
-                scrollDown(proxy)
-            }
             .onChange(of: typing) { _, up in
                 guard up, atBottom else { return }
                 scrollDown(proxy)
             }
-            askDock {
-                // The dock's height moved: keep a reader at the foot at the foot.
-                if atBottom { proxy.scrollTo(Self.foot, anchor: .bottom) }
+            // On its own line above the field's side of the screen, so it
+            // meets no word.
+            jumpLine
+            if !asksInField {
+                askDock {
+                    // The dock's height moved: keep a reader at the foot at the foot.
+                    if atBottom { proxy.scrollTo(Self.foot, anchor: .bottom) }
+                }
             }
             }
             .background(GeometryReader { geo in
-                Color.clear.onAppear { chatHeight = geo.size.height }
+                Color.clear.onAppear { chatHeight = geo.size.height; chatWidth = geo.size.width }
                     .onChange(of: geo.size.height) { _, h in
                         if abs(h - chatHeight) > 1 { chatHeight = h }
                     }
+                    .onChange(of: geo.size.width) { _, w in chatWidth = w }
             })
         }
         .background(Theme.bg)
+        .overlay(alignment: .top) {
+            if copied {
+                Text(Self.copiedWord)
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(Look.text)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .lookGlass(in: Capsule())
+                    .padding(.top, 8)
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: jumpWords) { _, words in carryJump(words) }
+        .onChange(of: chrome.jumpSignal) { _, _ in
+            if selected, jumpInStrip { jumpToNewest() }
+        }
         .onAppear { take() }
         .onChange(of: fetched) { _, _ in noteArrivals() }
         .onDisappear {
             forgetFetched()
             setFollow(false)
             client.watchConversation(nil, ifWatching: session)
+            if selected { chrome.jumpLabel = "" }
         }
         .onChange(of: selected) { _, isSelected in
             if isSelected { take() } else {
@@ -607,7 +665,7 @@ struct CommChatView: View {
         case .person where bubble.shape != nil:
             cardView(bubble, shape: bubble.shape!, chat: run?.bubbles ?? [])
         case .person where bubble.fold != nil:
-            ChatFoldRow(fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
+            ChatFoldRow(pill: asksInField, fold: bubble.fold!, text: bubble.text, ts: bubble.ts,
                         open: unfolded.contains(bubble.id),
                         names: bubble.names, titles: titles(for: bubble.names)) {
                 if unfolded.contains(bubble.id) {
@@ -625,14 +683,21 @@ struct CommChatView: View {
                                   onTapWords: { revealTime(bubble.id) },
                                   onOpen: { picture = $0 })
                     .environment(\.openURL, OpenURLAction { openName($0) })
+                    .modifier(OwnMessageMenu(
+                        on: asksInField, text: bubble.text,
+                        copy: copy, reuse: reuse))
+                    .frame(maxWidth: asksInField && chatWidth > 0 ? chatWidth * 0.8 : nil,
+                           alignment: .trailing)
                 timeFoot(bubble, trailing: true)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         case .agent:
             // The thumbnails sit outside the message's combined element, so
             // each is its own button.
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if opens { ChatAgentHeader(name: name) }
+                    // The Chief's and a lead's bar names the speaker.
+                    if opens, !asksInField { ChatAgentHeader(name: name) }
                     if let shape = bubble.shape {
                         // The card keeps the reply's own wrapper; a report's
                         // words are drawn below it as any reply's are.
@@ -655,9 +720,9 @@ struct CommChatView: View {
                     let markdown = run.map { Self.runMarkdown($0.bubbles, containing: $0.at) }
                         ?? bubble.text
                     DecryptButton(action: {
-                        CommClipboard.copy(CommChat.plainText(markdown))
+                        copy(CommChat.plainText(markdown))
                     }) { Label("Copy", systemImage: "doc.on.doc") }
-                    DecryptButton(action: { CommClipboard.copy(markdown) }) {
+                    DecryptButton(action: { copy(markdown) }) {
                         Label("Copy markdown", systemImage: "number")
                     }
                     ShareLink(item: markdown) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -770,7 +835,7 @@ struct CommChatView: View {
     /// one fades in (`CommPhoneArrival`).
     private func agentText(_ bubble: CommChat.Bubble, edged: Bool) -> some View {
         let names = bubble.names, own = titles(for: bubble.names)
-        return MarkdownText(source: bubble.text, base: 15).equatable()
+        return MarkdownText(source: bubble.text, base: asksInField ? 17 : 15).equatable()
             .environment(\.markdownNaming,
                          MarkdownNaming(key: CommChat.namingKey(names, titles: own)) {
                              CommChat.named($0, names: names, titles: own)
@@ -791,6 +856,37 @@ struct CommChatView: View {
                               : echo.refusal,
                           refused: !echo.refusal.isEmpty, pending: true,
                           onOpen: { picture = $0 })
+    }
+
+    /// A message on its way, waiting for the Mac, or not sent with its reason
+    /// and both ways on.
+    private func outgoingView(_ message: ChatOutgoing.Bubble) -> some View {
+        let mark: String
+        var failed = false
+        switch message.shape {
+        case .sending: mark = ChatOutgoing.sendingMark
+        case .waitsForMac: mark = ChatOutgoing.waitsMark
+        case .sent: mark = takenMark
+        case .unseen: mark = ChatOutgoing.unseenMark
+        case .notSent(let reason):
+            mark = reason.isEmpty ? "Not sent" : "Not sent \u{2014} \(reason)"
+            failed = true
+        }
+        return VStack(alignment: .trailing, spacing: 4) {
+            ChatPersonMessage(client: client, sessionId: session,
+                              text: CommAttach.echoText(message.text, photos: message.paths.count),
+                              mark: mark, refused: failed, pending: true,
+                              onOpen: { picture = $0 })
+            if failed {
+                HStack(spacing: 8) {
+                    DecryptButton("Edit") { edit(message.id) }
+                        .buttonStyle(.look(.plain, .small))
+                    DecryptButton("Try again") { retry(message.id) }
+                        .buttonStyle(.look(.plain, .small))
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
     }
 
     private var askKey: String {
@@ -909,13 +1005,124 @@ struct CommChatView: View {
         .accessibilityHint("\(hidden) earlier messages are hidden")
     }
 
-    private var newPill: some View {
-        let needsOK = client.snapshot.permissions.contains { $0.sessionId == session }
-        let press = {
-            PhoneAnalytics.shared.newestPressed(
-                kind: CommChat.newestKind(unseen: unseen, needsOK: needsOK))
-            jump += 1
+    /// Said only where the permission is drawn inside the scroll; where it
+    /// stands at the field it is always in view.
+    private var needsOK: Bool {
+        !asksInField && client.snapshot.permissions.contains { $0.sessionId == session }
+    }
+
+    private var showsJump: Bool { !atBottom && !(bubbles.isEmpty && nothingSent) }
+
+    /// With the keyboard up the jump sits in the strip instead.
+    private var jumpInStrip: Bool {
+        !chromeOwner.isEmpty && chrome.fieldOwner == chromeOwner
+    }
+
+    /// The strip's words, `""` while the chat draws its own pill.
+    private var jumpWords: String {
+        selected && showsJump && jumpInStrip
+            ? CommChat.newestLabel(unseen: unseen, needsOK: needsOK) : ""
+    }
+
+    private func carryJump(_ words: String) {
+        guard selected else { return }
+        chrome.jumpLabel = words
+    }
+
+    private func jumpToNewest() {
+        PhoneAnalytics.shared.newestPressed(
+            kind: CommChat.newestKind(unseen: unseen, needsOK: needsOK),
+            distance: keeper.distance)
+        toBottom()
+        keeper.jumpToEnd(reduced: reduceMotion)
+    }
+
+    private func copy(_ words: String) {
+        CommClipboard.copy(words)
+        guard asksInField else { return }
+        copied = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            copied = false
         }
+    }
+
+    /// Why nothing can be shown: the Mac's reason, or that it is out of reach.
+    private var failure: String? {
+        if let reason = client.conversationUnavailable[session], !reason.isEmpty { return reason }
+        guard !settled, client.status == .unreachable || loadStalled else { return nil }
+        return "Can't reach the Mac"
+    }
+
+    private func failedPage(_ reason: String) -> some View {
+        VStack(spacing: 10) {
+            Text(Self.failedTitle)
+                .lookFont(.headline)
+                .foregroundStyle(Look.text)
+            Text(reason)
+                .lookFont(.body)
+                .foregroundStyle(Look.muted)
+            Text(Self.failedSafe)
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
+            DecryptButton("Try again") {
+                loadStalled = false
+                let own = session
+                Task { await client.catchUpConversation(own) }
+            }
+            .buttonStyle(.look(.main))
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 36)
+        .padding(.horizontal, Look.Size.edge)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Quiet shapes where the first messages will land.
+    private var loadingShapes: some View {
+        VStack(alignment: .leading, spacing: Look.Size.gap) {
+            ForEach(Array([0.9, 0.6, 0.75].enumerated()), id: \.offset) { _, share in
+                RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
+                    .fill(Look.raised)
+                    .frame(width: max(0, (chatWidth - 24) * share), height: 44)
+            }
+        }
+        .padding(.top, Look.Size.edge)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Loading the conversation")
+    }
+
+    /// One line for the jump and the working sign (`beside`), the jump at
+    /// the right; stacked only where the two do not fit side by side.
+    @ViewBuilder
+    private var jumpLine: some View {
+        let jumps = showsJump && !jumpInStrip
+        if let beside {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    beside
+                    Spacer(minLength: 0)
+                    if jumps { newPill }
+                }
+                VStack(alignment: .trailing, spacing: 0) {
+                    beside
+                    if jumps { newPill }
+                }
+            }
+            .padding(.horizontal, 12)
+        } else if jumps {
+            HStack {
+                Spacer(minLength: 0)
+                newPill
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    private var newPill: some View {
+        let press = { jumpToNewest() }
         return DecryptButton(action: press) {
             GlassReader { glass in
                 Text(CommChat.newestLabel(unseen: unseen, needsOK: needsOK))
@@ -928,7 +1135,7 @@ struct CommChatView: View {
             }
         }
         .buttonStyle(.plain)
-        .padding(.bottom, 8)
+        .padding(.vertical, 4)
         .accessibilityLabel(CommChat.newestSpoken(unseen: unseen, needsOK: needsOK))
         .background(ChatPillMark(spoken: CommChat.newestSpoken(unseen: unseen, needsOK: needsOK),
                                  press: press))
@@ -1128,6 +1335,59 @@ final class ChatPlaceKeeper {
 
     func add(_ mark: ChatPlaceMarkView) { marks.add(mark) }
 
+    private var link: CADisplayLink?
+    private var glideFrom: CGFloat = 0
+    private var glideBegan: CFTimeInterval = 0
+
+    private var endOffset: CGFloat {
+        guard let scroll else { return 0 }
+        return scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+    }
+
+    /// "near" or "far", for the event.
+    var distance: String {
+        guard let scroll else { return "near" }
+        return ChatJump.distance(offset: scroll.contentOffset.y, end: endOffset,
+                                 viewport: scroll.bounds.height)
+    }
+
+    /// The press on the jump button (`ChatJump`): the fling stops, the chat
+    /// stands a little above the end at once, then glides there, reading the
+    /// end again on every frame. A finger ends it.
+    func jumpToEnd(reduced: Bool) {
+        guard let scroll, link == nil else { return }
+        release()
+        scroll.setContentOffset(scroll.contentOffset, animated: false)
+        glideUntil = ProcessInfo.processInfo.systemUptime + ChatJump.glideSeconds + Self.glide
+        move(to: ChatJump.start(offset: scroll.contentOffset.y, end: endOffset,
+                                viewport: scroll.bounds.height, reduced: reduced))
+        if reduced {
+            DispatchQueue.main.async { [weak self] in self?.toEnd() }
+            return
+        }
+        scroll.layoutIfNeeded()
+        glideFrom = scroll.contentOffset.y
+        glideBegan = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(glideStep))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func glideStep() {
+        let elapsed = CACurrentMediaTime() - glideBegan
+        guard let scroll, !scroll.isTracking else { return endGlide() }
+        move(to: ChatJump.position(elapsed: elapsed, from: glideFrom, end: endOffset))
+        if elapsed >= ChatJump.glideSeconds {
+            endGlide()
+            toEnd()
+        }
+    }
+
+    private func endGlide() {
+        link?.invalidate()
+        link = nil
+    }
+
     func attach(_ scroll: UIScrollView) {
         guard self.scroll !== scroll else { return }
         detach()
@@ -1145,6 +1405,7 @@ final class ChatPlaceKeeper {
     }
 
     func detach() {
+        endGlide()
         offsetWatch?.invalidate()
         offsetWatch = nil
         if let commitWatch { CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitWatch, .commonModes) }
@@ -1325,6 +1586,25 @@ final class ChatPlaceKeeper {
 final class ChatPillMarkView: UIView {
     var spoken = ""
     var press: () -> Void = {}
+}
+
+/// Where one of the field's side of the screen stands (`ask`, `field`,
+/// `strip-jump`), so a hosted test can see the jump button meets none.
+final class ChatFrameMarkView: UIView {
+    var kind = ""
+}
+
+struct ChatFrameMark: UIViewRepresentable {
+    let kind: String
+
+    func makeUIView(context: Context) -> ChatFrameMarkView {
+        let view = ChatFrameMarkView()
+        view.isUserInteractionEnabled = false
+        view.kind = kind
+        return view
+    }
+
+    func updateUIView(_ view: ChatFrameMarkView, context: Context) { view.kind = kind }
 }
 
 struct ChatPillMark: UIViewRepresentable {
@@ -1553,6 +1833,8 @@ struct ChatWorkingLine: View {
 /// A line Dark Army typed itself, folded to one quiet row with its time
 /// inside; a tap shows the words verbatim and a second tap folds it.
 struct ChatFoldRow: View {
+    /// A centred pill, 44 pt, on the Chief's and a lead's chat.
+    var pill = false
     let fold: CommChat.Fold
     let text: String
     let ts: Double
@@ -1561,20 +1843,31 @@ struct ChatFoldRow: View {
     var titles: [String: String] = [:]
     let toggle: () -> Void
 
+    private var words: String {
+        CommChat.foldLine(fold) + (ts > 0 ? " \u{00B7} " + CommChat.clock(ts) : "")
+    }
+
+    private var line: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: open ? "chevron.down" : "chevron.right")
+                .accessibilityHidden(true)
+                .font(Theme.Text.micro.mono())
+            Text(words)
+                .font(Theme.Text.micro.mono())
+                .multilineTextAlignment(.leading)
+            if !pill { Spacer(minLength: 0) }
+        }
+        .foregroundStyle(Theme.subtle)
+        .padding(.horizontal, pill ? 14.0 : 0.0)
+        .frame(minHeight: pill ? Look.Size.target : 0)
+        .background { if pill { Capsule().fill(Look.raised) } }
+        .frame(maxWidth: .infinity, alignment: pill ? .center : .leading)
+        .contentShape(Rectangle())
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            DecryptButton(action: toggle) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: open ? "chevron.down" : "chevron.right")
-                        .font(Theme.Text.micro.mono())
-                    Text(CommChat.foldLine(fold) + (ts > 0 ? " \u{00B7} " + CommChat.clock(ts) : ""))
-                        .font(Theme.Text.micro.mono())
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(Theme.subtle)
-                .contentShape(Rectangle())
-            }
+            DecryptButton(action: toggle) { line }
             .buttonStyle(.plain)
             .accessibilityLabel("\(CommChat.foldLabel(fold.kind)), from Dark Army, "
                                 + (open ? "open" : "folded"))
@@ -1588,6 +1881,32 @@ struct ChatFoldRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Long press on the person's own message: Copy, Edit and send again, Share.
+private struct OwnMessageMenu: ViewModifier {
+    let on: Bool
+    let text: String
+    let copy: (String) -> Void
+    let reuse: (String) -> Void
+
+    static let editVerb = "Edit and send again"
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if on {
+            let words = SentPictures.split(text).words
+            content.contextMenu {
+                DecryptButton(action: { copy(words) }) { Label("Copy", systemImage: "doc.on.doc") }
+                DecryptButton(action: { reuse(words) }) {
+                    Label(Self.editVerb, systemImage: "pencil")
+                }
+                ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") }
+            }
+        } else {
+            content
+        }
     }
 }
 
@@ -1937,11 +2256,16 @@ struct ChatPermissionCard: View {
                 .foregroundStyle(Theme.attention)
                 .fixedSize(horizontal: false, vertical: true)
             if !prompt.detail.isEmpty {
+                // The command in a dark well.
                 Text(prompt.detail)
                     .font(Theme.Text.meta.mono())
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Theme.well))
             }
             if prompt.answerable {
                 // Needs you's pair, byte for byte (UI audit Q2): Deny

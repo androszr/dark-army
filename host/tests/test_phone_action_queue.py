@@ -172,6 +172,9 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
     for step in steps {
         let known = Set(ledger.receipts.map(\.id))
         switch step["op"] ?? "" {
+        case "load":
+            ledger.load()
+            for r in ledger.receipts { names[r.id] = r.id }
         case "enqueue":
             let r = ledger.enqueue(action: step["action"] ?? "x", scope: step["scope"] ?? "s",
                                    fields: [:], effect: .none, pairingToken: "p",
@@ -385,7 +388,8 @@ def _run(binary: pathlib.Path, payload: dict) -> dict:
     home.mkdir(exist_ok=True)
     proc = subprocess.run([str(binary)], input=json.dumps(payload),
                           capture_output=True, text=True, timeout=30,
-                          check=False, env={**os.environ, "HOME": str(home)})
+                          check=False, env={**os.environ, "HOME": str(home),
+                               "CFFIXED_USER_HOME": str(home)})
     assert proc.returncode == 0, proc.stderr or proc.stdout
     out = {}
     for line in proc.stdout.splitlines():
@@ -409,6 +413,27 @@ def _r(id: str, scope: str, state: str = "queued", created: float = 0,
 
 
 # --- the arithmetic -------------------------------------------------------------
+
+
+def test_a_refused_typed_message_outlives_the_retention(queue_bin):
+    """The record is the only copy of the words: a day old and read, it
+    stays through a load and the next write; a refused verb still ages out."""
+    support = queue_bin.parent / "home" / "Library" / "Application Support"
+    support.mkdir(parents=True, exist_ok=True)
+
+    def row(ident, action, fields):
+        return {"id": ident, "action": action, "scope": ident, "state": "refused",
+                "createdAt": 1000.0, "fields": fields, "lastError": "no",
+                "pairingToken": "p"}
+
+    (support / "receipts.json").write_text(json.dumps([
+        row("typed", "terminal_input", {"session_id": "s", "text": "keep me"}),
+        row("own", "answer_question", {"other_text": "mine"}),
+        row("key", "terminal_input", {"session_id": "s", "bytes": "Gw=="}),
+        row("verb", "board_start", {"card_id": "c"}),
+    ]))
+    left = _ledger(queue_bin, [{"op": "load"}, {"op": "enqueue", "as": "next"}])
+    assert sorted(left) == ["next", "own", "typed"]
 
 
 def test_creation_order_across_scopes(queue_bin):
@@ -672,7 +697,7 @@ def test_status_words_tell_a_refusal_from_a_phone_side_stop(queue_bin):
 
 def test_enqueue_takes_no_lock_and_awaits_no_transport():
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _block(client, "    func enqueue(action: String", 4200)
     assert "writesInFlight" not in body
     assert "refreshAfterWrite" not in body
     assert "channel.request" not in body and "home.request" not in body
@@ -861,7 +886,7 @@ def test_a_reply_on_a_waiting_row_takes_the_answer_hold(queue_bin):
     the row left `waiting` before the sender took it, because the old
     `.questionGone` read as goal-achieved in `evidenceBeforeSending`."""
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _block(client, "    func enqueue(action: String", 4200)
     assert "action == PhoneActions.reply, effect == .none" in body
     assert "snapshot.agents.waiting.first(" in body
     assert "effect = .replyHold(sessionId: scopeKey," in body
@@ -968,7 +993,7 @@ def test_delete_on_an_abandoned_row_is_judged_against_every_list(queue_bin):
                            "probe": {"effect": "rowGoneAnywhere", "id": "s1"}})
     assert out["LANDED"] == "true"
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _block(client, "    func enqueue(action: String", 4200)
     assert "if case .rowGone(let sid) = effect {" in body
     assert "effect = .rowGoneAnywhere(sessionId: sid)" in body
 
@@ -1009,7 +1034,7 @@ def test_duplicate_reads_the_payload_so_a_different_press_queues(queue_bin):
                                "receipts": rows})
         assert out["DUP"] == "false", (action, "another dialog")
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _block(client, "    func enqueue(action: String", 4200)
     assert "fields: fields, in: receipts.receipts" in body
     # The queue controls surface the queue's answer rather than dropping it.
     view = _text("PipelineView.swift")
@@ -1086,7 +1111,7 @@ def test_the_card_delete_label_wears_the_mark_while_queued():
 def test_the_scope_is_resolved_in_one_place_for_both_routes():
     client = _text("Client.swift")
     assert len(re.findall(r"\bfunc scopeKey\(", client)) == 1
-    assert "Self.scopeKey(" in _block(client, "    func enqueue(action: String", 3600)
+    assert "Self.scopeKey(" in _block(client, "    func enqueue(action: String", 4200)
     assert "Self.scopeKey(" in client[client.index("func post(action: String"):client.index("func quietPost(")]
 
 
@@ -1636,7 +1661,7 @@ def test_the_sender_and_the_direct_press_hold_those_rules():
 
 
 def test_a_group_names_its_questions_before_face_id_is_asked():
-    body = _block(_text("Client.swift"), "    func enqueue(action: String", 3600)
+    body = _block(_text("Client.swift"), "    func enqueue(action: String", 4200)
     assert body.index("let atTap = snapshot") \
         < body.index("RemoteAuth.shared.authorize()") \
         < body.index("ReceiptLedger.queueBaseline(")

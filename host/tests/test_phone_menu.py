@@ -68,7 +68,7 @@ def test_the_places_are_rows_in_three_groups():
     groups = groups[:groups.index("\n    ]\n")]
     listed = re.findall(r"\.(\w+)", groups)
     assert listed == ["plans", "scouting", "files", "autopilot", "checks", "magpie",
-                      "comm", "map", "terminals", "history",
+                      "map", "terminals", "history",
                       "accounts", "maintenance", "flags", "rebuild"]
     assert "LazyVGrid" not in view
 
@@ -82,7 +82,9 @@ def test_no_place_is_in_the_dashboards_jump_list_twice():
     off_grid = set(re.findall(r"\$0 != \.(\w+)", menu))
     on_grid = [title for case, title in re.findall(r'case \.(\w+): return "([^"]+)"', titles)
                if case not in off_grid]
-    assert "Comm" in on_grid
+    # Comm left the grid: the leads are a row on Agents.
+    assert "Comm" not in on_grid and "comm" in off_grid
+    assert 'title: "Lead Agents"' in _read(PHONE / "FleetView.swift")
     written = re.findall(r'DashJump\(title: "([^"]+)"', jumps)
     assert not set(written) & set(on_grid)
     assert len(written) == len(set(written))
@@ -124,7 +126,8 @@ def test_the_unbuilt_sections_say_so():
 def test_design_system_lives_behind_profile():
     # UI audit Q11: a reference page, not a daily tile.
     menu = _read(MENU)
-    assert "allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }" in menu
+    assert ("$0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm"
+            in menu)
     profile = _read(PHONE / "ProfileView.swift")
     assert "MenuSectionScreen(section: .designSystem, client: client" in profile
 

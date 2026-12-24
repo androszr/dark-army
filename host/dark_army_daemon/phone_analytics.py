@@ -37,7 +37,7 @@ PHONE_SCREENS = (
     "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
-    "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
+    "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
     "sheet_work_file", "sheet_notification", "new_look", "search", "other",
 )
@@ -98,6 +98,9 @@ PHONE_EVENTS: dict = {
         "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
         "prepared": bool, "duration_seconds": (0, 3600)},
     "phone_refreshed": {"screen": _SCREENS},
+    # Undo stopped a held press before it left the phone.
+    "phone_undo_pressed": {"action": frozenset({"allow", "deny", "answer",
+                                                "dismiss", "merge"})},
     "phone_retry_pressed": {"screen": _SCREENS,
                             "refusal": frozenset(REFUSAL_CODES)},
     "phone_connection_lost": {"door": _DOORS},
@@ -125,7 +128,13 @@ PHONE_EVENTS: dict = {
         "opening"})},
     # The button over a chat scrolled up, the phone's side of the Mac's event.
     "comm_newest_pressed": {"surface": frozenset({"phone"}),
-                            "kind": frozenset({"plain", "new", "needs_ok"})},
+                            "kind": frozenset({"plain", "new", "needs_ok"}),
+                            "distance": frozenset({"near", "far"})},
+    # The message field taken to full height, and a message that did not go.
+    "phone_field_full_height": {"surface": frozenset({"chief", "lead", "agent"})},
+    "phone_message_rescued": {
+        "action": frozenset({"retry", "edit", "waited"}),
+        "reason": frozenset({"refused", "unreachable", "too_old"})},
     # A press on a chat card in a phone chat.
     "phone_comm_card_action": {
         "kind": frozenset({"briefing", "question", "answer", "handoff",
@@ -138,7 +147,8 @@ PHONE_EVENTS: dict = {
     "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
                               "mode": frozenset({"hold", "tap", "armed"}),
                               "outcome": frozenset({"sent", "picked", "other", "kept",
-                                                    "empty", "refused"})},
+                                                    "empty", "refused",
+                                                    "cancelled"})},
     "phone_voice_asked": {"kind": frozenset({"needs", "ask"}),
                           "outcome": frozenset(VOICE_OUTCOMES),
                           "duration_seconds": (0, 60)},

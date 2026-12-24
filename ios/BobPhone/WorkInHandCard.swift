@@ -20,7 +20,7 @@ struct WorkInHandCard: View {
     let openSession: (String) -> Void
     let openBoard: () -> Void
     let live: @MainActor () -> [String]
-    let answer: @MainActor (String, Int) async -> String
+    let answer: @MainActor (String, Int) -> String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -93,11 +93,11 @@ struct WorkInHandCard: View {
             chips(shown?.body.counts ?? counts, stale: !newest)
             if let body = shown?.body { sections(body, now: now) }
         }
-        .padding(12)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .background(RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
             .fill(newest ? Theme.raised : Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .overlay(RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
             .stroke(urgent ? Theme.needsYou.opacity(0.7) : Theme.line,
                     style: StrokeStyle(lineWidth: 1, dash: newest ? [] : [4, 3])))
         .animation(Motion.animation(.easeInOut(duration: 0.15), reduced: reduceMotion), value: shown?.rev ?? "")

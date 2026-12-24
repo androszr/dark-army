@@ -129,6 +129,7 @@ PHONE_LINE_LIMIT_CEILING = {
     "ComposerView.swift": 2,
     "AnswerBox.swift": 1,
     "CommView.swift": 1,
+    "ChatHeader.swift": 2,
     "AgentDetailView.swift": 1,
     "Markdown.swift": 3,
     "FleetMapScreen.swift": 13,

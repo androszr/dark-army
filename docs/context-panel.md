@@ -297,7 +297,7 @@ buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 
 The phone restores the tab, the Menu (over the tab it stood on), its section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
-*The phone comes back where you left it*). The phone's Comm page (behind the Menu), its shared
+*The phone comes back where you left it*). The phone's leads' chat (a row on Agents), its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
 to Lead Agents*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).

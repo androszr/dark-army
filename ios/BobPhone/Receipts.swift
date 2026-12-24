@@ -205,6 +205,14 @@ struct Receipt: Identifiable, Codable, Equatable {
         case authorised, refusalCode, landedStamp
     }
 
+    /// A typed message the Mac turned down, read or not: this record is the
+    /// only copy of the words, so it is never aged out. Edit and Retry take it.
+    var holdsUnsentWords: Bool {
+        guard state == .refused else { return false }
+        return (action == PhoneActions.terminalInput && fields["text"] != nil)
+            || (action == PhoneActions.answerQuestion && fields["other_text"] != nil)
+    }
+
     init(id: String, action: String, scope: String, fields: [String: String],
          effect: ReceiptEffect, pairingToken: String) {
         self.id = id
@@ -751,7 +759,8 @@ final class ReceiptLedger: ObservableObject {
         let floor = Date().timeIntervalSince1970 - Self.retention
         receipts = tolerated.compactMap(\.receipt)
             .filter { $0.createdAt >= floor
-                || !Receipt.finishedStates.contains($0.state) }
+                || !Receipt.finishedStates.contains($0.state)
+                || $0.holdsUnsentWords }
             .map { receipt in
                 // An interrupted transmit may have landed with its reply
                 // lost; `.sent` plus the token replay is exactly the state
@@ -1071,10 +1080,12 @@ final class ReceiptLedger: ObservableObject {
         let floor = Date().timeIntervalSince1970 - Self.retention
         receipts.removeAll {
             Receipt.finishedStates.contains($0.state) && $0.createdAt < floor
+                && !$0.holdsUnsentWords
         }
         while receipts.count > Self.cap,
               let index = receipts.firstIndex(
-                  where: { Receipt.finishedStates.contains($0.state) }) {
+                  where: { Receipt.finishedStates.contains($0.state)
+                      && !$0.holdsUnsentWords }) {
             receipts.remove(at: index)
         }
     }

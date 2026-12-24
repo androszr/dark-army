@@ -58,10 +58,57 @@ TABS_DRAWINGS = {
     "confirm": ("agents-confirmations",),
 }
 
+#: The same for `ChiefPicturesTests` (the chat drawings, and the message
+#: field's own from `field-round-2`, handed in one folder).
+CHIEF_DRAWINGS = {
+    "chief-tab": ("chat-chief-tab",),
+    "draft-keyboard-down": ("fz-a-rest",),
+    "field-short": ("fz-a-short",),
+    "field-long": ("fz-a-long",),
+    "field-past-eight": ("fz-a-typing",),
+    "field-full": ("fz-a-full",),
+    "refused": ("fz-a-photo",),
+    "field-long-375": ("fz-a-375",),
+    "slash-list": ("chat-composer-more",),
+    "voice": ("chat-voice",),
+    "mic-off": ("chat-voice-refused",),
+    "photos": ("chat-photos",),
+    "off": ("chat-chief-off",),
+    "starting": ("chat-chief-starting",),
+    "empty": ("chat-empty",),
+    "offline": ("chat-offline",),
+    "questions": ("chat-chief-queue",),
+    "questions-parts": ("chat-queue-parts",),
+    "questions-sending": ("chat-queue-sending",),
+    "questions-empty": ("chat-queue-empty",),
+    "ask-question": ("chat-question-dock", "fz-a-ax"),
+    "ask-permission": ("chat-permission-card",),
+    "card-question": ("chat-question-card",),
+    "card-briefing": ("chat-briefing-card",),
+    "card-report": ("chat-report-card",),
+    "folded-lines": ("chat-system-folds",),
+    "reply": ("chat-reply",),
+    "sent-message": ("chat-sent-message",),
+    "working": ("chat-working",),
+    "what-he-is-doing": ("chat-helper",),
+    "history": ("chat-history",),
+    "loading": ("chat-loading",),
+    "failed": ("chat-loading-failed",),
+    "lead-chat": ("chat-lead-agents",),
+    "lead-picker": ("chat-lead-pages",),
+    "no-lead": ("chat-lead-closed",),
+    "scrolled-up": (),
+    "scrolled-up-keyboard": (),
+}
+
 #: test class -> its shots and the index's heading.
 TESTS = {
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
+    "ChiefPicturesTests": (CHIEF_DRAWINGS, "Chief Agent and leads, step 7. The keyboard "
+                           "is a plain block: a test cannot draw it. The plus menu, "
+                           "Snooze and the long-press menus are the system's and are "
+                           "not drawn; their rows are checked by test"),
 }
 
 #: variant -> the drawing of the whole look it stands beside.

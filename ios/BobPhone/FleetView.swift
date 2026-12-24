@@ -171,6 +171,8 @@ struct FleetView: View {
     @ObservedObject var client: PhoneClient
     /// The page's headline where this list is a tab's root.
     var headline: String? = nil
+    /// Opens the leads' chat; `nil` where this list is not the way in.
+    var openLeads: (() -> Void)? = nil
     private var snapshot: Snapshot { client.snapshot }
     /// The `>` line's words (`ListSearch`): a filter over the rows already
     /// held, no request.
@@ -194,6 +196,12 @@ struct FleetView: View {
                     .accessibilityAddTraits(.isHeader)
                     .listRowInsets(EdgeInsets(top: 0, leading: Look.Size.edge,
                                               bottom: 6, trailing: Look.Size.edge))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
+            if let openLeads {
+                LookRow(symbol: "person.2.wave.2", title: "Lead Agents",
+                        detail: "Talk to your leads", opens: openLeads)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }

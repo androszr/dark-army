@@ -46,6 +46,7 @@ func say(_ spot: PhoneLanding.Spot?) -> String {
     if s.settings { parts.append("settings") }
     if s.usage { parts.append("usage") }
     if s.composer { parts.append("composer") }
+    if s.leads { parts.append("leads") }
     return parts.joined(separator: " ")
 }
 var links: [String: String] = [:]
@@ -61,7 +62,8 @@ func place(_ tab: String, _ section: String = "", _ push: String = "",
 }
 out["places"] = [place("menu", "plans", "", "board"), place("menu", "fleet"),
                  place("menu", "", "profile"), place("board", "", "profile"),
-                 place(""), place("comm")]
+                 place(""), place("comm"),
+                 place("fleet", "comm"), place("menu", "comm", "", "board")]
 out["composer"] = ["dashboard", "chief", "board", "fleet", "menu", "comm", "search", "x"]
     .map { PhoneLanding.composerTab($0) }
 
@@ -133,11 +135,12 @@ def test_words_land_on_their_pages(ran):
     assert links["fleet"] == "fleet"
     assert links["usage"] == "dashboard usage"
     assert links["menu"] == "dashboard menu:"
-    assert links["comm"] == "front menu:comm"
+    assert links["comm"] == "fleet leads"
     assert links["plans"] == "front menu:plans"
     assert links["what"] == "none"
     assert ran["places"] == ["board menu:plans", "fleet", "dashboard menu: settings",
-                             "board menu: settings", "dashboard", "dashboard menu:comm"]
+                             "board menu: settings", "dashboard", "fleet leads",
+                             "fleet leads", "fleet leads"]
     assert ran["composer"] == ["dashboard", "chief", "board", "fleet",
                                "dashboard", "dashboard", "dashboard", "dashboard"]
 

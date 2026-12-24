@@ -26,7 +26,7 @@ final class PhoneLandingTests: XCTestCase {
         XCTAssertEqual(link("fleet"), Spot(tab: "fleet"))
         XCTAssertEqual(link("usage"), Spot(tab: "dashboard", usage: true))
         XCTAssertEqual(link("menu"), Spot(tab: "dashboard", menu: true))
-        XCTAssertEqual(link("comm"), Spot(tab: nil, menu: true, section: "comm"))
+        XCTAssertEqual(link("comm"), Spot(tab: "fleet", leads: true))
         XCTAssertNil(link("nonsense"))
         XCTAssertNil(link(""))
     }
@@ -67,7 +67,9 @@ final class PhoneLandingTests: XCTestCase {
         XCTAssertEqual(place("menu"), Spot(tab: "dashboard", menu: true))
         XCTAssertEqual(place("menu", "fleet", "", "board"), Spot(tab: "fleet"))
         XCTAssertEqual(place("menu", "usage"), Spot(tab: "dashboard", menu: true))
-        XCTAssertEqual(place("comm"), Spot(tab: "dashboard", menu: true, section: "comm"))
+        XCTAssertEqual(place("comm"), Spot(tab: "fleet", leads: true))
+        XCTAssertEqual(place("fleet", "comm"), Spot(tab: "fleet", leads: true))
+        XCTAssertEqual(place("menu", "comm", "", "board"), Spot(tab: "fleet", leads: true))
         for tab in ["dashboard", "chief", "board", "fleet", "search"] {
             XCTAssertEqual(place(tab), Spot(tab: tab), tab)
         }

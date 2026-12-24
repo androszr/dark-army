@@ -133,6 +133,7 @@ struct BobPhoneApp: App {
                     outbox.flushDraftNow()
                     // And where the person was, for the same reason.
                     place.flushNow()
+                    client.chatDrafts.flushNow()
                     client.flushMagpieRecent()
                     // The open screen closes and the usage notes are written,
                     // for the same reason.
@@ -171,20 +172,34 @@ struct BobPhoneApp: App {
                     let consenting = DictationEngine.shared.requestingConsent
                         || PushRegistrar.shared.requestingConsent
                         || RemoteAuth.shared.prompting
+                        || CameraAsk.shared.requestingConsent
                     if !lock.busy && !scannerUp && !consenting {
+                        // Held presses that go through `enqueue` or
+                        // `enqueueHeld` are written down on the unlock still
+                        // in force, then the lock and its reset follow.
+                        // Where nothing locks, nothing is flushed here.
+                        RemoteAuth.whileLeaving {
+                            VerdictHold.shared.flush()
+                            ChatAnswerHold.shared.flush()
+                            LookPresses.shared.flush()
+                        }
+                        client.chatDrafts.flushNow()
                         lock.lock()
                     }
                 case .background:
-                    // A held Allow / Deny goes now: the hold's timer would
-                    // pause here and leave the agent blocked until next open.
-                    VerdictHold.shared.flush()
-                    ChatAnswerHold.shared.flush()
-                    LookPresses.shared.flush()
+                    // A held press goes now: the hold's timer would pause
+                    // here and leave the agent blocked until next open.
+                    RemoteAuth.whileLeaving {
+                        VerdictHold.shared.flush()
+                        ChatAnswerHold.shared.flush()
+                        LookPresses.shared.flush()
+                    }
                     // Strictly before the lock below, which tears the whole
                     // hierarchy down and takes the composer's `@State` with
                     // it. This ordering is the fix; the debounce is comfort.
                     outbox.flushDraftNow()
                     place.flushNow()
+                    client.chatDrafts.flushNow()
                     client.flushMagpieRecent()
                     PhoneAnalytics.shared.setForeground(false)
                     PhoneAnalytics.shared.backgrounded()
@@ -535,6 +550,8 @@ struct ContentView: View {
     @State private var menuOpen: MenuSection?
     /// Settings, pushed from the Menu.
     @State private var menuSettings = false
+    /// The leads' chat, pushed over Agents.
+    @State private var leadsOpen = false
     /// The section a landing is about to open, one turn after the Menu.
     @State private var menuPending: MenuSection?
     @Environment(\.phoneClassicTabs) private var forcedOldBar
@@ -647,6 +664,7 @@ struct ContentView: View {
         // A tab change retires the Mac's last refusal of a project show or hide.
         .onChange(of: selectedTab) { projectChoice.clearRefusal() }
         .onChange(of: menuState) { menuMoved() }
+        .onChange(of: leadsOpen) { stashPlace() }
         .onChange(of: frontScreen) {
             PhoneAnalytics.shared.setTab(frontScreen.tab)
             PhoneAnalytics.shared.setMenu(frontScreen.menu)
@@ -732,7 +750,11 @@ struct ContentView: View {
     /// The `fleet` tab, labelled Agents: every link and saved place says
     /// `fleet`.
     private var agentsPage: some View {
-        page(.fleet) { FleetView(client: client, headline: "Agents") }
+        page(.fleet) {
+            FleetView(client: client, headline: "Agents", openLeads: { leadsOpen = true })
+                .modifier(LeadsPush(open: $leadsOpen, client: client,
+                                    front: selectedTab == .fleet))
+        }
     }
 
     private var searchPage: some View {
@@ -807,6 +829,7 @@ struct ContentView: View {
     /// Where `PhoneLanding` said to go. The Menu closes before a tab changes.
     private func apply(_ spot: PhoneLanding.Spot) {
         let tab = spot.tab.flatMap(PhoneTab.init(rawValue:))
+        leadsOpen = spot.leads
         if spot.menu {
             openMenu(section: MenuSection(rawValue: spot.section), settings: spot.settings,
                      over: tab ?? selectedTab)
@@ -897,7 +920,10 @@ struct ContentView: View {
         let settings = menu && place.profileShowing(on: PhoneTab.menu.rawValue)
         return PhonePlace(pairing: place.identity,
                           tab: menu ? PhoneTab.menu.rawValue : selectedTab.rawValue,
-                          menuSection: section,
+                          // The leads keep the section word they had, so an
+                          // older build still opens a page.
+                          menuSection: !menu && selectedTab == .fleet && leadsOpen
+                              ? MenuSection.comm.rawValue : section,
                           push: settings ? "profile" : "",
                           trail: pendingTrail ?? sheets.placeTrail(),
                           magpieLink: place.magpieLink,

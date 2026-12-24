@@ -49,6 +49,21 @@ enum ChiefQueueSend {
         return state(own: own, covering: covering, pictureStamp: pictureStamp)
     }
 
+    /// The held press's id for one question, and for a group's answer-all.
+    static func heldId(_ itemId: String) -> String { "queue:answer:\(itemId)" }
+    static func heldGroupId(_ key: String) -> String { "queue:group:\(key)" }
+
+    /// Whether this question is already being answered, from either place:
+    /// held for its five seconds (`held`, the press `LookPresses` shows), or
+    /// written down and not yet judged. Every caller passes the picture's time.
+    static func inPlay(id itemId: String, groupKey: String = "", held: String?,
+                       receipts: [Receipt], pictureStamp: Double) -> Bool {
+        if held == heldId(itemId) { return true }
+        if !groupKey.isEmpty, held == heldGroupId(groupKey) { return true }
+        return state(itemId: itemId, receipts: receipts,
+                     pictureStamp: pictureStamp).isSending
+    }
+
     /// Whether the Chat card may still print what its own press answered:
     /// after a lost reply those are the transport's words. Only while the
     /// question is listed (`itemId` nil is not) and its record is neither in

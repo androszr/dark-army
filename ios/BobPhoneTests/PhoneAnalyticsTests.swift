@@ -123,6 +123,9 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertEqual(R.derive(sheet: "workFile", overlay: nil, menu: nil, tab: "board"), .sheetWorkFile)
         XCTAssertEqual(R.derive(sheet: nil, overlay: "composer", menu: "history", tab: "menu"), .composer)
         XCTAssertEqual(R.derive(sheet: nil, overlay: "needs_you", menu: nil, tab: "dashboard"), .needsYou)
+        XCTAssertEqual(R.derive(sheet: nil, overlay: "chief_questions", menu: nil, tab: "chief"),
+                       .chiefQuestions)
+        XCTAssertEqual(R.derive(sheet: nil, overlay: "comm", menu: nil, tab: "fleet"), .comm)
         XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: "designSystem", tab: "menu"), .menuDesignSystem)
         XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: "usage", tab: "menu"), .usage)
         XCTAssertEqual(R.derive(sheet: nil, overlay: nil, menu: "accounts", tab: "menu"), .other)

@@ -55,6 +55,13 @@ CAP = re.compile(r"\.lineLimit\([^\n]*\)")
 #: `(file, exact matched text) -> why`. A cap in a file not listed here, or a
 #: new cap in a listed file, fails and names the file.
 ALLOWED = {
+    # The strip over the message field (name and state) and the one line of
+    # who spoke last over a full-height field: fixed-height chrome, both said
+    # in full elsewhere.
+    ("ChatHeader.swift", ".lineLimit(1)"):
+        "the focus strip is a reserved-height chrome line, spoken in full",
+    ("CommView.swift", ".lineLimit(1)"):
+        "the last words said, one reserved line over a full-height field",
     ("FleetView.swift", ".lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)"):
         "the project chip strip scrolls sideways, same shape",
     ("ProcessTable.swift", ".lineLimit(1)"):

@@ -521,6 +521,13 @@ final class PhoneAnalytics {
         track("phone_retry_pressed", props)
     }
 
+    /// Undo stopped a held press: `allow`, `deny`, `answer`, `dismiss` or
+    /// `merge`.
+    func undoPressed(_ action: String) {
+        guard foreground else { return }
+        track("phone_undo_pressed", ["action": .word(action)])
+    }
+
     func connectionLost(door: String) {
         lostAt = now()
         track("phone_connection_lost", ["door": .word(door)])
@@ -577,8 +584,20 @@ final class PhoneAnalytics {
     }
 
     /// The button over a chat scrolled up: `plain`, `new` or `needs_ok`.
-    func newestPressed(kind: String) {
-        track("comm_newest_pressed", ["surface": .word("phone"), "kind": .word(kind)])
+    func newestPressed(kind: String, distance: String) {
+        track("comm_newest_pressed", ["surface": .word("phone"), "kind": .word(kind),
+                                      "distance": .word(distance)])
+    }
+
+    /// The message field was taken to full height, by its button or a pull.
+    func fieldFullHeight(surface: String) {
+        track("phone_field_full_height", ["surface": .word(surface)])
+    }
+
+    /// A message that was not sent was tried again or edited, or a waiting
+    /// one went by itself. Never a word of it.
+    func messageRescued(action: String, reason: String) {
+        track("phone_message_rescued", ["action": .word(action), "reason": .word(reason)])
     }
 
     /// A folded line of Dark Army's own was opened in a chat. `kind` is

@@ -46,6 +46,28 @@ enum CyberClock {
 /// A `UITextView` whose own caret is hidden: the cyber layer draws it.
 final class CyberTextView: UITextView {
     var hidesCaret = true
+    /// The plain field's scrolling rule (`FieldLines`): given where the text
+    /// view wants to stand, where it does. The system brings the caret into
+    /// view by itself, to half a line, so every offset is read through it.
+    var lineRule: ((CGFloat) -> CGFloat)?
+
+    override var contentOffset: CGPoint {
+        get { super.contentOffset }
+        set {
+            guard let lineRule, !isTracking, !isDragging, !isDecelerating else {
+                super.contentOffset = newValue
+                return
+            }
+            super.contentOffset = CGPoint(x: newValue.x, y: lineRule(newValue.y))
+        }
+    }
+
+    /// VoiceOver's escape puts the keyboard away from the plain field.
+    override func accessibilityPerformEscape() -> Bool {
+        guard lineRule != nil, isFirstResponder else { return false }
+        resignFirstResponder()
+        return true
+    }
 
     override func caretRect(for position: UITextPosition) -> CGRect {
         hidesCaret ? .zero : super.caretRect(for: position)
@@ -77,6 +99,18 @@ struct CyberTextField: UIViewRepresentable {
     var fill: UIColor = .systemBackground
     var maxLines: Int = 6
     var accessibilityLabel: String = "Message"
+    /// The message field (`MessageField`): the system's caret, the words over
+    /// the whole width, no letter effects, whole lines (`FieldLines`), and a
+    /// line limit that may change while it is on screen.
+    var plain: Bool = false
+    /// The plain field stands `maxLines` high however few words it holds.
+    var fillHeight: Bool = false
+
+    /// The system face at `size` for the default text size, scaled through
+    /// `UIFontMetrics` like `scaledMono`.
+    static func scaledSystem(_ size: CGFloat) -> UIFont {
+        UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont.systemFont(ofSize: size))
+    }
 
     /// The UIKit face of `Theme.mono`: a monospaced font at `size` for the
     /// system's default text size, scaled through `UIFontMetrics` like every
@@ -95,6 +129,7 @@ struct CyberTextField: UIViewRepresentable {
         let view = CyberFieldView()
         view.textView.delegate = context.coordinator
         context.coordinator.view = view
+        if plain { view.makePlain() }
         // Follow a Dynamic Type change live; `apply` sets the font only
         // when the caller hands in a different one, so UIKit's own
         // rescale is never undone on the next update.
@@ -102,6 +137,9 @@ struct CyberTextField: UIViewRepresentable {
         view.placeholder.adjustsFontForContentSizeCategory = true
         apply(to: view, coordinator: context.coordinator)
         view.textView.text = text
+        if plain {
+            view.textView.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        }
         return view
     }
 
@@ -118,9 +156,10 @@ struct CyberTextField: UIViewRepresentable {
         if view.textView.text != text {
             let old = view.textView.text ?? ""
             view.textView.text = text
-            view.layer2.typed(old: old, new: text)
+            if !view.plain { view.layer2.typed(old: old, new: text) }
             view.setNeedsLayout()
             view.invalidateIntrinsicContentSize()
+            view.followCaret()
         }
         view.refreshPlaceholder()
         if focused, !view.textView.isFirstResponder, view.window != nil {
@@ -128,7 +167,7 @@ struct CyberTextField: UIViewRepresentable {
         } else if !focused, view.textView.isFirstResponder {
             DispatchQueue.main.async { view.textView.resignFirstResponder() }
         }
-        view.layer2.wake()
+        if !view.plain { view.layer2.wake() }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: CyberFieldView,
@@ -145,11 +184,16 @@ struct CyberTextField: UIViewRepresentable {
             view.placeholder.font = font
         }
         tv.textColor = textColor
-        tv.tintColor = CyberInk.cursor
+        tv.tintColor = plain ? UIColor(Theme.accent) : CyberInk.cursor
         tv.accessibilityLabel = accessibilityLabel
         view.placeholder.text = placeholder
         view.placeholder.textColor = placeholderColor
-        view.maxLines = maxLines
+        if view.maxLines != maxLines || view.fill != fillHeight {
+            view.maxLines = maxLines
+            view.fill = fillHeight
+            view.setNeedsLayout()
+            view.invalidateIntrinsicContentSize()
+        }
         view.layer2.busy = busy
         view.layer2.fill = fill
     }
@@ -171,9 +215,10 @@ struct CyberTextField: UIViewRepresentable {
             let old = parent.text
             let new = textView.text ?? ""
             parent.text = new
-            view?.layer2.typed(old: old, new: new)
+            if view?.plain == false { view?.layer2.typed(old: old, new: new) }
             view?.refreshPlaceholder()
             view?.invalidateIntrinsicContentSize()
+            view?.followCaret()
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {
@@ -190,12 +235,23 @@ struct CyberTextField: UIViewRepresentable {
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             view?.layer2.setNeedsDisplay()
+            view?.followCaret()
+        }
+
+        func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
+            if !willDecelerate { view?.settleLines() }
+        }
+
+        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+            view?.settleLines()
         }
     }
 }
 
 /// The container: the text view, its placeholder and the layer above both.
-final class CyberFieldView: UIView {
+final class CyberFieldView: UIView, NSLayoutManagerDelegate {
+    private(set) var plain = false
+    var fill = false
     let textView = CyberTextView()
     let placeholder = UILabel()
     let layer2 = CyberFieldLayer()
@@ -225,6 +281,111 @@ final class CyberFieldView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     var lineHeight: CGFloat { textView.font?.lineHeight ?? 16 }
+
+    /// The plain field's line pitch: 22 pt at the default size.
+    static var plainPitch: CGFloat { UIFontMetrics(forTextStyle: .body).scaledValue(for: 22) }
+
+    func makePlain() {
+        plain = true
+        textView.hidesCaret = false
+        layer2.isHidden = true
+        textView.showsVerticalScrollIndicator = false
+        textView.layoutManager.delegate = self
+        textView.lineRule = { [weak self] offset in self?.ruled(offset) ?? offset }
+        placeholder.numberOfLines = 0
+    }
+
+    func layoutManager(_ layoutManager: NSLayoutManager, lineSpacingAfterGlyphAt glyphIndex: Int,
+                       withProposedLineFragmentRect rect: CGRect) -> CGFloat {
+        max(0, Self.plainPitch - (textView.font?.lineHeight ?? Self.plainPitch))
+    }
+
+    /// The boxes `text` lays out to at `width`, in the text's own coordinates.
+    static func lines(of text: String, font: UIFont, width: CGFloat) -> [FieldLines.Line] {
+        let storage = NSTextStorage(string: text, attributes: [.font: font])
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: max(10, width),
+                                                     height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        let spacing = max(0, plainPitch - font.lineHeight)
+        var out: [FieldLines.Line] = []
+        var shift: CGFloat = 0
+        manager.ensureLayout(for: container)
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) {
+            rect, _, _, _, _ in
+            out.append(FieldLines.Line(top: Double(rect.minY + shift), height: Double(rect.height + spacing)))
+            shift += spacing
+        }
+        if text.isEmpty || text.hasSuffix("\n") {
+            let top = out.last.map { $0.top + $0.height } ?? 0
+            out.append(FieldLines.Line(top: top, height: Double(max(plainPitch, font.lineHeight))))
+        }
+        return out
+    }
+
+    /// The boxes the text view itself holds now.
+    func liveLines() -> [FieldLines.Line] {
+        let manager = textView.layoutManager
+        manager.ensureLayout(for: textView.textContainer)
+        var out: [FieldLines.Line] = []
+        manager.enumerateLineFragments(
+            forGlyphRange: manager.glyphRange(for: textView.textContainer)) { rect, _, _, _, _ in
+            out.append(FieldLines.Line(top: Double(rect.minY), height: Double(rect.height)))
+        }
+        let extra = manager.extraLineFragmentRect
+        if extra.height > 0 {
+            out.append(FieldLines.Line(top: Double(extra.minY), height: Double(extra.height)))
+        }
+        return out
+    }
+
+    /// The line the caret stands on.
+    func caretLine(of lines: [FieldLines.Line]) -> Int {
+        guard let end = textView.selectedTextRange?.end else { return max(0, lines.count - 1) }
+        let rect = textView.caretRect(for: end)
+        guard !rect.isNull, !rect.isInfinite else { return max(0, lines.count - 1) }
+        let middle = Double(rect.midY)
+        return lines.lastIndex { $0.top <= middle + 0.5 } ?? 0
+    }
+
+    private func ruled(_ offset: CGFloat) -> CGFloat {
+        guard textView.bounds.height > 1 else { return offset }
+        let lines = liveLines()
+        guard lines.count > 1 else { return 0 }
+        return CGFloat(FieldLines.window(lines: lines, limit: maxLines,
+                                         caret: caretLine(of: lines),
+                                         offset: Double(offset)).offset)
+    }
+
+    /// After typing, a moved caret, dictation or a change of size.
+    func followCaret() {
+        guard plain else { return }
+        textView.contentOffset = CGPoint(x: 0, y: textView.contentOffset.y)
+    }
+
+    /// The finger let go: the nearest whole line.
+    func settleLines() {
+        guard plain else { return }
+        let lines = liveLines()
+        let got = FieldLines.settled(lines: lines, limit: maxLines,
+                                     offset: Double(textView.contentOffset.y))
+        textView.setContentOffset(CGPoint(x: 0, y: got.offset), animated: true)
+    }
+
+    private func plainHeight(width: CGFloat) -> CGFloat {
+        let font = textView.font ?? .systemFont(ofSize: 17)
+        let lines = Self.lines(of: textView.text ?? "", font: font, width: width)
+        let limit = max(1, maxLines)
+        textView.isScrollEnabled = lines.count > limit
+        if fill { return (CGFloat(limit) * Self.plainPitch).rounded(.up) }
+        let at = lines.count > limit ? lines.count - limit : 0
+        let window = FieldLines.window(lines: lines, limit: limit,
+                                       caret: min(lines.count - 1, at + limit - 1),
+                                       offset: Double(textView.contentOffset.y))
+        return CGFloat(window.height).rounded(.up)
+    }
     /// One cell of the caret: the font's "M" advance by its line height.
     var cell: CGSize {
         let font = textView.font ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
@@ -233,6 +394,7 @@ final class CyberFieldView: UIView {
     }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
+        if plain { return plainHeight(width: width) }
         let inner = max(10, width - cell.width - 2)
         let fit = textView.sizeThatFits(CGSize(width: inner, height: .greatestFiniteMagnitude)).height
         let most = lineHeight * CGFloat(maxLines)
@@ -243,18 +405,20 @@ final class CyberFieldView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         // Room on the right for the block caret after the last letter.
-        textView.frame = CGRect(x: 0, y: 0, width: max(10, bounds.width - cell.width - 2),
+        textView.frame = CGRect(x: 0, y: 0,
+                                width: max(10, plain ? bounds.width : bounds.width - cell.width - 2),
                                 height: bounds.height)
         layer2.frame = bounds.insetBy(dx: -8, dy: -6)
         refreshPlaceholder()
+        followCaret()
     }
 
     func refreshPlaceholder() {
         placeholder.isHidden = !(textView.text ?? "").isEmpty || layer2.scattering
         // Focused, the block caret sits where the first letter will be.
-        let shift = textView.isFirstResponder ? cell.width + 4 : 0
+        let shift = textView.isFirstResponder && !plain ? cell.width + 4 : 0
         placeholder.frame = CGRect(x: shift, y: 0, width: max(0, bounds.width - shift),
-                                   height: lineHeight)
+                                   height: plain ? bounds.height : lineHeight)
     }
 
     /// A letter's box in the layer's own coordinates.

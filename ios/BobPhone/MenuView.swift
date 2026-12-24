@@ -36,14 +36,16 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// (`MenuView.visible`) — a dim row that opens a "not yet" page is a
     /// promise the phone cannot keep, so it is simply absent.
     static var onGrid: [MenuSection] {
-        allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }
+        allCases.filter {
+            $0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm
+        }
     }
 
     /// The Menu's three unnamed groups. Settings and Classic look close the
     /// third.
     static let groups: [[MenuSection]] = [
         [.plans, .scouting, .files, .autopilot, .checks, .magpie],
-        [.comm, .map, .terminals, .history],
+        [.map, .terminals, .history],
         [.accounts, .maintenance, .flags, .rebuild],
     ]
 

@@ -709,6 +709,17 @@ extension AnswerBox {
         await client.enqueue(action: action, fields: fields, scope: scope)
     }
 
+    /// A held list answer whose five seconds are over (`AskPress`):
+    /// synchronous, so it is written while the unlock is in force.
+    @MainActor
+    static func sendHeld(index: Int, question: String, session: String,
+                         client: PhoneClient) -> PhoneActionResult {
+        client.enqueueHeld(action: PhoneActions.answerQuestion,
+                           fields: ["session_id": session, "question_id": question,
+                                    "option_index": String(index)],
+                           scope: session)
+    }
+
     /// A spoken pick in the Chief Agent's chat (`ChiefTalkRules`): the very
     /// press an option button makes, so this stays the one file that posts
     /// the verb. Answers the Mac's refusal in words, `""` when it went.

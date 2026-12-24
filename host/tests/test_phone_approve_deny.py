@@ -115,26 +115,20 @@ def test_the_agent_screen_holds_its_verdict_on_the_same_pair():
         assert "PhoneInboxVerdict.label(" not in text, path.name
 
 
-def test_the_phone_end_confirms_with_an_inline_pair_away_from_the_arming_spot():
-    """UI audit B2: ending Lead Agents cannot be undone, so End arms and
-    the confirm is `[Cancel] [End]` on its own line under the header — the
-    agent screen's `quietConfirm` — never "Really end?" on the same button."""
+def test_the_phone_end_asks_one_question_before_it_ends():
+    """UI audit B2: ending Lead Agents cannot be undone. *End* sits in the
+    bar's menu and asks its one question on a sheet of its own (`lookAsk`),
+    away from the spot that armed it; only the yes ends."""
     comm = _read(PHONE / "CommView.swift")
     assert "Really end?" not in comm
-    controls = comm.split("private func controls(for id: String)", 1)[1].split(
-        "private var endConfirm", 1)[0]
-    assert "DecryptButton(action: { arm.arm(.missionEnd) }) {" in controls
-    assert "Text(CommRules.endVerb)" in controls
-    assert ".disabled(armed)" in controls
-    assert "end()" not in controls
-    confirm = comm.split("private var endConfirm: some View {", 1)[1].split("\n    }\n", 1)[0]
-    assert confirm.index("Text(CommRules.endQuestion)") < confirm.index('DecryptButton("Cancel")')
-    assert confirm.index('DecryptButton("Cancel")') < confirm.index("DecryptButton(CommRules.endVerb) { end() }")
-    assert ".buttonStyle(AlarmOutline(variant: .quiet))" in confirm
-    assert ".buttonStyle(AlarmOutline(variant: .danger))" in confirm
-    header = comm.split("private func pageHeader(_ id: String)", 1)[1].split(
-        "private func pageHeaderLine(", 1)[0]
-    assert header.index("pageHeaderLine(id)") < header.index("endConfirm")
+    verbs = comm.split("private var moreVerbs", 1)[1].split("private func askClose(", 1)[0]
+    assert "DecryptButton(CommRules.endVerb, role: .destructive) { askEnd() }" in verbs
+    assert "end()" not in verbs.replace("askEnd()", "")
+    ask = comm.split("private func askEnd() {", 1)[1].split("\n    }\n", 1)[0]
+    assert ask.index("arm.arm(.missionEnd)") < ask.index("endAsk = LookAsk(")
+    assert "title: CommRules.endQuestion" in ask
+    assert 'keep: "Cancel"' in ask and "perform: { end() }" in ask
+    assert ".lookAsk($endAsk)" in comm
     end = comm.split("private func end() {", 1)[1].split("\n    }\n", 1)[0]
     assert "guard arm.confirm(.missionEnd) else { return }" in end
     assert "arm.arm(.missionEnd)" not in end

@@ -11,6 +11,43 @@ enum LookTopLead {
     case close(() -> Void)
 }
 
+/// The face at the bar's leading end: who this screen talks to. A button
+/// only where it opens something (`action`).
+struct LookTopFace {
+    var slug: String
+    var state: LookFace.State
+    var action: (() -> Void)?
+    /// What VoiceOver says instead of the name and state.
+    var spoken: String?
+    /// VoiceOver's up (`true`) and down: the next one along.
+    var adjust: ((Bool) -> Void)?
+
+    init(slug: String, state: LookFace.State, spoken: String? = nil,
+         adjust: ((Bool) -> Void)? = nil, action: (() -> Void)? = nil) {
+        self.slug = slug
+        self.state = state
+        self.spoken = spoken
+        self.adjust = adjust
+        self.action = action
+    }
+}
+
+private struct LookFaceSpoken: ViewModifier {
+    let spoken: String?
+    let adjust: ((Bool) -> Void)?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let spoken, let adjust {
+            content
+                .accessibilityLabel(spoken)
+                .accessibilityAdjustableAction { adjust($0 == .increment) }
+        } else {
+            content
+        }
+    }
+}
+
 /// The one thing the top bar says about the fleet.
 struct LookPill {
     enum Kind: Equatable {
@@ -18,10 +55,13 @@ struct LookPill {
     }
 
     var kind: Kind
+    /// What VoiceOver says instead of the words, where it says more.
+    var spoken: String?
     let action: () -> Void
 
-    init(kind: Kind, action: @escaping () -> Void) {
+    init(kind: Kind, spoken: String? = nil, action: @escaping () -> Void) {
         self.kind = kind
+        self.spoken = spoken
         self.action = action
     }
 
@@ -84,7 +124,7 @@ struct LookPillView: View {
             .lookGlass(in: shape, tint: pill.tint, interactive: true)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(pill.words)
+        .accessibilityLabel(pill.spoken ?? pill.words)
     }
 }
 
@@ -93,9 +133,15 @@ struct LookBarButton: Identifiable {
     let id: String
     var symbol: String
     var label: String
+    /// Words on a capsule in place of the glyph.
+    var words: String?
+    var disabled = false
     let action: () -> Void
 
-    init(id: String, symbol: String, label: String, action: @escaping () -> Void) {
+    init(id: String, symbol: String, label: String, words: String? = nil,
+         disabled: Bool = false, action: @escaping () -> Void) {
+        self.words = words
+        self.disabled = disabled
         self.id = id
         self.symbol = symbol
         self.label = label
@@ -180,15 +226,17 @@ struct LookTopBar: View {
     /// (`lookBars`), so the fade never lies on its first line.
     static let fadeTail: CGFloat = Look.Size.gap
 
-    private let lead: LookTopLead
+    private let lead: LookTopLead?
     private let title: String?
     private let detail: String?
     private let pill: LookPill?
     private let buttons: [LookBarButton]
+    private let face: LookTopFace?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(lead: LookTopLead, title: String? = nil, detail: String? = nil,
-         pill: LookPill? = nil, buttons: [LookBarButton] = []) {
+    init(lead: LookTopLead?, title: String? = nil, detail: String? = nil,
+         pill: LookPill? = nil, buttons: [LookBarButton] = [], face: LookTopFace? = nil) {
+        self.face = face
         self.lead = lead
         self.title = title
         self.detail = detail
@@ -203,12 +251,16 @@ struct LookTopBar: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     leadButton
-                    heading
+                    if let face { faceHeading(face) } else { heading }
                     Spacer(minLength: 0)
                     if !stacked, let pill { LookPillView(pill: pill) }
                     ForEach(buttons) { button in
-                        LookRoundButton(symbol: button.symbol, label: button.label,
-                                        action: button.action)
+                        if let words = button.words {
+                            wordsButton(words, button)
+                        } else {
+                            LookRoundButton(symbol: button.symbol, label: button.label,
+                                            action: button.action)
+                        }
                     }
                 }
                 if stacked, let pill { LookPillView(pill: pill) }
@@ -218,14 +270,58 @@ struct LookTopBar: View {
         .padding(.vertical, Self.verticalPadding)
     }
 
+    private func wordsButton(_ words: String, _ button: LookBarButton) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Size.round / 2, style: .continuous)
+        return DecryptButton(action: button.action) {
+            Text(words)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(button.disabled ? Look.muted : Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 17)
+                .frame(minHeight: Look.Size.round)
+                .contentShape(shape)
+                .lookGlass(in: shape, interactive: !button.disabled)
+        }
+        .buttonStyle(.plain)
+        .disabled(button.disabled)
+        .accessibilityLabel(button.label)
+    }
+
+    /// Face, name and state on one glass capsule.
+    @ViewBuilder
+    private func faceHeading(_ face: LookTopFace) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Size.round / 2, style: .continuous)
+        let drawn = HStack(spacing: 8) {
+            LookFace(slug: face.slug, state: face.state, size: 32)
+            heading
+        }
+        .padding(.leading, 5)
+        .padding(.trailing, 14)
+        .padding(.vertical, 2)
+        .frame(minHeight: Look.Size.round)
+        .contentShape(shape)
+        .lookGlass(in: shape, interactive: face.action != nil)
+        if let action = face.action {
+            DecryptButton(action: action) { drawn }
+                .buttonStyle(.plain)
+                .accessibilityHint("Choose a lead")
+                .modifier(LookFaceSpoken(spoken: face.spoken, adjust: face.adjust))
+        } else {
+            drawn.accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
     private var leadButton: some View {
         switch lead {
+        case nil:
+            EmptyView()
         case .menu(let action):
-            return LookRoundButton(symbol: nil, label: "Menu", action: action)
+            LookRoundButton(symbol: nil, label: "Menu", action: action)
         case .back(let action):
-            return LookRoundButton(symbol: "chevron.left", label: "Back", action: action)
+            LookRoundButton(symbol: "chevron.left", label: "Back", action: action)
         case .close(let action):
-            return LookRoundButton(symbol: "xmark", label: "Close", action: action)
+            LookRoundButton(symbol: "xmark", label: "Close", action: action)
         }
     }
 

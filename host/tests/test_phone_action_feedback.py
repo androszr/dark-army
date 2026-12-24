@@ -164,9 +164,15 @@ def test_each_view_posts_through_one_scoped_helper(path):
     # the synchronous `post` so a rebuild is never banked in the queue and
     # fired later on the phone's clock (`PhoneActions.rebuildApp`).
     rebuild = "client.post(action: PhoneActions.rebuildApp)"
+    # A held answer has its own synchronous seam in the box, so the box
+    # stays the only answer sender. The leads' and Chief's held presses
+    # (merge, the queue's answer) have the same seam in their own files.
+    held = "client.enqueueHeld(action: PhoneActions.answerQuestion,"
+    if path == ANSWER_BOX:
+        assert text.count("client.enqueueHeld(") == 1
     posts = [line for line in text.splitlines()
              if ("client.post" in line or "client.enqueue" in line)
-             and rebuild not in line]
+             and rebuild not in line and held not in line]
     assert len(posts) == 1, f"{path.name} posts from {len(posts)} places"
     assert "client.post(" not in text.replace(rebuild, ""), (
         f"{path.name} still awaits a press")
