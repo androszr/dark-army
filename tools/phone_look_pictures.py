@@ -112,6 +112,34 @@ DASHBOARD_DRAWINGS = {
     "mac": (),
 }
 
+#: The same for `BoardPicturesTests`, step 6's Board.
+BOARD_DRAWINGS = {
+    "prep": ("board-tab",),
+    "backlog": ("board-swipe", "board-row-menu"),
+    "queue": ("board-pipeline",),
+    "active": ("board-tab",),
+    "done": ("board-deploy",),
+    "merge-result": ("board-merge-all",),
+    "empty-prep": ("board-empty",),
+    "empty-backlog": ("board-empty",),
+    "empty-queue": ("board-empty",),
+    "empty-active": ("board-empty",),
+    "empty-done": ("board-empty",),
+    "unavailable": ("board-unavailable",),
+    "older-mac": ("board-tab",),
+    "select-prep": ("board-select",),
+    "select-backlog": ("board-select",),
+    "select-done": ("board-select",),
+    "epic": ("board-epics",),
+    "ship": ("board-deploy",),
+    "project-chosen": ("board-project-strip",),
+    "queue-waiting": ("board-pipeline",),
+    "ship-question": ("agents-confirmations",),
+    "swipe-next": ("board-swipe",),
+    "swipe-rest": ("board-swipe",),
+    "undo-bar": ("undo-rule",),
+}
+
 #: test class -> its shots and the index's heading.
 #: The same for `LibraryPicturesTests`.
 LIBRARY_DRAWINGS = {
@@ -149,6 +177,7 @@ TESTS = {
     "CardPicturesTests": (CARD_DRAWINGS, "A card, its state first, step 5"),
     "DashboardPicturesTests": (DASHBOARD_DRAWINGS, "Dashboard and Needs you, step 3"),
     "LibraryPicturesTests": (LIBRARY_DRAWINGS, "Library, projects and goals, step 9"),
+    "BoardPicturesTests": (BOARD_DRAWINGS, "The Board, one stage at a time, step 6"),
 }
 
 #: variant -> the drawing of the whole look it stands beside.

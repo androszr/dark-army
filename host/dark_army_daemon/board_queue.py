@@ -31,6 +31,8 @@ goes as soon as the account it would run on is under its usage limit
 
 from __future__ import annotations
 
+import hashlib
+
 from typing import Iterable, Mapping, Optional, Sequence, Set
 
 #: Link states that mean an assistant may be editing this project's tree right
@@ -189,6 +191,29 @@ def being_worked(card: Optional[Mapping], *,
             return True
     # A running goal's pilot sleeps between wakes; that is its normal state.
     return goal_running and run_active(card, active)
+
+
+#: The one value of `dark_army_needs_decision`'s `mark`. A parked question a
+#: Lead or the Chief Agent may settle carries it; anything else is the person's.
+ROUTINE_MARK = "routine"
+
+
+def routine_stamp(question) -> str:
+    """What `cards.decision_mark` holds for a question marked routine. It
+    names the question's own words, so a mark never carries to another one
+    (a build that predates the column re-parks without clearing it)."""
+    digest = hashlib.sha256(str(question or "").encode("utf-8", "replace"))
+    return f"{ROUTINE_MARK}:{digest.hexdigest()[:16]}"
+
+
+def decision_marked(card: dict) -> bool:
+    """Whether the card's **pending** question was marked routine by the
+    session that holds the card now. Any doubt is False."""
+    question = str(card.get("decision_question") or "")
+    session = str(card.get("session_id") or "")
+    return (decision_pending(card) and bool(session)
+            and str(card.get("decision_session_id") or "") == session
+            and card.get("decision_mark") == routine_stamp(question))
 
 
 def decision_pending(card: Optional[Mapping]) -> bool:

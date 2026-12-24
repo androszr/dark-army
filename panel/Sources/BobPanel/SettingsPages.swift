@@ -154,6 +154,12 @@ struct SettingsPageView: View {
             SettingsLinesCard(lines: lines, actions: actions, state: state,
                               indentIds: dependentIds,
                               dimIds: on ? [] : dependentIds)
+            // Where the board is kept (`BoardSource.swift`): the same choice
+            // the first-run checklist offers.
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsGroupHeading(title: "Board source")
+                BoardSourceChooser(client: actions.client)
+            }
             ForEach(others) { group in
                 if group.id == SettingsMenuModel.accountsGroupId {
                     accountsBlock(group)

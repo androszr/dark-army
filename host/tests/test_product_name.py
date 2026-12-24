@@ -639,7 +639,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "comm_chat",
     "board_compact",
     "magpie_enabled",
-    "session_timeout",
+    "session_timeout", "board_source",
     "session_title",
     "notification_sound",
     "notification_banners",

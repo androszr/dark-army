@@ -94,32 +94,25 @@ def test_the_decide_rule_has_all_three_answers():
 
 
 def test_the_done_page_says_loading_and_failed():
-    text = _read("BoardView.swift")
-    assert "Reading the \\(count) finished items…" in text
-    assert "Could not read the finished items." in text
-    assert '"Retry"' in text
-    assert "retryDoneArchive()" in text
-    # And the honest ready-and-empty sentence survives.
-    assert "but none are on this page." in text
+    words = _read("BoardStage.swift")
+    assert "Reading your finished cards" in words
+    assert "Your finished cards did not load" in words
+    board = _read("BoardView.swift")
+    assert "retryDoneArchive()" in board
+    assert "client.doneArchiveState == .loading ? .loading : .failed" in board
 
 
-def test_the_empty_branch_no_longer_falls_through_to_nothing_here():
-    """A finished column that is merely incomplete must never draw the generic
-    empty line."""
-    text = _read("BoardView.swift")
-    # Indentation-insensitive: the branch moved from a page's `ScrollView`
-    # into `rowBody(for:)` when the board became rows.
-    branch = re.split(r"if cards\.isEmpty \{", text, 1)[1]
-    branch = re.split(r"\} else \{\s*cardsStack", branch, 1)[0]
-    assert 'doneEmptyLine(count:' in branch
-    assert 'nothing here' in branch  # still the answer for every other column
+def test_the_empty_branch_never_says_nothing_under_a_count():
+    """A finished column that is merely incomplete must never draw
+    "Nothing finished yet"."""
+    board = _read("BoardView.swift")
+    empty = board.split("private func empty(_ stage: BoardStage", 1)[1]
+    empty = empty.split("private func follow(", 1)[0]
+    assert ('if board.doneShownCount == 0 || !board.shownCards(in: "done")'
+            ".isEmpty {") in empty
 
 
 def test_no_prose_was_clipped():
-    """`docs/phone-contract.md`: the phone does not clip prose. Anti-vacuous —
-    the needle is proven to match on a doctored copy."""
-    added = _read("BoardView.swift").split("private func doneEmptyLine", 1)[1]
-    added = added.split("\n    /// Group under project headings", 1)[0]
-    assert ".lineLimit(" not in added
-    assert re.search(r"\.fixedSize\(horizontal: false, vertical: true\)", added)
-    assert ".lineLimit(" in added.replace("Text(", ".lineLimit(1)\nText(", 1)
+    """`docs/phone-contract.md`: the phone does not clip prose."""
+    for name in ("BoardView.swift", "BoardTiles.swift"):
+        assert ".lineLimit(" not in _read(name), name

@@ -257,7 +257,7 @@ def test_the_menu_gates_plans_on_the_macs_marker():
     screen = menu.rsplit("case .plans:", 1)[1]
     assert "if client.snapshot.board.plansSupported" in screen
     assert "LibraryView(client: client)" in screen
-    assert "MenuNotYet(" in screen, "an older Mac keeps the page that says so"
+    assert "FetchedNotYet(" in screen, "an older Mac keeps the page that says so"
     models = _read(PHONE / "Models.swift")
     assert 'case plansSupported = "plans_supported"' in models
     assert "plansSupported = c.value(.plansSupported, false)" in models

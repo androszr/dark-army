@@ -290,7 +290,7 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
             continue
         # The redesigned pages draw no typed line: the system's spinner only.
         if path.name in ("DashboardView.swift", "NeedsYouView.swift",
-                         "UsageView.swift", "AutopilotView.swift",
+                         "UsageView.swift", "BoardView.swift", "AutopilotView.swift",
                          "KnowledgeView.swift", "OutcomeScreens.swift",
                          "PlansView.swift", "ProjectGitView.swift",
                          "ProjectScreen.swift", "ScoutReportReaderView.swift",
@@ -301,9 +301,7 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
         assert ("wait: .refreshing" in text
                 or "refreshing ? .refreshing : .readingHistory" in text), (
             f"{path.name}: nothing says .refreshing while the pull is out")
-    # Seven closures across six files: BoardView carries two (`unavailable`
-    # and `page(for:)`).
-    assert found >= 6, f"only {found} refreshable screens found; the sweep is not looking"
+    assert found >= 14, f"only {found} refreshable screens found; the sweep is not looking"
 
 
 def test_the_refresh_flag_is_published_and_write_refresh_never_raises_it():
@@ -336,6 +334,6 @@ def test_the_captions_that_are_facts_survive():
     card = _read(PHONE_DIR / "CardDetailView.swift")
     assert 'spoken: "Deleting this card"' in card
     assert 'words: "Removing"' in _read(PHONE_DIR / "CardBarRule.swift")
-    assert "Text(PhoneClient.cardLeavingLine)" in _read(PHONE_DIR / "BoardView.swift")
+    assert "? PhoneClient.cardLeavingLine" in _read(PHONE_DIR / "BoardView.swift")
     assert ("ReconnectBar(sentence: sentence, link: link, phase: phase,\n"
             "                             onRetry: onRetry)") in _read(PHONE_DIR / "BrandBar.swift")

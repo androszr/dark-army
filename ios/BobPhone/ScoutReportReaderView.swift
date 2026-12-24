@@ -202,7 +202,7 @@ struct ScoutReportReaderView: View {
             return .waiting(words: "It is on the board",
                             verb: LookVerb(id: "show", title: "Show", role: .main) {
                                 if !row.project.isEmpty { choice.name = row.project }
-                                BoardStage.open("prep")
+                                PhoneRouter.shared.openBoard(.prep)
                             })
         }
         if canPromote {

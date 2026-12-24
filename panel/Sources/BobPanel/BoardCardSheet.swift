@@ -3653,7 +3653,7 @@ struct BoardCardSheet: View {
                     // The plan flows in the tab's own scroll: no inner
                     // ScrollView, no fixed height, no box.
                     VStack(alignment: .leading, spacing: 10) {
-                        MarkdownText(source: split.summary, base: 13)
+                        DocumentProseView(source: split.summary, base: 13, reader: .plan)
                             .equatable()
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let detail = split.detail {
@@ -3672,7 +3672,7 @@ struct BoardCardSheet: View {
                             .accessibilityLabel("Technical detail")
                             .accessibilityValue(planDetailOpen ? "shown" : "hidden")
                             if planDetailOpen {
-                                MarkdownText(source: detail, base: 13)
+                                DocumentProseView(source: detail, base: 13, reader: .plan)
                                     .equatable()
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -3740,7 +3740,7 @@ struct BoardCardSheet: View {
                         .foregroundStyle(Theme.muted)
                 } else if let reportText {
                     ScrollView {
-                        MarkdownText(source: reportText)
+                        DocumentProseView(source: reportText, base: 11, reader: .cardReport)
                             .equatable()
                             .padding(8)
                     }
@@ -3949,7 +3949,7 @@ struct BoardCardSheet: View {
                             // A plan is written to be read, and everything else
                             // a card points at is source. See `Markdown.swift`.
                             if BoardDocuments.isMarkdown(openedPath) {
-                                MarkdownText(source: openedText)
+                                DocumentProseView(source: openedText, base: 11, reader: .cardReference)
                                     .equatable()
                                     .padding(8)
                             } else {
@@ -4166,7 +4166,8 @@ struct BoardCardSheet: View {
                 // labelled line (**Asked:**, **Changed:** …) is its own block.
                 VStack(alignment: .leading, spacing: 6) {
                     workRecordLabel("Report")
-                    MarkdownText(source: CardText.separated(record.report), base: 13)
+                    DocumentProseView(source: CardText.separated(record.report), base: 13,
+                                      reader: .cardWork)
                         .equatable()
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -4971,7 +4972,7 @@ struct BoardCardSheet: View {
     private func manualCheckFile(_ live: BoardCard) -> some View {
         if let manualCheckText {
             ScrollView {
-                MarkdownText(source: manualCheckText)
+                DocumentProseView(source: manualCheckText, base: 11, reader: .cardCheck)
                     .equatable()
                     .padding(8)
             }

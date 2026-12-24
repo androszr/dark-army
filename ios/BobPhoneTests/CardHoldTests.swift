@@ -83,13 +83,62 @@ final class CardHoldTests: XCTestCase {
         XCTAssertEqual(PhoneCardHold.countLine(count: 1), "1 selected")
         XCTAssertEqual(PhoneCardHold.countLine(count: 3), "3 selected")
         XCTAssertEqual(PhoneCardHold.barLabel(column: "prep", count: 2),
-                       "Batch refine, 2 selected")
+                       "Batch plan, 2 selected")
         XCTAssertEqual(PhoneCardHold.barLabel(column: "backlog", count: 2),
                        "Batch start, 2 selected")
         XCTAssertEqual(PhoneCardHold.barLabel(column: nil, count: 0), "")
         XCTAssertEqual(PhoneCardHold.minimumDuration, 0.5)
         XCTAssertEqual(PhoneCardHold.maximumDistance, 10)
         XCTAssertEqual(PhoneCardHold.releaseWindow, 1)
-        XCTAssertEqual(PhoneCardHold.rows, ["prep", "backlog"])
+        XCTAssertEqual(PhoneCardHold.rows, ["prep", "backlog", "done"])
+        XCTAssertEqual(PhoneCardHold.barLabel(column: "done", count: 2),
+                       "Merge several, 2 selected")
+    }
+
+    func testTooFewToChooseIsSaidAndTickedCardsAreListedFirst() {
+        func card(_ id: String, root: String = "/r/a") -> BoardCard {
+            var card = BoardCard()
+            card.id = id
+            card.column = "backlog"
+            card.root = root
+            card.planPath = "plans/x.md"
+            card.tool = "claude"
+            return card
+        }
+        let cards = [card("a"), card("b"), card("z", root: "/r/z")]
+        XCTAssertTrue(PhoneCardHold.tooFew(column: "backlog", cards: [cards[0]],
+                                           supported: true, dispatchEnabled: true))
+        XCTAssertFalse(PhoneCardHold.tooFew(column: "backlog", cards: cards,
+                                            supported: true, dispatchEnabled: true))
+        XCTAssertFalse(PhoneCardHold.tooFewLine.isEmpty)
+        XCTAssertEqual(PhoneRowSelection.listed("backlog", cards: cards, selected: ["z"],
+                                                dispatchEnabled: true).map(\.id),
+                       ["z", "a", "b"])
+        XCTAssertEqual(PhoneRowSelection.barredReason("backlog", card: cards[2],
+                                                      given: [cards[0]],
+                                                      dispatchEnabled: true),
+                       "Another project: one batch runs in one folder.")
+    }
+
+    func testABatchActsOnlyOnListedCardsOfOneFolder() {
+        func card(_ id: String, root: String = "/r/a") -> BoardCard {
+            var card = BoardCard()
+            card.id = id
+            card.column = "backlog"
+            card.root = root
+            card.planPath = "plans/x.md"
+            card.tool = "claude"
+            return card
+        }
+        let here = [card("a"), card("b")]
+        let other = card("z", root: "/r/z")
+        XCTAssertEqual(PhoneRowSelection.acting("backlog", selected: ["z", "a"],
+                                                cards: here, dispatchEnabled: true), ["a"])
+        XCTAssertEqual(PhoneRowSelection.holding("backlog", card: other, selected: ["a"],
+                                                 cards: here + [other],
+                                                 dispatchEnabled: true), ["z"])
+        XCTAssertEqual(PhoneRowSelection.holding("backlog", card: here[1], selected: ["a"],
+                                                 cards: here, dispatchEnabled: true),
+                       ["a", "b"])
     }
 }

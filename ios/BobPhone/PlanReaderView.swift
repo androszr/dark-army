@@ -154,6 +154,7 @@ struct PlanReaderView: View {
         // holds the very text on screen.
         guard let plan else {
             if case .failed = fetch.state { return .waiting(words: "The plan could not be read") }
+            if fetch.state == .empty { return .waiting(words: "The plan is empty") }
             return .waiting(words: "Reading the plan\u{2026}")
         }
         guard PlanShown.matches(body: plan.body, planText: document.text) else {

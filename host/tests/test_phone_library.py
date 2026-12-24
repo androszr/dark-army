@@ -189,3 +189,16 @@ def test_the_shared_files_stay_one(name):
         return
     assert (PHONE / f"{name}.swift").read_text() == (
         PANEL / f"{name}.swift").read_text(), name
+
+
+def test_the_project_numbers_count_and_open_the_boards_own_stages():
+    """One `BoardStage` and one count: a number never opens a stage that
+    holds another number of cards."""
+    project = (PHONE / "ProjectScreen.swift").read_text()
+    assert "board.shownCards(in: stage.column)" in project
+    assert "PhoneRouter.shared.openBoard(stage)" in project
+    everything = "\n".join(p.read_text() for p in PHONE.glob("*.swift"))
+    assert len(re.findall(r"^enum BoardStage\b", everything, re.M)) == 1
+    assert "board.rowFlips" not in everything
+    board = (PHONE / "BoardView.swift").read_text()
+    assert "PhoneRouter.shared.takeBoardStage()" in board

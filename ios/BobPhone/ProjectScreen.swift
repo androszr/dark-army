@@ -243,18 +243,17 @@ struct ProjectScreen: View {
 
     /// The three numbers, counted as the Board's stages are.
     private var numbers: some View {
-        let count = { (column: String) in
-            board.projectScreenCards(in: column).filter { $0.project == name }.count
+        let count = { (stage: BoardStage) in
+            board.shownCards(in: stage.column).filter { $0.project == name }.count
         }
-        let items = [(title: "Active", column: "in_progress"),
-                     (title: "Planned", column: "backlog"),
-                     (title: "Done", column: "done")]
+        let items: [(title: String, stage: BoardStage)] = [
+            ("Active", .active), ("Planned", .backlog), ("Done", .done)]
         let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
         // One under another at the largest text: a word never breaks in two.
         return AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
-            ForEach(items, id: \.column) { item in
-                let number = count(item.column)
-                DecryptButton { openBoard(item.column) } label: {
+            ForEach(items, id: \.stage) { item in
+                let number = count(item.stage)
+                DecryptButton { openBoard(item.stage) } label: {
                     VStack(spacing: 2) {
                         Text("\(number)")
                             .lookFont(.headline)
@@ -278,10 +277,10 @@ struct ProjectScreen: View {
     }
 
     /// The Board with this project chosen and that stage open.
-    private func openBoard(_ column: String) {
+    private func openBoard(_ stage: BoardStage) {
         choice.name = name
         dismiss()
-        BoardStage.open(column)
+        PhoneRouter.shared.openBoard(stage)
     }
 
     // MARK: who works here
@@ -433,21 +432,6 @@ struct ProjectScreen: View {
             guard !Task.isCancelled else { return }
             worktrees = page.rows
         }
-    }
-}
-
-/// The Board with one stage unfolded, from a page that counts its cards.
-@MainActor
-enum BoardStage {
-    static func open(_ column: String) {
-        let key = "board.rowFlips"
-        let flips = BoardRowFold.decode(joined: UserDefaults.standard.string(forKey: key) ?? "")
-        if BoardRowFold.folded(column, flipped: flips) {
-            UserDefaults.standard.set(
-                BoardRowFold.encode(joined: BoardRowFold.toggled(column, flipped: flips)),
-                forKey: key)
-        }
-        PhoneRouter.shared.go(.board)
     }
 }
 

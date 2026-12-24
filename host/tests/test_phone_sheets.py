@@ -12,7 +12,7 @@ from tests import card_screen
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 CONVERTED = ("NeedsYouView", "FleetView", "RecentlyView", "BoardView",
-             "PipelineView", "CardDetailView", "AgentDetailView",
+             "CardDetailView", "AgentDetailView",
              "WorkRecordView", "CatchUpView")
 
 
@@ -74,7 +74,7 @@ def test_one_sheet_and_one_full_screen_terminal():
     # Profile links to the phone doors' access log
     # and to the bundled Design system (UI audit Q11, off the Menu grid).
     # The composer links to Profile ("Add a key under Profile").
-    assert Counter(links) == Counter({"BoardView.swift": 1, "UsageView.swift": 2,
+    assert Counter(links) == Counter({"UsageView.swift": 2,
                                       "ProfileView.swift": 2,
                                       "ComposerView.swift": 1})
 
@@ -84,7 +84,9 @@ def test_every_converted_surface_uses_shared_router(name):
     code = _code((PHONE / f"{name}.swift").read_text())
     assert "@EnvironmentObject private var sheets: PhoneSheetRouter" in code
     assert "sheets.show(" in code
-    assert "DecryptButton(action:" in code
+    # The Board's card is a `DecryptButton` with a label closure.
+    assert "DecryptButton(action:" in code or (
+        name == "BoardView" and "DecryptButton {" in code)
 
 
 def test_pure_rules_and_project_registration():

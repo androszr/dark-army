@@ -830,6 +830,7 @@ final class PhoneClient: ObservableObject {
     var isPolling: Bool { task != nil }
 
     init() {
+        receipts.onStopped = { PhoneClient.keepMergeStop($0) }
         receiptsForwarding = receipts.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
@@ -1790,6 +1791,48 @@ final class PhoneClient: ObservableObject {
         return receipts.receipts
             .filter { $0.scope == scope && $0.action == action }
             .max { $0.createdAt < $1.createdAt }?.state
+    }
+
+    private static let mergeVerbs: Set<String> = [PhoneActions.boardReviewMerge,
+                                                  PhoneActions.boardMergeFix]
+
+    /// A merge or a fix that stopped is saved beside the merge result at once.
+    static func keepMergeStop(_ receipt: Receipt) {
+        // A card waiting its turn shows no change for a while: the phone's own
+        // "nothing has changed" is no refusal, and must not stand in for one.
+        guard mergeVerbs.contains(receipt.action),
+              receipt.lastError != ReceiptLedger.stuckLine,
+              let card = receipt.fields["card_id"] else { return }
+        let store = UserDefaults.standard
+        guard let notes = MergeRunRule.keeping(
+            store.string(forKey: MergeRunRule.notesKey) ?? "",
+            run: store.string(forKey: MergeRunRule.key) ?? "",
+            card: card, why: receipt.lastError) else { return }
+        store.set(notes, forKey: MergeRunRule.notesKey)
+    }
+
+    /// The Mac's words about this card's last merge or fix press. Another
+    /// verb's refusal says nothing about the merge.
+    func mergeRefusal(for card: String) -> QueueNote? {
+        ReceiptLedger.note(for: card,
+                           in: receipts.receipts.filter { Self.mergeVerbs.contains($0.action) },
+                           now: Date().timeIntervalSince1970)
+    }
+
+    /// A merge or a fix for this card is still on its way.
+    func mergeInPlay(_ card: String) -> Bool {
+        ReceiptLedger.marked(for: card, in: receipts.receipts.filter {
+            Self.mergeVerbs.contains($0.action)
+        }) != nil
+    }
+
+    /// The Mac refused this verb on this subject, in a press made at or
+    /// after `since`.
+    func refused(action: String, scope: String, since: Date) -> Bool {
+        receipts.receipts.contains {
+            $0.action == action && $0.scope == scope && !$0.lastError.isEmpty
+                && $0.createdAt >= since.timeIntervalSince1970
+        }
     }
 
     /// The Mac's words about a scope's last press have been **drawn on the
@@ -4148,6 +4191,11 @@ final class PhoneClient: ObservableObject {
         // left there, the next unlock would file the old Mac's under the
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
+        // A merge's result is about this Mac's cards.
+        UserDefaults.standard.removeObject(forKey: MergeRunRule.key)
+        UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
+        // A press held for this pairing is never sent to the next.
+        LookPresses.shared.undo()
         linkTiming.forget()
         PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil

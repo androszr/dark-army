@@ -24,7 +24,7 @@ PHONE_MODELS = REPO / "ios" / "BobPhone" / "Models.swift"
 PANEL_TILE = REPO / "panel" / "Sources" / "BobPanel" / "BoardCardView.swift"
 PANEL_SHEET = REPO / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 PHONE_CARD = REPO / "ios" / "BobPhone" / "CardDetailsPage.swift"
-PHONE_BOARD = REPO / "ios" / "BobPhone" / "BoardView.swift"
+PHONE_BOARD = REPO / "ios" / "BobPhone" / "BoardTiles.swift"
 MARKER = "enum PrepareClock {"
 TICK = "TimelineView(.periodic(from: .now, by: 1))"
 

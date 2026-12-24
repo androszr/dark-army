@@ -520,13 +520,13 @@ def test_jump_to_a_hosted_session_opens_the_agent_not_the_card():
     helper = _block(models, "func hostedAgent(for card: BoardCard)")
     assert "agent.ownTerminal" in helper
     assert "card.refineSessionId" in helper
-    pipeline = _read(PHONE / "PipelineView.swift")
-    dest = _block(pipeline, "private func rowSheet(_ card: BoardCard)")
+    queue = _read(PHONE / "BoardQueueGroup.swift")
+    dest = _block(queue, "private func sheet(_ card: BoardCard)")
     assert "hostedAgent(for: card)" in dest
     assert "return .agent(agent, category)" in dest
     assert "return .card(card)" in dest
     assert dest.index("return .agent") < dest.index("return .card")
-    assert "sheets.show(rowSheet(card))" in pipeline
+    assert "sheets.show(sheet(card))" in queue
     card = _read(PHONE / "CardDetailView.swift")
     link = _block(card, "private var terminalLink")
     assert "hostedAgent(for: card)" in link

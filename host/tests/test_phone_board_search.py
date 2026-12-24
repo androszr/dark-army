@@ -167,38 +167,15 @@ def test_board_search_is_foundation_only():
     assert 'is not in a title, a summary or a project' in text
 
 
-def test_the_board_view_wiring_passes_searching():
-    text = _read(BOARD)
-    code = _code(text)
-    assert code.count("searching: false") == 0
-    assert code.count("searching: searching") == 2
-    assert text.count("BoardRowFold.drawnFolded(item.id, flipped: rowFlips,") == 2
-    assert text.count('@State private var query = ""') == 1
-    assert ("BoardSearch.matches(query: query, title: $0.title, "
-            "summary: $0.summary, project: $0.project, id: $0.id)") in text
-    assert 'TextField("", text: $query' in text
-    # Clear done's, the Backlog row's batch Start (25 Sep 2026) and Review &
-    # merge all (28 Nov 2026) — the search adds none.
-    # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked,
-    # and the Done line's Clear closing the terminal (5 Dec 2026).
-    assert text.count("client.post(") == 6
-    assert text.count("client.post(action: PhoneActions.boardStartBatch") == 1
-    assert "URLSession" not in text
-    assert ".searchable" not in text
-    assert ".lineLimit(" not in text
-    assert text.count("AgentChatterView(") == 6
-    assert "## The Board tab is searched from a line at its top" in _read(CONTRACT)
+def test_the_board_has_no_search_line_and_the_one_search_reads_the_rule():
+    board = _read(BOARD)
+    assert ".searchable" not in board and "BoardSearch." not in board
+    assert "@State private var query" not in board
+    assert "BoardSearch.matches(query: query, title: card.title" in _read(
+        PHONE / "SearchRules.swift")
+    assert ".searchable(text: $query" in _read(PHONE / "SearchView.swift")
 
 
-def test_the_fold_override_opens_every_row_without_writing_flips():
-    text = _read(BOARD)
-    heading = text.split("private func rowHeading(for item:", 1)[1].split(
-        "private func rowBody(for id: String)", 1)[0]
-    assert text.count("rowFlipsJoined = BoardRowFold.encode") == 1
-    assert "rowFlipsJoined = BoardRowFold.encode" in heading
-    search_field = text.split("private var searchField", 1)[1].split(
-        "private func rowHeading(for item:", 1)[0]
-    assert "rowFlipsJoined =" not in search_field
 
 
 def test_xctest_names_the_seven_cases():
@@ -215,32 +192,7 @@ def test_xctest_names_the_seven_cases():
         assert f"func {case}()" in xctest, case
 
 
-def test_no_new_mac_request_was_added():
-    text = _read(BOARD)
-    # Clear done's, the Backlog row's batch Start (25 Sep 2026) and Review &
-    # merge all (28 Nov 2026), each a synchronous press of its own; the
-    # search adds no request.
-    # Plus Move up / Move down (`moveCard`, 3 Dec 2026), never banked,
-    # and the Done line's Clear closing the terminal (5 Dec 2026).
-    assert text.count("client.post(") == 6
-    assert text.count("client.post(action: PhoneActions.boardStartBatch") == 1
-    assert re.search(r"URLSession|\.searchable", text) is None
+def test_the_board_asks_the_mac_only_through_its_client():
+    assert "URLSession" not in _read(BOARD)
 
 
-def test_the_search_has_three_ways_out():
-    """Reported 21 Sep 2026: a search opened over an empty query had no
-    exit — the Search key did nothing, the CLEAR button only existed once
-    something was typed, and the rows did not put the keyboard away. Three
-    ways out now: the Search key drops focus and keeps the query, the one
-    button reads DONE over an empty query and CLEAR over a typed one (both
-    drop focus), and a drag on the rows dismisses the keyboard."""
-    text = _read(BOARD)
-    search_field = text.split("private var searchField", 1)[1].split(
-        "private func rowHeading(for item:", 1)[0]
-    assert ".onSubmit { searchFocused = false }" in search_field
-    assert "if searchFocused || !query.isEmpty {" in search_field
-    assert 'DecryptButton(query.isEmpty ? "× DONE" : "× CLEAR")' in search_field
-    assert 'accessibilityLabel(query.isEmpty ? "Hide the keyboard"' in search_field
-    columns = text.split("private var columnsBody", 1)[1].split(
-        "private var searchField", 1)[0]
-    assert ".scrollDismissesKeyboard(.interactively)" in columns

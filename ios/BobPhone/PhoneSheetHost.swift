@@ -519,17 +519,17 @@ struct PhoneSheetFrame: View {
     }
 
     /// The card ids the Board tab draws in the answering row, in drawn order,
-    /// under its project choice. The search line is not an input. Read at the
+    /// under its project choice. Read at the
     /// moment of use, never cached.
     private var inProgressOrder: [String] {
         inProgressOrder(active: boardProject)
     }
 
     private func inProgressOrder(active: String) -> [String] {
-        CardSheetSwipe.order(
-            client.snapshot.board.cards(in: PhoneSheetKind.answeringColumn)
-                .filter { BoardProjects.matches(project: $0.project, active: active) },
-            project: \.project, id: \.id)
+        let cards = client.snapshot.board.shownCards(in: PhoneSheetKind.answeringColumn)
+            .filter { BoardProjects.matches(project: $0.project, active: active) }
+        let waiting = Set(cards.filter { client.boardReading($0).waitsOnPerson }.map(\.id))
+        return CardSheetSwipe.order(cards, waiting: waiting, id: \.id)
     }
 
     /// The order an open card swipes through: the Board tab's own when the

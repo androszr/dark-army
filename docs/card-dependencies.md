@@ -214,7 +214,7 @@ A met flip is a column write or a `manual_check_due` flip, both already news
   sentence (`BoardView.swift`); `WAITS ON` rows with ✕ and the Add picker under
   EDIT CARD (`CardDetailView.swift`), drawn only where `dependencies_supported`,
   written through `PhoneActions.boardUpdate` with `expected_revision`.
-  `PipelineView.swift` draws `queue_reason` verbatim already. `CardDependency
+  The phone's Queue stage (`PhoneQueueGroup`) draws `queue_reason` verbatim. `CardDependency
   .word` decodes the same way and `CardDetailView.dependencyWord` prefers it,
   falling back for an older Mac.
 

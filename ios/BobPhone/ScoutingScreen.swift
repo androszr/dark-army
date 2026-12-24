@@ -477,7 +477,7 @@ struct BorrowArticleView: View {
             let projects = Set(client.snapshot.board.cards
                 .filter { cards.contains($0.id) }.map(\.project))
             if projects.count == 1, let project = projects.first { choice.name = project }
-            BoardStage.open("prep")
+            PhoneRouter.shared.openBoard(.prep)
         }
     }
 

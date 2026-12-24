@@ -27,7 +27,6 @@ final class Arm: ObservableObject {
         case done
         case lowPriority
         case switchLocal
-        case clearDone
         /// Mark checked / Mark reviewed on the card screen. Their own slots
         /// so Start cannot re-aim an acknowledgement, and vice versa.
         case manualClear
@@ -44,28 +43,9 @@ final class Arm: ObservableObject {
         case reviewMerge
         /// End on the Comm tab: closes Lead Agents' terminal.
         case missionEnd
-        /// The Prep row's batch Refine on the Board tab. Its own slot, so a
-        /// Refine armed on a card screen can never confirm a batch, nor the
-        /// reverse; armed on the joined id list, so a tick changed between
-        /// the two presses re-arms rather than fires.
-        case refineBatch
-        /// The Backlog row's batch Start on the Board tab. Its own slot, so a
-        /// Start armed on a card screen can never confirm a batch, nor the
-        /// reverse; armed on the joined id list, so a tick changed between
-        /// the two presses re-arms rather than fires.
-        case startBatch
-        /// An epic heading's START EPIC on the Board tab's Backlog row. Its
-        /// own slot, so no other armed press can confirm it; armed on the
-        /// epic's id.
-        case startEpic
         /// Rebuild & restart, on the Menu screen and on an agent's screen. Its
         /// own slot, so nothing else armed can confirm a Mac restart.
         case rebuild
-        /// The Done page's Review & merge all. Its own slot, so a Review &
-        /// merge armed on one card can never confirm the batch, nor the
-        /// reverse; armed on the joined id list, so a card offered or
-        /// withdrawn between the two presses re-arms rather than fires.
-        case reviewMergeAll
         /// + Terminal on the Terminals screen: starts an assistant with no
         /// card behind it. Its own slot, armed on the folder and assistant.
         case spawnTerminal
@@ -97,7 +77,6 @@ final class Arm: ObservableObject {
     @Published private(set) var done: String?
     @Published private(set) var lowPriority: String?
     @Published private(set) var switchLocal: String?
-    @Published private(set) var clearDone: String?
     @Published private(set) var manualClear: String?
     @Published private(set) var manualOutcome: String?
     @Published private(set) var review: String?
@@ -105,11 +84,7 @@ final class Arm: ObservableObject {
     @Published private(set) var mergeFix: String?
     @Published private(set) var reviewMerge: String?
     @Published private(set) var missionEnd: String?
-    @Published private(set) var refineBatch: String?
-    @Published private(set) var startBatch: String?
-    @Published private(set) var startEpic: String?
     @Published private(set) var rebuild: String?
-    @Published private(set) var reviewMergeAll: String?
     @Published private(set) var spawnTerminal: String?
     @Published private(set) var wrapUp: String?
     @Published private(set) var acceptOutcome: String?
@@ -137,7 +112,6 @@ final class Arm: ObservableObject {
         done = nil
         lowPriority = nil
         switchLocal = nil
-        clearDone = nil
         manualClear = nil
         manualOutcome = nil
         review = nil
@@ -145,11 +119,7 @@ final class Arm: ObservableObject {
         mergeFix = nil
         reviewMerge = nil
         missionEnd = nil
-        refineBatch = nil
-        startBatch = nil
-        startEpic = nil
         rebuild = nil
-        reviewMergeAll = nil
         spawnTerminal = nil
         wrapUp = nil
         acceptOutcome = nil
@@ -168,7 +138,6 @@ final class Arm: ObservableObject {
         case .done: done = id
         case .lowPriority: lowPriority = id
         case .switchLocal: switchLocal = id
-        case .clearDone: clearDone = id
         case .manualClear: manualClear = id
         case .manualOutcome: manualOutcome = id
         case .review: review = id
@@ -176,11 +145,7 @@ final class Arm: ObservableObject {
         case .mergeFix: mergeFix = id
         case .reviewMerge: reviewMerge = id
         case .missionEnd: missionEnd = id
-        case .refineBatch: refineBatch = id
-        case .startBatch: startBatch = id
-        case .startEpic: startEpic = id
         case .rebuild: rebuild = id
-        case .reviewMergeAll: reviewMergeAll = id
         case .spawnTerminal: spawnTerminal = id
         case .wrapUp: wrapUp = id
         case .acceptOutcome: acceptOutcome = id
@@ -220,7 +185,6 @@ final class Arm: ObservableObject {
         case .done: armed = done
         case .lowPriority: armed = lowPriority
         case .switchLocal: armed = switchLocal
-        case .clearDone: armed = clearDone
         case .manualClear: armed = manualClear
         case .manualOutcome: armed = manualOutcome
         case .review: armed = review
@@ -228,11 +192,7 @@ final class Arm: ObservableObject {
         case .mergeFix: armed = mergeFix
         case .reviewMerge: armed = reviewMerge
         case .missionEnd: armed = missionEnd
-        case .refineBatch: armed = refineBatch
-        case .startBatch: armed = startBatch
-        case .startEpic: armed = startEpic
         case .rebuild: armed = rebuild
-        case .reviewMergeAll: armed = reviewMergeAll
         case .spawnTerminal: armed = spawnTerminal
         case .wrapUp: armed = wrapUp
         case .acceptOutcome: armed = acceptOutcome
@@ -262,7 +222,6 @@ final class Arm: ObservableObject {
         done = nil
         lowPriority = nil
         switchLocal = nil
-        clearDone = nil
         manualClear = nil
         manualOutcome = nil
         review = nil
@@ -270,11 +229,7 @@ final class Arm: ObservableObject {
         mergeFix = nil
         reviewMerge = nil
         missionEnd = nil
-        refineBatch = nil
-        startBatch = nil
-        startEpic = nil
         rebuild = nil
-        reviewMergeAll = nil
         spawnTerminal = nil
         wrapUp = nil
         acceptOutcome = nil

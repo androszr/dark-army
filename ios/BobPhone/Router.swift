@@ -85,6 +85,7 @@ final class PhoneRouter: ObservableObject {
         pendingTab = tab
         // A later destination retires a section an earlier link named.
         pendingSection = nil
+        boardStage = nil
         discardSavedDestination = !restored
         destination.pending = nil
         persist()
@@ -158,6 +159,23 @@ final class PhoneRouter: ObservableObject {
     func takeLibraryPart() -> String? {
         defer { libraryPart = "" }
         return libraryPart.isEmpty ? nil : libraryPart
+    }
+
+    /// Bumped by a press that names a Board stage; the Board listens.
+    @Published private(set) var boardAsk = 0
+    private var boardStage: BoardStage?
+
+    /// The Board tab with that stage chosen.
+    func openBoard(_ stage: BoardStage) {
+        go(.board)
+        boardStage = stage
+        boardAsk += 1
+    }
+
+    /// The stage a press named, consumed once.
+    func takeBoardStage() -> BoardStage? {
+        defer { boardStage = nil }
+        return boardStage
     }
 
     /// Bumped by a talk link; the Chief Agent's chat listens for it.
