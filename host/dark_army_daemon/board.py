@@ -34,6 +34,7 @@ reason the panel decodes through tolerant helpers.
 from __future__ import annotations
 
 from . import areas
+from . import card_change_request
 
 import hashlib
 import json
@@ -209,6 +210,10 @@ logger = logging.getLogger("dark-army.board")
 #: card at the attach. Additive, `card_runs`' shape: no `cards` column, nothing
 #: in `_WRITABLE`, written by `seed_card_decisions` alone, rows dropped with
 #: their card; a v44 build never reads it and leaves orphans this build sweeps.
+#: `change_request` is added with no version of its own: what a person wants
+#: changed on a reopened card (`card_change_request.py`). Ring 1, cleared by
+#: `change_request_delivered` once a Start has carried it; an older build
+#: INSERTs without it and never reads it.
 SCHEMA_VERSION = 45
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
@@ -740,6 +745,9 @@ CREATE TABLE IF NOT EXISTS cards (
     -- (YYYY-MM-DD) the person's last Keep going for a week press extended
     -- the loop to, '' on every other card. `renew_loop` writes it alone.
     loop_renewed_until TEXT NOT NULL DEFAULT '',
+    -- What a person wants changed on a reopened card (no version of its own):
+    -- ring 1, `_WRITABLE`, cleared by `change_request_delivered`.
+    change_request TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -1213,6 +1221,9 @@ REVISED_COLUMNS = frozenset({
     # A loop's renewal date: drawn on the card's line, so a stale phone
     # re-fetches.
     "loop_renewed_until",
+    # What the person wants changed: drawn on the card, so a stale phone
+    # re-fetches and a stale save is refused.
+    "change_request",
 })
 
 #: What a save guarded by a stale `expected_revision` is refused with. The
@@ -1319,6 +1330,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # *who* was on a stage, and a face on a stage that never ran is the
         # same lie with a portrait attached.
         "workflow",
+        # What the person wants changed on a reopened card: a thing a person
+        # states, so it rides `board_reset`'s one write beside the column.
+        "change_request",
         # Waiting-on marks. Cycle detection in `update` is what makes a
         # surface writing this survivable; `position` stays writable for the
         # store but is deliberately not an API field — reorder is a verb.
@@ -1662,6 +1676,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # A standing loop's renewal (no version of its own). Same spelling as
         # `_SCHEMA` above: an older build INSERTs without it, never reads it.
         ("loop_renewed_until", "TEXT NOT NULL DEFAULT ''"),
+        # The reopened card's asked-for change (no version of its own). Same
+        # spelling as `_SCHEMA` above.
+        ("change_request", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_messages` gains `delivery` (no version of its own, the
         # `no_work_note` precedent): what a goal-thread post did, in the
@@ -2685,6 +2702,19 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             rows = self._conn.execute(sql, args).fetchall()
         return [self._row(r) for r in rows]
 
+    def change_request_delivered(self, card_id: str, words: str) -> bool:
+        """Clear the words a Start has carried. One UPDATE that matches only
+        the text carried, so words edited during the launch keep waiting; no
+        `revision` step, as this is Dark Army's own bookkeeping."""
+        if not words:
+            return False
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE cards SET change_request = '' "
+                "WHERE id = ? AND change_request = ?",
+                (str(card_id), str(words)))
+        return bool(cur.rowcount)
+
     def queued_count(self, project: str) -> int:
         """How many cards this project already holds. `MAX_QUEUED_PER_PROJECT`
         is refused at the store, so the caller asks here rather than counting a
@@ -3134,6 +3164,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             "area": area,
             "kind": kind,
             "report_path": "",
+            # Never born with words: only a reopen says what should change.
+            "change_request": "",
             "report_verdict": "",
             "report_recommendation": "",
             # The goal a pilot filed this card for (v35). Only the daemon's
@@ -3255,6 +3287,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 if len(value) > MAX_PROMPT_CHARS:
                     return None, ("instructions are longer than "
                                   f"{MAX_PROMPT_CHARS} characters")
+            elif key == "change_request":
+                value, refusal = card_change_request.clean(value)
+                if refusal:
+                    return None, refusal
             elif key == "workflow":
                 # Normalised rather than refused: a stage list is a convenience
                 # a person types, and dropping a blank or a repeat is not the
@@ -3320,6 +3356,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 if reason:
                     return None, reason
             updates[key] = value
+        if updates.get("change_request") and str(updates.get(
+                "column_name", current.get("column_name")) or "") == "done":
+            # Judged on where the card will be: words are for a run that
+            # is still to come. Stored words are never cleared by a move.
+            return None, card_change_request.DONE_REFUSAL
         if updates.get("queue_state") == "queued" \
                 and str(current.get("queue_state") or "") != "queued":
             # The bound is refused here rather than at the caller, so every

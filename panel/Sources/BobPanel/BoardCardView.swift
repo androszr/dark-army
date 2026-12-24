@@ -1847,7 +1847,12 @@ struct BoardCardView: View {
                 // forgotten how.
                 if canStart { startSplit }
             case .done:
-                small("Reopen") { move(to: .backlog) }
+                // Opens the card window on the question; the order matters,
+                // as `openEditor` disarms.
+                small("Reopen") {
+                    openDetail()
+                    state.askReopen(card)
+                }
                 if canPromote { small("Promote") { promote() } }
             }
             // A card still carrying a batch mark with no session of its

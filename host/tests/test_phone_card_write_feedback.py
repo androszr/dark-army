@@ -239,7 +239,12 @@ def test_every_acting_control_dims_and_the_pressed_one_relabels():
     # 30 on 13 Dec 2026: a Done card's menu beside the bar's lead
     # (`doneMenu`: Review & merge, Fix, Merge, Run review, Mark reviewed)
     # dims with the rest.
-    assert text.count(".disabled(sending)") == 30
+    # 33 on 24 Dec 2026: another pass on a finished card — Reopen, and the
+    # waiting words' Edit and Remove — dim with the rest. The box's own
+    # button dims on `sending || AnotherPass.over(…)`, counted apart like
+    # SAVE; it and Remove relabel with the press's mark.
+    assert text.count(".disabled(sending)") == 33
+    assert text.count("pressed == .anotherPass ? mark") == 2
     assert "private var sending: Bool { settlingHere }" in text
     assert text.count(".disabled(settlingHere)") == 1
     assert "pendingStartWhenPlanned = nil" in text, (

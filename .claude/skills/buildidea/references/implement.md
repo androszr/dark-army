@@ -62,6 +62,10 @@ to the packet; otherwise `partner: off`. If it carries a line starting
 `references/implement-speed-up.md` before spawning: it says when to split the
 build into parts.
 
+If the prompt has a `What the person wants changed` block, add its words verbatim
+as `change_request:` to the implementer's and verifier's packets (the person's
+words, not a report); the verifier adds one row for them, unmet is `FAIL`.
+
 ### Phase 6.5: the run budget and the question
 
 At every implementer spawn — the first, a verify re-dispatch, an audit

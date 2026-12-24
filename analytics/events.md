@@ -51,7 +51,7 @@ anonymous `distinct_id`.
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste`, `restart` | How many cards start each day, and on which assistant? | mapped |
+| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste`, `restart`, `another_pass` | How many cards start each day, and on which assistant? | mapped |
 | `card_start_failed` | a dispatch is refused or fails | `reason` | Why do starts fail: busy, cooldown, no tool, launcher, or a session already in the card's folder? | mapped |
 | `card_finished` | a card closes to Done | `closed_by`, `status` | Do agents or people close cards? | mapped |
 | `card_friction_filed` | an agent files a card whose title starts `Friction: ` (the improvement loop) | `pack` (bool) | Do runs in other projects leave friction cards, and how many next to Dark Army's own? | live |
@@ -286,6 +286,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `jump_palette_chosen` | a session is chosen from the jump palette | `rank`, `filtered`, `via` | Which slot do people pick, and is the order right? | planned |
 | `plan_stamp_checked` | Start on a stamped plan counts the commits since (diary `card_plan_stamp`) | `count`, `files` | How stale are plans when Start is pressed? | planned |
 | `card_decisions_recorded` | a plan's decision records are copied onto its card (diary `card_decisions`) | `count`, `assumed` | How many plan decisions are assumed rather than picked? | mapped |
+| `card_reopened` | a card leaves Done through `board_reset`, from any surface (diary `card_reopened`) | `with_words` | When people reopen a finished card, do they say what should change? | mapped |
 | `card_decision_reopened` | Reopen is pressed on a card's decision (diary `card_decision_reopened`) | — | Are recorded decisions ever revisited? | mapped |
 | `merge_batch_finished` | a batch Review & merge lands or stops (diary `merge_batch_done`) | `verdict`, `count`, `set_aside`, `ejected` | Do batches land on their first review? | planned |
 | `diff_notes_sent` | notes on changed lines are sent to a card (diary `card_diff_notes`) | `count`, `files`, `status` | Do people send line notes to the agent? | mapped |

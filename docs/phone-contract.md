@@ -731,8 +731,11 @@ already names the state. The long form is `docs/panel-window-contract.md`,
 
 **The page answers asks and routes everything else.** A permission or a
 question is answered on the page (*The answer comes first*); a row is one
-press that opens the agent or card sheet, where the answer box, Mark done /
-Send back and Mark checked / Mark reviewed (`board_manual_clear` /
+press that opens the agent or card sheet, where the answer box, Mark done,
+Reopen (a finished card: it asks what should change, and sends the words with
+the move in one `board_reset`, only against a Mac publishing
+`change_request_supported`; the column menu from Done to Prep or Backlog asks
+too) and Mark checked / Mark reviewed (`board_manual_clear` /
 `board_review`, with Passed / Failed as `board_manual_outcome`, each on its
 own line of both phone tuples and carrying a current-state echo) live;
 outcome accept/revise are not phone verbs. Navigation posts no action.

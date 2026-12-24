@@ -149,6 +149,7 @@ import shutil
 import time
 from typing import Iterable, Optional
 
+from . import card_change_request
 from . import (board_queue, goals, local_models, merges, router_models,
                split_proxy, taste_canvas)
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
@@ -1501,6 +1502,9 @@ def batch_blocks(cards: list) -> str:
         reopened = reopened_block(card.get("reopened_decisions")).strip()
         if reopened:
             lines.append(reopened)
+        asked = card_change_request.block(card).strip()
+        if asked:
+            lines.append(asked)
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 

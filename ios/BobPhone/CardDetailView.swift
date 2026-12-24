@@ -240,6 +240,13 @@ struct PhoneCardDetailView: View {
     /// The answer being typed to the question a session parked on this card.
     /// View state only: sent on the confirmed press, never cached.
     @State private var decisionDraft = ""
+    /// The column a Reopen (or a move out of Done) is headed for while the
+    /// box asks what should change; nil while the box is closed. On a card
+    /// already out of Done it is that card's own column: Edit.
+    @State private var changeColumn: String?
+    /// What has been typed into that box, nil when nothing is kept.
+    @State private var changeDraft: AnotherPass.Draft?
+    @FocusState private var changeFocused: Bool
     /// The assistant and the model the person just tapped, held on screen
     /// as the selection while the press is on its way. The same idiom as
     /// the tick above and for the same reason: the receipt for either
@@ -268,6 +275,7 @@ struct PhoneCardDetailView: View {
         case save, approve, message, startWhenPlanned
         case manualClear, manualOutcome, review, promote, dependencies, decisionAnswer
         case merge, mergeFix, reviewRun, reviewMerge, leaveLine
+        case anotherPass
     }
 
     /// A finished card's verb picked from the bar's menu (`doneMenu`) that
@@ -544,6 +552,7 @@ struct PhoneCardDetailView: View {
                         .font(Theme.Text.meta.mono())
                         .foregroundStyle(Theme.attention)
                 }
+                changeRequestBox
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
@@ -588,6 +597,22 @@ struct PhoneCardDetailView: View {
             noteArrived(client.queueNote(for: card.id))
         }
         .onDisappear { arm.disarm() }
+        // The reopen landed: the card is out of Done, so the box's work is
+        // over. Until then the words stay typed, a refusal included.
+        .onChange(of: card.column) { old, new in
+            if old == "done" && new != "done" && changeColumn != nil {
+                changeColumn = nil
+                changeDraft = nil
+            }
+        }
+        // An edit or a removal landed.
+        .onChange(of: card.changeRequest) { _, stored in
+            guard changeColumn != nil else { return }
+            changeDraft = AnotherPass.settled(
+                draft: changeDraft, stored: stored,
+                done: card.column == "done")
+            if changeDraft == nil { changeColumn = nil }
+        }
         // The Mac has answered: the card is the authority again. Also fires
         // for a change somebody made at the desk, which is the right answer
         // too — the board wins, and the tick stops holding a value nobody
@@ -694,7 +719,7 @@ struct PhoneCardDetailView: View {
         // (`actionBar`), so the band in the body is the box alone.
         case .verbs: return nextAction == .reply
         case .otherVerbs:
-            return canSpawnHere || arm.startHere != nil
+            return canReopen || canSpawnHere || arm.startHere != nil
                 || (canRefine && board.startWhenPlannedSupported)
                 || (canRefine && !card.noWorkDue && nextAction != .refine)
                 || (canStart && nextAction != .start)
@@ -3036,6 +3061,11 @@ struct PhoneCardDetailView: View {
             doneArmedButton
         }
         mergeVerbs
+        if canReopen {
+            DecryptButton("Reopen") { askChange(to: "backlog") }
+                .buttonStyle(AlarmOutline(color: Theme.dim))
+                .disabled(sending)
+        }
         // "Start the work by itself the moment the plan lands." Unarmed:
         // setting it destroys nothing and the undo is pressing it again. Two
         // gates, `canRefine` and the version marker, so it sits exactly where
@@ -3227,6 +3257,134 @@ struct PhoneCardDetailView: View {
         }
     }
 
+    /// A finished card, against a Mac that keeps the words.
+    private var canReopen: Bool {
+        card.column == "done" && board.changeRequestSupported
+    }
+
+    private func askChange(to column: String) {
+        arm.disarm()
+        note = ""
+        // A cancelled box keeps what was typed, until the card's words move.
+        changeDraft = AnotherPass.Draft(
+            text: AnotherPass.prefill(draft: changeDraft,
+                                      stored: card.changeRequest),
+            over: card.changeRequest)
+        changeColumn = column
+        changeFocused = true
+    }
+
+    /// The box's text. A closing field may write once more; with the box
+    /// closed that must not bring a dropped draft back.
+    private var changeText: Binding<String> {
+        Binding(
+            get: { changeDraft?.text ?? "" },
+            set: { text in
+                guard changeColumn != nil else { return }
+                changeDraft = AnotherPass.Draft(
+                    text: text,
+                    over: changeDraft?.over ?? card.changeRequest)
+            })
+    }
+
+    /// *What should change?* while a reopen or an edit is open, else the
+    /// words already waiting for the next Start (on Summary).
+    @ViewBuilder
+    private var changeRequestBox: some View {
+        if changeColumn != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(AnotherPass.title)
+                    .font(Theme.Text.body.prose(.semibold))
+                    .foregroundStyle(Theme.text)
+                TextField(AnotherPass.title, text: changeText, axis: .vertical)
+                    .focused($changeFocused)
+                    .font(Theme.Text.meta.mono())
+                    .foregroundStyle(Theme.phosphor)
+                    .padding(8)
+                    .background(Theme.well)
+                    .hidesKeyboard()
+                Text(AnotherPass.example)
+                    .font(Theme.Text.micro.prose())
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if AnotherPass.over(changeText.wrappedValue) {
+                    Text("Keep it under \(AnotherPass.maxChars) characters.")
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.attention)
+                }
+                HStack(spacing: 10) {
+                    DecryptButton("Cancel") { changeColumn = nil }
+                        .buttonStyle(AlarmOutline(color: Theme.dim))
+                    DecryptButton(pressed == .anotherPass ? mark
+                                    : AnotherPass.button(
+                                        text: changeText.wrappedValue,
+                                        column: card.column)) {
+                        sendChange()
+                    }
+                    .buttonStyle(AlarmOutline(color: Theme.dim))
+                    .disabled(sending
+                        || AnotherPass.over(changeText.wrappedValue))
+                    .accessibilityLabel(pressed == .anotherPass ? spokenMark
+                        : AnotherPass.button(text: changeText.wrappedValue,
+                                             column: card.column))
+                }
+            }
+            .onAppear { changeFocused = true }
+        } else if shownTab == .summary && card.column != "done"
+                    && !card.changeRequest.isEmpty
+                    && board.changeRequestSupported {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(AnotherPass.waitingHeading)
+                    .font(Theme.Text.micro.mono())
+                    .foregroundStyle(Theme.phosphor)
+                Text(card.changeRequest)
+                    .font(Theme.Text.body.prose())
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                HStack(spacing: 10) {
+                    DecryptButton("Edit") { askChange(to: card.column) }
+                        .buttonStyle(AlarmOutline(color: Theme.dim))
+                        .disabled(sending)
+                    DecryptButton(pressed == .anotherPass ? mark : "Remove") {
+                        changeDraft = nil
+                        sendChange(removing: true)
+                    }
+                    .buttonStyle(AlarmOutline(color: Theme.dim))
+                    .disabled(sending)
+                    .accessibilityLabel(
+                        pressed == .anotherPass ? spokenMark : "Remove")
+                }
+            }
+        }
+    }
+
+    /// From Done the words ride the move in one `board_reset`; out of Done
+    /// they are a `board_update`, and nothing when they did not change.
+    private func sendChange(removing: Bool = false) {
+        let live = card
+        let done = live.column == "done"
+        let target = removing ? live.column : (changeColumn ?? "backlog")
+        let text = removing ? "" : changeText.wrappedValue
+        var fields = done
+            ? AnotherPass.moveFields(to: target, text: text,
+                                     stored: live.changeRequest)
+            : AnotherPass.fields(text: text, stored: live.changeRequest)
+        if fields.isEmpty {
+            changeColumn = nil
+            changeDraft = nil
+            return
+        }
+        fields["card_id"] = live.id
+        changeFocused = false
+        Task {
+            let result = await send(done ? PhoneActions.boardReset
+                                         : PhoneActions.boardUpdate,
+                                    fields, as: .anotherPass)
+            apply(result)
+        }
+    }
+
     private func move(to column: String) {
         let live = card
         if live.queueState == "queued" {
@@ -3234,6 +3392,11 @@ struct PhoneCardDetailView: View {
             return
         }
         if column == live.column { return }
+        if board.changeRequestSupported
+            && AnotherPass.asks(from: live.column, to: column) {
+            askChange(to: column)
+            return
+        }
         if column == "prep" || column == "backlog" {
             Task {
                 let result = await send(PhoneActions.boardReset,

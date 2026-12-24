@@ -739,6 +739,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// the whole close rather than just the column.
     var closedBy = ""
     var closeNote = ""
+    /// What the person wants changed, waiting for the next Start to carry
+    /// it (`AnotherPass`); empty on every other card.
+    var changeRequest = ""
     /// Nickname Dark Army already assigned the filing session. Empty on a human
     /// card (`author == "user"`) and on a daemon that has not been restarted
     /// after this field shipped — the board must still decode.
@@ -1302,6 +1305,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case summaryTruncated = "summary_truncated"
         case closedBy = "closed_by"
         case closeNote = "close_note"
+        case changeRequest = "change_request"
         case authorName = "author_name"
         case closedByName = "closed_by_name"
         case position
@@ -1428,6 +1432,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // whole board.
         closedBy = c.value(.closedBy, "")
         closeNote = c.value(.closeNote, "")
+        changeRequest = c.value(.changeRequest, "")
         authorName = c.value(.authorName, "")
         closedByName = c.value(.closedByName, "")
         position = c.value(.position, 0)

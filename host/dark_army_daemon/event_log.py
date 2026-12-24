@@ -82,6 +82,9 @@ KINDS = (
     "card_decisions",
     # A person reopened one recorded decision — the card only.
     "card_decision_reopened",
+    # A finished card sent back out of Done — whether words came with it,
+    # never the words.
+    "card_reopened",
     "card_dispatch_failed",
     "card_plan_attached",
     "card_plan_approved",
@@ -461,6 +464,10 @@ def sentence(kind: str, **fields) -> str:
         return f"{title or 'a card'} is waiting on your decision"
     if kind == "card_decision_answered":
         return f"you answered the decision on {title or 'a card'}"
+    if kind == "card_reopened":
+        said = (" and said what should change"
+                if merged.get("with_words") else "")
+        return f"you reopened {title or 'a card'}{said}"
     if kind == "card_decision_reopened":
         return f"you reopened a decision on {title or 'a card'}"
     if kind == "card_decisions":
