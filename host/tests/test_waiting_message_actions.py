@@ -64,6 +64,16 @@ def _items(world, sid="s1"):
     return mq.get(sid, {}).get("items", [])
 
 
+async def _until(ready):
+    """Wait for a state, not for a time: the store answers from a thread,
+    and a busy machine is slow to run one."""
+    for _ in range(1000):
+        if ready():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("it never came to that")
+
+
 def _texts(world):
     return [t for _p, t, _n in world.sent]
 
@@ -73,7 +83,7 @@ async def _two_waiting(world, monkeypatch):
     first = _say(world, "first")
     await typing.wait()
     second = _say(world, "second")
-    await asyncio.sleep(0.02)
+    await _until(lambda: len(world.store.steer_queued()) == 2)
     return release, first, second
 
 
@@ -96,7 +106,7 @@ async def test_a_cancelled_waiting_reply_is_never_typed_and_the_next_one_is(
         world, monkeypatch):
     release, first, second = await _two_waiting(world, monkeypatch)
     third = _say(world, "third")
-    await asyncio.sleep(0.02)
+    await _until(lambda: len(_items(world)) == 3)
     item = _items(world)[1]
     assert item["can_cancel"] is True and len(item["message_id"]) == 16
     assert await world.d.cancel_waiting_message(
@@ -183,7 +193,7 @@ async def test_race_cancel_while_it_is_written_down(world, monkeypatch):
 
     monkeypatch.setattr(world.store, "steer_enqueue", slow)
     second = _say(world, "second")
-    await asyncio.sleep(0.05)
+    await _until(lambda: len(world.store.steer_queued()) == 2)
     lane = world.d._steering_lanes()
     (entry,) = lane._queues["sid:s1"]
     assert entry.ready is False
@@ -295,7 +305,7 @@ async def test_a_phones_resend_of_the_same_press_gets_the_same_answer(
             return await world.d.reply_to_session("s1", "from the phone")
 
     one = asyncio.ensure_future(press())
-    await asyncio.sleep(0.02)
+    await _until(lambda: len(_items(world)) == 2)
     await world.d.cancel_waiting_message("s1", _items(world)[1]["message_id"])
     assert await one == (False, steering.STEER_CANCELLED)
     assert await press() == (False, steering.STEER_CANCELLED)
@@ -470,6 +480,7 @@ async def test_an_interrupted_one_is_never_sent_again(relaunched):
 async def test_the_stored_row_keeps_the_door_mark(world, monkeypatch):
     release, first, second = await _two_waiting(world, monkeypatch)
     payloads = [r["payload"] for r in world.store.steer_queued()]
+    assert len(payloads) == 2
     assert all(p["from_door"] is True for p in payloads)
     release.set()
     await asyncio.gather(first, second)
@@ -660,7 +671,7 @@ async def test_dark_armys_own_replies_offer_neither(world, monkeypatch):
     await typing.wait()
     second = asyncio.ensure_future(world.d.reply_to_session("s1", "answer"))
     third = asyncio.ensure_future(world.d.message_card(cid, "lead message"))
-    await asyncio.sleep(0.05)
+    await _until(lambda: len(_items(world)) == 3)
     assert [(i["can_cancel"], i["message_id"]) for i in _items(world)] == [
         (False, "")] * 3
     lanes = world.d._steering_lanes()
@@ -934,7 +945,7 @@ async def test_no_word_past_eighty_no_row_id_and_no_digest_anywhere(
             return await world.d.reply_to_session("s1", words)
 
     second = asyncio.ensure_future(press())
-    await asyncio.sleep(0.02)
+    await _until(lambda: len(world.store.steer_queued()) == 2)
     row_ids = [r["id"] for r in world.store.steer_queued()]
     mq = str(world.d._message_queue_details([{"session_id": "s1"}]))
     ident = _items(world)[1]["message_id"]
