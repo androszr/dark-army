@@ -699,6 +699,14 @@ final class ChatHoldsStillTests: XCTestCase {
         let chat = open()
         chat.above.below = 200
         settle(chat.host, 30)
+        // The reader starts from the newest message. A slow machine may not
+        // have followed the smaller pane yet; scrolled up from there, 200 pt
+        // coming back would rightly leave them short of the end.
+        if !PumpWait.until({ self.gap(chat.scroll) <= Self.resting }) {
+            wheel(chat, -400)
+            settle(chat.host, 20)
+        }
+        atNewest(chat.scroll, "before scrolling up")
         scrollUp(chat, 150)
         XCTAssertNotNil(button(chat))
         let before = gap(chat.scroll)

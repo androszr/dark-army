@@ -912,3 +912,26 @@ async def test_an_unsettled_popup_climbs_to_the_person_with_one_buzz(world):
     world.run_pass(time.time() + 2 * chief.LEAD_ANSWER_SECONDS + 5)
     assert world.route().stage == lr.STAGE_PERSON
     assert world.card() is not None
+
+
+@pytest.mark.parametrize("change", ["another_lead", "taken_back"])
+@pytest.mark.asyncio
+async def test_a_waiting_question_climbs_when_its_card_changes_hands(
+        world, change):
+    """Queued behind a busy Lead, the line leaves with the card: the question
+    goes up at once, not when the Lead's clock runs out."""
+    world.stop()
+    world.run_pass()
+    state, tab = world.d._chief_state(), world.route().tab
+    # As `_lead_route_hand` leaves it while the Lead is busy.
+    state.setdefault("queued", {})[tab] = [
+        {"text": "q", "route": "c1", "card": "c1", "kind": "milestone"}]
+    assert world.route().stage == lr.STAGE_LEAD
+    if change == "another_lead":
+        world.d._permission_give("c1", tab + "-other", "t-other", "Other",
+                                 "handed")
+    else:
+        world.d._permission_take_back("c1", tab)
+    assert not state["queued"].get(tab)
+    assert world.route().stage == lr.STAGE_CHIEF
+    assert world.names("lead_route_climbed")[-1]["why"] == "undelivered"

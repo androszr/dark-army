@@ -21,7 +21,7 @@ from dark_army_menubar.hooks import SHUNT_SCRIPT
 
 FAKE = "MADE-UP-KEY-0123456789"
 STATE = ("api-token", "relay.json", "devices.json", "grok-bot.json",
-         "grok-bot.secrets", "grok-bot-mcp-token")
+         "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env")
 
 
 class Box:

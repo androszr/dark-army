@@ -202,7 +202,28 @@ final class TabsPicturesTests: XCTestCase {
         return furthest
     }
 
+    /// A folding iPhone keeps its tabs in a strip of their own beside the
+    /// page: the list stripes the left edge and never reaches the right one.
+    private func tabsStandBesideThePage() throws -> Bool {
+        let window = try show(Striped(floating: true, glass: false), scheme: .dark)
+        defer { close(window) }
+        wait(1.5)
+        let image = picture(window)
+        let bounds = window.bounds
+        func striped(_ x: CGFloat) -> Bool {
+            let rows = stride(from: bounds.height * 0.25, to: bounds.height * 0.5, by: 1)
+                .map { sample(image, x: x, y: $0).reduce(0, +) }
+            return (rows.max() ?? 0) - (rows.min() ?? 0) > 24
+        }
+        XCTAssertTrue(striped(6), "the list was not drawn")
+        return !striped(bounds.maxX - 7)
+    }
+
     func testTheSolidTabBarHidesTheListUnderIt() throws {
+        if try tabsStandBesideThePage() {
+            throw XCTSkip("this iPhone's tabs stand in a clear strip beside the page: "
+                          + "no list runs under them, so there is no bar to see through")
+        }
         // The pictures' `contrast` run makes every bar solid, so there is no
         // glass to see the stripes through.
         let glassCanShow = Glass.systemHasGlass
