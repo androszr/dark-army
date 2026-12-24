@@ -458,7 +458,7 @@ has been handed work. The ask grants nothing.
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
 | `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
-| `pick` | a pick in the question dialog the card's session is stopped on: `answer_questions` with the dialog's own id (`picks`, 1-based, one list per question) |
+| `pick` | a pick in the pop-up the card's session is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
 | `unqueue` | the board's *take out of the queue*: `unqueue_card`, start queue only (a card not queued, including one waiting in the Review & merge line, is refused); hand-off only |
@@ -525,9 +525,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 
 | Kind | When |
 |---|---|
-| `question` | the card's session is stopped on an `AskUserQuestion` dialog (each new dialog id once); the tab answers with the `pick` action |
-| `decision` | a question parked on the card (`decision_question`, unanswered); the tab answers with `answer` |
-| `waiting` | the card's session waits on a person with neither; the tab answers with `message` |
+| `decision` | a routine question parked on the card (`decision_question`, unanswered); the tab answers with `answer` |
 | `planned` | a coordinated Prep or Backlog card's plan arrived; the tab presses `start` if its hand-off asked for the build |
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
@@ -589,26 +587,183 @@ hand-off, never over a prompt or a question. The transcript tail is read on
 the executor at most every ten seconds per tab. Measured as
 `lead_wait_nudged` (`held`, `minutes`, `nth`).
 
-The text quotes the hand-off the tab took the card on, and tells it to
-answer to its best knowledge and send up only a critical question (money,
-deleting or publishing, changing what the person asked for, or one neither
-the plan nor the code settles) as a closing **Question for the Chief
-Agent:** block — which reaches Bob as a `❓` line, as any delegate's. A
-question so handed is left out of Bob's `⏳ NEEDS YOU` lines; he gets one
-ordinary `⇢` line (`chief.coordination_line`) instead. A tab that is gone
-hands nothing, and the question stays a `⏳` for Bob. A coordinating tab is
-not free for Bob's untargeted hand-offs (`_delegate_free`) only while a card
-needs it now (`_coordination_holds`: unknown to the board, an unanswered
-question, or its session waiting on the person); a quiet card crosses a fresh
-start with the Lead's note. The routing runs only while Bob
-is alive, inside the briefing pass: it is part of the daemon's seventh place
-of acting, not an eighth. **`pick`** chooses in the card session's dialog
-through `answer_questions`, which re-reads the dialog at the instant of the
-act; `picks` is one list of 1-based option numbers per question. Measured as
+The text quotes the hand-off the tab took the card on. A card's question is
+in it only when marked routine (*A card's question goes to its Lead first*);
+every other one is the person's and stays a `⏳` for Bob to tell them. A
+marked one that turns out critical goes up as a closing **Question for the
+Chief Agent:** block, which reaches Bob as a `❓` line. A question so handed
+is left out of Bob's `⏳ NEEDS YOU` lines; he gets one ordinary `⇢` line
+(`chief.coordination_line`) instead. A tab that is gone hands nothing. A
+coordinating tab is not free for Bob's untargeted hand-offs
+(`_delegate_free`) only while a card needs it now (`_coordination_holds`: a
+question routed to it, a card unknown to the board, an unanswered question, or
+its session waiting on the person); a quiet card crosses a fresh start with
+the Lead's note. The routing runs only while Bob is alive, inside the briefing
+pass: it is part of the daemon's seventh place of acting, not an eighth.
+Measured as
 `lead_coordination_routed` (`kind`).
 
 Every other channel verb is pre-approved for him and re-checks its caller as
 Lead Agents' verbs do: `_is_mission_session` counts his tab.
+
+## A card's question goes to its Lead first
+
+**Only a question its agent marked routine**: cheap to change later, no money,
+nothing deleted or published, no security, secret or permission; when in doubt
+the agent leaves the mark off. Two shapes carry the mark. A parked question:
+`dark_army_needs_decision` with `mark: "routine"`, stored as
+`cards.decision_mark`, naming the question's own words and counted only while
+the session that parked it holds the card (`board_queue.decision_marked`). A
+pop-up: `AskUserQuestion` with the header `Routine` (any case) on **every**
+question (`lead_route.dialog_routine`): its id known, nothing cut at a cap,
+fewer than `MAX_QUESTIONS` questions, and the word screen passing every
+question, option and description. Every other question is the person's: an
+unmarked or half-marked pop-up, a plain stop, a report that ends on a
+question, a permission prompt, an unknown mark, Codex and Grok.
+
+**A second guard.** `lead_route.screen_text` reads a marked question's words:
+money, deleting, publishing or security (or a text at the board's cap) keeps it
+the person's. It only ever sends more to them.
+
+`_lead_route_open` (a parked question, from `flag_decision_by_session` before
+the push) and `_lead_route_open_dialog` (a pop-up, at its `PreToolUse`, before
+the state turns `waiting`) answer False on any doubt: an In progress card, not
+a goal, linked to the session; a turn the person did not start
+(`state["turn_by"]`, `docs/session-state-contract.md`); no permission prompt;
+no limit card; no other unmarked question on any card of the session; the
+Chief Agent alive and the briefer running. While open, the row carries
+`with_who` (the Lead's name, then `Chief`), buckets as `sleeping` unless
+working, nothing turns red or buzzes and `decision_due` is false. A pop-up's
+idle reminder, companion permission event and a helper's tool call move
+nothing; it closes when the session is working again, a new pop-up replaces
+it, and one that times out is the person's at once. A parked question's own
+stop stays quiet (`_lead_route_stop`) only when its closing words pass the
+screen and ask nothing else.
+
+**Which Lead.** The card's coordinator if its tab is alive, else the Lead that
+last answered this card in the same conversation, else a free Lead
+(`_delegate_pick`), else the shortest line. The words are
+`chief.coordination_text(..., routed=True)` (`own=False` tells a Lead that does
+not coordinate the card to read the card and its plan first), queued with
+`_delegate_queue(route=card_id)`: **no tab is ever cleared for a question**, the
+line is tied, and it is never written to `chief-lines.json`. `_coordinates`
+counts a routed tab, so no unnamed hand-off takes it meanwhile.
+
+### What a Lead may press
+
+One function, `_lead_may_deliver`, judges every `pick`, `answer` and `message`
+(refusal `PERSONS_ONLY_REFUSAL`), for a routed turn and a coordinator alike. A
+permission prompt refuses all of them.
+
+| Act | Allowed only when |
+|---|---|
+| `pick`, the Lead's choice | the open pop-up is routine and is the one read at the press |
+| `answer`, the Lead's words | the parked question is marked routine, its words are the ones read at the press, and the agent has asked nothing since (`asked_since`) |
+| any of the three with `persons_word` and `question` | the person's own answer: `question` (12 characters or more, spaces collapsed) is found in what the agent asks **now**: the pop-up, the parked question or the standing stop's closing words. It may answer an unmarked question |
+| `message`, a fact | the agent is working or thinking and its turn has not ended parked (`_turn_parked_over`) |
+| `message`, work for a stopped agent | `lead_route.question_open` finds nothing open |
+
+A quote answers a pop-up of several questions only when `question` holds every
+one of them, and a quote with a control character is refused. `pick` and
+`answer` in the Lead's own words are refused while the turn is the person's
+(`turn_by == "person"`), and no coordinator is handed the question then.
+
+The first, second and fourth are also refused when the row is red or a route of
+the session reached the person; every row but the quote is refused when **any**
+card of the session holds a pending question that is not marked routine, and
+when a new turn started since the press.
+
+**Work for a stopped agent** is refused on: a prompt, pop-up or parked
+question; a closing message that cannot be read, was cut or is not the
+standing stop's (`session_stats.standing_closing`); a `bob-tldr` or
+`bob-actions` marker; a question anywhere in it; a last 900 characters that
+speak of a decision, choice, permission or being held, or trip the word
+screen, unless it is a finished report; a usage limit or service error; and an
+earlier question still open (`state["open_ask"]`: set by a stop that asks, or
+a pop-up the turn ended over, cleared only by the person's own turn, Dark
+Army's launch or their answer handed on; unknown counts as open).
+
+**The words Dark Army types** are its own first: *A note from <Lead>, not an
+answer…* before a fact, *Work from <Lead>, not an answer…* before work, *The
+person's answer, handed on by <Lead>:* and only the quote for theirs, *Answer
+from <Lead>, not from the person:* before a Lead's answer on the card. A
+Lead's answer is pushed as Dark Army's (`kind="fleet"`), never as the user's,
+and the next run's brief does not call it the person's. A handed-on quote, the picks and the Lead's name go on the card's thread.
+
+**Judged again as it is typed.** The act carries a `lead` record (the Lead,
+the row, the pop-up's id, the question's stamp, the turn stamp) in the
+steering payload. `_message_card_now`, `_answer_questions_now` and
+`_lead_answer_now` (which writes the card's answer inside the lane) judge it
+again in the lane and once more just before the keys. Changed means dropped:
+never held, never typed later, the Lead told, `lead_words_dropped` counted.
+Words already on the input line are cleared when no dialog owns it; otherwise
+the Lead is told *typed but not sent*. A
+saved message replays with its record; one that cannot be read is dropped. A
+Lead's act takes down only a red row raised for that same question. The
+person's own presses and typing carry no record and are untouched.
+
+**Narrow.** The delegation carries `route`; `_handoff_scope` is that card's id
+unless the tab already coordinates the card. Such a turn may `pick`, `answer`
+or `message` on that card and nothing else (`ROUTE_ONLY_REFUSAL`, ahead of
+`DIRECT_ACTIONS`), holds no card right of its own (`_live_record` reads it as
+none), and does not become the coordinator. A marked question that turns out
+to spend, delete, publish, change what was asked or not be settled by the plan
+or the code goes up.
+
+| Event | Next |
+|---|---|
+| The Lead's `pick` or `answer` succeeds | closed |
+| The Lead's `message` succeeds and the question stays open | `chief` after `UNMOVED_SECONDS` (60) |
+| The Lead's turn ends on a **Question for the Chief Agent:** block | `person`, linked to the queue item |
+| It ends on neither, or a later turn replaced its answer | `chief` |
+| No Lead open, line full, tab gone or cleared, delivery refused | `chief` |
+| `chief.LEAD_ANSWER_SECONDS` (600) pass | `chief`; an untyped line is withdrawn |
+| The fifth route in an hour on one card session | opens at `chief` |
+| The Chief Agent files it (`dark_army_queue_ask` with `card_id`) | `person`, linked to his item |
+| `chief.CHIEF_ANSWER_SECONDS` (600) pass | `person` |
+| He has been gone 30 s, at any stage | `person` |
+| Not handed over after 20 s, or 60 s past its clock (the tick) | `person` |
+
+At `chief` he gets one `⏳ NEEDS AN ANSWER` line (`chief.route_climb_line`),
+sent again if his session changes; he hands it to a Lead with
+`dark_army_delegate` or files it with `card_id`. An answer that arrives late
+lands only while the Lead rule above still allows it; once the question is the
+person's, only his own answer lands.
+
+**The person, and an error.** His own turn, or a reply from Dark Army's reply
+box (`note_person_reply`), moves every quiet question of the session to him.
+The reply is noted in the steering lane once it arrived (`_steer_persons_words`):
+one sent again or typed after a restart counts, one cancelled while it waited
+does not. A
+line Dark Army types itself (limit resume, goal wake, hand-off ask, a Lead's
+message) is stamped where it is typed, so the turn it starts is `own` and
+clears nothing; the stamp lapses `OWN_AFTER_STOP_SECONDS` after the running
+turn ends, since a line taken mid-turn fires no hook. The person's own
+words (a card message, a decision's answer, the reply box, Enter in a hosted
+terminal) drop that stamp and a Lead's credit first (`_lead_person_words`), so
+their turn is never read as a Lead's. The person's queued
+answer waiting for a Lead is never withdrawn by a climb or a close, and a
+restart turns it into a *not delivered* note to the Chief Agent. A `StopFailure` or a limit card moves the routes to
+him too: an errored agent never reads *with* anybody.
+
+**One item, one red row, one buzz.** Reaching the person raises the card
+through `_raise_card` with `climbed: True` in the same step that queued the
+item (`alerts._kind` reads it as a question, so the phone is not withheld as
+finished); the queue item sends nothing. A session still working gets the buzz
+with its card at the next stop. Answering or dismissing either the item or the
+row closes the route and removes the other; a Lead's item answered goes back to
+that Lead on a fresh clock, unless the row is also red for something else
+(`person_only`, or the agent asked since); the Lead's hand-over stays bound to
+that one card either way. A dismissed item is not filed again from the card. A route that reached the person is left out of his
+`⏳ NEEDS YOU` lines. The card's link ending closes the route (a card still in
+work raises it first).
+
+**The tick and a restart.** `_lead_route_tick`, on `_snapshot_refresher`'s own
+tick and apart from the briefing, raises what was never handed over or ran past
+its clock, and any session whose saved `with_who` has no record. It raises a
+card and types nothing: every line leaves in the briefing pass, the seventh
+acting place. Measured as `lead_route_opened`, `lead_route_climbed` and
+`lead_route_closed`.
 
 ## A new job starts afresh
 
@@ -695,6 +850,7 @@ never wakes itself.
 | ↩ | a delegate's answer, or the person's own answer already delivered |
 | ❓ | a delegate's question for the person |
 | ⇢ | a coordinated card's milestone handed to its Lead Agents tab |
+| ⏳ NEEDS AN ANSWER | a routed question no Lead settled, his to settle |
 | ⏏ | a card run holds a run place with no work (`Held run places`) |
 | ⧗ | a message for a Lead has waited more than five minutes, and why (`Held lines say why`) |
 | ⏸ | a Lead Agents tab idles while Prep ideas wait unplanned (`Idle Leads`) |
@@ -946,6 +1102,9 @@ that keeps your terminals alive stay the person's.
 
 ## Only Bob asks the person
 
+A card agent's question reaches him only through *A card's question goes to
+its Lead first*, above.
+
 Lead Agents, Support Agents and their helpers never interview the person
 (`docs/mission-control-brief.md`, *You never ask the person*): a decision
 they need ends their report on `chief.ASK_MARKER` (**Question for the Chief Agent:**).
@@ -1178,8 +1337,9 @@ the same session replaces its entry, keeping its id and age), at most
 `chief.MAX_OPEN_ASKS` (40): past it the oldest leaves with one line to him and
 a `queue_item_withdrawn` (`overflow`), never silently.
 `card`: a card waiting on a decision (`decision_question`, no answer, not
-Done) that no Lead Agents tab coordinates (that tab is answering it,
-`_coordination_pass`); derived from the board by `_queue_cards_sweep` every
+Done), except while its route is with a Lead or the Chief Agent, or a linked
+item is open; a coordinated card with no route is left to its tab only for
+`LEAD_ANSWER_SECONDS`; derived from the board by `_queue_cards_sweep` every
 pass, whether or not he is open, and never written to the file.
 
 **An option keeps its words** (`chief.OPTION_CHARS` = 400, name and

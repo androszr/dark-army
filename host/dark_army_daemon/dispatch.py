@@ -1657,12 +1657,13 @@ def reopened_block(records) -> str:
 
 
 #: The head of `decision_block`, so a test and a reader can find it.
-DECISION_BLOCK_HEAD = ("\n\nThe person answered the question this card's "
-                       "last run asked:\n")
+DECISION_BLOCK_HEAD = ("\n\nThe question this card's last run asked has "
+                       "an answer:\n")
 
 
 def decision_block(card: dict) -> str:
-    """The question this card's last run parked and the person's answer, as a
+    """The question this card's last run parked and its answer (the person's,
+    or a Lead's, which says so itself), as a
     block for the end of a Start prompt, or `""` unless both are non-blank
     (an undecided card's argv is byte-identical to before).
 
@@ -1709,7 +1710,8 @@ def door_block(rubric: dict) -> str:
             "from what you actually built: `Door: one-way|two-way — why` and "
             "`Cleanup: none|done|needed — what to delete`. If you reach a "
             "one-way choice the plan does not settle, call "
-            "dark_army_needs_decision and stop. When Cleanup is needed, file "
+            "dark_army_needs_decision (no mark: it is the person's) and stop. "
+            "When Cleanup is needed, file "
             "one card with dark_army_add_card titled `Cleanup: <what to "
             "delete>` whose notes start with `Ready when: <a date YYYY-MM-DD, "
             "or a command in backticks and what it should print>`.")
