@@ -45,6 +45,7 @@ enum PanelVia: String {
     case back = "back"
     case `return` = "return"
     case launch = "launch"
+    case menu = "menu"
 }
 
 enum WindowShownHow: String {
@@ -276,7 +277,7 @@ enum PanelUsageRules {
         case .up, .down, .left, .right: return nil
         case .nextTab: return "next_tab"
         case .prevTab: return "prev_tab"
-        case .back: return "back"
+        case .back, .leavePlace: return "back"
         case .open: return "open"
         case .jump: return "jump"
         case .dismiss: return "dismiss"
@@ -288,17 +289,12 @@ enum PanelUsageRules {
         case .toggleKeys: return "toggle_keys"
         case .endEditing: return "end_editing"
         case .deselect: return "deselect"
-        case .leaveHistory: return "leave_history"
+        case .closeList: return "close_list"
         case .closeReport: return "close_report"
-        case .leaveReports: return "leave_reports"
-        case .leaveAutopilot: return "leave_autopilot"
-        case .leaveScouting: return "leave_scouting"
-        case .closeTerminals: return "close_terminals"
         case .showSummary: return "show_summary"
         case .showCard: return "show_card"
         case .showTerminal: return "show_terminal"
-        case .openPalette: return "open_palette"
-        case .toggleFleetRail: return "toggle_fleet_rail"
+        case .window(let command): return WindowCommands.row(command)?.analytics
         }
     }
 

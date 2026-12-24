@@ -27,7 +27,7 @@ USAGE_EVENTS = (
     "comm_message_sent", "comm_stop_pressed", "comm_link_lost_shown",
     "comm_newest_pressed", "new_terminal_opened",
     "comm_completion_used", "comm_copy_pressed", "comm_selection_copied",
-    "comm_picture_opened",
+    "comm_picture_opened", "panel_banner_pressed",
     "comm_banner_opened",
     "markdown_block_shown",
     "board_filter_changed",
@@ -125,6 +125,7 @@ VALID = {
     "page_emails_copied": {"place": "instructions", "count": 3},
     "panel_undo_pressed": {"action": "answer"},
     "new_terminal_opened": {"place": "top_bar"},
+    "panel_banner_pressed": {"banner": "not_answering", "verb": "fix"},
 }
 
 FORGED = {"project": "dark-army", "title": "fix login", "root": "/Users/x/repo"}

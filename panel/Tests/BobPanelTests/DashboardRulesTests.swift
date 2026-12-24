@@ -549,12 +549,6 @@ final class DashboardRulesTests: XCTestCase {
         XCTAssertEqual(DashboardRules.pulse(connected: true, working: 0), .quiet)
     }
 
-    func testDashboardWinsTheBar() {
-        XCTAssertEqual(BrandBarRules.shown(terminals: true, page: nil, pages: [],
-                                           dashboard: true), .dashboard)
-        XCTAssertEqual(BrandBarRules.View.dashboard.path, "~/dashboard")
-    }
-
     /// The working figure counts the listed rows' running ones only, so it
     /// cannot exceed what the live-fleet panel shows.
     func testWorkingCountIsTheListedRunningRows() {

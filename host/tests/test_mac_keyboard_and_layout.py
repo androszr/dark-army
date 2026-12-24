@@ -71,17 +71,26 @@ HARNESS = r'''
 func show(_ e: [CommandPalette.Entry]) -> String {
     e.map { "\($0.group.rawValue)|\($0.title)|\($0.shortcut)|\($0.action)" }.joined(separator: ";")
 }
-func chord(_ code: UInt16, _ cmd: Bool, _ opt: Bool, _ ctl: Bool = false, _ sh: Bool = false) -> String {
-    TriageKeys.windowChord(keyCode: code, command: cmd, option: opt, control: ctl, shift: sh)
+func chord(_ code: UInt16, _ typed: String, cmd: Bool = false, opt: Bool = false,
+           ctl: Bool = false, sh: Bool = false, terminal: Bool = false) -> String {
+    WindowCommands.command(keyCode: code, characters: typed, command: cmd, option: opt,
+                           control: ctl, shift: sh, terminal: terminal)
         .map { "\($0)" } ?? "none"
 }
-print("CHORD_K=" + chord(40, true, false))
-print("CHORD_J=" + chord(38, true, false))
-print("CHORD_OPT_K=" + chord(40, true, true))
-print("CHORD_0=" + chord(29, true, true))
-print("CHORD_CMD_0=" + chord(29, true, false))
-print("CHORD_SHIFT_0=" + chord(29, true, true, false, true))
-print("CHORD_PLAIN_K=" + chord(40, false, false))
+print("CHORD_K=" + chord(40, "k", cmd: true))
+print("CHORD_J=" + chord(38, "j", cmd: true))
+print("CHORD_0=" + chord(29, "0", cmd: true, opt: true))
+print("CHORD_CMD_0=" + chord(29, "0", cmd: true))
+print("CHORD_SIDEBAR=" + chord(1, "s", cmd: true, ctl: true))
+print("CHORD_PLAIN_K=" + chord(40, "k"))
+let digits: [UInt16] = [18, 19, 20, 21, 23, 22, 26]
+print("PLACES=" + digits.enumerated().map { chord($1, "\($0 + 1)", cmd: true) }.joined(separator: ","))
+print("PROJECT_1=" + chord(18, "1", ctl: true))
+print("TAB=" + chord(48, "\t", ctl: true) + "," + chord(48, "\t", ctl: true, sh: true))
+print("TERM_K=" + chord(40, "k", cmd: true, terminal: true))
+print("TERM_0=" + chord(29, "0", cmd: true, opt: true, terminal: true))
+print("TERM_CTL_1=" + chord(18, "1", ctl: true, terminal: true))
+print("TERM_TAB=" + chord(48, "\t", ctl: true, terminal: true))
 for g in TriageLegend.groups {
     print("GROUP=" + g.title + "|" + g.keys.map { "\($0.glyph) \($0.word)" }.joined(separator: ","))
 }
@@ -114,8 +123,11 @@ def probe(tmp_path_factory) -> dict[str, str | list[str]]:
     verbs = _block(_read(VERBS), "enum Verbs {")
     keys = _read(TRIAGE_KEYS).replace("import Foundation", "")
     palette = _read(PALETTE).replace("import Foundation", "")
+    place = _read(PANEL / "WindowPlace.swift").replace("import Foundation", "")
+    commands = _read(PANEL / "WindowCommands.swift").replace("import Foundation", "")
     source = folder / "PaletteProbe.swift"
-    source.write_text("\n".join(["import Foundation", intent, verbs, keys, palette, HARNESS]))
+    source.write_text("\n".join(["import Foundation", intent, verbs, place, commands, keys,
+                                   palette, HARNESS]))
     executable = folder / "PaletteProbe"
     swift_build.build([], name=executable.name, harness=source.read_text(encoding="utf-8"),
                       harness_name=source.name, timeout=300, missing="skip",
@@ -132,62 +144,54 @@ def probe(tmp_path_factory) -> dict[str, str | list[str]]:
     return out
 
 
-# --- ⌘K, never ⌘J -------------------------------------------------------------
+# --- the window's one key table -------------------------------------------------
 
 
-def test_command_k_opens_the_palette_and_command_j_is_bound_to_nothing(probe):
-    assert probe["CHORD_K"] == "openPalette"
-    assert probe["CHORD_J"] == "none", "⌘J is the jump list's own card"
-    assert probe["CHORD_OPT_K"] == "none"
+def test_each_window_chord_resolves_to_its_command(probe):
+    assert probe["CHORD_K"] == "find"
+    assert probe["CHORD_J"] == "nextWaiting"
+    assert probe["CHORD_0"] == "column"
+    assert probe["CHORD_CMD_0"] == "actualSize"
+    assert probe["CHORD_SIDEBAR"] == "sidebar"
     assert probe["CHORD_PLAIN_K"] == "none"
-    keys = _code(_read(TRIAGE_KEYS))
-    assert "keyCode: 40, option: false, intent: .openPalette" in keys
-    assert "keyCode: 38" not in keys
-    # Nothing in the panel binds ⌘J by a SwiftUI shortcut either.
-    for path in PANEL.glob("*.swift"):
-        code = _code(path.read_text())
-        assert not re.search(r'keyboardShortcut\("j"', code), path.name
-        assert not re.search(r'keyEquivalent:\s*"j"', code), path.name
+    assert probe["PLACES"].count("go(") == 7
+    assert probe["PROJECT_1"] == "project(1)"
+    assert probe["TAB"] == "nextView,previousView"
 
 
-def test_option_command_zero_hides_the_rail_and_only_that_chord(probe):
-    assert probe["CHORD_0"] == "toggleFleetRail"
-    assert probe["CHORD_CMD_0"] == "none", "⌘0 alone is not the rail's"
-    assert probe["CHORD_SHIFT_0"] == "none"
-    intents = _code(_block(_read(TRIAGE), "enum TriageIntent: Equatable {"))
-    assert "case openPalette, toggleFleetRail" in intents
+def test_a_focused_terminal_hands_the_window_its_command_keys_only(probe):
+    assert probe["TERM_K"] == "find"
+    assert probe["TERM_0"] == "column"
+    assert probe["TERM_CTL_1"] == "none", "⌃ digits stay the terminal's"
+    assert probe["TERM_TAB"] == "none"
+    code = _code(_read(TERMINAL_KEYS))
+    assert "return .type([0x0c])" not in code
+    assert code.count("WindowCommands.command(") == 1
 
 
-def test_the_monitor_reads_the_window_chords_once_below_the_terminal_branch():
+def test_the_monitor_reads_the_window_keys_once_below_the_terminal_branch():
     code = _code(_read(MONITOR))
-    assert code.count("TriageKeys.windowChord(") == 1
-    chord = code.index("TriageKeys.windowChord(")
-    # Below the hosted terminal (which keeps ⌘K as its clear), above the
-    # switcher guard and Escape and the caret guards.
+    assert code.count("WindowCommands.command(") == 1
+    chord = code.index("WindowCommands.command(")
     assert code.index("TerminalFocus.holdsCaret(") < chord
     assert chord < code.index("if self.keys.controlFocused { return event }")
     assert chord < code.index("RailLayout.escapeRung(")
     assert chord < code.index("guard !self.keys.editing else { return event }")
-    # The palette steers its own list above the sheet guard.
+    # Find steers its own list above the sheet guard.
     palette = code.index("CommandPalette.key(for: event.keyCode)")
     assert palette < code.index("if event.window?.isSheet == true || self.panel?.attachedSheet != nil")
 
 
-def test_a_focused_terminal_keeps_command_k_and_hands_back_option_command_zero():
-    code = _code(_read(TERMINAL_KEYS))
-    assert 'case "k": return .type([0x0c])' in code
-    assert code.count("TriageKeys.windowChord(") == 1
-    option_block = code[code.index("if option {"):]
-    assert "TriageKeys.windowChord(" in option_block[:option_block.index('if letter == "o"')]
-
-
-def test_the_view_opens_the_palette_and_toggles_the_rail_on_the_intents():
+def test_the_view_performs_the_window_commands():
     view = _code(_read(PANEL_VIEW))
     handler = _block(view, "private func handle(_ intent: TriageIntent) {")
-    assert "case .openPalette:" in handler and "paletteShown = true" in handler
-    assert "case .toggleFleetRail:" in handler
-    assert "setRailHidden(!railHidden)" in handler
-    assert ".sheet(isPresented: $paletteShown, onDismiss: runPalettePending)" in view
+    assert "case .window(let command):" in handler and "perform(command)" in handler
+    perform = _block(view, "private func perform(_ command: WindowCommand) {")
+    assert "case .find:" in perform and "openFind()" in perform
+    assert "nav.toggleColumn(overlay: bands.overlayColumn)" in perform
+    assert "nav.toggleSidebar()" in perform
+    assert ".overlay(alignment: .top) { findPanel }" in view
+    assert ".sheet(isPresented: $paletteShown" not in view
 
 
 # --- the palette is a door onto existing verbs ------------------------------
@@ -201,14 +205,14 @@ def test_the_palette_lists_every_kind_with_the_verbs_own_shortcut(probe):
     stop = next(e for e in entries if e.startswith("Selected agent|Stop|"))
     assert stop.split("|")[2] == "S" and stop.endswith(".stop)")
     assert any(e.startswith("Selected agent|Show summary|⌥⌘1|") for e in entries)
-    assert any(e.startswith("Views|Dashboard||") for e in entries)
+    assert any(e.startswith("Views|Dashboard|⌘1|") for e in entries)
     assert not any(e.startswith(("Views|Inbox|", "Views|Agents|", "Views|Map|")) for e in entries)
-    assert any(e.startswith("Views|Terminals||") for e in entries)
-    assert any(e.startswith("Window|Hide or show the fleet rail|⌥⌘0|") for e in entries)
-    assert any(e.startswith("Window|Keyboard shortcuts|?|") for e in entries)
-    assert any(e.startswith("Projects|Show dark-army|⌘1|") for e in entries)
+    assert any(e.startswith("Views|Terminals|⌘3|") for e in entries)
+    assert any(e.startswith("Window|Chief Agent Column|⌥⌘0|") for e in entries)
+    assert any(e.startswith("Window|Keyboard Shortcuts|⌘/|") for e in entries)
+    assert any(e.startswith("Projects|Show dark-army|⌃1|") for e in entries)
     assert any(e.startswith("Projects|Show fit-app||") for e in entries)
-    assert any(e.startswith("Projects|More projects…|⌘P|") for e in entries)
+    assert any(e.startswith("Projects|More projects…|⇧⌘O|") for e in entries)
     assert any(e.startswith("Agents|elliot||agent(") for e in entries)
     assert any(e.startswith("Cards|Fix the rail||card(") for e in entries)
     assert any(e.startswith("Settings|Settings › Board|⌘, ⌘2|") for e in entries)
@@ -238,7 +242,7 @@ def test_the_palette_steers_by_four_keys_and_the_cursor_wraps(probe):
 def test_the_palette_performs_only_verbs_the_panel_already_has():
     view = _code(_read(PANEL_VIEW))
     run = _block(view, "private func runPalettePending() {")
-    for verb in ("handle(intent)", "showBoard()", "toggleTerminals()", "openTopWaiting()",
+    for verb in ("handle(intent)", "goPlace(place, via: .palette)", "openTopWaiting()",
                  "openPage(next)", "show(row)", "board.openEditor(card, client: client)",
                  "board.soloProjectFilter(name)", "board.clearProjectFilter()",
                  "ProjectRailRules.requestPicker()", ".panelOpenSettings"):
@@ -247,7 +251,7 @@ def test_the_palette_performs_only_verbs_the_panel_already_has():
     assert "import SwiftUI" not in palette and "import AppKit" not in palette
     # The words come from the key tables, not a second copy.
     assert "TriageKeys.table" in palette and "TriageKeys.detailChords" in palette
-    assert "TriageKeys.windowChords" in palette
+    assert "WindowCommands.glyph" in palette and "WindowPlace.views" in palette
     main = _code(_block(_read(MAIN), "private func installSettingsObserver() {"))
     assert "SettingsSectionID.init(rawValue:)" in main
     assert "self.settingsWindow?.state.section = section" in main
@@ -256,7 +260,7 @@ def test_the_palette_performs_only_verbs_the_panel_already_has():
 def test_the_palette_draws_an_empty_state_and_keycaps():
     view = _code(_read(PALETTE_VIEW))
     body = _block(view, "struct CommandPaletteView: View {")
-    assert "Blankslate(mark: .symbol(" in body
+    assert "LookEmptyPage(" in body
     assert "KeyCaps(shortcut: entry.shortcut)" in body
     assert ".quietHover()" in body
 
@@ -264,29 +268,31 @@ def test_the_palette_draws_an_empty_state_and_keycaps():
 # --- the grouped shortcut sheet ----------------------------------------------
 
 
-def test_the_sheet_has_four_groups_naming_every_table_key_once(probe):
+def test_the_sheet_has_six_groups_from_the_one_table(probe):
     groups = probe["GROUP"]
     titles = [g.split("|", 1)[0] for g in groups]
-    assert titles == ["Navigation", "Agent", "Board", "Window"]
+    assert titles == ["Places", "Projects", "Agents", "Going", "Window",
+                      "On the selected agent"]
     named = [k for g in groups for k in g.split("|", 1)[1].split(",")]
     for row in probe["ROW"]:
         assert named.count(row) == 1, row
     by_title = {g.split("|", 1)[0]: g.split("|", 1)[1] for g in groups}
-    assert "↑↓ select" in by_title["Navigation"] and "/ filter" in by_title["Navigation"]
-    assert "S stop" in by_title["Agent"] and "⌥⌘1 summary" in by_title["Agent"]
-    assert "⌘P more projects" in by_title["Board"]
-    assert "⌘K commands" in by_title["Window"] and "⌥⌘0 fleet rail" in by_title["Window"]
-    assert "? keys" in by_title["Window"]
+    assert "⌘1 Dashboard" in by_title["Places"]
+    assert "⌃1–⌃9 One project" in by_title["Projects"]
+    assert "⌘K Find Anything…" in by_title["Going"]
+    assert "⌥⌘0 Chief Agent Column" in by_title["Window"]
+    assert "S stop" in by_title["On the selected agent"]
+    assert "⌥⌘1 summary" in by_title["On the selected agent"]
 
 
-def test_the_question_mark_opens_a_sheet_not_a_line_under_the_bar():
+def test_the_shortcut_key_opens_a_sheet():
     view = _code(_read(PANEL_VIEW))
     assert "Text(TriageLegend.line)" not in view, "the one-line legend is replaced"
     assert ".sheet(isPresented: $keysLegendShown)" in view
     assert "ShortcutSheet(close: { keysLegendShown = false })" in view
     sheet = _code(_block(_read(PALETTE_VIEW), "struct ShortcutSheet: View {"))
     assert "static let type: CGFloat = 12" in sheet
-    assert "ForEach(TriageLegend.groups" in sheet
+    assert "ForEach(TriageLegend.matching(query)" in sheet
     assert "KeyCaps(shortcut: key.glyph, size: Self.type)" in sheet
     assert ".keyboardShortcut(.cancelAction)" in sheet
 
@@ -294,11 +300,13 @@ def test_the_question_mark_opens_a_sheet_not_a_line_under_the_bar():
 # --- the fleet rail: dragged, kept, hidden -----------------------------------
 
 
-def test_the_rail_is_dragged_between_360_and_640():
+def test_the_column_is_dragged_between_300_and_560():
     layout = _code(_read(RAIL_LAYOUT))
-    assert "static let min: CGFloat = 360" in layout
-    assert "static let max: CGFloat = 640" in layout
-    assert "static let standard: CGFloat = 400" in layout
+    for name in ("columnMin", "columnMax", "column"):
+        assert f"WindowLayout.{name}" in layout
+    places = _code(_read(PANEL / "WindowPlace.swift"))
+    for value in ("300", "560", "340"):
+        assert value in places
     assert "Swift.min(Swift.max(width.rounded(), min), max)" in layout
     assert "clamped(start - translation)" in layout
     divider = _block(layout, "struct FleetRailDivider: View {")
@@ -306,9 +314,9 @@ def test_the_rail_is_dragged_between_360_and_640():
     assert "commit(width)" in _block(divider, ".onEnded {")
     view = _code(_read(PANEL_VIEW))
     assert "@State private var railWidth: CGFloat = FleetRailLayout.stored()" in view
-    assert ".frame(width: railWidth)" in view
-    assert ".frame(width: PanelMetrics.width)" not in view
-    assert "PanelPlacement.saveFleetRailWidth($0)" in view
+    scaffold = _code(_read(PANEL / "WindowScaffold.swift"))
+    assert ".frame(width: columnWidth)" in scaffold
+    assert "PanelPlacement.saveFleetRailWidth($0)" in scaffold
     assert "@Environment(\\.fleetRailWidth)" in _read(MAP)
 
 
@@ -320,7 +328,7 @@ def test_the_width_key_is_new_and_defaults_on_read():
     # Absent, a boolean, non-finite or out of bounds reads as nil — the default.
     assert "return nil" in read
     assert "CFBooleanGetTypeID()" in read
-    assert "value >= FleetRailLayout.min" in read and "value <= FleetRailLayout.max" in read
+    assert "value >= FleetRailLayout.min" in read and "value <= FleetRailLayout.oldMax" in read
     layout = _code(_read(RAIL_LAYOUT))
     assert "PanelPlacement.fleetRailWidth() ?? standard" in layout
     hidden = _block(placement, "static func fleetRailHidden() -> Bool {")
@@ -331,22 +339,17 @@ def test_the_width_key_is_new_and_defaults_on_read():
     assert "body.removeValue(forKey: fleetRailWidthKey)" in save
 
 
-def test_a_bar_button_and_option_command_zero_hide_the_rail():
-    bar = _code(_read(BRAND_BAR))
-    assert "var onRail: (() -> Void)? = nil" in bar
-    button = bar[bar.index("if let onRail {"):bar.index("if let onKeys {")]
-    assert '.help(FleetRailLayout.tooltip(hidden: railHidden))' in button
-    assert ".clickable()" in button
-    assert '.accessibilityLabel("Fleet rail")' in button
-    layout = _read(RAIL_LAYOUT)
-    assert '" — ⌥⌘0"' in layout
+def test_the_toolbar_button_and_option_command_zero_work_the_column():
+    toolbar = _code(_read(PANEL / "WindowToolbar.swift"))
+    assert "onColumn" in toolbar
+    assert '" — ⌥⌘0"' in _read(RAIL_LAYOUT)
     view = _code(_read(PANEL_VIEW))
-    assert "onRail: { setRailHidden(!railHidden) }" in view
-    assert "if !railHidden {" in view
-    assert "PanelPlacement.saveFleetRailHidden(hidden)" in view
+    assert "onColumn: { perform(.column) }" in view
+    nav = _code(_read(PANEL / "WindowNav.swift"))
+    assert "PanelPlacement.saveChiefColumnState(column)" in nav
 
 
 def test_the_contract_restates_the_pass():
     contract = _read(CONTRACT)
-    for phrase in ("⌘K", "⌥⌘0", "fleet_rail_width", "360", "640", "Never ⌘J"):
+    for phrase in ("⌘K", "⌘J", "⌥⌘0", "fleet_rail_width", "300 and 560"):
         assert phrase in contract, phrase

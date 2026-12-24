@@ -9,7 +9,7 @@ enum DashboardDense {
     // MARK: - the fold (1440×900, the Chief's column at its default)
 
     static let stripHeight: CGFloat = 56
-    static let mapMinWidth: CGFloat = 420
+    static let mapMinWidth: CGFloat = 400
     static let stackWidth: CGFloat = 408
     /// The least the machine and using-this-Mac boxes are drawn at.
     static let boxMinWidth: CGFloat = 240
@@ -69,20 +69,26 @@ enum DashboardDense {
             gauges.first { $0.label == label }?.value ?? "—"
         }
         let cpuHot = gauges.first { $0.label == "cpu" }?.hot ?? false
-        let needs = waiting > 0 ? "› Answer"
-            : elsewhere > 0 ? "+\(elsewhere) elsewhere" : "nothing waiting"
+        // The figure is the whole count, the one the toolbar says; the line
+        // says how much of it is outside the projects shown.
+        let needs = elsewhere > 0 ? "\(elsewhere) elsewhere"
+            : waiting > 0 ? "› Answer" : "nothing waiting"
         // The figure is one day's (or the live sessions'), never the
         // sparkline's total. While today's records are unread, or nothing is
         // composed yet, the tile says so instead.
         let spendLine = spend.line == "still counting" ? spend.line
             : spend.empty ? "not measured yet" : spend.live ? "live only"
             : spend.bars.count > 1 ? "today · \(spend.bars.count)d" : "today"
-        let working = "\(sessions) session\(sessions == 1 ? "" : "s") · "
+        // Two large counts take the shorter noun: the cell is narrower beside
+        // the sidebar than it was beside the old rail.
+        let noun = sessions > 9 && helpers > 9 ? "run" : "session"
+        let working = "\(sessions) \(noun)\(sessions == 1 ? "" : "s") · "
             + "\(helpers) helper\(helpers == 1 ? "" : "s")"
         return [
             // Amber while anything waits anywhere: a scope never makes a
             // waiting person look calm.
-            Cell(kind: .needs, label: "NEEDS YOU", value: "\(waiting)", subtitle: needs,
+            Cell(kind: .needs, label: "NEEDS YOU", value: "\(waiting + elsewhere)",
+                 subtitle: needs,
                  tone: DashboardRules.tone(warn: anyWaiting, empty: !anyWaiting)),
             Cell(kind: .working, label: "WORKING", value: "\(sessions + helpers)",
                  subtitle: working,

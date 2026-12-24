@@ -197,19 +197,18 @@ extension AppDelegate {
                     return event
                 }
             }
-            // **⌘K opens the command palette and ⌥⌘0 hides or shows the
-            // fleet rail** (`TriageKeys.windowChord`). Below the terminal
-            // branch, which keeps ⌘K as its clear and hands ⌥⌘0 back as
-            // `.triage`; above the switcher guard, whose keys these are
-            // not, and above the caret guards, since neither chord types.
-            // Never ⌘J: the jump list is its own card.
+            // **The window's own keys** (`WindowCommands`, the one table).
+            // Below the terminal branch, which takes only the ⌘ rows; above
+            // the switcher and caret guards, since none of these types.
             let chordFlags = event.modifierFlags
-            if let intent = TriageKeys.windowChord(keyCode: event.keyCode,
-                                                   command: chordFlags.contains(.command),
-                                                   option: chordFlags.contains(.option),
-                                                   control: chordFlags.contains(.control),
-                                                   shift: chordFlags.contains(.shift)) {
-                self.keys.send(intent)
+            if let command = WindowCommands.command(
+                keyCode: event.keyCode,
+                characters: event.charactersIgnoringModifiers,
+                command: chordFlags.contains(.command),
+                option: chordFlags.contains(.option),
+                control: chordFlags.contains(.control),
+                shift: chordFlags.contains(.shift)) {
+                self.keys.send(.window(command))
                 return nil
             }
             // **A focused control owns every key it is sent** — the rung
@@ -267,74 +266,48 @@ extension AppDelegate {
                 // `.keyboardShortcut(.escape)`, which therefore never fired.
                 if let field = self.panel?.firstResponder as? CyberNSTextView,
                    field.onEscape() { return nil }
+                // A popover of this window (the limits, More) closes itself.
+                if let popover = event.window, popover !== self.panel,
+                   popover.parent === self.panel { return event }
                 // The rank is `RailLayout.escapeRung`'s, table-tested: a
-                // text box is given up first, then an open History run,
-                // then a chosen History day, then History itself, then an
-                // open report, then the Reports tab, then
-                // the selected agent's detail, then the drill, then the
-                // panel hides.
+                // text box is given up first, then the list under the coral
+                // label, the floating Chief column, an open report, the open
+                // agent and the drill; then Back. It never hides the window.
                 switch RailLayout.escapeRung(editing: self.keys.editing,
                                              filterActive: self.keys.filterActive,
-                                             detailOpen: self.keys.detailOpen,
-                                             drilledIn: self.keys.drilledIn,
-                                             historyOpen: self.keys.historyOpen,
+                                             listOpen: self.keys.listOpen,
+                                             columnOpen: self.windowNav.column.overlayOpen,
                                              reportOpen: self.keys.reportOpen,
-                                             reportsOpen: self.keys.reportsOpen,
-                                             autopilotOpen: self.keys.autopilotOpen,
-                                             scoutingOpen: self.keys.scoutingOpen,
-                                             terminalsOpen: self.keys.terminalsOpen) {
+                                             detailOpen: self.keys.detailOpen,
+                                             drilledIn: self.keys.drilledIn) {
                 case .endEditing:
-                    // A filter is a thing you back out of before the panel is,
-                    // even when the field itself no longer has focus.
+                    // A filter is a thing you back out of even when the
+                    // field itself no longer has focus.
                     self.keys.send(.clearFilter)
-                    // …and a focused reply field is a *second* thing Escape has
-                    // to be able to leave. `clearFilter` only ever touched the
-                    // filter, so with a reply field focused this branch
-                    // swallowed the press and changed nothing: Escape neither
-                    // released the caret nor closed the panel, and clicking
-                    // outside was the only way out. Resigning first responder
-                    // here rather than in the view because the field's focus
-                    // lives inside `ReplyBar`; the intent clears the flag that
-                    // tells this monitor letters are being typed.
+                    // …and a focused reply field is a *second* thing Escape
+                    // has to be able to leave: resign first responder here,
+                    // because the field's focus lives inside `ReplyBar`; the
+                    // intent clears the flag that says letters are typed.
                     self.keys.send(.endEditing)
                     self.panel?.makeFirstResponder(nil)
-                case .leaveHistory:
-                    self.keys.send(.leaveHistory)
+                case .closeList:
+                    self.keys.send(.closeList)
+                case .closeColumn:
+                    self.windowNav.column.overlayOpen = false
                 case .closeReport:
                     self.keys.send(.closeReport)
-                case .leaveReports:
-                    self.keys.send(.leaveReports)
-                case .leaveAutopilot:
-                    self.keys.send(.leaveAutopilot)
-                case .leaveScouting:
-                    self.keys.send(.leaveScouting)
-                case .closeTerminals:
-                    self.keys.send(.closeTerminals)
                 case .deselect:
                     self.keys.send(.deselect)
-                case .back:
+                case .popDrill:
                     self.keys.send(.back)
-                case .hide:
-                    PanelUsage.shared.stampHidden(.escape)
-                    self.hide()
+                case .back:
+                    self.keys.send(.leavePlace)
                 }
                 return nil
             }
             // **Tab is AppKit's**: a plain Tab or ⇧Tab walks the keyboard
             // focus between the drawn buttons (Full Keyboard Access), so it
-            // is never consumed here. The rail's tabs moved to ⌃Tab / ⌃⇧Tab,
-            // the browser's chord, and only while no text box holds the caret.
-            switch event.keyCode {
-            case 48:                                          // ⌃Tab / ⌃⇧Tab
-                let chord = event.modifierFlags.intersection([.command, .control, .option])
-                guard chord == .control, !self.keys.editing,
-                      !DictationFocus.isEditing(event.window ?? NSApp.keyWindow) else {
-                    return event
-                }
-                self.keys.send(event.modifierFlags.contains(.shift) ? .prevTab : .nextTab)
-                return nil
-            default: break
-            }
+            // is never consumed here.
             guard !modified else { return event }
 
             // A focused ReplyBar or filter keeps the caret. Arrows and

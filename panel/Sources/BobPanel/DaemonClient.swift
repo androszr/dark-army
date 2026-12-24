@@ -36,7 +36,43 @@ final class DaemonClient: ObservableObject {
         didSet {
             if connected != oldValue {
                 PanelUsage.shared.connection(connected: connected, visible: visible)
+                // Both edges are moments Dark Army was still answering.
+                heardAt = Date()
+                refreshLink()
             }
+        }
+    }
+
+    /// When Dark Army was last heard from, nil before the first answer. Not
+    /// published: a frame must not redraw the window to move a stamp.
+    private(set) var heardAt: Date?
+    /// When the window was last put on screen (`visible`'s rising edge).
+    private(set) var askedAt: Date?
+    /// Whether the picture on screen is live, arriving or old
+    /// (`WindowLinkRule`). Published only when it changes.
+    @Published private(set) var link: WindowLink = .connecting
+    private var quietTask: Task<Void, Never>?
+
+    /// The window was asked for: the two-second grace for an old picture
+    /// starts here.
+    func windowAsked(now: Date = Date()) {
+        askedAt = now
+        refreshLink(now: now)
+    }
+
+    /// Recompute `link`, and arm the one sleep that can change the answer.
+    func refreshLink(now: Date = Date()) {
+        let next = WindowLinkRule.link(connected: connected, heardAt: heardAt,
+                                       askedAt: askedAt, now: now)
+        if next != link { link = next }
+        quietTask?.cancel()
+        quietTask = nil
+        guard let wait = WindowLinkRule.wait(connected: connected, heardAt: heardAt,
+                                             askedAt: askedAt, now: now) else { return }
+        quietTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait + 0.05))
+            guard !Task.isCancelled else { return }
+            self?.refreshLink()
         }
     }
     @Published var usage: [UsageBar] = []
@@ -110,6 +146,11 @@ final class DaemonClient: ObservableObject {
 
     private let host = "127.0.0.1"
     private let port = 19874
+    /// Set by `start()`, which the app calls once at launch, hidden or not.
+    private var started = false
+    /// The port asked. A client nobody started (a test's frame drawn off
+    /// screen) asks port 0, so it never reads the running Dark Army.
+    private var reach: Int { started ? port : 0 }
     private var task: Task<Void, Never>?
     /// The limit-bar poll, which the stream cannot stand in for — see `start`.
     private var usageTask: Task<Void, Never>?
@@ -152,6 +193,7 @@ final class DaemonClient: ObservableObject {
             guard visible != oldValue else { return }
             CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
             if visible {
+                windowAsked()
                 if let held = pending { pending = nil; snapshot = held }
                 start()
             } else if !boardOpen {
@@ -272,14 +314,14 @@ final class DaemonClient: ObservableObject {
     /// The pane's stream: one socket per open terminal, carrying the same
     /// token the writes carry (`TerminalStreamConnection`).
     func terminalStream(session: String) -> TerminalStreamConnection {
-        TerminalStreamConnection(host: host, port: port, token: token, session: session)
+        TerminalStreamConnection(host: host, port: reach, token: token, session: session)
     }
 
     /// The stream came back 403: same rule as `noteAuthRefused`.
     func noteStreamAuthRefused() { requestContextRefresh() }
 
     func request(_ path: String) -> URLRequest {
-        var req = URLRequest(url: URL(string: "http://\(host):\(port)\(path)")!)
+        var req = URLRequest(url: URL(string: "http://\(host):\(reach)\(path)")!)
         // `X-Bob-Token`, not `Authorization: Bearer`. The daemon gates *writes*
         // on this exact header (plus an Origin check), so a Bearer token read
         // fine — GETs are ungated — and every action came back 403. That is why
@@ -290,6 +332,7 @@ final class DaemonClient: ObservableObject {
     }
 
     func start() {
+        started = true
         // Nothing to read for a window nobody is looking at — see `visible`,
         // which is what starts this again.
         guard visible || boardOpen, task == nil else { return }
@@ -541,6 +584,8 @@ final class DaemonClient: ObservableObject {
     /// `BoardFeedTests` feeds `prepareFrame`'s output through here, the
     /// stream's own route, carry-forward and splice included.
     func apply(_ snap: Snapshot, normalized: String, via source: String) {
+        heardAt = Date()
+        if link == .connecting { refreshLink() }
         var snap = snap
         // A delta board (`?cards=delta`) carries only the cards that moved:
         // merge them into the held wire list **before** the carry loop, so

@@ -590,4 +590,17 @@ final class FirstRunChecklistTests: XCTestCase {
         XCTAssertTrue(FirstRunChecklist.completeLine.contains("press Start"))
         XCTAssertEqual(FirstRunChecklist.firstCardAction, "Write your first card")
     }
+
+    func testTheWelcomeHasFiveStepsAndCompletionStaysTwo() {
+        let progress = FirstRunChecklist.progress(root: nil, enrollment: Enrollment())
+        XCTAssertEqual(progress.steps.count, 2)
+        let fresh = FirstRunChecklist.welcomeSteps(progress: progress, hooks: "changed",
+                                                   hasCard: false, paired: false)
+        XCTAssertEqual(fresh.map(\.title), ["Hooks installed", "Enrol a folder", "Start a session",
+                                            "Write your first card", "Pair an iPhone (optional)"])
+        XCTAssertEqual(fresh.map(\.state), [.done, .current, .next, .next, .next])
+        let failed = FirstRunChecklist.welcomeSteps(progress: progress, hooks: "failed",
+                                                    hasCard: false, paired: true)
+        XCTAssertEqual(failed.map(\.state), [.current, .next, .next, .next, .done])
+    }
 }

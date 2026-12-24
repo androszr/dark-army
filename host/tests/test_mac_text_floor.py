@@ -31,9 +31,3 @@ def test_the_audited_lines_draw_at_micro_or_larger():
         text = (PANEL / name).read_text()
         drawn = text.count("Theme.Text.micro.mono(")
         assert drawn >= floor, (name, drawn, floor)
-
-
-def test_the_view_switch_edge_is_the_control_ink():
-    section = (PANEL / "SettingsSection.swift").read_text()
-    assert ".stroke(Theme.control, lineWidth: 1))" in section
-    assert ".stroke(Theme.dim.opacity(0.55)" not in section

@@ -174,8 +174,8 @@ enum PanelPlacement {
               CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         let value = CGFloat(number.doubleValue)
         guard value.isFinite, value >= FleetRailLayout.min,
-              value <= FleetRailLayout.max else { return nil }
-        return value
+              value <= FleetRailLayout.oldMax else { return nil }
+        return Swift.min(value, FleetRailLayout.max)
     }
 
     /// Merge the width in, removing the key at the standard width — the
@@ -208,6 +208,79 @@ enum PanelPlacement {
             body[fleetRailHiddenKey] = true
         } else {
             body.removeValue(forKey: fleetRailHiddenKey)
+        }
+        writeBody(body)
+    }
+
+    // MARK: - The window's frame
+
+    static let sidebarWidthKey = "sidebar_width"
+    static let sidebarFoldedKey = "sidebar_folded"
+    static let agentPaneWidthKey = "agent_pane_width"
+
+    /// The Chief column's per-place choices (`ChiefColumnState`). Where the
+    /// key is absent, an old `fleet_rail_hidden` answers for the Dashboard.
+    static func chiefColumnState() -> ChiefColumnState {
+        ChiefColumnState.stored(saved: readBody()[ChiefColumnState.key],
+                                oldHidden: fleetRailHidden())
+    }
+
+    /// Written even when empty: absence means "ask the old key", which is
+    /// never written again.
+    static func saveChiefColumnState(_ state: ChiefColumnState) {
+        var body = readBody()
+        body[ChiefColumnState.key] = state.written
+        writeBody(body)
+    }
+
+    static func sidebarWidth() -> CGFloat {
+        guard let number = readBody()[sidebarWidthKey] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return WindowLayout.sidebar }
+        return WindowLayout.clampSidebar(CGFloat(number.doubleValue))
+    }
+
+    static func saveSidebarWidth(_ width: CGFloat) {
+        var body = readBody()
+        let value = WindowLayout.clampSidebar(width)
+        if value == WindowLayout.sidebar {
+            body.removeValue(forKey: sidebarWidthKey)
+        } else {
+            body[sidebarWidthKey] = Double(value)
+        }
+        writeBody(body)
+    }
+
+    /// The agent's width beside the Board (`BoardBeside`).
+    static func agentPaneWidth() -> CGFloat {
+        guard let number = readBody()[agentPaneWidthKey] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite else { return WindowLayout.agentBeside }
+        return max(CGFloat(number.doubleValue), WindowLayout.agentBeside)
+    }
+
+    static func saveAgentPaneWidth(_ width: CGFloat) {
+        guard width.isFinite else { return }
+        var body = readBody()
+        if width <= WindowLayout.agentBeside {
+            body.removeValue(forKey: agentPaneWidthKey)
+        } else {
+            body[agentPaneWidthKey] = Double(width)
+        }
+        writeBody(body)
+    }
+
+    static func sidebarFolded() -> Bool {
+        guard let number = readBody()[sidebarFoldedKey] as? NSNumber,
+              CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue
+    }
+
+    static func saveSidebarFolded(_ folded: Bool) {
+        var body = readBody()
+        if folded {
+            body[sidebarFoldedKey] = true
+        } else {
+            body.removeValue(forKey: sidebarFoldedKey)
         }
         writeBody(body)
     }
@@ -281,14 +354,12 @@ enum PanelPlacement {
     }
 
     /// The size floor in *logical* points, shared with the window's own
-    /// `contentMinSize`: the fleet rail's width (`PanelMetrics.width`) plus
-    /// the project rail on the left edge and its hairline, and
-    /// enough height for the header, a few rows and the footer. Multiplied
+    /// `contentMinSize` (`WindowLayout`). Multiplied
     /// by the panel scale when applied to a physical frame. Without it a
     /// garbage-small stored frame round-trips forever — `frame(for:)` only
     /// refuses non-positive sizes — and the user can shrink Dark Army to a sliver.
-    static let minWidth: CGFloat = PanelMetrics.width + ProjectRail.width + 1
-    static let minHeight: CGFloat = 360
+    static let minWidth: CGFloat = WindowLayout.minWidth
+    static let minHeight: CGFloat = WindowLayout.minHeight
 
     /// A frame that is certainly reachable on this screen: size floored at
     /// `minWidth`/`minHeight` times `scale`, capped to the visible frame (the

@@ -38,12 +38,14 @@ final class BoardFilterRedrawTests: XCTestCase {
             return card
         }
         client.snapshot.board = board
+        client.snapshot.generatedAt = 1   // a picture has arrived
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
-        state.rowFlips = ["prep", "backlog", "in_progress"]   // all four folded
+        state.rowFlips = ["prep", "backlog", "queue", "in_progress"]   // every row folded
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
-                                                     focus: FocusRouter(), board: state))
+                                                     focus: FocusRouter(), board: state,
+                                                     nav: boardNav()))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -132,12 +134,14 @@ final class BoardFilterRedrawTests: XCTestCase {
             return card
         }
         client.snapshot.board = board
+        client.snapshot.generatedAt = 1   // a picture has arrived
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
         state.rowFlips = ["prep", "backlog", "in_progress", "done"]   // Done open
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
-                                                     focus: FocusRouter(), board: state))
+                                                     focus: FocusRouter(), board: state,
+                                                     nav: boardNav()))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
