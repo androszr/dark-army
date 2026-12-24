@@ -122,7 +122,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-20-native-blocks
+    # NOTIFY_SCRIPT_VERSION: 2026-12-24-any-argument
 
     import json
     import os

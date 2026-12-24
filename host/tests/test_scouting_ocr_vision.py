@@ -21,13 +21,21 @@ pytestmark = pytest.mark.skipif(
     or subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True).returncode != 0,
     reason="no Xcode developer tools")
 
+PROBE_WAIT_S = 30
+DRAW_WAIT_S = 120
+READ_WAIT_S = 240
 
+
+# The ceiling holds every wait the test itself allows, so a slow Mac fails on
+# the wait that ran out and never on the ceiling around them.
+@pytest.mark.timeout(PROBE_WAIT_S + yt.OCR_COMPILE_TIMEOUT + DRAW_WAIT_S
+                     + READ_WAIT_S + 60)
 def test_a_drawn_slide_is_read_back_with_title_and_columns(tmp_path):
     binary = yt.ocr_binary(str(tmp_path / "cache"), locate=yt.find_tool, runner=yt.default_runner)
     frames = tmp_path / "frames"
     frames.mkdir()
-    subprocess.run([binary, "--draw-sample", str(frames)], check=True, timeout=120)
-    proc = subprocess.run([binary, str(frames)], capture_output=True, text=True, timeout=240)
+    subprocess.run([binary, "--draw-sample", str(frames)], check=True, timeout=DRAW_WAIT_S)
+    proc = subprocess.run([binary, str(frames)], capture_output=True, text=True, timeout=READ_WAIT_S)
     assert proc.returncode == 0
     texts, done = yt.parse_ocr_output(proc.stdout)
     assert done and done["done"] == 1
