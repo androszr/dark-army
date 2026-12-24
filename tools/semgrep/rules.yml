@@ -1,0 +1,75 @@
+# Dark Army's own Semgrep rules (docs/security-scan.md). Every rule here is a
+# serious one and a new finding stops a build. `tools/semgrep_gate.py` reads the
+# rule names by the `- id:` line, and every rule must fire on its planted
+# mistake in `samples/` and stay silent on the safe look-alike, in every scan.
+rules:
+- id: python-shell-command-built-from-text
+  severity: ERROR
+  message: A shell runs a command built from text, so text from outside could add commands of its own.
+  languages: [python]
+  pattern-either:
+  - patterns: [{pattern: "subprocess.$F(..., shell=True, ...)"}, {pattern-not: "subprocess.$F(\"...\", ..., shell=True, ...)"}, {pattern-not: "subprocess.$F(..., args=\"...\", ...)"}]
+  - patterns: [{pattern-either: [{pattern: "os.system($C)"}, {pattern: "os.popen($C, ...)"}, {pattern: "asyncio.create_subprocess_shell($C, ...)"}]}, {pattern-not: "os.system(\"...\")"}, {pattern-not: "os.popen(\"...\", ...)"}, {pattern-not: "asyncio.create_subprocess_shell(\"...\", ...)"}]
+- id: python-runs-data-as-code
+  severity: ERROR
+  message: Data is loaded or evaluated as code, so whoever writes the data can run programs.
+  languages: [python]
+  pattern-either: [{pattern: "pickle.loads(...)"}, {pattern: "pickle.load(...)"}, {pattern: "marshal.loads(...)"}, {pattern: "eval(...)"}, {pattern: "exec(...)"}]
+- id: python-guessable-temp-file
+  severity: ERROR
+  message: The temporary file has a guessable name, so another program can put its own file there first.
+  languages: [python]
+  pattern: tempfile.mktemp(...)
+- id: python-certificate-check-off
+  severity: ERROR
+  message: The certificate check is switched off, so anyone on the network can pose as the server.
+  languages: [python]
+  pattern-either: [{pattern: "ssl._create_unverified_context(...)"}, {pattern: "ssl.CERT_NONE"}, {pattern: "$C.check_hostname = False"}]
+- id: python-secret-compared-with-equals
+  severity: ERROR
+  message: A secret is compared with == or !=, which leaks it through timing; use hmac.compare_digest.
+  languages: [python]
+  paths: {include: ["**/dark_army_daemon/api_server.py", "**/dark_army_daemon/channel_server.py", "**/dark_army_daemon/devices.py", "**/dark_army_daemon/enrollment.py", "**/dark_army_daemon/relay*.py", "**/dark_army_daemon/srp.py", "**/samples/*"]}
+  # The secret may stand on either side, and may be a call such as hexdigest()
+  # or be looked up by name, as in data["token"] and data.get("token"). A
+  # looked-up "digest" is a content fingerprint in these files, not a secret.
+  # A fixed value on either side asks "is there one", so it leaks nothing.
+  patterns:
+  - pattern-either:
+    - patterns: [{pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]}, {metavariable-regex: {metavariable: $A, regex: "(?i).*((token|secret|passw|hmac|digest|signature)\\w*(\\(\\))?|(token|secret|passw|hmac|signature)\\w*[\"'][\\])])$"}}]
+    - patterns: [{pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]}, {metavariable-regex: {metavariable: $B, regex: "(?i).*((token|secret|passw|hmac|digest|signature)\\w*(\\(\\))?|(token|secret|passw|hmac|signature)\\w*[\"'][\\])])$"}}]
+  - pattern-not: "$A == \"...\""
+  - pattern-not: "$A != \"...\""
+  - pattern-not: "\"...\" == $B"
+  - pattern-not: "\"...\" != $B"
+  - pattern-not: "$A == None"
+  - pattern-not: "$A != None"
+- id: python-listens-to-every-network
+  severity: ERROR
+  message: This opens a port to every network the Mac is on, not only to this Mac.
+  languages: [python]
+  pattern-either: [{pattern: "$F(..., \"0.0.0.0\", ...)"}, {pattern: "$F(..., host=\"0.0.0.0\", ...)"}, {pattern: "$S.bind((\"0.0.0.0\", ...))"}, {pattern: "$S.bind((\"\", ...))"}]
+- id: swift-trusts-any-certificate
+  severity: ERROR
+  message: The app accepts whatever certificate the server shows, so anyone on the network can pose as it.
+  languages: [swift]
+  pattern: "URLCredential(trust: $T)"
+- id: swift-secret-readable-while-locked
+  severity: ERROR
+  message: A saved secret stays readable while the device is locked.
+  languages: [swift]
+  pattern-either: [{pattern: kSecAttrAccessibleAlways}, {pattern: kSecAttrAccessibleAlwaysThisDeviceOnly}]
+- id: swift-secret-in-preferences
+  severity: ERROR
+  message: A secret is saved in plain preferences; it belongs in the Keychain.
+  languages: [swift]
+  patterns:
+  - pattern: "UserDefaults.standard.set($V, forKey: $K)"
+  - metavariable-regex: {metavariable: $K, regex: "(?i).*(token|secret|password|apikey|api_key|homekey).*"}
+- id: swift-link-text-reaches-a-program
+  severity: ERROR
+  message: Text taken from a link reaches the arguments of a program the app starts.
+  languages: [swift]
+  mode: taint
+  pattern-sources: [{pattern: "$REQ.queryItems"}, {pattern: "$U.host"}]
+  pattern-sinks: [{patterns: [{pattern: "$P.arguments = [..., $X, ...]"}, {focus-metavariable: $X}]}]

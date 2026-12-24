@@ -97,7 +97,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `$TMPDIR`, which a sandboxed session can see differently, splitting the
   machine-wide lock into per-session ones). The descriptor is not inherited, so
   the suite's own processes never hold it.
-- **Turns: first come, first served.** The kernel lock still decides who runs;
+- **Turns: first come, first served, except the merge check.** Its suites pass
+  `--front`, which nothing else may; their place and the turn building cards
+  keep between two of them are `docs/card-worktrees.md`, *The merge's place in
+  the queue*. The kernel lock still decides who runs;
   a ticket only decides who may ask for it, so a bug in the tickets can cost
   order and never lets two runs in. A waiter holds a `flock`ed file
   `<time_ns>-<pid>` in `<lock>.queue/`, touches it each second, and only the
@@ -150,7 +153,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   waiter that left, with `at`, `label`, `cwd`, `wait_s`, `held_s`, `device`,
   `ended` (`own`, `stuck`, `over_time`, `memory`, `gave_up`, `left`), `tries`,
   `code`, `quiet_s` and `peak_gb`; never the command. Kept to 2,000 lines past
-  3,000. `python3 tools/suite_line_report.py --since <ISO> --builds 10` reads it
+  3,000. A merge check's rows also carry `"front": true`, read by the report's
+  `--merges` view (`docs/card-worktrees.md`, *The merge's place in the
+  queue*). `python3 tools/suite_line_report.py --since <ISO> --builds 10` reads it
   with the board and answers `test line: MET | NOT MET | TOO FEW` (median wait
   at most 30 min, median build at most 80, no ended or retried hold over 16).
 - **A dead holder.** The kernel drops a `flock` when its process dies, so a
@@ -172,9 +177,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   a line saying so; the lock is never the reason a run cannot happen.
 - **The landing's whole run.** In Dark Army's own checkout the merge check
   (`tools/landing_check.py`, `docs/card-worktrees.md`, *The checks*) runs the
-  whole host suite on every merge commit, with `--timeout 900` so the queue's
-  wait and the suites fit the check's 1,800 s. A side-by-side review therefore
-  runs only what its change touches.
+  whole host suite on every merge commit, at the front of the queue, with its
+  waiting and its testing timed apart (`docs/card-worktrees.md`, *The checks*,
+  has both budgets and what each ending records). A side-by-side review
+  therefore runs only what its change touches.
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
   else.
@@ -502,10 +508,31 @@ floor the `host` job and the verifier rely on.
 -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS
 Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath
 "$SCRATCH/build/phone"'`, where the name is what `gate.sh simulator-pick`
-prints (`gate.sh run phone` queues and boots by itself). This project's
-`.claude/settings.json` refuses a direct `xcodebuild test`,
-`test-without-building` and `xcrun simctl shutdown`; Codex and Grok do not read
-it.
+prints (`gate.sh run phone` queues and boots by itself).
+
+**What needs no approval** (the person's word, 23 Dec 2026):
+
+- the queue command above, `gate.sh run phone`, `gate.sh simulator --` and
+  `gate.sh simulator-own` (*A phone of your own*, below);
+- the look pictures: `python3 tools/suite_lock.py -- python3
+  tools/phone_look_pictures.py --device '<iPhone>' --derived-data <dir>
+  --drawings <dir> --out <dir>`.
+
+**What is refused.** A direct `xcodebuild test` or `test-without-building`, by
+`tools/phone_test_guard.py`, a `PreToolUse` hook in this project's
+`.claude/settings.json` whose refusal names the queue; and `xcrun simctl
+shutdown` and `xcrun simctl create`, by deny rows. The pictures tool
+runs on a phone of its own that `gate.sh simulator-own` makes and removes.
+
+**Why a hook and not deny rows.** Auto mode read the two `xcodebuild` rows as a
+ban on the tests themselves and refused 3 of 38 queue calls on the afternoon of
+23 Dec (0 of 223 before the rows).
+
+The hook is a pointer, not a security boundary: any failure is an allow, and a
+command spelled another way gets through. Codex and Grok read neither it nor
+the deny rows. A new session, and a card folder cut after this landed, has the
+hook at once; an older card folder keeps its own copy of the settings until
+main is merged into it.
 
 **Why the helper boots** (22 Dec 2026). `xcodebuild test` shuts down a
 simulator it booted itself, so every run that finds it off is another cold

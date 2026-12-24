@@ -25,7 +25,7 @@ from typing import Awaitable, Callable, Optional
 
 import os
 
-from . import ptyhost, terminal_app
+from . import ptyhost, steering, terminal_app
 
 #: Said when a verb reaches a session Dark Army does not host: it is shown,
 #: view-only, and nothing here may type into or close its terminal.
@@ -151,6 +151,7 @@ async def _type_into_pty(handle, text: str, newline: bool,
     given, is awaited after the words land and before the gap; a False
     answer sends no Enter and replies `settled: False`. `still_clear`, when
     given, is asked after the gap and right before the Enter."""
+    steering.mark_touched()
     if not newline:
         return ptyhost.send(handle, text, False)
     # The words, a pause, then Enter as its own write. One write of

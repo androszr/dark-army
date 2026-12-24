@@ -17747,7 +17747,8 @@ class BoardVerbsMixin:
     def _exec_setup_script(self, root: str, path: str, card_id: str,
                            branch: str, *, rel: str = worktrees.SETUP_SCRIPT,
                            log_path: Optional[str] = None,
-                           timeout: Optional[float] = None) -> tuple:
+                           timeout: Optional[float] = None,
+                           extra_env: Optional[dict] = None) -> tuple:
         """`(refusal, failure, log_path)` for one run of a project script.
         Executor only. `refusal` is the gate's words (no run happened);
         `failure` is `exit N`, `timed out` or `could not run` (it ran or
@@ -17778,7 +17779,9 @@ class BoardVerbsMixin:
             with os.fdopen(fd, "wb") as log:
                 proc = subprocess.Popen(
                     ["/bin/bash", script], cwd=path,
-                    env=worktrees.setup_env(None, root, path, card_id, branch),
+                    env={**worktrees.setup_env(None, root, path, card_id,
+                                               branch),
+                         **(extra_env or {})},
                     stdin=subprocess.DEVNULL, stdout=log,
                     stderr=subprocess.STDOUT, start_new_session=True)
                 try:
@@ -19535,12 +19538,18 @@ class BoardVerbsMixin:
             watch = asyncio.ensure_future(
                 self._merge_check_watch(cid, log_path, time.time()))
             checked_from = time.time()
+            # Dark Army's own check times its waiting and testing itself and
+            # is told how long this limit is; it is only the backstop.
+            limit, extra = merges.MERGE_CHECK_TIMEOUT_SECONDS, None
+            if check_landing:
+                limit = merges.LANDING_CHECK_TIMEOUT_SECONDS
+                extra = {"DARK_ARMY_CHECK_SECONDS": str(int(limit))}
             try:
                 refusal, failure, log = await loop.run_in_executor(
                     None, functools.partial(
                         self._exec_setup_script, root, path, cid, branch,
                         rel=merges.MERGE_CHECK_SCRIPT, log_path=log_path,
-                        timeout=merges.MERGE_CHECK_TIMEOUT_SECONDS))
+                        timeout=limit, extra_env=extra))
             finally:
                 watch.cancel()
                 self._merge_check_note_set(cid, "")
@@ -19570,6 +19579,12 @@ class BoardVerbsMixin:
                     await self._merge_abandon(
                         cid, path, branch, "blocked",
                         merges.CHECK_UNTESTED_NOTE, reason="lock_wait")
+                return
+            # The backstop: never red, and not retried (three of them would
+            # hold the line for five hours).
+            if check_landing and failure == "timed out":
+                await self._merge_abandon(cid, path, branch, "blocked",
+                                          merges.LANDING_TIMED_OUT_NOTE)
                 return
             if failure:
                 await self._merge_abandon(
@@ -20930,6 +20945,8 @@ class BoardVerbsMixin:
         door = "" if missing else str(settled.get("door") or "")
         await self._board_call("record_review_verdict", card_id, verdict, tip,
                                stored)
+        if stored:
+            self._log_merge_scrub(card, text)
         if verdict == "stop":
             self._chief_review_stopped(card_id)
         # A SHIP stopped for a missing field says so, never "ship it" alone.
@@ -21375,9 +21392,26 @@ class BoardVerbsMixin:
                                stored)
         card = await self._board_call("get", card_id)
         if card is not None:
+            if stored:
+                self._log_merge_scrub(card, text)
             risk = await self._stored_change_risk(card_id)
             self._log_card_event(card, "card_review_verdict", verdict=verdict,
                                  door=door, risk=risk)
+
+    def _log_merge_scrub(self, card: dict, text: str) -> None:
+        """A diary line when the rubric just stored from `text` had anything
+        replaced for the merge commit: how many and which kind, never the
+        words."""
+        count, kind = merges.scrub_tally(text)
+        if not count or getattr(self, "_event_log", None) is None:
+            return
+        # Straight to `_log_event`: `_log_card_event`'s own `kind` argument
+        # would collide with the detail key of the same name.
+        self._log_event("merge_body_scrubbed",
+                        project=str(card.get("project") or ""),
+                        title=str(card.get("title") or ""),
+                        card_id=str(card.get("id") or ""),
+                        detail={"count": count, "kind": kind})
 
     async def _stored_change_risk(self, card_id: str) -> str:
         """The card's stored change-risk word for the diary, `none` without

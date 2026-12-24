@@ -669,6 +669,9 @@ final class VerdictHold: ObservableObject {
     /// When the held press was made, or nil.
     func since(for requestId: String) -> Date? { held[requestId]?.since }
 
+    /// Whether any press whose id starts with `prefix` is held.
+    func holds(prefix: String) -> Bool { held.keys.contains { $0.hasPrefix(prefix) } }
+
     /// Drops, unsent, every held press whose id starts with `prefix`.
     func drop(prefix: String) {
         held = held.filter { !$0.key.hasPrefix(prefix) }

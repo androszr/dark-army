@@ -135,6 +135,48 @@ def test_a_scoped_row_passes(row):
     assert unscoped_reader_rows([row]) == []
 
 
+#: `gate.sh` subcommands that run a command their caller spells out.
+GATE_RUNS_A_COMMAND = frozenset(
+    "run simulator simulator-boot simulator-own baseline".split())
+
+
+def gate_rows_that_run_commands(rows) -> list[str]:
+    """The `gate.sh` rows that are open, or name a subcommand that runs
+    whatever its arguments spell."""
+    bad = []
+    for row in rows:
+        _head, found, tail = row.partition("gate.sh")
+        if not found or not row.startswith("Bash("):
+            continue
+        words = tail.rstrip(")").replace(":*", " *").split()
+        if (not words or words[0] in GATE_RUNS_A_COMMAND
+                or words[0].startswith("*")):
+            bad.append(row)
+    return bad
+
+
+@pytest.mark.parametrize("row", [
+    "Bash(bash .claude/skills/buildidea/gate.sh:*)",
+    "Bash(bash .claude/skills/buildidea/gate.sh *)",
+    "Bash(bash .claude/skills/buildidea/gate.sh run:*)",
+    "Bash(bash .claude/skills/buildidea/gate.sh simulator:*)",
+    "Bash(bash .claude/skills/buildidea/gate.sh simulator-boot:*)",
+    "Bash(bash .claude/skills/buildidea/gate.sh simulator-own --:*)",
+    "Bash(bash .claude/skills/buildidea/gate.sh baseline:*)",
+])
+def test_a_gate_row_that_runs_a_command_is_flagged(row):
+    assert gate_rows_that_run_commands([row]) == [row]
+
+
+@pytest.mark.parametrize("row", [
+    "Bash(bash .claude/skills/buildidea/gate.sh chrome:*)",
+    "Bash(bash .claude/skills/buildidea/gate.sh simulator-pick:*)",
+    "Bash(bash .claude/skills/buildidea/gate.sh gitnexus:*)",
+])
+def test_a_gate_row_that_runs_nothing_passes(row):
+    assert gate_rows_that_run_commands([row]) == []
+
+
 def _allow(text: str) -> list[str]:
     return json.loads(text.replace("{{ALLOW_ROWS}}", ""))["permissions"]["allow"]
 
@@ -150,6 +192,8 @@ def _clean(rows: list[str], source: str) -> None:
     assert not bad, (
         f"{source} pre-approves a whole-file reader with an open argument: "
         f"{bad}")
+    gates = gate_rows_that_run_commands(rows)
+    assert not gates, f"{source} pre-approves running any command: {gates}"
 
 
 def test_the_raw_template_is_clean():
@@ -167,6 +211,7 @@ def test_every_shipped_profile_is_clean():
             "settings_allow") or []
         bad = unscoped_reader_rows(rows)
         assert not bad, f"{path} pre-approves an open whole-file reader: {bad}"
+        assert not gate_rows_that_run_commands(rows), path
 
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)

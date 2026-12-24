@@ -65,9 +65,9 @@ def test_every_surface_draws_the_run_rails():
     phone = _read(PHONE)
     assert "CardJourney.runRails(" in phone
     assert "CardJourney.deployRail(runId: agent.originCard" in phone
-    card_screen = _read(ROOT / "ios" / "BobPhone" / "CardDetailView.swift")
-    assert "ForEach(CardJourney.runRails(" in card_screen
-    assert "RunRailView(rail: rail)" in card_screen
+    details = _read(ROOT / "ios" / "BobPhone" / "CardDetailsPage.swift")
+    assert "ForEach(CardJourney.runRails(" in details
+    assert "RunRailView(rail: rail)" in details
 
 
 def test_both_clients_decode_the_review_merge_phase_tolerantly():
@@ -108,7 +108,7 @@ def test_the_check_marks_ride_inside_the_pinned_rule_and_every_face_passes_them(
     assert "marks: CardJourney.checkMarks(read))" in _read(PANEL)
     assert "marks: CardJourney.checkMarks(report))" in _read(PHONE)
     assert "marks: CardJourney.checkMarks(cardFull?.timeline))" in _read(
-        ROOT / "ios" / "BobPhone" / "CardDetailView.swift")
+        ROOT / "ios" / "BobPhone" / "CardDetailsPage.swift")
     # The drawing is outside the pinned rule, once in each file.
     for path in (PANEL, PHONE):
         text = _read(path)
