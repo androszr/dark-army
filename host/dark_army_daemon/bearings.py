@@ -385,7 +385,8 @@ def underway(snapshot, cards, skip_sessions=(), his=()) -> list[dict]:
         klass = str((health or {}).get("class") or "").strip()
         if klass:
             text += f", {klass} run"
-        if (health or {}).get("attention"):
+        # The last run's warning says nothing about one that waits to start.
+        if (health or {}).get("attention") and not _waits_to_start(card):
             text += ", needs attention"
         out.append(_item(
             text=text, kind="card", card_id=str(card.get("id") or ""),

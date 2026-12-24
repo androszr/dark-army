@@ -149,6 +149,9 @@ def test_bearings_counts_them_as_queued_and_says_nothing_untrue():
 def test_a_run_health_warning_does_not_make_a_queued_card_stuck():
     card = dict(_seven()[0], run_health={"attention": True})
     assert bearings.tally({}, [card])["stuck"] == 0
+    assert "needs attention" not in bearings.underway({}, [card])[0]["text"]
+    stopped = dict(card, queue_state="")
+    assert "needs attention" in bearings.underway({}, [stopped])[0]["text"]
 
 
 def test_a_card_being_prepared_counts_as_queued():

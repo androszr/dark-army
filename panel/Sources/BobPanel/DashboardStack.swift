@@ -420,7 +420,7 @@ struct DashboardStack: View {
                 }
             }
         }
-        .onChange(of: needs.map(\.id)) { _, _ in dismiss?.listChanged(needs) }
+        .onChange(of: needs.map { [$0.id, $0.fp] }) { _, _ in dismiss?.listChanged(needs) }
         .onDisappear { dismiss?.close() }
     }
 

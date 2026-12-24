@@ -217,6 +217,23 @@ final class NeedsYouDismissTests: XCTestCase {
         XCTAssertTrue(sent.calls.isEmpty)
     }
 
+    /// The same entry with a new mark is something nobody has read yet.
+    func testANewMarkUnderTheSameIdDisarms() throws {
+        let sent = Sent()
+        let dismiss = model(sent)
+        let before = items([try ended("a")])
+        let after = items([try ended("a", mark: "s1:9")])
+        XCTAssertEqual(before.map(\.id), after.map(\.id))
+        dismiss.dismissAll(before)
+        XCTAssertNil(dismiss.armedCount(after))
+        dismiss.dismissAll(after)
+        XCTAssertEqual(dismiss.armedCount(after), 1)
+        dismiss.listChanged(before)
+        XCTAssertNil(dismiss.armedCount(after))
+        XCTAssertTrue(dismiss.held.isEmpty)
+        XCTAssertTrue(sent.calls.isEmpty)
+    }
+
     func testAnOlderMacOffersNeitherControl() {
         let dismiss = model(Sent())
         XCTAssertNil(dismiss.controls(available: false))

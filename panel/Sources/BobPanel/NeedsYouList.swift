@@ -47,7 +47,7 @@ struct NeedsYouList: View {
             }
         }
         .frame(width: Self.width)
-        .onChange(of: needs.items.map(\.id)) { _, _ in dismiss?.listChanged(needs.items) }
+        .onChange(of: needs.items.map { [$0.id, $0.fp] }) { _, _ in dismiss?.listChanged(needs.items) }
         .onDisappear { dismiss?.close() }
     }
 

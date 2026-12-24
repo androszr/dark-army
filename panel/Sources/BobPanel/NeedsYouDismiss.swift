@@ -14,8 +14,9 @@ final class NeedsYouDismiss: ObservableObject {
     @Published private(set) var held: [InboxAckRecord] = []
     /// The daemon's own words by entry id, where it refused one.
     @Published private(set) var refusals: [String: NeedsRefusal] = [:]
-    /// The ids Dismiss all asked about; nil while it has not asked.
-    @Published private(set) var armed: Set<String>?
+    /// What Dismiss all asked about, each entry with its mark, so a new
+    /// question under the same id takes the ask back; nil while not asked.
+    @Published private(set) var armed: Set<InboxAckRecord>?
 
     /// When the daemon accepted each held record still waiting for a frame.
     private var accepted: [InboxAckRecord: Double] = [:]
@@ -59,10 +60,10 @@ final class NeedsYouDismiss: ObservableObject {
     /// The first press asks, the second sends one write per entry.
     func dismissAll(_ items: [InboxItem]) {
         let targets = Inbox.dismissable(items)
-        let ids = Set(targets.map(\.id))
-        guard !ids.isEmpty else { return }
-        guard armed == ids else {
-            armed = ids
+        let subjects = asked(items)
+        guard !subjects.isEmpty else { return }
+        guard armed == subjects else {
+            armed = subjects
             return
         }
         armed = nil
@@ -85,13 +86,13 @@ final class NeedsYouDismiss: ObservableObject {
     /// The N of `Dismiss N?`, or nil while the button has not asked about
     /// exactly the entries listed now.
     func armedCount(_ items: [InboxItem]) -> Int? {
-        let ids = Set(Inbox.dismissable(items).map(\.id))
-        return armed == ids ? ids.count : nil
+        let subjects = asked(items)
+        return armed == subjects ? subjects.count : nil
     }
 
     /// Any change in what could be dismissed takes the question back.
     func listChanged(_ items: [InboxItem]) {
-        if let armed, armed != Set(Inbox.dismissable(items).map(\.id)) {
+        if let armed, armed != asked(items) {
             self.armed = nil
         }
     }
@@ -141,6 +142,10 @@ final class NeedsYouDismiss: ObservableObject {
             dismissAll: { [weak self] in self?.dismissAll($0) },
             listChanged: { [weak self] in self?.listChanged($0) },
             close: { [weak self] in self?.disarm() })
+    }
+
+    private func asked(_ items: [InboxItem]) -> Set<InboxAckRecord> {
+        Set(Inbox.dismissable(items).map(record(of:)))
     }
 
     private func record(of item: InboxItem) -> InboxAckRecord {
