@@ -497,6 +497,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "card_merge_check",
         "card_review_verdict",
         "card_cleanup_filed", "card_cleanup_skipped", "card_cleanup_failed",
+        "merge_body_scrubbed",
         # A step interrupted by a restart and not repeated
         # (`docs/action-journal.md`).
         "action_interrupted",

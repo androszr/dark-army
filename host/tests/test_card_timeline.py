@@ -609,14 +609,14 @@ def test_both_views_draw_through_the_rule_once():
         text = _code(_read(path))
         assert text.count("CardTimeline.rows(") == 1, path.name
         assert text.count("CardTimeline.openLine(") == 1, path.name
-        assert "case .timeline: timelineSection" in text, path.name
     # The phone can meet an older Mac and gates the row on the marker; the
     # panel ships with its daemon and decodes no markers (20 Sep 2026).
-    assert "cardTimelineSupported" in _block(
-        _code(_read(PHONE_VIEW)),
-        "private func hasContent(_ s: CardSections.Section) -> Bool {")
+    view = _code(_read(PHONE_VIEW))
+    assert "if board.cardTimelineSupported, let report = cardFull?.timeline {" in view
+    assert "timelineSection" in _block(view, "private var workTab: some View {")
     assert "cardTimelineSupported" not in _code(_read(PANEL_VIEW))
     panel = _code(_read(PANEL_VIEW))
+    assert "case .timeline: timelineSection" in panel
     # One structured task keyed on the card and its stage, never the
     # revision; no unstructured `Task {` beside it; and no clock of its own.
     assert '.task(id: timelineFetchKey) { await loadTimeline() }' in panel

@@ -65,6 +65,13 @@ def test_the_cleanup_card_kinds_map_and_pass_only_their_enums():
     assert props == {"reason": "error"}
 
 
+def test_the_scrubbed_merge_text_sends_only_a_count_and_a_kind():
+    event, props = analytics.event_from_diary("merge_body_scrubbed", {
+        "detail": {"count": 3, "kind": "mixed", "text": "a@example.com"}})
+    assert (event, props) == ("merge_text_scrubbed",
+                              {"count": 3, "kind": "mixed"})
+
+
 def test_the_taste_canvas_signals_pass_the_property_rules():
     event, props = analytics.event_from_diary("card_taste_canvas", {
         "detail": {"status": "new", "count": 1, "path": "taste/acme/index.html"}})

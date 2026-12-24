@@ -43,6 +43,7 @@ def test_every_kind_has_a_sentence_case_here():
         "card_merge_blocked", "card_merge_check", "card_review_verdict",
         "card_cleanup_filed",
         "card_cleanup_skipped", "card_cleanup_failed", "action_interrupted",
+        "merge_body_scrubbed",
         "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
         "steer_cancelled", "steer_resent",
         "autopilot_merge_refused", "autopilot_merge_started",
@@ -583,6 +584,8 @@ def test_the_cleanup_card_kinds_have_exact_sentences():
     for kind in ("card_cleanup_filed", "card_cleanup_skipped",
                  "card_cleanup_failed"):
         assert "/" not in sentence(kind, title="Add it", project="bob")
+    assert sentence("merge_body_scrubbed", title="Add it", project="bob") == (
+        "Dark Army cleaned private text out of the review of Add it in bob")
 
 
 def test_papercut_report_sentences():

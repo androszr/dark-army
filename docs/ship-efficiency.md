@@ -762,6 +762,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `899e989df0ea` | Which side decided each | `docs/context-panel.md` (the product-name sweep, 22 Sep 2026) | 108 → 109 |
 | `8dfe52ea92c8` | The drop is the dispatch | `docs/context-panel.md` (the product-name sweep, 22 Sep 2026) | 134 → 135 |
 | `a6940c4394e4` | A claim ends when the work does | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 161 → 162 |
+| `140c71e6f1c9` | A queued card says why in the daemon's words | `docs/context-board.md` (the places that show the sentence named, the card window included, 23 Dec 2026) | 334 → 353 |
 | `ad232a6f9f92` | Cards follow the rename, and they must | `docs/context-board.md` (the product-name sweep, 22 Sep 2026) | 74 → 75 |
 | `b40865bf2b54` | At most one item per row and one per card | `docs/context-panel.md` (the product-name sweep, 22 Sep 2026) | 89 → 90 |
 | `d87f40572036` | Extension dependencies use `npm ci` | `docs/context-development.md` (the product-name sweep, 22 Sep 2026) | 37 → 38 |
@@ -1124,10 +1125,22 @@ What changed, and what it measured:
   twice when it answers `RERUN`; after a fix only the failing ids and the
   targeted files, the full suite at most once more when the fix reached a
   module outside them.
-- **The lane.** `gate.sh lane` reads the delta: at or under 150 changed lines,
-  no integration path, no security floor → `fast`, and Phases 6.7–6.9 are
-  skipped and said so in the handoff; otherwise `full`. The judgment floors
-  still apply on a fast lane.
+- **The lane.** `gate.sh lane` reads the delta and prints `fast` through one of
+  two doors (Phases 6.7–6.9 skipped, said so in the handoff), else `full`. Both
+  need no security match, no integration match and no path on
+  `FULL_LANE_PATHS` (the old integration list, which refuses the fast lane and
+  nothing else). *small*: at or under 150 changed lines. *looks* (23 Dec 2026):
+  at least one drawing file (`.swift` directly in `panel/Sources/BobPanel/` or
+  `ios/BobPhone/` whose name ends in a drawing word such as `View`, `Card`,
+  `Row`, `Sheet`, `Pane` or `Look`; `DRAWING_PATHS` is the list, and a name it
+  does not hold is not drawing), every other path a test beside it or a `docs/`
+  `.md`, at most 300 product lines, and no product line holding a listed
+  sending spelling. It refuses those spellings only: a view helper outside the
+  list still passes. It fails closed on the receiver: any method on a client, home, outbox,
+  transport or actions value, `PhoneActions.`, `enqueue(`, a method handed
+  `client:` a client, the write verbs on any receiver, the bare `send(` /
+  `post(` / `press…(` calls and the listed view helpers that send (`merge(`,
+  `deploy(`, `start(`, `delete(` and the rest) (`SENDING_CALLS`). The judgment floors still apply on a fast lane.
 - **The security path floor names the phone's doors**, not every phone file.
 
 **21 Sep 2026 — wall time, second cut.** Classify: `docs/` sibling is
@@ -1219,29 +1232,35 @@ runs of 153 to 273 s over about 20,680 tests.
   (`host/tests/guard_tier.py`). It takes no command and no suite lock, and runs
   on four workers under the shared worker budget. `pytest-fast` left the briefs;
   `gate.sh` still accepts the name for runs already going.
-- **The pick**, first match wins: a deleted or renamed file, `gate.sh`, the
-  picker, an unreadable baseline or any error → `full`. A test file → itself
-  and the tests importing it. A test registry (`slow_tier`, `guard_tier`,
-  `ui_counts`, `swift_pin_keep`) whose list entries alone changed → the files
-  named; anything else under `host/tests/`, or a build or test configuration
-  file → `full`. A daemon or menu-bar module → its own tests and every test
-  importing or naming it, when at most 25 do; a wider module → its own and the
-  change's tests if one reaches it directly or through one importing module,
-  else `full`. A `panel/` or `ios/` file → every test naming it, plus that
-  app's *walkers*: the tests that mention the app and, themselves or through a
-  helper, walk folders or compose Swift names (about 125 files each); `full`
-  only when no walker can be found. Anything else (docs, briefs and the rest) →
-  every test naming it, else `full`: tests glob those trees and compose names,
-  so a file nobody names is not a file nobody reads. A registry name moved between
-  two lists counts as moved. The files
-  red in the newest red pytest row are added, and more than half of all test
-  files picked is `full`.
+- **The pick**, first match wins (23 Dec 2026: unsure picks what it can name
+  and says `unsure: <path> — <reason>`; it no longer answers `full`). A deleted
+  or renamed file → the tests naming it, and for a module those importing it.
+  `gate.sh`, the picker, a configuration file, a package entry point → the
+  tests naming it. A test file → itself and the tests importing it. A test
+  registry (`slow_tier`, `guard_tier`, `ui_counts`, `swift_pin_keep`) whose
+  list entries alone changed → the files named; new or changed beyond them,
+  and any other shared file under `host/tests/` → the tests importing or naming
+  it (for `fixtures/<folder>/…`, also those naming the folder). A daemon or
+  menu-bar module → its own tests and every test importing or naming it, when
+  at most 25 do; a wider module → its own and the change's tests if one reaches
+  it directly or through one importing module; a module no test names or
+  reaches, unsure → its own tests, the change's tests and the named pick (a
+  module that does not parse: without the named pick). A `panel/` or `ios/`
+  file → every test naming it, plus that app's *walkers*: the tests that
+  mention the app and, themselves or through a helper, walk folders or compose
+  Swift names (about 125 files each); no walker → unsure, the naming tests.
+  Anything else (docs, briefs and the rest) → every test naming it, else
+  unsure. A registry name moved between two lists counts as moved. The files
+  red in the newest red pytest row are added. More than half of all test files
+  picked is cut to the changed tests, each changed module's own tests, the red
+  files and the guard set; still more than half, to the red files and the guard
+  set. `full` is left for a picker failure: no readable baseline, a git error,
+  an unreadable or empty guard set, an unexpected error.
 - **Changed names** (22 Dec 2026). For every changed, not new, daemon or
   menu-bar module, the innermost function or top-level constant holding a
   changed line (old and new copy), and the functions of the new copy that call
   one, add the test files that say the name as a whole word, when 1 to 8 do
-  (`NAMED`). It only adds, so a `full` answer stays `full`; a module that does
-  not parse is `full`. It finds the three files missed on 887e8a7b and
+  (`NAMED`). It only adds; a module that does not parse is unsure. It finds the three files missed on 887e8a7b and
   aecb80d5 (a limit of 6 misses one), with a median of 8 more files over the
   last 40 merges (mean 18, most 77), an estimated 10 s on a 110 s run. It did
   not find c1d3af93's `test_merge_trip_daemon.py`: the full run stays.
@@ -1255,7 +1274,9 @@ runs of 153 to 273 s over about 20,680 tests.
   once more and marks the row `confirm`. Red ends the gate for the dispatch
   (exit 3), unless every red id is PRE-EXISTING, which proves the fix; an unchanged tree behaves as before. Over the 25 builds of
   22 Dec, five stopped with the fix written and were asked about.
-- A `full` pick is recorded as `pytest-full`, with its command, lock and budget.
+- A `full` pick (the picker failed) is recorded as `pytest-full`, with its
+  command, lock and budget. A hand-run `gate.sh run pytest-full` without
+  `--closing` is refused (exit 2, nothing runs).
 - **The guard set** is every security, secret, locked-door, data-loss and
   destructive-action test (`SAFETY`), the checks over the whole tree
   (`REPO_WIDE`) and the byte-equal pins. The cap is 130 CPU-seconds and only
@@ -1270,6 +1291,32 @@ runs of 153 to 273 s over about 20,680 tests.
   Nothing is reused between sessions, and GitHub's checks are unchanged.
 - Each gate row carries `cpu_s` and `wall_s` (the lock wait left out), folded
   into `ship-runs.jsonl` as `gate_seconds`.
+
+*23 Dec 2026: fewer repeated checks.* Measured over the builds since the rule
+of 22 Dec: 66 `pytest-full` runs in 30 builds (2.2 a card, 12 with exactly one);
+in 13 builds `run pytest-touched` became `pytest-full` 42 times, 29 of the 36
+extra runs; two builds ran `pytest-full` by hand. The integration review ran on
+47 of the last 75 merged cards; the fast lane took 4 of 75. Where each kind of integration finding is caught now:
+
+| Kind | Cards | Caught by |
+|---|---|---|
+| Installed copy differs from the source | bd615eba, a5036d5b, d092a693, 2a1c849d | integration review |
+| Saved data, and what comes back after a restart | c4dd3055, 959e81eb, 2aa6b4e4, 7a0711af, 37dedbed | integration review |
+| A press that ends or deletes something | d32edbde | integration review |
+| A press that does nothing, a control missing on some rows | 3c4112cd, 37dedbed | bug auditor; Review & merge |
+| Threads, subprocesses, locks, timeouts | 15e1cd72, d806e5fc | bug auditor |
+| The workflow's own tools and CI wording | bc10ee57, afae7306, c4dd3055 | bug auditor; `gate.sh`; `analytics_check.py` |
+
+Replayed over the last 75 merged cards, the two new floors match 41 (the plan
+estimated 33): **55%, over the half target**, before any review spawned on
+judgment. The extra matches are content words such as a saved-data write. The
+fast lane takes 4 of the same 75 (3 *small*, 1 *looks*: dcb14a8f), against 3
+for the old gate on those cards: **a net gain of one card**, not the two the
+plan estimated (b77b4aa0 changes `ChiefTeam.swift` and `ColumnText.swift`,
+whose names the drawing list does not hold).
+`python3 tools/checks_report.py` reads the next 20 finished builds and ends on
+`checks: MET`, `NOT MET` (naming the figure past its line and what to turn
+back) or `TOO FEW`.
 
 **Figures.** The guard set on 22 Dec 2026: 151 entries, about 4,600 tests,
 **108.5 CPU-seconds** (81.2 user, 27.3 system) and 42 s wall on four workers at
