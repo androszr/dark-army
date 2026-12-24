@@ -44,7 +44,12 @@ clean tree. Flags work in any order:
 
 Every app carries `Contents/Resources/build-manifest.json` (schema, build
 time/mode, component and toolchain versions), written
-beside `repo-root` before signing. Non-fatal; no runtime reader.
+beside `repo-root` before signing. Non-fatal; the one runtime reader is
+`dev_build.security_scan` (the `security_scan` key).
+
+**The security scan** (`tools/semgrep_gate.py`) runs inside `build.sh` before
+the long build: a serious new finding refuses, and a scan that could not run
+refuses a release. In full: `docs/security-scan.md`.
 
 Bytecode is recompiled `unchecked-hash` before signing and never written at
 run time (`launcher.py`); `test_frozen_bundle.py` pins both; the vendored

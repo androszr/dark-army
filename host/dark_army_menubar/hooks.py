@@ -537,7 +537,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         try:
             r = subprocess.run(
                 ["ps", "-axo", "pid=,ppid=,command="],
-                capture_output=True, text=True, timeout=2.0,
+                # Any process on the Mac may carry bytes that are not UTF-8
+                # in its argv; one must never fail every session's hook.
+                capture_output=True, text=True, errors="replace", timeout=2.0,
             )
         except (subprocess.TimeoutExpired, OSError):
             return {}
