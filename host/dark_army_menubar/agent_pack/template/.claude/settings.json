@@ -8,8 +8,6 @@
       "Bash(git rev-parse:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
-      "Bash(grep:*)",
-      "Bash(awk:*)",
       "Bash(bash .claude/skills/buildidea/preflight.sh:*)",
       "Bash(bash .claude/skills/buildidea/close-out.sh)",
       "Bash(bash .claude/skills/buildidea/close-out.sh --close)",

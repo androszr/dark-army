@@ -63,7 +63,8 @@
       "Edit(**/.dark-army/worktree-copy.txt)",
       "Bash(xcodebuild test:*)",
       "Bash(xcodebuild test-without-building:*)",
-      "Bash(xcrun simctl shutdown:*)"
+      "Bash(xcrun simctl shutdown:*)",
+      "Bash(xcrun simctl create:*)"
     ]
   }
 }
