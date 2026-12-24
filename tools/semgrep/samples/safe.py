@@ -35,5 +35,13 @@ def compare(token, given):
     return hmac.compare_digest(token, given)
 
 
+def is_one_there(payload):
+    return payload.get("token") != "" and payload["token"] != None  # noqa: E711
+
+
+def same_page(item, stamp):
+    return item["digest"] == stamp
+
+
 def this_mac_only(server):
     server.bind(("127.0.0.1", 8080))

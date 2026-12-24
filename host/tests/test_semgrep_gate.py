@@ -561,4 +561,4 @@ def test_the_real_engine_finds_every_planted_line_and_no_other(gate, tmp_path):
                for number, line in enumerate((ROOT / name).read_text().split("\n"), 1)
                if line.endswith(" MISTAKE")}
     assert {(r["path"], r["start"]["line"]) for r in data["results"]} == planted
-    assert len(planted) == 15
+    assert len(planted) == 17

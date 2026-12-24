@@ -30,12 +30,14 @@ rules:
   message: A secret is compared with == or !=, which leaks it through timing; use hmac.compare_digest.
   languages: [python]
   paths: {include: ["**/dark_army_daemon/api_server.py", "**/dark_army_daemon/channel_server.py", "**/dark_army_daemon/devices.py", "**/dark_army_daemon/enrollment.py", "**/dark_army_daemon/relay*.py", "**/dark_army_daemon/srp.py", "**/samples/*"]}
-  # The secret may stand on either side, and may be a call such as hexdigest().
+  # The secret may stand on either side, and may be a call such as hexdigest()
+  # or be looked up by name, as in data["token"] and data.get("token"). A
+  # looked-up "digest" is a content fingerprint in these files, not a secret.
   # A fixed value on either side asks "is there one", so it leaks nothing.
   patterns:
   - pattern-either:
-    - patterns: [{pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]}, {metavariable-regex: {metavariable: $A, regex: "(?i).*(token|secret|passw|hmac|digest|signature)\\w*(\\(\\))?$"}}]
-    - patterns: [{pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]}, {metavariable-regex: {metavariable: $B, regex: "(?i).*(token|secret|passw|hmac|digest|signature)\\w*(\\(\\))?$"}}]
+    - patterns: [{pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]}, {metavariable-regex: {metavariable: $A, regex: "(?i).*((token|secret|passw|hmac|digest|signature)\\w*(\\(\\))?|(token|secret|passw|hmac|signature)\\w*[\"'][\\])])$"}}]
+    - patterns: [{pattern-either: [{pattern: "$A == $B"}, {pattern: "$A != $B"}]}, {metavariable-regex: {metavariable: $B, regex: "(?i).*((token|secret|passw|hmac|digest|signature)\\w*(\\(\\))?|(token|secret|passw|hmac|signature)\\w*[\"'][\\])])$"}}]
   - pattern-not: "$A == \"...\""
   - pattern-not: "$A != \"...\""
   - pattern-not: "\"...\" == $B"
