@@ -1009,9 +1009,10 @@ folder verbs and the master switch stay off both tuples.
 not a copy of the dials above). Of the three it alone licenses an act: with
 it on, Dark Army may replace a running session on a limit-struck account with
 a fresh one on another account the person already signed in and enabled.
-Away stays acceptable because the reach is bounded by things a lease cannot
-change: `board_dispatch` and the master accounts switch are desk-only and must
-both be on, the paired bot is refused (`BOT_NEVER_ACTIONS`), each session gets
+Away stays acceptable because the reach is bounded: `board_dispatch` and the
+master accounts switch must both be on and neither has a phone verb (a change
+asked of the Chief Agent from a phone is still pressed for the person,
+`docs/chief-agent.md`, *A setting the person asked for*), the paired bot is refused (`BOT_NEVER_ACTIONS`), each session gets
 one try, a lineage is not moved again for 30 minutes, nothing moves while a
 permission or question waits or once the person types, and it never starts a
 card, moves a column or pushes, so a stolen lease only shuffles work between

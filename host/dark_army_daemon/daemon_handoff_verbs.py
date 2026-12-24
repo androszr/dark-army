@@ -18,9 +18,9 @@ code, so its arm-then-confirm verbs still take two presses.
 
 Deploys (push, tag, release, TestFlight upload through the Deploy press;
 rebuild, install and restart through Rebuild & restart) and the Settings
-rows on the Security and Devices pages also need `persons_word`: the
-person's words, quoted, that asked for exactly that. It is written to the
-diary beside the act, never sent anywhere. One press has a second way:
+rows on the Security, Devices and Advanced pages, Restart, Quit and the kill
+switch also need `persons_word`: the person's words, quoted, that asked for
+exactly that. It is written to the diary beside the act, never sent anywhere. One press has a second way:
 `rebuild` with `standing_decision: true` is the Chief Agent's own decision,
 under the person's standing word of 22 Dec 2026
 (`daemon_rebuild.request_standing_rebuild`, *He decides on Rebuild &
@@ -85,9 +85,10 @@ PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken",
 PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
 CHIEF_REBUILDS_REFUSAL = (
     "only the person may change whether the Chief Agent rebuilds Dark Army")
-#: Footer rows that restart or stop the app: they need the person's word,
-#: or the guards on Rebuild & restart would have a way round.
-WORD_ROWS = frozenset({"send:restart", "send:quit_app"})
+#: The footer's rows (restart, quit, the kill switch) need the person's word
+#: too: the panel lists them under `footer`, not on a guarded page.
+WORD_ROWS = frozenset({"send:restart", "send:quit_app",
+                       "custom:killSwitch"})
 #: How long a pressed row waits for the panel, as `OPEN`'s freshness.
 PRESS_FRESH_SECONDS = 30
 MAX_WORD_CHARS = 300

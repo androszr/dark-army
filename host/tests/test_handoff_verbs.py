@@ -179,7 +179,7 @@ async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
         {"id": "toggle:set_board_compact", "title": "Compact cards",
          "crumb": "Board", "section": "board", "kind": "toggle"},
         {"id": "custom:killSwitch", "title": "Kill switch", "crumb": "",
-         "section": "security", "kind": "custom"},
+         "section": "footer", "kind": "custom"},
         {"id": "submenu:x", "title": "More", "crumb": "", "section": "board",
          "kind": "submenu"}])
     ok, _, _ = await d.handoff_action("lead-main", "setting",
@@ -199,6 +199,24 @@ async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
     assert not ok and detail == hv.SETTING_KIND_REFUSAL
     ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": "nope"})
     assert not ok
+
+
+@pytest.mark.asyncio
+async def test_a_choice_row_is_pressed_with_no_on(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_wake_surfaces", AsyncMock())
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [
+        {"id": "pick:set_board_parallel:2", "title": "2",
+         "crumb": "Board › Agents per project", "section": "board",
+         "kind": "pick"}])
+    ok, _, _ = await d.handoff_action("lead-main", "setting", {
+        "row": "pick:set_board_parallel:2",
+        "persons_word": "set agents per project to 2"})
+    assert ok
+    press = d.setting_asks_snapshot()["press"]
+    assert press["row_id"] == "pick:set_board_parallel:2"
+    assert press["wanted"] == ""
 
 
 def test_the_tool_is_on_the_channel_and_names_its_limits():
@@ -513,12 +531,12 @@ async def test_the_rebuild_switch_is_the_persons_alone(daemon, monkeypatch,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("row", sorted(hv.WORD_ROWS))
-async def test_restart_and_quit_rows_need_the_persons_word(daemon, monkeypatch,
-                                                           row):
+async def test_the_footers_rows_need_the_persons_word(daemon, monkeypatch,
+                                                      row):
     d, _store = daemon
     _lead_on_handoff(d, monkeypatch)
     monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [{
-        "id": row, "section": "", "title": "Restart", "kind": "button",
+        "id": row, "section": "footer", "title": "Restart", "kind": "send",
         "crumb": ""}])
     ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": row})
     assert not ok and detail == hv.WORD_REFUSAL
