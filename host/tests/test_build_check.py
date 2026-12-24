@@ -220,7 +220,9 @@ def test_explicit_binary_and_bundle_paths(tmp_path):
 @pytest.mark.slow
 def test_build_manifest_has_every_key_with_the_documented_shape(tmp_path):
     manifest = build_manifest(tmp_path, mode="dev")
-    assert set(manifest) == {"schema", "built_at", "mode", "app_version", "tools"}
+    assert set(manifest) == {"schema", "built_at", "mode", "app_version", "tools",
+                             "security_scan"}
+    assert manifest["security_scan"] == ""
     assert manifest["schema"] == 1
     assert manifest["mode"] == "dev"
     assert set(manifest["tools"]) == {"swift", "python"}
@@ -267,6 +269,14 @@ def test_main_manifest_writes_the_file_and_prints_it(tmp_path, capsys):
     assert err == ""
     written = json.loads(out_path.read_text())
     assert written["schema"] == 1 and "extension" not in written
+
+
+@pytest.mark.slow
+def test_main_manifest_records_the_scan(tmp_path):
+    out_path = tmp_path / "build-manifest.json"
+    assert main(["manifest", "--out", str(out_path), "--repo-root", str(tmp_path),
+                 "--scan", "not_installed"]) == 0
+    assert json.loads(out_path.read_text())["security_scan"] == "not_installed"
 
 
 @pytest.mark.slow
@@ -371,6 +381,15 @@ def test_build_sh_greps():
     assert "./build.sh --allow-untagged" in branch
     assert "never pass --allow-untagged for a release" in branch
     assert "build_check strip-notes" in text
+    # The security scan: after the py2app check, above everything that writes
+    # in the tree and the long compile; its stdout parsed without stderr; its
+    # result handed to the manifest and repeated after "Built" and an install.
+    scan = text.index('"$SCAN_TOOL" scan')
+    assert text.index('-c "import py2app"') < scan < text.index("rsync -a --delete \"$SCRIPT_DIR/../assets/portraits")
+    assert "2>&1" not in text[scan:text.index("\n", scan)]
+    assert '--scan "$SCAN_STATE"' in text
+    built = text.index('echo "==> Built: $APP"')
+    assert text.rindex("\nnot_scanned_again\n") > text.rindex("install_app") > built
 
 
 # --- build.sh under --check-only -------------------------------------------
@@ -395,6 +414,13 @@ chmod +x .build/release/BobPanel
 # SwiftPM's resource copy preserves the source mtime: cp -p.
 cp -Rp Sources/BobPanel/Resources/. .build/release/BobPanel_BobPanel.bundle/
 exit 0
+'''
+
+# Stands in for tools/semgrep_gate.py: a token, a headline, an exit code.
+_SCAN_STUB = b'''import os, sys
+print(os.environ.get("FAKE_SCAN_TOKEN", "clean"))
+print(os.environ.get("FAKE_SCAN_HEADLINE", "no new serious findings in 1 files"))
+sys.exit(int(os.environ.get("FAKE_SCAN_EXIT", "0")))
 '''
 
 # A `git init` in a test must not read the developer's own configuration: a
@@ -452,6 +478,7 @@ def fake_repo(tmp_path):
     _touch(tree / "panel" / "Sources" / "BobPanel" / "main.swift", OLD)
     _touch(tree / "panel" / "Sources" / "BobPanel" / "Info.plist", OLD)
     _touch(tree / "panel" / "Sources" / "BobPanel" / "Resources" / "cast" / "x.png", OLD, b"cast")
+    _touch(tree / "tools" / "semgrep_gate.py", OLD, _SCAN_STUB)
     _git_checkout(tree)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -918,3 +945,96 @@ def test_hold_install_is_a_flag_the_script_knows(fake_repo):
     result = _run(fake_repo, "--check-only", "--hold-install")
     assert result.returncode == 0, result.stderr
     assert 'HOLD_INSTALL" = 0 ]; then\n    install_app' in BUILD_SH.read_text()
+
+
+# --- the security scan gate ---------------------------------------------------
+
+_FINDING = ("host/dark_army_daemon/api_server.py:987 This opens a port to every "
+            "network the Mac is on, so anyone nearby can try it (+1 more)")
+_REASONS = ("not_installed", "wrong_version", "timed_out", "failed", "incomplete")
+_STRICT = ("--check-only",)
+_LOCAL = ("--allow-untagged", "--check-only")
+
+
+def _swift_ran(repo):
+    return (repo["tree"] / "panel" / ".build").exists()
+
+
+def test_a_clean_scan_goes_on_and_prints_its_headline(fake_repo):
+    result = _run(fake_repo, "--check-only")
+    assert result.returncode == 0, result.stderr
+    assert "no new serious findings in 1 files" in result.stdout
+    assert "NOT SCANNED" not in result.stdout + result.stderr
+    assert _swift_ran(fake_repo)
+
+
+@pytest.mark.parametrize("flags", [_STRICT, _LOCAL, ("--dev", "--check-only")],
+                         ids=["strict", "allow-untagged", "dev"])
+def test_a_scan_finding_refuses_before_the_long_build(fake_repo, flags):
+    result = _run(fake_repo, *flags, env={"FAKE_SCAN_TOKEN": "findings",
+                                          "FAKE_SCAN_EXIT": "4",
+                                          "FAKE_SCAN_HEADLINE": _FINDING})
+    assert result.returncode == 1
+    assert not _swift_ran(fake_repo)
+    tail = result.stderr[-300:]
+    assert "host/dark_army_daemon/api_server.py:987" in tail
+    assert "every network" in tail
+    # The sentence is the last line, and no flag is offered as a way past.
+    assert result.stderr.rstrip().splitlines()[-1].startswith("==> REFUSED: security scan:")
+    assert "to build anyway" not in result.stderr
+    assert "Checks passed" not in result.stdout
+
+
+@pytest.mark.parametrize("reason", _REASONS)
+def test_not_scanned_refuses_a_strict_build(fake_repo, reason):
+    result = _run(fake_repo, *_STRICT, env={"FAKE_SCAN_TOKEN": reason,
+                                            "FAKE_SCAN_EXIT": "3",
+                                            "FAKE_SCAN_HEADLINE": "why it did not run"})
+    assert result.returncode == 1
+    assert not _swift_ran(fake_repo)
+    tail = result.stderr[-300:]
+    assert f"not scanned ({reason})" in tail
+    if reason in ("not_installed", "wrong_version"):
+        assert "semgrep_gate.py install" in tail
+    else:
+        assert "semgrep_gate.py scan" in tail
+        assert "semgrep_gate.py install" not in result.stdout + result.stderr
+    assert "to build anyway" not in result.stderr
+    assert "clean" not in result.stdout.lower()
+
+
+@pytest.mark.parametrize("reason", _REASONS)
+def test_not_scanned_lets_a_local_build_through_and_says_so_twice(fake_repo, reason):
+    result = _run(fake_repo, *_LOCAL, env={"FAKE_SCAN_TOKEN": reason,
+                                           "FAKE_SCAN_EXIT": "3",
+                                           "FAKE_SCAN_HEADLINE": "why it did not run"})
+    assert result.returncode == 0, result.stderr
+    assert _swift_ran(fake_repo)
+    assert f"==> NOT SCANNED for security: {reason}" in result.stdout
+    advised = "install" if reason in ("not_installed", "wrong_version") else "scan"
+    assert "a release would refuse." in result.stdout
+    assert f"semgrep_gate.py {advised}" in result.stdout
+    last = result.stdout.rstrip().splitlines()[-1]
+    assert "Checks passed" in last and f"NOT SCANNED for security: {reason}" in last
+
+
+@pytest.mark.parametrize("token,code", [("", 1), ("surprise", 3), ("clean", 1),
+                                        ("findings", 0)])
+def test_an_unknown_answer_is_not_scanned_and_reads_as_failed(fake_repo, token, code):
+    env = {"FAKE_SCAN_TOKEN": token, "FAKE_SCAN_EXIT": str(code)}
+    assert _run(fake_repo, *_STRICT, env=env).returncode == 1
+    result = _run(fake_repo, *_LOCAL, env=env)
+    assert result.returncode == 0, result.stderr
+    assert "NOT SCANNED for security: failed" in result.stdout
+
+
+def test_a_missing_scan_tool_is_not_scanned(fake_repo):
+    (fake_repo["tree"] / "tools" / "semgrep_gate.py").unlink()
+    result = _run(fake_repo, *_LOCAL)
+    assert result.returncode == 0, result.stderr
+    assert "NOT SCANNED for security: failed" in result.stdout
+    assert _git(fake_repo["tree"], "commit", "-qam", "no tool").returncode == 0
+    assert _git(fake_repo["tree"], "tag", "-f", "v9.9.9").returncode == 0
+    refused = _run(fake_repo, *_STRICT)
+    assert refused.returncode == 1
+    assert "not scanned (failed)" in refused.stderr

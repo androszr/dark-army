@@ -422,7 +422,8 @@ handed*.
 autostart)` composes the sentence; it rides the snapshot as `queue_reason`,
 per card, composed at decoration time so flipping `board_autostart` rewords
 every queued card on the next frame, and it is the string `_enqueue_card`
-refuses a press with. The panel shows it verbatim
+refuses a press with. The panel shows it verbatim on the first row of the
+Queue column, on a board tile and in the card window's QUEUED section
 (`BoardCard.queuedLine(autostart:)`), with two plain fallback lines for an
 older daemon. **The limit is published resolved, per card**: `parallel_limit`
 — `_parallel_limit_for` of its own root, written at decoration beside

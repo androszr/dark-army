@@ -1,0 +1,68 @@
+0 errors found
+✖ lid stays shut (0.652625ms)
+✔ jar holds three (0.05575ms)
+▶ outer
+  ✖ inner (0.074833ms)
+✖ outer (0.170959ms)
+✖ inner # hash (0.041ms)
+⚠ later (0.034833ms) # TODO
+﹣ skipped one (0.017667ms) # SKIP
+✔ the errors are counted (0.128334ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 2
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 1
+ℹ duration_ms 62.939
+
+✖ failing tests:
+
+test at jar.test.mjs:3:1
+✖ lid stays shut (0.652625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  1 !== 2
+
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at jar.test.mjs:6:11
+✖ inner (0.074833ms)
+  AssertionError [ERR_ASSERTION]: label fell off
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at jar.test.mjs:8:1
+✖ inner # hash (0.041ms)
+  AssertionError [ERR_ASSERTION]: no
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at jar.test.mjs:9:1
+⚠ later (0.034833ms) # TODO
+  AssertionError [ERR_ASSERTION]: not yet
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+

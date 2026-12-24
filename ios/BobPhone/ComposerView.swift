@@ -1421,6 +1421,8 @@ struct PhoneProviderSwitch: View {
     /// Equal-width tiles across the row (the composer, whose usage columns
     /// line up under them); the card screen keeps content-sized tiles.
     var fills = false
+    /// The card's Edit page asks for a full-size touch target.
+    var tileHeight: CGFloat? = nil
     let pick: (String) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -1458,6 +1460,7 @@ struct PhoneProviderSwitch: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
                     .frame(maxWidth: fills ? .infinity : nil)
+                    .frame(minHeight: tileHeight)
                     .overlay(Rectangle().stroke(tile.selected ? Theme.phosphor : Theme.hair, lineWidth: 1))
                     .contentShape(Rectangle())
                 }

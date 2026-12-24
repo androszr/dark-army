@@ -42,6 +42,7 @@ USAGE_EVENTS = (
     "chief_team_shown", "chief_team_pressed", "chief_chip_pressed",
     "page_link_shown", "page_copy_opened", "page_emails_copied",
     "panel_undo_pressed",
+    "document_text_copied",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -124,6 +125,7 @@ VALID = {
     "page_copy_opened": {"place": "chat", "ok": True},
     "page_emails_copied": {"place": "instructions", "count": 3},
     "panel_undo_pressed": {"action": "answer"},
+    "document_text_copied": {"reader": "plan", "paragraphs": 4},
     "new_terminal_opened": {"place": "top_bar"},
 }
 

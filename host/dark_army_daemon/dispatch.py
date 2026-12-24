@@ -2126,7 +2126,8 @@ RUBRIC_ORDERS = (
     "`Cleanup: none`, `needed` or `done`; `What to delete:` when cleanup is "
     "needed; `System recap:` the parts of the system it touches; `Risk:`. "
     "Restate them from the change as it is now, with the main line merged "
-    "in; never copy a folder path from this Mac.")
+    "in; never write a folder path from this Mac, "
+    "an email address, a network address or host name, or an issue reference such as #12.")
 #: Said after the orders when the card's plan proposed a one-way door.
 RUBRIC_PLAN_ONE_WAY = ("The plan says Door: one-way; a one-way plan stays "
                        "one-way.")

@@ -35,18 +35,56 @@ after a confirmed press per project.
   refused every autopilot merge. A card worktree never carries this file
   either (`pack_install.is_carried_pack_path`). Pinned by
   `test_agent_pack_filled.py`.
-- **An adapted `scripts/` or `.github/workflows/` file is the project's**
-  (24 Sep 2026, after a resync put the iOS profile's stock
-  `check-entitlements.py` and `check-privacy-strings.py` over arpg-web's
-  adapted ones and its gate went red on files nobody there had touched).
-  Same rule as above on the whole file, since these carry no markers:
-  `pack_render.PROJECT_ADAPTED_PREFIXES`, `pack_render.file_digest`
-  (SHA-256, CRLF normalised) in `pack_digests`. The pack writes only when the
-  file is absent, equals today's render, or is exactly what the pack last
-  wrote; a file that differs with no digest on record is kept. Pinned by
-  `test_agent_pack_adapted.py`. The shipped entitlements guard also finds its
-  Debug twin under either `{{APP}}-Debug.entitlements` or
-  `{{APP}}.entitlements`.
+- **A file the project changed is the project's** (23 Dec 2026, after every
+  restart put the older `taste_measure.py` over bob-2's committed
+  improvement, its test went red and a night build stopped). Every whole pack
+  file, and the managed block of the spliced ones, is replaced only while it
+  is still the pack's (`pack_install._classify`): absent, equal to today's
+  render, or what the pack last wrote there (`pack_render.pack_digest`, in
+  `pack_digests`: the managed region of a spliced file, a brief or shim
+  without its model and effort lines, the whole file otherwise, CRLF
+  normalised). Anything else, or an unreadable file, is left. A record is set
+  only after that write went through; a pass that raises saves what it wrote.
+  - A kept brief or shim still takes the Agent models setting: its `model` and
+    effort lines alone are rewritten from the render (`carry_pins`).
+    `workers.json` and its twin are wholly Settings' and always written.
+  - A kept skill file holds its `.agents` / `.claude` twin too, so a refresh
+    never drifts the two apart; a twin that is absent is seeded as usual.
+  - A leftover under `.agents/skills`, `.codex/agents` or `.grok/agents` is
+    deleted only while it is still the pack's; the retired `ship` skill
+    folders go as before.
+  - **Named when there is another version.** A kept file whose record is not
+    today's render (or is missing) is listed in the row's `pack_behind` and in
+    `last_result` (`ok; kept N changed file(s), the kit has another version:
+    …`), which Settings ▸ Projects and the readiness `pack` row draw, and
+    logged once per project. `docs/context.md` is never listed. The count
+    goes out as `agent_pack_files_kept` when the list changes.
+  - **The one-time time rule.** A row an older build synced has no record. The
+    row's `digests_sync_at` equals `last_sync_at` after a pass that records;
+    when they differ and `last_result` starts `ok`, a file neither modified
+    nor changed (`st_mtime`, `st_ctime`) after `last_sync_at` counts as
+    untouched. Never for a link, a file those builds already protected
+    (`docs/context.md`, `scripts/`, workflows, security-audit, seed-once) or
+    anything outside the frozen list of what they shipped
+    (`pre_digest_scope`, never extended). It can guess wrong once: an edit in
+    the seconds between the old pass's write and its stamp, or a folder moved
+    in with old files (git still holds a committed version; the log counts
+    what was replaced this way). It can also keep too much (a fresh clone, a
+    restored backup), and names it. After a downgrade it runs once more.
+  - **The cost:** a changed file stops taking the kit's fixes. Where files
+    work together (`gate.sh` and the briefs that call it) they can stop
+    fitting, which is why the line names them. An older kit version put back
+    by hand, or records lost by Stop syncing, read as the project's too.
+  - **Taking the kit's version:** delete the file, and its `.agents` copy if
+    that was edited too, then **Re-sync agent packs** before committing the
+    deletion. In `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` or `.claude/review.md`
+    delete only the Dark Army block, markers included: the rest of the file is
+    the project's own, and the note says so. A committed deletion means never again
+    (`_deleted_by_project`: gone from `HEAD`, deleted in history).
+  - Pinned by `test_agent_pack_keeps_edits.py` and
+    `test_agent_pack_adapted.py`. The shipped entitlements guard finds its
+    Debug twin under either `{{APP}}-Debug.entitlements` or
+    `{{APP}}.entitlements`.
 - **The pack's new files are committed where they land** (19 Dec 2026, after
   magpie's goal stopped: the pack was written after the project's first
   commit and left untracked, so step 1, which also wrote `docs/context.md`,
@@ -165,7 +203,47 @@ after a confirmed press per project.
   prompt per commit would stop an unattended run. It never allows `Edit`,
   `Write`, any other git write (push is never allowed and asks each time;
   reset and checkout are denied),
-  deletion or `defaultMode`. **What the pack does not
+  deletion or `defaultMode`. No allow row names a shell reader command directly
+  with an open argument (`grep`, `awk`, `cat`, `plutil`, …), because `Read` deny
+  rows are not a dependable guard over Bash (they can reach file commands the CLI
+  recognises, not every command that reads a file); the closed list is
+  `host/tests/test_agent_pack_allow_rows.py`, and the iOS profile's `plutil`
+  row is the exact stdin form (the Mac profile runs none and has no `plutil`
+  row). `Bash(grep:*)`, `Bash(awk:*)` and
+  `Bash(plutil:*)` were dropped 23 Dec 2026 and leave a synced project on its
+  next launch resync by the owned-rows rule.
+- **The protected files: a partial guard** (24 Dec 2026). The `Read` deny rows
+  do not stop a shell command: measured on CLI 2.1.352 with fake files, a
+  wildcard (`cat .dark-army/k*`), a real `grep` (`command grep -r`, `git grep
+  --no-index`, `rg --hidden --no-ignore`) and pre-approved pack script rows
+  printed a `Read`-denied key. A plain `grep -r` prints it only where the key
+  folder does not ignore itself. Three things narrow that. The shell guard
+  refuses such commands (`docs/hook-door-contract.md`, *The key check*). The
+  shunt helpers `bulk_read.py` and `code_write.py --reference` refuse a
+  protected file, by its real location, before opening anything (exit 2).
+  And the open `gate.sh:*` allow row is replaced by the three forms that run no
+  command their caller spells: `gate.sh chrome:*`, `gate.sh simulator-pick:*`
+  and `gate.sh gitnexus:*`; a synced project loses the old row on the next
+  resync by the owned-rows rule and keeps its own rows. In the mode that asks
+  about everything, `gate.sh run` now asks. **What stays open:**
+  - An agent can still reach a key by hiding its name: inside a script it
+    writes, in a variable, or by packing up the whole project folder.
+  - In automatic mode such a command brings up no question. In the tests, the
+    assistant's own automatic check let every made-up key through.
+  - Tests and builds that agents may already run without asking can run code
+    the agent wrote, and that code can read any file you can.
+  - The key still sits inside the project folder. Moving it out would keep it
+    away from every project-wide search, but an agent could still open it by
+    name in the new place.
+  - On the two other assistants the guard should work the same way, but that
+    has not been tried.
+  - A recursive search of a parent folder holding several projects, or of
+    Dark Army's own folder, is not refused.
+  - Some ordinary forms still print a key: a path built by a substitution
+    (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with no key path
+    spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an unquoted
+    heredoc.
+  **What the pack does not
   write:** no `hooks` key — the guard is machine-wide through
   `~/.claude/settings.json`, `~/.grok/hooks/` and `~/.codex/hooks.json`
   like every Dark Army hook, and arms itself per project on the skill file's
@@ -222,10 +300,19 @@ after a confirmed press per project.
   (`simulator-own`), and `run` does
   not count a red run Apple's home screen crashed under, once per gate and
   dispatch (*The phone's simulator tests*).
-  Failing ids are read from pytest, XCTest, Jest/Vitest output or
-  `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
-  under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row
-  (`Bash(bash .claude/skills/buildidea/gate.sh:*)`). The generic implementer,
+  Failing ids are read only from a red run, and only from a line where a
+  runner says a test failed (pytest, XCTest, Swift Testing, Xcode's `Failing
+  tests:` list, Node's spec and TAP output, Jest/Vitest, `SHIP_FAIL_REGEX`),
+  durations left out; a crash also names the test that was running. With no
+  test named the row holds the compile errors, else one careful error line,
+  else nothing, and an empty list never stops a run. That reader is a third
+  shared block, byte-equal in Dark Army's own helper and pinned by
+  `test_agent_pack_gate.py`; `test_gate_failing_names.py` runs both on real
+  red logs. It lands 0755 like the other `.sh` files, is mirrored
+  under `.agents/skills/buildidea/`, and `settings.json` gains three owned allow
+  rows (`gate.sh chrome:*`, `gate.sh simulator-pick:*`, `gate.sh gitnexus:*`):
+  every other subcommand can run a command its caller spells, so it has no row.
+  The generic implementer,
   verifier and `references/implement.md` route every gate, every ledger row
   and the Phase 6.6 lane through it, as the local briefs do.
   `test_agent_pack_gate.py` runs each subcommand against a throwaway repo.
@@ -392,7 +479,7 @@ after a confirmed press per project.
   the folder is not from starter-pack. The update skill,
   `.claude/skills/security-audit-update/`, is Dark Army-only and absent from
   the template: the template inside Dark Army's checkout is the master, so
-  a project running it would change only a copy the next resync overwrites.
+  a project running it would change only its own copy, never the pack.
   Pinned by `test_security_audit_skill.py`, `test_security_audit_upstream.py`,
   `test_agent_pack_render.py`, `test_agent_pack_gitignore.py` and
   `test_third_party_notices.py`.

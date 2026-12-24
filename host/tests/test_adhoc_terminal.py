@@ -12,6 +12,7 @@ found again by session with no card involved.
 
 import os
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -385,6 +386,33 @@ async def test_a_spawn_makes_no_board_write_and_moves_no_revision(
 
 
 # --- the door --------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("launcher,expected", [
+    ("terminal", [("terminal_window_opened",
+                   {"kind": "adhoc", "receipt": True})]),
+    ("own", []),
+])
+async def test_only_a_terminal_window_is_counted(
+        daemon, project, monkeypatch, launcher, expected):
+    d, _store = daemon
+    _enrol(monkeypatch, project)
+    _stub_spawn(monkeypatch, [])
+
+    async def window(root, argv, name, *, stamp="", **_kw):
+        return True, "opened", 4242
+
+    monkeypatch.setattr(dispatch, "spawn_terminal_app", window)
+    monkeypatch.setattr(d, "_machine_launcher", lambda: launcher)
+    tracked: list = []
+    monkeypatch.setattr(d, "analytics", lambda: SimpleNamespace(
+        track=lambda event, props=None, **_kw: tracked.append((event, props)),
+        track_diary=lambda *a, **k: None))
+
+    ok, detail = await d.open_adhoc_terminal(str(project), "claude")
+    assert ok, detail
+    assert [t for t in tracked if t[0] == "terminal_window_opened"] == expected
 
 
 def test_the_verb_is_on_both_phone_tuples_and_is_not_a_board_write():

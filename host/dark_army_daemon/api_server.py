@@ -42,6 +42,7 @@ pid and read the clipboard while the desk key sits on it.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import base64
 import collections
@@ -2084,6 +2085,14 @@ class ApiServer:
                 status, ctype, body = await self._scratch_action(scratch_action)
                 await self._respond(writer, status, ctype, body)
                 return
+            # Cancel and Send again on a waiting message are awaited: "it is
+            # being typed now" is news the presser needs.
+            waiting = self._waiting_message_request(request)
+            if waiting is not None:
+                status, ctype, body = await self._waiting_message_action(
+                    *waiting)
+                await self._respond(writer, status, ctype, body)
+                return
             # The pilot lessons' Save and Restore are awaited: a refusal in
             # words is the news the presser needs.
             lessons_action = self._pilot_lessons_request(request)
@@ -3360,6 +3369,47 @@ class ApiServer:
         body = {"ok": bool(ok), "detail": detail or ""}
         body.update(extra or {})
         return (200 if ok else 409), "application/json", json.dumps(body).encode()
+
+    #: Take back a waiting message, or send an undelivered one again
+    #: (`docs/steering-queue.md`). Desk token only; on none of `LAN_ACTIONS`,
+    #: `REMOTE_ACTIONS` or `SESSION_ACTIONS`, so no phone, bot or agent.
+    WAITING_MESSAGE_ACTIONS = ("waiting_message_cancel",
+                               "waiting_message_resend")
+    _MESSAGE_MARK = re.compile(r"[0-9a-f]{16}")
+
+    def _waiting_message_request(self, request: _Request):
+        """`(action, session_id, message_id)` if this is an authorised,
+        well-formed Cancel or Send again, else None. `_scratch_request`'s
+        shape: behind `_authorised` (desk token **and** Origin). Anything
+        else falls through to `_route`'s own answer."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.WAITING_MESSAGE_ACTIONS:
+            return None
+        session_id = payload.get("session_id")
+        message_id = payload.get("message_id")
+        if not (isinstance(session_id, str) and session_id
+                and isinstance(message_id, str)
+                and self._MESSAGE_MARK.fullmatch(message_id)):
+            return None
+        return str(action), session_id, message_id
+
+    async def _waiting_message_action(self, action: str, session_id: str,
+                                      message_id: str):
+        """200 or 409 with `ok` and the daemon's words."""
+        verb = getattr(self._daemon,
+                       "cancel_waiting_message"
+                       if action == "waiting_message_cancel"
+                       else "resend_waiting_message", None)
+        if action not in self.WAITING_MESSAGE_ACTIONS or verb is None:
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, detail = await verb(session_id, message_id)
+        return (200 if ok else 409), "application/json", json.dumps(
+            {"ok": bool(ok), "detail": detail or ""}).encode()
 
     async def _scratch_space_for(self, query):
         """`GET /api/scratch-space[?fresh=1]`: the readout, figures only."""
@@ -6446,7 +6496,8 @@ class ApiServer:
             # a digest (`docs/steering-queue.md`). The Mac door sets nothing.
             with steering.calling(steering.Caller(
                     source="phone",
-                    dedupe=steering.dedupe_digest(device_id, token))):
+                    dedupe=steering.dedupe_digest(device_id, token),
+                    bot=headless)):
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
                     device_id=device_id)
@@ -8269,7 +8320,8 @@ class ApiServer:
             return (200 if ok else 409), "application/json", body
         if action == "board_ask":
             text = str(payload.get("text") or "")
-            ok, detail = await self._daemon.ask_card(card_id, text)
+            with steering.from_door():
+                ok, detail = await self._daemon.ask_card(card_id, text)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_message":
@@ -8280,15 +8332,17 @@ class ApiServer:
             # permission prompt — is the daemon's, so this branch adds none
             # of its own and hands the text over unfiltered.
             text = str(payload.get("text") or "")
-            ok, detail = await self._daemon.message_card(card_id, text)
+            with steering.from_door():
+                ok, detail = await self._daemon.message_card(card_id, text)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_line_notes":
             # Notes left on a card's changed lines. `tip` and `notes` ride
             # through unfiltered: every bound (count, length, path shape, the
             # one-line size of a typed message) is `send_line_notes`'s own.
-            ok, detail = await self._daemon.send_line_notes(
-                card_id, payload.get("tip"), payload.get("notes"))
+            with steering.from_door():
+                ok, detail = await self._daemon.send_line_notes(
+                    card_id, payload.get("tip"), payload.get("notes"))
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_review":
@@ -8885,8 +8939,13 @@ class ApiServer:
         decided by the door, never by the payload: the sealed doors
         always say True, the loopback intercept always False. Raw bytes
         are the panel's native terminal; the phone stays line-oriented."""
-        ok, detail = await self._daemon.terminal_input(
-            session_id, text, from_phone=from_phone, raw=raw, data=data)
+        # A line is a person's own words; raw keys never take a lane entry
+        # that could be cancelled.
+        mark = (contextlib.nullcontext() if raw or data is not None
+                else steering.from_door())
+        with mark:
+            ok, detail = await self._daemon.terminal_input(
+                session_id, text, from_phone=from_phone, raw=raw, data=data)
         if ok or detail in self._LEFT_ON_THE_LINE:
             self._person_typed(session_id, data if data is not None
                                else text if raw else f"{text}\r")
@@ -9387,7 +9446,8 @@ class ApiServer:
         return (200 if ok else 409), "application/json", body
 
     async def _reply(self, session_id: str, text: str):
-        ok, detail = await self._daemon.reply_to_session(session_id, text)
+        with steering.from_door():
+            ok, detail = await self._daemon.reply_to_session(session_id, text)
         note = getattr(self._daemon, "note_person_reply", None)
         if ok and note is not None:
             note(session_id)

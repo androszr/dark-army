@@ -3653,7 +3653,7 @@ struct BoardCardSheet: View {
                     // The plan flows in the tab's own scroll: no inner
                     // ScrollView, no fixed height, no box.
                     VStack(alignment: .leading, spacing: 10) {
-                        MarkdownText(source: split.summary, base: 13)
+                        DocumentProseView(source: split.summary, base: 13, reader: .plan)
                             .equatable()
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let detail = split.detail {
@@ -3672,7 +3672,7 @@ struct BoardCardSheet: View {
                             .accessibilityLabel("Technical detail")
                             .accessibilityValue(planDetailOpen ? "shown" : "hidden")
                             if planDetailOpen {
-                                MarkdownText(source: detail, base: 13)
+                                DocumentProseView(source: detail, base: 13, reader: .plan)
                                     .equatable()
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -3740,7 +3740,7 @@ struct BoardCardSheet: View {
                         .foregroundStyle(Theme.muted)
                 } else if let reportText {
                     ScrollView {
-                        MarkdownText(source: reportText)
+                        DocumentProseView(source: reportText, base: 11, reader: .cardReport)
                             .equatable()
                             .padding(8)
                     }
@@ -3949,7 +3949,7 @@ struct BoardCardSheet: View {
                             // A plan is written to be read, and everything else
                             // a card points at is source. See `Markdown.swift`.
                             if BoardDocuments.isMarkdown(openedPath) {
-                                MarkdownText(source: openedText)
+                                DocumentProseView(source: openedText, base: 11, reader: .cardReference)
                                     .equatable()
                                     .padding(8)
                             } else {
@@ -4166,7 +4166,8 @@ struct BoardCardSheet: View {
                 // labelled line (**Asked:**, **Changed:** …) is its own block.
                 VStack(alignment: .leading, spacing: 6) {
                     workRecordLabel("Report")
-                    MarkdownText(source: CardText.separated(record.report), base: 13)
+                    DocumentProseView(source: CardText.separated(record.report), base: 13,
+                                      reader: .cardWork)
                         .equatable()
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -4713,16 +4714,10 @@ struct BoardCardSheet: View {
     /// queue destroys nothing and the undo is pressing Start again. An arm on
     /// a reversible verb teaches people to press twice, which is what makes
     /// the arms on the irreversible ones stop working.
-    /// What a queued card is waiting for, in words. One axis: a free place
-    /// in this project, which is the whole waiting rule — whether Dark Army takes
-    /// it by itself is `autostartEnabled`.
-    private var queuedExplanation: String {
-        board.autostartEnabled
-            ? "Waiting for a free launch slot. Dark Army starts it in a moment."
-            : "Waiting for a free launch slot. Dark Army will not start it on "
-              + "its own — press Start."
-    }
-
+    ///
+    /// What the card is waiting for is Dark Army's own sentence, through
+    /// `BoardCard.queuedLine(autostart:)` — the one wording, shared with the
+    /// tile, so the window and the board cannot say different things.
     @ViewBuilder
     private var queueSection: some View {
         if let live, live.isQueued {
@@ -4730,7 +4725,7 @@ struct BoardCardSheet: View {
                 Divider()
                 CardSectionTitle("QUEUED", tint: Theme.muted)
                 HStack(spacing: 10) {
-                    Text(queuedExplanation)
+                    Text(live.queuedLine(autostart: board.autostartEnabled))
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -4977,7 +4972,7 @@ struct BoardCardSheet: View {
     private func manualCheckFile(_ live: BoardCard) -> some View {
         if let manualCheckText {
             ScrollView {
-                MarkdownText(source: manualCheckText)
+                DocumentProseView(source: manualCheckText, base: 11, reader: .cardCheck)
                     .equatable()
                     .padding(8)
             }

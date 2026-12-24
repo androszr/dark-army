@@ -105,8 +105,9 @@ see a dependency you leave out, and would start that step too early.
     benefit:` its **Goal**, and `Success criterion:` the Done-when outcome
     this card advances, all word for word.
   - A request to add the header line `- **Goal:** <this goal card's title>`.
-    Before the preflight, check it with `grep -q '^- \*\*Goal:\*\*' <plan>`
-    and add it yourself if it is missing.
+    Before the preflight, check it with the Grep tool where the session has
+    one, else a plain `grep` on that one plan file (pattern
+    `^- \*\*Goal:\*\*`), and add it yourself if it is missing.
 - Run the **preflight** on the plan before filing it. Run
   `bash .claude/skills/buildidea/preflight.sh <plan>` when that file exists.
   Otherwise run every fenced `bash` block of
