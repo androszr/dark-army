@@ -470,7 +470,7 @@ has been handed work. The ask grants nothing.
 | `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, a removal) arms on the first press and fires on a second; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
 
 `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
-Devices and Advanced pages also need
+Devices and Advanced pages, Restart, Quit and the kill switch also need
 `persons_word`, the person's words quoted, written to the diary
 (`handoff_action`) and never sent anywhere: `event_log.PRIVATE_DETAIL_KEYS`
 keeps it in the file and out of every entry a reader gets. His diary kinds
@@ -482,6 +482,20 @@ action: answering a permission prompt, merging by hand and killing the pty
 broker. Measured as `handoff_action_used` (`action`, `outcome`
 `done` / `refused` / `not_held`, `via` `handed` / `turn` / `milestone` /
 `direct` / `live` / `none`).
+
+*A setting the person asked for* (24 Dec 2026, the person's word): asked to
+change one, the Chief Agent does not send them to Settings. He delegates with
+`dark_army_delegate` (`target: "mission"`, `cards: []`), naming the row id
+from `GET /api/settings-list`, on or off for a switch, and the person's words
+quoted. The Lead presses it with `dark_army_handoff_action`, action
+`setting`, reads the list again and reports the value it then shows; if that
+is still the old one, the answer is that it did not change. Only on the
+person's word, never on his own idea. The press does not check where the
+person's words were typed, so a change asked for from a paired phone is handed
+on the same way. The Security, Devices and Advanced pages, Restart, Quit and
+the kill switch need `persons_word`, and the desk key and the switch for his Rebuild & restart are still refused. A row
+the list does not hold (a long list is cut short) cannot be pressed, and he
+says where it sits.
 
 **A build Bob hands down goes through a card** (21 Dec 2026, the person's
 word, corrected the same day). When Bob hands a change down to be built —

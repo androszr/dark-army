@@ -19,6 +19,7 @@ import pytest
 
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import channel_server as cs
+from dark_army_daemon import daemon_handoff_verbs as hv
 from dark_army_daemon import inbox_ack, setting_asks
 from dark_army_daemon.api_server import ApiServer, DESK_TOKEN_REFUSAL, _Request
 from dark_army_daemon.daemon import BobDaemon
@@ -515,7 +516,8 @@ def test_the_brief_keeps_the_settings_section_whole():
     instruction list: the push/commit rules stay under *How you act*."""
     brief = (ROOT / "docs/mission-control-brief.md").read_text()
     act = brief.index("## How you act on an instruction")
-    settings = brief.index("## Settings: propose, never set")
+    settings = brief.index(
+        "## Settings: press on a hand-off, propose otherwise")
     never = brief.index("- **Never** push, tag, install or release")
     assert act < never < settings
 
@@ -528,3 +530,109 @@ async def test_the_chiefs_rebuild_switch_cannot_be_proposed(monkeypatch):
     reply = await _propose(daemon, "set_chief_rebuilds", False)
     assert reply["ok"] is False
     assert _snapshot(daemon)["proposals"] == []
+
+
+# -- a change the person asked for is pressed, in every text that says so --------
+
+
+def _flat(text):
+    return " ".join(text.split())
+
+
+def _between(path, start, end):
+    """One part of a document, from `start` to the next `end`."""
+    body = (ROOT / path).read_text()
+    at = body.find(start)
+    if at < 0:
+        return ""
+    stop = body.find(end, at + len(start))
+    return _flat(body[at:stop if stop >= 0 else len(body)])
+
+
+def _chief_brief():
+    return _between("docs/chief-agent-brief.md", "- **Settings**", "\n- **")
+
+
+def _lead_brief():
+    return _between("docs/mission-control-brief.md", "## Settings", "\n## ")
+
+
+def _chief_doc():
+    return _between("docs/chief-agent.md",
+                    "*A setting the person asked for*", "\n\n")
+
+
+def _handoff_description():
+    tool = cs.HANDOFF_TOOL
+    return _flat(tool["name"] + " " + tool["description"])
+
+
+#: name -> (the text, the tool it names, the words that say the person asked)
+RULE_TEXTS = {
+    "chief_brief": (_chief_brief, ("dark_army_delegate",
+                                   "/api/settings-list"),
+                    ("asks for a setting", "words quoted")),
+    "lead_brief": (_lead_brief, ("dark_army_handoff_action",),
+                   ("quotes the person asking",)),
+    "list_rule": (lambda: setting_asks.LIST_RULE,
+                  ("dark_army_handoff_action",),
+                  ("quotes the person asking",)),
+    "refusal": (lambda: setting_asks.OUTSIDE_LIST_REFUSAL,
+                ("dark_army_handoff_action",),
+                ("Chief Agent hand-off", "quotes the person asking")),
+    "propose_tool": (lambda: _flat(cs.PROPOSE_SETTING_TOOL["description"]),
+                     ("dark_army_handoff_action",),
+                     ("the person asked for",)),
+    "handoff_tool": (_handoff_description, ("dark_army_handoff_action",),
+                     ("quotes the person asking",)),
+    "chief_doc": (_chief_doc, ("dark_army_delegate",
+                               "dark_army_handoff_action"),
+                  ("person asked", "quot")),
+}
+
+
+@pytest.mark.parametrize("name", list(RULE_TEXTS))
+def test_a_setting_asked_for_is_pressed_on_a_hand_off(name):
+    read, tools, asked = RULE_TEXTS[name]
+    text = read()
+    for wanted in tools + asked:
+        assert wanted in text, (name, wanted)
+
+
+def test_no_text_still_says_every_other_setting_is_only_the_persons():
+    old = ("everything else is the person's to change",
+           "can never change one yourself", "propose, never set",
+           "Security and Devices pages")
+    texts = {name: entry[0]() for name, entry in RULE_TEXTS.items()}
+    for path in ("docs/chief-agent-brief.md", "docs/mission-control-brief.md",
+                 "docs/chief-agent.md", "docs/channel-tools.md",
+                 "host/dark_army_daemon/daemon_handoff_verbs.py"):
+        texts[path] = _flat((ROOT / path).read_text())
+    for name, text in texts.items():
+        for sentence in old:
+            assert sentence not in text, (name, sentence)
+
+
+def test_every_guarded_page_is_named_where_the_rule_is_read():
+    texts = (_lead_brief(), _handoff_description(),
+             _flat((ROOT / "docs/chief-agent.md").read_text()))
+    assert hv.GUARDED_SETTING_SECTIONS
+    for text in texts:
+        for page in hv.GUARDED_SETTING_SECTIONS:
+            assert page.capitalize() in text, page
+
+
+@pytest.mark.asyncio
+async def test_the_chief_agents_own_tab_may_propose_and_open(monkeypatch):
+    """His tab is one of Lead Agents' tabs, so the brief may send him to
+    propose or open a row himself."""
+    tabs = {"session_id": MISSION,
+            "tabs": [{"session_id": "chief-tab", "chief": True}]}
+    for caller, answered in (("chief-tab", True), ("stranger", False)):
+        daemon = _daemon(monkeypatch, caller=caller, focused=(caller,))
+        monkeypatch.setattr(daemon, "mission_snapshot", lambda: tabs)
+        await daemon.note_settings_inventory(_entries(), "d1")
+        proposed = await _propose(daemon, "board_compact", True)
+        opened = await _open(daemon, "toggle:set_cyber_cursor")
+        assert proposed["ok"] is answered, caller
+        assert opened["ok"] is answered, caller
