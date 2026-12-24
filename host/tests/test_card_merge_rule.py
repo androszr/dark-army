@@ -22,6 +22,7 @@ import pytest
 from tests.swift_source import (
     block as _block, code as _code, read as _read, squashed as _squashed)
 from tests import swift_build
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -169,14 +170,14 @@ def test_the_swift_tests_table_it():
 
 def test_all_three_surfaces_read_the_rule():
     for path in (TILE, SHEET, PHONE_VIEW):
-        text = _code(_read(path))
+        text = _code(card_screen.source() if path == PHONE_VIEW else _read(path))
         assert "CardMerge.offered(" in text, path.name
         assert "CardMerge.fixOffered(" in text, path.name
         assert "CardMerge.reviewOffered(" in text, path.name
         assert "CardMerge.verdictLine(" in text, path.name
     # No surface spells the labels or the states itself.
     for path in (TILE, SHEET, PHONE_VIEW):
-        text = _code(_read(path))
+        text = _code(card_screen.source() if path == PHONE_VIEW else _read(path))
         assert '"Merge into main?"' not in text, path.name
         assert '"Fix the merge?"' not in text, path.name
         assert '"Review: ' not in text, path.name
@@ -209,21 +210,21 @@ def test_the_action_weight_rule_is_untouched():
     assert "enum Verb: String { case refine, start, startHere, done, reviewMerge, fix, answer, delete }" in weight
 
 
-def test_the_phone_arms_merge_and_fix_and_sends_through_the_queue():
-    view = _code(_read(PHONE_VIEW))
-    assert "arm.confirm(.merge, id: card.id)" in view
-    assert "arm.confirm(.mergeFix, id: card.id)" in view
-    assert "PhoneActions.boardMerge, fields," in view.replace("\n", " ").replace(
-        "  ", " ") or "PhoneActions.boardMerge" in view
-    assert "as: .merge)" in view and "as: .mergeFix)" in view
-    assert "as: .reviewRun)" in view
-    # Run review is one press: no arm slot for it.
-    assert "arm.confirm(.reviewRun" not in view and "arm.arm(.reviewRun" not in view
+def test_the_phone_holds_merge_and_fix_and_sends_through_the_queue():
+    view = _code(card_screen.source())
+    held = view.split("private func holdVerb(", 1)[1].split("\n    }\n", 1)[0]
+    assert "action = PhoneActions.boardMerge\n" in held
+    assert "action = PhoneActions.boardMergeFix" in held
+    assert "client.enqueueHeld(action: action, fields: fields, scope: id)" in held
+    # Run review is sent at once: it is neither held nor asked about.
+    rule = _read(PHONE / "CardBarRule.swift")
+    assert "case .reviewRun, .takeOut, .moveUp, .moveDown: return .now" in rule
+    assert "send(PhoneActions.boardReviewRun," in view
     # Behind the Mac's markers.
     assert "board.mergeWritable" in view and "board.reviewRunWritable" in view
     assert "board.cardChangesSupported" in view
     # The branch tip is echoed when the page was read.
-    assert "PhoneCardAck.mergeFields(card, tip: changes?.branchTip ?? \"\")" in view
+    assert 'PhoneCardAck.mergeFields(live, tip: changes?.branchTip ?? "")' in held
 
 
 def test_the_changes_page_is_fetched_on_open_and_never_on_the_poll():
@@ -231,7 +232,7 @@ def test_the_changes_page_is_fetched_on_open_and_never_on_the_poll():
     assert view.count("client.fetchCardChanges(") == 1
     assert "client.fetchCardChangeDiff(" in view
     key = _block(view, "private var changesFetchKey: String {")
-    assert "shownTab == .work" in key and '"closed"' in key
+    assert "tab == .work" in key and '"closed"' in key
     client = _read(PHONE / "Client.swift")
     assert "func fetchCardChanges(" in client
     assert 'kind: "card_changes"' in client

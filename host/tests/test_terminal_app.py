@@ -14,7 +14,8 @@ import stat
 
 import pytest
 
-from dark_army_daemon import dispatch, origin, paths, terminal_app
+from dark_army_daemon import (dispatch, origin, paths, subprocess_env,
+                              terminal_app)
 
 HOSTILE = "he said \"hi\" 'there' $(touch /tmp/pwned) `id`; \\ \n next line"
 
@@ -906,3 +907,49 @@ async def test_a_planning_run_closes_its_own_running_tab_and_nobody_else_does(mo
     d._session_states["s1"] = {"state": "idle", "project": "p"}
     ok, detail = await d.close_session_terminal("s1", by_person=True)
     assert (ok, detail) == (False, terminal_app.TERMINAL_APP_WINDOW_BUSY_REFUSAL)
+
+
+# --- Dark Army's own settings never reach Terminal ---------------------------
+
+
+class _AnsweringOsascript:
+    returncode = 0
+
+    async def communicate(self):
+        return b"true", b""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["open_window", "reveal", "close"])
+async def test_osascript_is_handed_an_environment_without_dark_armys_own(
+        verb, monkeypatch):
+    """A Terminal that is not running is started with `osascript`'s
+    environment, so none of Dark Army's own names may be in it."""
+    for name in subprocess_env.STRIPPED_ENV_VARS:
+        monkeypatch.setenv(name, "leaked")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    seen = []
+
+    async def spawn(*argv, **kwargs):
+        seen.append((argv, kwargs))
+        return _AnsweringOsascript()
+
+    monkeypatch.setattr(terminal_app.asyncio, "create_subprocess_exec", spawn)
+    arg = "0123456789abcdef" if verb == "open_window" else "/dev/ttys001"
+    await getattr(terminal_app, verb)(arg)
+
+    assert len(seen) == 1
+    env = seen[0][1]["env"]
+    assert not set(env) & set(subprocess_env.STRIPPED_ENV_VARS)
+    assert env["PATH"].startswith("/usr/bin:/bin")
+
+
+def test_the_terminal_command_clears_the_environment_of_dark_armys_python():
+    command = terminal_app.TERMINAL_APP_COMMAND
+    assert command.startswith(
+        "exec " + subprocess_env.PY2APP_UNSET_PREFIX + " ")
+    for name in subprocess_env.PY2APP_ENV_VARS:
+        assert f"-u {name} " in command
+    # `TERM_PROGRAM` is how a Terminal session is recognised; it stays.
+    for name in subprocess_env.SESSION_ENV_VARS:
+        assert name not in command

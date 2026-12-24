@@ -18,7 +18,7 @@ In this order (the first is keyed `start`, not `git`: `test_merge_card` greps th
 | `tests` | Test command | declared by a `docs/context.md` Identity row whose key holds `test` with a filled backticked value, or a merge check is present; and the newest merge outcome in the root is not `checks_failed` | `readiness.parse_test_gate`, `last_check_outcome` over the root's cards |
 | `merge_check` | Merge check | `.dark-army/merge-check.sh` passes the same gate (trust is asked at MERGE, not here: it needs an assistant) | the same two checks |
 | `knowledge` | Knowledge notes | at least one note for the root | `BoardStore.knowledge_count` |
-| `pack` | Agent pack | the ledger row's `last_result` starts `ok`; `n/a` on Dark Army's own checkout | `pack_ledger.entry` |
+| `pack` | Agent pack | the ledger row's `last_result` starts `ok` (detail `Synced`, plus the kept-files note, never the rest of the text after `ok; `); `n/a` on Dark Army's own checkout | `pack_ledger.entry` |
 
 A failed git read is `unknown`, never `pass`. `compose` writes every sentence
 a client draws: the `line` (`READY 5 of 7 · missing: merge check, knowledge

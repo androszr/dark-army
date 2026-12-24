@@ -152,10 +152,10 @@ def test_the_unplanned_note_reaches_the_card_screen_in_the_macs_words(rank_bin):
     assert out["ERROR"]["ended"] == note
     assert out["PLANNING"]["ended"] == ""
     card = _read(CARD)
-    status = card.split("private var statusSection: some View {", 1)[1].split(
-        "\n    }\n", 1)[0]
-    assert "card.dispatchError" in status
-    can_refine = card.split("private var canRefine: Bool {", 1)[1].split(
+    assert "card.dispatchError" in _read(PHONE / "CardDetailsPage.swift")
+    # And the sentence the card opens on carries it.
+    assert "card.dispatchError" in _read(PHONE / "CardStateRule.swift")
+    can_refine = card.split("var canRefine: Bool {", 1)[1].split(
         "\n    }\n", 1)[0]
     assert 'PhoneRowSelection.tickable("prep"' in can_refine
 
@@ -169,14 +169,12 @@ def test_the_rank_and_the_note_ride_the_snapshot_untrimmed():
 
 
 def test_the_card_screen_draws_the_line_under_the_refining_caret():
-    card = _read(CARD)
-    status = card.split("private var statusSection: some View {", 1)[1]
-    live = status.index("liveState")
-    line = status.index("card.batchPlanningLine")
-    health = status.index("runHealthSupported")
-    assert live < line < health
-    assert ".lineLimit(" not in status[:health]
-    assert card.count("card.batchPlanningLine") == 2
+    page = _read(PHONE / "CardDetailsPage.swift")
+    run = page.split('group("How the run went") {', 1)[1]
+    line = run.index("card.batchPlanningLine")
+    assert line < run.index("if card.isRefining {")
+    assert ".lineLimit(" not in page
+    assert page.count("card.batchPlanningLine") == 2
 
 
 def test_the_decode_is_tolerant_by_source():

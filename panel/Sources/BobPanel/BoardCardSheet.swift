@@ -4713,16 +4713,10 @@ struct BoardCardSheet: View {
     /// queue destroys nothing and the undo is pressing Start again. An arm on
     /// a reversible verb teaches people to press twice, which is what makes
     /// the arms on the irreversible ones stop working.
-    /// What a queued card is waiting for, in words. One axis: a free place
-    /// in this project, which is the whole waiting rule — whether Dark Army takes
-    /// it by itself is `autostartEnabled`.
-    private var queuedExplanation: String {
-        board.autostartEnabled
-            ? "Waiting for a free launch slot. Dark Army starts it in a moment."
-            : "Waiting for a free launch slot. Dark Army will not start it on "
-              + "its own — press Start."
-    }
-
+    ///
+    /// What the card is waiting for is Dark Army's own sentence, through
+    /// `BoardCard.queuedLine(autostart:)` — the one wording, shared with the
+    /// tile, so the window and the board cannot say different things.
     @ViewBuilder
     private var queueSection: some View {
         if let live, live.isQueued {
@@ -4730,7 +4724,7 @@ struct BoardCardSheet: View {
                 Divider()
                 CardSectionTitle("QUEUED", tint: Theme.muted)
                 HStack(spacing: 10) {
-                    Text(queuedExplanation)
+                    Text(live.queuedLine(autostart: board.autostartEnabled))
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
