@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import card_screen
+
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
@@ -164,88 +166,40 @@ def test_the_in_flight_lookup_keeps_its_pinned_signature():
 
 
 def test_the_card_screen_posts_through_one_scoped_helper():
-    """One seam, two routes (20 Sep 2026): the guarded Save and Prepare stay
-    on the synchronous `post` because the screen reads their reply body;
-    every other verb is queued through `enqueue`. Both calls sit inside
-    `send`, and both pass the card's id as the scope."""
+    """One seam, two routes (20 Sep 2026): the guarded Save stays on the
+    synchronous `post` because the screen reads its reply body; a press sent
+    at once is queued through `enqueue`. Both sit inside `send` with the
+    card's id as the scope. Besides it: the held presses (`enqueueHeld`),
+    each under the card's id, and Not quite, whose reply is read."""
     text = _read(CARD)
     posts = [line for line in text.splitlines()
-             if "client.post" in line or "client.enqueue" in line]
-    assert len(posts) == 2, f"CardDetailView posts from {len(posts)} places"
-    seam = _body(text, "    private func send(_ action: String")
+             if "client.post(" in line or "client.enqueue(" in line]
+    assert len(posts) == 3, f"CardDetailView posts from {len(posts)} places"
+    seam = _body(text, "    func send(_ action: String")
     assert "client.post(" in seam and "client.enqueue(" in seam
     assert seam.count("scope: scope") == 2 and "let scope = card.id" in seam, (
         "without the scope a card write keys on session_id (absent) and "
         "then the bare verb, so it queues behind nothing and wears no mark")
+    held = re.findall(r"client\.enqueueHeld\((.*?)scope: (\w+)\)", text, re.S)
+    assert held and {scope for _, scope in held} == {"id"}
+    assert "action: PhoneActions.boardRequestRevision" in _body(
+        text, "    private func sendNotQuite()")
 
 
-def test_every_acting_control_dims_and_the_pressed_one_relabels():
-    text = _read(CARD)
-    assert text.count("SENDING…") >= 7, (
-        "thirteen acting controls: Start, Done & clear, Refine, Delete, the "
-        "column, assistant and model choosers, the two blocker controls "
-        "(CLEAR and BLOCK ON…), Approve this plan, SAVE and the two "
-        "save-conflict answers (KEEP MINE and USE THE MAC'S). Only twelve "
-        "relabel — the per-id CLEAR shares the BLOCK ON… menu's slot.")
-    # Twelve dim on the bare flag; SAVE is the thirteenth and dims on
-    # `sending || saveHoldReason != nil`, because it has a second reason to
-    # be held that the other twelve do not have.
-    # 13 at v17: the "start when planned" tick is a thirteenth acting
-    # control on this screen and dims with the rest.
-    # 14 with START HERE: spawning Dark Army's own terminal for a card with
-    # no connected one is a fourteenth acting control and dims with the rest.
-    # 13 again once the "start when planned" tick stopped dimming: it is the
-    # one control whose new value is drawn the instant it is pressed
-    # (`pendingStartWhenPlanned`), so there is nothing for the person to wait
-    # behind — and holding every other button on the card grey for a whole
-    # poll cycle, to be told something already on screen, is what "the
-    # buttons go dead for a while" was. It keeps `settlingHere`: a card on
-    # its way out is not a card to tick.
-    # 15 with Mark checked and Mark reviewed: the two acknowledgements are
-    # armed acting controls under the steps and the close, and dim with the
-    # rest.
-    # 16 with the one-next-action band's DONE on an ended run
-    # (`plans/2026-09-20-simplify-card-details.md`): the plain move the
-    # column mover already offered, now one press on the card's lead, and it
-    # dims with the rest.
-    # 15 on 20 Sep 2026: the two blocker controls (CLEAR and BLOCK ON…)
-    # went with the retired waiting-on feature, and the editor's DISCARD —
-    # the card's own words back in every box — joined as an acting control
-    # that dims with the rest.
-    # Since 20 Sep 2026 a press is queued, not awaited: `sending` is the
-    # card *leaving* (a confirmed Delete the Mac accepted) and nothing else,
-    # so the sites dim only then, and the pressed control wears the
-    # queue's mark (`client.queueMark(for: card.id)`) instead of greying.
-    # 16 on 21 Sep 2026: PROMOTE on a Done scout joined as an acting
-    # control that dims with the rest.
-    # 17 on 22 Sep 2026: DONE & CLOSE above the folds on an ended run
-    # joined as an acting control that dims with the rest.
-    # 19 on 25 Sep 2026: PASSED and FAILED on a card flagged with a check
-    # file joined as two armed acting controls that dim with the rest.
-    # 21 with card dependencies (`docs/card-dependencies.md`): WAITS ON's ✕
-    # and its Add… picker are acting controls and dim with the rest; the
-    # picker relabels with the press's mark (the `.dependencies` slot).
-    # 24 on 3 Oct 2026: MERGE, Fix and RUN REVIEW on a Done card joined as
-    # three acting controls that dim with the rest (`CardMerge`).
-    # 25 on 3 Oct 2026: the card's effort picker joined beside the model's
-    # (`effortPicker`) and dims with the rest.
-    # 26 on 15 Nov 2026: REVIEW & MERGE on a Done card joined beside MERGE
-    # and dims with the rest.
-    # 28 on 6 Dec 2026 (UI audit B1, B2): the bar's Start menu, and the
-    # inline pair's confirm, dim with the rest; Done & clear's own button
-    # became that pair.
-    # 29 on 13 Dec 2026: a reviewed one-way SHIP leads the action row with
-    # MERGE (`CardSections.nextAction` `.merge`), which dims with the rest.
-    # 30 on 13 Dec 2026: a Done card's menu beside the bar's lead
-    # (`doneMenu`: Review & merge, Fix, Merge, Run review, Mark reviewed)
-    # dims with the rest.
-    assert text.count(".disabled(sending)") == 30
-    assert "private var sending: Bool { settlingHere }" in text
-    assert text.count(".disabled(settlingHere)") == 1
+def test_a_card_on_its_way_out_takes_no_press():
+    """While a confirmed Remove is settling the bar says so, the menu is
+    empty, the one press path refuses, and the waits-for and Save buttons
+    dim. Since 20 Sep 2026 a press is queued, not awaited: `sending` is the
+    card *leaving* and nothing else, and the bar wears the queue's mark."""
+    text = card_screen.source()
+    assert "var sending: Bool { settlingHere }" in text
+    assert "guard !sending else { return }" in _body(
+        text, "    func press(_ verb: CardVerb")
+    assert "if settlingHere { return [] }" in _body(text, "    func menuVerbs(")
+    assert text.count(".disabled(sending)") == 2
     assert "pendingStartWhenPlanned = nil" in text, (
         "an un-landed tick that the Mac refused, or that belongs to another "
         "card, must never keep being drawn")
-    assert text.count(".disabled(sending || saveHoldReason != nil)") == 1
     assert text.count("client.cardLeaving(card.id)") == 1, (
         "the card screen reads the board list's own leaving predicate, so "
         "the two surfaces cannot disagree about a card on its way out")
@@ -255,36 +209,31 @@ def test_every_acting_control_dims_and_the_pressed_one_relabels():
         "every control for the whole of a queued press's relay flight")
 
 
-def test_a_write_disarms_whatever_was_armed():
-    """A stale "Really delete?" must not fire against a card the Mac has
-    just changed. The disarm is in the one send seam, not at eight sites."""
-    body = _body(_read(CARD), "    private func send(_ action: String")
-    assert "arm.disarm()" in body
+def test_a_write_closes_whatever_was_asked():
+    """A stale "Remove this card?" must not fire against a card the Mac has
+    just changed. The closing is in the one send seam, not at eight sites."""
+    body = _body(_read(CARD), "    func send(_ action: String")
+    assert "ask = nil" in body
 
 
-@pytest.mark.parametrize(
-    # Done & clear has no label of its own since the inline pair (B2).
-    "label", ["startLabel", "refineLabel", "deleteLabel"])
-def test_sending_wins_over_the_armed_wording(label):
-    """The armed copy is a question waiting for a second press; the queue's
-    mark (`mark`: QUEUED / SENDING… / SENT, since 20 Sep 2026) is a tap
-    already made. Testing armed first would hide the one that matters."""
-    body = _body(_read(CARD), f"    private var {label}: String")
-    swap = body.find("return mark")
-    if swap < 0:
-        swap = body.find("SENDING…")
-    assert swap >= 0, f"{label} lost the label swap"
-    armed = body.find("arm.")
-    if armed >= 0:
-        assert swap < armed, (
-            f"{label} tests the armed wording before the mark")
+def test_a_press_already_made_wins_over_offering_it_again():
+    """The queue's mark (QUEUED / SENDING… / SENT) is a tap already made, so
+    the bar draws it before any verb it could offer."""
+    face = _body(_read(PHONE / "CardBarRule.swift"),
+                 "    static func face(_ i: CardBarInputs)")
+    mark = face.index("if !i.mark.isEmpty")
+    assert mark < face.index("if i.onPlanTab")
+    assert mark < face.index("switch i.nextAction")
 
 
-def test_the_delete_label_holds_through_settling():
+def test_the_bar_holds_removing_through_settling():
     """The 200 arrives before the board proves the card is gone; a screen
-    that has not popped yet must not offer Delete again in between."""
-    body = _body(_read(CARD), "    private var deleteLabel: String")
-    assert "settlingHere" in body
+    that has not popped yet must not offer Remove again in between."""
+    face = _body(_read(PHONE / "CardBarRule.swift"),
+                 "    static func face(_ i: CardBarInputs)")
+    assert 'if i.removing { return .waiting(words: "Removing"' in face
+    assert face.index("if i.removing") < face.index("if i.deleteOffered")
+    assert "i.removing = settlingHere" in _read(CARD)
 
 
 # --- The board list -----------------------------------------------------------

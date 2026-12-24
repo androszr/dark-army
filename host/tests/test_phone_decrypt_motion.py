@@ -157,7 +157,9 @@ def test_sheet_stills_and_arrivals_only_chrome():
     # follows the sheet's height (`AgentSheetLead.stillSize`).
     assert "static let leadPhotoSize: CGFloat = 96" in agent
     assert "size: leadStill" in agent
-    assert "PixelMark.sheetSize" in card
+    # The card's face is the new look's, at its own size.
+    assert "LookFace(slug: face, state: faceState, size: Self.faceSize)" in (
+        PHONE / "CardStateViews.swift").read_text()
     assert agent.count("size: 40") == 1
     identity = agent.split("private var identity: some View", 1)[1].split(
         "private var hostedIdentity", 1)[0]
