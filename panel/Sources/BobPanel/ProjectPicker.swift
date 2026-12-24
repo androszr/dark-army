@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The board's project picker, opened by the project rail's **+** (⌘P
+/// The board's project picker, opened by the project rail's **+** (⇧⌘O
 /// opens it too). On the board the top bar's prompt reads
 /// `root@darkarmy:~/board/<scope>$`, and the scope there is a read-only
 /// label (`ProjectScopeLabel`) since 5 Dec 2026. The picker replaced the chip row
@@ -149,29 +149,6 @@ private struct PickerWindowReader: NSViewRepresentable {
     func updateNSView(_ nsView: Probe, context: Context) {}
 }
 
-/// The prompt's scope: the projects the board shows, read out. A label,
-/// not a control — the project is chosen on the rail (`ProjectRail.swift`:
-/// its tiles, ⌘1…⌘9, and **+** / ⌘P for the picker), never from the path
-/// (5 Dec 2026).
-struct ProjectScopeLabel: View {
-    @ObservedObject var client: DaemonClient
-    @ObservedObject var board: BoardState
-    var size: CGFloat = 12
-
-    private var scope: String {
-        ProjectPickerRules.scope(selected: board.projectFilter,
-                                 allNames: client.snapshot.board.openProjectNames)
-    }
-
-    var body: some View {
-        Text(scope)
-            .font(Theme.mono(size))
-            .foregroundStyle(Theme.phosphorBright)
-            .lineLimit(1)
-            .accessibilityLabel("Projects shown: \(scope)")
-    }
-}
-
 /// The list itself.
 struct ProjectPickerView: View {
     @ObservedObject var client: DaemonClient
@@ -266,7 +243,7 @@ struct ProjectPickerView: View {
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
                 .onSubmit(pickFirstMatch)
-            Text("⌘P").font(Theme.mono(9)).foregroundStyle(Theme.dim)
+            Text("⇧⌘O").font(Theme.mono(9)).foregroundStyle(Theme.dim)
         }
         .font(Theme.mono(12))
         .padding(.horizontal, 12)
@@ -328,7 +305,7 @@ struct ProjectPickerView: View {
                             .lineLimit(1)
                     }
                     if let number {
-                        Text("⌘\(number)")
+                        Text("⌃\(number)")
                             .font(Theme.mono(9))
                             .foregroundStyle(Theme.dim)
                             .frame(width: 22, alignment: .trailing)

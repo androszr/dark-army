@@ -24,27 +24,19 @@ enum TriageIntent: Equatable {
     /// board — by unselecting the row. Escape's rung between giving up a
     /// text box and popping the drill (`RailLayout.escapeRung`).
     case deselect
-    /// Leave History and bring the board back.
-    case leaveHistory
+    /// Close the list under the toolbar's coral label.
+    case closeList
     /// Close the report the Reports tab has open; the list comes back.
     case closeReport
-    /// Leave the Reports tab and bring the board back.
-    case leaveReports
-    /// Leave the Autopilot page and bring the board back.
-    case leaveAutopilot
-    /// Leave the Scouting page and bring the board back.
-    case leaveScouting
-    /// Close the Terminals view.
-    case closeTerminals
+    /// Escape's last rung: go Back from the place on show.
+    case leavePlace
     /// Show the agent detail's Summary, Card or Terminal tab — ⌥⌘1, ⌥⌘2
     /// and ⌥⌘3 (`TriageKeys.detailChords`). Plain cases, no payload: this enum
     /// is compiled on its own beside `TriageKeys.swift` by
     /// `test_panel_keyboard_reach.py`.
     case showSummary, showCard, showTerminal
-    /// The window's two chords (`TriageKeys.windowChords`): ⌘K opens the
-    /// command palette, ⌥⌘0 hides or shows the fleet rail. Never ⌘J — the
-    /// jump list is its own card.
-    case openPalette, toggleFleetRail
+    /// One of the window's commands (`WindowCommands`, the one key table).
+    case window(WindowCommand)
 }
 
 /// One press. The sequence number is what makes two identical presses in a row
@@ -85,16 +77,10 @@ final class KeyRouter: ObservableObject {
     /// Escape can close the detail before it pops the drill or hides the
     /// panel (`RailLayout.escapeRung`).
     var detailOpen = false { willSet { announce(detailOpen, newValue) } }
-    /// History's one Escape rung, published up the way `detailOpen` is.
-    var historyOpen = false { willSet { announce(historyOpen, newValue) } }
-    /// The Reports tab's two rungs: a report open inside the tab.
+    /// The list under the toolbar's coral label is open.
+    var listOpen = false { willSet { announce(listOpen, newValue) } }
+    /// A report is open inside the Library: one Escape rung.
     var reportOpen = false { willSet { announce(reportOpen, newValue) } }
-    var reportsOpen = false { willSet { announce(reportsOpen, newValue) } }
-    /// The Autopilot page is open: one Escape rung that leaves it.
-    var autopilotOpen = false { willSet { announce(autopilotOpen, newValue) } }
-    /// The Scouting page is open: one Escape rung that leaves it.
-    var scoutingOpen = false { willSet { announce(scoutingOpen, newValue) } }
-    var terminalsOpen = false { willSet { announce(terminalsOpen, newValue) } }
     /// An agent detail with two tabs is on show, in the Agents pane or the
     /// Terminals view, so ⌥⌘1 / ⌥⌘2 have something to switch.
     var detailTabsShown = false { willSet { announce(detailTabsShown, newValue) } }
@@ -121,8 +107,10 @@ final class KeyRouter: ObservableObject {
     @Published var controlFocused = false
     private var seq = 0
 
-    func send(_ intent: TriageIntent) {
-        PanelUsage.shared.key(intent)
+    /// A menu press is no keyboard shortcut: it only says how the move that
+    /// follows was asked for.
+    func send(_ intent: TriageIntent, fromMenu: Bool = false) {
+        if fromMenu { PanelUsage.shared.stamp(.menu) } else { PanelUsage.shared.key(intent) }
         seq += 1
         event = TriageEvent(intent: intent, seq: seq)
     }

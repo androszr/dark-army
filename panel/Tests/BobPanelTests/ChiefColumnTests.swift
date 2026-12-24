@@ -99,8 +99,8 @@ final class ChiefColumnTests: XCTestCase {
 
     func testThePaletteOffersTheNewViewsNotTheOldTabs() {
         let names = CommandPalette.views.map(\.name)
-        XCTAssertTrue(names.contains("Dashboard"))
-        XCTAssertTrue(names.contains("Chief"))
+        XCTAssertTrue(names.contains("dashboard"))
+        XCTAssertTrue(names.contains("chief"))
         for gone in ["Inbox", "Agents", "Map"] { XCTAssertFalse(names.contains(gone)) }
     }
 

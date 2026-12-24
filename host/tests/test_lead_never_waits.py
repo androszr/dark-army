@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import (background_watch, channel_server, chief, paths,
+from dark_army_daemon import (background_watch, board_queue, channel_server, chief, paths,
                               daemon as daemon_mod)
 from tests.test_chief_agent import _pool
 from tests.test_lead_coordinates_cards import _card, _lead, _waiting
@@ -336,8 +336,11 @@ async def test_a_full_line_loses_nothing(daemon, monkeypatch):
         return room[0], ""
 
     monkeypatch.setattr(d, "_delegate_queue", queue)
-    for column in ({"column": "in_progress",
-                    "decision_question": "Ship it?"}, {"column": "done"}):
+    for column in ({"column": "in_progress", "session_id": "s-card",
+                    "decision_question": "Which colour?",
+                    "decision_session_id": "s-card",
+                    "decision_mark": board_queue.routine_stamp(
+                        "Which colour?")}, {"column": "done"}):
         room[0] = False
         _set(d, **column)
         await d._chief_pass(1010.0)

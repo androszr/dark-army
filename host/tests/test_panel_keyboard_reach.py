@@ -30,12 +30,11 @@ ROW_BARS = PANEL / "RowBars.swift"
 PROCESS_TABLE = PANEL / "ProcessTable.swift"
 PROJECT_TABS = PANEL / "ProjectTabs.swift"
 PANEL_VIEW = PANEL / "PanelView.swift"
-BRAND_BAR = PANEL / "SettingsSection.swift"
 CARD_VIEW = PANEL / "BoardCardView.swift"
 
 #: Every character the monitor performs by table, and the intent it sends.
 KEYS = {" ": "open", "d": "dismiss", "s": "stop", "r": "retire",
-        "w": "wrapUp", "/": "focusFilter", "?": "toggleKeys"}
+        "w": "wrapUp"}
 
 
 def _read(path: Path) -> str:
@@ -84,6 +83,9 @@ def triage_probe(tmp_path_factory) -> dict:
     """The table, run: the intent per probe character and the legend line."""
     folder = tmp_path_factory.mktemp("triage-keys")
     intent = _block(_read(TRIAGE), "enum TriageIntent: Equatable {")
+    intent += "\n" + "\n".join(
+        _read(PANEL / name).replace("import Foundation", "")
+        for name in ("WindowPlace.swift", "WindowCommands.swift"))
     verbs = _block(_read(VERBS), "enum Verbs {")
     keys = _read(TRIAGE_KEYS).replace("import Foundation", "")
     harness = (
@@ -96,9 +98,9 @@ def triage_probe(tmp_path_factory) -> dict:
         "for row in TriageKeys.table { print(\"WORD=\" + row.word) }\n")
     out = _run_swift(folder, "TriageProbe",
                      ["import Foundation", intent, verbs, keys, harness],
-                     ["SPACE", "d", "s", "r", "w", "/", "?", "x", "\t"])
+                     ["SPACE", "d", "s", "r", "w", "x", "\t"])
     lines = out.splitlines()
-    intents = dict(line.split("=", 1) for line in lines[:9])
+    intents = dict(line.split("=", 1) for line in lines[:7])
     legend = next(line[len("LEGEND="):] for line in lines if line.startswith("LEGEND="))
     words = [line[len("WORD="):] for line in lines if line.startswith("WORD=")]
     return {"intents": intents, "legend": legend, "words": words}
@@ -116,20 +118,17 @@ def test_the_monitor_reads_the_intent_table_not_literal_letters():
     assert "return event" in tail
 
 
-def test_tab_is_handed_back_and_the_rail_tabs_ride_control_tab():
+def test_tab_is_handed_back_and_the_views_ride_control_tab():
     code = _code(_read(MONITOR))
-    branch = code[code.index("case 48:"):]
-    branch = branch[:branch.index("default: break")]
-    assert ".control" in branch
-    assert "return event" in branch
-    assert ".nextTab" in branch and ".prevTab" in branch
-    # The chord sits below the terminal guard, like every triage rung.
-    assert code.index("TerminalFocus.holdsCaret(") < code.index("case 48:")
+    # A plain Tab is AppKit's: no rung of the monitor names its key code.
+    assert "case 48:" not in code
+    table = _code(_read(PANEL / "WindowCommands.swift"))
+    assert 'keys: [.control("\\t", code: 48)]' in table
+    assert 'keys: [.control("\\t", shift: true, code: 48)]' in table
+    assert code.index("TerminalFocus.holdsCaret(") < code.index("WindowCommands.command(")
     view = _code(_read(PANEL_VIEW))
-    assert "cycleRailTab(1)" in view and "cycleRailTab(-1)" in view
-    # The rail has no tab strip (the Chief column): the chord walks the board
-    # and the tucked pages (21 Dec 2026).
-    assert "[nil] + Tab.tucked.map" in _block(view, "private func cycleRailTab(")
+    assert "case .nextView, .previousView:" in view
+    assert "WindowPlace.views" in view
 
 
 def test_every_letter_resolves_to_its_intent(triage_probe):
@@ -145,8 +144,8 @@ def test_the_legend_names_every_key_the_monitor_performs(triage_probe):
     legend = triage_probe["legend"]
     for word in triage_probe["words"]:
         assert word in legend, word
-    for glyph in ("⎵", "D", "S", "R", "W", "/", "?", "↑↓", "⏎", "⌃⇥", "⎋",
-                  "⌥⌘1", "⌥⌘2", "⌘K", "⌥⌘0"):
+    for glyph in ("⎵", "D", "S", "R", "W", "↑↓", "⏎", "⌃⇥", "⎋",
+                  "⌥⌘1", "⌥⌘2", "⌘K", "⌥⌘0", "⌘/"):
         assert glyph in legend, glyph
     assert "stop" in triage_probe["words"] and "delete" in triage_probe["words"]
 
@@ -165,25 +164,20 @@ def test_the_monitor_reads_the_detail_tab_chord_once_above_escape():
     assert "import SwiftUI" not in keys and "import AppKit" not in keys
 
 
-def test_the_legend_is_a_sheet_behind_a_keys_chip_and_the_question_mark():
-    """Since the UI audit (B4, 6 Dec 2026) the **?** button and the `?` key
-    open a grouped sheet (`ShortcutSheet`, `TriageLegend.groups`) in place
+def test_the_legend_is_a_sheet_behind_the_more_row_and_command_slash():
+    """The toolbar's More row and ⌘/ open a grouped sheet (`ShortcutSheet`, `TriageLegend.groups`) in place
     of the one-line legend under the bar; still a view, never a tooltip
     (`test_mac_keyboard_and_layout.py` pins the groups)."""
     view = _code(_read(PANEL_VIEW))
     assert "@State private var keysLegendShown = false" in view
     assert "Text(TriageLegend.line)" not in view
     assert ".sheet(isPresented: $keysLegendShown)" in view
-    assert "ForEach(TriageLegend.groups" in _read(PANEL / "CommandPaletteView.swift")
-    assert "onKeys: { keysLegendShown.toggle() }" in view
-    handler = view[view.index("case .toggleKeys:"):]
-    assert handler.split("\n", 2)[1].strip() == "keysLegendShown.toggle()"
-    bar = _code(_read(BRAND_BAR))
-    chip = bar[bar.index('Button("?", action: onKeys)'):]
-    chip = chip[:chip.index("SettingsButton(")]
-    assert ".clickable()" in chip
-    assert '.accessibilityLabel("Keyboard shortcuts")' in chip
-    assert ".help(" not in chip, "the legend is a view, not a tooltip"
+    assert "ForEach(TriageLegend.matching(query)" in _read(PANEL / "CommandPaletteView.swift")
+    assert "onShortcuts: { perform(.shortcuts) }" in view
+    handler = view[view.index("case .shortcuts:"):]
+    assert "keysLegendShown.toggle()" in handler[:120]
+    toolbar = _code(_read(PANEL / "WindowToolbar.swift"))
+    assert 'moreRow("Keyboard Shortcuts", WindowCommands.glyph(.shortcuts), onShortcuts)' in toolbar
 
 
 # --- Stop and Delete are drawn ------------------------------------------------
@@ -331,6 +325,9 @@ HANDS = (
 @pytest.mark.slow
 def test_the_focused_control_verdict_by_running_it(tmp_path):
     intent = _block(_read(TRIAGE), "enum TriageIntent: Equatable {")
+    intent += "\n" + "\n".join(
+        _read(PANEL / name).replace("import Foundation", "")
+        for name in ("WindowPlace.swift", "WindowCommands.swift"))
     verbs = _block(_read(VERBS), "enum Verbs {")
     keys = _read(TRIAGE_KEYS).replace("import Foundation", "")
     harness = (
@@ -384,8 +381,7 @@ def test_one_writer_claims_focus_and_every_claim_withdraws():
     assert ".focused($focused)" in reporter
     assert ".modifier(ClaimsKeyboardFocus(focused: focused, keys: keys, onPress: onPress))" in reporter
     # PanelView drew the rail's tab buttons; the Chief column has none.
-    for path in (CARD_VIEW, ROW_BARS, PROJECT_TABS, BRAND_BAR,
-                 PROCESS_TABLE):
+    for path in (CARD_VIEW, ROW_BARS, PROJECT_TABS, PROCESS_TABLE):
         assert ".reportsKeyboardFocus(" in panel_sources[path.name], path.name
     card = panel_sources["BoardCardView.swift"]
     dim = _block(card, "private struct DimVerbFocus<Content: View>: View {")
@@ -426,6 +422,9 @@ def test_a_focused_tile_opens_on_return():
 def test_an_arrow_ends_the_focused_controls_claim(tmp_path):
     """The selection and the focus are never two cursors: the verdict, run."""
     intent = _block(_read(TRIAGE), "enum TriageIntent: Equatable {")
+    intent += "\n" + "\n".join(
+        _read(PANEL / name).replace("import Foundation", "")
+        for name in ("WindowPlace.swift", "WindowCommands.swift"))
     verbs = _block(_read(VERBS), "enum Verbs {")
     keys = _read(TRIAGE_KEYS).replace("import Foundation", "")
     harness = ("for c in CommandLine.arguments.dropFirst() {\n"

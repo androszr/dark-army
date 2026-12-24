@@ -95,6 +95,40 @@ enum FirstRunChecklist {
         return Progress(steps: steps, root: root)
     }
 
+    // MARK: - The welcome's five steps
+
+    /// What the welcome draws: the hooks, the two completion steps, the first
+    /// card and, optionally, a paired iPhone. Completion stays `progress`'s
+    /// (a folder and a session); these rows only show the way. Ids 0 and 1
+    /// are `progress`'s own steps; the list is drawn in this order.
+    static func welcomeSteps(progress: Progress, hooks: String,
+                             hasCard: Bool, paired: Bool) -> [Step] {
+        let done = [
+            hooks == "changed" || hooks == "unchanged",
+            progress.steps.first { $0.id == 0 }?.state == .done,
+            progress.steps.first { $0.id == 1 }?.state == .done,
+            hasCard,
+            paired,
+        ]
+        let ids = [2, 0, 1, 3, 4]
+        let names = ["Hooks installed", titles[0], titles[1],
+                     "Write your first card", "Pair an iPhone (optional)"]
+        var seenCurrent = false
+        return names.indices.map { index -> Step in
+            let id = ids[index]
+            if done[index] { return Step(id: id, title: names[index], state: .done) }
+            if seenCurrent || id == 4 { return Step(id: id, title: names[index], state: .next) }
+            seenCurrent = true
+            return Step(id: id, title: names[index], state: .current)
+        }
+    }
+
+    /// "Step 2 of 5", counted over the rows the welcome draws.
+    static func welcomeCounter(_ steps: [Step]) -> String {
+        guard let index = steps.firstIndex(where: { $0.state == .current }) else { return "" }
+        return "Step \(index + 1) of \(steps.count)"
+    }
+
     // MARK: - The opening
 
     /// What the first authoritative snapshot of an opening decides.
@@ -247,6 +281,14 @@ enum FirstRunChecklist {
     /// step 1 explains the private key, because enrolling writes one.
     static func instruction(for step: Step, folderLabel: String) -> String {
         switch step.id {
+        case 2:
+            return "Dark Army's hooks report what your assistants do. They are "
+                + "installed when the app starts."
+        case 3:
+            return "Write a card on the board for \(folderLabel), then press Start to "
+                + "hand it to an agent."
+        case 4:
+            return "Pair an iPhone in Settings, Devices, to answer from your pocket."
         case 0:
             return "Dark Army watches only the folders you enrol. Enrolling "
                 + "one puts a private key file inside it; everything else stays quiet."
@@ -359,9 +401,17 @@ struct FirstRunChecklistView: View {
     let onNotificationSettings: () -> Void
     /// "Write your first card", under "Setup complete".
     var onFirstCard: () -> Void = {}
+    /// The launch's hook install, the first card and a paired phone, for the
+    /// welcome's three extra rows.
+    var hooks = ""
+    var hasCard = false
+    var paired = false
     /// Drawn centred in the wide pane (B5, `FirstRunChecklist.centred`):
     /// steps at the `body` role, a `Step n of N` line, no rule under it.
     var centred = false
+    /// Draws the Local/Remote board-source choice (`BoardSource.swift`)
+    /// while setup is not complete; nil draws nothing.
+    var client: DaemonClient? = nil
 
     /// The steps' type: `body` centred, the rail's `meta` otherwise.
     private var stepFont: Theme.Role { centred ? Theme.Text.body : Theme.Text.meta }
@@ -387,13 +437,17 @@ struct FirstRunChecklistView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: centred ? 12 : 8) {
+            // The mask stands here now that no top bar wears it.
+            if centred, !completed {
+                BrandMark(size: 40)
+            }
             Text(completed ? FirstRunChecklist.completeHeading : FirstRunChecklist.heading)
                 .font(centred ? Theme.Text.heading.prose(.semibold)
                               : Theme.mono(12, weight: .semibold))
                 .foregroundStyle(Theme.phosphorBright)
                 .accessibilityAddTraits(.isHeader)
             if centred, !completed {
-                let counter = FirstRunChecklist.stepCounter(progress)
+                let counter = FirstRunChecklist.welcomeCounter(welcome)
                 if !counter.isEmpty {
                     Text(counter)
                         .font(Theme.Text.meta.mono())
@@ -411,8 +465,16 @@ struct FirstRunChecklistView: View {
                 .pickerStyle(.menu)
                 .font(stepFont.mono())
             }
-            ForEach(progress.steps) { step in
-                stepRow(step)
+            ForEach(Array(welcome.enumerated()), id: \.element.id) { index, step in
+                stepRow(step, number: index + 1)
+            }
+            if !completed, let client {
+                BoardSourceChooser(client: client, centred: centred)
+            }
+            if hooks == "failed" {
+                Button("Open the log") { Panel.send(action: "open_log") }
+                    .font(.caption)
+                    .clickable()
             }
             if completed {
                 Text(FirstRunChecklist.completeLine)
@@ -445,8 +507,13 @@ struct FirstRunChecklistView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var welcome: [FirstRunChecklist.Step] {
+        FirstRunChecklist.welcomeSteps(progress: progress, hooks: hooks,
+                                       hasCard: hasCard, paired: paired)
+    }
+
     @ViewBuilder
-    private func stepRow(_ step: FirstRunChecklist.Step) -> some View {
+    private func stepRow(_ step: FirstRunChecklist.Step, number: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(marker(step.state))
@@ -454,7 +521,7 @@ struct FirstRunChecklistView: View {
                     .foregroundStyle(tint(step.state))
                     .frame(width: 14, alignment: .leading)
                     .accessibilityHidden(true)
-                Text("\(step.id + 1). \(step.title)")
+                Text("\(number). \(step.title)")
                     .font(stepFont.mono(step.state == .current ? .semibold : .regular))
                     .foregroundStyle(step.state == .next
                                      ? Theme.muted : Theme.phosphorBright)
@@ -467,7 +534,8 @@ struct FirstRunChecklistView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(step.accessibleLabel)
-            if step.state == .current {
+            // Enrolling stays on offer while an earlier row is unfinished.
+            if step.state == .current || (step.id == 0 && step.state != .done) {
                 Text(FirstRunChecklist.instruction(for: step, folderLabel: folderLabel))
                     .font(centred ? Theme.Text.body.prose() : .caption)
                     .foregroundStyle(Theme.muted)

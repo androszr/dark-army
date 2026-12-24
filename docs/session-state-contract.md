@@ -17,6 +17,23 @@ The daemon tracks per-session state.
 
 `registered` → `thinking` → `working` → `idle` → `confused` / `error`
 
+## A question with a Lead or the Chief Agent
+
+Only a question its agent marked routine gets there, parked or a pop-up.
+`categorize(..., with_who=True)` is `sleeping` unless the session is working
+(`docs/chief-agent.md`, *A card's question goes to its Lead first*); a
+permission prompt always wins, the 2-minute promotion to *finished* and the
+compactor skip the row, and `_waiting_on_human` answers True so it is never
+evicted. **Who started the turn** is `state["turn_by"]`, set at
+`UserPromptSubmit` and after words Dark Army sends (`machine`, `launch`,
+`lead`, `own`, `person`); absent reads as `person`. `own` is also a line of
+Dark Army's typing, stamped where it is typed; a `person` turn, or a reply
+from the reply box, moves quiet question routes to the person. `with_who` is saved with
+the session while the route record is memory only, so after a restart the tick
+raises the card. **What the agent has asked** is saved the same way:
+`open_ask` (absent reads as open), `asked_since` (absent reads as asked) and
+`turn_no`, the turn stamp a Lead's words are bound to.
+
 ## Category breakdown
 
 `BobDaemon._activity_counts()` buckets every session into working / idle / attention via `session_stats.categorize()` — the single source of truth for the menu-bar strip (`on_activity_change`) and the panel. A session parked on a "Waiting for input" card animates as idle but belongs in attention. A `confused` session banks under attention only beside a notification card; a snag or a dismissed idle reminder with no card sleeps (22 Sep 2026) — so it is counted in no buzz's badge, raises no 30-minute `waiting` signal, admits no Live Activity and is exempt from neither staleness eviction nor the pidless grace (`test_session_stats.py`, `test_session_state.py`).

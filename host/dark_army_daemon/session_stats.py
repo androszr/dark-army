@@ -1377,6 +1377,46 @@ def closing_words(transcript_path: str) -> str:
     return ""
 
 
+def standing_closing(transcript_path: str) -> Optional[str]:
+    """The closing message of the stop standing **now**, or `None` when it
+    cannot be told: unreadable, cut, or followed by anything the turn did
+    since (a tool call, a prompt). `closing_words` walks past all of those."""
+    if not transcript_path:
+        return None
+    tail = _read_tail_bytes(transcript_path, CLOSING_TAIL_BYTES)
+    if not tail:
+        return None
+    for line in reversed(tail.decode("utf-8", errors="replace").splitlines()):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(obj, dict):
+            return None
+        kind = obj.get("type")
+        if obj.get("isMeta") or obj.get("isSidechain"):
+            continue
+        if kind == "user":
+            return None
+        if kind != "assistant":
+            continue
+        msg = obj.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, list):
+            return None
+        blocks = [i for i in content if isinstance(i, dict)]
+        if any(i.get("type") == "tool_use" for i in blocks):
+            return None
+        text = "\n".join(str(i.get("text") or "") for i in blocks
+                         if i.get("type") == "text")
+        if text:
+            return text
+    return None
+
+
 #: The four-letter words a finished row may wear, and nothing else: the
 #: STATE column on the Mac and the phone is four characters wide.
 FINISH_WORDS = ("done", "cut", "lost", "end")
@@ -1728,7 +1768,7 @@ WAITING_HYSTERESIS_SECONDS = 3.0
 
 def categorize(
     state_name: Optional[str], subagents_count: int, has_notification: bool,
-    *, seconds_since_event: Optional[float] = None,
+    *, seconds_since_event: Optional[float] = None, with_who: bool = False,
 ) -> str:
     """Bucket a session for the menu: waiting (needs the human) > running
     (actively working) > sleeping (idle).
@@ -1744,7 +1784,13 @@ def categorize(
     not a person being asked for anything, and banking it under waiting put it
     in every buzz's badge and fired the 30-minute blocked signal for it. With
     no card it falls through to sleeping; `error` (the model service's own
-    failure) still waits."""
+    failure) still waits.
+
+    `with_who`: the session's question is with a Lead or the Chief Agent
+    (`lead_route.py`), so it asks nobody else for anything — quiet unless it
+    is working. A permission prompt is the caller's to except."""
+    if with_who and state_name not in ("working", "thinking"):
+        return "sleeping"
     if has_notification or state_name in ("waiting", "error"):
         if (seconds_since_event is not None
                 and seconds_since_event < WAITING_HYSTERESIS_SECONDS):

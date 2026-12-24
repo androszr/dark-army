@@ -215,3 +215,13 @@ async def test_answer_leaves_no_decision_entry_and_no_subject_naming_the_session
     # The card's own remaining entry (here its ended run, `needs_you`) takes
     # the stopped row's slot under the one-entry rule: no decision face.
     assert ranked == []
+
+
+@pytest.mark.asyncio
+async def test_a_routed_decision_sends_no_push(rig, monkeypatch):
+    """A Lead or the Chief Agent has it first (`lead_route.py`)."""
+    monkeypatch.setattr(rig.d, "_lead_route_open", lambda *a, **kw: True)
+    await rig.d.flag_decision_by_session("s1", Q1)
+    await _settle()
+    assert not rig.calls
+    assert rig.events[-1] == ("card_decision", {"status": "routed"})

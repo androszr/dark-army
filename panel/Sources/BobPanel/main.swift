@@ -146,6 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// with the borderless style; a titled window is key-capable for free.
     var panel: NSWindow!
     let client = DaemonClient()
+    /// Where the window is. One owner, so the menus, the key monitor and the
+    /// view read the same spot.
+    lazy var windowNav = WindowNav()
+    private var windowMenus: WindowMenus?
     /// The one wire from the key monitor into the view's selection.
     let keys = KeyRouter()
     /// The board's own state — the filter, the arms, and the single "what card
@@ -265,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installOrphanWatchdog()
 
         let content = PanelView(client: client, keys: keys, focus: focus,
-                                board: boardState)
+                                board: boardState, nav: windowNav)
             .signalLook(client)
         // A plain hosting view: first-mouse was for the non-activating panel.
         // A normal window spends the first click on activation, which is the
@@ -300,6 +304,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentMinSize = NSSize(width: PanelPlacement.minWidth,
                                       height: PanelPlacement.minHeight)
         panel.isMovableByWindowBackground = false
+        // An empty unified toolbar: it only drops the three window buttons to
+        // the height of the toolbar the view draws under it.
+        panel.toolbar = NSToolbar(identifier: "bob-window")
+        panel.toolbarStyle = .unified
         panel.backgroundColor = Theme.nsBg
         panel.isOpaque = true
         // Produce the window *here* on a strip click rather than yanking the
@@ -373,6 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.newLookWindow.present()
         }
         applyScale(PanelScale.defaultPercent)
+        measureTrafficLights()
 
         installMainMenu()
         installKeyMonitor()
@@ -537,6 +546,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Where the zoom button ends, for the folded sidebar's width.
+    private func measureTrafficLights() {
+        guard let zoom = panel.standardWindowButton(.zoomButton),
+              let holder = zoom.superview else { return }
+        let right = holder.convert(zoom.frame, to: nil).maxX
+        if right > 0 { windowNav.trafficLightsRight = right }
+    }
+
     // MARK: - Placement
 
     func setAnchor(_ obj: [String: Any]) {
@@ -678,6 +695,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Immediate, whatever a cover had pending: an explicit hide is never
         // graced, and a stale timer must not write after it.
         cancelGrace()
+        // A held press is sent, never dropped with the window.
+        LookPresses.shared.flush()
         // While `panel.screen` is still valid: a move followed within the
         // coalescing window by Escape would otherwise fire the save after
         // `orderOut`, find no screen, and silently lose the frame.
@@ -687,6 +706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         Trace.log("hidden")
         releaseSwitcherFocus(reason: "hide")
+        windowNav.noteAway()
         ChatPictureViewer.shared.close()
         focus.noteHidden()
         PanelUsage.shared.windowHidden()
@@ -742,6 +762,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         _ = notification
     }
 
+    // MARK: - Full screen, and quitting
+
+    /// In full screen the empty unified toolbar is drawn over the view's own
+    /// toolbar row, so it stands aside until the window leaves.
+    func windowWillEnterFullScreen(_ notification: System.Notification) {
+        FullScreenToolbar.set(notification.object as? NSWindow, fullScreen: true)
+    }
+
+    func windowDidExitFullScreen(_ notification: System.Notification) {
+        FullScreenToolbar.set(notification.object as? NSWindow, fullScreen: false)
+    }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        FullScreenToolbar.set(window, fullScreen: false)
+    }
+
+    /// Every polite quit, the Dock's and a logout's included: a press held
+    /// for Undo goes first (`LastSends`).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        LookPresses.shared.flush()
+        guard LastSends.count > 0 else { return .terminateNow }
+        LastSends.settle { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
     // MARK: - The red button, the yellow button, and being covered
 
     /// The red button closes the window; it never ends the process.
@@ -754,6 +799,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: System.Notification) {
         _ = notification
         cancelGrace()             // a close is immediate, like `hide()`
+        windowNav.noteAway()
+        LookPresses.shared.flush()
         flushPendingFrameSave()   // drag-then-⌘W must not lose the frame
         Trace.log("closed")
         releaseSwitcherFocus(reason: "close")
@@ -812,6 +859,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // drawn and the monitor no longer standing aside. Immediate — it is
         // about the keyboard, not the stream.
         if !seen { releaseSwitcherFocus(reason: "occluded") }
+        // The main window alone: a card over a hidden window is not it.
+        if panel?.occlusionState.contains(.visible) == true {
+            windowNav.noteSeen()
+        } else {
+            windowNav.noteAway()
+        }
         let verdict = grace.observe(seen: seen, now: Date())
         // The pane's heartbeat must stop naming its session the moment the
         // panel is covered, not when the grace runs out — the stream stays
@@ -983,6 +1036,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// `performClose` into the close path above.
     private func installMainMenu() {
         let main = NSMenu()
+        let menus = WindowMenus(nav: windowNav, keys: keys,
+                                window: { [weak self] in self?.panel },
+                                show: { [weak self] in self?.show(x: nil, y: nil) })
+        windowMenus = menus
 
         let appMenu = NSMenu()
         appMenu.addItem(NSMenuItem(
@@ -990,6 +1047,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""))
         appMenu.addItem(.separator())
+        menus.addAppItems(to: appMenu)
         // The platform position for Settings; this app has a real menu bar, so
         // ⌘, belongs here. Presents the one reused window.
         let settings = NSMenuItem(title: "Settings…",
@@ -1011,6 +1069,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appItem = NSMenuItem()
         appItem.submenu = appMenu
         main.addItem(appItem)
+        let fileItem = NSMenuItem()
+        fileItem.submenu = menus.fileMenu()
+        main.addItem(fileItem)
 
         let items: [(String, Selector, String)] = [
             ("Undo",       Selector(("undo:")),      "z"),
@@ -1028,10 +1089,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editItem.submenu = edit
         main.addItem(editItem)
 
+        for submenu in [menus.viewMenu(), menus.goMenu()] {
+            let item = NSMenuItem()
+            item.submenu = submenu
+            main.addItem(item)
+        }
+
         let window = NSMenu(title: "Window")
-        window.addItem(NSMenuItem(title: "Close",
-                                  action: #selector(NSWindow.performClose(_:)),
-                                  keyEquivalent: "w"))
         window.addItem(NSMenuItem(title: "Minimize",
                                   action: #selector(NSWindow.performMiniaturize(_:)),
                                   keyEquivalent: "m"))
@@ -1049,6 +1113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The app menu's Quit — a real quit, allowed; the menu bar notices the
     /// dead pipe and relaunches on the next `show`/`toggle`.
     @objc private func quitFromMenu(_ sender: Any?) {
+        LookPresses.shared.flush()
         PanelUsage.shared.windowHidden(how: .quit)
         PanelExit.requested("user quit")
     }
@@ -1112,6 +1177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func yieldToEditor() {
         if panel.isVisible {
             Trace.log("workspace yield jump")
+            windowNav.noteAway()
             client.visible = false
             client.boardOpen = false
             panel.orderOut(nil)

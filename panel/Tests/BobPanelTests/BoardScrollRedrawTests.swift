@@ -94,7 +94,8 @@ final class BoardScrollRedrawTests: XCTestCase {
         // row builds every tile once and a scroll brings none in.
         state.expandedRows = [.backlog]
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
-                                                     focus: FocusRouter(), board: state))
+                                                     focus: FocusRouter(), board: state,
+                                                     nav: boardNav()))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 800),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

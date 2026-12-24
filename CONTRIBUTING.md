@@ -169,4 +169,7 @@ artifacts are built locally with
 produce an app from a panel that did not compile in this run or is older than
 its sources. `--dev` brings back the old warn-and-continue
 behaviour for a machine without Swift or npm, and is never used for a release;
-`--check-only` runs just the gates.
+`--check-only` runs just the gates. The build also runs a security scan and
+refuses a release that prints "NOT SCANNED"; install the scanner once with
+`host/.venv/bin/python tools/semgrep_gate.py install`
+(`docs/security-scan.md`).

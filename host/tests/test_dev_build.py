@@ -1,4 +1,5 @@
 """Tests for the build-staleness / rebuild helper."""
+import json
 import os
 import subprocess
 import sys
@@ -424,3 +425,75 @@ def test_a_checkout_has_nothing_to_install(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a))
     assert dev_build.install_built(tmp_path, "abc").returncode == 0
     assert ran == []
+
+
+# --- what the build line says about the security scan ------------------------
+
+
+@pytest.fixture
+def scan_bundle(tmp_path, monkeypatch):
+    """A frozen app whose build-manifest the test writes."""
+    app, module = _make_bundle(tmp_path)
+    monkeypatch.setattr(dev_build, "__file__", str(module))
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    dev_build.security_scan.cache_clear()
+    manifest = app / "Contents" / "Resources" / "build-manifest.json"
+
+    def write(data):
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(data if isinstance(data, str) else json.dumps(data))
+        return manifest
+
+    yield write
+    dev_build.security_scan.cache_clear()
+
+
+_INFO = {"artifact_mtime": 0.0, "stale": False}
+
+
+@pytest.mark.parametrize("state,words", [
+    ("not_installed", "Semgrep is not installed"),
+    ("wrong_version", "another Semgrep version is installed"),
+    ("timed_out", "the scan took too long"),
+    ("failed", "the scan failed"),
+    ("incomplete", "some code could not be read"),
+])
+def test_the_build_line_says_a_bundle_was_not_scanned(scan_bundle, state, words):
+    scan_bundle({"security_scan": state})
+    assert dev_build.security_scan() == state
+    for info in (_INFO, dict(_INFO, stale=True), None):
+        assert dev_build.artifact_label(info).endswith(
+            f" \u00b7 not security-scanned ({words})")
+
+
+@pytest.mark.parametrize("data,state", [
+    ({"security_scan": "clean"}, "clean"),
+    ({"schema": 1}, "unknown"),
+    ({"security_scan": "a new word"}, "unknown"),
+    ({"security_scan": ["clean"]}, "unknown"),
+    ("not json", "unknown"),
+])
+def test_the_build_line_never_claims_a_clean_scan(scan_bundle, data, state):
+    scan_bundle(data)
+    assert dev_build.security_scan() == state
+    assert "scan" not in dev_build.artifact_label(_INFO)
+
+
+def test_a_bundle_with_no_manifest_is_unknown(scan_bundle):
+    assert dev_build.security_scan() == "unknown"
+
+
+def test_a_source_run_has_no_scan_to_report(monkeypatch, tmp_path):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setattr(dev_build, "__file__", str(tmp_path / "host" / "x.py"))
+    dev_build.security_scan.cache_clear()
+    assert dev_build.security_scan() == "source"
+    assert "scan" not in dev_build.artifact_label(_INFO)
+    dev_build.security_scan.cache_clear()
+
+
+def test_the_state_is_the_running_bundle_not_the_next_one(scan_bundle):
+    scan_bundle({"security_scan": "not_installed"})
+    assert dev_build.security_scan() == "not_installed"
+    scan_bundle({"security_scan": "clean"})
+    assert dev_build.security_scan() == "not_installed"

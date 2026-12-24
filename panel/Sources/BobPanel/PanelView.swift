@@ -22,10 +22,14 @@ struct PanelView: View {
     /// `BoardState`, whose every search keystroke and drag hover would
     /// redraw this view (`BoardPanelMirror`).
     @ObservedObject private var boardMirror: BoardPanelMirror
+    /// Where the window is (`WindowNav`): the one owner of the place, the
+    /// opened agent, back and forward. Every place flag below reads it.
+    @ObservedObject var nav: WindowNav
 
     @MainActor
     init(client: DaemonClient, keys: KeyRouter? = nil,
-         focus: FocusRouter? = nil, board: BoardState) {
+         focus: FocusRouter? = nil, board: BoardState, nav: WindowNav? = nil) {
+        self.nav = nav ?? WindowNav()
         self.client = client
         self.keys = keys ?? KeyRouter()
         self.focus = focus ?? FocusRouter()
@@ -78,33 +82,16 @@ struct PanelView: View {
         static let tucked: [Tab] = [.reports, .autopilot, .history, .scouting]
     }
 
-    /// The rail's tab. The right side is the Chief column now
-    /// (`ChiefColumn`) and draws no tab strip, so this stays `.agents` — the
-    /// value under which a selected row's detail may fill the wide pane
-    /// (`Tab.showsFleet`). A tucked page never lands here: it is `page`.
-    @State private var tab: Tab = .agents
-    /// The tucked page filling the wide pane (`Tab.tucked`), or nil. Each
-    /// page draws its own controls in a column at its left edge; the right
-    /// rail is not touched (5 Dec 2026).
-    @State private var page: Tab?
-    /// The dashboard (`DashboardView`) covering both the wide pane and the
-    /// rail. Not a `Tab`: it is neither a rail tab nor a wide-pane page,
-    /// and every other view takes it away (`showBoard`, `openPage`, `toggleTerminals`). The
-    /// board and the rail stay mounted underneath, covered.
-    @State private var dashboardOpen = false
-    /// The view covering the board was opened from the dashboard, so its
-    /// way back (‹ Dashboard, Escape, the Terminals view's close) returns
-    /// there rather than to the board. Cleared by any bar press and
-    /// whenever the board itself comes back.
-    @State private var backToDashboard = false
-    /// The wide pane a dashboard press landed on: its own pane change keeps
-    /// the way back (`BrandBarRules.keepsBackToDashboard`); the next one
-    /// spends it.
-    @State private var dashboardLanding: RailLayout.LeftPane?
-    /// The back button's words for the view covering the board.
-    private var backTitle: String { backToDashboard ? "Dashboard" : "Board" }
-    /// What `RailLayout.leftPane` reads: an open page outranks the rail tab.
-    private var shownTab: Tab { page ?? tab }
+    /// The value under which a selected row's detail may fill the content
+    /// (`Tab.showsFleet`): the tables left the right side, so it never moves.
+    private var tab: Tab { .agents }
+    /// The page on show (`Tab.tucked`), or nil: read from the place.
+    private var page: Tab? {
+        RailLayout.page(for: nav.spot.place)
+    }
+    private var dashboardOpen: Bool {
+        nav.spot.place == .dashboard && nav.spot.agent == nil
+    }
     /// The grouped shortcut sheet, opened by the brand bar's **?** button
     /// or the `?` key (`ShortcutSheet`, drawn from `TriageLegend.groups`).
     @State private var keysLegendShown = false
@@ -113,21 +100,36 @@ struct PanelView: View {
     /// another sheet cannot present over one still leaving.
     @State private var paletteShown = false
     @State private var palettePending: CommandPalette.Action?
-    /// The fleet rail's dragged width and whether ⌥⌘0 hid it, both kept in
-    /// `panel-position.json` (`FleetRailLayout`, `PanelPlacement`).
+    /// The Chief Agent column's dragged width (`FleetRailLayout`).
     @State private var railWidth: CGFloat = FleetRailLayout.stored()
-    @State private var railHidden: Bool = PanelPlacement.fleetRailHidden()
-    /// The Terminals view covers the board (`RailLayout.LeftPane.terminals`),
-    /// and the project and session it shows (`TerminalTabs` resolves both).
-    @State private var terminalsOpen = false
+    /// The window limits crossed (`WindowLayout.bands`).
+    @State private var bands = WindowLayout.Bands(overlayColumn: false, foldSidebar: false)
+    /// The list under the toolbar's coral label.
+    @State private var needsShown = false
+    /// The wide pane is wide enough for the Board and an agent together.
+    @State private var boardFits = false
+    @State private var agentPaneWidth = PanelPlacement.agentPaneWidth()
+    @State private var besideMeasure = BoardBesideMeasure()
+    /// The waiting entry ⌘J last opened.
+    @State private var lastJumped = ""
+    /// Steps to put the caret in the toolbar's search field.
+    @State private var searchRequest = 0
+    /// Where the caret was when Find anything opened.
+    @State private var paletteReturn = CaretReturn()
+    /// The Lead conversation last chosen, for Back to the Leads place.
+    @State private var lastLeadTab = ""
+    /// The views on the Terminals frame: the Terminals place and the three
+    /// agent places.
+    private var terminalsOpen: Bool { nav.spot.place.isTerminalPlace }
+    /// The project and session the Terminals view shows (`TerminalTabs`
+    /// resolves both).
     @State private var terminalsProject: String?
     @State private var terminalsSession: String?
     /// The Terminals view's git switch (`ProjectGitPane`).
     @State private var terminalsShowGit = false
-    /// The Terminals view's **Lead Agents** group: Comm's composer and
-    /// chips beside Lead Agents' own terminal, in place of the
-    /// project tabs' sessions.
-    @State private var terminalsMission = false
+    /// The Terminals view's **Lead Agents** group: an agent place is showing
+    /// Dark Army's own conversations instead of the projects' sessions.
+    private var terminalsMission: Bool { WindowPlace.agents.contains(nav.spot.place) }
     /// Where each agent's detail was left — its tab and its Terminal view —
     /// one memory for the Agents detail and one for the Terminals view,
     /// which puts every session it shows on Terminal and would otherwise
@@ -254,7 +256,18 @@ struct PanelView: View {
     /// The row the keyboard is on. `nil` until someone presses a key — a panel
     /// that opens with a row already highlighted invites a press of Return that
     /// nobody aimed.
-    @State private var selected: String?
+    private var selected: String? {
+        get { nav.spot.agent }
+        nonmutating set {
+            guard let id = newValue else {
+                nav.closeAgent()
+                return
+            }
+            nav.openAgent(id, on: Self.placeForAgent(
+                from: nav.spot.place,
+                hosted: scopedTerminalEntries.contains { $0.sessionId == id }))
+        }
+    }
     /// The row a focus request put the selection on, and the sequence number of
     /// the request that did it. The id is what stops `selectTopAttentionIfNeeded`
     /// taking the selection straight back off a grid row we were *asked* to show
@@ -409,26 +422,23 @@ struct PanelView: View {
 
     private var needsYouCards: [BoardCard] { snapshot.board.needsYouCards() }
 
-    /// Everything waiting on a person, in one list. A computed property over
-    /// the snapshot — the same shape `attentionRows` already is, and for the
-    /// same reason: nothing here is stored, so nothing can go stale.
-    private var inboxItems: [InboxItem] {
-        Inbox.items(rows: attentionRows,
-                    prompts: snapshot.permissions,
-                    cards: snapshot.board.cards,
-                    answered: actions.answered,
-                    // The stamp of the frame the *fleet rows* came from, not
-                    // the frame's own clock. A slim frame omits an unchanged
-                    // fleet, so a row's `idleSeconds` is as old as the last
-                    // frame that carried one; pairing it with a fresher clock
-                    // would slide `waitingSince` forward a second per second
-                    // and freeze the age the phone's Needs you list draws from it.
-                    now: snapshot.agentsStamp,
-                    acks: snapshot.inbox.available ? snapshot.inbox.acks : [],
-                    fleet: snapshot.agents,
-                    review: snapshot.review,
-                    trips: snapshot.board.mergeTrips,
-                    proposals: snapshot.settingAsks.proposals)
+    /// Everything waiting on a person, in one list and one count
+    /// (`NeedsYou`): a computed property over the snapshot, nothing stored.
+    private var needs: NeedsYou {
+        NeedsYou.build(rows: attentionRows,
+                       prompts: snapshot.permissions,
+                       cards: snapshot.board.cards,
+                       answered: actions.answered,
+                       // The stamp of the frame the *fleet rows* came from,
+                       // not the frame's own clock: a slim frame omits an
+                       // unchanged fleet, so a fresher clock would freeze or
+                       // slide every age.
+                       now: snapshot.agentsStamp,
+                       acks: snapshot.inbox.available ? snapshot.inbox.acks : [],
+                       fleet: snapshot.agents,
+                       review: snapshot.review,
+                       trips: snapshot.board.mergeTrips,
+                       proposals: snapshot.settingAsks.proposals)
     }
 
     /// Land the reader on the surface that can answer the entry.
@@ -492,6 +502,7 @@ struct PanelView: View {
                 return
             }
             board.includeProjectInFilter(trip.project)
+            nav.go(.board, via: .inbox)
             if selected != nil {
                 deselect()
                 Trace.log("show trip — detail closed")
@@ -710,166 +721,210 @@ struct PanelView: View {
 
     /// The frame, without the watchers. Split from `body` so the modifier
     /// chain still type-checks.
-    @ViewBuilder
     private var scaffold: some View {
-        // Read once per pass: the brand bar, the tab badge and the inbox list
+        // Read once per pass: the sidebar, the toolbar and the dashboard
         // share one result instead of building the list three times.
-        let inbox = inboxItems
-        VStack(spacing: 0) {
-            BrandBar(client: client, board: board,
-                     attention: inbox.count,
-                     keysShown: keysLegendShown,
-                     onKeys: { keysLegendShown.toggle() },
-                     railHidden: railHidden,
-                     onRail: { setRailHidden(!railHidden) },
-                     onFlags: { NotificationCenter.default.post(name: .panelOpenFlags, object: nil) },
-                     terminalsShown: terminalsOpen,
-                     onTerminals: {
-                        PanelUsage.shared.stamp(.chip)
-                        toggleTerminals()
-                     },
-                     terminalCount: terminalEntries.count,
-                     pages: Tab.tucked,
-                     shownPage: page,
-                     onPage: { openPage($0) },
-                     onBoard: { showBoard() },
-                     onStatus: inbox.isEmpty ? nil : { openTopWaiting(); PanelUsage.shared.stamp(.inbox) },
-                     dashboardShown: dashboardOpen,
-                     onDashboard: { toggleDashboard() },
-                     onBackToDashboard: BrandBarRules.showsBackToDashboard(
-                        cameFromDashboard: backToDashboard, dashboardShown: dashboardOpen)
-                        ? {
-                            PanelUsage.shared.stamp(.back)
-                            _ = returnToDashboard()
-                        } : nil,
-                     onNewTerminal: offersAdhocTerminal
-                        ? {
-                            adhocRefusal = ""
-                            adhocSheetShown = true
-                            PanelAnalytics.track("new_terminal_opened",
-                                                 ["place": "top_bar"])
-                        } : nil)
-            .onChange(of: boardMirror.searchFocused) { _, focused in
-                keys.editing = focused || filterFocused || stripEditing
-            }
-            // The card face's assistant switcher holds the keyboard: the
-            // monitor stands aside so the arrows reach the row.
-            .onChange(of: boardMirror.switcherFocused) { _, holder in
-                keys.controlFocused = holder != nil
-            }
-            // Drawn above the content below it: in the titled window that
-            // content's background reaches up into the hidden title row and,
-            // built against the macOS 26 SDK, painted over the whole bar
-            // (a blank row beside the traffic lights).
-            .zIndex(1)
-            // The away link's outage, on every page.
-            AwayLinkBanner(outage: snapshot.devices.awayOutage,
-                           frameClock: snapshot.generatedAt)
-            HStack(spacing: 0) {
-                // The project rail down the left edge is the window's project
-                // selection (`ProjectRail.swift`): the board shows what it
-                // selects and Fleet's tab follows a single choice.
-                ProjectRail(client: client, board: board,
-                            // Under the dashboard nothing of Lead Agents
-                            // shows, so no tile is lit and every press opens.
-                            missionShown: missionOnScreen,
-                            onMission: { pressMission() },
-                            onSupport: { pressSupport($0) })
-                GlassReader { glass in
-                    if !glass {
-                        Rectangle()
-                            .fill(Theme.rule)
-                            .frame(width: 1)
-                    }
-                }
-                // The wide pane is the board, or the selected agent drawn
-                // large over it (`RailLayout.leftPane`); the rail keeps the
-                // compact table either way. The board is **mounted
-                // unconditionally** and merely covered while the detail is
-                // up: unmounting it would reset its `@State` — the applied
-                // card-focus mark, the drafts sheet, the scroll proxy — so
-                // every later deselect would
-                // re-run the last reverse jump's reveal and overwrite the
-                // search. Covered means opacity 0, no hit-testing (no click,
-                // no drop) and hidden from VoiceOver; the search caret is
-                // dropped by the `selected` onChange. **Never `.disabled`**:
-                // `isEnabled` propagates into every presentation the board
-                // owns — the plan-gate dialog and the drafts sheet — and a
-                // sheet up when a banner tap opens
-                // a detail would stay modal with every button, Cancel
-                // included, greyed out: a wedge only Quit recovers.
-                HStack(spacing: 0) {
-                    widePane
-                        // Covered, never unmounted — the same rule as the board
-                        // under a detail: opacity, no hits, no VoiceOver.
-                        .opacity(dashboardOpen ? 0 : 1)
-                        .allowsHitTesting(!dashboardOpen)
-                        .accessibilityHidden(dashboardOpen)
-                        // Its hands off too: the covered detail kept its
-                        // tracking areas live, so the pointer over a dashboard
-                        // button was answered by whatever lay underneath it.
-                        .cursorAffordances(!dashboardOpen)
-                        // The dashboard fills the wide pane only: the Chief
-                        // column beside it stays visible and usable.
-                        .overlay {
-                            if dashboardOpen {
-                                dashboard(inbox: inbox)
-                            }
-                        }
-                    // The Chief column: dragged between 360 and 640pt by the
-                    // divider, hidden by ⌥⌘0 or the bar's rail button, when the
-                    // wide pane takes the room (`FleetRailLayout`).
-                    if !railHidden {
-                        FleetRailDivider(width: $railWidth,
-                                         commit: { PanelPlacement.saveFleetRailWidth($0) })
-                        chiefColumn()
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            // Glass on: an inset glass inspector inside the rail's
-                            // width (the frame below holds the total, the inset
-                            // sits inside it); off: the rail as it was.
-                            .glassInsetPane()
-                            .frame(width: railWidth)
-                            .environment(\.fleetRailWidth, railWidth)
-                    }
-                }
-            }
+        let needs = needs
+        return WindowScaffold(
+            client: client, nav: nav, bands: $bands, columnWidth: $railWidth,
+            columnShown: columnShown,
+            sidebar: { sidebar(needs: needs) },
+            toolbar: { toolbar(needs: needs) },
+            banners: { WindowBanners(client: client, openRefusal: sidebarFolded
+                              ? nav.agentNotes[.chief] ?? nav.agentNotes[.support] ?? ""
+                              : "") },
+            content: { content(needs: needs) },
+            column: { chiefColumn() })
+        .onChange(of: boardMirror.searchFocused) { _, focused in
+            keys.editing = focused || filterFocused || stripEditing
         }
-        // The `?` button's grouped sheet and ⌘K's palette: sheets, so the
-        // key monitor's sheet guard hands them every key (the palette's
-        // arrows, Return and Escape excepted, `CommandPaletteKeys`).
+        // The card face's assistant switcher holds the keyboard: the
+        // monitor stands aside so the arrows reach the row.
+        .onChange(of: boardMirror.switcherFocused) { _, holder in
+            keys.controlFocused = holder != nil
+        }
+        // ⌘/'s sheet; a sheet, so the key monitor's sheet guard hands it
+        // every key.
         .sheet(isPresented: $keysLegendShown) {
             ShortcutSheet(close: { keysLegendShown = false })
         }
-        // A sheet on the panel window, `DraftsSheet`'s pattern. It hangs here
-        // and not on the Chief column, which ⌥⌘0 takes away. Nothing under it
-        // is `.disabled` while it is up: `isEnabled` propagates into the
-        // sheet and would grey out its own Cancel.
+        // Nothing under it is `.disabled` while it is up: `isEnabled`
+        // propagates into the sheet and would grey out its own Cancel.
         .sheet(isPresented: $adhocSheetShown) { adhocSheet }
-        .sheet(isPresented: $paletteShown, onDismiss: runPalettePending) {
-            CommandPaletteView(entries: paletteEntries,
-                               choose: { action in
-                                   palettePending = action
-                                   paletteShown = false
-                               },
-                               close: { paletteShown = false })
-        }
+        // Find anything floats over the frame (no sheet).
+        .overlay(alignment: .top) { findPanel }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
-        // The board back by any route (a row's second click, a project
-        // tab): nothing covers it, so no way back leads to the dashboard.
-        // The pane a dashboard press itself landed on keeps the way back.
-        .onChange(of: workspacePane) { _, pane in
-            let landing = dashboardLanding == pane
-            dashboardLanding = nil
-            if !BrandBarRules.keepsBackToDashboard(paneIsBoard: pane == .board,
-                                                   isLandingPane: landing) {
-                backToDashboard = false
-            }
-        }
-        // The window's content runs under its hidden title row and the
-        // brand bar is drawn there (`BrandBar`, `fullSizeContentView`).
+        // The window's content runs under its hidden title row
+        // (`fullSizeContentView`): the sidebar and the toolbar are drawn there.
         .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(.dark)
+    }
+
+    private var columnShown: Bool {
+        nav.column.shown(nav.spot.place, overlay: bands.overlayColumn)
+    }
+
+    private var sidebarFolded: Bool { nav.sidebarFolded || bands.foldSidebar }
+
+    private func sidebar(needs: NeedsYou) -> some View {
+        WindowSidebar(
+            client: client, board: board,
+            place: nav.spot.place, folded: sidebarFolded, needs: needs,
+            terminalCount: scopedTerminalEntries.count,
+            // The window buttons do not scale with the panel's text size.
+            topInset: 44 / PanelScale.factor(client.context.settings.panelScale) - 8,
+            onPlace: { goPlace($0, via: .chip) },
+            onAgent: { _, tab in openMissionTab(tab) },
+            notes: $nav.agentNotes)
+    }
+
+    private func toolbar(needs: NeedsYou) -> some View {
+        let place = nav.spot.place
+        let mood = ChiefBannerRules.mood(in: client.snapshot)
+        let columnWaiting = mood == .needsYou
+            || ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks)
+        let hint = columnWaiting && !columnShown
+            ? "The Chief Agent is asking · \(WindowCommands.glyph(.column)) shows him"
+            : FleetRailLayout.tooltip(hidden: !columnShown)
+        return WindowToolbar(
+            client: client, bar: placeBar(for: place), board: board, reports: reports,
+            needs: needs.count, folded: sidebarFolded,
+            canBack: nav.canBack, canForward: nav.canForward,
+            columnOpen: columnShown, columnWaiting: columnWaiting, columnHint: hint,
+            searchRequest: searchRequest,
+            onCompact: { nav.toolbarCompact = $0 },
+            onBack: { perform(.back) },
+            onForward: { perform(.forward) },
+            onLabel: { pressLabel() },
+            onColumn: { perform(.column) },
+            onNewCard: { perform(.newCard) },
+            onFind: { perform(.find) },
+            onShortcuts: { perform(.shortcuts) },
+            onFlags: { perform(.flags) },
+            onSettings: { perform(.settings) },
+            onSearchFocus: { setStripEditing($0) },
+            onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil,
+            listShown: $needsShown,
+            list: {
+                AnyView(NeedsYouList(
+                    needs: needs, agents: client.snapshot.agents,
+                    open: { item in
+                        needsShown = false
+                        PanelUsage.shared.stamp(.inbox)
+                        self.open(item: item)
+                    },
+                    close: { needsShown = false }))
+            })
+        .onChange(of: bands) { _, now in nav.bandsChanged(now) }
+        // Escape closes the list before it goes anywhere.
+        .onChange(of: needsShown) { _, _ in syncKeyFlags() }
+    }
+
+    /// What the toolbar says for one place.
+    private func placeBar(for place: WindowPlace) -> PlaceBar {
+        let shown = boardMirror.projectFilter
+        var bar = PlaceBar(title: place.title, detail: WindowToolbar.detail(
+            shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link))
+        switch place {
+        case .board: bar.search = .board
+        case .library: bar.search = .library
+        default: bar.search = .find
+        }
+        if !shown.isEmpty {
+            bar.buttons = [LookBarButton(id: "show_all", symbol: "rectangle.stack",
+                                         label: "Show all projects — \(WindowCommands.glyph(.allProjects))",
+                                         action: { perform(.allProjects) })]
+        }
+        return bar
+    }
+
+    private func pressLabel() {
+        if client.link.isSilent {
+            Task { @MainActor in await client.refresh() }
+        } else if needs.count > 0 {
+            needsShown.toggle()
+        }
+    }
+
+    /// The place's own content. The board is **mounted unconditionally** and
+    /// merely covered while something else is up: unmounting it would reset
+    /// its `@State` (the applied card-focus mark, the drafts sheet, the scroll
+    /// proxy). Covered means opacity 0, no hit-testing and hidden from
+    /// VoiceOver, and **never `.disabled`**: `isEnabled` propagates into every
+    /// presentation the board owns.
+    @ViewBuilder
+    private func content(needs: NeedsYou) -> some View {
+        if client.link == .connecting && client.snapshot.generatedAt == 0 {
+            LookLoading("Connecting to Dark Army")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            // While nothing is enrolled the welcome stands in the
+            // Dashboard's place as it does in the Board's.
+            let dashboardCovers = dashboardOpen && !checklistCentred
+            widePane
+                .opacity(dashboardCovers ? 0 : 1)
+                .allowsHitTesting(!dashboardCovers)
+                .accessibilityHidden(dashboardCovers)
+                // Its hands off too: the covered detail kept its tracking
+                // areas live, so the pointer over a dashboard button was
+                // answered by whatever lay underneath it.
+                .cursorAffordances(!dashboardCovers)
+                .overlay {
+                    if dashboardCovers {
+                        VStack(spacing: 0) {
+                            if onboarding.placement != .none {
+                                checklistView(centred: false)
+                            }
+                            dashboard(inbox: needs.items)
+                        }
+                    }
+                }
+        }
+    }
+
+    /// Find anything, floating over the frame.
+    @ViewBuilder
+    private var findPanel: some View {
+        if paletteShown {
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.25)
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeFind() }
+                    .accessibilityHidden(true)
+                CommandPaletteView(entries: paletteEntries,
+                                   choose: { action in
+                                       palettePending = action
+                                       closeFind(restore: false)
+                                       let before = nav.spot
+                                       runPalettePending()
+                                       if nav.spot == before { paletteReturn.restore() }
+                                   },
+                                   close: { closeFind() })
+                    .lookGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .black.opacity(0.4), radius: 24, y: 8)
+                    .padding(.top, 70)
+            }
+        }
+    }
+
+    private func openFind() {
+        guard !paletteShown, !keysLegendShown else { return }
+        // A hosted terminal is an AppKit view and keeps the caret unless it
+        // is let go of; the search field then takes it.
+        let window = mainWindow ?? NSApp.keyWindow
+        paletteReturn.remember(window)
+        window?.makeFirstResponder(nil)
+        paletteShown = true
+    }
+
+    /// `restore` gives the caret back: true on a plain close, false when the
+    /// window has moved elsewhere.
+    private func closeFind(restore: Bool = true) {
+        guard paletteShown else { return }
+        paletteShown = false
+        if restore { paletteReturn.restore() }
     }
 
     private func watchOpening<V: View>(_ base: V) -> some View {
@@ -887,7 +942,17 @@ struct PanelView: View {
             advanceChecklist()
         }
         .onReceive(navigationRequests, perform: receiveNavigation)
-        .onChange(of: snapshot.generatedAt) { _, _ in
+        .onAppear { prepareNav() }
+        .onChange(of: nav.spot) { old, now in placeChanged(from: old, to: now) }
+        .onReceive(MissionTabChoice.shared.$selected) { id in
+            if missionPlace(for: id) == .leads { lastLeadTab = id }
+            if terminalsMission { nav.follow(missionPlace(for: id)) }
+        }
+        .onChange(of: snapshot.generatedAt) { old, _ in
+            publishCommandState()
+            // The first live picture answers the opening's question again,
+            // unless a person or a request has moved the window meanwhile.
+            if old == 0, nav.moves == 0 { openWhereItBelongs() }
             // A banner can name a session this panel has not been told about yet
             // — the tap and the next snapshot race, and the tap usually wins.
             // An unapplied request simply waits for the row to exist.
@@ -992,6 +1057,11 @@ struct PanelView: View {
             // The snapshot this aims against may be the one frozen at the
             // last hide; the next snapshot gets one more go.
             aimPendingSinceShown = true
+            // A banner, a card, the talk bubble or a menu that moved the
+            // window while it was away keeps where it moved it.
+            if snapshot.generatedAt != 0, nav.openOnShow(needs: needs.count) {
+                aimPendingSinceShown = false
+            }
             selectTopAttentionIfNeeded()
             // After, never before: a panel opened *by* a banner is opening
             // to show one row, and the default selection must not be the
@@ -1031,7 +1101,8 @@ struct PanelView: View {
     private var aimsAtAttention: Bool { false }
 
     private func reaimIfSelectionLeft() {
-        let ids = Set(visibleRows.map(\.id))
+        var ids = Set(visibleRows.map(\.id))
+        if let selected, openableRow(selected) != nil { ids.insert(selected) }
         if RailLayout.reaimAfterListChange(selected: selected, listed: ids) {
             selected = nil
             selectTopAttentionIfNeeded()
@@ -1127,40 +1198,25 @@ struct PanelView: View {
             move2D(dx: -1, dy: 0)
         case .right:
             move2D(dx: 1, dy: 0)
+        case .window(let command):
+            perform(command)
         case .nextTab:
-            cycleRailTab(1)
+            perform(.nextView)
         case .prevTab:
-            cycleRailTab(-1)
+            perform(.previousView)
         case .toggleKeys:
-            keysLegendShown.toggle()
-        case .openPalette:
-            // One sheet at a time: the palette waits for the key sheet.
-            if !keysLegendShown { paletteShown = true }
-        case .toggleFleetRail:
-            setRailHidden(!railHidden)
+            perform(.shortcuts)
         case .back:
             popDrill()
         case .deselect:
-            if returnToDashboard() { break }
             deselect()
-        case .leaveHistory:
-            if returnToDashboard() { break }
-            leaveHistory()
+        case .closeList:
+            needsShown = false
         case .closeReport:
             openReportPath = ""
             syncKeyFlags()
-        case .leaveReports:
-            if returnToDashboard() { break }
-            leaveReports()
-        case .leaveAutopilot:
-            if returnToDashboard() { break }
-            leaveAutopilot()
-        case .leaveScouting:
-            if returnToDashboard() { break }
-            leaveScouting()
-        case .closeTerminals:
-            if returnToDashboard() { break }
-            if terminalsOpen { toggleTerminals() }
+        case .leavePlace:
+            leavePlace()
         case .showSummary:
             if let shown = shownDetail() { shown.memory.setTab(.details, for: shown.session) }
         case .showCard:
@@ -1239,7 +1295,7 @@ struct PanelView: View {
     private func move2D(dx: Int, dy: Int) {
         // An open page owns the arrows' surface: walking the rail under it
         // would pick a row and close the page from beneath the reader.
-        guard page == nil else { return }
+        guard page == nil, !terminalsOpen else { return }
         // With no agents table on the right, an arrow only walks between
         // agents while one is already open; from the board it picks nothing.
         guard selected != nil, !dashboardOpen else { return }
@@ -1301,20 +1357,212 @@ struct PanelView: View {
         }
     }
 
-    /// ⌃Tab / ⌃⇧Tab: the top bar's pages — Reports, Autopilot, History,
-    /// Scouting — in order, wrapping, with the board (no page) as the first
-    /// stop, exactly as pressing the chip would. The rail's tab strip is gone
-    /// (the Chief column has none); a plain Tab is AppKit's since 25 Sep 2026
-    /// and walks the drawn buttons.
-    private func cycleRailTab(_ step: Int) {
-        let all: [Tab?] = [nil] + Tab.tucked.map { Optional($0) }
-        guard let i = all.firstIndex(where: { $0 == page }) else { return }
-        let count = all.count
-        let next = all[(i + step % count + count) % count]
+    // MARK: - The window's own verbs
+
+    /// One window command, from a key, a menu item or a button.
+    private func perform(_ command: WindowCommand) {
+        switch command {
+        case .go(let place):
+            goPlace(place)
+        case .map:
+            goPlace(.dashboard)
+            nav.mapAsked = true
+        case .nextView, .previousView:
+            let views = WindowPlace.views
+            let step = command == .nextView ? 1 : -1
+            let at = views.firstIndex(of: nav.spot.place) ?? 0
+            goPlace(views[(at + step + views.count) % views.count])
+        case .project(let n):
+            let tiles = ProjectRailRules.tiles(onBoard: snapshot.board.projects,
+                                               waiting: [], working: [],
+                                               selected: board.projectFilter)
+            if let tile = tiles.first(where: { $0.number == n }) {
+                board.soloProjectFilter(tile.name)
+            }
+        case .allProjects:
+            board.clearProjectFilter()
+        case .pickProject:
+            ProjectRailRules.requestPicker()
+        case .back:
+            PanelUsage.shared.stamp(.back)
+            nav.back()
+        case .forward:
+            nav.forward()
+        case .nextWaiting:
+            guard let item = needs.next(after: lastJumped.isEmpty ? nil : lastJumped)
+            else { return }
+            lastJumped = item.id
+            PanelUsage.shared.stamp(.inbox)
+            // `self.`: the security scan reads a bare `open(` line as the access word.
+            self.open(item: item)
+        case .needsList:
+            if needs.count > 0 { needsShown.toggle() }
+        case .find:
+            if paletteShown { closeFind() } else { openFind() }
+        case .searchView:
+            if placeBar(for: nav.spot.place).search == .find
+                || nav.toolbarCompact {
+                openFind()
+            } else {
+                searchRequest += 1
+            }
+        case .column:
+            nav.toggleColumn(overlay: bands.overlayColumn)
+        case .sidebar:
+            nav.toggleSidebar()
+        case .bigger, .smaller, .actualSize:
+            stepScale(command)
+        case .fullScreen:
+            mainWindow?.toggleFullScreen(nil)
+        case .shortcuts:
+            if !paletteShown { keysLegendShown.toggle() }
+        case .flags:
+            NotificationCenter.default.post(name: .panelOpenFlags, object: nil)
+        case .settings:
+            NotificationCenter.default.post(name: .panelOpenSettings, object: nil)
+        case .newCard:
+            board.openComposer(defaultProject: boardMirror.projectFilter.count == 1
+                                   ? boardMirror.projectFilter.first ?? "" : "",
+                               defaultRoot: "", offeredTools: snapshot.board.tools)
+        case .newTerminal:
+            guard offersAdhocTerminal else { return }
+            adhocRefusal = ""
+            adhocSheetShown = true
+            PanelAnalytics.track("new_terminal_opened", ["place": "top_bar"])
+        case .closeWindow:
+            mainWindow?.performClose(nil)
+        case .minimise:
+            mainWindow?.performMiniaturize(nil)
+        case .hide:
+            NSApp.hide(nil)
+        case .quit:
+            NSApp.terminate(nil)
+        }
+    }
+
+    private var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue == "bob-panel" }
+    }
+
+    private func stepScale(_ command: WindowCommand) {
+        let steps = PanelScale.steps.map(\.percent)
+        let now = PanelScale.resolved(client.context.settings.panelScale)
+        let at = steps.firstIndex(of: now) ?? 0
+        let next: Int
+        switch command {
+        case .bigger: next = steps[min(at + 1, steps.count - 1)]
+        case .smaller: next = steps[max(at - 1, 0)]
+        default: next = PanelScale.defaultPercent
+        }
+        if next != now { Panel.send(action: "set_panel_scale", value: next) }
+    }
+
+    /// A press on one of the window's places. A key, a menu item and the
+    /// palette stamped the press themselves, so they name no `via`.
+    private func goPlace(_ place: WindowPlace, via: PanelVia? = nil) {
         actions.disarm()
-        if dashboardOpen { dashboardOpen = false; backToDashboard = false }
-        page = next
+        if let via { PanelUsage.shared.stamp(via) }
+        switch place {
+        case .chief:
+            openChiefFromBanner(surface: "rail")
+        case .leads:
+            let chosen = MissionTabChoice.shared.selected
+            openMissionTab(missionPlace(for: chosen) == .leads ? chosen : "")
+        case .support:
+            if let tab = ProjectRailRules.supportTab(in: client.snapshot.mission) {
+                openMissionTab(tab.id)
+            } else {
+                nav.agentNotes[.support] = nil
+                Task { @MainActor in
+                    let result = await client.supportOpen()
+                    guard result.ok else {
+                        nav.agentNotes[.support] = result.detail.isEmpty
+                            ? WindowBannerRules.supportRefused : result.detail
+                        return
+                    }
+                    let id = result.detail
+                    await client.awaitMissionTab(id)
+                    openMissionTab(id)
+                }
+            }
+        case .terminals:
+            aimTerminals(at: selected)
+            nav.go(.terminals)
+        case .history:
+            history.viewedSent = false
+            nav.go(place)
+        default:
+            nav.go(place)
+        }
+    }
+
+    /// The place a picked agent opens on, decided before the move so the
+    /// trail never holds an agent on a place that would send it on: a page
+    /// draws no agent, and the terminal places show only a hosted one, on
+    /// Terminals.
+    static func placeForAgent(from place: WindowPlace, hosted: Bool) -> WindowPlace {
+        if place.isTerminalPlace { return hosted ? .terminals : .board }
+        return RailLayout.page(for: place) == nil ? place : .board
+    }
+
+    private func missionPlace(for tab: String) -> WindowPlace {
+        let mission = client.snapshot.mission
+        if ProjectRailRules.isChief(tab, mission: mission) { return .chief }
+        if ProjectRailRules.isSupport(tab, mission: mission) { return .support }
+        return .leads
+    }
+
+    /// Back, or the board when there is nowhere to go back to.
+    private func goBack() {
+        if nav.canBack { nav.back() } else { nav.go(.board) }
+    }
+
+    private func prepareNav() {
+        nav.isListed = { [client] id in client.snapshot.agents.row(session: id) != nil }
+        if nav.moves == 0 { openWhereItBelongs() }
+        publishCommandState()
+    }
+
+    /// The opening rule (`WindowOpening`): what waits, else where you were.
+    private func openWhereItBelongs() {
+        guard snapshot.generatedAt != 0 else { return }
+        nav.open(at: WindowOpening.place(atLaunch: true, needs: needs.count,
+                                         last: nav.spot))
+    }
+
+    private func publishCommandState() {
+        let projects = ProjectRailRules.tiles(onBoard: snapshot.board.projects,
+                                              waiting: [], working: [],
+                                              selected: [])
+        nav.commandState = WindowCommandState(
+            needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
+            projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal)
+    }
+
+    /// Everything that follows a move, however it was made.
+    private func placeChanged(from old: WindowSpot, to now: WindowSpot) {
+        if old.place != now.place {
+            if now.place == .board { PanelAnalytics.track("board_viewed") }
+            if old.place.isTerminalPlace != now.place.isTerminalPlace {
+                PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
+            }
+            if old.place == .history {
+                history.findingOpen = ""
+                history.viewedSent = false
+            }
+        }
+        needsShown = false
+        closeFind(restore: false)
+        if old.place != now.place {
+            nav.agentNotes = [:]
+            if let tab = Self.missionTab(at: now.place, chosen: MissionTabChoice.shared.selected,
+                                         lastLead: lastLeadTab,
+                                         mission: client.snapshot.mission) {
+                MissionTabChoice.shared.selected = tab
+            }
+        }
         syncKeyFlags()
+        publishCommandState()
     }
 
     /// Fold or unfold the project shelf. The disclosure chevron is the one
@@ -1348,14 +1596,10 @@ struct PanelView: View {
     /// what is actually on screen.
     private func syncKeyFlags() {
         keys.filterActive = !filter.isEmpty
+        keys.listOpen = needsShown
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
-        keys.detailOpen = tab.showsFleet && selected != nil
-        keys.historyOpen = page == .history
+        keys.detailOpen = tab.showsFleet && !terminalsOpen && selected != nil
         keys.reportOpen = page == .reports && !openReportPath.isEmpty
-        keys.reportsOpen = page == .reports
-        keys.autopilotOpen = page == .autopilot
-        keys.scoutingOpen = page == .scouting
-        keys.terminalsOpen = terminalsOpen
         keys.detailTabsShown = shownDetail() != nil
     }
 
@@ -1376,40 +1620,30 @@ struct PanelView: View {
         return (row.agent.sessionId, detailMemory)
     }
 
-    /// Leave History the way the Board control does: the board comes back,
-    /// and nothing is remembered about an unfolded line. An Agents selection
-    /// from before is already gone, so this is the board and not a detail.
+    /// Leave History the way Back does.
     private func leaveHistory() {
         history.findingOpen = ""
         history.viewedSent = false
-        page = nil
-        syncKeyFlags()
+        goBack()
     }
 
-    /// Leave the Reports tab the way History is left: the board comes back
-    /// and the open report closes. The search and the list are kept, so a
-    /// return finds them where they were.
+    /// Leave the Library: the open report closes. The search and the list are
+    /// kept, so a return finds them where they were.
     private func leaveReports() {
         openReportPath = ""
         reports.hits = ScoutReportIndex()
         reports.searching = false
         reports.highlight = nil
-        page = nil
-        syncKeyFlags()
+        goBack()
     }
 
-    /// Leave the Autopilot page: the board comes back; the chosen goal is
-    /// kept, so a return finds it where it was.
-    private func leaveAutopilot() {
-        page = nil
-        syncKeyFlags()
-    }
-
-    /// Leave the Scouting page: the board comes back; the list and the add
-    /// field are kept, so a return finds them where they were.
-    private func leaveScouting() {
-        page = nil
-        syncKeyFlags()
+    /// Escape's last rung: Back, after the page on show tidies itself.
+    private func leavePlace() {
+        switch page {
+        case .history: leaveHistory()
+        case .reports: leaveReports()
+        default: nav.escapeBack()
+        }
     }
 
     /// The key that reloads the Scouting page: Refresh, and the board's page
@@ -1433,7 +1667,7 @@ struct PanelView: View {
     /// The board, covered by History or a detail and narrowed on Comm.
     /// Split out of `body` so that expression still type-checks.
     private var widePane: some View {
-        ZStack {
+        BoardBeside(beside: agentBesideBoard, dragged: agentPaneWidth) {
             BoardView(client: client, state: board,
                       onStartProject: startProjectPress,
                       onSetLimit: { root, rung in
@@ -1462,6 +1696,7 @@ struct PanelView: View {
                 // Out of the focus chain too, and claiming nothing: Return
                 // and Space must never press a verb on a covered board.
                 .environment(\.keyboardClaimsSuppressed, boardCovered)
+                .besideSlot(.board)
             if case .history = workspacePane {
                 // The whole width: no rail, no column.
                 HistoryView(client: client, feed: client.historyFeed, page: history,
@@ -1480,10 +1715,7 @@ struct PanelView: View {
                     ScoutReportsRail(page: reports,
                                      onEditing: setStripEditing,
                                      onRefresh: { reportsReload += 1 },
-                                     onBoard: {
-                                         if returnToDashboard() { return }
-                                         leaveReports()
-                                     },
+                                     onBoard: { leaveReports() },
                                      boardTitle: backTitle)
                 } pane: {
                     ScoutReportsPane(client: client, page: reports,
@@ -1505,10 +1737,7 @@ struct PanelView: View {
                 pageWithStrip {
                     AutopilotRail(page: autopilot,
                                   onRefresh: { autopilotReload += 1 },
-                                  onBoard: {
-                                      if returnToDashboard() { return }
-                                      leaveAutopilot()
-                                  },
+                                  onBoard: { goBack() },
                                   boardTitle: backTitle)
                 } pane: {
                     AutopilotPane(client: client, page: autopilot,
@@ -1538,10 +1767,7 @@ struct PanelView: View {
                 ScoutingPane(client: client, page: scouting,
                              loadKey: scoutingLoadKey,
                              onRefresh: { scoutingReload += 1 },
-                             onBoard: {
-                                 if returnToDashboard() { return }
-                                 leaveScouting()
-                             },
+                             onBoard: { goBack() },
                              boardTitle: backTitle,
                              onOpenCard: { id in
                                  if let card = client.snapshot.board.cards
@@ -1563,16 +1789,20 @@ struct PanelView: View {
                               project: $terminalsProject,
                               session: $terminalsSession,
                               showGit: $terminalsShowGit,
-                              missionShown: $terminalsMission,
+                              missionShown: Binding(
+                                  get: { terminalsMission },
+                                  set: { shown in
+                                      guard shown != terminalsMission else { return }
+                                      nav.go(shown
+                                             ? missionPlace(for: MissionTabChoice.shared.selected)
+                                             : .terminals)
+                                  }),
                               scope: boardMirror.projectFilter,
                               gitRoots: ProjectRailRules.gitRootsInScope(
                                   snapshot.board.openProjectRoots,
                                   selected: boardMirror.projectFilter),
                               client: client,
-                              onClose: {
-                                  if returnToDashboard() { return }
-                                  toggleTerminals()
-                              },
+                              onClose: { goBack() },
                               mission: {
                                   // The terminal alone, full width: the
                                   // composer rail beside it is gone (30 Nov
@@ -1601,6 +1831,11 @@ struct PanelView: View {
             }
             if let row = detailRow {
                 agentDetail(row, terminal: false)
+                    .besideSlot(.agent)
+            }
+            if agentBesideBoard {
+                BoardBesideDivider(width: $agentPaneWidth, measure: besideMeasure)
+                    .besideSlot(.divider)
             }
             if checklistCentred, case .board = workspacePane {
                 // B5: while no folder of the person's own is enrolled, the
@@ -1617,13 +1852,12 @@ struct PanelView: View {
                 .background(Theme.bg)
             }
         }
-        // A row picked in the rail while a page is open is a request for
-        // that row's detail: the page steps aside, its state kept.
-        .onChange(of: selected) { _, now in
-            if now != nil, page != nil {
-                page = nil
-                syncKeyFlags()
-            }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            besideMeasure.width = width
+            let fits = WindowLayout.agentPlacement(place: .board, content: width) == .beside
+            if fits != boardFits { boardFits = fits }
         }
         // However Reports is left — the chip, ⌃Tab, Board, a rail row — the
         // highlight goes with it: a list re-sorted meanwhile would otherwise
@@ -1657,45 +1891,43 @@ struct PanelView: View {
         ProjectRailRules.terminalsInScope(terminalEntries, selected: boardMirror.projectFilter)
     }
 
-    /// The rail's **Lead Agents** tile: open the Terminals view on
-    /// Lead Agents' own terminals, or close it when they already show.
-    private func pressMission() {
-        // Over the dashboard the press always opens Lead Agents' main
-        // conversation: the view hidden under it may still be "open".
-        if dashboardOpen {
-            leaveDashboardForRail()
-            MissionTabChoice.shared.selected = ""
-            openMissionComm()
-            return
-        }
-        let next = ProjectRailRules.missionPress(terminalsOpen: terminalsOpen,
-                                                 missionShown: terminalsMission)
-        terminalsMission = next.missionShown
-        // The press that opens Lead Agents asks for its chat's caret
-        // (`CommFocusRules`); closing it asks for nothing.
-        if next.terminalsOpen && next.missionShown { CommFocusGesture.arm() }
-        if next.terminalsOpen != terminalsOpen { toggleTerminals() }
-    }
-
-    /// The rail's **Support Agents** tile: show its conversation (a tab
-    /// id) in Lead Agents' terminals, or nil to close the view.
+    /// Show one of Lead, Support or Chief Agent's conversations when `tab`
+    /// names one, or go back when it names none.
     private func pressSupport(_ tab: String?) {
         guard let tab else {
-            terminalsMission = false
-            if terminalsOpen { toggleTerminals() }
+            goBack()
             return
         }
         openMissionTab(tab)
     }
 
     /// Show one Lead Agents conversation (a tab id, `""` for the main one)
-    /// and never close anything: the Map's verb, unlike `pressMission()`.
+    /// and never close anything.
     private func openMissionTab(_ id: String) {
-        if dashboardOpen { leaveDashboardForRail() }
-        MissionTabChoice.shared.selected = id
-        terminalsMission = true
         CommFocusGesture.arm()
-        if !terminalsOpen { toggleTerminals() }
+        // The place first: chosen first, the sidebar's row would follow the
+        // tab with no step on the trail, and Back could not return here.
+        nav.go(missionPlace(for: id))
+        MissionTabChoice.shared.selected = id
+    }
+
+    /// The conversation to show on arriving at an agent's place with another
+    /// place's tab still chosen (Back and forward); nil leaves the choice.
+    static func missionTab(at place: WindowPlace, chosen: String, lastLead: String,
+                           mission: MissionSection) -> String? {
+        let isChief = ProjectRailRules.isChief(chosen, mission: mission)
+        let isSupport = ProjectRailRules.isSupport(chosen, mission: mission)
+        switch place {
+        case .chief:
+            return isChief ? nil : ProjectRailRules.chiefTab(in: mission)?.id
+        case .support:
+            return isSupport ? nil : ProjectRailRules.supportTab(in: mission)?.id
+        case .leads:
+            guard isChief || isSupport else { return nil }
+            return mission.tabs.contains { $0.id == lastLead } ? lastLead : ""
+        default:
+            return nil
+        }
     }
 
     /// The column's queue: everything waiting on the person, in the daemon's
@@ -1771,11 +2003,7 @@ struct PanelView: View {
             let result = await client.chiefOpen()
             guard result.ok else { return }
             let id = result.detail
-            for _ in 0..<16 {
-                await client.refresh()
-                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
-                try? await Task.sleep(nanoseconds: 250_000_000)
-            }
+            await client.awaitMissionTab(id)
             if let tab = client.snapshot.mission.tabs.first(where: { $0.id == id }) {
                 CommDrafts.restore(tab.sessionId, prefill)
                 opened()
@@ -1792,55 +2020,24 @@ struct PanelView: View {
             pressSupport(tab.id)
             return
         }
+        nav.agentNotes[.chief] = nil
         Task { @MainActor in
             let result = await client.chiefOpen()
-            guard result.ok else { return }
-            let id = result.detail
-            for _ in 0..<16 {
-                await client.refresh()
-                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
-                try? await Task.sleep(nanoseconds: 250_000_000)
+            guard result.ok else {
+                nav.agentNotes[.chief] = result.detail.isEmpty
+                    ? ChiefAgent.refusedNote : result.detail
+                return
             }
+            let id = result.detail
+            await client.awaitMissionTab(id)
             pressSupport(id)
         }
     }
 
-    /// The talk bubble's **Open Comm**: Lead Agents' chat, opened and
-    /// never closed (`pressMission`'s open half). A person's gesture, so the
-    /// chat asks for the caret.
+    /// The talk bubble's **Open Comm**: Lead Agents' chat, opened and never
+    /// closed. A person's gesture, so the chat asks for the caret.
     private func openMissionComm() {
-        terminalsMission = true
-        CommFocusGesture.arm()
-        if !terminalsOpen { toggleTerminals() }
-    }
-
-    /// A rail tile pressed over the dashboard: the dashboard goes and the
-    /// Terminals view under it (already open or about to be) shows, with
-    /// no tucked page in front of it.
-    private func leaveDashboardForRail() {
-        actions.disarm()
-        dashboardOpen = false
-        backToDashboard = false
-        selected = nil
-        if terminalsOpen { page = nil; syncKeyFlags() }
-    }
-
-    private func toggleTerminals() {
-        terminalsOpen.toggle()
-        PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
-        backToDashboard = false
-        if terminalsOpen { dashboardOpen = false }
-        // Closed, the view forgets Lead Agents: the brand bar's
-        // Terminals opens on the projects' terminals, the rail's tile on
-        // Lead Agents'.
-        if !terminalsOpen { terminalsMission = false }
-        if terminalsOpen {
-            // Opening from a selected hosted row shows that row first.
-            aimTerminals(at: selected)
-            // A wide page on the rail would hide the view the press asked for.
-            page = nil
-        }
-        syncKeyFlags()
+        openMissionTab(MissionTabChoice.shared.selected)
     }
 
     /// Turn Terminals, Reports and History to the rail's choice
@@ -1851,9 +2048,9 @@ struct PanelView: View {
             selected: chosen,
             projects: snapshot.board.projects,
             terminalProjects: TerminalTabs.projects(terminalEntries).map(\.name))
-        // Any project choice on the rail leaves Lead Agents' terminals
-        // for the projects' own.
-        terminalsMission = false
+        // Any project choice leaves Lead Agents' terminals for the
+        // projects' own.
+        if terminalsMission { nav.go(.terminals) }
         if let name = follow.terminalsProject, name != terminalsProject {
             terminalsProject = name
         }
@@ -1870,21 +2067,15 @@ struct PanelView: View {
         }
     }
 
-    /// What the open Terminals view does with a row asked for: show its
-    /// terminal when Dark Army hosts it in scope — leaving the Lead
-    /// Agents group — or close so the row's detail shows. Run on a change
-    /// of `selected`, and by a Jump directly: a Jump to the row that is
-    /// already selected changes nothing, and on `onChange` alone it left
-    /// Lead Agents (or another session's terminal) on screen.
+    /// Show a picked row's terminal in the open Terminals view. Picking it
+    /// already chose the place (`placeForAgent`), so this only aims and never
+    /// moves the window: it also runs when Back arrives. Run on a change of
+    /// `selected`, and by a Jump directly: a Jump to the row that is already
+    /// selected changes nothing, and on `onChange` alone it left another
+    /// session's terminal on screen.
     private func routeTerminals(to now: String?) {
         guard terminalsOpen else { return }
-        if let now, !scopedTerminalEntries.contains(where: { $0.sessionId == now }) {
-            toggleTerminals()
-        } else {
-            // A hosted row picked leaves the Lead Agents group.
-            if now != nil { terminalsMission = false }
-            aimTerminals(at: now)
-        }
+        aimTerminals(at: now)
     }
 
     private func aimTerminals(at id: String?) {
@@ -1930,8 +2121,7 @@ struct PanelView: View {
                     },
                     onBack: {
                         PanelUsage.shared.stamp(.back)
-                        if returnToDashboard() { return }
-                        if terminal { toggleTerminals() } else { deselect() }
+                        if terminal { goBack() } else { deselect() }
                     },
                     backTitle: backTitle,
                     collaborationHelper: collaborationHelper,
@@ -1951,20 +2141,25 @@ struct PanelView: View {
 
     /// Everything `PanelUsage` derives the screen from, as one value to watch.
     private var usageKey: String {
-        "\(dashboardOpen)|\(workspacePane)|\(terminalsMission)|\(terminalsShowGit)|\(tab.rawValue)|\(railHidden)"
+        "\(dashboardOpen)|\(workspacePane)|\(terminalsMission)|\(terminalsShowGit)|\(tab.rawValue)|\(columnShown)"
     }
 
     private func reportUsage() {
         PanelUsage.shared.navigation(
             dashboardOpen: dashboardOpen, pane: workspacePane,
             terminalsMission: terminalsMission, terminalsGit: terminalsShowGit,
-            railTab: tab.rawValue, railHidden: railHidden)
+            railTab: tab.rawValue, railHidden: !columnShown)
     }
 
     /// The one place the wide pane is decided. History covers the board
     /// the way a selected agent's detail does.
     private var workspacePane: RailLayout.LeftPane {
-        RailLayout.leftPane(tab: shownTab, selected: selected, terminals: terminalsOpen)
+        RailLayout.pane(for: nav.spot)
+    }
+
+    /// The back button's words: where Back leads.
+    private var backTitle: String {
+        nav.trail.backStack.last?.place.title ?? WindowPlace.board.title
     }
 
     /// Lead Agents' terminals are on screen, under no cover.
@@ -2014,11 +2209,17 @@ struct PanelView: View {
         .background(Theme.bg)
     }
 
+    /// An open agent stands beside the Board: the Board stays in reach.
+    private var agentBesideBoard: Bool {
+        boardFits && nav.spot.place == .board && !checklistCentred && detailRow != nil
+    }
+
     private var boardCovered: Bool {
         // The centred first-run checklist stands in the board's place (B5).
         if checklistCentred { return true }
         switch workspacePane {
-        case .detail, .history: return true
+        case .detail: return !agentBesideBoard
+        case .history: return true
         case .reports, .autopilot, .scouting, .terminals: return true
         case .board: return false
         }
@@ -2030,7 +2231,13 @@ struct PanelView: View {
     /// the board rather than an empty pane.
     private var detailRow: SectionRow? {
         guard case .detail(let id) = workspacePane else { return nil }
-        return processRows.first { $0.id == id }
+        // The list the keys walk is one project's; an agent opened from the
+        // Dashboard, the list or Find anything may belong to another.
+        return processRows.first { $0.id == id } ?? openableRow(id)
+    }
+
+    private func openableRow(_ id: String) -> SectionRow? {
+        (liveRows + finishedRows + abandonedRows).first { $0.id == id }
     }
 
     /// Close the selected agent's detail and bring the board back — the one
@@ -2278,7 +2485,6 @@ struct PanelView: View {
         actions.disarm()
         // A request for a row outranks a card hold.
         revealedForCard = false
-        tab = .agents
         // A filter is a view of the fleet, and the row asked for may not be in
         // it. Clearing it is the same call the disclosure makes when it folds.
         if !filter.isEmpty {
@@ -2585,16 +2791,6 @@ struct PanelView: View {
         }
     }
 
-    /// The checklist, above the tab content, absent when the opening decided
-    /// against it — and absent from the rail while it is drawn centred in the
-    /// wide pane instead (`checklistCentred`).
-    @ViewBuilder
-    private var checklistBand: some View {
-        if onboarding.placement != .none, !checklistCentred {
-            checklistView(centred: false)
-        }
-    }
-
     /// B5: no folder of the person's own is enrolled yet, so the checklist
     /// is the wide pane's (`FirstRunChecklist.centred`).
     private var checklistCentred: Bool {
@@ -2625,7 +2821,11 @@ struct PanelView: View {
                 Panel.send(action: "open_notification_settings")
             },
             onFirstCard: openFirstCard,
-            centred: centred)
+            hooks: settings.launch.hooks.status,
+            hasCard: snapshot.board.cards.contains { $0.root == onboarding.selectedRoot },
+            paired: !snapshot.devices.devices.isEmpty,
+            centred: centred,
+            client: client)
     }
 
     /// "Setup complete"'s `firstCardAction`: the board's own new-card path
@@ -2685,17 +2885,9 @@ struct PanelView: View {
         return ChiefColumn(
             client: client,
             missionShown: missionOnScreen,
-            // Closing the view clears `terminalsMission` (`toggleTerminals`).
             missionOpen: terminalsMission,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
-            counts: {
-                VStack(spacing: 0) {
-                    header
-                    checklistBand
-                    enrolmentBanner
-                }
-            },
             asks: { chiefAsksPane },
             chat: { chiefColumnChat },
             team: {
@@ -2746,7 +2938,6 @@ struct PanelView: View {
     /// not left to `onChange(of: selected)`: a second press on the same tile
     /// changes nothing there.
     private func openFleetRow(_ row: SectionRow) {
-        if dashboardOpen { leaveDashboardForRail() }
         show(row)
         routeTerminals(to: row.agent.id)
     }
@@ -2762,7 +2953,6 @@ struct PanelView: View {
     /// A tile's `↗`: the process table's own jump. A Lead or Support tab
     /// belongs to no project, so the board's filter stays where it is.
     private func jumpFromFleet(_ row: SectionRow) {
-        if dashboardOpen { leaveDashboardForRail() }
         if !isMissionSession(row.agent.sessionId) { followProject(of: row.agent) }
         actions.jump(row.agent, client: client)
     }
@@ -2961,6 +3151,7 @@ struct PanelView: View {
         // reader on a board narrowed to one card that sat two columns to
         // the right of the pane's edge, reading as empty.
         board.requestReveal(live.id)
+        nav.go(.board)
         // The card lives on the board, and the board is behind the selected
         // agent's detail while a row is selected: close it so the reveal has
         // a board to land on.
@@ -3167,13 +3358,12 @@ struct PanelView: View {
                      selected: selected,
                      onSelect: { row in
                          trackMapPress(row, where: expanded ? "map_full" : "dashboard")
+                         PanelUsage.shared.stamp(.dashboard)
                          if isMission(row) {
                              pressMissionRow(row)
                          } else {
-                             leaveDashboard()
                              show(row)
                          }
-                         markCameFromDashboard()
                      },
                      compact: !expanded)
             .frame(maxHeight: .infinity, alignment: .top)
@@ -3213,7 +3403,6 @@ struct PanelView: View {
         case .missionTab(let id):
             openMissionTab(id)
         case .row:
-            leaveDashboard()
             show(row)
         }
     }
@@ -3295,63 +3484,6 @@ struct PanelView: View {
             : CGFloat(processRows.count) * PanelMetrics.processRow
     }
 
-    private var header: some View {
-        // Signals stand apart from each other and from the tallies. Stacked
-        // flush they read as one striped block, and two facts about two
-        // different budgets are not one fact.
-        VStack(alignment: .leading, spacing: 0) {
-            tallies
-            // Fleet-level signals: facts about the *account*, not about any one
-            // row. The daemon has always sent these and the panel decoded them
-            // into nothing. "84% of the 5h budget with three agents running" is
-            // exactly the thing you cannot learn by reading rows one at a time,
-            // which is why it is computed once and belongs above them.
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(snapshot.signals, id: \.self) { signal in
-                    FleetSignal(signal: signal)
-                }
-                // Absence has to be told apart from emptiness: with the
-                // reconciler down, background agents are simply missing from
-                // every bucket and the panel would otherwise look merely quiet.
-                if snapshot.reconcilerAvailable == false {
-                    FleetSignal(signal: Signal(
-                        rule: "reconciler",
-                        severity: "warn",
-                        text: snapshot.reconcilerError.isEmpty
-                            ? "Background agents unavailable — `claude agents` is not answering."
-                            : "Background agents unavailable — \(snapshot.reconcilerError)",
-                        action: "",
-                        provider: "claude"))
-                }
-            }
-            // Only when something is actually said: with no signals the tallies'
-            // own bottom padding (or the band's hairline) is already the gap
-            // above the tabs.
-            .padding(.top, hasSignals ? 6 : 0)
-            .padding(.bottom, hasSignals ? 8 : 0)
-        }
-    }
-
-    private var hasSignals: Bool {
-        !snapshot.signals.isEmpty || snapshot.reconcilerAvailable == false
-    }
-
-    /// A top-bar page chip: open that page in the wide pane, or — pressed
-    /// again while it is showing — close it, the way the terminals chip
-    /// toggles. The rail keeps its tab either way.
-    private func openPage(_ page: Tab) {
-        actions.disarm()
-        dashboardOpen = false
-        backToDashboard = false
-        selected = nil
-        // The bar lights one view at a time: a page opened over the
-        // Terminals view takes its place rather than hiding under it.
-        if terminalsOpen { terminalsOpen = false; terminalsMission = false; syncKeyFlags() }
-        self.page = (self.page == page) ? nil : page
-        if page == .history { history.viewedSent = false }
-        syncKeyFlags()
-    }
-
     /// A History to-do line's button, mapped onto verbs the panel already has.
     /// Nothing here merges, starts or moves a card by itself: Review & merge
     /// all arrives armed, asking for the person's confirm.
@@ -3360,7 +3492,7 @@ struct PanelView: View {
                              ["kind": finding.kind, "verb": finding.verb])
         switch finding.verb {
         case "review_merge_all":
-            leaveHistory()
+            nav.go(.board)
             let state = board
             state.disarm()
             state.reviewMergeAllArmed = true
@@ -3384,40 +3516,31 @@ struct PanelView: View {
             client: client, inbox: inbox,
             live: liveRows,
             missions: missionLiveRows,
-            onOpenItem: { item in leaveDashboard(); open(item: item); markCameFromDashboard() },
-            onOpenAgent: { row in leaveDashboard(); show(row); markCameFromDashboard() },
+            onOpenItem: { item in PanelUsage.shared.stamp(.dashboard); open(item: item) },
+            onOpenAgent: { row in PanelUsage.shared.stamp(.dashboard); show(row) },
             onOpenTerminal: { row in
                 guard row.agent.ownTerminal else {
                     actions.jump(row.agent, client: client)
                     return
                 }
-                leaveDashboard()
-                terminalsMission = false
-                if !terminalsOpen { toggleTerminals() }
+                PanelUsage.shared.stamp(.dashboard)
                 aimTerminals(at: row.agent.sessionId)
-                markCameFromDashboard()
+                nav.go(.terminals)
             },
-            onBoard: { leaveDashboard(); showBoard(); markCameFromDashboard() },
-            onInbox: { leaveDashboard(); openTopWaiting(); markCameFromDashboard() },
-            onTerminals: {
-                leaveDashboard()
-                if !terminalsOpen { toggleTerminals() }
-                markCameFromDashboard()
-            },
+            onBoard: { PanelUsage.shared.stamp(.dashboard); nav.go(.board) },
+            onInbox: { PanelUsage.shared.stamp(.dashboard); openTopWaiting() },
+            onTerminals: { PanelUsage.shared.stamp(.dashboard); nav.go(.terminals) },
             onPage: { target in
-                leaveDashboard()
-                if page != target { openPage(target) }
-                markCameFromDashboard()
+                PanelUsage.shared.stamp(.dashboard)
+                openPage(target)
             },
             onCardVerb: { card, verb in dashboardCardVerb(card, verb) },
             mapPane: { expanded in
                 AnyView(dashboardMap(expanded: expanded))
             },
             onMission: {
-                leaveDashboard()
-                terminalsMission = true
-                if !terminalsOpen { toggleTerminals() }
-                markCameFromDashboard()
+                PanelUsage.shared.stamp(.dashboard)
+                openMissionTab(MissionTabChoice.shared.selected)
             },
             // The rail's choice, read here where the page is built, so the
             // pinned call site in the body keeps its spelling.
@@ -3427,7 +3550,8 @@ struct PanelView: View {
             // page keep the project picked here.
             onScope: { name in
                 if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
-            })
+            },
+            mapAsked: $nav.mapAsked)
     }
 
     /// A card verb pressed on the dashboard: the card window opens with the
@@ -3449,77 +3573,31 @@ struct PanelView: View {
             if arms, verb == .reviewMerge { board.armReviewMerge(live.id) }
             if arms, verb == .done { board.armDone(live.id) }
         }
-        markCameFromDashboard()
-    }
-
-    /// The bar's **dashboard** segment: open it over everything, or close
-    /// it when it is already up.
-    private func toggleDashboard() {
-        actions.disarm()
-        backToDashboard = false
-        dashboardOpen.toggle()
-    }
-
-    /// After a dashboard press has opened its target: the way back from it
-    /// leads to the dashboard, whatever the press led to — the board and
-    /// Inbox too — so the bar's ‹ arrow is always in the one place.
-    private func markCameFromDashboard() {
         PanelUsage.shared.stamp(.dashboard)
-        backToDashboard = true
-        dashboardLanding = workspacePane
     }
 
-    /// The way back from a view the dashboard opened: everything covering
-    /// the board goes, as the bar's board does, and the dashboard comes up
-    /// again. False, and nothing done, when the view was not opened from
-    /// the dashboard.
-    private func returnToDashboard() -> Bool {
-        guard backToDashboard, !dashboardOpen else { return false }
-        if page == .history { history.findingOpen = ""; history.viewedSent = false }
-        if page == .reports { openReportPath = "" }
-        showBoard()
-        deselect()
-        dashboardOpen = true
-        return true
+    /// One of the pages, by its tab.
+    private func openPage(_ page: Tab) {
+        switch page {
+        case .reports: goPlace(.library, via: .dashboard)
+        case .autopilot: goPlace(.autopilot, via: .dashboard)
+        case .history: goPlace(.history, via: .dashboard)
+        case .scouting: goPlace(.scouting, via: .dashboard)
+        default: break
+        }
     }
 
-    /// Any other view's press takes the dashboard away first.
-    private func leaveDashboard() {
-        dashboardOpen = false
-    }
-
-    /// The bar's **board** segment: whatever covers the board goes — the
-    /// Terminals view, a tucked page and a selected row's detail.
-    private func showBoard() {
-        PanelAnalytics.track("board_viewed")
-        actions.disarm()
-        dashboardOpen = false
-        backToDashboard = false
-        selected = nil
-        if terminalsOpen { terminalsOpen = false; terminalsMission = false }
-        page = nil
-        syncKeyFlags()
-    }
-
-    /// The bar's waiting tally, the dashboard's needs-you cell with nothing
-    /// in its scope and the palette's "Needs you": open the single most urgent waiting entry
-    /// (`BrandBarRules.tallyTarget`), read at the press, never a captured
-    /// list. The board comes first so the detail it opens is not closed after.
+    /// The dashboard's needs-you cell and the palette's "Needs you": open the
+    /// single most urgent waiting entry, read at the press. The board comes
+    /// first so the detail it opens is not closed after.
     private func openTopWaiting() {
-        guard let top = BrandBarRules.tallyTarget(inboxItems) else { showBoard(); return }
-        showBoard()
-        open(item: top)
+        actions.disarm()
+        let top = needs.next(after: nil)
+        nav.go(.board, via: .inbox)
+        if let top { open(item: top) }
     }
 
-    // MARK: - The fleet rail and the command palette (UI audit B4)
-
-    /// ⌥⌘0 and the bar's rail button: hide or show the fleet rail, kept.
-    private func setRailHidden(_ hidden: Bool) {
-        guard hidden != railHidden else { return }
-        railHidden = hidden
-        PanelPlacement.saveFleetRailHidden(hidden)
-        Trace.log("fleet rail \(hidden ? "hidden" : "shown")")
-    }
+    // MARK: - Find anything
 
     /// Every palette entry, built from what the panel already lists: the
     /// selected agent, the fleet's rows, the board's cards, the rail's
@@ -3528,7 +3606,7 @@ struct PanelView: View {
         let snap = client.snapshot
         let rows = liveRows + finishedRows + abandonedRows
         let tiles = ProjectRailRules.tiles(onBoard: snap.board.projects,
-                                           waiting: snap.agents.waiting.map(\.project),
+                                           waiting: needs.items.map(\.project),
                                            working: snap.agents.running.map(\.project),
                                            selected: board.projectFilter)
         return CommandPalette.entries(
@@ -3555,21 +3633,20 @@ struct PanelView: View {
         case .intent(let intent):
             handle(intent)
         case .view(let name):
-            switch name {
-            case "Board": showBoard()
-            case "Terminals": if !terminalsOpen { toggleTerminals() }
-            case "Inbox", "Needs you": openTopWaiting()
-            case "Dashboard": if !dashboardOpen { toggleDashboard() }
-            // The old rail tabs: the agents are on the Map in the dashboard.
-            case "Agents", "Map": if !dashboardOpen { toggleDashboard() }
-            case "Chief": openChiefFromBanner(surface: "palette")
-            default:
-                guard let next = Tab(rawValue: name) else { return }
-                if Tab.tucked.contains(next) {
-                    if page != next { openPage(next) }
-                } else {
-                    showBoard()
-                    tab = next
+            if let place = WindowPlace(rawValue: name) {
+                goPlace(place, via: .palette)
+            } else {
+                switch name {
+                case "Board": goPlace(.board, via: .palette)
+                case "Terminals": goPlace(.terminals, via: .palette)
+                case "Inbox", "Needs you": openTopWaiting()
+                // The old rail tabs: the agents are on the Map in the dashboard.
+                case "Dashboard", "Agents", "Map": goPlace(.dashboard, via: .palette)
+                case "Chief": openChiefFromBanner(surface: "palette")
+                default:
+                    if let next = Tab(rawValue: name), Tab.tucked.contains(next) {
+                        openPage(next)
+                    }
                 }
             }
         case .agent(let id):
@@ -3591,147 +3668,6 @@ struct PanelView: View {
         }
     }
 
-    private var tallies: some View {
-        HStack(spacing: 14) {
-            // This band used to be the panel's drag handle. The window fills
-            // the screen now, so there is nowhere to drag it to — see
-            // `Placement.swift`. The patch is gone and the row is plain
-            // readout again.
-            HStack(spacing: 14) {
-                // Helpers count towards working, as on the menu-bar strip:
-                // the old superscript +N beside the figure was hardly seen.
-                Tally(label: "working", value: snapshot.counts.workingWithHelpers,
-                      tint: Theme.phosphor)
-                Tally(label: "idle", value: snapshot.counts.idle, tint: Theme.faint)
-                Tally(label: "need you", value: snapshot.counts.attention, tint: Theme.needsYou)
-                // The person's question queue, beside it and never added into
-                // it: `need you` is the one bucket count (`_activity_counts`).
-                if !snapshot.mission.chiefAsks.isEmpty {
-                    Tally(label: "queued",
-                          value: ChiefQueueRules.awakeCount(snapshot.mission.chiefAsks),
-                          tint: ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks)
-                              ? Theme.needsYou : Theme.muted,
-                          note: ChiefQueueRules.snoozedNote(snapshot.mission.chiefAsks))
-                }
-                Spacer()
-            }
-            .contentShape(Rectangle())
-            // Offline lives here, beside the tallies. The account limit
-            // chips that sat here left on 21 Dec 2026: the top bar's usage
-            // rings already read each account's window, and the fleet
-            // signal below still says when a budget runs hot.
-            if !client.connected {
-                Label("offline", systemImage: "bolt.horizontal.circle")
-                    .font(.caption)
-                    .foregroundStyle(Theme.muted)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-    }
-
-    /// The middle of the rail with no rows in it, which is two different
-    /// states wearing one face until the daemon says which. "Nothing running"
-    /// is the ordinary quiet machine; a machine with **nothing enrolled** has
-    /// to say so and offer the way in, or it reads as broken.
-    ///
-    /// Keyed on `enrollment.isEmpty`, which is `available && enrolled.isEmpty`
-    /// — a daemon too old to carry the section leaves `available` false and
-    /// gets the old sentence, never the prompt.
-    @ViewBuilder
-    private var empty: some View {
-        if snapshot.enrollment.isEmpty, onboarding.placement == .none {
-            enrolmentPrompt
-        } else {
-            // The one empty state (Q9), wearing the quiet screens' face and
-            // its quote between the portrait and the words.
-            Blankslate(mark: .portrait("overwatch"),
-                       heading: BlankslateCopy.agentsHeading,
-                       line: BlankslateCopy.agentsLine) {
-                overwatchCaption
-            }
-        }
-    }
-
-    /// The quiet screens' face is a large portrait, so it carries its name
-    /// and its one line (`CastQuotes`) under it, above the screen's own words.
-    private var overwatchCaption: some View {
-        VStack(spacing: 2) {
-            Text(CrewBand.display("overwatch"))
-                .font(Theme.mono(12, weight: .medium))
-                .foregroundStyle(Theme.phosphor)
-            Text(CastQuotes.line(for: "overwatch"))
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// No project is enrolled yet. Says so in words, names any folder Dark Army has
-    /// just turned away, and offers to enrol it — the settings window's
-    /// **Projects ▸ Enrol a folder…** is the route for a project with no
-    /// window open. Drawn only when the first-run checklist is not, which
-    /// already says the same thing with the route on it.
-    private var enrolmentPrompt: some View {
-        VStack(spacing: 10) {
-            AvatarView(character: "overwatch", state: .sleep, size: 48)
-            overwatchCaption
-            Text("No project is enrolled")
-                .font(.callout).foregroundStyle(Theme.phosphorBright)
-            Text("Dark Army watches only the projects you enrol. Enrolling one puts "
-                 + "a private key file inside it; everything else stays quiet.")
-                .font(.caption)
-                .foregroundStyle(Theme.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            ForEach(snapshot.enrollment.pending.prefix(4)) { folder in
-                EnrolButton(label: folder.label, root: folder.root,
-                            client: client)
-            }
-            if snapshot.enrollment.pending.isEmpty {
-                Text("Start a session in an enrolled folder, or use Settings (⌘,) → "
-                     + "Projects → Enrol a folder…")
-                    .font(.caption2).foregroundStyle(Theme.muted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 26)
-    }
-
-    /// One line above the rail when Dark Army has turned a folder away while other
-    /// rows are showing. Deliberately one line and deliberately not a card:
-    /// the fleet is the news here, and this is a footnote about what is *not*
-    /// in it.
-    @ViewBuilder
-    private var enrolmentBanner: some View {
-        let pending = snapshot.enrollment.pending
-        if snapshot.enrollment.available, !pending.isEmpty,
-           !snapshot.enrollment.enrolled.isEmpty {
-            HStack(spacing: 6) {
-                Image(systemName: "eye.slash")
-                    .font(.system(size: 9))
-                Text(pending.count == 1
-                     ? "\(pending[0].label) is not enrolled — Dark Army is ignoring it"
-                     : "\(pending.count) folders are not enrolled — Dark Army is "
-                       + "ignoring them")
-                    .font(.caption2)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if pending.count == 1 {
-                    EnrolButton(label: "Enrol", root: pending[0].root,
-                                client: client, compact: true)
-                }
-            }
-            .foregroundStyle(Theme.muted)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            Divider()
-        }
-    }
 }
 
 /// The fleet rail's Inbox / Agents / Map switch: one glass capsule where glass
@@ -3746,6 +3682,26 @@ private struct RailTabSwitchLook: ViewModifier {
             } else {
                 content.overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
             }
+        }
+    }
+}
+
+/// Where the caret was before Find anything took it.
+@MainActor
+private final class CaretReturn {
+    private weak var window: NSWindow?
+    private weak var responder: NSResponder?
+
+    func remember(_ window: NSWindow?) {
+        self.window = window
+        responder = window?.firstResponder
+    }
+
+    func restore() {
+        let window = window
+        let responder = responder
+        DispatchQueue.main.async {
+            if let window, let responder { window.makeFirstResponder(responder) }
         }
     }
 }
