@@ -515,8 +515,8 @@ prints (`gate.sh run phone` queues and boots by itself).
 **What is refused.** A direct `xcodebuild test` or `test-without-building`, by
 `tools/phone_test_guard.py`, a `PreToolUse` hook in this project's
 `.claude/settings.json` whose refusal names the queue; and `xcrun simctl
-shutdown` and `xcrun simctl create`, by deny rows. The pictures tool puts back
-only the phone it started itself.
+shutdown` and `xcrun simctl create`, by deny rows. The pictures tool
+runs on a phone of its own that `gate.sh simulator-own` makes and removes.
 
 **Why a hook and not deny rows.** Auto mode read the two `xcodebuild` rows as a
 ban on the tests themselves and refused 3 of 38 queue calls on the afternoon of

@@ -117,14 +117,15 @@ simulator. Only the macOS menu bar around the real strip, the generic
 terminals on the problem slide and the iPhone bezel and status bar are drawn
 by the deck. The phone screens (Fleet, Board and Cipher's sheet on Main,
 with his card's journey) come from `DemoShotsTests.testRenderPhoneShots` on a
-throwaway simulator, deleted afterwards; the folder must be absolute. It goes
-through the test queue, like every phone test (`docs/machine-load.md`, *The
-phone's simulator tests*):
+throwaway simulator that `gate.sh simulator-own` makes and deletes (a
+`simctl create` by hand is refused); the folder must be absolute. It goes
+through the test queue, like every phone test (`docs/machine-load.md`, *A phone
+of your own*):
 
 ```bash
-python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- sh -c '
+python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator-own --like 'iPhone 17 Pro' -- sh -c '
   TEST_RUNNER_BOB_DEMO_SHOTS_OUT=/abs/out xcodebuild test -project ios/BobPhone.xcodeproj \
-    -scheme BobPhone -destination "platform=iOS Simulator,id=<throwaway udid>" \
+    -scheme BobPhone -destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN" \
     -only-testing:BobPhoneTests/DemoShotsTests CODE_SIGNING_ALLOWED=NO \
     -skipPackagePluginValidation'
 ```
