@@ -9448,9 +9448,6 @@ class ApiServer:
     async def _reply(self, session_id: str, text: str):
         with steering.from_door():
             ok, detail = await self._daemon.reply_to_session(session_id, text)
-        note = getattr(self._daemon, "note_person_reply", None)
-        if ok and note is not None:
-            note(session_id)
         if ok or detail in self._LEFT_ON_THE_LINE:
             self._person_typed(session_id, f"{text}\r")
         body = json.dumps({"ok": ok, "detail": detail}).encode()
