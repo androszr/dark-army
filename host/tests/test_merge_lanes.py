@@ -16,7 +16,8 @@ import pytest
 
 from dark_army_daemon import enrollment, merges, project_scripts
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, daemon, repo)
+    _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, _trust,
+    daemon, repo)
 from tests.test_review_merge import (  # noqa: F401  (helpers)
     _SHIP, _SHIP_ONE_WAY, _snap, _stub_close)
 
@@ -28,6 +29,8 @@ def read(name, default=""):
     path = os.path.join(root, ".dark-army", name)
     return open(path).read() if os.path.exists(path) else default
 open(os.path.join(root, ".dark-army", "seen"), "a").write(git("rev-parse", "main"))
+open(os.path.join(root, ".dark-army", "budget"), "a").write(
+    os.environ.get("DARK_ARMY_CHECK_SECONDS", "none") + "\\n")
 if read("sleep"): time.sleep(float(read("sleep")))
 if read("vanish"): os.remove(os.path.join(root, ".dark-army", read("vanish")))
 if read("move"): git("commit", "-q", "--allow-empty", "-m", "moved")
@@ -393,13 +396,101 @@ async def test_main_never_moves_before_the_check_has_passed(
     before = _rev(side.repo)
     if how == "timeout":
         side.set("sleep", "20")
-        monkeypatch.setattr(merges, "MERGE_CHECK_TIMEOUT_SECONDS", 2.0)
+        monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 2.0)
     else:
         side.set("exit", 1 if how == "red" else 75)
     await side.flush()
     assert _rev(side.repo) == before
     assert side.checks() == [before]
     assert side.row(a)["merge_state"] != "merged"
+
+
+def _budget(side):
+    path = os.path.join(side.repo, ".dark-army", "budget")
+    with open(path) as handle:
+        return handle.read().split()
+
+
+def _spy_limit(side):
+    """Every run of a project script: its time limit and its extra variables."""
+    seen = []
+    real = side.d._exec_setup_script
+
+    def run(*args, **kw):
+        if kw.get("rel") == merges.MERGE_CHECK_SCRIPT:
+            seen.append((kw.get("timeout"), kw.get("extra_env")))
+        return real(*args, **kw)
+
+    side.monkeypatch.setattr(side.d, "_exec_setup_script", run)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_the_landing_is_told_its_longer_wait_timeout(side):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    seen = _spy_limit(side)
+    await side.flush()
+    assert seen == [(merges.LANDING_CHECK_TIMEOUT_SECONDS,
+                     {"DARK_ARMY_CHECK_SECONDS": "6000"})]
+    assert _budget(side) == ["6000"]
+
+
+@pytest.mark.asyncio
+async def test_the_backstop_timeout_is_never_red_and_is_not_retried(side, monkeypatch):
+    a, _b = await _two(side)
+    await side.press(a)
+    await side.ship(a)
+    before = _rev(side.repo)
+    side.set("sleep", "20")
+    monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 2.0)
+    await side.flush()
+    await side.flush()
+    row = side.row(a)
+    assert _rev(side.repo) == before
+    assert (row["merge_state"], row["merge_note"]) == (
+        "blocked", merges.LANDING_TIMED_OUT_NOTE)
+    assert side.d._review_merge_pending == {}
+    assert len(side.opened) == 1 and len(side.checks()) == 1
+    kinds = [(k, d.get("status"), d.get("reason")) for k, c, d in side.events
+             if c == a["id"] and k.startswith("card_merge")]
+    assert kinds == [("card_merge_check", "timed_out", None),
+                     ("card_merge_blocked", None, None)]
+
+
+@pytest.mark.asyncio
+async def test_a_plain_merge_that_meets_the_backstop_timeout_says_so(side, monkeypatch):
+    a, _b = await _two(side)
+    side.set("sleep", "20")
+    monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 2.0)
+    before = _rev(side.repo)
+    assert (await side.d.merge_card(a["id"]))[0]
+    await _settle(side.d)
+    row = side.row(a)
+    assert _rev(side.repo) == before
+    assert (row["merge_state"], row["merge_note"]) == (
+        "blocked", merges.LANDING_TIMED_OUT_NOTE)
+
+
+@pytest.mark.asyncio
+async def test_another_projects_check_keeps_its_timeout_and_is_red(
+        daemon, repo, monkeypatch, tmp_path):
+    d, store = daemon
+    _project(repo, monkeypatch, own=False)
+    _trust(monkeypatch, tmp_path, repo)
+    side = Side(d, store, repo, monkeypatch)
+    a, _b = await _two(side)
+    side.set("sleep", "20")
+    monkeypatch.setattr(merges, "MERGE_CHECK_TIMEOUT_SECONDS", 2.0)
+    seen = _spy_limit(side)
+    assert (await side.d.merge_card(a["id"]))[0]
+    await _settle(side.d)
+    row = side.row(a)
+    assert row["merge_state"] == "checks_failed"
+    assert "timed out" in row["merge_note"]
+    assert seen == [(2.0, None)]
+    assert _budget(side) == ["none"]
 
 
 @pytest.mark.asyncio

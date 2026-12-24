@@ -17744,7 +17744,8 @@ class BoardVerbsMixin:
     def _exec_setup_script(self, root: str, path: str, card_id: str,
                            branch: str, *, rel: str = worktrees.SETUP_SCRIPT,
                            log_path: Optional[str] = None,
-                           timeout: Optional[float] = None) -> tuple:
+                           timeout: Optional[float] = None,
+                           extra_env: Optional[dict] = None) -> tuple:
         """`(refusal, failure, log_path)` for one run of a project script.
         Executor only. `refusal` is the gate's words (no run happened);
         `failure` is `exit N`, `timed out` or `could not run` (it ran or
@@ -17775,7 +17776,9 @@ class BoardVerbsMixin:
             with os.fdopen(fd, "wb") as log:
                 proc = subprocess.Popen(
                     ["/bin/bash", script], cwd=path,
-                    env=worktrees.setup_env(None, root, path, card_id, branch),
+                    env={**worktrees.setup_env(None, root, path, card_id,
+                                               branch),
+                         **(extra_env or {})},
                     stdin=subprocess.DEVNULL, stdout=log,
                     stderr=subprocess.STDOUT, start_new_session=True)
                 try:
@@ -19532,12 +19535,18 @@ class BoardVerbsMixin:
             watch = asyncio.ensure_future(
                 self._merge_check_watch(cid, log_path, time.time()))
             checked_from = time.time()
+            # Dark Army's own check times its waiting and testing itself and
+            # is told how long this limit is; it is only the backstop.
+            limit, extra = merges.MERGE_CHECK_TIMEOUT_SECONDS, None
+            if check_landing:
+                limit = merges.LANDING_CHECK_TIMEOUT_SECONDS
+                extra = {"DARK_ARMY_CHECK_SECONDS": str(int(limit))}
             try:
                 refusal, failure, log = await loop.run_in_executor(
                     None, functools.partial(
                         self._exec_setup_script, root, path, cid, branch,
                         rel=merges.MERGE_CHECK_SCRIPT, log_path=log_path,
-                        timeout=merges.MERGE_CHECK_TIMEOUT_SECONDS))
+                        timeout=limit, extra_env=extra))
             finally:
                 watch.cancel()
                 self._merge_check_note_set(cid, "")
@@ -19567,6 +19576,12 @@ class BoardVerbsMixin:
                     await self._merge_abandon(
                         cid, path, branch, "blocked",
                         merges.CHECK_UNTESTED_NOTE, reason="lock_wait")
+                return
+            # The backstop: never red, and not retried (three of them would
+            # hold the line for five hours).
+            if check_landing and failure == "timed out":
+                await self._merge_abandon(cid, path, branch, "blocked",
+                                          merges.LANDING_TIMED_OUT_NOTE)
                 return
             if failure:
                 await self._merge_abandon(
