@@ -157,6 +157,14 @@ def test_the_dirty_rule_and_the_other_item_words():
                                 ".gitignore"})[0] == readiness.PASS
     assert readiness.pack_item({"last_result": "resync failed"})[0] \
         == readiness.FAIL
+    assert readiness.pack_item({"last_result": "ok"})[1] == "Synced"
+    kept = ("kept 1 changed file(s), the kit has another version: a.py "
+            "(delete and re-sync to take it)")
+    for tail in ("", "; pack files not committed: fatal: /Users/x/y is locked"):
+        assert readiness.pack_item({"last_result": "ok; " + kept + tail}
+                                   )[1] == "Synced; " + kept
+    assert readiness.pack_item({"last_result": "ok; pack files not committed: "
+                                "fatal: /Users/x/y is locked"})[1] == "Synced"
 
 
 def test_same_ignores_checked_at():

@@ -41,6 +41,9 @@
 # `venv:` line, and nothing is copied, linked or installed.
 #
 # Each gate row carries `cpu_s` and `wall_s` (the lock wait left out).
+# A red row's `failing_ids` are pytest's ids for a pytest gate; for any other
+# gate the failed test names, else compile errors or one error line, else
+# nothing (the shared failure reader below). Empty lists never stop a run.
 #
 # Exit codes of `run`: the gate's own; 3 when the budget is spent and nothing ran,
 # or a confirming run was red; 4 when the same ids failed twice running — stop,
@@ -1364,6 +1367,172 @@ if ids:
 PY
 }
 
+# --- failure reader (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
+# What a red gate's ledger row names, read only from lines where a runner says
+# "this test failed". A guessed id makes two unrelated failures look the same
+# and stops a run for nothing; an empty list never does.
+#   failed_tests <log>  the failed test names, distinct, in the order printed:
+#                       pytest, XCTest, Swift Testing, Xcode's `Failing
+#                       tests:` list, Node (spec and TAP), Jest, Vitest, plain
+#                       scripts and SHIP_FAIL_REGEX (a pattern with no group
+#                       names the whole line). A trailing duration is no part
+#                       of a name. No name or error line passes 500 characters.
+#   error_lines <log>   only when no test was named: the compile errors, else
+#                       one careful error line, else nothing.
+read_failures() {
+    python3 - "$1" "$2" "${SHIP_FAIL_REGEX:-}" <<'PY'
+import re, sys
+
+what, path, extra = sys.argv[1:4]
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# The helper's own lines, after the two header lines (argv, cwd).
+OWN = re.compile(r"(?:venv|fingerprint-[a-z]+|suite lock|priority|exit):")
+lines = []
+with open(path, encoding="utf-8", errors="replace") as fh:
+    for n, line in enumerate(fh):
+        line = ANSI.sub("", line.rstrip("\r\n"))
+        if n >= 2 and not OWN.match(line):
+            lines.append(line)
+
+# A parameter may hold spaces: `t.py::t[a b] - message` is read to its bracket.
+PYTEST_FAILED = re.compile(r"^FAILED (\S+?\[.*?\](?= - |\s*$)|\S+)")
+PYTEST_ERROR = re.compile(
+    r"^ERROR (\S*(?:::|\.py)\S*?\[.*?\](?= - |\s*$)|\S*(?:::|\.py)\S*)")
+CASE_RED = re.compile(r"Test [Cc]ase '(.+?)' (?:failed|errored)")
+CASE_STARTED = re.compile(r"Test [Cc]ase '(.+?)' started")
+CASE_ENDED = re.compile(r"Test [Cc]ase '(.+?)' (?:passed|failed|errored|skipped)")
+CRASHED = re.compile(r"unexpected signal code|Restarting after unexpected exit")
+SWIFT_TOTAL = re.compile(r"^\s*✘ (?:Suite |Test run with \d)")
+SWIFT_TESTING = re.compile(
+    r"^\s*✘ Test (.+?) (?:recorded an issue|failed after|with \d+ test cases? failed after)")
+NODE = re.compile(r"^\s*✖ (.+) \(\d+(?:\.\d+)?ms\)$")
+TAP = re.compile(r"^\s*not ok \d+ - (.+)$")
+TAP_NOT_RED = re.compile(r"(?<!\\)#\s*(?:TODO|SKIP)\b", re.I)
+DURATION = r"(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]])?\s*$"
+# Vitest and Jest may print the time bare: `× adds numbers 5ms`. One time is
+# cut, bracketed or else bare `ms`: `retries after 1s (3 ms)` keeps its `1s`.
+MARKED = re.compile(
+    r"^\s*[✘✕×] (.+?)(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]]|\s+\d+(?:\.\d+)?ms)?\s*$")
+# A whole line named by the project's own pattern (Go prints `0.123s` bare).
+LINE_TIME = re.compile(
+    r"(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]]|\s+\d+(?:\.\d+)?m?s)?\s*$")
+FAIL_FILE = re.compile(r"^ ?FAIL {1,2}(.+?)" + DURATION)
+LISTED = re.compile(r"^[ \t]+([^\s/][^()]*\([^()]*\))\s*$")
+
+
+def named_tests():
+    found = []      # (line number, name)
+    listed = []     # (line number, entry) from Xcode's `Failing tests:`
+    started, ended = [], {}
+    crashed = listing = False
+    for n, line in enumerate(lines):
+        if CRASHED.search(line):
+            crashed = True
+        m = CASE_STARTED.search(line)
+        if m:
+            started.append((n, m.group(1)))
+        m = CASE_ENDED.search(line)
+        if m:
+            ended[m.group(1)] = True
+        if line.strip() == "Failing tests:":
+            listing = True
+            continue
+        if listing:
+            m = LISTED.match(line)
+            if m:
+                listed.append((n, m.group(1).strip()))
+                continue
+            # Xcode interleaves its result-bundle lines into the list.
+            if line.strip() and not line[0].isspace() and not line.startswith("Test session results"):
+                listing = False
+        name = None
+        taken = False
+        m = PYTEST_FAILED.match(line) or PYTEST_ERROR.match(line) or CASE_RED.search(line)
+        if m:
+            name, taken = m.group(1), True
+        elif SWIFT_TOTAL.match(line):
+            taken = True
+        else:
+            m = SWIFT_TESTING.match(line) or NODE.match(line)
+            if m:
+                name, taken = m.group(1), True
+            else:
+                m = TAP.match(line)
+                if m:
+                    taken = True
+                    if not TAP_NOT_RED.search(m.group(1)):
+                        name = re.sub(r"\\([#\\])", r"\1", m.group(1))
+                else:
+                    m = MARKED.match(line) or FAIL_FILE.match(line)
+                    if m:
+                        name, taken = m.group(1), True
+        if not taken and extra:
+            m = re.search(extra, line)
+            if m:
+                # With no group the match is often a constant (`^--- FAIL`).
+                name = m.group(1) if m.re.groups else LINE_TIME.sub("", line, count=1)
+        if name and name.strip():
+            found.append((n, name.strip()))
+    if crashed:
+        found += [(n, name) for n, name in started if name not in ended]
+    words = [set(re.findall(r"\w+", name)) for _, name in found]
+    for n, entry in listed:
+        parts = re.findall(r"\w+", entry.split("(", 1)[0])[-2:]
+        if parts and not any(set(parts) <= have for have in words):
+            found.append((n, entry))
+    out = []
+    for _, name in sorted(found, key=lambda pair: pair[0]):
+        if name not in out:
+            out.append(name)
+    return out
+
+
+COMPILE = [re.compile(p) for p in (
+    r"^(?!\s)[^:]+:\d+(?::\d+)?: (?:fatal )?error: ",
+    r"^(?:[\w.+-]+: )?(?:fatal )?error: ",
+    r"\berror TS\d+:",
+    r"^\s*\d+:\d+\s+error\s",
+)]
+# Says that something failed, not what.
+ONLY_FAILED = re.compile(
+    r"Build failed|Testing failed|[Tt]he following (?:build )?commands? failed"
+    r"|failed with a nonzero exit code|[Cc]ommand failed with exit code"
+    r"|^npm (?:error|ERR!) "
+    r"|^g?make(?:\[\d+\])?: \*\*\* .*\bError \d+"
+    r"|Process '.*' exited with|^error: fatalError$")
+OWN_TOOLS = ("Command line invocation:", "Test Suite '", "Building for ")
+ERROR_WORD = re.compile(r"\b[Ee][Rr][Rr][Oo][Rr]\b|\b\w+Error\b")
+NOT_AN_ERROR = re.compile(
+    r"^\s*(?:✔|✓|ok\b|PASS\b)|^\s*(?:export \w+|[A-Za-z_]\w*\s+=(?:\s|$))"
+    r"|^\s*[$>+] |warning:|\b(?:[Nn]o|0) errors?\b")
+
+
+def error_lines():
+    said = [line for line in lines if not ONLY_FAILED.search(line)]
+    compiled = sorted({line.strip() for line in said
+                       if any(p.search(line) for p in COMPILE)})
+    if compiled:
+        return compiled[:50]
+    # Xcode and SwiftPM print their real errors as `error:`; the rest is noise.
+    if any(line.startswith(OWN_TOOLS) for line in lines):
+        return []
+    for line in said:
+        if ERROR_WORD.search(line) and not NOT_AN_ERROR.search(line):
+            return [line.strip()]
+    return []
+
+
+out = named_tests() if what == "tests" else error_lines()
+if out:
+    print("\n".join(dict.fromkeys(name[:500] for name in out)))
+PY
+}
+
+failed_tests() { read_failures tests "$1"; }
+
+error_lines() { read_failures errors "$1"; }
+# --- end failure reader ---
+
 # excluded <id>: an id already classed PRE-EXISTING or IN-FLIGHT never lands
 # in `failing_ids`, so it cannot trip the same-failure stop.
 excluded() {
@@ -1810,9 +1979,14 @@ cmd_run() {
             ;;
         *)
             if [ "$code" != "0" ]; then
-                # Past the header lines (argv, cwd, fingerprint-start), which
-                # name the command and never an error.
-                ids="$(tail -n +3 "$log" | grep -v '^fingerprint-start: ' | grep -m1 -iE 'error' || true)"
+                while IFS= read -r id; do
+                    [ -n "$id" ] || continue
+                    raw="${raw}${id}"$'\n'
+                    excluded "$id" && continue
+                    ids="${ids}${id}"$'\n'
+                done < <(failed_tests "$log")
+                # Only excluded tests is not this case: no error line replaces them.
+                [ -n "$raw" ] || ids="$(error_lines "$log")"
             fi
             ;;
     esac

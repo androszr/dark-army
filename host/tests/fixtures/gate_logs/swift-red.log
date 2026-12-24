@@ -1,0 +1,19 @@
+Building for debugging...
+Test Suite 'Selected tests' started at 2026-12-24 02:39:35.145.
+Test Suite 'BobPanelTests.xctest' started at 2026-12-24 02:39:35.145.
+Test Suite 'CaptureJarTests' started at 2026-12-24 02:39:35.145.
+Test Case '-[BobPanelTests.CaptureJarTests testJarHoldsThree]' started.
+/work/repo/panel/Tests/BobPanelTests/AccountsModelsTests.swift:53: error: -[BobPanelTests.CaptureJarTests testJarHoldsThree] : XCTAssertEqual failed: ("2") is not equal to ("3")
+Test Case '-[BobPanelTests.CaptureJarTests testJarHoldsThree]' failed (0.524 seconds).
+Test Case '-[BobPanelTests.CaptureJarTests testLabelIsGlued]' started.
+/work/repo/panel/Tests/BobPanelTests/AccountsModelsTests.swift:54: error: -[BobPanelTests.CaptureJarTests testLabelIsGlued] : XCTAssertTrue failed - label fell off
+Test Case '-[BobPanelTests.CaptureJarTests testLabelIsGlued]' failed (0.000 seconds).
+Test Case '-[BobPanelTests.CaptureJarTests testLidStaysShut]' started.
+Test Case '-[BobPanelTests.CaptureJarTests testLidStaysShut]' passed (0.000 seconds).
+Test Suite 'CaptureJarTests' failed at 2026-12-24 02:39:35.670.
+	 Executed 3 tests, with 2 failures (0 unexpected) in 0.524 (0.525) seconds
+Test Suite 'BobPanelTests.xctest' failed at 2026-12-24 02:39:35.670.
+	 Executed 3 tests, with 2 failures (0 unexpected) in 0.524 (0.525) seconds
+Test Suite 'Selected tests' failed at 2026-12-24 02:39:35.670.
+	 Executed 3 tests, with 2 failures (0 unexpected) in 0.524 (0.525) seconds
+trace 18:46:06.729 test snapshot REJECTED 8B: DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character 'o' in expected null value around line 1, column 2." UserInfo={NSJSONSerializationErrorIndex=1, NSDebugDescription=Unexpected character 'o' in expected null value around line 1, column 2.}

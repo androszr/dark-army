@@ -536,9 +536,11 @@ def test_every_acting_verb_has_its_own_arm_slot_and_is_armed_before_it_fires():
     sheet = _read(PHONE / "NewTerminalSheet.swift")
     assert "arm.confirm(.spawnTerminal" in sheet
     assert "arm.arm(.spawnTerminal" in sheet
+    # Yes accepts in one press; Not quite opens the card's text box, so
+    # nothing is sent until words are written and Send is pressed.
     outcome = _read(PHONE / "OutcomeScreens.swift")
-    assert "arm.confirm(slot, id: card.id)" in outcome
-    assert "decide(.acceptOutcome" in outcome and "decide(.requestRevision" in outcome
+    assert "action: PhoneActions.boardAcceptOutcome" in outcome
+    assert "notQuite(revision)" in outcome
     agent = _read(PHONE / "AgentDetailView.swift")
     assert "press(.wrapUp, action: PhoneActions.wrapUp" in agent
     # The arm-then-confirm in `press` is shared by Close terminal.
@@ -569,14 +571,15 @@ def test_card_action_weight_is_byte_equal_on_the_phone_and_the_mac():
     phone = _read(PHONE / "CardActionWeight.swift")
     mac = _read(PANEL / "CardActionWeight.swift")
     assert phone == mac
+    bar = _read(PHONE / "CardBarRule.swift")
+    assert "CardActionWeight.isPrimary(" in bar
+    for case in ("start", "refine", "done", "reviewMerge", "fix"):
+        assert f"case .{case}: weight = .{case}" in bar, case
+    assert "case .remove: weight = .delete" in bar
     card = _read(PHONE / "CardDetailView.swift")
-    assert "CardActionWeight.isPrimary(" in card
-    assert "working: card.beingWorked ?? false" in card
-    assert "func weighted(_ verb: CardActionWeight.Verb) -> AlarmOutline" in card
-    for verb in ("done", "start", "startHere", "refine", "fix", "reviewMerge", "answer", "delete"):
-        assert f"weighted(.{verb})" in card, verb
-    assert "answerOffered: answerOffered" in card
-    assert "deleteOffered: card.noWorkDue" in card
+    assert "i.working = card.beingWorked ?? false" in card
+    assert "i.answerOffered = answerOffered" in card
+    assert "i.deleteOffered = card.noWorkDue" in card
 
 
 def test_claude_md_no_longer_says_the_phone_card_screen_ignores_the_weight():
@@ -642,9 +645,14 @@ def test_the_new_agent_is_matched_on_project_and_start_never_by_count():
 
 
 def test_a_changed_note_or_verb_gets_a_new_request_key():
+    """One decision, one key: a replay is the same decision, another outcome
+    or other words are a new one."""
     outcome = _read(PHONE / "OutcomeScreens.swift")
-    assert 'let signature = "\\(accept)|\\(PhoneOutcomeDecision.note(note))"' in outcome
-    assert "decisionKey = UUID().uuidString\n            keySignature = signature" in outcome
+    assert "if keyRevision != revision {" in outcome
+    assert "decisionKey = UUID().uuidString\n            keyRevision = revision" in outcome
+    card = _read(PHONE / "CardDetailView.swift")
+    assert 'let signature = "\\(outcomeRevision)|\\(PhoneOutcomeDecision.note(text))"' in card
+    assert "if notQuiteKey.signature != signature {" in card
 
 
 def test_the_comm_chat_reads_the_conversation_the_mac_serves():
