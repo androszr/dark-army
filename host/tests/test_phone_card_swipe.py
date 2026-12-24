@@ -246,9 +246,8 @@ def test_the_labels_are_the_card_screens_words(rule_bin):
         "delete-icon": "trash",
     }
     card = _read(CARD)
-    # UI audit B2: the card screen confirms by an inline pair, never a
-    # relabelled second press.
-    for word in ("Start without a plan?", "Start unplanned", "Delete card?"):
+    # The card screen asks in one sheet, never a relabelled second press.
+    for word in ("Start without a plan?", "Start unplanned", "Remove this card?"):
         assert f'"{word}"' in card, word
 
 
@@ -310,7 +309,7 @@ def test_the_rule_is_foundation_only_and_names_every_static():
 
 def test_the_card_screen_reads_the_moved_gate():
     card = _read(CARD)
-    head = "    private var canStart: Bool {"
+    head = "    var canStart: Bool {"
     body = card.split(head, 1)[1].split("\n    }\n", 1)[0]
     assert body.count(
         "PhoneCardSwipe.canStart(card: card, dispatchEnabled: board.dispatchEnabled)") == 1

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from dark_army_daemon import analytics, paths
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon.api_server import ApiServer, _Request
@@ -63,6 +65,13 @@ def test_the_cleanup_card_kinds_map_and_pass_only_their_enums():
     assert props == {"reason": "error"}
 
 
+def test_the_scrubbed_merge_text_sends_only_a_count_and_a_kind():
+    event, props = analytics.event_from_diary("merge_body_scrubbed", {
+        "detail": {"count": 3, "kind": "mixed", "text": "a@example.com"}})
+    assert (event, props) == ("merge_text_scrubbed",
+                              {"count": 3, "kind": "mixed"})
+
+
 def test_the_taste_canvas_signals_pass_the_property_rules():
     event, props = analytics.event_from_diary("card_taste_canvas", {
         "detail": {"status": "new", "count": 1, "path": "taste/acme/index.html"}})
@@ -79,6 +88,14 @@ def test_every_diary_kind_maps_to_a_well_formed_event():
         name = analytics.DIARY_EVENTS.get(kind)
         assert name is not None, f"diary kind {kind} has no analytics event"
         assert analytics.EVENT_NAME.match(name)
+
+
+@pytest.mark.parametrize("kind, name", [
+    ("steer_cancelled", "waiting_message_cancelled"),
+    ("steer_resent", "waiting_message_resent")])
+def test_a_message_taken_back_or_sent_again_carries_no_property(kind, name):
+    assert analytics.event_from_diary(kind, {"detail": {
+        "kind": "reply", "source": "mac", "age_s": "3"}}) == (name, {})
 
 
 def test_nothing_is_queued_without_a_key(tmp_path):

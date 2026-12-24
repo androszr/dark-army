@@ -969,7 +969,7 @@ def test_log_permission_names_none_of_the_counters():
 @pytest.mark.parametrize("rel", [
     "panel/Sources/BobPanel/BoardCardView.swift",
     "panel/Sources/BobPanel/BoardCardSheet.swift",
-    "ios/BobPhone/CardDetailView.swift",
+    "ios/BobPhone/CardDetailsPage.swift",
 ])
 def test_every_surface_draws_the_shared_line_and_re_derives_no_class(rel):
     src = _read(rel)
@@ -984,7 +984,7 @@ def test_the_inbox_knows_nothing_of_run_health():
 
 
 def test_the_phone_gates_on_the_marker_and_the_panel_does_not():
-    phone = _read("ios/BobPhone/CardDetailView.swift")
+    phone = _read("ios/BobPhone/CardDetailsPage.swift")
     assert "board.runHealthSupported" in phone
     assert 'case runHealthSupported = "run_health_supported"' in _read("ios/BobPhone/Models.swift")
     panel = _read("panel/Sources/BobPanel/BoardModels.swift")

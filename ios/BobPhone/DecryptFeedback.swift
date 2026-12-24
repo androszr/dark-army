@@ -100,6 +100,7 @@ struct DecryptButton<Label: View>: View {
             if let feedback { feedback.activate(enabled: enabled, action: action) }
             else if enabled { action() }
         } label: { label }
+        .lookProbe("button")
     }
 }
 

@@ -15,8 +15,8 @@ nothing to snapshot as a delta. Show the
 ## Phase S1: investigate
 
 Read the brief and the mapped subject documents (*What every agent reads, and how much*
-in `.claude/skills/buildidea/references/common.md`). Investigate with reads, `grep`, the graph and the shunt helper
-for bulk reads. **Write no product code, no plan.**
+in `.claude/skills/buildidea/references/common.md`). Investigate with reads, the Grep tool where the session has
+one, else a plain `grep`, the graph and the shunt helper for bulk reads. **Write no product code, no plan.**
 
 ## Phase S2: write the report
 

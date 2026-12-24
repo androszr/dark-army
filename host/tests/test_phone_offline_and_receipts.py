@@ -18,6 +18,7 @@ import pathlib
 import pytest
 
 from dark_army_daemon import board
+from tests import card_screen
 
 IOS = pathlib.Path(__file__).resolve().parents[2] / "ios"
 PHONE = IOS / "BobPhone"
@@ -129,26 +130,28 @@ def test_the_cut_short_lines_are_gone():
 
 
 def test_the_card_screen_reads_the_cache_and_saves_guarded():
-    detail = _text("CardDetailView.swift")
+    detail = card_screen.source()
     assert "client.cardCache.card(seed.id)" in detail
     assert "client.cardCache.planText(id)" in detail
-    assert '"expected_revision"' in detail
+    assert 'fields["expected_revision"]' in detail
     assert "isCardChangedRefusal" in detail
-    # Both ways out of a conflict, and no third silent path.
-    assert "Keep mine" in detail
-    assert "Use the Mac's" in detail
+    # Both versions of a conflict are offered, part by part, and no third
+    # silent path.
+    assert '"On this phone"' in detail
+    assert '"On your Mac"' in detail
 
 
 def test_the_plan_is_drawn_with_the_shared_renderer():
     """`Markdown.swift` is byte-pinned to the panel's, so making a plan look
     better on a phone is not a thing that screen may do on its own."""
-    detail = _text("CardDetailView.swift")
+    detail = _text("CardPlanBody.swift")
     # The plan is split at the template's `## Technical detail` heading
     # (`PlanSplit`, pinned by `test_phone_plan_fold.py`); both halves still
     # go through the shared renderer, never a phone-only one.
-    assert "PlanSplitMemo.split(plan.text)" in detail
-    assert "MarkdownText(source: split.summary" in detail
-    assert "MarkdownText(source: detail" in detail
+    assert "PlanSplitMemo.split(source)" in detail
+    assert "text(split.summary)" in detail
+    assert "if detailOpen { text(detail) }" in detail
+    assert "MarkdownText(source: source" in detail
 
 
 # --- the receipts -------------------------------------------------------------
@@ -327,7 +330,7 @@ def test_the_save_guard_names_the_revision_of_the_text_on_screen():
     revision 3, the guard would match, and the Mac's revision-4 words would
     be overwritten in silence."""
     detail = _text("CardDetailView.swift")
-    start = detail.index("private var shownRevision: Int")
+    start = detail.index("var shownRevision: Int")
     body = detail[start:start + 900]
     assert "cached?.revision ?? card.revision" in body
 
@@ -335,8 +338,8 @@ def test_the_save_guard_names_the_revision_of_the_text_on_screen():
 def test_save_is_held_whenever_the_text_on_screen_is_not_the_current_copy():
     """The truncation flags alone never fired for a prompt under
     `BOARD_SNAPSHOT_PROMPT_CHARS`, which is most cards."""
-    detail = _text("CardDetailView.swift")
-    start = detail.index("private var saveHoldReason: String?")
+    detail = _text("CardEditPage.swift")
+    start = detail.index("var saveHoldReason: String?")
     body = detail[start:start + 1400]
     assert "!haveFullText && cached != nil" in body
     assert "Waiting for the newer version" in body
@@ -347,11 +350,11 @@ def test_the_plan_is_read_once_into_state_and_never_from_a_view_body():
     computed property was one 64 KiB read per keystroke — while editing a
     card out of reach, which is the situation this feature is for."""
     detail = _text("CardDetailView.swift")
-    assert "@StateObject private var retained: PhoneCardDraftState" in detail
+    assert "@StateObject var retained: PhoneCardDraftState" in detail
     assert "get { retained.cachedPlanText }" in detail
     assert "@Published var cachedPlanText: String?" in _text("PhoneSheetHost.swift")
     # The only reads are on the task, never inside `plan`.
-    start = detail.index("private var plan: CardPlan? {")
+    start = detail.index("    var plan: CardPlan? {")
     body = detail[start:start + 800]
     assert "planText(" not in body
     assert "cachedPlanText" in body
@@ -569,7 +572,7 @@ def test_the_save_guard_follows_the_text_on_both_branches():
     text. The panel's `applyFetchedCard` already moves the number with the
     text; this does now too."""
     detail = _text("CardDetailView.swift")
-    start = detail.index("private var shownRevision: Int")
+    start = detail.index("var shownRevision: Int")
     body = detail[start:start + 900]
     assert "if let row = fetched { return row.revision }" in body
     assert "return card.revision }" not in body
