@@ -239,7 +239,7 @@ Each row points at the reference section that states the rule in full; that sect
 | Preflight BLOCK (plan.md, Phase 4) | Iterate the plan. If the same check BLOCKs after two rounds, show the raw matched lines and offer the explicit override. |
 | Attach refuses, or replies with something unknown (plan.md, Phase 5) | Report it and leave the existing card alone. Never create a duplicate. |
 | `close-out.sh` prints a `close-out:` line (plan.md, Phase 5b) | End the turn on that line, verbatim. Never `/clear`, and never repeat a refused close. |
-| A gate is red on an id outside the delta (implement.md, Gates) | Run `gate.sh classify` once: the answer is `PRE-EXISTING`, `IN-FLIGHT` or `YOURS`. |
+| A gate is red on an id outside the delta (implement.md, Gates) | Run `gate.sh classify` once: the answer is `PRE-EXISTING`, `IN-FLIGHT`, `FLAKY` or `YOURS`. |
 | The suite lock times out (exit 75) | Not an attempt; nor is exit 76 (a stuck run the line ended). Run it through `gate.sh run` once more; `STUCK TWICE` is `partial`. |
 | The verifier says `FAIL` (implement.md, Phase 6f) | Re-dispatch the implementer with the FAIL list as gaps. After two verify cycles, surface it to the person. |
 | The full run is red after the reviews (Phase 6.10) | `gate.sh classify`; a `YOURS` id is a verify `FAIL`. |

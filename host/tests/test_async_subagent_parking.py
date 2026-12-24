@@ -69,7 +69,18 @@ def _transcript(tmp_path, session_id, agent_id, body, wrote_after=60.0):
 
 # Every child here stopped at this instant; the fixtures differ in what their
 # file did afterwards, which is the only thing the reading asks.
-STOPPED_AT = time.time() - 120
+# Set for each test by `_stop_time`: a stamp read at import goes stale when a
+# long run reaches the file more than the 900 s staleness rule later.
+STOPPED_AT = 0.0
+
+
+@pytest.fixture(autouse=True)
+def _stop_time(monkeypatch):
+    monkeypatch.setitem(globals(), "STOPPED_AT", time.time() - 120)
+
+
+def test_the_stop_time_is_taken_for_each_test():
+    assert 115 <= time.time() - STOPPED_AT <= 125
 
 
 # ── subagent_watch: reading one child's transcript ──────────────────────────

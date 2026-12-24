@@ -321,8 +321,8 @@ here.
    `gate.sh reuse pytest-full` itself, settles every `AT THE FULL RUN` row and
    gives the final verdict.
 
-**Red there:** `gate.sh classify`. Only `PRE-EXISTING` or `IN-FLIGHT` ids
-follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
+**Red there:** `gate.sh classify`. Only `PRE-EXISTING` or `IN-FLIGHT` ids,
+or `FLAKY` ones, follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
 `verify` · `block`; dispatch reason `verify`, counted in the two verify
 cycles): repair, then the affected verification, the bug auditor in delta mode
 over the repair (unless the lane is still `fast`), every door reviewer whose
@@ -381,6 +381,7 @@ or do (mirror the plan's `## What this does` register), then report:
 - the lane (`Lane: fast|full`, with the line count) and which phases it skipped
 - the `PRE-EXISTING:` and `IN-FLIGHT:` ids with the helper's line for each;
   an in-flight id names the other run's file, and it is that run's to fix
+- as `FLAKY:`, every id in `$SCRATCH/flaky.txt`, whole
 - files changed (`git diff --stat`), with the Phase 0 out-of-scope paths excluded
   from the count so the number means something
 - gate results, one plain line ("the whole test suite passes") with the raw
@@ -496,7 +497,7 @@ Reviewed, and nobody has to drag it across on trust.
 - no required capability or review remains incomplete
 - `gate.sh reuse pytest-full` still answers `REUSE` as the last command before
   the close. Where it cannot (`RERUN the gate helper itself changed`, or a red
-  run whose ids are all `PRE-EXISTING` / `IN-FLIGHT`), `gate.sh fingerprint
+  run whose ids are all `PRE-EXISTING` / `IN-FLIGHT` / `FLAKY`), `gate.sh fingerprint
   pytest-full` equals the closing run's. Otherwise Phase 6.10 again; for
   `ios/`, `phone` too
 
