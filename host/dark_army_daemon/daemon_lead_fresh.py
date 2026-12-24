@@ -86,6 +86,7 @@ class LeadFreshMixin:
         try:
             if not lead_fresh.is_person_typing(data):
                 return
+            self._lead_person_entered(session_id, data, handle)
             tab, sid = self._lead_tab_by(session_id, handle)
             if not tab:
                 return
@@ -158,7 +159,10 @@ class LeadFreshMixin:
     def _coordination_holds(self, tab: str) -> bool:
         """Whether a card this tab looks after needs it right now: unknown to
         the board, an unanswered question, or its session waiting on a person
-        or on a dialog. Every other card is quiet."""
+        or on a dialog. Every other card is quiet. A question routed to the
+        tab (`lead_route.py`) needs it too, whoever looks after the card."""
+        if self._lead_routes_with(tab):
+            return True
         cards = {str(c.get("id")): c for c in self._board_cards()}
         waiting = None
         for cid, rec in self._lead_coordinated(tab).items():
@@ -487,7 +491,7 @@ class LeadFreshMixin:
             looked = now
         facts = self._lead_facts(tab, sid)
         facts.update(
-            cards=bool(self._lead_cards(tab)),
+            cards=bool(self._lead_cards(tab) or self._lead_routes_with(tab)),
             permission=self._permission_holds(tab),
             line=line, report=report,
             timer=bool(rec["timer_at"])

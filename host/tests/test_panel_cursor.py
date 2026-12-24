@@ -50,6 +50,14 @@ HAND = (".clickable(", "TapToToggle")
 # line number, because line numbers drift. Cost of that key: a *second*
 # identical line in the same file would ride the exception unseen. Accepted.
 ALLOWED = {
+    # The sidebar's project context menu: AppKit draws menu rows.
+    ("WindowSidebar.swift", 'Button("Show Only") { board.soloProjectFilter(tile.name) }'),
+    ("WindowSidebar.swift", 'Button("Hide from Sidebar") { hide(tile) }'),
+    ("WindowSidebar.swift", 'Button("Open in Finder") {'),
+    ("WindowSidebar.swift", 'Button("Copy Path") {'),
+    ("WindowSidebar.swift", 'Button("Un-enrol…", role: .destructive) { askUnenrol(tile) }'),
+    # Find anything's dimmed backdrop: a click outside closes, not a control.
+    ("PanelView.swift", '.onTapGesture { closeFind() }'),
     # The no-work Delete is drawn through `weighted`, whose two branches each
     # carry their own `.clickable(enabled)` (a call site adds none).
     ("BoardCardView.swift", 'Button("Delete", action: { state.armDelete(card.id) })'),
@@ -64,6 +72,8 @@ ALLOWED = {
     # (UI audit B4). A divider is dragged, not pressed: it wears the
     # left-right resize arrows (`.resizableHorizontally()`), never a hand.
     ("FleetRailLayout.swift", ".onTapGesture(count: 2) {"),
+    # The same, between the Board and an agent beside it.
+    ("BoardBeside.swift", ".onTapGesture(count: 2) { settle(WindowLayout.agentBeside) }"),
     # The plan gate's confirmation dialog: AppKit draws its buttons in its
     # own alert, where a SwiftUI overlay cannot reach (`.cursorAffordances`
     # is on them for the rest of the tree's sake).
@@ -71,14 +81,6 @@ ALLOWED = {
     # Right-click menu items: a menu row is not under the pointer's cursor.
     ("ProjectPicker.swift", 'Button("Show only \\(row.name)") { board.soloProjectFilter(row.name); close() }'),
     ("ProjectPicker.swift", 'Button("Hide from this list") { setShown(row, show: false) }'),
-    ("ProjectRail.swift", 'Button("Show only \\(tile.name)") { board.soloProjectFilter(tile.name) }'),
-    ("ProjectRail.swift", 'Button("Hide from this list") { hide(tile) }'),
-    ("ProjectRail.swift", 'Button("Un-enrol \\(tile.name)…", role: .destructive) { unenrolAsked = tile }'),
-    # The rail's un-enrol confirmation and its failure alert: AppKit draws
-    # these buttons in its own sheet, where a SwiftUI overlay cannot reach.
-    ("ProjectRail.swift", 'Button("Un-enrol", role: .destructive) { unenrol(tile) }'),
-    ("ProjectRail.swift", 'Button("Cancel", role: .cancel) {}'),
-    ("ProjectRail.swift", 'Button("OK", role: .cancel) {}'),
     # The board tile's epic menu (`docs/epics.md`): menu rows again.
     ("BoardView.swift", 'Button("New epic from this card") { state.createEpic(from: card, client: client) }'),
     ("BoardView.swift", 'Button("Take out of epic") {'),
@@ -153,9 +155,10 @@ def test_covered_board_turns_cursor_affordances_off():
     # dark under it — and before its overlay, which keeps its own.
     text = (PANEL / "PanelView.swift").read_text()
     assert ".cursorAffordances(!boardCovered && !dashboardOpen)" in text
-    assert "case .detail, .history: return true" in text
-    covered = text.index(".cursorAffordances(!dashboardOpen)")
-    assert covered < text.index("dashboard(inbox: inbox)", covered)
+    assert "case .detail: return !agentBesideBoard" in text
+    assert "case .history: return true" in text
+    covered = text.index(".cursorAffordances(!dashboardCovers)")
+    assert covered < text.index("dashboard(", covered + 1)
 
 
 def _method_body(src, signature):

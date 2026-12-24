@@ -722,3 +722,72 @@ def test_a_malformed_efforts_value_adds_no_flag_and_keeps_the_model(
     argv = _calls(stubs)[-1]["argv"]
     assert "--effort" not in argv
     assert argv[argv.index("--model") + 1] == "sonnet"
+
+
+# --- the protected key files ---------------------------------------------------
+
+FAKE_KEY = "MADE-UP-KEY-0123456789"
+
+
+def _keys(stubs):
+    folder = stubs["project"] / ".dark-army"
+    folder.mkdir()
+    (folder / "key").write_text(FAKE_KEY + "\n")
+    state = stubs["home"] / ".dark-army"
+    state.mkdir()
+    (state / "api-token").write_text(FAKE_KEY + "\n")
+    (stubs["project"] / "link").symlink_to(folder / "key")
+    return [str(folder / "key"), ".dark-army/key", "link",
+            str(state / "api-token")]
+
+
+@pytest.mark.parametrize("which", [0, 1, 2, 3],
+                         ids=["direct", "relative", "link", "state"])
+def test_bulk_read_refuses_a_protected_file_before_opening_anything(stubs, which):
+    path = _keys(stubs)[which]
+    proc = _run(stubs, BULK, "--question", "q", "big.py", path, provider="claude")
+    assert proc.returncode == 2, proc.stdout
+    assert path in proc.stderr
+    assert FAKE_KEY not in proc.stdout + proc.stderr
+    assert not _calls(stubs)
+
+
+@pytest.mark.parametrize("which", [0, 1, 2, 3],
+                         ids=["direct", "relative", "link", "state"])
+def test_code_write_refuses_a_protected_reference_and_claims_nothing(stubs, which):
+    path = _keys(stubs)[which]
+    proc = _run(stubs, WRITE, "--spec", "s", "--reference", path,
+                "--out", "new.py", provider="claude")
+    assert proc.returncode == 2, proc.stdout
+    assert path in proc.stderr
+    assert FAKE_KEY not in proc.stdout + proc.stderr
+    assert not _calls(stubs)
+    assert not (stubs["project"] / "new.py").exists()
+
+
+def test_an_ordinary_file_beside_a_key_is_still_read(stubs):
+    _keys(stubs)
+    proc = _run(stubs, BULK, "--question", "q", "big.py", provider="claude")
+    assert proc.returncode == 0, proc.stderr
+
+
+def _protection_block(script):
+    text = script.read_text(encoding="utf-8")
+    start = text.index("# --- protected key files")
+    end = text.index("# --- end protected key files", start)
+    return text[start:end]
+
+
+def test_the_two_helpers_carry_the_same_protection_block():
+    assert _protection_block(BULK) == _protection_block(WRITE)
+
+
+@pytest.mark.parametrize("path", [".DARK-ARMY/KEY", ".Dark-Army/Key"])
+def test_the_helpers_refuse_a_key_whatever_its_letter_case(stubs, path):
+    _keys(stubs)
+    proc = _run(stubs, BULK, "--question", "q", path, provider="claude")
+    assert proc.returncode == 2 and "protected key file" in proc.stderr
+    proc = _run(stubs, WRITE, "--spec", "s", "--reference", path,
+                "--out", "new.py", provider="claude")
+    assert proc.returncode == 2 and "protected key file" in proc.stderr
+    assert not _calls(stubs)

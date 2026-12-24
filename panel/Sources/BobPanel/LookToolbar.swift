@@ -11,15 +11,17 @@ struct LookBarButton: Identifiable {
     var label: String
     var isOn: Bool
     var waiting: Bool
+    var enabled: Bool
     let action: () -> Void
 
     init(id: String, symbol: String, label: String, isOn: Bool = false,
-         waiting: Bool = false, action: @escaping () -> Void) {
+         waiting: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
         self.id = id
         self.symbol = symbol
         self.label = label
         self.isOn = isOn
         self.waiting = waiting
+        self.enabled = enabled
         self.action = action
     }
 }
@@ -60,6 +62,8 @@ struct LookBarGroup: View {
                 }
         }
         .buttonStyle(LookBareStyle(shape: Capsule(style: .continuous)))
+        .disabled(!button.enabled)
+        .opacity(button.enabled ? 1 : 0.4)
         .help(button.label)
         .accessibilityLabel(button.label)
         .accessibilityValue(button.waiting ? "waiting for you" : (button.isOn ? "on" : ""))
@@ -69,14 +73,17 @@ struct LookBarGroup: View {
 /// The one thing the toolbar says about the fleet.
 struct LookPill {
     enum Kind: Equatable {
-        case needsYou(Int), clear, notAnswering(String)
+        case needsYou(Int), clear, connecting, notAnswering(String)
     }
 
     var kind: Kind
+    /// Draws the chevron of a label that opens a list.
+    var chevron: Bool
     let action: () -> Void
 
-    init(kind: Kind, action: @escaping () -> Void) {
+    init(kind: Kind, chevron: Bool = false, action: @escaping () -> Void) {
         self.kind = kind
+        self.chevron = chevron
         self.action = action
     }
 
@@ -84,6 +91,7 @@ struct LookPill {
         switch kind {
         case .needsYou(let count): return LookWords.needYou(count)
         case .clear: return LookWords.allClear
+        case .connecting: return "Connecting…"
         case .notAnswering(let since): return since
         }
     }
@@ -92,6 +100,7 @@ struct LookPill {
         switch kind {
         case .needsYou(let count): return count > 0 ? "hand.raised.fill" : "checkmark.circle.fill"
         case .clear: return "checkmark.circle.fill"
+        case .connecting: return "ellipsis.circle"
         case .notAnswering: return "wifi.slash"
         }
     }
@@ -106,6 +115,7 @@ struct LookPill {
         switch kind {
         case .needsYou(let count): return count > 0 ? Look.needsFillInk : Look.accent
         case .clear: return Look.accent
+        case .connecting: return Look.muted
         case .notAnswering: return Look.warning
         }
     }
@@ -123,6 +133,12 @@ struct LookPillView: View {
                     .accessibilityHidden(true)
                 Text(pill.words)
                     .foregroundStyle(pill.tint == .needsYou ? Look.needsFillInk : Look.text)
+                if pill.chevron {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(pill.tint == .needsYou ? Look.needsFillInk : Look.muted)
+                        .accessibilityHidden(true)
+                }
             }
             .lookFont(.body, .semibold)
             .padding(.horizontal, 11)
@@ -170,6 +186,7 @@ struct LookRings: View {
             }
             if let newTerminal {
                 round("+", label: LookWords.newTerminal, action: newTerminal)
+                    .help("+ Terminal")
             }
         }
         .padding(.leading, 12)
@@ -263,10 +280,16 @@ struct LookSearchField: View {
     @Binding private var text: String
     @Binding private var tokens: [LookSearchToken]
     private let key: String?
+    /// Steps to ask for the caret (⌘F, taken by the window's key table).
+    private let focusRequest: Int
+    private let onFocus: (Bool) -> Void
     @FocusState private var typing: Bool
 
     init(prompt: String, text: Binding<String>, tokens: Binding<[LookSearchToken]>,
-         key: String? = LookSearchField.findKey) {
+         key: String? = LookSearchField.findKey, focusRequest: Int = 0,
+         onFocus: @escaping (Bool) -> Void = { _ in }) {
+        self.focusRequest = focusRequest
+        self.onFocus = onFocus
         self.prompt = prompt
         self._text = text
         self._tokens = tokens
@@ -305,6 +328,9 @@ struct LookSearchField: View {
         .frame(height: Look.Size.group)
         .lookGlass(in: shape)
         .lookFocusRing(shape, on: typing)
+        .onChange(of: focusRequest) { _, _ in typing = true }
+        .onChange(of: typing) { _, focused in onFocus(focused) }
+        .onDisappear { if typing { onFocus(false) } }
         .background {
             if key == Self.findKey {
                 LookChord(character: "f") { _ in
@@ -353,12 +379,15 @@ struct LookToolbar<Trailing: View>: View {
                             .foregroundStyle(Look.muted)
                     }
                 }
-                .fixedSize()
+                // Offered its room first, and cut only where everything
+                // after it is already as small as it goes.
+                .lineLimit(1)
+                .layoutPriority(1)
                 Spacer(minLength: 0)
                 trailing
             }
         }
-        .padding(.leading, 18)
+        .padding(.leading, 12)
         .padding(.trailing, Look.Size.gap)
         .frame(height: Look.Size.toolbar)
     }

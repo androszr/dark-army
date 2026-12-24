@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """suite_lock.py: one whole test run at a time on this Mac.
 
-    python3 tools/suite_lock.py [--timeout SECONDS] [--label NAME]
+    python3 tools/suite_lock.py [--timeout SECONDS] [--label NAME] [--front]
         [--idle-limit S] [--run-limit S] [--memory-limit GB] -- <command...>
 
 Takes an exclusive ``fcntl.flock`` on ``~/.dark-army/heavy-suite.lock``
@@ -11,6 +11,12 @@ waiting for and since when and how many are ahead, and starts in its turn:
 first come, first served, by a ticket in ``<lock>.queue/``. The kernel lock
 decides who runs; a ticket only decides who may ask for it. The kernel
 releases a flock when its holder dies, so a killed run never strands the queue.
+
+``--front`` is the merge check's alone (``tools/landing_check.py``): its ticket
+goes first, except that straight after another front run it stands behind the
+ordinary waiter that joined first. The place is only a file name, so a copy of
+this tool that knows nothing of it honours it too
+(``docs/card-worktrees.md``, *Review and merge*).
 
 While the command runs its own programs are watched: a run doing no processor
 work, running too long or holding too much memory in one program is ended
@@ -52,6 +58,10 @@ TIMEOUT_ENV = "DARK_ARMY_SUITE_LOCK_TIMEOUT"
 EXIT_TIMEOUT = 75
 EXIT_STUCK = 76
 REPEAT_EVERY = 60.0
+#: A front ticket standing first: ordinary names start "01", so it sorts before.
+FRONT_FIRST = "00-front-"
+FRONT_MARK = "-front-"
+ORDINARY_TICKET = re.compile(r"^\d{20}-\d+$")
 #: A ticket not touched for this long belongs to a suspended waiter.
 STALE_TICKET = 60.0
 
@@ -120,9 +130,12 @@ def holder(fd: int) -> dict:
         return {}
 
 
-def write_holder(fd: int, label: str) -> None:
-    line = json.dumps({"pid": os.getpid(), "label": label,
-                       "since": int(time.time()), "cwd": os.getcwd()}) + "\n"
+def write_holder(fd: int, label: str, front: bool = False) -> None:
+    info = {"pid": os.getpid(), "label": label,
+            "since": int(time.time()), "cwd": os.getcwd()}
+    if front:
+        info["front"] = True  # read by the next front waiter; absent is ordinary
+    line = json.dumps(info) + "\n"
     try:
         os.ftruncate(fd, 0)
         os.pwrite(fd, line.encode("utf-8"), 0)
@@ -158,11 +171,14 @@ class _Left(Exception):
 class Ticket:
     """One waiter's place: a file it holds an exclusive flock on for as long
     as it waits. It is made under a dot name and renamed once locked, so
-    nobody ever sees a live ticket unlocked."""
+    nobody ever sees a live ticket unlocked. A front ticket's name moves with
+    the last run's kind (`target`); its `stamp` never changes."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, front: bool = False) -> None:
         self.folder = folder
-        self.name = "%020d-%d" % (time.time_ns(), os.getpid())
+        self.front = front
+        self.stamp = "%020d-%d" % (time.time_ns(), os.getpid())
+        self.name = FRONT_FIRST + self.stamp if front else self.stamp
         self.fd: Optional[int] = None
 
     def write(self) -> None:
@@ -188,35 +204,72 @@ class Ticket:
         except OSError:
             pass
 
-    def ahead(self) -> int:
-        """Live waiters before this one. A dead one's ticket is removed; a
-        suspended one is passed over and left where it is."""
+    def _names(self) -> "List[str]":
         try:
-            names = sorted(os.listdir(str(self.folder)))
+            names = os.listdir(str(self.folder))
         except OSError:
-            return 0
-        count = 0
-        for name in names:
-            if name.startswith(".") or name >= self.name:
-                continue
-            other = str(self.folder / name)
+            return []
+        return sorted(n for n in names if not n.startswith("."))
+
+    def _live(self, name: str) -> bool:
+        """Whether somebody is still waiting on this ticket. A dead one's is
+        removed; a suspended one is passed over and left where it is."""
+        other = str(self.folder / name)
+        try:
+            fd = os.open(other, os.O_RDONLY)
+        except OSError:
+            return False
+        try:
             try:
-                fd = os.open(other, os.O_RDONLY)
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except OSError:
-                continue
+                return time.time() - os.fstat(fd).st_mtime <= STALE_TICKET
             try:
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                except OSError:
-                    if time.time() - os.fstat(fd).st_mtime <= STALE_TICKET:
-                        count += 1
-                    continue
-                try:
-                    os.unlink(other)
-                except OSError:
-                    pass
-            finally:
-                os.close(fd)
+                os.unlink(other)
+            except OSError:
+                pass
+            return False
+        finally:
+            os.close(fd)
+
+    def target(self, lock_fd: int) -> str:
+        """Where a front ticket stands: first, unless the last run to hold the
+        lock was a front run and an ordinary waiter is there, when it stands
+        right behind the one that joined first."""
+        if holder(lock_fd).get("front") is True:
+            for name in self._names():
+                if ORDINARY_TICKET.match(name) and self._live(name):
+                    return name + FRONT_MARK + self.stamp
+        return FRONT_FIRST + self.stamp
+
+    def place(self, lock_fd: int) -> None:
+        """Rename a front ticket to where it stands now. The rename keeps the
+        file's lock; one that fails keeps the old name."""
+        if not self.front:
+            return
+        wanted = self.target(lock_fd)
+        if wanted == self.name:
+            return
+        try:
+            os.rename(str(self.folder / self.name), str(self.folder / wanted))
+        except OSError:
+            return
+        self.name = wanted
+
+    def ahead(self) -> int:
+        """Live waiters before this one: the names that sort lower. Between two
+        front tickets the one that joined first goes first, wherever each
+        stands, so a place not yet moved can never hold both."""
+        count = 0
+        for name in self._names():
+            if name == self.name:
+                continue
+            if self.front and FRONT_MARK in name:
+                earlier = name.rsplit(FRONT_MARK, 1)[1] < self.stamp
+            else:
+                earlier = name < self.name
+            if earlier and self._live(name):
+                count += 1
         return count
 
     def close(self) -> None:
@@ -232,11 +285,14 @@ class Ticket:
         self.close()
 
 
-def join_line(path: Path) -> "Optional[Ticket]":
+def join_line(path: Path, front: bool = False,
+              lock_fd: "Optional[int]" = None) -> "Optional[Ticket]":
     folder = Path(str(path) + ".queue")
     try:
         folder.mkdir(mode=0o700, exist_ok=True)
-        ticket = Ticket(folder)
+        ticket = Ticket(folder, front)
+        if front and lock_fd is not None:
+            ticket.name = ticket.target(lock_fd)
         ticket.write()
     except OSError as err:
         print("suite lock: no queue folder (%s); taking turns as before"
@@ -245,7 +301,8 @@ def join_line(path: Path) -> "Optional[Ticket]":
     return ticket
 
 
-def acquire(fd: int, path: Path, timeout: float, label: str) -> "Optional[float]":
+def acquire(fd: int, path: Path, timeout: float, label: str,
+            front: bool = False) -> "Optional[float]":
     """Wait for this run's turn. Returns the seconds waited, or None on
     timeout; raises `_Left` when a signal tells the waiter to go."""
     started = time.monotonic()
@@ -263,18 +320,27 @@ def acquire(fd: int, path: Path, timeout: float, label: str) -> "Optional[float]
             if signal.getsignal(signum) == signal.SIG_IGN:
                 continue  # started under `nohup`: it keeps its place
             previous[signum] = signal.signal(signum, leave)
-        ticket = join_line(path)
+        ticket = join_line(path, front, fd)
         while True:
             ahead = 0
             if ticket is not None:
                 ticket.touch()
+                ticket.place(fd)
                 ahead = ticket.ahead()
             if ahead == 0:
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    return time.monotonic() - started
                 except OSError:
                     pass
+                else:
+                    if ticket is not None and ticket.front:
+                        # A short run may have ended between the look and the
+                        # lock: the holder line is now the one that counts.
+                        ticket.place(fd)
+                        ahead = ticket.ahead()
+                    if ahead == 0:
+                        return time.monotonic() - started
+                    fcntl.flock(fd, fcntl.LOCK_UN)
             now = time.monotonic()
             if announced is None or now - announced >= REPEAT_EVERY:
                 line = _waiting_line(fd, path, announced is not None)
@@ -550,15 +616,19 @@ def record(lock: Path, row: dict, trim: bool = False) -> None:
 
 
 def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: float = 0.0,
-         device: str = "", tries: int = 0, quiet_s: float = 0.0, peak_gb: float = 0.0) -> dict:
+         device: str = "", tries: int = 0, quiet_s: float = 0.0, peak_gb: float = 0.0,
+         front: bool = False) -> dict:
     try:
         cwd = os.getcwd()
     except OSError:
         cwd = ""
-    return {"v": 1, "at": round(at, 1), "label": label, "cwd": cwd,
-            "wait_s": round(wait_s, 1), "held_s": round(held_s, 1), "device": device,
-            "ended": ended, "tries": tries, "code": code,
-            "quiet_s": round(quiet_s, 1), "peak_gb": peak_gb}
+    row = {"v": 1, "at": round(at, 1), "label": label, "cwd": cwd,
+           "wait_s": round(wait_s, 1), "held_s": round(held_s, 1), "device": device,
+           "ended": ended, "tries": tries, "code": code,
+           "quiet_s": round(quiet_s, 1), "peak_gb": peak_gb}
+    if front:
+        row["front"] = True
+    return row
 
 
 def child_argv(argv: List[str]) -> List[str]:
@@ -656,7 +726,7 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
               "start it again once", file=sys.stderr, flush=True)
         code = EXIT_STUCK
     record(path, _row(label, at, waited, reason or "own", code, time.monotonic() - started,
-                      device, tries, quiet, peak), trim=locked)
+                      device, tries, quiet, peak, args.front), trim=locked)
     return code
 
 
@@ -672,6 +742,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--timeout", type=float, default=default_timeout,
                         help="seconds to wait for another suite (default 3600)")
     parser.add_argument("--label", default=None, help="name written on the holder line")
+    parser.add_argument("--front", action="store_true",
+                        help="stand at the front of the line: for the merge check only")
     parser.add_argument("--idle-limit", type=float, default=IDLE_LIMIT,
                         help="end a run with no processor work for this long (0: off)")
     parser.add_argument("--run-limit", type=float, default=None,
@@ -697,21 +769,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         joined = time.monotonic()
         try:
-            waited = acquire(fd, path, args.timeout, label)
+            waited = acquire(fd, path, args.timeout, label, args.front)
         except _Left:
             gone = time.monotonic() - joined
             print("suite lock: left the line after %s; nothing ran — not a test failure"
                   % _span(gone), file=sys.stderr, flush=True)
-            record(path, _row(label, at, gone, "left", EXIT_TIMEOUT))
+            record(path, _row(label, at, gone, "left", EXIT_TIMEOUT, front=args.front))
             return EXIT_TIMEOUT
         if waited is None:
-            record(path, _row(label, at, time.monotonic() - joined, "gave_up", EXIT_TIMEOUT))
+            record(path, _row(label, at, time.monotonic() - joined, "gave_up",
+                              EXIT_TIMEOUT, front=args.front))
             return EXIT_TIMEOUT
-        if waited >= 1.0:
+        # A front run always says when its turn began: the merge check times
+        # its wait and its tests apart from that line.
+        if waited >= 1.0 or args.front:
             print("suite lock: acquired (%s) after %s" % (label, _span(waited)),
                   file=sys.stderr, flush=True)
         if writable:
-            write_holder(fd, label)
+            write_holder(fd, label, args.front)
         return take_turn(command, os.getpid(), label, args, path, at, waited, True)
     finally:
         os.close(fd)

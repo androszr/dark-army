@@ -1,12 +1,11 @@
 # host/tests/test_project_tile_state_mark.py
-"""The Mac rail's project tile and the phone's project chip wear the shared state mark.
+"""The Mac sidebar's project row and the phone's project chip wear the shared state mark.
 
 Source pins in the neighbouring `test_phone_*` idiom: no seam draws a SwiftUI
 view in-process, so the Swift source, sliced by block, is the seam. What is
 pinned is what the next reader would undo: `!` beside the waiting number and
 `▸` for work come from `StateMarkView` (the only place a state colour is
-chosen); the red disc, the red pill and the green dot are gone; the tile's
-`Theme.bar` notch, both spoken labels and the numbers stay.
+chosen); the red disc, the red pill and the green dot are gone; the the spoken labels and the numbers stay.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RAIL = ROOT / "panel" / "Sources" / "BobPanel" / "ProjectRail.swift"
+RAIL = ROOT / "panel" / "Sources" / "BobPanel" / "WindowSidebar.swift"
 FLEET = ROOT / "ios" / "BobPhone" / "FleetView.swift"
 PHONE_CONTRACT = ROOT / "docs" / "phone-contract.md"
 
@@ -45,55 +44,33 @@ def _block(text: str, signature: str) -> str:
 
 
 def _tile() -> str:
-    return _code(_block(_read(RAIL), "private func projectTile("))
+    return _code(_block(_read(RAIL), "private func projectRow("))
 
 
 def _chip() -> str:
     return _code(_block(_read(FLEET), "private func chip("))
 
 
-def _helper(signature: str) -> str:
-    return _code(_block(_read(RAIL), signature))
-
-
-def test_rail_tile_draws_the_waiting_mark_beside_the_number():
+def test_sidebar_row_draws_the_coral_count_when_somebody_waits():
     tile = _tile()
-    assert 'waitingBadge(Text("\\(tile.needsYou)"))' in tile
-    badge = _helper("private func waitingBadge(")
-    assert "StateMarkView(mark: .waiting" in badge
-    assert badge.index("StateMarkView(mark: .waiting") < badge.index("            count\n")
-    assert _code(_read(RAIL)).count("StateMarkView(mark: .waiting") == 1
+    assert "if tile.needsYou > 0 { coral(tile.needsYou) }" in tile
 
 
-def test_rail_tile_draws_the_working_mark():
+def test_sidebar_row_draws_the_working_mark():
     tile = _tile()
-    assert tile.index(".bottomTrailing") < tile.index("busyMark")
-    assert "StateMarkView(mark: .working" in _helper("private var busyMark")
-    assert _code(_read(RAIL)).count("StateMarkView(mark: .working") == 1
+    assert "StateMarkView(mark: .working" in tile
+    assert "Circle()" not in tile
 
 
-def test_rail_mission_tile_wears_the_same_marks():
-    mission = _code(_block(_read(RAIL), "private var missionTile"))
-    assert 'waitingBadge(Text("\\(state.needsYou)"))' in mission
-    assert "busyMark" in mission
-    assert "Circle()" not in mission
+def test_sidebar_agent_rows_show_a_hand_and_never_a_number_for_a_wait():
+    row = _code(_block(_read(RAIL), "private func agentRow("))
+    assert "StateMarkView(mark: .working" in row
+    assert "coral(" not in row
 
 
-def test_rail_tile_removal_of_the_red_disc_and_the_dot():
-    code = _code(_read(RAIL))
-    assert "Theme.alarm" not in code
-    assert "Color.white" not in code
-    assert "Theme.needsYou" not in code
-    assert "Theme.onNeedsYou" not in code
-    # The dot was written `Circle()` then `.fill(Theme.phosphor)` on its own line.
-    assert ".fill(Theme.phosphor)" not in code
-
-
-def test_rail_tile_keeps_the_notch_the_label_and_the_rules():
-    text = _read(RAIL)
-    assert "Theme.bar" in _helper("private func waitingBadge(")
-    assert "Theme.bar" in _helper("private var busyMark")
-    assert ".accessibilityLabel(ProjectRailRules.spoken(tile))" in _tile()
+def test_sidebar_row_keeps_the_spoken_label_and_the_rules():
+    assert "ProjectRailRules.spoken(tile)" in _tile()
+    text = _read(RAIL.parent / "ProjectRail.swift")
     for needle in ("struct Tile", "var working = 0", "var needsYou = 0"):
         assert needle in text
 

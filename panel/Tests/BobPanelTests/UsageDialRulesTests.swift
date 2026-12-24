@@ -201,16 +201,16 @@ final class UsageDialRulesTests: XCTestCase {
         XCTAssertEqual(UsageDialRules.busiest(tiedRings, room: 9).more, 0)
     }
 
-    func testTopBarCandidatesAreAllThenFourThenTwoThenNone() throws {
+    func testTopBarCandidatesAreAllThenFourThenTwoThenOneThenNone() throws {
         let six = Array(try sevenWindows().prefix(6))
         let candidates = UsageDialRules.topBarCandidates(six)
-        XCTAssertEqual(candidates.map { $0.shown.count }, [6, 4, 2, 0])
-        XCTAssertEqual(candidates.map(\.more), [0, 2, 4, 6])
+        XCTAssertEqual(candidates.map { $0.shown.count }, [6, 4, 2, 1, 0])
+        XCTAssertEqual(candidates.map(\.more), [0, 2, 4, 5, 6])
         let three = UsageDialRules.topBarCandidates(Array(six.prefix(3)))
-        XCTAssertEqual(three.map { $0.shown.count }, [3, 2, 0])
-        XCTAssertEqual(three.map(\.more), [0, 1, 3])
+        XCTAssertEqual(three.map { $0.shown.count }, [3, 2, 1, 0])
+        XCTAssertEqual(three.map(\.more), [0, 1, 2, 3])
         let four = UsageDialRules.topBarCandidates(Array(six.prefix(4)))
-        XCTAssertEqual(four.map { $0.shown.count }, [4, 2, 0])
+        XCTAssertEqual(four.map { $0.shown.count }, [4, 2, 1, 0])
         XCTAssertTrue(UsageDialRules.topBarCandidates([]).allSatisfy { $0.shown.isEmpty && $0.more == 0 })
     }
 }

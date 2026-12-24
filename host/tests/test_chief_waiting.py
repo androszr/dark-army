@@ -928,6 +928,8 @@ async def test_a_marked_card_stays_risky_after_a_lead_lets_go(
     _refile(c, monkeypatch, "Go ahead?")
     state = c.d._chief_state()
     state.setdefault("coordinating", {})["k1"] = {}
+    # A routine question is its Lead's for the Lead's clock.
+    monkeypatch.setattr(c.d, "_lead_decision_reason", lambda card: "")
     _sweep(c)
     assert c.open_ids() == []
     state["coordinating"].clear()

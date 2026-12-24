@@ -33,7 +33,7 @@ PANEL_SCREENS = (
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
-              "chip", "back", "return", "launch")
+              "chip", "back", "return", "launch", "menu")
 SCREEN_ENDED = ("screen", "rail", "away")
 WINDOW_SHOWN_HOW = ("toggle", "banner", "dock", "board_request", "launch",
                     "other")
@@ -60,8 +60,22 @@ SHORTCUTS = (
     "toggle_keys", "open_palette", "toggle_fleet_rail", "show_summary",
     "show_card", "show_terminal", "close_history_run", "close_history_day",
     "leave_history", "close_report", "leave_reports", "leave_autopilot",
-    "leave_scouting", "close_terminals", "other",
+    "leave_scouting", "close_terminals", "close_list", "other",
+    # The window's key table (`WindowCommands`, the panel). The names above
+    # an older panel still sends stay accepted.
+    "go_dashboard", "go_board", "go_terminals", "go_library", "go_autopilot",
+    "go_scouting", "go_history", "map", "project", "all_projects",
+    "pick_project", "go_chief", "go_leads", "go_support", "forward",
+    "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
+    "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
+    "settings", "new_card", "new_terminal", "close_window", "minimise",
+    "hide", "quit",
 )
+#: A banner of the window's frame and what was pressed on it
+#: (`WindowBanners`).
+BANNERS = ("not_answering", "cannot_start", "speed_up", "build", "phone_link",
+           "not_enrolled")
+BANNER_VERBS = ("fix", "open_log")
 SETTINGS_SECTIONS = (
     "general", "sessions", "board", "models", "projects", "devices",
     "security", "pilotLessons", "advanced", "search",
@@ -91,6 +105,10 @@ COMM_CARD_ACTIONS = ("option", "undo", "open_card", "open_name", "copy_hash",
                      "show_all", "raw", "answer", "open_board", "open_agent")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
+#: Which Mac document reader a copy came from, in the order of the panel's
+#: `DocumentProse.Reader` (plans/2026-12-21-doc-readers-select-across.md).
+DOCUMENT_READERS = ("plan", "card_report", "reports_pane", "card_check",
+                    "checks_window", "card_reference", "card_work")
 #: How a hold of the talk shortcut ended (never the words).
 TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
@@ -136,6 +154,8 @@ PANEL_EVENTS: dict = {
     "settings_opened": {},
     "card_window_opened": {"column": _COLUMN},
     "terminals_toggled": {"open": bool},
+    "panel_banner_pressed": {"banner": _set(BANNERS),
+                             "verb": _set(BANNER_VERBS)},
     "project_selected": {"waiting": bool, "working": bool},
     "permission_answer_pressed": {"allow": bool},
     "account_handoff_switched": {"on": bool},
@@ -264,6 +284,9 @@ PANEL_EVENTS: dict = {
     "comm_selection_copied": {"surface": _set(("mac",)),
                               "messages": (1, 400),
                               "via": _set(("drag", "shift", "all"))},
+    # Text copied from a document: which reader and how many lines, no words.
+    "document_text_copied": {"reader": _set(DOCUMENT_READERS),
+                             "paragraphs": (1, 500)},
     # An agent banner's monitor opened from the chat, with what the chat knew
     # of its helper: running, done, or unknown where nobody said.
     "comm_banner_opened": {"surface": _set(COMM_SURFACES),

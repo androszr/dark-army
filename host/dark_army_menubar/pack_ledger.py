@@ -40,11 +40,16 @@ _DEFAULTS = {
     # .gitignore (pack_gitignore.canonical). A row an older build wrote has
     # none and reads as never offered.
     "gitignore_offered": [],
-    # Per filled-in file (pack_render.PROJECT_FILLED_KEYS), the digest of
-    # the managed region the pack last wrote there. A row an older build
-    # wrote has none, so a region that differs from today's render reads as
-    # the project's own and is left alone.
+    # Per pack file, the digest of what the pack last wrote there
+    # (`pack_render.pack_digest`). A file that differs with no record reads
+    # as the project's own and is left alone, but for the one-time time rule
+    # (`pack_install._untouched_since`).
     "pack_digests": {},
+    # `last_sync_at` of the last pass that recorded digests. An older build
+    # moves only `last_sync_at`, so a difference means it made the last pass.
+    "digests_sync_at": 0.0,
+    # Kept files the kit has another version of (`pack_install`).
+    "pack_behind": [],
     # The review section's after-steps (`review_steps`): `[id, label, how]`
     # triples the profile declares, written at every install and resync so the
     # offer follows the profile. A row an older build wrote has none and reads
@@ -144,7 +149,8 @@ def _apply(row: dict, *, profile=None, prefix=None, project=None,
            app=None, gitnexus_repo=None, settings_allow_owned=None,
            settings_deny_owned=None,
            gitignore_offered=None, pack_digests=None, last_result=None, last_sync_at=None, installed_at=None,
-           after_steps=None, touch: bool = True) -> None:
+           after_steps=None, pack_behind=None, stamp_digests: bool = False,
+           touch: bool = True) -> None:
     if profile is not None:
         row["profile"] = str(profile)
     if prefix is not None:
@@ -163,6 +169,8 @@ def _apply(row: dict, *, profile=None, prefix=None, project=None,
         row["gitignore_offered"] = [str(item) for item in gitignore_offered]
     if pack_digests is not None:
         row["pack_digests"] = digests_of({"pack_digests": pack_digests})
+    if pack_behind is not None:
+        row["pack_behind"] = [str(item) for item in pack_behind]
     if after_steps is not None:
         row["after_steps"] = [[str(x) for x in step] for step in after_steps
                               if isinstance(step, (list, tuple))
@@ -175,6 +183,8 @@ def _apply(row: dict, *, profile=None, prefix=None, project=None,
         row["last_sync_at"] = float(last_sync_at)
     elif touch:
         row["last_sync_at"] = time.time()
+    if stamp_digests:
+        row["digests_sync_at"] = float(row.get("last_sync_at") or 0.0)
 
 
 def _refuse_self(want: str) -> None:
@@ -242,6 +252,8 @@ def update(
     last_sync_at: Optional[float] = None,
     installed_at: Optional[float] = None,
     after_steps: Optional[list] = None,
+    pack_behind: Optional[list] = None,
+    stamp_digests: bool = False,
 ) -> Optional[dict]:
     """Update an existing row. None if Stop syncing already dropped it.
 
@@ -263,7 +275,9 @@ def update(
                gitignore_offered=gitignore_offered,
                pack_digests=pack_digests,
                last_result=last_result, last_sync_at=last_sync_at,
-               installed_at=installed_at, after_steps=after_steps, touch=True)
+               installed_at=installed_at, after_steps=after_steps,
+               pack_behind=pack_behind, stamp_digests=stamp_digests,
+               touch=True)
         data["projects"] = projects
         _write(data)
         return dict(row)
@@ -284,6 +298,8 @@ def remember(
     last_result: Optional[str] = None,
     last_sync_at: Optional[float] = None,
     installed_at: Optional[float] = None,
+    pack_behind: Optional[list] = None,
+    stamp_digests: bool = False,
 ) -> dict:
     """Insert or update one project's row. Refuses Dark Army's own checkout."""
     reserved = reserve(
@@ -296,7 +312,8 @@ def remember(
         settings_deny_owned=settings_deny_owned,
         gitignore_offered=gitignore_offered, pack_digests=pack_digests,
         last_result=last_result,
-        last_sync_at=last_sync_at, installed_at=installed_at)
+        last_sync_at=last_sync_at, installed_at=installed_at,
+        pack_behind=pack_behind, stamp_digests=stamp_digests)
     if updated is None:
         raise PackLedgerError("that project is no longer syncing")
     return updated

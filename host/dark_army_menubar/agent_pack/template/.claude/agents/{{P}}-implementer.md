@@ -200,8 +200,9 @@ attempt. A row carries exactly:
   name; the test row alone is written as two — `<key>-targeted` and
   `<key>-full` (`test_gate-targeted` / `test_gate-full`, or the `ios_` pair)
 - `attempt` — integer; `0`, `1`, `2`
-- `failing_ids` — the test runner's node ids or, for a non-test gate, the
-  first error line; a PRE-EXISTING or IN-FLIGHT id is excluded
+- `failing_ids` — the failed test names the runner printed, else the compile
+  errors or one error line, else empty; a PRE-EXISTING or IN-FLIGHT id is
+  excluded
 - `all_failing_ids` — every id the log named
 - `delta_digest` — `{ git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {}; } | shasum -a 256 | cut -c1-16`,
   run from the repo root

@@ -1,0 +1,29 @@
+Command line invocation:
+    export GCC_TREAT_WARNINGS_AS_ERRORS\=NO
+    export TREAT_MISSING_SCRIPT_PHASE_OUTPUTS_AS_ERRORS\=NO
+LLVM Profile Error: Failed to write file "default.profraw": Operation not permitted
+/work/repo/ios/BobPhoneTests/BoardSearchTests.swift:160:27: warning: class property 'isMainThread' is unavailable from asynchronous contexts; Work intended for the main actor should be marked with @MainActor; this is an error in the Swift 6 language mode
+Test Suite 'All tests' started at 2026-12-01 20:35:56.476.
+Test Case '-[BobPhoneTests.ActionReplyTests testACardChangedRefusalCarriesTheOtherSideOfTheConflict]' started.
+Test Case '-[BobPhoneTests.ActionReplyTests testACardChangedRefusalCarriesTheOtherSideOfTheConflict]' passed (0.016 seconds).
+Test Case '-[BobPhoneTests.ActionReplyTests testAHostWithASpaceIsRefusedInWords]' started.
+Test Case '-[BobPhoneTests.ActionReplyTests testAHostWithASpaceIsRefusedInWords]' passed (0.003 seconds).
+Test Case '-[BobPhoneTests.DecryptFeedbackTests testNativeNavigationCompletedArrivalAndBack]' started.
+/work/repo/ios/BobPhoneTests/DecryptFeedbackTests.swift:104: error: -[BobPhoneTests.DecryptFeedbackTests testNativeNavigationCompletedArrivalAndBack] : XCTAssertNotNil failed
+/work/repo/ios/BobPhoneTests/DecryptFeedbackTests.swift:113: error: -[BobPhoneTests.DecryptFeedbackTests testNativeNavigationCompletedArrivalAndBack] : XCTAssertEqual failed: ("Optional("DEVICE-ID")") is not equal to ("nil")
+Test Case '-[BobPhoneTests.DecryptFeedbackTests testNativeNavigationCompletedArrivalAndBack]' failed (34.699 seconds).
+Test Case '-[BobPhoneTests.CollaborationTests testProductionMapControlsRevalidateAndBackWithoutActionRequests]' started.
+/work/repo/ios/BobPhoneTests/CollaborationTests.swift:201: error: -[BobPhoneTests.CollaborationTests testProductionMapControlsRevalidateAndBackWithoutActionRequests] : XCTAssertFalse failed - The paired client must exercise the request spy
+/work/repo/ios/BobPhoneTests/CollaborationTests.swift:202: error: -[BobPhoneTests.CollaborationTests testProductionMapControlsRevalidateAndBackWithoutActionRequests] : XCTAssertNotEqual failed: ("connecting") is equal to ("connecting")
+Test Case '-[BobPhoneTests.CollaborationTests testProductionMapControlsRevalidateAndBackWithoutActionRequests]' failed (13.652 seconds).
+Test Suite 'All tests' failed at 2026-12-01 20:37:06.572.
+Failing tests:
+
+Test session results, code coverage, and logs:
+	DecryptFeedbackTests.testNativeNavigationCompletedArrivalAndBack()
+	/work/home/BobPhone.xcresult
+	DecryptFeedbackTests.testNativeNavigationCompletedArrivalAndBack()
+	CollaborationTests.testProductionMapControlsRevalidateAndBackWithoutActionRequests()
+
+
+** TEST FAILED **

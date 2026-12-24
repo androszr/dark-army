@@ -161,8 +161,8 @@ file its cards (`propose_analytics_card` refuses any session but main's).
 
 ## Support Agents
 
-The Mac rail's **Support Agents** tile, directly above Lead Agents'
-(`ProjectRail.supportTile`), is Lead Agents on the local model with a
+The Mac sidebar's **Support Agents** row, under Lead Agents'
+(`WindowSidebar`), is Lead Agents on the local model with a
 door of its own (`plans/2026-12-20-support-control.md`). It is an extra
 Lead Agents tab, so it has the same brief, `--agents`, `--allowed-tools`,
 opening prompt and board verbs. Everything above about local tabs applies to

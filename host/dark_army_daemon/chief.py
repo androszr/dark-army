@@ -362,8 +362,12 @@ HELD_SLOT_MARK = "\u23cf"
 COORDINATE_TTL_SECONDS = 48 * 3600
 #: The most cards one Lead Agents tab coordinates at once.
 MAX_COORDINATED = 12
+#: A card agent's question routed to a Lead (`lead_route.py`): how long the
+#: Lead has, then how long the Chief Agent has, before it is the person's.
+LEAD_ANSWER_SECONDS = 600
+CHIEF_ANSWER_SECONDS = 600
 #: The kinds of milestone handed to the coordinating tab.
-COORDINATION_KINDS = ("question", "decision", "waiting", "planned",
+COORDINATION_KINDS = ("decision", "planned",
                       "finished", "stopped", "merged", "merge_stopped",
                       "cancelled", "taken_back")
 #: The kinds that add no `⇢` line: Bob already gets `⤴` and `⛔`.
@@ -380,17 +384,13 @@ WAKE_NOTE = ("End your turn now; Dark Army wakes this tab when the card asks, "
 COORDINATION_BRIEF_CHARS = 500
 
 _COORDINATION_WHAT = {
-    "question": ("its agent is stopped on a question dialog: {ask} \u2014 "
+    "question": ("its agent asked a routine pop-up question: {ask} \u2014 "
                  "answer it with dark_army_handoff_action, action \"pick\", "
                  "card_id, and picks (one list of 1-based option numbers per "
                  "question, in order)"),
-    "decision": ("its agent parked a question on the card: {ask} \u2014 "
+    "decision": ("its agent parked a routine question on the card: {ask} \u2014 "
                  "answer it with dark_army_handoff_action, action \"answer\", "
                  "card_id and text"),
-    "waiting": ("its agent stopped and is waiting on an answer: {ask} "
-                "\u2014 read the card and its session, then answer it with "
-                "dark_army_handoff_action, action \"message\", card_id and "
-                "text"),
     "planned": ("its plan is attached and it is ready to start \u2014 start "
                 "it (action \"start\") if the hand-off asked for the build, "
                 "else report it is ready"),
@@ -414,24 +414,36 @@ _COORDINATION_WHAT = {
 
 
 def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
-                       brief: str = "") -> str:
+                       brief: str = "", *, own: bool = True,
+                      routed: bool = False) -> str:
     """The words a coordinating Lead Agents tab receives when its card
     reaches a milestone. Dark Army's own: the card's title and id, what
     happened, the next step, and the rule that a question is answered here
-    to the tab's best knowledge and only a critical one goes to Bob."""
+    to the tab's best knowledge and only a critical one goes to Bob.
+
+    `routed` is a question Dark Army sends before anyone calls the person
+    (`lead_route.py`); `own` false is a card this tab does not coordinate."""
     what = _COORDINATION_WHAT.get(kind, "{ask}").format(
         ask=_one_line(ask, 700) or "(no text)")
-    head = (f"From Dark Army, for the card you coordinate on the Chief "
-            f"Agent's hand-off \u2014 \"{_one_line(title, 90)}\" "
+    who = ("for the card you coordinate on the Chief Agent's hand-off" if own
+           else "for the card below, a question only: you do not coordinate "
+                "it, so read the card and its plan first")
+    head = (f"From Dark Army, {who} \u2014 \"{_one_line(title, 90)}\" "
             f"(card {card_id}): {what}.")
-    rule = (" Answer the card's questions yourself, to your best knowledge: "
-            "read its plan, its thread and the project's rules, and pick what "
-            "you would recommend. Only a critical question \u2014 one that "
-            "spends money, deletes or publishes something, changes what the "
-            "person asked for, or that neither the plan nor the code can "
-            f"settle \u2014 goes up: end your report on \"{ASK_MARKER}\" with "
-            "the question and up to three options, your recommendation first. "
-            "End with a one-line report either way, then end the turn.")
+    rule = (" A card's question is yours only when its agent marked it "
+            "routine: settle it yourself (\"answer\" for a parked one, "
+            "\"pick\" for a pop-up), from its plan, its thread and the "
+            "project's rules. Every other question and prompt is the person's: "
+            "never answer it; only hand on their own quoted answer "
+            "(persons_word and question). A routine one that spends money, deletes or "
+            "publishes something, changes what the person asked for, or that "
+            "neither the plan nor the code settles, goes up: end your report "
+            f"on \"{ASK_MARKER}\" with the question and up to three options, "
+            "your recommendation first. End with a one-line report either "
+            "way, then end the turn.")
+    if routed:
+        rule = (" Nobody has been called yet: before this turn ends, settle "
+                "it (this card only) or send it up." + rule)
     # A cancelled card has no question left to answer.
     if kind in ("cancelled", "taken_back"):
         rule = " End with a one-line report either way, then end the turn."
@@ -462,12 +474,29 @@ def rebrief_milestone(text: str, message: str, brief: str,
     return f"{head}{_BRIEF_LEAD}\u201c{quote}\u201d"
 
 
+_CLIMB_WHY_WORDS = {
+    "no_lead": "no Lead could take it", "undelivered": "it could not be delivered",
+    "no_action": "the Lead did not act on it", "timeout": "the Lead ran out of time",
+    "unmoved": "the Lead's answer moved nothing", "asked": "the Lead sent it up",
+    "rounds": "it has asked too often this hour",
+}
+
+
+def route_climb_line(title: str, card_id: str, ask: str, why: str) -> str:
+    """The Chief Agent's line for a routed question no Lead settled: the card,
+    the question, why it came up, and his two choices."""
+    return (f"\u23f3 NEEDS AN ANSWER: \"{_one_line(title, 70)}\" (card {card_id}): "
+            f"{_one_line(ask, 200) or 'its agent stopped'} \u2014 "
+            f"{_CLIMB_WHY_WORDS.get(why, 'no Lead settled it')}. Yours to settle: "
+            "dark_army_delegate to a Lead, or dark_army_queue_ask with card_id "
+            f"{card_id} to put it to the person; in "
+            f"{CHIEF_ANSWER_SECONDS // 60} minutes it reaches them anyway.")
+
+
 def coordination_line(kind: str, title: str, label: str = "") -> str:
     """Bob's briefing line for a milestone handed to the coordinating tab:
     an ordinary line, never a needs-you one."""
-    what = {"question": "is answering its question",
-            "decision": "is answering its parked question",
-            "waiting": "is answering it",
+    what = {"decision": "is answering its parked question",
             "planned": "is taking it on now its plan is attached",
             "finished": "is taking it on to Review & merge",
             "stopped": "is looking into its stopped run"}.get(
@@ -478,7 +507,7 @@ def coordination_line(kind: str, title: str, label: str = "") -> str:
 
 def question_words(question) -> str:
     """One line of an open `AskUserQuestion` dialog: each question and its
-    numbered options, for the coordinating tab to answer from."""
+    numbered options, for a Lead to answer from."""
     if not isinstance(question, dict):
         return ""
     items = [q for q in (question.get("questions") or [])
@@ -2667,6 +2696,14 @@ def held_back_line(target: str, label: str, why: str, excerpts: list) -> str:
             "send again what still applies.")
 
 
+def undelivered_line(target: str, label: str, text: str) -> str:
+    """The person's answer that was waiting for a Lead when Dark Army
+    restarted, told to the Chief with its words."""
+    return (f"\u26a0 The person's answer to {who_of(target, label)} was not "
+            f"delivered before a restart: \u201c{held_excerpt(text, 1000)}"
+            "\u201d; send it again if it still applies.")
+
+
 #: What a waiting line is: the Chief's hand-off, the person's answer from the
 #: queue, or a coordinated card's milestone.
 ENTRY_KINDS = ("handoff", "answer", "milestone")
@@ -2736,6 +2773,12 @@ def _clean_coordinated(raw):
     return {c: out[c] for c in newest[-MAX_COORDINATED * MAX_LEAD_AGENTS:]}
 
 
+def _clean_notes(raw) -> list:
+    """The saved not-delivered notes: strings, the newest eight."""
+    return [n[:2000] for n in (raw if isinstance(raw, list) else [])
+            if isinstance(n, str) and n.strip()][-8:]
+
+
 def load_lines(path) -> dict:
     """`{queued: {tab: [entry]}, delivered: {sid: digest}, fresh: bool}` from
     the private file at `path`. Every key is defaulted, an unknown key and a
@@ -2744,7 +2787,7 @@ def load_lines(path) -> dict:
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
            "cancelled": {}, "grants": {}, "work": {}, "leads": {},
-           "rested": {}, "fresh": True}
+           "rested": {}, "notes": [], "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeError):
@@ -2756,6 +2799,7 @@ def load_lines(path) -> dict:
     out["cancelled"] = clean_cancelled(raw.get("cancelled"))
     out["grants"] = lead_permission.clean_grants(raw.get("grants"))
     out["work"] = lead_permission.clean_work(raw.get("work"))
+    out["notes"] = _clean_notes(raw.get("notes"))
     out["leads"] = lead_fresh.clean_leads(raw.get("leads"))
     out["rested"] = lead_fresh.clean_rested(raw.get("rested"))
     queued = raw.get("queued")
@@ -2808,6 +2852,7 @@ def save_lines(path, data: dict) -> None:
         "cancelled": clean_cancelled(data.get("cancelled")),
         "grants": lead_permission.clean_grants(data.get("grants")),
         "work": lead_permission.clean_work(data.get("work")),
+        "notes": _clean_notes(data.get("notes")),
         "leads": lead_fresh.clean_leads(data.get("leads")),
         "rested": lead_fresh.clean_rested(data.get("rested"))})
 

@@ -81,19 +81,20 @@ def test_a_moved_count_names_its_exact_counts_row(tmp_path):
     """A second key-monitor call fails as the one `EXACT_COUNTS` row it
     breaks, at the scope and comment-stripping the row carries."""
     root = _panel_copy(tmp_path)
+    needle = "TriageKeys.detailChord("
     index = next(i for i, row in enumerate(EXACT_COUNTS)
-                 if row[1] == "KeyMonitor.swift" and row[3] == "case 48:")
+                 if row[1] == "KeyMonitor.swift" and row[3] == needle)
     path = root / FOLDERS["panel"] / "KeyMonitor.swift"
     text = path.read_text(encoding="utf-8")
     # A comment does not count: the row strips comments.
-    path.write_text(text + "\n// case 48:\n", encoding="utf-8")
+    path.write_text(text + f"\n// {needle}\n", encoding="utf-8")
     assert drift(root) == []
-    path.write_text(text + "\nlet probe = 0 // case 48: in code below\n"
-                    "/* nothing */ let x = { switch 0 { case 48: break; default: break } }\n",
-                    encoding="utf-8")
+    path.write_text(text + f"\nlet probe = 0 // {needle} in code below\n"
+                    f"/* nothing */ let x = {needle}0)\n", encoding="utf-8")
     lines = drift(root)
     assert len(lines) == 1, lines
-    assert lines[0].startswith(f"EXACT_COUNTS[{index}] (KeyMonitor.swift, 'case 48:')"), lines
+    assert lines[0].startswith(
+        f"EXACT_COUNTS[{index}] (KeyMonitor.swift, {needle!r})"), lines
 
 
 def test_a_block_row_counts_inside_its_block_only():

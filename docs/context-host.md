@@ -701,7 +701,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
       is the only module under `host/` that writes into a project root,
       `PACK_DESTINATIONS` is the allowlist re-checked at the instant of the
       write, and its three `PANEL_ACTIONS` are on neither loopback nor
-      `LAN_ACTIONS`; `SEED_ONCE_KEYS` (the `/knowledge` skill, seeded if
+      `LAN_ACTIONS`; a file the project changed is never replaced; `SEED_ONCE_KEYS` (the `/knowledge` skill, seeded if
       absent) and the `.gitignore` block (`gitignore_offered`, offered
       once) are exceptions to "the pack rewrites what it owns".
   - **`first_run.py`** — a fresh install writes the marker and enables launch
@@ -847,7 +847,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   text, into a running goal's own card session that Dark Army started, only
   when it has stopped; `docs/session-state-contract.md`, *A goal's thread
   wakes a card by name*), and the Chief Agent's briefing
-  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_permission.py`). A Lead's
+  (`daemon_chief.py`; `docs/chief-agent.md`, `lead_*.py`). A Lead's
   fresh start before a new job and the close of a Lead with nothing left are
   part of it (`daemon_lead_fresh.py`, rules in `lead_fresh.py`;
   `docs/chief-agent.md`, *A new job starts afresh*).

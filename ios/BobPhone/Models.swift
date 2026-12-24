@@ -1955,6 +1955,10 @@ struct Agent: Decodable, Identifiable {
     /// when its editor window went away. An older daemon sends no key and
     /// this decodes empty, and the table then says "done" as it always did.
     var finishWord = ""
+    /// Who has this agent's question while nobody has called the person: a
+    /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
+    /// Drawn verbatim; empty on an older daemon.
+    var withWho = ""
     var branch = ""
     var question = AgentQuestion()
     /// Every question of that same dialog, in order — the flat `question` is
@@ -2054,6 +2058,7 @@ struct Agent: Decodable, Identifiable {
         case workReport = "work_report"
         case messageQueue = "message_queue"
         case finishWord = "finish_word"
+        case withWho = "with_who"
         case interactionNote = "interaction_note"
         case askNote = "ask_note"
         case canType = "can_type"
@@ -2110,6 +2115,7 @@ struct Agent: Decodable, Identifiable {
         workReport = c.maybe(.workReport)
         messageQueue = c.maybe(.messageQueue)
         finishWord = c.value(.finishWord, "")
+        withWho = c.value(.withWho, "")
         branch = c.value(.branch, "")
         question = c.value(.question, AgentQuestion())
         questions = c.value(.questions, [])
