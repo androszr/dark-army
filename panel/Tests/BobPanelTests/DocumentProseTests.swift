@@ -314,6 +314,27 @@ final class DocumentProseTests: XCTestCase {
         XCTAssertLessThanOrEqual(rect.maxY, view.bounds.height + 0.5)
     }
 
+    /// A blank last cell still has its ground: a table that ends the document
+    /// draws every cell it holds.
+    func testABlankCellThatEndsTheDocumentIsDrawn() throws {
+        let source = """
+            Some words before the table.
+
+            | name | note |
+            |------|------|
+            | cell |      |
+            """
+        let view = try drawn(host(document(source)), count: 1)[0]
+        view.layoutSubtreeIfNeeded()
+        let cells = try blocks(of: view).filter { $0.0 is NSTextTableBlock }
+        XCTAssertEqual(cells.count, 4)
+        for (_, rect) in cells {
+            XCTAssertGreaterThan(rect.width, 0)
+            XCTAssertGreaterThan(rect.height, 0)
+            XCTAssertLessThanOrEqual(rect.maxY, view.bounds.height + 0.5)
+        }
+    }
+
     #if DEBUG
     /// A plan of 60 KB is parsed and styled once, not on every redraw.
     func testALongPlanStaysInTheMemo() {
