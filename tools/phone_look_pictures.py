@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Pictures of the phone's new look, beside the drawings they came from.
 
-Boots one simulator that is shut down, builds the phone's tests once, runs
-one pictures test class for each variant (`--test`: `LookPicturesTests`, the
-New look page, unless `TabsPicturesTests`, the tabs, the Menu and Search, is
-named) and writes `index.html` with each picture beside its drawing. The `contrast` and `text` variants are set on the
-simulator itself and put back afterwards. A simulator that is already booted
-belongs to somebody else: it is refused, and only the one this run started is
-shut down.
+Takes a simulator of its own, made for this run and removed after it
+(`gate.sh simulator-own`, `docs/machine-load.md`), builds the phone's tests
+once, runs one pictures test class for each variant (`--test`:
+`LookPicturesTests`, the New look page, unless `TabsPicturesTests`, the tabs,
+the Menu and Search, is named) and writes `index.html` with each picture
+beside its drawing. The `contrast` and `text` variants are set on the
+simulator itself and put back afterwards. `--device` names the model to copy
+(default `iPhone 17`); that phone is not touched.
 
     python3 tools/suite_lock.py -- python3 tools/phone_look_pictures.py \\
         --device 'iPhone 17' --derived-data <dir> --drawings <dir> --out <dir>
@@ -17,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import html
-import json
 import os
 import re
 import subprocess
@@ -26,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "ios/BobPhone.xcodeproj"
+GATE = ROOT / ".claude/skills/buildidea/gate.sh"
 VARIANTS = ("glass", "solid", "contrast", "text")
 LARGEST_TEXT = "accessibility-extra-extra-extra-large"
 
@@ -58,6 +59,40 @@ TABS_DRAWINGS = {
     "confirm": ("agents-confirmations",),
 }
 
+#: The same for `CardPicturesTests`, step 5's card screen.
+CARD_DRAWINGS = {
+    "summary": ("board-card-summary", "board-card-bar"),
+    "idea": ("board-card-bar-menus",),
+    "running": ("board-card-running",),
+    "decision": ("board-card-decision", "board-card-messages"),
+    "check": ("board-card-check", "agents-outcome-card"),
+    "ended": ("board-card-ended",),
+    "merge": ("board-card-merge",),
+    "merge-stop": ("board-card-merge-stop",),
+    "scout": ("board-card-scout",),
+    "plan": ("board-card-plan",),
+    "plan-reader": ("board-plan-reader",),
+    "work": ("agents-work-record",),
+    "files": ("agents-work-record", "agents-work-file"),
+    "details": (),
+    "edit": ("board-card-edit",),
+    "conflict": ("board-card-conflict",),
+    "confirm": ("agents-confirmations",),
+    "decision-long": ("board-card-decision",),
+    "parked": ("board-card-decision",),
+    "open-agent": ("board-card-decision",),
+    "answer-own": ("board-card-decision",),
+    "holding": ("board-card-bar",),
+    "refused": ("board-card-bar",),
+    "in-line": ("board-card-bar",),
+    "starting": ("board-card-bar",),
+    "check-result": ("board-card-check",),
+    "failed": ("board-card-check",),
+    "not-quite": ("agents-outcome-card",),
+    "merged": ("board-card-merge",),
+    "live": ("board-card-merge",),
+}
+
 #: The same for `DashboardPicturesTests`.
 DASHBOARD_DRAWINGS = {
     "dashboard": ("agents-dashboard",),
@@ -81,6 +116,7 @@ DASHBOARD_DRAWINGS = {
 TESTS = {
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
+    "CardPicturesTests": (CARD_DRAWINGS, "A card, its state first, step 5"),
     "DashboardPicturesTests": (DASHBOARD_DRAWINGS, "Dashboard and Needs you, step 3"),
 }
 
@@ -97,19 +133,6 @@ def run(*args: str, **kwargs) -> subprocess.CompletedProcess:
 
 def read(*args: str) -> str:
     return run(*args, capture_output=True, text=True).stdout.strip()
-
-
-def find_device(name: str) -> dict:
-    listing = json.loads(read("xcrun", "simctl", "list", "devices", "available", "-j"))
-    found = [d for devices in listing["devices"].values() for d in devices
-             if name in (d["name"], d["udid"])]
-    if not found:
-        raise SystemExit(f"no simulator named {name!r}")
-    idle = [d for d in found if d["state"] == "Shutdown"]
-    if not idle:
-        raise SystemExit(f"{name!r} is already booted; it is somebody's. "
-                         "Name a simulator that is shut down.")
-    return idle[0]
 
 
 def xcodebuild(action: str, udid: str, derived: Path, *extra: str,
@@ -182,32 +205,33 @@ def write_index(out: Path, drawings: Path,
     (out / "index.html").write_text("\n".join(body) + "\n")
 
 
-def main() -> int:
+def main(argv: list | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--device", required=True, help="a shut-down simulator's name")
+    parser.add_argument("--device", help="the simulator model to copy")
     parser.add_argument("--derived-data", required=True, type=Path)
     parser.add_argument("--drawings", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--test", choices=sorted(TESTS), default="LookPicturesTests")
-    args = parser.parse_args()
-    device = find_device(args.device)
-    udid = device["udid"]
+    args = parser.parse_args(argv)
+    udid = os.environ.get("DARK_ARMY_SIMULATOR_OWN")
+    if not udid:
+        # Run again, on a phone the helper makes, watches and removes.
+        like = ["--like", args.device] if args.device else []
+        return subprocess.run(["bash", str(GATE), "simulator-own", *like, "--",
+                               sys.executable, str(Path(__file__).resolve()),
+                               *argv]).returncode
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.png"):
         if _NAME.match(old.name):
             old.unlink()
     derived = args.derived_data.resolve()
-    run("xcrun", "simctl", "boot", udid)
-    try:
-        run("xcrun", "simctl", "bootstatus", udid, "-b")
-        xcodebuild("build-for-testing", udid, derived)
-        for variant in VARIANTS:
-            print(f"pictures: {variant}", flush=True)
-            take(udid, derived, out, variant, args.test)
-    finally:
-        run("xcrun", "simctl", "shutdown", udid)
+    xcodebuild("build-for-testing", udid, derived)
+    for variant in VARIANTS:
+        print(f"pictures: {variant}", flush=True)
+        take(udid, derived, out, variant, args.test)
     write_index(out, args.drawings.resolve(), args.test)
     print(f"{len(list(out.glob('*.png')))} pictures and index.html in {out}")
     return 0

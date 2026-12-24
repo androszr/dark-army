@@ -188,8 +188,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   and the guard set, `docs/ship-efficiency.md`, *One full run per card*) takes
   four workers and no suite lock: targeted runs were never queued, waiting cost
   more than the overlap, and `host/tests/worker_share.py` already caps the
-  workers of all runs together. A pick that answers `full` is an ordinary
-  `pytest-full` and queues.
+  workers of all runs together. A pick answers `full` only when the picker
+  itself failed; that is an ordinary `pytest-full` and queues.
 
 ## Dark Army's own share
 
@@ -506,7 +506,8 @@ prints (`gate.sh run phone` queues and boots by itself).
 
 **What needs no approval** (the person's word, 23 Dec 2026):
 
-- the queue command above, `gate.sh run phone` and `gate.sh simulator --`;
+- the queue command above, `gate.sh run phone`, `gate.sh simulator --` and
+  `gate.sh simulator-own` (*A phone of your own*, below);
 - the look pictures: `python3 tools/suite_lock.py -- python3
   tools/phone_look_pictures.py --device '<iPhone>' --derived-data <dir>
   --drawings <dir> --out <dir>`.
@@ -514,8 +515,8 @@ prints (`gate.sh run phone` queues and boots by itself).
 **What is refused.** A direct `xcodebuild test` or `test-without-building`, by
 `tools/phone_test_guard.py`, a `PreToolUse` hook in this project's
 `.claude/settings.json` whose refusal names the queue; and `xcrun simctl
-shutdown`, by a deny row. The pictures tool puts back only the phone it started
-itself.
+shutdown` and `xcrun simctl create`, by deny rows. The pictures tool puts back
+only the phone it started itself.
 
 **Why a hook and not deny rows.** Auto mode read the two `xcodebuild` rows as a
 ban on the tests themselves and refused 3 of 38 queue calls on the afternoon of
@@ -550,9 +551,10 @@ simulator-boot` starts a phone that is off (`bootstatus -b`), then waits until
 start and that wait together within 150 s (under the line's 300 s idle limit
 after a 120 s wait for the phone); a phone
 already on costs one look at the device list. A failure is one line and the run
-goes ahead. Nothing in the helper shuts a simulator down, and nobody else
-should. `gate.sh simulator-pick` names a phone that is on and free, else one
-that is on, else any; the test line's repeat asks it for another one that is
+goes ahead. The helper never shuts a healthy simulator down, and nobody else
+should; it switches off only a phone that keeps crashing, and removes only one
+it made (below). `gate.sh simulator-pick` names a phone that is on and free,
+else one that is on, else any; the test line's repeat asks it for another one that is
 already on.
 
 **A home screen crash is not an attempt.** Only `gate.sh run` judges crashes,
@@ -564,8 +566,59 @@ counts as ours, a green run is never touched, and a run the test line ended
 (exit 76) is answered as that. After any such gate, `CRASH REPORT:` lines name what
 crashed while it ran; they change no exit code.
 
-The `gate.sh simulator --` form judges no crash and prints neither line: on a
+The `gate.sh simulator --` form judges no single crash and prints neither line
+(a phone that keeps crashing it does end, below): on a
 red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more.
+
+### A phone that keeps crashing
+
+23 Dec 2026: one simulator crashed 28 times in 17 minutes (`PosterBoard`
+reading back its own saved wallpapers), a Mac message each time. The crash is
+Apple's; the helper stops the flood.
+
+**The rule.** Two crash reports of the same Apple app (`procPath` holds
+`.app/`) from one device within 60 s. Our own app and the test runner never
+count, nor does a service outside an app, nor `SIGTERM_TIMEOUT` (a service
+slow to stop at a switch-off).
+
+**When.** While the command runs, and once at its end. `simulator-boot` keeps
+the command as its child and sleeps in one `kqueue` wait on the report folder
+and the command's exit; if the watch fails it only waits. A loop during the
+wait for the home screen means the command never starts.
+
+**What happens.** The command and what descends from it are ended (SIGTERM,
+SIGKILL 10 s later). The phone is switched off only if this run holds its lock
+and nobody holds its other key (name or id), or the run made it; otherwise it
+is only named. `simulator-looped-<udid>` in the lock folder makes
+`simulator-pick` leave it out for 12 hours, for every run. The run prints
+`SIMULATOR LOOPING: …` and exits 75. A loop seen only after a green end
+switches the phone off and leaves the run green. When our own app or test
+runner also crashed on that phone during the run, it prints
+`SIMULATOR LOOP, COUNTED: …` instead and a run that was not green exits 70.
+The merge check asks `simulator-pick` too.
+
+**Not an attempt, once.** Under `gate.sh run` such a run shares the home
+screen's one free repeat per gate and dispatch (`SIMULATOR CRASHED`); the next
+is counted, as exit 70. A crash of our own always counts. Run it again on the
+phone `simulator-pick` names. A phone no run is using is not watched, and
+crashes minutes apart are not seen as a loop.
+
+### A phone of your own
+
+`bash .claude/skills/buildidea/gate.sh simulator-own [--like <iPhone>] --
+<command>` (no `SCRATCH`) makes a phone of that model (default `iPhone 17`),
+boots, settles and watches it, gives the command its id in
+`DARK_ARMY_SIMULATOR_OWN`, and deletes it at the end (10 s after a normal end,
+at once when told to stop). Never `simctl create` one by hand: this project's
+`.claude/settings.json` refuses it.
+
+The phone is named `own-<card folder>-<8 hex>`, never `iPhone …`, so
+`simulator-pick` cannot offer it. Before the phone exists a record
+`simulator-own-<name>.json` is written in the lock folder and `flock`ed for as
+long as its maker lives. A cut-off run leaves a free record; the next
+`simulator-own`, or `gate.sh baseline --remove` (which `close-out.sh` runs),
+in the same checkout deletes that phone. An unrecorded phone, another
+checkout's record and a live maker's are left alone.
 
 **The day's figure.** `python3 tools/crash_tally.py --day 2026-12-22` counts
 that day's reports by cause, ours or Apple's, and the simulator boots. Names

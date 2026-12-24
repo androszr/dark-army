@@ -125,8 +125,8 @@ AT_MOST = ("Theme.swift", "FleetView.swift", "BrandBar.swift")
 
 #: Sheet subjects still appear in full in their content, with no bar title.
 SHEET_HEADERS = (
-    ("CardDetailView.swift", 'Text(card.title.isEmpty ? "untitled" : card.title)'),
-    ("WorkRecordView.swift", "Text(file.path)"),
+    ("CardStateViews.swift", 'Text(title.isEmpty ? "untitled" : title)'),
+    ("WorkRecordView.swift", "Text(current.path)"),
     ("AgentDetailView.swift", "Text(nickname)"),
     ("CatchUpView.swift", "Text(item.title)"),
 )

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -61,7 +62,8 @@ def test_no_background_path_reads_a_card():
 
 
 def test_the_card_screen_is_the_caller():
-    """Four callers, and all are screens somebody opened: the card screen,
+    """Five callers, and all are screens somebody opened: the card screen,
+    the plan reader (once, for the digest an approval echoes),
     the agent sheet's Main tab, whose journey rail times the card the
     agent is on from the same read (`loadJourney`), a Quick decisions page,
     read once when the page appears, and a press in the chat on a card the
@@ -71,7 +73,7 @@ def test_the_card_screen_is_the_caller():
                if _CALL.search(_read(q))]
     assert sorted(callers) == ["AgentDetailView.swift", "CardDetailView.swift",
                                "Client.swift", "CommChatView.swift",
-                               "QuickDecisionsView.swift"]
+                               "PlanReaderView.swift", "QuickDecisionsView.swift"]
     agent = _read(PHONE / "AgentDetailView.swift")
     assert len(_CALL.findall(agent)) == 1
     load = agent[agent.index("private func loadJourney("):]
@@ -86,14 +88,15 @@ def test_the_screen_no_longer_apologises_for_a_shortened_prompt():
 
 
 def test_the_screen_draws_the_plan_with_the_shared_renderer():
-    src = _read(DETAIL)
-    assert "planSection" in src
+    src = card_screen.source()
+    assert "CardPlanBody(source: plan.text" in src
     # The plan is split at the template's `## Technical detail` heading
     # (`PlanSplit`, pinned by `test_phone_plan_fold.py`); both halves still
     # go through the shared renderer.
-    assert "PlanSplitMemo.split(plan.text)" in src
-    assert "MarkdownText(source: split.summary" in src
-    assert "MarkdownText(source: detail" in src
+    assert "PlanSplitMemo.split(source)" in src
+    assert "MarkdownText(source: source, base: size, mono: false)" in src
+    assert "text(split.summary)" in src
+    assert "if detailOpen { text(detail) }" in src
     # An unavailable plan says why, in the Mac's own words.
     assert "plan.reason" in src
 
@@ -101,24 +104,17 @@ def test_the_screen_draws_the_plan_with_the_shared_renderer():
 def test_the_plan_is_drawn_by_the_shared_renderer_not_a_new_one():
     """The renderer body is byte-pinned across the two surfaces by
     `test_phone_theme_drift.py`; what this pins is that the plan reuses
-    `MarkdownText` rather than growing a phone-only one beside it. Making a
-    plan look better on a phone by editing the renderer breaks both surfaces
-    at once, so the temptation has to land somewhere visible."""
-    src = _read(DETAIL)
-    # The plan is split at the template's `## Technical detail` heading
-    # (`PlanSplit`, pinned by `test_phone_plan_fold.py`); both halves still
-    # go through the shared renderer.
-    assert "PlanSplitMemo.split(plan.text)" in src
-    assert "MarkdownText(source: split.summary" in src
-    assert "MarkdownText(source: detail" in src
-    assert "struct " not in src.split("planSection")[1].split("private func loadFull")[0]
+    `MarkdownText` rather than growing a phone-only one beside it."""
+    src = _read(PHONE / "CardPlanBody.swift")
+    assert "MarkdownText(source: source" in src
+    assert "struct MarkdownText" not in card_screen.source()
 
 
 # --- the editors ---------------------------------------------------------------
 
 
 def test_the_screen_saves_only_through_board_update():
-    src = _read(DETAIL)
+    src = card_screen.source()
     assert "PhoneActions.boardUpdate" in src
     assert '"title": draftTitle' in src
     assert '"summary": draftSummary' in src
@@ -128,7 +124,7 @@ def test_the_screen_saves_only_through_board_update():
 def test_saves_hold_reason_is_the_panels_own_words():
     """Byte-identical to `BoardState.saveHoldReason`, so the two surfaces
     cannot start saying different things about the same not-yet."""
-    src = _read(DETAIL)
+    src = card_screen.source()
     panel = _read(PANEL / "BoardState.swift")
     for words in ('"Name it first"',
                   '"Waiting for the full instructions"',
@@ -150,10 +146,10 @@ def test_the_editors_are_seeded_once_and_never_over_a_typed_field():
 
 
 def test_approve_is_absent_rather_than_inert_on_an_older_mac():
-    src = _read(DETAIL)
+    src = card_screen.source()
     assert "board.planApprovalSupported" in src
     assert "PhoneActions.boardApprovePlan" in src
-    assert '"plan_digest": plan.digest' in src
+    assert 'fields["plan_digest"] = plan.digest' in src
 
 
 def test_the_screen_posts_no_verb_beyond_the_approval():
@@ -174,7 +170,7 @@ def test_the_screen_posts_no_verb_beyond_the_approval():
     opened in place on the Board tab carried until a tap came straight
     here — and nothing else."""
     import re
-    src = _read(DETAIL)
+    src = card_screen.source()
     named = set(re.findall(r"PhoneActions\.([A-Za-z]+)", src))
     assert "boardApprovePlan" in named
     assert named <= {"boardUpdate", "boardReset", "boardDelete",
@@ -183,7 +179,10 @@ def test_the_screen_posts_no_verb_beyond_the_approval():
                      "boardPromote", "closeTerminal", "boardUnqueue",
                      "boardManualOutcome", "boardMerge", "boardMergeFix",
                      "boardReviewRun", "boardReviewMerge",
-                     "boardDecisionAnswer", "boardReorder"}, named
+                     "boardDecisionAnswer", "boardReorder",
+                     # Not quite on the outcome, opened in the bar; and the
+                     # question picked in the bar.
+                     "boardRequestRevision", "answerQuestion"}, named
 
 
 def test_the_changed_plan_refusal_has_its_own_matcher_and_label():
@@ -244,11 +243,10 @@ def test_the_phone_decodes_the_number_and_the_marker_tolerantly():
 
 
 def test_the_number_box_is_drawn_behind_the_marker():
-    src = _read(DETAIL)
-    assert "@StateObject private var retained: PhoneCardDraftState" in src
-    assert "TextField(\"0–100\", text: $retained.draftPriority)" in src
-    assert "if board.prioritySupported {" in src
-    assert ".keyboardType(.numberPad)" in src
+    src = card_screen.source()
+    assert "@StateObject var retained: PhoneCardDraftState" in src
+    assert "LookHowSoon(priority: typed($retained.draftPriority))" in src
+    assert "if board.prioritySupported && !isBusy {" in src
 
 
 def test_the_number_rides_the_one_existing_save():
@@ -256,20 +254,20 @@ def test_the_number_rides_the_one_existing_save():
     same `expected_revision`, so the conflict section, the outbox and the
     receipts cover it with no new code. Always a **string**: a JSON `0` would
     reach the Mac's `str(... or "")` coercion and store `""`."""
-    src = _read(DETAIL)
-    assert '"priority": draftPriority,' in src
+    src = card_screen.source()
+    assert '"priority": draftPriority' in src
     assert src.count("as: .save)") == 1
-    assert '"expected_revision": String(expecting ?? shownRevision)' in src
+    assert 'fields["expected_revision"] = String(expecting ?? shownRevision)' in src
 
 
 def test_the_conflict_view_shows_and_restores_the_macs_number():
-    """It rides the 409 body for a reason: **USE THE MAC'S** applies it, so a
-    number that is never drawn would replace a typed one the person never
-    saw."""
+    """It rides the 409 body for a reason: taking the Mac's version applies
+    it, so a number that is never drawn would replace a typed one the person
+    never saw."""
     assert 'priority = json["priority"] as? String ?? ""' in _read(ACTIONS)
-    src = _read(DETAIL)
-    assert 'conflictField("priority", current.priority)' in src
-    assert "draftPriority = current.priority" in src
+    src = card_screen.source()
+    assert '("priority", "How soon", draftPriority, current.priority)' in src
+    assert 'case "priority": draftPriority = value' in src
 
 
 def test_the_phone_still_sorts_no_cards():
@@ -298,7 +296,7 @@ def _phone_board_card() -> str:
 def _report_section() -> str:
     """`CardDetailView.reportSection`, up to the next member."""
     text = _read(DETAIL)
-    start = text.index("private var reportSection")
+    start = text.index("private var reportBlock")
     rest = text[start:]
     stops = [i for i in (rest.find("\n    @ViewBuilder", 1),
                          rest.find("\n    private ", 1),

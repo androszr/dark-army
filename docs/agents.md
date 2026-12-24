@@ -21,7 +21,7 @@ In the order they take their turn.
 | `bc-implementer` | — | Builds an approved plan, then runs the tests and the lint. | When somebody presses Start (`/buildidea` Phase 6). | Yes — source, tests and docs. Never commits or pushes |
 | `bc-verifier` | — | Answers *did it do what the plan said*, one promise at a time, without reading the builder's own account of it. | Straight after the build (`/buildidea` Phase 6f). | No |
 | `bc-bug-auditor` | — | Answers *is it broken in a way the plan never mentioned*, in the code that just changed, and says of each finding whether it is inside the plan's scope. | After the promises check passes (`/buildidea` Phase 6.7). | No |
-| `bc-integration-reviewer` | — | Answers *does it survive being installed* — as a real app, not only in the test suite. | Last, before release (`/buildidea` Phase 6.8), and on demand via `/integration-pass`. | No |
+| `bc-integration-reviewer` | — | Answers *does it survive being installed* — as a real app, not only in the test suite. | Before release (`/buildidea` Phase 6.8), when packaging, saved data or a press that ends or deletes something changed, and on demand via `/integration-pass`. | No |
 | `bc-security-reviewer` | — | Answers *can something outside get in* — the phone, pairing, enrolment, and the secrets the app must never hand out. | Before release (`/buildidea` Phase 6.9) when the change touches a door into the app, and on demand. | No |
 
 The four checkers each answer a **different** question, and the four questions

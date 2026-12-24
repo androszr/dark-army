@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
@@ -143,22 +144,18 @@ def test_the_adhoc_sheet_keeps_only_the_project_picker():
 
 
 def test_the_phone_card_screen_assistant_is_no_menu():
-    text = _read(PHONE_CARD)
-    picker = _block(text, "private var assistantPicker: some View {")
-    assert "Menu {" not in picker
-    assert "PhoneProviderSwitch(" in picker
-    assert "sending: pressed == .tool" in picker
-    # The tile the person tapped is the selection for the whole stretch the
-    # pick is on its way (until the board names the tool asked for), never
-    # the Mac's old value under a dimmed row — that read as a tap that
-    # missed and was tapped again.
-    assert "tool: pendingTool ?? card.tool" in picker
-    assert "pendingTool = name" in text
-    assert "if !result.ok {\n                pendingTool = nil" in text
-    model = _block(text, "private var modelPicker: some View {")
-    assert "Text(shownModelLabel)" in model
-    assert ".disabled(pressed == .model)" in model
-    assert "let name = pendingModel ?? card.model" in text
+    """The assistant is the tiles, never a menu; the pick is the Edit page's
+    own choice until the one Save, so the tapped tile stays selected."""
+    text = card_screen.source()
+    picker = _block(text, "private var builtBy: some View {")
+    head = picker[: picker.index("let models =")]
+    assert "Menu {" not in head and "LookChoiceRow" not in head
+    assert "PhoneProviderSwitch(" in head
+    assert "selected: shown" in head
+    assert "var chosenTool: String { retained.draftTool ?? card.tool }" in text
+    assert "retained.draftTool = write.tool == card.tool ? nil : write.tool" in text
+    model = _block(text, "private var builtBy: some View {")
+    assert 'LookChoiceRow("Model"' in model
 
 
 def test_the_phone_composer_menu_helper_is_gone():

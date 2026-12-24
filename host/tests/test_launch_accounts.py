@@ -12,6 +12,7 @@ import json
 import os
 import stat
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -1137,6 +1138,47 @@ async def test_open_account_login_refusals(daemon, folder, tmp_path, monkeypatch
     ok, detail = await d.open_account_login(ACC_ID)
     assert not ok and "not allowed to start sessions" in detail
     assert len(opened) == 1
+
+
+def _record_tracks(monkeypatch, d):
+    tracked = []
+    monkeypatch.setattr(d, "analytics", lambda: SimpleNamespace(
+        track=lambda event, props=None, **_kw: tracked.append((event, props)),
+        track_diary=lambda *a, **k: None))
+    return tracked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pid,receipt", [(4242, True), (None, False)])
+async def test_a_sign_in_window_is_counted_with_whether_it_answered(
+        daemon, folder, tmp_path, monkeypatch, pid, receipt):
+    d, _ = daemon
+    _accounts_on(d, folder)
+    _enrolled(monkeypatch, tmp_path, "proj")
+    _record_spawns(monkeypatch, [])
+
+    async def spawn(root, argv, name, *, stamp="", **_kw):
+        return True, "opened", pid
+
+    monkeypatch.setattr(dispatch, "spawn_terminal_app", spawn)
+    tracked = _record_tracks(monkeypatch, d)
+    ok, detail = await d.open_account_login(ACC_ID)
+    assert ok, detail
+    assert [t for t in tracked if t[0] == "terminal_window_opened"] == [
+        ("terminal_window_opened", {"kind": "sign_in", "receipt": receipt})]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_sign_in_counts_no_window(
+        daemon, folder, tmp_path, monkeypatch):
+    d, _ = daemon
+    _accounts_on(d, folder)
+    _enrolled(monkeypatch, tmp_path, "proj")
+    _record_spawns(monkeypatch, [], ok=False)
+    tracked = _record_tracks(monkeypatch, d)
+    ok, _ = await d.open_account_login(ACC_ID)
+    assert not ok
+    assert [t for t in tracked if t[0] == "terminal_window_opened"] == []
 
 
 @pytest.mark.asyncio

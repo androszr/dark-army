@@ -202,11 +202,14 @@ def test_both_leads_read_the_one_done_rule():
     leads = _block(sheet, "private func doneLeads(_ live: BoardCard) -> Bool {")
     assert "CardActionWeight.turnOver(beingWorked: live.beingWorked)" in leads
     phone = _code(_read(ROOT / "ios" / "BobPhone" / "CardDetailView.swift"))
-    shows = _block(phone, "private var showsDoneClose: Bool {")
+    shows = _block(phone, "var showsDoneClose: Bool {")
     assert "CardActionWeight.turnOver(beingWorked: card.beingWorked)" in shows
-    button = _block(phone, "private var doneCloseButton: some View {")
-    assert button.count("CardActionWeight.closeArms(linkState: card.linkState)") == 2
-    assert "arm.confirm(.doneClose, id: card.id)" in button
+    # The phone asks only where a session is still at work; every other
+    # close is held with Undo.
+    rule = _read(ROOT / "ios" / "BobPhone" / "CardBarRule.swift")
+    assert "case .done: return sessionLive && working != false ? .ask : .undo" in rule
+    press = _block(phone, "func press(_ verb: CardVerb")
+    assert "CardVerbWords.confirm(verb, working: live.beingWorked" in press
 
 
 def test_the_swift_tests_table_it():

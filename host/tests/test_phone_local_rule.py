@@ -127,7 +127,8 @@ def test_direct_simulator_commands_are_refused_in_this_project():
     for row in ("Bash(xcodebuild test:*)",
                 "Bash(xcodebuild test-without-building:*)"):
         assert row not in deny, row
-    assert "Bash(xcrun simctl shutdown:*)" in deny
+    for row in ("Bash(xcrun simctl shutdown:*)", "Bash(xcrun simctl create:*)"):
+        assert row in deny, row
     hooks = [hook for group in settings["hooks"]["PreToolUse"]
              if group.get("matcher") == "Bash" for hook in group["hooks"]]
     assert any("tools/phone_test_guard.py" in hook["command"] for hook in hooks)
