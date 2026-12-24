@@ -147,7 +147,8 @@ enum DashboardDense {
     }
 
     static func underWay(_ cards: [BoardCard]) -> [BoardCard] {
-        cards.filter { $0.column == "in_progress" }
+        // A queued card waits for Dark Army: the Queue column draws it.
+        cards.filter { $0.column == "in_progress" && !$0.isQueued }
     }
 
     struct Progress: Equatable {
@@ -162,7 +163,7 @@ enum DashboardDense {
         let minutes = card.runFigures?.activeSeconds.map { RunFigures.duration($0) }
         return Progress(fraction: card.runEstimate.map(RunEstimate.fraction),
                         words: RunEstimate.line(card.runEstimate) ?? minutes ?? "",
-                        gone: card.sessionEnded || card.needsYou)
+                        gone: card.needsYou)
     }
 
     /// Finished cards awaiting review, newest first, then planned Backlog

@@ -516,7 +516,12 @@ stored id is unchanged and both reducers name an entry alike): a card with `deci
 fingerprinted on the question so a new one unhides. It outranks everything
 else the card is live under (`decision` → `needs_you` → `manual_check_due` →
 `start_ask_id`, the same order in `Inbox.items`, `PhoneInbox.cardItems` and
-`inbox_ack.card_kind_and_fp`) and opens the card, never the agent. `merge_trip` is a **Look at**:
+`inbox_ack.card_kind_and_fp`) and opens the card, never the agent. `ended_work`
+is fingerprinted on the card's published `needs_you_mark` (one per stop; empty
+from an older Mac) and reads `needs_you_line`, then the run's report headline.
+An older phone's one mark (`inbox_ack.LEGACY_ENDED_FP`) is accepted as the
+current stop's, and the published acks carry a second, unsaved row in it, until
+no paired phone runs such a build. `merge_trip` is a **Look at**:
 one entry per `board.merge_trips` row, the Mac's `line` under it, fingerprinted
 on the root and the trip's whole second; it has no sheet — a press pushes that
 project's screen on the Dashboard tab (`PhoneInboxRoute.open`,

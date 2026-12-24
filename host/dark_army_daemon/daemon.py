@@ -3277,7 +3277,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # on restart, because SSE attach calls state() immediately.
         if "_agents_snapshot_cache" in self.__dict__:
             store.prune(self._inbox_live_keys())
-        return {"available": True, "acks": store.records()}
+        acks = store.records()
+        # A phone that has not updated knows one mark per stopped card
+        # (`inbox_ack.LEGACY_ENDED_FP`): a second row, made here and never
+        # saved, takes the entry off it too.
+        acks += [dict(row, fp=inbox_ack.LEGACY_ENDED_FP) for row in acks
+                 if row["kind"] == "ended_work"
+                 and row["fp"] != inbox_ack.LEGACY_ENDED_FP]
+        return {"available": True, "acks": acks}
 
     def bearings_snapshot(self, since=None) -> dict:
         """The four-section Bearings digest, loop-side and I/O-free.
@@ -3476,6 +3483,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if live is None:
             return False, inbox_ack.INBOX_ACK_MISSING_REFUSAL
         live_kind, live_fp = live
+        # An old phone's one mark means "the current stop".
+        if (kind == live_kind == "ended_work"
+                and fingerprint == inbox_ack.LEGACY_ENDED_FP):
+            fingerprint = live_fp
         if live_kind != kind or live_fp != fingerprint:
             return False, inbox_ack.INBOX_ACK_STALE_REFUSAL
         if live_kind not in inbox_ack.ACK_KINDS:

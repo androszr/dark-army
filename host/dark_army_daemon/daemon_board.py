@@ -1097,6 +1097,10 @@ class BoardVerbsMixin:
                 bid = str(row.get("batch_id") or "")
                 if bid:
                     batch_sizes[bid] = batch_sizes.get(bid, 0) + 1
+            # Cards being started, read once per frame: the map is replaced,
+            # never changed in place.
+            starting = frozenset(getattr(self, "_worktree_preparing", None)
+                                 or ())
             cards = [self._decorate_card_for_snapshot(
                 self._trim_card_for_snapshot(c), by_id, active,
                 running_by_project, running_ids, run_heads, mid_turn,
@@ -1105,7 +1109,7 @@ class BoardVerbsMixin:
                 dep_by_id=dep_by_id, dependents=dependents,
                 batch_sizes=batch_sizes, dep_running_ids=dep_running,
                 estimate_pool=estimate_pool, issue_heads=issue_heads,
-                open_turns=open_turns)
+                open_turns=open_turns, starting=starting)
                 for c in cards]
             for card in cards:
                 card["thread_count"] = int(
@@ -1752,7 +1756,8 @@ class BoardVerbsMixin:
                                     worktree_cards=None,
                                     estimate_pool=None,
                                     issue_heads: Optional[dict] = None,
-                                    open_turns: Optional[set] = None
+                                    open_turns: Optional[set] = None,
+                                    starting: Optional[frozenset] = None
                                     ) -> dict:
         """Derived fields the board draws: nickname, closer, queue words.
 
@@ -1941,7 +1946,15 @@ class BoardVerbsMixin:
         # a lost one.
         out["needs_you"] = board_queue.needs_you(
             out, sessions,
-            self._mid_turn_quiet_ids() if mid_turn is None else mid_turn)
+            self._mid_turn_quiet_ids() if mid_turn is None else mid_turn,
+            starting=(frozenset(getattr(self, "_worktree_preparing", None)
+                                or ())
+                      if starting is None else starting))
+        if out["needs_you"]:
+            # Which stop it is, and what to say about it: both published so
+            # no client builds either (`board_queue.needs_you_mark`).
+            out["needs_you_mark"] = board_queue.needs_you_mark(out)
+            out["needs_you_line"] = board_queue.needs_you_line(out)
         # What Dark Army wrote down about this card's last finished run — the
         # headline alone. **Absent where there is no record**, which is the
         # load-bearing half: a card nobody has run and a run that changed
@@ -2400,7 +2413,35 @@ class BoardVerbsMixin:
     def _refresh_board_state(self) -> dict:
         """Recompute and hold the board payload. Blocking; executor only."""
         self._board_state = self._build_board_state()
+        self._settle_ended_acks(self._board_state)
         return self._board_state
+
+    def _settle_ended_acks(self, state: dict) -> None:
+        """Let a Dismiss on a stopped card end with that stop
+        (`InboxAckStore.settle_ended`). Executor; the store has its own lock.
+
+        Only once the first agents snapshot exists and the board read worked,
+        `inbox_snapshot`'s own caution: before that a quiet card can read as
+        not waiting for a moment, and a restart would drop the hide.
+        """
+        store = getattr(self, "_inbox_acks", None)
+        if (store is None or "_agents_snapshot_cache" not in self.__dict__
+                or state.get("available") is False or "cards" not in state):
+            return
+        live = {}
+        for card in state.get("cards") or ():
+            cid = str(card.get("id") or "")
+            if not cid:
+                continue
+            stop = None
+            if card.get("needs_you"):
+                quiet = dict(card, session_ended_at=None)
+                stop = tuple(
+                    inbox_ack.fingerprint("ended_work", mark) for mark in (
+                        card.get("needs_you_mark") or "",
+                        board_queue.needs_you_mark(quiet)))
+            live["c:" + cid] = stop
+        store.settle_ended(live)
 
     def done_archive_cards(self, limit: int = 1000) -> dict:
         """The whole Done column, in the snapshot's own shape. **Blocking
@@ -11153,6 +11194,8 @@ class BoardVerbsMixin:
         """
         try:
             mid_turn = self._mid_turn_quiet_ids()
+            starting = frozenset(getattr(self, "_worktree_preparing", None)
+                                 or ())
             due = {}
             for card in cards:
                 if (card.get("column_name") != "in_progress"
@@ -11160,7 +11203,8 @@ class BoardVerbsMixin:
                     continue
                 cid = str(card.get("id") or "")
                 if cid:
-                    due[cid] = board_queue.needs_you(card, active, mid_turn)
+                    due[cid] = board_queue.needs_you(card, active, mid_turn,
+                                                     starting=starting)
             if due == self._needs_you_seen:
                 return False
             self._needs_you_seen = due
