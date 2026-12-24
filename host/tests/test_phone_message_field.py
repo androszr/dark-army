@@ -353,7 +353,35 @@ def test_every_held_answer_asks_first_then_sends_with_no_task():
         text = (PHONE / name).read_text()
         for block in text.split("send: {")[1:]:
             assert "Task" not in block[:block.index("})") + 2], name
-    assert "AnswerBox.sendHeld(" in ask
+    assert "AnswerBox.sendHeld(" in (PHONE / "AskPress.swift").read_text()
+
+
+def test_the_single_question_is_held_where_needs_you_holds_it():
+    ask = (PHONE / "MessageAsk.swift").read_text()
+    single = ask[ask.index("struct MessageAsk"):]
+    assert "answerId" not in ask
+    assert "LookPresses" not in single and "HeldPress" not in single
+    assert "AnswerBox.sendHeld(" not in ask
+    for wired in ("AskPress.shared", "PressID.answer(session: session",
+                  "press.answers.behavior(for: id)",
+                  "press.undoAnswer(session: session",
+                  "AskPress.shared.answer(session: session",
+                  "press.notes[id]"):
+        assert wired in single, wired
+    press = (PHONE / "AskPress.swift").read_text()
+    core = press.split("func answer(session: String", 1)[1].split("\n    }\n", 1)[0]
+    assert "PressID.answer(session: session" in core
+    assert core.index("passes(client)") < core.index("stillAsks(") < core.index(
+        "answers.hold(")
+    # Both entries of the one screen-side press reach that one hold.
+    assert press.count("answers.hold(") == 1
+    assert "await answer(session: item.sessionId, under: item.id" in press
+
+
+def test_one_card_merge_is_held_under_one_id():
+    ask = (PHONE / "MessageAsk.swift").read_text()
+    assert "CardPress.id(.reviewMerge, card: card)" in ask
+    assert "board:merge:" not in ask
 
 
 def test_one_question_is_read_taken_the_same_way_from_both_places():

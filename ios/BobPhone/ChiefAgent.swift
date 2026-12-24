@@ -183,9 +183,6 @@ struct ChiefQuestionsPage: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showingNeedsYou) {
                 NeedsYouView(client: client, page: page)
-                    .background(Theme.bg)
-                    .navigationTitle("needs you")
-                    .toolbar(.visible, for: .navigationBar)
             }
             .onAppear { PhoneAnalytics.shared.pushOverlay("chief_questions") }
             .onDisappear { PhoneAnalytics.shared.popOverlay("chief_questions") }

@@ -66,6 +66,10 @@ final class HeldPressTests: XCTestCase {
         XCTAssertEqual(sent, ["one", "two"])
     }
 
+    func testTheChatAndTheCardScreenHoldOneMergeUnderOneId() {
+        XCTAssertEqual(HeldPress.mergeId(card: "one"), CardPress.id(.reviewMerge, card: "one"))
+    }
+
     func testAPressAboutToExpireGoesAtOnce() async {
         let presses = LookPresses()
         _ = await HeldPress.press(id: "a", words: "Answering", expiresIn: 1, away: false,

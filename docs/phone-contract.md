@@ -1503,9 +1503,11 @@ spoke last stands over the field.
 
 **What asks the person stands in the field's place** (`MessageAsk`,
 `ChatPageRules.ask`): a permission first, else the open question. One pick-one
-question is its own buttons, held five seconds with Undo (`HeldPress`; Face ID
-at the tap when away, the ask read again after it, the send synchronous through
-`AnswerBox.sendHeld`) and **Say something else…**, which brings the field back.
+question is its own buttons, held five seconds with Undo by `AskPress`, the very
+hold the Dashboard and Needs you use (so a hold made on one shows on the others,
+and a later answer elsewhere drops it; Face ID at the tap when away, the ask read
+again after it, the send synchronous) and **Say something else…**, which brings
+the field back.
 Several parts or choices are `AnswerBox(part: .choices)`; a permission is
 today's card. The draft and pictures stay behind it.
 
@@ -1516,7 +1518,8 @@ again*, Share), Dark Army's folded lines as centred pills, quiet shapes while
 loading and *This chat did not load* with Try again. While he works a pill over
 the field (*Working · 1:12 · 2 helpers*) opens **What he is doing**. A report
 card offers **Merge** when it names exactly one card the Mac offers Review &
-merge for (held five seconds), else **Open card**. An agent's sheet keeps
+merge for (held five seconds, under the card screen's own id, so one card is
+held once), else **Open card**. An agent's sheet keeps
 `asksInField` false and is unchanged.
 
 **The jump to the newest** (`ChatJump`, Foundation only, one rule for every

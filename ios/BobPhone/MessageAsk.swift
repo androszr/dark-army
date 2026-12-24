@@ -3,14 +3,14 @@ import SwiftUI
 /// A press held for its five seconds, the rule every held press on the chat
 /// screens keeps: Face ID is asked at the tap, before the hold, and declined
 /// holds nothing; the ask is read again after it; the send is synchronous,
-/// with no `Task` around it; the id names its action and its subject.
+/// with no `Task` around it; the id names its action and its subject. The
+/// single question's answer is not here: `AskPress` holds it, as it does on
+/// the Dashboard and in Needs you, so one question is held once.
 @MainActor
 enum HeldPress {
-    static func answerId(session: String, question: String) -> String {
-        "answer:\(session):\(question)"
-    }
-
-    static func mergeId(card: String) -> String { "board:merge:\(card)" }
+    /// The card screen's own id for this press, so one card is held once
+    /// wherever Merge was pressed.
+    static func mergeId(card: String) -> String { CardPress.id(.reviewMerge, card: card) }
 
     /// `""` once held (or sent), else why nothing is.
     @discardableResult
@@ -44,8 +44,7 @@ struct MessageAsk: View {
     let limit: CGFloat
     /// "Say something else…": bring the field back.
     let dismiss: (String) -> Void
-    @ObservedObject private var presses = LookPresses.shared
-    @State private var note = ""
+    @ObservedObject private var press = AskPress.shared
 
     private var row: (Agent, String)? { client.snapshot.agents.row(session: session) }
     private var question: AgentQuestion? { row?.0.questionList.first }
@@ -59,7 +58,6 @@ struct MessageAsk: View {
         .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous))
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .onChange(of: question?.id ?? "") { _, _ in note = "" }
     }
 
     @ViewBuilder
@@ -87,7 +85,8 @@ struct MessageAsk: View {
 
     @ViewBuilder
     private func single(_ question: AgentQuestion) -> some View {
-        let id = HeldPress.answerId(session: session, question: question.id)
+        let id = PressID.answer(session: session, question: question.id)
+        let note = press.notes[id] ?? ""
         let options = question.options.enumerated().map { index, label in
             LookOption(id: String(index), label: CommChat.optionLabel(label),
                        detail: question.detail(at: index), recommended: index == 0)
@@ -97,10 +96,11 @@ struct MessageAsk: View {
             .foregroundStyle(Look.text)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-        if presses.current?.id == id, let press = presses.current {
-            LookUndoBar(words: press.words, since: press.since) {
-                presses.undo()
-                PhoneAnalytics.shared.undoPressed("answer")
+        if let held = press.answers.behavior(for: id),
+           let since = press.answers.since(for: id) {
+            let label = options.first { $0.id == held }?.label
+            LookUndoBar(words: "Answering \(label ?? "")", since: since) {
+                press.undoAnswer(session: session, question: question.id)
             }
         } else if let mark = client.queueMark(for: session) {
             Text(mark)
@@ -111,7 +111,7 @@ struct MessageAsk: View {
                 LookOptionButton(option: option,
                                  look: LookOptionButton.look(of: option, in: options,
                                                              chosen: nil)) {
-                    pick(Int(option.id) ?? 0, of: question, id: id, label: option.label)
+                    pick(Int(option.id) ?? 0, of: question)
                 }
             }
             LookOptionButton(option: LookOption(id: "other", label: "Say something else\u{2026}",
@@ -126,23 +126,12 @@ struct MessageAsk: View {
         }
     }
 
-    private func pick(_ index: Int, of question: AgentQuestion, id: String, label: String) {
+    private func pick(_ index: Int, of question: AgentQuestion) {
         let session = session
         let client = client
-        note = ""
         Task { @MainActor in
-            let refusal = await HeldPress.press(
-                id: id, words: "Answering \(label)", away: client.knowsItIsAway,
-                still: {
-                    client.snapshot.agents.row(session: session)?.0.questionList.first?.id
-                        == question.id
-                },
-                send: {
-                    let result = AnswerBox.sendHeld(index: index, question: question.id,
-                                                    session: session, client: client)
-                    if !result.ok { note = result.detail }
-                })
-            if !refusal.isEmpty { note = refusal }
+            await AskPress.shared.answer(session: session, question: question,
+                                         index: index, client: client)
         }
     }
 }
