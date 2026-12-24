@@ -83,9 +83,12 @@ DIARY_EVENTS = {
     "card_cleanup_filed": "cleanup_card_filed",
     "card_cleanup_skipped": "cleanup_card_skipped",
     "card_cleanup_failed": "cleanup_card_failed",
+    "merge_body_scrubbed": "merge_text_scrubbed",
     "action_interrupted": "action_interrupted",
     "steer_not_delivered": "steer_dropped",
     "steer_replayed": "steer_replayed",
+    "steer_cancelled": "waiting_message_cancelled",
+    "steer_resent": "waiting_message_resent",
     "autopilot_pilot_swapped": "autopilot_pilot_swapped",
     "autopilot_merge_refused": "autopilot_merge_refused",
     "autopilot_merge_started": "autopilot_merge_started",
@@ -217,6 +220,10 @@ SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled",
                             "chief_waits_changed", "app_rebuilt"})
 
 
+#: Diary kinds sent with no properties at all.
+BARE_EVENTS = frozenset({"steer_cancelled", "steer_resent"})
+
+
 def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
     """``(event, props)`` for one diary line, or None when it is not sent."""
     event = DIARY_EVENTS.get(kind)
@@ -224,6 +231,8 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         return None
     detail = fields.get("detail") if isinstance(fields, dict) else None
     detail = detail if isinstance(detail, dict) else {}
+    if kind in BARE_EVENTS:
+        return event, {}
     props = {k: v for k, v in detail.items() if k in DIARY_DETAIL_KEYS}
     if kind == "card_dispatch_failed":
         props["reason"] = refusal_reason(detail.get("error") or fields.get("error"))

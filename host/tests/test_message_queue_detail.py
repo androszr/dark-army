@@ -9,11 +9,12 @@ import time
 import pytest
 
 from dark_army_daemon import daemon as dm
-from dark_army_daemon import steering
+from dark_army_daemon import daemon_steering, steering
 from tests.test_steering_daemon import World
 from tests.test_steering_recovery import _age, _rows
 
-ITEM_KEYS = {"group", "label", "status", "excerpt", "why"}
+ITEM_KEYS = {"group", "label", "status", "excerpt", "why",
+             "message_id", "can_cancel", "can_resend"}
 TOP_KEYS = {"headline", "items", "more_line"}
 FORBIDDEN = {"id", "action_id", "dedupe", "command_token", "token", "payload",
              "text", "source", "created_at", "session_id"}
@@ -47,7 +48,7 @@ def test_excerpt_collapses_whitespace_and_cuts_at_seventy_nine_plus_ellipsis():
     assert steering.excerpt(5) == ""
 
 
-def test_detail_item_has_exactly_the_five_keys(utc):
+def test_detail_item_has_exactly_its_eight_keys(utc):
     assert set(_item()) == ITEM_KEYS
 
 
@@ -280,6 +281,9 @@ def test_an_undelivered_item_expires_and_the_memory_is_bounded(world):
             session_id="s1", kind="reply", source="mac", created_at=now,
             state="refused", text=f"m{i}", why="no", now=now + i)
     assert len(d.__dict__["_steer_undelivered"]["s1"]) == 8
+    # Each remembered one is a record; none keeps words it may not resend.
+    assert all(isinstance(r, daemon_steering.Undelivered) and r.payload is None
+               for r in d.__dict__["_steer_undelivered"]["s1"])
     out = d._message_queue_details([{"session_id": "s1"}], now=now + 10)
     assert [i["excerpt"] for i in out["s1"]["items"]][0] == "m8"
 

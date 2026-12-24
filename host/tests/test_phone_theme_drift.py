@@ -352,6 +352,7 @@ def test_the_phone_draws_a_table_as_a_grid_and_a_card_prompt_as_markdown():
     # `fullPrompt` is the card's real instructions when the on-demand read has
     # landed and the frame's preview until then — the source moved, the
     # renderer did not.
-    assert "MarkdownText(source: fullPrompt, base: 12, mono: true)" in card
+    assert "document(fullPrompt)" in card
+    assert "MarkdownText(source: source, base: size, mono: false)" in _read(ROOT / "ios" / "BobPhone" / "CardPlanBody.swift")
     assert "Text(card.prompt)" not in card
     assert "Text(fullPrompt)" not in card

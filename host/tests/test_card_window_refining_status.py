@@ -15,7 +15,7 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 MODELS = PANEL / "BoardModels.swift"
 TILE = PANEL / "BoardCardView.swift"
 SHEET = PANEL / "BoardCardSheet.swift"
-PHONE_VIEW = ROOT / "ios" / "BobPhone" / "CardDetailView.swift"
+PHONE_VIEW = ROOT / "ios" / "BobPhone" / "CardDetailsPage.swift"
 SWIFT_TESTS = ROOT / "panel" / "Tests" / "BobPanelTests" / "BoardRefiningLineTests.swift"
 PANEL_DOC = ROOT / "docs" / "context-panel.md"
 
@@ -61,7 +61,7 @@ def test_the_refining_words_have_one_home_on_the_mac():
 
 def test_the_phone_spells_them_the_same():
     phone = _read(PHONE_VIEW)
-    block = _block(phone, TILE_LIVE)
+    block = _block(phone, 'group("How the run went") {')
     for literal in (INTERVIEW, WAITING):
         assert phone.count(literal) == 1
         assert block.count(literal) == 1

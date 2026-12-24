@@ -98,13 +98,57 @@ def test_the_briefs_name_the_reuse_and_the_lock():
     assert "python3 tools/suite_lock.py --label phone -- " in verifier
 
 
+#: The rows that keep the person's keys and secret files, by their exact text.
+PROTECTED_ROWS = tuple(
+    "Read(~/%s/%s)" % (folder, name)
+    for folder in (".dark-army", ".bob-companion")
+    for name in ("api-token", "relay.json", "devices.json", "grok-bot.json",
+                 "grok-bot.secrets", "grok-bot-mcp-token")
+) + (
+    "Read(**/.dark-army/key)",
+    "Read(**/.bob-companion/key)",
+    "Bash(cat ~/.dark-army/relay.json*)",
+    "Bash(cat ~/.dark-army/devices.json*)",
+    "Bash(cat ~/.dark-army/grok-bot*)",
+    "Bash(cat .dark-army/key*)",
+    "Edit(**/.dark-army/worktree-setup.sh)",
+    "Edit(**/.dark-army/worktree-copy.txt)",
+)
+
+
+def _settings() -> dict:
+    return json.loads(_text(REPO / ".claude/settings.json"))
+
+
 def test_direct_simulator_commands_are_refused_in_this_project():
-    deny = json.loads(_text(REPO / ".claude/settings.json"))["permissions"]["deny"]
-    for row in ("Bash(xcodebuild test:*)", "Bash(xcodebuild test-without-building:*)",
-                "Bash(xcrun simctl shutdown:*)"):
+    settings = _settings()
+    deny = settings["permissions"]["deny"]
+    # A direct test is the hook's to refuse; a row read as a ban on the queue.
+    for row in ("Bash(xcodebuild test:*)",
+                "Bash(xcodebuild test-without-building:*)"):
+        assert row not in deny, row
+    for row in ("Bash(xcrun simctl shutdown:*)", "Bash(xcrun simctl create:*)"):
         assert row in deny, row
+    hooks = [hook for group in settings["hooks"]["PreToolUse"]
+             if group.get("matcher") == "Bash" for hook in group["hooks"]]
+    assert any("tools/phone_test_guard.py" in hook["command"] for hook in hooks)
     # Builds and releases need the tool itself.
     assert "Bash(xcodebuild:*)" not in deny
+
+
+def test_the_queue_route_opened_nothing_wider():
+    permissions = _settings()["permissions"]
+    for row in PROTECTED_ROWS:
+        assert row in permissions["deny"], row
+    for row in permissions["allow"]:
+        assert not row.startswith(("Bash(xcodebuild", "Bash(bash:", "Bash(sh:")), row
+        assert row != "Bash(*)"
+    assert "defaultMode" not in json.dumps(_settings())
+
+
+def test_the_instructions_say_the_queue_needs_no_approval():
+    for rel in ("CLAUDE.md", "docs/machine-load.md"):
+        assert "no approval" in " ".join(_text(REPO / rel).split()), rel
 
 
 def test_no_brief_tells_an_agent_to_test_outside_the_helper():

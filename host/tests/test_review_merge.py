@@ -533,6 +533,20 @@ async def test_a_complete_rubric_ship_arms_the_merge_and_the_body_carries_it(
 
 
 @pytest.mark.asyncio
+async def test_a_scrubbed_review_answer_is_logged_by_count_and_kind(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    logged = []
+    monkeypatch.setattr(d, "_event_log", object())
+    monkeypatch.setattr(d, "_log_event", lambda kind, **kw: logged.append(
+        (kind, kw.get("detail"))))
+    await _answered(d, store, repo, monkeypatch,
+                    _SHIP.replace("Risk: low", "Risk: mail a@example.com"))
+    assert [kw for kind, kw in logged if kind == "merge_body_scrubbed"] == [
+        {"count": 1, "kind": "email"}]
+
+
+@pytest.mark.asyncio
 async def test_a_ship_missing_door_arms_nothing_and_names_it(
         daemon, repo, monkeypatch):
     d, store = daemon

@@ -302,10 +302,10 @@ final class SheetPresentationTests: XCTestCase {
         XCTAssertEqual(router.topState?.id, earlierIdentity)
     }
 
-    /// The agent and a card in In progress are the two sheets answered from
-    /// half height; every other card, and every accessibility size, is large.
+    /// The agent and a card in In progress are the two sheets that can stand
+    /// at half height. A card opens at full height, its bar under the thumb.
     func testAnInProgressCardIsTheSecondAnsweringCase() {
-        XCTAssertEqual(PhoneSheetKind.initialDetent(.card, column: "in_progress", accessibility: false), .medium)
+        XCTAssertEqual(PhoneSheetKind.initialDetent(.card, column: "in_progress", accessibility: false), .large)
         XCTAssertEqual(PhoneSheetKind.detents(.card, column: "in_progress", accessibility: false), [.medium, .large])
         for column in ["backlog", "prep", "done", nil] as [String?] {
             XCTAssertEqual(PhoneSheetKind.initialDetent(.card, column: column, accessibility: false), .large)

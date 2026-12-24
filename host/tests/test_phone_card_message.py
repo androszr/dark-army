@@ -62,14 +62,9 @@ def test_the_phone_names_the_verb():
 def test_the_phone_card_screen_posts_the_verb_through_the_scoped_seam():
     src = _read(PHONE_CARD)
     assert "PhoneActions.boardMessage" in src
-    # Named one at a time rather than as an ordered literal: this pin is
-    # about `message` sharing the screen's one press slot, and a new verb
-    # joining that enum is not this test's business.
-    for verb in ("start", "done", "refine", "delete", "move", "tool",
-                 "model", "save", "approve", "message"):
-        assert re.search(rf"\bcase\b[^\n]*\b{verb}\b", src), verb
-    assert "messageOpen" in src
-    assert "func sendMessage()" in src
+    send = src.split("func sendMessage()", 1)[1].split("\n    }\n", 1)[0]
+    assert "await send(PhoneActions.boardMessage" in send
+    assert "as: .message" in send
 
 
 def test_the_phone_press_is_gated_on_both_the_row_flag_and_the_marker():
@@ -80,10 +75,10 @@ def test_the_phone_press_is_gated_on_both_the_row_flag_and_the_marker():
     assert "row.canMessage" in src
 
 
-def test_the_phone_draws_the_same_three_strings():
+def test_the_phone_names_who_the_message_goes_to():
+    """The phone's field is in the bar and names the agent."""
     src = _read(PHONE_CARD)
-    assert '"Send a message"' in src
-    assert "Typed straight onto that terminal's input line" in src
+    assert 'prompt: "Message \\(name)"' in src
 
 
 def test_the_phone_does_not_treat_the_card_as_leaving():
