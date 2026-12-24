@@ -3135,7 +3135,7 @@ struct Board: Decodable {
     func finishedRun(in project: String) -> [BoardCard] {
         let stopped = cards.filter {
             $0.project == project && $0.column != "done" && !$0.runActive
-                && !$0.sessionId.isEmpty
+                && !$0.isQueued && !$0.sessionId.isEmpty
                 && ($0.isInFlight || $0.linkState == "ended")
         }
         let done = cards.filter { $0.project == project && $0.column == "done" }
@@ -4183,6 +4183,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var mergeFixRunning = false
     /// The daemon decides which cards have lost their session.
     var needsYou = false
+    /// Which stop this is and what the Mac says about it; both empty from an
+    /// older Mac.
+    var needsYouMark = ""
+    var needsYouLine = ""
     /// Lead Agents asked for this card to be started (the daemon's
     /// `start_ask_id`, fresh and still startable). The ask starts nothing:
     /// it puts the card on Needs you, and the person's press on START is the
@@ -4460,6 +4464,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case reviewMergePlace = "review_merge_place"
         case mergeFixRunning = "merge_fix_running"
         case needsYou = "needs_you"
+        case needsYouMark = "needs_you_mark"
+        case needsYouLine = "needs_you_line"
         case startAskId = "start_ask_id"
         case startAskedAt = "start_asked_at"
         case manualSteps = "manual_steps"
@@ -4557,6 +4563,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
             && (c.maybe(.noWorkDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
+        needsYouMark = c.value(.needsYouMark, "")
+        needsYouLine = c.value(.needsYouLine, "")
         startAskId = c.value(.startAskId, "")
         startAskedAt = c.value(.startAskedAt, 0)
         prompt = c.value(.prompt, "")

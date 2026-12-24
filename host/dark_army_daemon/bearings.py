@@ -16,7 +16,7 @@ Worst case `MAX_ITEMS` × 4 × `MAX_WORDS` is well under `CARD_SYNC_MAX_BYTES`
 
 from __future__ import annotations
 
-from . import chief, inbox_ack, live_activity, merges
+from . import board_queue, chief, inbox_ack, live_activity, merges
 from .board_queue import in_open_projects
 
 SECTIONS = (
@@ -196,7 +196,7 @@ def call_entries(snapshot, prompts, notified, cards, acks,
             if kind == "decision":
                 text = f"{title} is waiting on your decision"
             elif kind == "ended_work":
-                text = f"{title} finished and wants a look"
+                text = f"{title}: {board_queue.needs_you_words(card)}"
             else:
                 text = f"{title} needs a manual check"
         elif (_awaits_review(card) and not card.get("goal_merging")
@@ -223,6 +223,8 @@ def call_entries(snapshot, prompts, notified, cards, acks,
                      session_id=str(card.get("session_id") or ""),
                      project=project)
         extras[id(item)] = {"source": "card", "title": title}
+        if kind == "ended_work":
+            extras[id(item)]["words"] = board_queue.needs_you_words(card)
         items.append(_rank_item(kind, title, cid, item))
 
     items.sort(key=lambda row: row[:3])
@@ -256,6 +258,7 @@ def recently_landed(events, since=None) -> list[dict]:
 
 
 _GONE = "its assistant has gone"
+_QUEUED = "queued to start again"
 
 #: The four counts of the digest's first line: cards, never sessions.
 TALLY_KEYS = ("running", "queued", "stuck", "waiting_on_merge")
@@ -267,7 +270,9 @@ def _card_state(card: dict, rows: dict) -> str:
     bucket_row = rows.get(sid)
     bucket = bucket_row[0] if bucket_row else ""
     link = str(card.get("link_state") or "")
-    if link == "dispatching":
+    if str(card.get("queue_state") or "") == "queued":
+        return _QUEUED
+    if link == "dispatching" or _preparing(card):
         return "starting"
     if card.get("goal_on") and bucket and bucket not in ("running", "waiting"):
         # A running goal's pilot idles between wakes by design: the goal
@@ -278,7 +283,21 @@ def _card_state(card: dict, rows: dict) -> str:
     return _GONE
 
 
+def _preparing(card: dict) -> bool:
+    """Whether the card's folder is being prepared for a start."""
+    prep = card.get("worktree_prepare")
+    return isinstance(prep, dict) and prep.get("state") == "running"
+
+
+def _waits_to_start(card: dict) -> bool:
+    """`board_queue.waits_to_start` read off a published card."""
+    return (str(card.get("queue_state") or "") == "queued"
+            or _preparing(card))
+
+
 def _card_stuck(card: dict, rows: dict) -> bool:
+    if _waits_to_start(card):
+        return False
     health = card.get("run_health") if isinstance(card.get("run_health"), dict) else {}
     return _card_state(card, rows) == _GONE or bool((health or {}).get("attention"))
 
@@ -295,7 +314,9 @@ def tally(snapshot, cards) -> dict:
     out = {key: 0 for key in TALLY_KEYS}
     for card in _card_list(cards):
         column = str(card.get("column_name") or "")
-        if column == "in_progress":
+        if column == "in_progress" and _waits_to_start(card):
+            out["queued"] += 1
+        elif column == "in_progress":
             out["stuck" if _card_stuck(card, rows) else "running"] += 1
         elif column == "backlog" and str(card.get("queue_state") or "") == "queued":
             out["queued"] += 1

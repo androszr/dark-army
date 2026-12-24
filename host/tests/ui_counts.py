@@ -85,6 +85,9 @@ HELP_SITES = {
     # 2026-12-23 the new look's quiet icon buttons say what they do.
     # The "+" among the usage rings says "+ Terminal".
     "LookToolbar.swift": 2,
+    # Needs you's Dismiss (an x, which an icon cannot say) and Dismiss all,
+    # which says on hover what it hides and what it leaves (card c00a7fec).
+    "NeedsYouDismiss.swift": 2,
     # The sidebar's glyph rows name themselves: a place or a project folded
     # to its icon, and the Projects "+".
     "WindowSidebar.swift": 3,

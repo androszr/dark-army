@@ -8,6 +8,8 @@ struct NeedsYouList: View {
     let agents: Agents
     let open: (InboxItem) -> Void
     let close: () -> Void
+    /// Dismiss and Dismiss all; nil from a Mac that publishes no dismissals.
+    var dismiss: NeedsDismissControls? = nil
 
     static let width: CGFloat = 380
     static let maxHeight: CGFloat = 420
@@ -20,6 +22,9 @@ struct NeedsYouList: View {
                     .foregroundStyle(Look.text)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
+                if let dismiss, !Inbox.dismissable(needs.items).isEmpty {
+                    NeedsDismissAllButton(items: needs.items, controls: dismiss)
+                }
                 LookKeys(WindowCommands.glyph(.nextWaiting))
             }
             .padding(.horizontal, 12)
@@ -33,7 +38,7 @@ struct NeedsYouList: View {
             } else {
                 ScrollView {
                     VStack(spacing: 2) {
-                        ForEach(needs.items) { item in row(item) }
+                        ForEach(needs.items) { item in entry(item) }
                     }
                     .padding(.horizontal, 6)
                     .padding(.bottom, 6)
@@ -42,6 +47,31 @@ struct NeedsYouList: View {
             }
         }
         .frame(width: Self.width)
+        .onChange(of: needs.items.map(\.id)) { _, _ in dismiss?.listChanged(needs.items) }
+        .onDisappear { dismiss?.close() }
+    }
+
+    /// The row's open button, its Dismiss beside it, and a refusal under
+    /// both.
+    private func entry(_ item: InboxItem) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 2) {
+                if let dismiss, item.wire.dismissable {
+                    row(item)
+                        .accessibilityAction(named: "Dismiss") { dismiss.dismiss(item) }
+                    NeedsDismissButton(title: item.title) { dismiss.dismiss(item) }
+                } else {
+                    row(item)
+                }
+            }
+            if let refusal = dismiss?.refusal(for: item) {
+                Text(refusal)
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+            }
+        }
     }
 
     private func row(_ item: InboxItem) -> some View {
