@@ -9,6 +9,16 @@ import XCTest
 /// leaves the simulator.
 @MainActor
 final class BoardQueueScreenTests: XCTestCase {
+    private var spokenBefore: Bool?
+
+    override func setUp() async throws {
+        spokenBefore = SpokenScreen.set(true)
+        XCTAssertNotNil(spokenBefore, "the screen's labels cannot be read")
+    }
+
+    override func tearDown() async throws {
+        SpokenScreen.set(spokenBefore ?? false)
+    }
 
     private static let titles = [
         "Tidy the sample garden list", "Sort the pretend library shelf",

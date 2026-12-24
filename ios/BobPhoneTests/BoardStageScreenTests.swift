@@ -3,11 +3,44 @@ import UIKit
 import XCTest
 @testable import BobPhone
 
+/// SwiftUI draws its accessibility tree only when something on the phone asks
+/// for it, and on a new simulator (CI's, or `simulator-own`'s) nothing does,
+/// so a test that reads labels finds none. This is the switch the UI test
+/// runner itself throws; it is put back after each test.
+enum SpokenScreen {
+    private static func symbol(_ name: String) -> UnsafeMutableRawPointer? {
+        dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW).flatMap { dlsym($0, name) }
+    }
+
+    /// Sets the switch and answers what it was; nil when the phone has none.
+    @discardableResult
+    static func set(_ on: Bool) -> Bool? {
+        typealias Get = @convention(c) () -> Int32
+        typealias Set = @convention(c) (Int32) -> Void
+        guard let get = symbol("_AXSAutomationEnabled"),
+              let set = symbol("_AXSSetAutomationEnabled") else { return nil }
+        let before = unsafeBitCast(get, to: Get.self)() != 0
+        unsafeBitCast(set, to: Set.self)(on ? 1 : 0)
+        return before
+    }
+}
+
 /// The Board as drawn: it opens on Active with the waiting card on screen,
 /// and nothing is wider than the window. The client is never paired, so
 /// nothing leaves the simulator.
 @MainActor
 final class BoardStageScreenTests: XCTestCase {
+    private var spokenBefore: Bool?
+
+    override func setUp() async throws {
+        spokenBefore = SpokenScreen.set(true)
+        XCTAssertNotNil(spokenBefore, "the screen's labels cannot be read")
+    }
+
+    override func tearDown() async throws {
+        SpokenScreen.set(spokenBefore ?? false)
+    }
+
     private let sizes = [CGSize(width: 402, height: 874), CGSize(width: 375, height: 667)]
 
     static func card(_ n: Int, column: String, title: String = "") -> BoardCard {
@@ -123,7 +156,11 @@ final class BoardStageScreenTests: XCTestCase {
             defer { window.isHidden = true }
             var found: [(String, CGRect)] = []
             labels(window, into: &found)
-            for (label, frame) in found where label.hasPrefix("Sample card") {
+            let cards = found.filter {
+                $0.0.hasPrefix("Sample card") || $0.0.hasPrefix("The one that asks")
+            }
+            XCTAssertFalse(cards.isEmpty, "no card was read")
+            for (label, frame) in cards {
                 XCTAssertLessThanOrEqual(frame.maxX, size.width + 0.5, label)
                 XCTAssertGreaterThanOrEqual(frame.minX, -0.5, label)
             }
@@ -192,7 +229,9 @@ final class BoardStageScreenTests: XCTestCase {
         defer { window.isHidden = true }
         var found: [(String, CGRect)] = []
         labels(window, into: &found)
-        XCTAssertLessThan(found.filter { $0.0.hasPrefix("Sample card") }.count, 100)
+        let built = found.filter { $0.0.hasPrefix("Sample card") }.count
+        XCTAssertGreaterThan(built, 0)
+        XCTAssertLessThan(built, 100)
         let list = try XCTUnwrap(scrollView(window))
         for _ in 0..<6 {
             let section = list.numberOfSections - 1
