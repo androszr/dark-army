@@ -1601,13 +1601,13 @@ SHUNT_SCRIPT = Path(__file__).with_name("shunt_hook.py").read_text(encoding="utf
 
 
 # The Terminal launch helper, as the text of the file it is installed as
-# (`~/.dark-army/dark-army-launch`). Not a hook: a Terminal window runs it as
-# `exec "$HOME/.dark-army/dark-army-launch" <token>` (`terminal_app.py`,
-# `docs/terminal-launchers.md`). It reads the one-time spool the daemon wrote,
-# writes its own pid as the receipt and `execve`s the argv, so the receipt pid
-# is the agent's own pid. Standard library only and no newer syntax: it runs
-# under whatever `python3` the person's shell finds, from a folder with none of
-# our packages in it.
+# (`~/.dark-army/dark-army-launch`). Not a hook: a Terminal window runs it
+# with `terminal_app.TERMINAL_APP_COMMAND`, which clears `PY2APP_ENV_VARS`
+# first so this `python3` starts (`docs/terminal-launchers.md`). It reads the
+# one-time spool the daemon wrote, writes its own pid as the receipt and
+# `execve`s the argv, so the receipt pid is the agent's own pid. Standard
+# library only and no newer syntax: it runs under whatever `python3` the
+# person's shell finds, from a folder with none of our packages in it.
 LAUNCH_SCRIPT = textwrap.dedent('''\
     #!/usr/bin/env python3
     """dark-army-launch - the Terminal window's launch helper for Dark Army.

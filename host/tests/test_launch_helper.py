@@ -17,7 +17,7 @@ import sys
 
 import pytest
 
-from dark_army_daemon import origin, terminal_app
+from dark_army_daemon import origin, subprocess_env, terminal_app
 from dark_army_menubar import hooks
 
 TOKEN = "0123456789abcdef"
@@ -154,3 +154,61 @@ def test_a_missing_spool_and_a_loose_spool_are_refused(home, tmp_path):
     assert done.returncode == 2 and done.stdout == ""
     assert "private" in done.stderr
     assert not (home / ".dark-army" / "launch" / f"{TOKEN}.pid").exists()
+
+
+# --- a Terminal carrying Dark Army's own Python settings ---------------------
+
+#: What today's Terminal was handed before the fix (the 21 Dec 2026 failure).
+OLD_COMMAND = 'exec "$HOME/.dark-army/dark-army-launch" {token}'
+
+
+def _poisoned(home):
+    """The environment a Terminal has when Dark Army's own `osascript` was
+    what started it: every py2app name set, `PYTHONHOME` at a bundle that is
+    not there."""
+    tools = home / "bin"
+    tools.mkdir()
+    (tools / "python3").symlink_to(sys.executable)
+    empty = home / "empty"
+    empty.mkdir()
+    resources = home / "Dark Army.app" / "Contents" / "Resources"
+    env = {name: "1" for name in subprocess_env.PY2APP_ENV_VARS}
+    env.update({"HOME": str(home), "PATH": f"{tools}:/usr/bin:/bin",
+                "PYTHONHOME": str(resources), "PYTHONPATH": str(empty),
+                "PYTHONEXECUTABLE": str(home / "frozen-python"),
+                "RESOURCEPATH": str(resources)})
+    return env
+
+
+def _window(env, command):
+    """Run the line the way the Terminal window's shell does."""
+    return subprocess.run(["/bin/sh", "-c", command], env=env,
+                          capture_output=True, text=True, timeout=30)
+
+
+def _probe_spool(home):
+    probe = ("import json, os; "
+             "print(json.dumps([os.getpid(), sorted(os.environ)]))")
+    _spool(home, {"argv": [sys.executable, "-c", probe], "cwd": str(home),
+                  "env": {origin.ENV_VAR: origin.stamp("adhoc")}})
+
+
+def test_the_old_command_dies_under_the_poisoned_environment(home):
+    env = _poisoned(home)
+    _probe_spool(home)
+    done = _window(env, OLD_COMMAND.format(token=TOKEN))
+    assert done.returncode != 0
+    assert "Python path configuration" in done.stderr
+    assert not (home / ".dark-army" / "launch" / f"{TOKEN}.pid").exists()
+
+
+def test_the_terminal_command_starts_the_agent_under_the_poisoned_environment(home):
+    env = _poisoned(home)
+    _probe_spool(home)
+    done = _window(env, terminal_app.command_for(TOKEN))
+    assert done.returncode == 0, done.stderr
+    pid, names = json.loads(done.stdout)
+    receipt = home / ".dark-army" / "launch" / f"{TOKEN}.pid"
+    assert int(receipt.read_text()) == pid
+    assert not set(names) & set(subprocess_env.PY2APP_ENV_VARS)
+    assert origin.ENV_VAR in names
