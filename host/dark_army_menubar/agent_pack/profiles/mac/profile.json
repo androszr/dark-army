@@ -22,7 +22,6 @@
   "settings_allow": [
     "Bash(swift build:*)",
     "Bash(swift test:*)",
-    "Bash(plutil:*)",
     "Bash(codesign -d:*)"
   ],
   "one_time_steps": [

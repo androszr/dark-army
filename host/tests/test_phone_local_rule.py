@@ -101,7 +101,7 @@ def test_the_briefs_name_the_reuse_and_the_lock():
 def test_direct_simulator_commands_are_refused_in_this_project():
     deny = json.loads(_text(REPO / ".claude/settings.json"))["permissions"]["deny"]
     for row in ("Bash(xcodebuild test:*)", "Bash(xcodebuild test-without-building:*)",
-                "Bash(xcrun simctl shutdown:*)"):
+                "Bash(xcrun simctl shutdown:*)", "Bash(xcrun simctl create:*)"):
         assert row in deny, row
     # Builds and releases need the tool itself.
     assert "Bash(xcodebuild:*)" not in deny
