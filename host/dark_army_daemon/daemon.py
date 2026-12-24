@@ -3230,7 +3230,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # The readiness table, read off the cache and never measured here
         # (`docs/goal-readiness.md`); filtered to enrolled roots like the
         # checklist. Only a composed summary leaves: no address, no path
-        # beyond the root.
+        # beyond the root and the relative kit paths the pack row's
+        # kept-files note names.
         cached = getattr(self, "_readiness_by_root", None) or {}
         keyed = {dispatch.normalise_root(r) for r in enrolled_now}
         out["readiness"] = {
