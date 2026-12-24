@@ -128,7 +128,7 @@ paragraph as `3171734ffe6d`).
 > **second Dark Army-managed `PreToolUse` group**
 > (`SHUNT_COMMAND`, `SHUNT_MATCHER`; `_command_is_ours` knows both, so
 > the group is pruned and rewritten as Dark Army's beside the untouched notify
-> group). Armed only where the home-skipping walk from `cwd` finds
+> group). The size guard is armed only where the home-skipping walk from `cwd` finds
 > `.claude/skills/shunt/SKILL.md`, it denies a whole-file read over the
 > dial (`BOB_SHUNT_MIN_LINES`: the environment, then the project's
 > `.claude/settings.json` `env`, else 350); what passes is that
@@ -146,6 +146,46 @@ paragraph as `3171734ffe6d`).
 > per delegation to a ledger under `paths.SHUNT_LEDGER_DIR` (0700, never
 > content), folded into the card's work record.
 >
+> **The key check** (24 Dec 2026). The same script has a second job, run
+> first by `main()` (`key_refusal`, in its own `try`: an error there still
+> lets the size guard run). It is a **partial guard**: it reads the command's
+> text and is not a lock on the file. Protected: `key` in a `.dark-army` or
+> `.bob-companion` folder anywhere but directly under home, and `api-token`,
+> `relay.json`, `devices.json`, `grok-bot.json`, `grok-bot.secrets` and
+> `grok-bot-mcp-token` in Dark Army's own. **Refused:** a `Read` of one (a
+> link followed); a shell command whose argument or `<` source names an
+> existing one, spelled out or with a wildcard matched against that short
+> list (no folder is ever listed, a leading dot must be typed and letter case
+> is ignored), behind `cd` / `pushd` (a subshell's ends at `)`), `sh -c`,
+> `eval`, `gate.sh … --`, `$(…)`, backticks, brace lists and the usual
+> prefixes, `timeout` included; an inline `python` / `node` / `awk` program
+> spelling one; and a recursive search that would read a key folder:
+> `git grep --no-index` (or `--no-exclude-standard`); `rg` where the folder's
+> ignore file does not hold it back (`-u`, `--no-ignore`, `--no-ignore-vcs`,
+> a `.gitignore` that is not exactly `*`, or no `.git` at or above it) and,
+> from above the folder, only with hidden search (`--hidden`, `-.`, `-uu`);
+> and `grep -r` naming the folder, or where it is not Claude's
+> ignore-skipping function (through `command` or a path, a tool not named
+> `Bash`, a Codex call told by its `turn_id`, `--no-ignore-files`, or a
+> `.gitignore` that is not exactly `*`). A search passes when `--exclude-dir`
+> (or an exclusion glob or pathspec) names the folder, or its `--include` /
+> `-g` globs cannot match `key`. The Codex rule follows its published hook
+> fields and has not been tried live.
+> **Allowed:** commands that only name a file (`ls`, `stat`, `test`,
+> `rm`, `chmod`, `git status` and the like), a search pattern that spells a
+> key's path, a quoted message or heredoc body, and `api-token` alone inside
+> `$(…)` (the daemon probe's recipe). **Armed in every project and for
+> reviewers too**: neither the skill marker nor the exemption applies. It
+> **fails open**: a command it cannot parse, or a call with no `cwd` to place
+> a relative path, is allowed. **It cannot see** a name built from a
+> variable, a script file the agent wrote, a heredoc fed to an interpreter,
+> an archive of the whole project, a search of a parent folder holding
+> several projects or of Dark Army's own folder, or what an already-allowed
+> test or build runs. These also still print a key: a path built by a
+> substitution (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with
+> no key path spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an
+> unquoted heredoc.
+
 > **The `/buildidea` close-out script is installed the same way** —
 > `hooks.install_close_out_script()` copies `.claude/skills/buildidea/close-out.sh`
 > (bundle resource `dark-army-close-out.sh`, copied by `build.sh`) to

@@ -460,6 +460,30 @@ def ledger_record(provider, model, mode, files, lines, cost, seconds, ok, sid):
     }
 
 
+# --- protected key files ------------------------------------------------------
+# The same block in bulk_read.py and code_write.py (pinned equal). The rule is
+# the shell guard's: `key` in a project's key folder, or a secret in Dark
+# Army's own. A file is refused by name, never opened.
+KEY_DIR_NAMES = (".dark-army", ".bob-companion")
+STATE_SECRETS = ("api-token", "relay.json", "devices.json", "grok-bot.json",
+                 "grok-bot.secrets", "grok-bot-mcp-token")
+
+
+def _protected_file(path):
+    home = os.path.realpath(os.path.expanduser("~"))
+    for candidate in (os.path.abspath(path), os.path.realpath(path)):
+        parent, name = os.path.split(candidate)
+        above, folder = os.path.split(parent)
+        name = name.lower()     # the disk ignores letter case
+        if folder.lower() not in KEY_DIR_NAMES:
+            continue
+        at_home = os.path.realpath(above).lower() == home.lower()
+        if (name == "key" and not at_home) or (name in STATE_SECRETS and at_home):
+            return True
+    return False
+# --- end protected key files --------------------------------------------------
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="have the cheap helper write a new boilerplate file")
@@ -474,6 +498,10 @@ def main(argv=None):
     if not args.reference:
         print("code_write: --reference is required; name a file whose shape "
               "and style the new one must copy", file=sys.stderr)
+        return 2
+    if _protected_file(args.reference):
+        print("code_write: refused: %s is a protected key file" % args.reference,
+              file=sys.stderr)
         return 2
     try:
         with open(args.reference, "r", encoding="utf-8", errors="replace") as fh:

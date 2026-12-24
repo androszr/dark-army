@@ -173,11 +173,39 @@ after a confirmed press per project.
   row is the exact stdin form (the Mac profile runs none and has no `plutil`
   row). `Bash(grep:*)`, `Bash(awk:*)` and
   `Bash(plutil:*)` were dropped 23 Dec 2026 and leave a synced project on its
-  next launch resync by the owned-rows rule. **This does not close off the
-  protected files.** Measured on CLI 2.1.352 with fake files, `grep -r` inside a
-  project still prints a `Read`-denied key file unprompted; and pre-approved
-  pack script rows (`gate.sh`, the shunt helpers) can still read or run on any
-  path. **What the pack does not
+  next launch resync by the owned-rows rule.
+- **The protected files: a partial guard** (24 Dec 2026). The `Read` deny rows
+  do not stop a shell command: measured on CLI 2.1.352 with fake files, a
+  wildcard (`cat .dark-army/k*`), a real `grep` (`command grep -r`, `git grep
+  --no-index`, `rg --hidden --no-ignore`) and pre-approved pack script rows
+  printed a `Read`-denied key. A plain `grep -r` prints it only where the key
+  folder does not ignore itself. Three things narrow that. The shell guard
+  refuses such commands (`docs/hook-door-contract.md`, *The key check*). The
+  shunt helpers `bulk_read.py` and `code_write.py --reference` refuse a
+  protected file, by its real location, before opening anything (exit 2).
+  And the open `gate.sh:*` allow row is replaced by the three forms that run no
+  command their caller spells: `gate.sh chrome:*`, `gate.sh simulator-pick:*`
+  and `gate.sh gitnexus:*`; a synced project loses the old row on the next
+  resync by the owned-rows rule and keeps its own rows. In the mode that asks
+  about everything, `gate.sh run` now asks. **What stays open:**
+  - An agent can still reach a key by hiding its name: inside a script it
+    writes, in a variable, or by packing up the whole project folder.
+  - In automatic mode such a command brings up no question. In the tests, the
+    assistant's own automatic check let every made-up key through.
+  - Tests and builds that agents may already run without asking can run code
+    the agent wrote, and that code can read any file you can.
+  - The key still sits inside the project folder. Moving it out would keep it
+    away from every project-wide search, but an agent could still open it by
+    name in the new place.
+  - On the two other assistants the guard should work the same way, but that
+    has not been tried.
+  - A recursive search of a parent folder holding several projects, or of
+    Dark Army's own folder, is not refused.
+  - Some ordinary forms still print a key: a path built by a substitution
+    (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with no key path
+    spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an unquoted
+    heredoc.
+  **What the pack does not
   write:** no `hooks` key — the guard is machine-wide through
   `~/.claude/settings.json`, `~/.grok/hooks/` and `~/.codex/hooks.json`
   like every Dark Army hook, and arms itself per project on the skill file's
@@ -236,8 +264,10 @@ after a confirmed press per project.
   dispatch (*The phone's simulator tests*).
   Failing ids are read from pytest, XCTest, Jest/Vitest output or
   `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
-  under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row
-  (`Bash(bash .claude/skills/buildidea/gate.sh:*)`). The generic implementer,
+  under `.agents/skills/buildidea/`, and `settings.json` gains three owned allow
+  rows (`gate.sh chrome:*`, `gate.sh simulator-pick:*`, `gate.sh gitnexus:*`):
+  every other subcommand can run a command its caller spells, so it has no row.
+  The generic implementer,
   verifier and `references/implement.md` route every gate, every ledger row
   and the Phase 6.6 lane through it, as the local briefs do.
   `test_agent_pack_gate.py` runs each subcommand against a throwaway repo.
