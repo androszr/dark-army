@@ -512,3 +512,43 @@ def test_each_entry_runs_as_its_own_press():
 
     asyncio.run(go())
     assert seen == ["mac", "phone"]
+
+
+# --- taking one back ----------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_cancel_takes_a_waiting_entry_and_never_the_running_one():
+    typed, release = [], asyncio.Event()
+
+    async def run(entry):
+        await release.wait()
+        typed.append(entry.payload["text"])
+        return True, ""
+
+    lanes = Lanes(run)
+    first, second = [Entry(kind="reply", payload={"text": t})
+                     for t in ("one", "two")]
+    futures = [lanes.submit("k", e) for e in (first, second)]
+    await asyncio.sleep(0.01)
+    assert lanes.cancel(first.handle) == "typing"
+    assert lanes.cancel(second.handle) == "cancelled"
+    assert lanes.cancel(second.handle) == "gone"
+    assert lanes.cancel("nothing") == "gone"
+    release.set()
+    assert [await f for f in futures] == [
+        (True, ""), (False, steering.STEER_CANCELLED)]
+    assert typed == ["one"] and first.handle != second.handle
+
+
+@pytest.mark.asyncio
+async def test_mark_touched_marks_the_entry_the_worker_is_running():
+    async def run(entry):
+        if entry.payload["text"] == "one":
+            steering.mark_touched()
+        return True, ""
+
+    lanes = Lanes(run)
+    first, second = [Entry(kind="reply", payload={"text": t})
+                     for t in ("one", "two")]
+    await asyncio.gather(*[lanes.submit("k", e) for e in (first, second)])
+    assert (first.touched, second.touched) == (True, False)

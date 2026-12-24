@@ -1,28 +1,23 @@
-"""Source pins for the phone's APPROVAL section on the card screen.
+"""Source pins for the phone's plan approval on the card screen.
 
-Approval got a section of its own under the plan: a rule, an `APPROVAL`
-heading, one status sentence — not yet approved / approved on a date / plan
-changed since approval — and, where a press is still wanted, a full-width
-button at touch measure. Nothing in this repo builds or runs the iPhone app
-(`swift build` covers `panel/` alone), so these read the Swift as text: the
-section sits after the plan's fold, the three sentences are exact literals,
-every ink is a `Theme` token, the section is gated on the Mac's version
-marker, the button keeps its 44pt floor, the heading is a landmark, and the
-old `approveRow` is gone.
+The approval's one status sentence stands above the plan's text on the Plan
+tab — not approved yet / approved on a date / changed since approval — and,
+where a press is still wanted, the button is in the card's one bar, which the
+shared controls keep at touch measure. These read the Swift as text: the
+sentences are exact literals, every ink is the new look's, the approval is
+gated on the Mac's version marker and the status rule is the panel's.
 """
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE_DIR = ROOT / "ios" / "BobPhone"
 PHONE_VIEW = PHONE_DIR / "CardDetailView.swift"
+PLAN_BODY = PHONE_DIR / "CardPlanBody.swift"
+BAR = PHONE_DIR / "CardBarRule.swift"
 
 SYSTEM_COLOURS = (".orange", ".secondary", ".primary", ".red", ".green",
                   ".gray", ".white", ".black", ".blue", ".yellow", "Color(")
-TOKENS = ("Theme.amber", "Theme.phosphor", "Theme.dim", "Theme.faint",
-          "Theme.hair")
-MOTION_OR_MEASURE = (".animation(", "withAnimation", ".rotationEffect",
-                     "GeometryReader", "UIScreen", ".lineLimit(",
-                     ".dynamicTypeSize(")
+INKS = ("Look.muted", "Look.accent", "Look.warning")
 
 
 def _read(path: Path) -> str:
@@ -30,118 +25,60 @@ def _read(path: Path) -> str:
     return path.read_text()
 
 
-def _member(text: str, head: str) -> str:
-    """The body of one member: from `head` to the next line at the same
-    indent that opens another member (or the type's closing brace)."""
-    lines = text.split("\n")
-    start = next(i for i, line in enumerate(lines) if head in line)
-    indent = len(lines[start]) - len(lines[start].lstrip())
-    for j in range(start + 1, len(lines)):
-        line = lines[j]
-        if not line.strip():
-            continue
-        this = len(line) - len(line.lstrip())
-        if this < indent or (this == indent and not line.lstrip().startswith(
-                (".", "}", "//", "///"))):
-            return "\n".join(lines[start:j])
-    return "\n".join(lines[start:])
+def _block(text: str, head: str) -> str:
+    """From `head` to the line that closes it at its own indent."""
+    start = text.index(head)
+    line = text.rfind("\n", 0, start) + 1
+    indent = text[line:start]
+    indent = indent[:len(indent) - len(indent.lstrip())]
+    return text[start:text.index(f"\n{indent}}}", start)]
 
 
-def _enum_block(text: str) -> str:
-    """The lines from `private enum PlanApprovalStatus {` to the first
-    following line that is exactly `}` — exactly one such block."""
-    lines = text.split("\n")
-    head = "private enum PlanApprovalStatus {"
-    starts = [i for i, line in enumerate(lines) if line == head]
-    assert len(starts) == 1, f"expected one `{head}`, found {len(starts)}"
-    start = starts[0]
-    end = next(i for i in range(start + 1, len(lines)) if lines[i] == "}")
-    return "\n".join(lines[start:end + 1])
+def _enum() -> str:
+    return _block(_read(PLAN_BODY), "enum PlanApprovalStatus {")
 
 
-def _section(text: str) -> str:
-    return _member(text, "private func approvalSection")
-
-
-def _no_system_colour(block: str) -> None:
-    for needle in SYSTEM_COLOURS:
-        assert needle not in block, f"system colour {needle!r} in the section"
-
-
-def test_the_section_sits_after_the_fold():
-    src = _read(PHONE_VIEW)
-    plan = _member(src, "private var planSection")
-    assert "approvalSection(plan)" in plan
-    assert plan.index('"TECHNICAL DETAIL"') < plan.index("approvalSection(plan)")
-    assert '"APPROVAL"' in _section(src)
+def test_the_sentence_stands_above_the_plan():
+    tab = _block(_read(PHONE_VIEW), "private var planTab: some View {")
+    assert tab.index("Text(status.sentence)") < tab.index("CardPlanBody(")
+    assert ".accessibilityHint(status.hint)" in tab
 
 
 def test_the_three_sentences_are_literals():
-    src = _read(PHONE_VIEW)
-    for words in ('"not yet approved"', '"plan changed since approval"',
-                  '"approved on "'):
-        assert src.count(words) == 1, words
+    enum = _enum()
+    for words in ('"Not approved yet"', '"Changed since you approved it"',
+                  '"Approved on "'):
+        assert enum.count(words) == 1, words
 
 
-def test_no_system_colour_in_the_section():
-    src = _read(PHONE_VIEW)
-    section, enum = _section(src), _enum_block(src)
-    _no_system_colour(section)
-    _no_system_colour(enum)
-    both = section + enum
-    for token in TOKENS:
-        assert token in both, token
+def test_no_system_colour_in_the_status():
+    enum = _enum()
+    for needle in SYSTEM_COLOURS:
+        assert needle not in enum, needle
+    for ink in INKS:
+        assert ink in enum, ink
 
 
-def test_a_doctored_section_would_fail():
-    import pytest
-    enum = _enum_block(_read(PHONE_VIEW))
-    assert "Theme.amber" in enum
-    with pytest.raises(AssertionError):
-        _no_system_colour(enum.replace("Theme.amber", ".orange"))
-
-
-def test_the_section_is_gated_on_the_version_marker():
-    section = _section(_read(PHONE_VIEW))
-    assert "board.planApprovalSupported" in section
-    assert "!plan.digest.isEmpty" in section
+def test_the_approval_is_gated_on_the_version_marker():
+    open_ = _block(_read(PHONE_VIEW), "var approvalOpen: Bool {")
+    assert "board.planApprovalSupported" in open_
+    assert "!plan.digest.isEmpty" in open_
+    assert "offersButton" in open_
+    tab = _block(_read(PHONE_VIEW), "private var planTab: some View {")
+    assert "board.planApprovalSupported && !plan.digest.isEmpty" in tab
 
 
 def test_the_status_rule_is_the_panels():
-    enum = _enum_block(_read(PHONE_VIEW))
+    enum = _enum()
     assert "approved.isEmpty" in enum
     assert "approved == digest" in enum
     # `0` is "never stamped", never the first second of 1970.
     assert "approvedAt > 0" in enum
 
 
-def test_the_button_meets_the_touch_target():
-    src = _read(PHONE_VIEW)
-    assert "touchFloor: CGFloat = 44" in _enum_block(src)
-    section = _section(src)
-    assert "minHeight:" in section
-    assert "maxWidth: .infinity" in section
-    assert "PlanApprovalStatus.touchFloor" in section
-
-
-def test_the_heading_is_a_landmark_and_the_words_are_spoken():
-    section = _section(_read(PHONE_VIEW))
-    assert ".accessibilityAddTraits(.isHeader)" in section
-    assert section.count(".accessibilityHidden") == 0
-    assert ".accessibilityLabel(" in section
-    assert ".accessibilityHint(" in section
-
-
-def test_nothing_moves_or_measures():
-    src = _read(PHONE_VIEW)
-    for block in (_section(src), _enum_block(src)):
-        for needle in MOTION_OR_MEASURE:
-            assert needle not in block, needle
-
-
-def test_the_old_row_is_gone():
-    assert _read(PHONE_VIEW).count("approveRow") == 0
-
-
-def test_no_new_swift_file_named_for_the_feature():
-    assert not list(PHONE_DIR.glob("PlanApproval*.swift"))
+def test_the_button_is_the_bars_on_the_plan_tab():
+    assert "if i.onPlanTab && i.approvalOpen { return .approve }" in _read(BAR)
+    assert "i.approvalOpen = approvalOpen" in _read(PHONE_VIEW)
+    # The shared controls keep every bar button at touch measure.
+    controls = _read(PHONE_DIR / "LookControls.swift")
+    assert "Look.Size.main" in controls

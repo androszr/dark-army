@@ -7,6 +7,7 @@ import pytest
 
 from tests.test_detail_tabs import _block, _code
 from tests import swift_build
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -24,10 +25,12 @@ import Foundation
 let kind = PhoneSheetKind(rawValue: CommandLine.arguments[1])!
 let accessibility = CommandLine.arguments[2] == "true"
 let column: String? = CommandLine.arguments[3] == "-" ? nil : CommandLine.arguments[3]
-let expected: SheetDetent = accessibility || !PhoneSheetKind.answers(kind, column: column) ? .large : .medium
+let half = !accessibility && PhoneSheetKind.answers(kind, column: column)
+// A card opens at full height; one in progress can still be dragged to half.
+let expected: SheetDetent = half && kind != .card ? .medium : .large
 precondition(PhoneSheetKind.initialDetent(kind, column: column, accessibility: accessibility) == expected)
 precondition(PhoneSheetKind.detents(kind, column: column, accessibility: accessibility) ==
-             (expected == .medium ? [.medium, .large] : [.large]))
+             (half ? [.medium, .large] : [.large]))
 precondition(PhoneSheetKind.answers(.card, column: "in_progress"))
 precondition(!PhoneSheetKind.answers(.card, column: "backlog"))
 precondition(!PhoneSheetKind.answers(.catchUp, column: "in_progress"))
@@ -182,7 +185,7 @@ def test_terminal_return_does_not_reinitialize_the_sheet_height():
 
 def test_keyed_views_bind_to_their_retained_entry_instead_of_resaving_on_departure():
     host = _code((PHONE / "PhoneSheetHost.swift").read_text())
-    card = _code((PHONE / "CardDetailView.swift").read_text())
+    card = _code(card_screen.source())
     answer = _code((PHONE / "AnswerBox.swift").read_text())
     agent = _code((PHONE / "AgentDetailView.swift").read_text())
     decision = _code((PHONE / "CatchUpView.swift").read_text())
@@ -253,36 +256,20 @@ def test_the_agent_screens_card_row_says_it_is_a_link():
 CARD_VIEW_IN_PROGRESS_LITERALS = 6
 
 
-def test_an_in_progress_card_leads_with_the_band():
-    """`plans/2026-09-25-phone-in-progress-card-half-height.md`: an In
-    progress card opens at half height, so its identity lead moves under the
-    pinned sections; the order reads the column through the table's own rule."""
+def test_every_card_leads_with_its_state_over_one_bar():
+    """A card opens on who it is and what is happening, whatever its column,
+    with the one bar pinned at the bottom under no condition. The sheet's
+    half height stays for a card in progress."""
     src = _code((PHONE / "CardDetailView.swift").read_text())
-    body = _block(src, "var body: some View {")
-    assert body.index("if !statusFirst {") < body.index("statusPanel")
-    assert body.index("statusPanel") < body.index("if statusFirst {")
-    assert body.index("if statusFirst {") < body.index("tabBar")
-    panel = _block(src, "private var statusPanel: some View {")
-    assert "ForEach(CardSections.summaryHead, id: \\.self) { s in" in panel
-    assert "if s == .status, showsDoneClose {" in panel
-    assert body.count("identityLead") == 2
-    lead = _block(src, "private var identityLead: some View {")
-    for needle in ("sheetFace", "card.title", "fullSummary", "metaLine",
-                   "assistantPicker", "assistantRecord"):
-        assert needle in lead, needle
-        assert needle not in body, needle
-    assert "PhoneSheet.answers(.card, card.column)" in _block(
-        src, "private var statusFirst: Bool {")
+    summary = _block(src, "private func summaryTab(_ now: CardStateReading) -> some View {")
+    assert summary.index("CardStatePanel(now)") < summary.index("checkBlock")
+    assert summary.index("checkBlock") < summary.index("rows(now)")
+    page = _block(src, "private var cardPage: some View {")
+    assert page.index("CardIdentityRow(") < page.index("tabs(now)")
+    assert summary.index("CardStatePanel(now)") < summary.index("tabs(now)")
+    assert "LookActionBar(state: barState)" in src
     raw = (PHONE / "CardDetailView.swift").read_text()
     assert raw.count('"in_progress"') == CARD_VIEW_IN_PROGRESS_LITERALS
-    # The anchor is the last pinned section; if an order ever dropped it the
-    # lead would vanish on that stage.
-    order = _block(src, "static func order(for stage: Stage) -> [Section] {")
-    returns = [line for line in order.splitlines() if "return [" in line]
-    assert len(returns) == 6
-    for line in returns:
-        assert ".queue, .dependencies," in line, line
-    assert "static let pinned: Set<Section> = [.status, .decision, .verbs, .queue, .dependencies]" in src
     host = _code((PHONE / "PhoneSheetHost.swift").read_text())
     assert host.count("cardColumn") >= 2
     rules = (PHONE / "PhoneSheet.swift").read_text()

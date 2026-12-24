@@ -112,7 +112,7 @@ def test_the_read_never_spends_a_lease_or_grows_an_action_tuple():
 
 
 def test_the_card_screen_draws_the_section():
-    assert "PhoneWorkRecordSection(client: client, card: card)" in _read(CARD)
+    assert "PhoneWorkRecordSection(client: client, card: card, showsFiles: !branchRead)" in _read(CARD)
 
 
 def test_the_background_run_and_the_widget_never_fetch_it():

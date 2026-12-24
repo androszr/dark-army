@@ -52,6 +52,7 @@ from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.protocol import hook_payload_to_daemon_message
 
 from pathlib import Path
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -593,6 +594,14 @@ def _says_it_was_pressed(name: str, text: str) -> bool:
 def test_every_acting_button_says_it_was_pressed(name):
     """The standing floor: the next button somebody adds cannot quietly go
     back to saying nothing."""
+    if name == "CardDetailView.swift":
+        # The card's one bar says it: the queue's own word, or Undo while a
+        # press is held; the Edit page says SENDING… by its Save.
+        source = card_screen.source()
+        assert "i.mark = client.queueMark(for: card.id)" in source
+        assert "return .holding(words:" in source
+        assert "SENDING…" in source and ".disabled(sending)" in source
+        return
     assert _says_it_was_pressed(name, _read(PHONE / name)), (
         f"{name} draws an acting control with no sending word or no dim")
 

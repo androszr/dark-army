@@ -105,6 +105,17 @@ enum LookType: CaseIterable {
     func font(_ weight: Font.Weight? = nil) -> Font {
         Theme.prose(size, weight: weight ?? self.weight, as: style)
     }
+
+    /// The same font at the view's own text size, which a test or a preview
+    /// may set; in the app it is the device's, and the ratio is one.
+    func font(_ weight: Font.Weight?, at textSize: DynamicTypeSize) -> Font {
+        let metrics = UIFontMetrics(forTextStyle: style)
+        let traits = UITraitCollection(
+            preferredContentSizeCategory: UIContentSizeCategory(textSize))
+        let ratio = metrics.scaledValue(for: size, compatibleWith: traits)
+            / metrics.scaledValue(for: size)
+        return Theme.prose(size * ratio, weight: weight ?? self.weight, as: style)
+    }
 }
 
 /// Reads the text size so the font is built again when the person changes it.
@@ -114,8 +125,7 @@ private struct LookFontModifier: ViewModifier {
     let weight: Font.Weight?
 
     func body(content: Content) -> some View {
-        _ = dynamicTypeSize
-        return content.font(role.font(weight))
+        content.font(role.font(weight, at: dynamicTypeSize))
     }
 }
 

@@ -98,9 +98,6 @@ PHONE_EVENTS: dict = {
         "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
         "prepared": bool, "duration_seconds": (0, 3600)},
     "phone_refreshed": {"screen": _SCREENS},
-    # Undo stopped a held press before it left the phone.
-    "phone_undo_pressed": {"action": frozenset({"allow", "deny", "answer",
-                                                "dismiss"})},
     "phone_retry_pressed": {"screen": _SCREENS,
                             "refusal": frozenset(REFUSAL_CODES)},
     "phone_connection_lost": {"door": _DOORS},
@@ -110,6 +107,26 @@ PHONE_EVENTS: dict = {
     "phone_request_failed": {"kind": frozenset(REQUEST_KINDS), "door": _DOORS,
                              "reason": _REASONS,
                              "refusal": frozenset(REFUSAL_CODES)},
+    "phone_card_verb_pressed": {
+        "verb": frozenset({"start", "startHere", "refine", "approve", "approveStart",
+                       "done", "reviewMerge", "merge", "fix", "passed",
+                       "failed", "markChecked", "markRead", "promote", "answer",
+                       "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
+                       "startChanged", "remove"}),
+        "from": frozenset({"bar", "menu", "refused", "plan_page"}),
+        "state": frozenset({"idea", "planning", "planned", "nothingToDo", "waitsForCard",
+                       "inLine", "starting", "building", "checking", "unattended",
+                       "needsAnswer", "check", "stopped", "ready", "reviewing",
+                       "merging", "mergeStopped", "fixing", "merged", "live",
+                       "reportReady", "notStarted", "done"})},
+    # Undo stopped a held press before it left the phone: the lists' four
+    # words, and a card's own verbs.
+    "phone_undo_pressed": {
+        "action": frozenset({"allow", "deny", "dismiss", "start", "startHere", "refine", "approve", "approveStart",
+                       "done", "reviewMerge", "merge", "fix", "passed",
+                       "failed", "markChecked", "markRead", "promote", "answer",
+                       "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
+                       "startChanged", "remove", "other"})},
     "phone_save_merged": {
         "outcome": frozenset({"merged", "collided", "refused_again"})},
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),
