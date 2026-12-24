@@ -18,7 +18,7 @@ code, so its arm-then-confirm verbs still take two presses.
 
 Deploys (push, tag, release, TestFlight upload through the Deploy press;
 rebuild, install and restart through Rebuild & restart) and the Settings
-rows on the Security and Devices pages also need `persons_word`: the
+rows on the Security, Devices and Advanced pages also need `persons_word`: the
 person's words, quoted, that asked for exactly that. It is written to the
 diary beside the act, never sent anywhere. One press has a second way:
 `rebuild` with `standing_decision: true` is the Chief Agent's own decision,

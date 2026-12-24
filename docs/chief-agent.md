@@ -483,6 +483,21 @@ broker. Measured as `handoff_action_used` (`action`, `outcome`
 `done` / `refused` / `not_held`, `via` `handed` / `turn` / `milestone` /
 `direct` / `live` / `none`).
 
+*A setting the person asked for* (24 Dec 2026, the person's word): asked to
+change one, the Chief Agent does not send them to Settings. He delegates with
+`dark_army_delegate` (`target: "mission"`, `cards: []`), naming the row id
+from `GET /api/settings-list`, on or off for a switch, and the person's words
+quoted. The Lead presses it with `dark_army_handoff_action`, action
+`setting`, reads the list again and reports the value it then shows; if that
+is still the old one, the answer is that it did not change. Only on the
+person's word, never on his own idea. The press does not check where the
+person's words were typed, so a change asked for from a paired phone is handed
+on the same way. No guard changed: the Security,
+Devices and Advanced pages and Restart and Quit still need `persons_word`, and
+the desk key and the switch for his Rebuild & restart are still refused. A row
+the list does not hold (a long list is cut short) cannot be pressed, and he
+says where it sits.
+
 **A build Bob hands down goes through a card** (21 Dec 2026, the person's
 word, corrected the same day). When Bob hands a change down to be built —
 "implement it directly from here" included — the Lead Agents tab only
