@@ -26,6 +26,8 @@ from unittest import mock
 
 import pytest
 
+from tests import waits
+
 from dark_army_menubar import shunt_hook
 from dark_army_menubar.hooks import (SHUNT_MATCHER, SHUNT_REVIEWER_SUFFIXES,
                                          SHUNT_SCRIPT)
@@ -345,11 +347,12 @@ def test_a_deny_that_cannot_reach_stdout_is_a_silent_allow(project, how):
                                         stdout=write_end, stderr=subprocess.PIPE,
                                         env=environment)
                 os.close(write_end)
-                _, stderr = proc.communicate(payload, timeout=30.0)
+                _, stderr = proc.communicate(payload, timeout=waits.PROCESS_WAIT_S)
                 code = proc.returncode
             else:
                 done = subprocess.run(f"{python} {path} >&-", shell=True, input=payload,
-                                      stderr=subprocess.PIPE, env=environment, timeout=30.0)
+                                      stderr=subprocess.PIPE, env=environment,
+                                      timeout=waits.PROCESS_WAIT_S)
                 code, stderr = done.returncode, done.stderr
             assert (code, stderr) == (0, b""), (python, how, code, stderr)
     finally:
