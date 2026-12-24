@@ -767,3 +767,233 @@ def test_the_record_is_trimmed_to_the_newest(lock):
     lines = path.read_text().splitlines()
     assert len(lines) == 2000
     assert json.loads(lines[-1])["code"] == 0 and json.loads(lines[0])["n"] == 1002
+
+
+# --- the merge check's place: `--front` -------------------------------------------
+
+#: The tool card folders run: tickets, no `--front`.
+TICKETED_TOOL = REPO / "host/tests/fixtures/suite_lock/suite_lock_2026_12_23.py"
+
+
+def _was_front(lock: Path) -> None:
+    """The last run to hold the lock was a front run."""
+    lock.write_text(json.dumps({"pid": 1, "label": "merge", "since": 1, "front": True}) + "\n")
+
+
+def _ticket_of(lock: Path, proc: subprocess.Popen) -> str:
+    """The name of `proc`'s ticket ("" while it has none)."""
+    for name in _tickets(lock):
+        if name.endswith("-%d" % proc.pid):
+            return name
+    return ""
+
+
+def _join(lock: Path, marks: Path, name: str, *flags: str, tool: Path = TOOL,
+          seconds: float = 0.2) -> subprocess.Popen:
+    proc = _either(tool, "--label", name, *flags, "--", *_mark(marks, name, seconds))
+    _until(lambda: _ticket_of(lock, proc) or proc.poll() is not None)
+    return proc
+
+
+def _finish(*procs) -> list:
+    return [p.communicate(timeout=60) for p in procs]
+
+
+def test_front_goes_before_three_waiting_builders(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    try:
+        builders = [_join(lock, marks, "b%d" % i) for i in range(3)]
+        front = _join(lock, marks, "f0", "--front")
+        assert _ticket_of(lock, front).startswith("00-front-")
+    finally:
+        held.close()
+    _finish(front, *builders)
+    assert _started(marks) == ["f0", "b0", "b1", "b2"]
+    _no_overlap(marks)
+
+
+def test_front_waits_for_the_run_in_progress_which_ends_with_its_own_code(lock, tmp_path):
+    marks = tmp_path / "marks"
+    holder = _wrapper("--label", "busy", "--", sys.executable, "-c",
+                      "import time, sys; time.sleep(2.5); sys.exit(5)")
+    _until(lambda: lock.exists() and lock.read_text().strip())
+    front = _join(lock, marks, "f0", "--front")
+    time.sleep(1.2)
+    assert holder.poll() is None and _started(marks) == []
+    _finish(holder, front)
+    assert holder.returncode == 5 and front.returncode == 0
+    assert _started(marks) == ["f0"]
+
+
+def test_front_two_keep_their_order(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    try:
+        builder = _join(lock, marks, "b0")
+        first = _join(lock, marks, "f0", "--front")
+        second = _join(lock, marks, "f1", "--front")
+    finally:
+        held.close()
+    _finish(builder, first, second)
+    assert _started(marks) == ["f0", "b0", "f1"]
+    _no_overlap(marks)
+
+
+@pytest.mark.parametrize("builders_tool", [TOOL, TICKETED_TOOL], ids=["new", "ticketed"])
+def test_front_steady_stream_takes_turns_with_the_builders(lock, tmp_path, builders_tool):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    fronts, builders = [], []
+    try:
+        builders = [_join(lock, marks, "b%d" % i, tool=builders_tool, seconds=1.5)
+                    for i in range(3)]
+        fronts = [_join(lock, marks, "f0", "--front", seconds=1.5)]
+    finally:
+        held.close()
+    # Each front run is replaced the moment it begins, until three builders ran.
+    while not all(b.poll() is not None for b in builders):
+        latest = "f%d" % (len(fronts) - 1)
+        if latest in _started(marks):
+            assert len(fronts) < 8, _started(marks)
+            fronts.append(_join(lock, marks, "f%d" % len(fronts), "--front", seconds=1.5))
+        time.sleep(0.05)
+    _finish(*builders, *fronts)
+    order = _started(marks)
+    assert order[:6] == ["f0", "b0", "f1", "b1", "f2", "b2"], order
+    _no_overlap(marks)
+
+
+def test_front_after_front_goes_straight_in_with_nobody_waiting(lock):
+    _was_front(lock)
+    done = _run("--front", "--timeout", "10", "--", sys.executable, "-c", "pass")
+    assert done.returncode == 0 and "waiting" not in done.stderr
+    assert json.loads(lock.read_text())["front"] is True
+
+
+def test_front_does_not_wait_for_a_dead_builder(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    _was_front(lock)
+    try:
+        builder = _join(lock, marks, "b0")
+        front = _join(lock, marks, "f0", "--front")
+        _until(lambda: _ticket_of(lock, front).startswith(_ticket_of(lock, builder) + "-front-"))
+        builder.send_signal(signal.SIGKILL)
+        builder.wait(timeout=10)
+    finally:
+        held.close()
+    _finish(front)
+    assert front.returncode == 0 and _started(marks) == ["f0"]
+    assert _tickets(lock) == []
+
+
+def test_front_does_not_wait_for_a_suspended_builder(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    _was_front(lock)
+    builder = None
+    try:
+        builder = _join(lock, marks, "b0")
+        name = _ticket_of(lock, builder)
+        builder.send_signal(signal.SIGSTOP)
+        old = time.time() - 120
+        os.utime(_queue(lock) / name, (old, old))
+        front = _join(lock, marks, "f0", "--front")
+        held.close()
+        _finish(front)
+        assert _started(marks) == ["f0"] and name in _tickets(lock)
+        builder.send_signal(signal.SIGCONT)
+        _finish(builder)
+    finally:
+        held.close()
+        if builder is not None and builder.poll() is None:
+            builder.send_signal(signal.SIGCONT)
+            builder.kill()
+    assert _started(marks) == ["f0", "b0"]
+
+
+def test_front_a_deleted_ticket_comes_back_at_its_place(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    _was_front(lock)
+    try:
+        builder = _join(lock, marks, "b0")
+        front = _join(lock, marks, "f0", "--front")
+        behind = _ticket_of(lock, builder) + "-front-"
+        _until(lambda: _ticket_of(lock, front).startswith(behind))
+        name = _ticket_of(lock, front)
+        os.unlink(_queue(lock) / name)
+        _until(lambda: name in _tickets(lock))
+    finally:
+        held.close()
+    _finish(builder, front)
+    assert _started(marks) == ["b0", "f0"]
+
+
+def test_front_with_no_queue_folder_falls_back(lock):
+    _queue(lock).write_text("")
+    done = _run("--front", "--", sys.executable, "-c", "print('ran')")
+    assert done.returncode == 0 and "ran" in done.stdout
+    assert "no queue folder" in done.stderr
+
+
+def test_front_checks_again_under_the_lock_and_gives_it_back(lock, monkeypatch):
+    """The holder line can change between the look and the lock: a very short
+    front run ended in the gap. The waiter reads it again and steps back."""
+    tool = _load()
+    _queue(lock).mkdir()
+    builder = _queue(lock) / ("%020d-%d" % (1, os.getpid()))
+    handle = open(builder, "w")
+    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    reads = []
+
+    def holder(fd):
+        reads.append(1)
+        # Unknown while joining and looking; front once the lock is taken.
+        return {} if len(reads) <= 2 else {"front": True}
+
+    monkeypatch.setattr(tool, "holder", holder)
+    fd = os.open(str(lock), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        assert tool.acquire(fd, lock, 1.5, "merge", front=True) is None
+        other = os.open(str(lock), os.O_RDWR)
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(other)
+    finally:
+        os.close(fd)
+        handle.close()
+    assert len(reads) >= 3
+
+
+def test_front_is_off_without_the_flag(lock, tmp_path):
+    marks = tmp_path / "marks"
+    held = _hold(lock)
+    try:
+        builder = _join(lock, marks, "b0")
+        assert re.match(r"^\d{20}-\d+$", _ticket_of(lock, builder))
+    finally:
+        held.close()
+    _finish(builder)
+    assert "front" not in _rows(lock)[-1]
+    assert "front" not in json.loads(lock.read_text())
+
+
+def test_front_rows_that_ran_and_gave_up_carry_the_key(lock):
+    held = _hold(lock)
+    try:
+        assert _run("--front", "--timeout", "1", "--", "true").returncode == 75
+    finally:
+        held.close()
+    assert _run("--front", "--", "true").returncode == 0
+    gave_up, own = _rows(lock)
+    assert gave_up["ended"] == "gave_up" and gave_up["front"] is True
+    assert own["ended"] == "own" and own["front"] is True
+
+
+def test_front_always_says_when_its_turn_began(lock):
+    done = _run("--front", "--label", "merge", "--", "true")
+    assert done.returncode == 0
+    assert "suite lock: acquired (merge) after 0m 0s" in done.stderr

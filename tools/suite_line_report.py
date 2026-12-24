@@ -3,6 +3,7 @@
 
     python3 tools/suite_line_report.py [--since ISO] [--builds 10]
         [--root PATH] [--record FILE] [--board FILE]
+    python3 tools/suite_line_report.py --merges 10 --since ISO [--record FILE]
 
 Reads the line's record (`suite-runs.jsonl`, written by `tools/suite_lock.py`)
 and, read-only, the board's finished cards of one project. Prints one line a
@@ -13,6 +14,11 @@ printed.
 A build's wait is the time covered by the waits of the rows from its card
 folder between its start and its finish. A build with no rows (an older folder)
 is listed as `no record` and not counted.
+
+With `--merges N` it reads the record alone and reports the first N merges
+since `--since` (the `front` rows `tools/landing_check.py` leaves, one merge a
+card folder while the next run starts within 120 s of the last one's end):
+`merges: MET` (exit 0), `NOT MET` (1) or `TOO FEW` (2).
 
 Stdlib only and Python 3.9-compatible.
 """
@@ -37,6 +43,10 @@ MAX_MEDIAN_BUILD_MIN = 80.0
 MAX_ENDED_HOLD_MIN = 16.0
 ENDED = ("stuck", "over_time", "memory")
 VERDICTS = ("MET", "NOT MET", "TOO FEW")
+MAX_MEDIAN_MERGE_WAIT_MIN = 5.0
+#: A front run this long after the last one's end, in the same folder, is
+#: the same merge's next suite.
+SAME_MERGE_GAP_S = 120.0
 
 
 def default_record() -> Path:
@@ -122,11 +132,78 @@ def covered(spans: List[Tuple[float, float]]) -> float:
     return total
 
 
+def _end(row: dict) -> float:
+    return row["at"] + _number(row.get("wait_s")) + _number(row.get("held_s"))
+
+
+def _folder(row: dict) -> str:
+    """The card folder a row ran in, or its cwd where it names none."""
+    cwd = str(row.get("cwd") or "")
+    found = re.match(r"^(.*?%s\.worktrees%scard-[^%s]+)" % ((re.escape(os.sep),) * 3), cwd)
+    return found.group(1) if found else cwd
+
+
+def merges_of(rows: List[dict], since: float) -> List[List[dict]]:
+    """The front rows from `since`, grouped one list a merge, oldest first."""
+    found: List[List[dict]] = []
+    last: dict = {}
+    front = [r for r in rows if r.get("front") is True and r["at"] >= since]
+    for row in sorted(front, key=lambda r: r["at"]):
+        group = last.get(_folder(row))
+        if group is not None and row["at"] - _end(group[-1]) <= SAME_MERGE_GAP_S:
+            group.append(row)
+        else:
+            group = [row]
+            last[_folder(row)] = group
+            found.append(group)
+    return found
+
+
+def report_merges(rows: List[dict], since: float, wanted: int) -> int:
+    merges = merges_of(rows, since)[:wanted]
+    waits = []
+    gave_up = 0
+    for group in merges:
+        waits.append(sum(_number(r.get("wait_s")) for r in group) / 60.0)
+        gave_up += any(r.get("ended") == "gave_up" for r in group)
+        print("%s  %s  wait %.1f min  %d runs"
+              % (os.path.basename(_folder(group[0])),
+                 datetime.fromtimestamp(group[0]["at"]).strftime("%d %b %H:%M"),
+                 waits[-1], len(group)))
+    until = max((_end(r) for g in merges for r in g), default=since)
+    ran = [r for r in rows if r.get("front") is not True
+           and r.get("ended") not in ("gave_up", "left")]
+    before = [_number(r.get("wait_s")) / 60.0 for r in ran if r["at"] < since]
+    after = [r for r in ran if since <= r["at"] <= until]
+
+    print("merges counted: %d of %d  gave up: %d" % (len(merges), wanted, gave_up))
+    if waits:
+        print("median wait: %.1f min" % statistics.median(waits))
+    enough = len(merges) >= wanted and before and after
+    if before and after:
+        was = statistics.median(before)
+        now = statistics.median(_number(r.get("wait_s")) / 60.0 for r in after)
+        run = statistics.median(_number(r.get("held_s")) / 60.0 for r in after)
+        print("builders' median wait: %.1f min before, %.1f min since (one run: %.1f min)"
+              % (was, now, run))
+    if not enough:
+        verdict = "TOO FEW"
+    elif (statistics.median(waits) <= MAX_MEDIAN_MERGE_WAIT_MIN and not gave_up
+          and now - was <= run + 1e-9):
+        verdict = "MET"
+    else:
+        verdict = "NOT MET"
+    print("merges: %s" % verdict)
+    return VERDICTS.index(verdict)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="suite_line_report.py",
                                      description="What the test line cost the latest builds.")
     parser.add_argument("--since", default="", help="ISO time; builds started from then on")
     parser.add_argument("--builds", type=int, default=10)
+    parser.add_argument("--merges", type=int, default=None,
+                        help="report the first N merges since --since instead")
     parser.add_argument("--root", type=Path, default=None, help="the project's folder")
     parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--board", type=Path, default=None)
@@ -135,8 +212,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         since = datetime.fromisoformat(args.since).timestamp() if args.since else 0.0
     except ValueError:
         parser.error("--since is not an ISO time")
-    root = args.root or default_root()
     record = args.record or default_record()
+    if args.merges is not None:
+        return report_merges(read_record(record), since, max(1, args.merges))
+    root = args.root or default_root()
     board = args.board or Path.home() / ".dark-army" / "board.db"
     wanted = max(1, args.builds)
 
