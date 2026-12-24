@@ -334,8 +334,9 @@ def _split(tmp_path, script):
 
 def test_the_runner_splits_the_wait_from_the_testing(tmp_path, capfdbinary):
     code, waited, tested = _split(
-        tmp_path, "sleep 0.6; echo 'suite lock: acquired (x) after 0m 0s' >&2; sleep 0.3")
-    assert code == 0 and 0.5 <= waited < 5 and 0.25 <= tested < 5
+        tmp_path, "sleep 0.6; echo 'suite lock: acquired (x) after 0m 0s' >&2; sleep 3")
+    # The margins leave a busy machine room to be late.
+    assert code == 0 and 0.5 <= waited < 2.9 and tested >= 1.0
 
 
 def test_a_run_that_gave_up_was_all_wait(tmp_path, capfdbinary):
@@ -351,9 +352,9 @@ def test_a_run_with_no_turn_line_was_all_testing_and_no_wait(tmp_path, capfdbina
 
 def test_a_later_acquired_line_does_not_restart_the_wait(tmp_path, capfdbinary):
     _code, waited, tested = _split(
-        tmp_path, "echo 'suite lock: acquired (x) after 0m 0s'; sleep 0.5; "
+        tmp_path, "echo 'suite lock: acquired (x) after 0m 0s'; sleep 3; "
         "echo 'suite lock: acquired (y) after 9m 0s'")
-    assert waited < 0.4 and tested >= 0.45
+    assert waited < 2.0 and tested >= 1.0
 
 
 def test_the_daemons_backstop_timeout_outlasts_both_budgets():
