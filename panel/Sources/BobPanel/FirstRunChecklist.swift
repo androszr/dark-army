@@ -409,6 +409,9 @@ struct FirstRunChecklistView: View {
     /// Drawn centred in the wide pane (B5, `FirstRunChecklist.centred`):
     /// steps at the `body` role, a `Step n of N` line, no rule under it.
     var centred = false
+    /// Draws the Local/Remote board-source choice (`BoardSource.swift`)
+    /// while setup is not complete; nil draws nothing.
+    var client: DaemonClient? = nil
 
     /// The steps' type: `body` centred, the rail's `meta` otherwise.
     private var stepFont: Theme.Role { centred ? Theme.Text.body : Theme.Text.meta }
@@ -464,6 +467,9 @@ struct FirstRunChecklistView: View {
             }
             ForEach(Array(welcome.enumerated()), id: \.element.id) { index, step in
                 stepRow(step, number: index + 1)
+            }
+            if !completed, let client {
+                BoardSourceChooser(client: client, centred: centred)
             }
             if hooks == "failed" {
                 Button("Open the log") { Panel.send(action: "open_log") }

@@ -46,6 +46,7 @@ from . import image_preview
 from . import comm_complete
 from . import alerts as alerting
 from . import backups
+from . import offsite
 from . import agent_models
 from . import analytics as analytics_mod
 from . import cpu_watch
@@ -2331,6 +2332,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # executor; the event is how a quit stops a copy in progress.
         self._backup_executor = None
         self._backup_task: Optional[asyncio.Task] = None
+        self._offsite_task: Optional[asyncio.Task] = None
         self._backup_stop = threading.Event()
         # Live Grok sessions from ~/.grok/active_sessions.json. Same role as
         # _agent_records, without forking a CLI — the file is the roster.
@@ -16890,6 +16892,46 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                                "hour", exc_info=True)
             await asyncio.sleep(BACKUP_CHECK_SECONDS)
 
+    def _start_offsite_keeper(self) -> None:
+        """Start `_offsite_keeper`, only when the board opened."""
+        if self._board is not None:
+            self._offsite_task = asyncio.create_task(self._offsite_keeper())
+
+    async def _offsite_keeper(self) -> None:
+        """The off-machine copy (`offsite.py`, `docs/backups.md`): once a
+        day. After `offsite.FIRST_PASS_SECONDS`, then every
+        `offsite.CHECK_SECONDS`, a pass runs on the backup worker when
+        `offsite.due()` — none succeeded since last night's mark, so at
+        night when awake or at the first look after a start or wake. Never
+        due while the board's source is local."""
+        loop = asyncio.get_running_loop()
+        await asyncio.sleep(offsite.FIRST_PASS_SECONDS)
+        while self._running:
+            try:
+                if offsite.due():
+                    await loop.run_in_executor(self._backup_pool(),
+                                               offsite.sync)
+            except Exception:
+                logger.warning("The off-machine copy failed; trying again",
+                               exc_info=True)
+            await asyncio.sleep(offsite.CHECK_SECONDS)
+
+    def board_source_status(self) -> dict:
+        """`GET /api/board-source`: where the board is kept, no URL."""
+        return offsite.status()
+
+    async def set_board_source(self, source: str, database_url: str) -> tuple:
+        """A person's Local/Remote choice: checked on the backup worker (it
+        connects to a typed database before saving). Choosing Remote starts
+        a pass at once so the copy is not an interval away."""
+        loop = asyncio.get_running_loop()
+        ok, words = await loop.run_in_executor(
+            self._backup_pool(),
+            functools.partial(offsite.configure, source, database_url))
+        if ok and source == offsite.REMOTE:
+            loop.run_in_executor(self._backup_pool(), offsite.sync)
+        return ok, words
+
     def _record_finished(self, sid: str, state: dict, reason: str) -> None:
         """Freeze what we know about a session that just stopped, so the panel can
         keep showing it for FINISHED_RETENTION_SECONDS.
@@ -17617,6 +17659,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
                          "_prune_task", "_scan_task", "_scratch_task",
                          "_maintenance_task", "_backup_task",
+                         "_offsite_task",
                          "_analytics_review_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
@@ -17942,6 +17985,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # "the board is not open" rather than raising — the rest of Dark Army has
         # nothing to do with cards and must not fail to start over one.
         self._sweep_issue_drafts()
+        # A remote-sourced Mac with no board (new or wiped) gets it back from
+        # the remote database before the store opens (offsite.py).
+        try:
+            await asyncio.get_running_loop().run_in_executor(
+                None, offsite.restore_board_if_missing)
+        except Exception:
+            logger.warning("restoring the board from the remote database "
+                           "failed", exc_info=True)
         try:
             self._board = board.BoardStore()
             # Both of these block: `connect` opens SQLite, and the refresh reads
@@ -17999,6 +18050,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # The board's daily copy, only after the board block: `connect` may
         # run the coalesce VACUUM.
         self._start_backup_keeper()
+        self._start_offsite_keeper()
         self._start_analytics_review_keeper()
         self._start_repo_economy()
         self._start_enrolled_trust()
