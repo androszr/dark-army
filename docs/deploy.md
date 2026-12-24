@@ -128,8 +128,11 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    read first; the message names the cards from their `Merge card/…`
    subjects. No card title or other board text is put inside a step.
    Dark Army's own merge commits already carry the review's rubric as a
-   body and trailers, path-free (`merges.merge_body`,
-   `docs/card-worktrees.md`), so the push takes it to the remote.
+   body and trailers (`merges.merge_body`, `docs/card-worktrees.md`), cleaned of
+   home paths, URL credentials, emails, IPv4 addresses, home-network names
+   and issue references (`merges.public_text`), so the push takes it to the
+   remote and step 1 should not trip on Dark Army's own merge text. Card titles
+   in subjects are the person's own words and are not scrubbed.
 3. **push**: `git push <remote> refs/heads/<branch>:refs/heads/<branch>`,
    never `--force`, so a HEAD moved meanwhile never reaches the trunk. A
    moved remote is a failed step in git's words.
