@@ -1,0 +1,149 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import BobPanel
+
+/// The demo day with three Claude accounts' limits and long project names.
+@MainActor
+func crowdedClient() throws -> DaemonClient {
+    let client = DaemonClient()
+    var snapshot = try madeUpSnapshot()
+    let names = ["a-very-long-project-name-that-never-ends-at-all",
+                 "another-equally-long-project-name-for-the-sidebar"]
+    if let project = snapshot.board.projects.first {
+        for (at, name) in names.enumerated() {
+            var next = project
+            next.name = name
+            next.root = "\(project.root)-\(at)"
+            snapshot.board.projects.append(next)
+        }
+    }
+    client.snapshot = snapshot
+    var bars: [[String: Any]] = []
+    for account in ["", "work", "client"] {
+        for (kind, label, percent) in [("session", "5h", 78), ("weekly_all", "7d", 41)] {
+            bars.append(["kind": kind, "label": label, "percent": percent,
+                         "provider": "claude", "account": account,
+                         "account_label": account.isEmpty ? "Main" : account,
+                         "title": label,
+                         "resets_at": Date().timeIntervalSince1970 + 7_200])
+        }
+    }
+    bars.append(["kind": "session", "label": "5h", "percent": 22, "provider": "codex",
+                 "title": "5h"])
+    client.usage = try DemoShotsTests.decode(["limits": ["bars": bars]],
+                                             as: UsageReport.self).bars
+    client.visible = true
+    client.connected = true
+    return client
+}
+
+/// Every button the accessibility tree names, in the window's own points,
+/// from the top-left corner.
+@MainActor
+func buttons(in window: DemoWindow) -> [(label: String, frame: CGRect)] {
+    window.elements().compactMap { element in
+        guard element.accessibilityRole?() == .button,
+              let screen: NSRect = element.accessibilityFrame?(),
+              screen.width > 1, screen.height > 1 else { return nil }
+        let inside = window.window.convertFromScreen(screen)
+        let label = (element.accessibilityLabel?() ?? nil) ?? ""
+        return (label, CGRect(x: inside.minX, y: window.size.height - inside.maxY,
+                              width: inside.width, height: inside.height))
+    }
+}
+
+/// Two buttons on the same pixels, neither inside the other.
+func overlaps(_ all: [(label: String, frame: CGRect)]) -> [String] {
+    var out: [String] = []
+    for (i, a) in all.enumerated() {
+        for b in all.dropFirst(i + 1) {
+            let cross = a.frame.intersection(b.frame)
+            guard !cross.isNull, cross.width > 2, cross.height > 2,
+                  !a.frame.insetBy(dx: -1, dy: -1).contains(b.frame),
+                  !b.frame.insetBy(dx: -1, dy: -1).contains(a.frame) else { continue }
+            out.append("\(a.label) \(a.frame) / \(b.label) \(b.frame)")
+        }
+    }
+    return out
+}
+
+/// The outermost scroll areas, in the window's own points from the top-left
+/// corner. One inside another may hold lanes scrolled out of sight.
+@MainActor
+func scrollAreas(in window: DemoWindow) -> [CGRect] {
+    var out: [CGRect] = []
+    func walk(_ view: NSView) {
+        guard !view.isHidden else { return }
+        if view is NSScrollView {
+            let inside = view.convert(view.bounds, to: nil)
+            out.append(CGRect(x: inside.minX, y: window.size.height - inside.maxY,
+                              width: inside.width, height: inside.height))
+            return
+        }
+        view.subviews.forEach(walk)
+    }
+    if let content = window.window.contentView { walk(content) }
+    return out
+}
+
+@MainActor
+final class WindowOverlapTests: XCTestCase {
+    override func setUp() async throws { _ = NSApplication.shared }
+    override func tearDown() async throws { DemoWindow.stopAccessibility() }
+
+    func testTheToolbarHoldsTogetherAtItsFloor() throws {
+        let client = try crowdedClient()
+        let width = WindowLayout.toolbarFloor
+        let size = NSSize(width: width, height: 120)
+        let bar = PlaceBar(title: "Terminals", detail: "All projects · 24 open", search: .board)
+        let window = DemoWindow(size: size) {
+            VStack(spacing: 0) {
+                WindowToolbar(client: client, bar: bar, board: BoardState(),
+                              reports: ReportsPageState(), needs: 12, folded: false,
+                              canBack: true, canForward: true, columnOpen: false,
+                              columnWaiting: true, columnHint: "Show the Chief Agent",
+                              searchRequest: 0, onBack: {}, onForward: {}, onLabel: {},
+                              onColumn: {}, onNewCard: {}, onFind: {}, onShortcuts: {},
+                              onFlags: {}, onSettings: {}, onSearchFocus: { _ in },
+                              onNewTerminal: {}, listShown: .constant(false),
+                              list: { AnyView(EmptyView()) })
+                Spacer(minLength: 0)
+            }
+            .frame(width: width)
+        }
+        defer { window.close() }
+        window.settle(0.6)
+        let all = buttons(in: window)
+        XCTAssertGreaterThan(all.count, 4)
+        XCTAssertEqual(overlaps(all), [])
+        for button in all {
+            XCTAssertGreaterThanOrEqual(button.frame.minX, -1, button.label)
+            XCTAssertLessThanOrEqual(button.frame.maxX, width + 1, "\(button.label) \(button.frame)")
+        }
+    }
+
+    func testADraggedColumnLeavesTheToolbarItsFloor() {
+        for window: CGFloat in [1_100, 1_280, 1_600] {
+            for sidebar: CGFloat in [80, WindowLayout.sidebar, WindowLayout.sidebarMax] {
+                let column = WindowLayout.dockedColumn(dragged: WindowLayout.columnMax,
+                                                       window: window, sidebar: sidebar)
+                XCTAssertGreaterThanOrEqual(column, WindowLayout.columnSqueezed)
+                XCTAssertGreaterThanOrEqual(
+                    window - sidebar - WindowLayout.inset - 1 - column,
+                    WindowLayout.toolbarFloor - 1, "\(window) \(sidebar)")
+            }
+        }
+    }
+
+    /// The window's buttons are not scaled with the text, so the folded
+    /// sidebar clears them at every panel size.
+    func testTheFoldedSidebarClearsTheWindowButtonsAtEveryTextSize() {
+        for step in PanelScale.steps {
+            let scale = PanelScale.factor(step.percent)
+            let width = WindowLayout.foldedSidebar(trafficLightsRight: 79, scale: scale)
+            XCTAssertGreaterThanOrEqual(width * scale, 79 + WindowLayout.inset - 0.5,
+                                        "\(step.percent)")
+        }
+    }
+}

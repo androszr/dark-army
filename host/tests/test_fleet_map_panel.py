@@ -48,7 +48,7 @@ def test_a_portrait_press_and_a_row_press_share_one_handler():
     pane = view[view.index("private func dashboardMap"):][:1500]
     assert "show(row)" in pane
     assert "isMission(row)" in pane
-    assert "markCameFromDashboard()" in pane
+    assert "trackMapPress(row, where:" in pane
     assert "RailLayout.selectionAfterTap" in view[view.index("func tapRow"):][:900]
 
 

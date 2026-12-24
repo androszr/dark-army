@@ -52,55 +52,53 @@ enum RailLayout {
         return .board
     }
 
-    /// The rungs Escape climbs down, innermost first.
-    enum EscapeRung: Equatable {
-        /// Give up the text box the caret is in (reply, terminal input,
-        /// filter) — or clear a filter that still holds text.
-        case endEditing
-        /// Leave History and bring the board back.
-        case leaveHistory
-        /// Close the report the Reports tab has open; the list comes back.
-        case closeReport
-        /// Leave the Reports tab and bring the board back.
-        case leaveReports
-        /// Leave the Autopilot page and bring the board back.
-        case leaveAutopilot
-        /// Leave the Scouting page and bring the board back.
-        case leaveScouting
-        /// Close the Terminals view; the pane it covered comes back.
-        case closeTerminals
-        /// Close the selected agent's detail and bring the board back.
-        case deselect
-        /// Pop the project drill-in.
-        case back
-        /// Hide the panel.
-        case hide
+    /// The page a place shows (`Tab.tucked`), or nil.
+    static func page(for place: WindowPlace) -> PanelView.Tab? {
+        switch place {
+        case .library: return .reports
+        case .autopilot: return .autopilot
+        case .history: return .history
+        case .scouting: return .scouting
+        default: return nil
+        }
     }
 
-    /// A focused text box is given up first — a picture under a caret must
-    /// never close from beneath it — then History itself (it holds no day or
-    /// run to close first), then the detail, then the drill, then the panel. An open report closes before the Reports tab
-    /// is left, the same two steps. The History and Reports flags default
-    /// off so a caller that does not know about them still compiles; the two
-    /// tabs' flags are never both true (`syncKeyFlags` ands each on `tab`).
+    /// The pane the window's one spot draws (`WindowNav.spot`): what
+    /// `PanelView`, `ChiefPlacement` and `PanelUsageRules` all read.
+    static func pane(for spot: WindowSpot) -> LeftPane {
+        leftPane(tab: page(for: spot.place) ?? .agents, selected: spot.agent,
+                 terminals: spot.place.isTerminalPlace)
+    }
+
+    /// Escape's ladder, innermost first. It never hides the window.
+    enum EscapeRung: Equatable {
+        /// Stop typing, or clear a live filter.
+        case endEditing
+        /// Close the list under the toolbar's coral label.
+        case closeList
+        /// Close the Chief Agent's column floating over a narrow window.
+        case closeColumn
+        /// Close the report open in the Library.
+        case closeReport
+        /// Close the open agent.
+        case deselect
+        /// Leave a project drill-in.
+        case popDrill
+        /// Go Back one step; the Board when there is nowhere to go back to.
+        case back
+    }
+
     static func escapeRung(editing: Bool, filterActive: Bool,
-                           detailOpen: Bool, drilledIn: Bool,
-                           historyOpen: Bool = false,
-                           reportOpen: Bool = false,
-                           reportsOpen: Bool = false,
-                           autopilotOpen: Bool = false,
-                           scoutingOpen: Bool = false,
-                           terminalsOpen: Bool = false) -> EscapeRung {
+                           listOpen: Bool = false, columnOpen: Bool = false,
+                           reportOpen: Bool = false, detailOpen: Bool = false,
+                           drilledIn: Bool = false) -> EscapeRung {
         if editing || filterActive { return .endEditing }
-        if historyOpen { return .leaveHistory }
+        if listOpen { return .closeList }
+        if columnOpen { return .closeColumn }
         if reportOpen { return .closeReport }
-        if reportsOpen { return .leaveReports }
-        if autopilotOpen { return .leaveAutopilot }
-        if scoutingOpen { return .leaveScouting }
-        if terminalsOpen { return .closeTerminals }
         if detailOpen { return .deselect }
-        if drilledIn { return .back }
-        return .hide
+        if drilledIn { return .popDrill }
+        return .back
     }
 
     /// A click on the selected row unselects it (the board comes back); a

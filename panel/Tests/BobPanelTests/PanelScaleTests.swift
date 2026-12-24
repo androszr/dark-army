@@ -57,7 +57,7 @@ final class PanelScaleTests: XCTestCase {
             to: NSRect(x: 0, y: 0, width: 3000, height: 2000),
             scale: 1.75)
         XCTAssertEqual(frame.width, PanelPlacement.minWidth * 1.75)
-        XCTAssertEqual(frame.height, 630)
+        XCTAssertEqual(frame.height, PanelPlacement.minHeight * 1.75)
     }
 
     func testCappedContentMinSizeNeverExceedsTheVisibleFrame() {
