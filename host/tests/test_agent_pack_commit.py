@@ -230,3 +230,46 @@ def test_a_pack_file_the_project_deleted_in_a_commit_stays_deleted(
     assert (root / fresh).is_file()
     assert _git(root, "rev-parse", "HEAD") == head
     assert _git(root, "status", "--porcelain") == ""
+
+
+def test_a_file_deleted_once_and_added_again_comes_back(tmp_path, monkeypatch):
+    """History names a deletion that was later undone; only a file gone from
+    HEAD is still the project's decision."""
+    root = _repo(tmp_path / "proj")
+    monkeypatch.setattr("dark_army_daemon.paths.AGENT_PACK_PATH",
+                        tmp_path / "agent-pack.json")
+    folder = _admit(monkeypatch, root)
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "web", "xx", "sample-app")
+    assert ok, detail
+    key = ".claude/skills/buildidea/gate.sh"
+    shipped = (root / key).read_bytes()
+    _git(root, "rm", "-q", key)
+    _git(root, "commit", "-q", "-m", "Drop it")
+    (root / key).parent.mkdir(parents=True, exist_ok=True)
+    (root / key).write_bytes(shipped)
+    _git(root, "add", key)
+    _git(root, "commit", "-q", "-m", "Have it again")
+    (root / key).unlink()
+
+    pack_install.resync_all()
+
+    assert (root / key).read_bytes() == shipped
+
+
+def test_a_kept_untracked_file_is_not_committed(tmp_path, monkeypatch):
+    root = _repo(tmp_path / "proj")
+    monkeypatch.setattr("dark_army_daemon.paths.AGENT_PACK_PATH",
+                        tmp_path / "agent-pack.json")
+    folder = _admit(monkeypatch, root)
+    key = ".claude/skills/buildidea/gate.sh"
+    (root / key).parent.mkdir(parents=True)
+    (root / key).write_bytes(b"the person's own, unsaved\n")
+
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "web", "xx", "sample-app")
+
+    assert ok, detail
+    assert key not in _tracked(root)
+    assert (root / key).read_bytes() == b"the person's own, unsaved\n"
+    assert "CLAUDE.md" in _tracked(root)

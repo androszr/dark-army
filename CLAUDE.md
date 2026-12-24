@@ -37,7 +37,7 @@ symbols (`BobDaemon`, `BobCompanionApp`, …), which reach no person. The
 Chief Agent's persona name stands capitalised only in the closed list of
 files `CHIEF_PERSONA_FILES` names (`docs/chief-agent.md`).
 `host/tests/test_product_name.py` holds the list. The shell-style prompt
-line on the panel, the phone and the widget names the host `darkarmy` (one
+line on the phone and the widget names the host `darkarmy` (one
 word: a hostname holds no space), and the surface-string test catches a
 bare lowercase `bob` too.
 
@@ -83,7 +83,9 @@ wait ran out and nothing ran, so run it again. Exit 76: the queue ended a
 stuck run, neither pass nor failure; run it once more. A card folder without
 `host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
 `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
-Phone tests, for an `ios/` change only: `docs/machine-load.md`.
+Phone tests and look pictures, for an `ios/` change only, run through the same
+queue and need no approval: the person settled that on 23 Dec 2026. Commands:
+`docs/machine-load.md`; a direct `xcodebuild test` is turned away.
 
 `--allow-untagged` bypasses the version gate only; panel
 freshness stays strict, and `--dev` / `--install` are never a gate. Cast art

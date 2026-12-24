@@ -783,6 +783,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `184597b10778` | Host dependencies (rumps, psutil, etc.) live in | `docs/context-development.md` (tightened for the role-load floor, 6 Dec 2026: the *tests speed fast tier* plan) | 16 → 14 |
 | `54785d73681c` | The phone does not clip prose | `docs/context-development.md` (same tightening, 6 Dec 2026) | 31 → 23 |
 | `ac1e783183f6` | `/review` reviews a commit (`/review <sh | `docs/context-development.md` (the review reads the main checkout's code map from a card folder, 16 Dec 2026) | 119 → 138 |
+| `57bdfa7e207c` | The detail sheet gains a first-class Plan | `docs/context-panel.md` (document readers select across paragraphs, 24 Dec 2026) | 57 → 57 |
 
 | Old section | Paragraphs | Where they are now |
 |---|---:|---|
@@ -1109,6 +1110,9 @@ What changed, and what it measured:
   Failing ids are read whole off pytest's summary line (through the
   parameter's closing bracket, else up to the ` - ` that opens the message),
   **never word-split**, so `[ /clear]` matches the pre-existing list.
+  Every other gate records failed test names, else compile errors or one
+  error line, else nothing (the failure reader both helpers share,
+  `docs/agent-pack.md`), so two different failures no longer compare equal.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
 - **Three failure classes.** `YOURS` (the delta touches the test or its
   module, or a tree the test greps *and* the id is green at the baseline,

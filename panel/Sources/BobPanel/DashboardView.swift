@@ -47,6 +47,8 @@ struct DashboardView: View {
     /// The picker's choice: `""` is All, else that one project (the rail's
     /// own Show only).
     var onScope: (String) -> Void = { _ in }
+    /// Set by ⇧⌘M: the Map opens expanded, once.
+    var mapAsked: Binding<Bool> = .constant(false)
     /// A box's laid-out width ("cell.working", "machine"), for the test that
     /// holds the page to a narrow pane.
     var onBoxWidth: (String, CGFloat) -> Void = { _, _ in }
@@ -62,6 +64,11 @@ struct DashboardView: View {
     /// The Map's **expand**: it fills the wide pane, the page's other boxes
     /// stepping aside until **collapse**.
     @State private var mapExpanded = false
+    private func takeMapAsk() {
+        guard mapAsked.wrappedValue else { return }
+        mapExpanded = true
+        mapAsked.wrappedValue = false
+    }
     /// The Map box's measured width; 0 until the first layout lands.
     @State private var mapWidth: CGFloat = 0
     @State private var resourcesExpanded = false
@@ -179,6 +186,7 @@ struct DashboardView: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
+        .onChange(of: mapAsked.wrappedValue, initial: true) { _, _ in takeMapAsk() }
     }
 
     // MARK: - headline: the live light

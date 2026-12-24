@@ -1,0 +1,90 @@
+"""The pure rule behind lead-first questions (`lead_route.py`,
+`docs/chief-agent.md`, *A card's question goes to its Lead first*)."""
+
+import pytest
+
+from dark_army_daemon import chief, lead_route as lr
+
+
+def test_the_clocks_are_ten_minutes_each():
+    assert chief.LEAD_ANSWER_SECONDS == 600
+    assert chief.CHIEF_ANSWER_SECONDS == 600
+
+
+@pytest.mark.parametrize("why", ["no_action", "no_lead", "undelivered",
+                                 "unmoved", "timeout", "rounds"])
+def test_a_lead_question_climbs_to_the_chief(why):
+    assert lr.climb(lr.STAGE_LEAD, why) == lr.STAGE_CHIEF
+
+
+@pytest.mark.parametrize("stage,why", [
+    (lr.STAGE_LEAD, "asked"), (lr.STAGE_CHIEF, "asked"),
+    (lr.STAGE_CHIEF, "timeout"), (lr.STAGE_LEAD, "chief_gone"),
+    (lr.STAGE_CHIEF, "chief_gone"), (lr.STAGE_LEAD, "backstop"),
+    (lr.STAGE_CHIEF, "backstop"), (lr.STAGE_LEAD, "restart"),
+])
+def test_what_reaches_the_person(stage, why):
+    assert lr.climb(stage, why) == lr.STAGE_PERSON
+
+
+@pytest.mark.parametrize("why", ["timeout", "no_action", "chief_gone",
+                                 "backstop", "asked"])
+def test_nothing_moves_a_question_that_is_the_persons(why):
+    assert lr.climb(lr.STAGE_PERSON, why) == ""
+
+
+def test_a_late_lead_report_does_not_pull_it_back_down():
+    for why in ("no_action", "undelivered", "unmoved", "no_lead", "rounds"):
+        assert lr.climb(lr.STAGE_CHIEF, why) == ""
+
+
+def test_due_by_the_clock_at_each_step():
+    assert lr.due(lr.STAGE_LEAD, 100.0, 0.0, 699.0) == ""
+    assert lr.due(lr.STAGE_LEAD, 100.0, 0.0, 700.0) == "timeout"
+    assert lr.due(lr.STAGE_CHIEF, 100.0, 0.0, 699.0) == ""
+    assert lr.due(lr.STAGE_CHIEF, 100.0, 0.0, 700.0) == "timeout"
+    assert lr.due(lr.STAGE_PERSON, 100.0, 0.0, 9999.0) == ""
+
+
+def test_an_act_that_moves_nothing_for_a_minute_climbs():
+    assert lr.due(lr.STAGE_LEAD, 100.0, 200.0, 259.0) == ""
+    assert lr.due(lr.STAGE_LEAD, 100.0, 200.0, 260.0) == "unmoved"
+
+
+def test_the_backstop_catches_a_route_nobody_handed_over():
+    assert not lr.backstop(lr.STAGE_LEAD, 100.0, 0.0, 120.0)
+    assert lr.backstop(lr.STAGE_LEAD, 100.0, 0.0, 121.0)
+    assert not lr.backstop(lr.STAGE_LEAD, 100.0, 101.0, 600.0)
+    assert lr.backstop(lr.STAGE_LEAD, 100.0, 101.0, 761.0)
+    assert lr.backstop(lr.STAGE_CHIEF, 100.0, 101.0, 761.0)
+    assert not lr.backstop(lr.STAGE_PERSON, 100.0, 0.0, 9999.0)
+
+
+def test_the_fifth_question_in_an_hour_skips_the_lead():
+    stamps = [1.0, 2.0, 3.0]
+    assert not lr.over_rounds(stamps, 100.0)
+    assert lr.over_rounds(stamps + [4.0], 100.0)
+    assert not lr.over_rounds(stamps + [4.0], 3602.5)
+
+
+@pytest.mark.parametrize("kwargs,who", [
+    (dict(machine=True), "machine"),
+    (dict(first_card_prompt=True), "launch"),
+    (dict(lead_acted_at=990.0), "lead"),
+    (dict(own_prompt=True), "own"),
+    (dict(), "person"),
+    (dict(lead_acted_at=930.0), "person"),
+])
+def test_who_started_the_turn(kwargs, who):
+    base = dict(machine=False, first_card_prompt=False, lead_acted_at=0.0,
+                own_prompt=False, now=1000.0)
+    base.update(kwargs)
+    assert lr.turn_by(**base) == who
+
+
+@pytest.mark.parametrize("who,ok", [
+    ("machine", True), ("launch", True), ("lead", True), ("own", True),
+    ("person", False), ("", False), (None, False),
+])
+def test_only_a_turn_the_person_did_not_start_routes(who, ok):
+    assert lr.routable(who) is ok

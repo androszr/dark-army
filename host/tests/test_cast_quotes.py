@@ -128,12 +128,12 @@ def _callers(tree: Path, skip: tuple[str, ...] = ()) -> set:
 
 
 def test_the_mac_draws_a_quote_only_on_its_large_portraits():
-    """The two quiet screens, and nothing else: no row, tile, badge, inbox
+    """The Mac draws none since the rail's quiet screen left the window
+    (Mac redesign 2/12); nothing else may start to: no row, tile, badge, inbox
     entry, crew band, area grid or card. The agent detail's header dropped
     its quote in the Summary rework (6 Dec 2026): Summary keeps only what a
     decision reads."""
-    assert _callers(ROOT / "panel" / "Sources" / "BobPanel") == {
-        "Cast.swift", "PanelView.swift"}
+    assert _callers(ROOT / "panel" / "Sources" / "BobPanel") == {"Cast.swift"}
 
 
 def test_the_phone_draws_a_quote_only_on_its_agent_page():
