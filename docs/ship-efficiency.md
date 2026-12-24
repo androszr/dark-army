@@ -1110,6 +1110,9 @@ What changed, and what it measured:
   Failing ids are read whole off pytest's summary line (through the
   parameter's closing bracket, else up to the ` - ` that opens the message),
   **never word-split**, so `[ /clear]` matches the pre-existing list.
+  Every other gate records failed test names, else compile errors or one
+  error line, else nothing (the failure reader both helpers share,
+  `docs/agent-pack.md`), so two different failures no longer compare equal.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
 - **Three failure classes.** `YOURS` (the delta touches the test or its
   module, or a tree the test greps *and* the id is green at the baseline,

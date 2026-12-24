@@ -201,8 +201,9 @@ next attempt. A row carries exactly:
 - `gate` — one of `pytest-targeted`, `pytest-touched`, `pytest-full`, `compileall`, `swift`,
   `bundle`, `phone`
 - `attempt` — integer, the runs before this one
-- `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
-  error line; a PRE-EXISTING id is excluded
+- `failing_ids` — the pytest node ids or, for a non-pytest gate, the failed
+  test names, else the compile errors or one error line, else empty; a
+  PRE-EXISTING id is excluded
 - `all_failing_ids` — every id named
 - `delta_digest` — `{ git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {}; } | shasum -a 256 | cut -c1-16`,
   run from the repo root
