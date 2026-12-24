@@ -17,9 +17,10 @@ import contextlib
 import contextvars
 import hashlib
 import logging
+import secrets
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Awaitable, Callable, Optional
 
 from . import command_receipts
@@ -67,6 +68,20 @@ STEER_CARD_INTERRUPTED_NOTE = (
     "Dark Army restarted while typing a message to this card's session. It "
     "may have only partly arrived — check the terminal before sending it "
     "again.")
+#: Taking a message back, and sending it again (`docs/steering-queue.md`).
+STEER_CANCEL_DONE = "Cancelled. It was not sent."
+STEER_CANCEL_TYPING = (
+    "That message is being typed now, so it cannot be cancelled.")
+STEER_GONE = "That message is no longer waiting."
+STEER_CANCEL_UNRECORDED = (
+    "It will not be typed now, but Dark Army could not write that down. If "
+    "it restarts in the next two minutes, the message may still be sent.")
+STEER_CANCEL_RESTARTING = (
+    "Dark Army is restarting, so this could not be cancelled.")
+STEER_RESEND_MOVED = (
+    "Another agent has that card now. Open the card to write to it.")
+#: What the sender of a cancelled message, still waiting on it, is told.
+STEER_CANCELLED = "Cancelled before it was sent."
 
 
 @dataclass(frozen=True)
@@ -155,12 +170,24 @@ LANE_BODIES = frozenset({
 })
 
 
+#: The only kinds a person may cancel while they wait. Each also has to have
+#: come through a person's door (`Caller.from_door`): Dark Army's own replies
+#: keep books on whether they arrived.
+MESSAGE_KINDS = frozenset({"reply", "card_message", "card_ask",
+                           "terminal_line"})
+
+
 @dataclass(frozen=True)
 class Caller:
     """Who is pressing: `"mac"` (the loopback door) or `"phone"` (a sealed
-    door), and for a phone press the digest of its one-time mark."""
+    door), and for a phone press the digest of its one-time mark.
+    `from_door` says the words are a person's own, sent through the app; the
+    first entry made from them spends it. `bot` says the verified sender is
+    the paired bot, whose words are never a person's own."""
     source: str = "mac"
     dedupe: str = ""
+    from_door: bool = False
+    bot: bool = False
 
 
 CALLER: contextvars.ContextVar = contextvars.ContextVar(
@@ -175,6 +202,24 @@ def calling(caller: Caller):
         yield caller
     finally:
         CALLER.reset(token)
+
+
+@contextlib.contextmanager
+def from_door():
+    """Mark the words handed on inside the block as a person's own, keeping
+    who is pressing. The paired bot's are left unmarked."""
+    pressing = CALLER.get()
+    with calling(replace(pressing, from_door=not pressing.bot)) as caller:
+        yield caller
+
+
+def take_from_door() -> bool:
+    """Read the person's-own-words mark and spend it, so nothing started
+    later in this context (a task, a timer) can inherit it."""
+    caller = CALLER.get()
+    if caller.from_door:
+        CALLER.set(replace(caller, from_door=False))
+    return caller.from_door
 
 
 def dedupe_digest(device_id, token) -> str:
@@ -242,6 +287,16 @@ class Entry:
     ready: bool = True
     gate: Optional[asyncio.Event] = None
     done_at: float = 0.0
+    #: The random name a person cancels or resends by. Memory only: never in
+    #: the table, the journal, the diary or the log.
+    handle: str = field(default_factory=lambda: secrets.token_hex(8))
+    #: A person's own words, sent through the app.
+    from_door: bool = False
+    #: A write towards the session has begun (`mark_touched`).
+    touched: bool = False
+    cancelled: bool = False
+    #: Set once the store write is over, whatever became of the entry.
+    written: Optional[asyncio.Event] = None
 
 
 @dataclass(frozen=True)
@@ -255,6 +310,8 @@ class EntryView:
     created_at: float
     running: bool
     text: str = ""
+    handle: str = ""
+    can_cancel: bool = False
 
 
 def _view(entry: Entry, running: bool) -> EntryView:
@@ -262,11 +319,27 @@ def _view(entry: Entry, running: bool) -> EntryView:
     return EntryView(
         kind=entry.kind, source=entry.source, session_id=entry.session_id,
         created_at=entry.created_at, running=running,
-        text=text if isinstance(text, str) else "")
+        text=text if isinstance(text, str) else "",
+        handle=entry.handle,
+        can_cancel=(not running and entry.from_door
+                    and entry.kind in MESSAGE_KINDS))
 
 
 _RUNNING: contextvars.ContextVar = contextvars.ContextVar(
     "dark_army_steering_running", default=None)
+
+#: The entry whose body the current lane worker is running.
+_ENTRY: contextvars.ContextVar = contextvars.ContextVar(
+    "dark_army_steering_entry", default=None)
+
+
+def mark_touched() -> None:
+    """Called before the first byte of a message leaves for a session: from
+    here on it may have arrived, so it is never offered to be sent again.
+    Nothing outside a lane."""
+    entry = _ENTRY.get()
+    if entry is not None:
+        entry.touched = True
 
 
 class Lanes:
@@ -341,6 +414,10 @@ class Lanes:
     def full(self, key: str) -> bool:
         return self.pending(key) >= STEER_MAX_PENDING
 
+    @property
+    def stopping(self) -> bool:
+        return self._stopping
+
     def has(self, entry_id: str) -> bool:
         return bool(entry_id) and entry_id in self._by_id
 
@@ -374,6 +451,7 @@ class Lanes:
         entry.future = loop.create_future()
         entry.ready = False
         entry.gate = asyncio.Event()
+        entry.written = asyncio.Event()
         self._queues.setdefault(key, deque()).append(entry)
         if entry.id:
             self._by_id[entry.id] = entry
@@ -382,7 +460,12 @@ class Lanes:
         return entry.future
 
     def release(self, entry: Entry) -> None:
-        """The entry is written down (or will go memory-only): let it run."""
+        """The entry is written down (or will go memory-only): let it run.
+        One cancelled meanwhile is not let back in."""
+        if entry.written is not None:
+            entry.written.set()
+        if entry.cancelled:
+            return
         if entry.id:
             self._by_id[entry.id] = entry
         entry.ready = True
@@ -402,7 +485,54 @@ class Lanes:
         entry.ready = True
         if entry.gate is not None:
             entry.gate.set()
+        if entry.written is not None:
+            entry.written.set()
         self._changed()
+
+    # --- taking one back -----------------------------------------------------
+
+    def find_handle(self, handle: str) -> Optional[tuple]:
+        """`(lane key, entry)` for a waiting, running or recently finished
+        entry, or `None`."""
+        if not handle:
+            return None
+        for key in set(self._queues) | set(self._running) | set(self._recent):
+            pool = list(self._queues.get(key, ()))
+            running = self._running.get(key)
+            if running is not None:
+                pool.append(running)
+            pool.extend(self._recent.get(key, ()))
+            for entry in pool:
+                if entry.handle == handle:
+                    return key, entry
+        return None
+
+    def cancel(self, handle: str) -> str:
+        """Take a waiting entry out of its lane: `cancelled`, `typing` or
+        `gone`. **Nothing is awaited here**, so the worker, which takes an
+        entry out and marks it running just as plainly, can never meet it
+        halfway."""
+        found = self.find_handle(handle)
+        if found is None:
+            return "gone"
+        key, entry = found
+        if self._running.get(key) is entry:
+            return "typing"
+        queue = self._queues.get(key)
+        if queue is None or entry not in queue:
+            return "gone"
+        queue.remove(entry)
+        entry.cancelled = True
+        self._by_id.pop(entry.id, None)
+        if entry.future is not None and not entry.future.done():
+            entry.future.set_result((False, STEER_CANCELLED))
+        if entry.gate is not None:
+            entry.gate.set()
+        # A phone's resend of the same press joins this answer and types
+        # nothing.
+        self._recent.setdefault(key, deque(maxlen=self.RECENT)).append(entry)
+        self._changed()
+        return "cancelled"
 
     def submit(self, key: str, entry: Entry, *, force: bool = False
                ) -> Optional[asyncio.Future]:
@@ -468,7 +598,7 @@ class Lanes:
             pool.append(running)
         pool.extend(self._recent.get(key, ()))
         for entry in pool:
-            if (entry.replayed and entry.kind == kind
+            if (entry.replayed and not entry.cancelled and entry.kind == kind
                     and entry.source == "mac"
                     and str((entry.payload or {}).get("text") or "").strip()
                     == words
@@ -527,6 +657,7 @@ class Lanes:
 
     async def _run_one(self, entry: Entry) -> None:
         future = entry.future
+        running = _ENTRY.set(entry)
         try:
             if entry.write is not None:
                 answer = entry.write()
@@ -551,6 +682,8 @@ class Lanes:
             if future is not None and not future.done():
                 future.set_exception(exc)
             raise
+        finally:
+            _ENTRY.reset(running)
         if future is not None and not future.done():
             future.set_result(answer)
 
@@ -638,9 +771,12 @@ def excerpt(text) -> str:
 
 
 def detail_item(*, kind, source, created_at, group, state, text="",
-                why="") -> dict:
+                why="", handle="", can_cancel=False,
+                can_resend=False) -> dict:
     """One list entry, every word composed here. Exactly
-    `{"group", "label", "status", "excerpt", "why"}`."""
+    `{"group", "label", "status", "excerpt", "why", "message_id",
+    "can_cancel", "can_resend"}`; `message_id` is `""` when neither act is
+    offered."""
     noun = WORDS.get(kind, "a message")
     noun = noun[:1].upper() + noun[1:]
     origin = ("Dark Army" if kind in ("autocompact", "limit_resume",
@@ -661,7 +797,10 @@ def detail_item(*, kind, source, created_at, group, state, text="",
         why_line = why_line[:DETAIL_WHY_CHARS - 1] + "\u2026"
     return {"group": str(group), "label": label, "status": status,
             "excerpt": excerpt(text) if kind in EXCERPT_KINDS else "",
-            "why": why_line}
+            "why": why_line,
+            "message_id": str(handle) if (can_cancel or can_resend) else "",
+            "can_cancel": bool(can_cancel),
+            "can_resend": bool(can_resend)}
 
 
 def compose_detail(waiting: list, undelivered: list) -> Optional[dict]:

@@ -45,6 +45,7 @@ def test_every_kind_has_a_sentence_case_here():
         "card_cleanup_skipped", "card_cleanup_failed", "action_interrupted",
         "merge_body_scrubbed",
         "steer_not_delivered", "steer_replayed", "autopilot_pilot_swapped",
+        "steer_cancelled", "steer_resent",
         "autopilot_merge_refused", "autopilot_merge_started",
         "autopilot_card_superseded", "autopilot_pilot_woken",
         "autopilot_route_filed",
@@ -180,6 +181,15 @@ def test_steer_replayed():
     assert sentence("steer_replayed",
                     detail={"kind": "nope", "source": "phone"}) \
         == "a session: a message from the phone was typed after Dark Army restarted"
+
+
+@pytest.mark.parametrize("kind, did", [
+    ("steer_cancelled", "was cancelled before it was typed"),
+    ("steer_resent", "was sent again")])
+def test_a_message_taken_back_or_sent_again(kind, did):
+    assert sentence(kind, nickname="Vex",
+                    detail={"kind": "reply", "source": "mac"}) \
+        == f"Vex: a message from the Mac {did}"
 
 
 def test_session_start():

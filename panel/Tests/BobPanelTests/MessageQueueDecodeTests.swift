@@ -39,6 +39,22 @@ final class MessageQueueDecodeTests: XCTestCase {
         XCTAssertEqual(a.messageQueue?.items.last?.label, "ok")
     }
 
+    /// The daemon now says whether an item can be cancelled or sent again.
+    /// Nothing here draws it yet, so the item reads as it did before.
+    func testAnItemWithTheCancelAndResendKeysDecodesAsBefore() throws {
+        let a = try agent(#"""
+        {"session_id": "s1", "message_queue": {"headline": "1 not delivered",
+          "items": [{"group": "undelivered", "label": "A message from the Mac, 14:01",
+                     "status": "not delivered", "excerpt": "hi", "why": "",
+                     "message_id": "0123456789abcdef", "can_cancel": false,
+                     "can_resend": true}], "more_line": ""}}
+        """#)
+        let item = try XCTUnwrap(a.messageQueue?.items.first)
+        XCTAssertEqual(item.label, "A message from the Mac, 14:01")
+        XCTAssertEqual(item.excerpt, "hi")
+        XCTAssertTrue(item.undelivered)
+    }
+
     func testAFullObjectDecodesVerbatim() throws {
         let a = try agent(#"""
         {"session_id": "s1", "message_queue": {

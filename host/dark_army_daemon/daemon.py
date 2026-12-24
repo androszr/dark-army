@@ -5317,6 +5317,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             self._channels.pop(port, None)
             return False
         try:
+            steering.mark_touched()
             writer.write(json.dumps(payload).encode("utf-8") + b"\n")
             await writer.drain()
             return True
@@ -5401,6 +5402,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return False, ("That session is not attached to the Grok leader, "
                                "so it cannot be reached from here.")
             try:
+                steering.mark_touched()
                 ok, detail = await self._leader.prompt(session_id, text)
             except Exception:
                 logger.warning("Grok leader prompt failed", exc_info=True)
@@ -5514,6 +5516,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         self._answering.add(session_id)
         try:
+            steering.mark_touched()
             return await codex_input.submit(expected, text, current, consume)
         finally:
             self._answering.discard(session_id)
@@ -13868,6 +13871,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # phone is told ok (18 Oct 2026, a Comm message to Lead Agents;
         # `session_io._type_into_pty` fixed the same burst on 3 Oct).
         async with session_io._pty_lock(handle):
+            steering.mark_touched()
             # In pieces of TERMINAL_WRITE_CHUNK, each drained and spaced: one
             # burst past ~800 characters is read by Claude Code as a paste
             # and wrapped in `<pasted_content>` tags (measured 16 Dec 2026:

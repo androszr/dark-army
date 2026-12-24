@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from dark_army_daemon import analytics, paths
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon.api_server import ApiServer, _Request
@@ -86,6 +88,14 @@ def test_every_diary_kind_maps_to_a_well_formed_event():
         name = analytics.DIARY_EVENTS.get(kind)
         assert name is not None, f"diary kind {kind} has no analytics event"
         assert analytics.EVENT_NAME.match(name)
+
+
+@pytest.mark.parametrize("kind, name", [
+    ("steer_cancelled", "waiting_message_cancelled"),
+    ("steer_resent", "waiting_message_resent")])
+def test_a_message_taken_back_or_sent_again_carries_no_property(kind, name):
+    assert analytics.event_from_diary(kind, {"detail": {
+        "kind": "reply", "source": "mac", "age_s": "3"}}) == (name, {})
 
 
 def test_nothing_is_queued_without_a_key(tmp_path):
