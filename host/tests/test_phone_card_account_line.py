@@ -22,7 +22,7 @@ from tests import swift_build
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 MODELS = PHONE / "Models.swift"
-CARD = PHONE / "CardDetailView.swift"
+CARD = PHONE / "CardDetailsPage.swift"
 BOARD = PHONE / "BoardView.swift"
 MAC_MODELS = ROOT / "panel" / "Sources" / "BobPanel" / "BoardModels.swift"
 CONTRACT = ROOT / "docs" / "phone-contract.md"
@@ -88,7 +88,8 @@ def _run(binary: pathlib.Path, cards: list[dict]) -> dict:
 
 
 def _status(card_src: str) -> str:
-    return card_src.split("private var statusSection: some View {", 1)[1]
+    """The Details page, where the status panel's lines went."""
+    return card_src.split("var detailsPage: some View {", 1)[1]
 
 
 # --- the rule, run ------------------------------------------------------------
