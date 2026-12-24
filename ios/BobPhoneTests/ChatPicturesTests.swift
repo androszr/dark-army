@@ -3,6 +3,38 @@ import UIKit
 import XCTest
 @testable import BobPhone
 
+/// Holds the `.utility` lane full until it is released, as a phone busy
+/// saving does.
+private final class BusyLane: @unchecked Sendable {
+    private let lock = NSLock()
+    private var released = false
+    private var left = 0
+    private var controlRan = false
+
+    var running: Int { lock.withLock { left } }
+    var ran: Bool { lock.withLock { controlRan } }
+
+    func fill() {
+        for _ in 0..<(ProcessInfo.processInfo.activeProcessorCount * 2) {
+            lock.withLock { left += 1 }
+            Task.detached(priority: .utility) {
+                while !self.lock.withLock({ self.released }) { usleep(10_000) }
+                self.lock.withLock { self.left -= 1 }
+            }
+        }
+        // Queued behind them: it runs only if the lane was never full.
+        lock.withLock { left += 1 }
+        Task.detached(priority: .utility) {
+            self.lock.withLock {
+                self.controlRan = true
+                self.left -= 1
+            }
+        }
+    }
+
+    func release() { lock.withLock { released = true } }
+}
+
 /// A picture the person sent shows as a picture above only the words they
 /// typed, on the phone as on the Mac, with no path and no file name seen or
 /// spoken. Every picture here is drawn by the test itself.
@@ -208,31 +240,41 @@ final class ChatPicturesTests: XCTestCase {
                           "\(words): the bubble is not the words alone", file: file, line: line)
     }
 
+    /// The rows of the drawn picture. A failure names the render and what was
+    /// on screen: "tile and words, no picture" is not "nothing drawn".
+    private func picture(_ drawn: Drawn, in name: String, file: StaticString = #filePath,
+                         line: UInt = #line) throws -> ClosedRange<Int> {
+        let inked = drawn.inked(from: 0).map { "\($0)" } ?? "none"
+        return try XCTUnwrap(
+            drawn.red, "\(name): no picture was drawn before the deadline; inked rows \(inked)",
+            file: file, line: line)
+    }
+
     func testTheMessagesDraw() throws {
         let a = root + "/a.png", b = root + "/b.png", gone = root + "/gone.png"
         let hasRed: (Drawn) -> Bool = { $0.red != nil }
 
         let one = try render("one", a + "when does this happen?",
                              pictures: [(a, (300, 200))], until: hasRed)
-        try assertOnlyTheWords(one, under: try XCTUnwrap(one.red), "when does this happen?")
+        try assertOnlyTheWords(one, under: try picture(one, in: "one"), "when does this happen?")
 
         let two = try render("two-no-words", a + " " + b,
                              pictures: [(a, (300, 200)), (b, (200, 300))], until: hasRed)
-        XCTAssertNil(two.inked(from: try XCTUnwrap(two.red).upperBound + 8),
+        XCTAssertNil(two.inked(from: try picture(two, in: "two-no-words").upperBound + 8),
                      "pictures alone draw nothing under them: no bubble, name or path")
 
         let five = (0..<5).map { root + "/p\($0).png" }
         let many = try render("five", five.joined(separator: " ") + " five of them",
                               pictures: five.map { ($0, (300, 200)) }, until: hasRed)
-        try assertOnlyTheWords(many, under: try XCTUnwrap(many.red), "five of them")
+        try assertOnlyTheWords(many, under: try picture(many, in: "five"), "five of them")
 
         let tall = try render("tall", a + " a tall one", pictures: [(a, (200, 1200))],
                               until: hasRed)
-        try assertOnlyTheWords(tall, under: try XCTUnwrap(tall.red), "a tall one")
+        try assertOnlyTheWords(tall, under: try picture(tall, in: "tall"), "a tall one")
 
         let wide = try render("wide", a + " a wide one", pictures: [(a, (1200, 200))],
                               until: hasRed)
-        try assertOnlyTheWords(wide, under: try XCTUnwrap(wide.red), "a wide one")
+        try assertOnlyTheWords(wide, under: try picture(wide, in: "wide"), "a wide one")
 
         // No picture to find: the tile says it is gone, above the words.
         let lost = try render("gone", gone + " where is it", pictures: [(gone, nil)]) {
@@ -243,5 +285,25 @@ final class ChatPicturesTests: XCTestCase {
         // The tile is 104 pt tall.
         try assertOnlyTheWords(lost, under: top...(top + Int(104 * UIScreen.main.scale)),
                                "where is it")
+    }
+
+    func testAPictureDrawsWhileThePhoneIsSaving() throws {
+        let a = root + "/a.png"
+        let lane = BusyLane()
+        // No later test may inherit a full lane.
+        defer {
+            lane.release()
+            let limit = Date().addingTimeInterval(10)
+            while lane.running > 0 && Date() < limit {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            if lane.running > 0 { XCTFail("\(lane.running) lane tasks did not end") }
+        }
+        lane.fill()
+
+        let drawn = try render("saving", a + "when does this happen?",
+                               pictures: [(a, (300, 200))]) { $0.red != nil }
+        XCTAssertNotNil(drawn.red, "no picture was drawn while the phone was saving")
+        XCTAssertFalse(lane.ran, "the lane was never full, so this proved nothing")
     }
 }
