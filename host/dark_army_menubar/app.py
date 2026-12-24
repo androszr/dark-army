@@ -879,6 +879,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # daemon not yet connected there was nothing to read the choice back
             # from, so a picked timeout silently reverted to 5 minutes on relaunch.
             "session_timeout": int(prefs.get("session_timeout", 300)),
+            # Where the board is kept (offsite.py); the daemon reads the
+            # file itself, this keeps the value in the panel's context.
+            "board_source": str(prefs.get("board_source", "local")),
             # The ⋯ row is gone; still loaded so a stored false wins.
             "session_title": bool(prefs.get("session_title", True)),
             "notification_sound": bool(prefs.get("notification_sound", True)),

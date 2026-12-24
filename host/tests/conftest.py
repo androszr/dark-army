@@ -240,6 +240,11 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
     monkeypatch.setattr(paths, "RELAY_PATH", tmp_path / "relay.json")
     monkeypatch.setattr(paths, "DEVICES_PATH", tmp_path / "devices.json")
     monkeypatch.setattr(relay, "ALLOW_LOOPBACK", True)
+    # The off-machine copy (offsite.py): no test may read this Mac's remote
+    # database connection string, so no test can reach the server.
+    monkeypatch.setattr(paths, "OFFSITE_ENV_PATH", tmp_path / "offsite.env")
+    monkeypatch.setattr(paths, "OFFSITE_STATE_PATH",
+                        tmp_path / "offsite-state.json")
     # The dashboard's last spend figure (`spend_today.remember`).
     monkeypatch.setattr(paths, "SPEND_LAST_PATH",
                         tmp_path / "spend-last.json", raising=False)

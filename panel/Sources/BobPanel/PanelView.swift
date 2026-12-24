@@ -2824,7 +2824,8 @@ struct PanelView: View {
             hooks: settings.launch.hooks.status,
             hasCard: snapshot.board.cards.contains { $0.root == onboarding.selectedRoot },
             paired: !snapshot.devices.devices.isEmpty,
-            centred: centred)
+            centred: centred,
+            client: client)
     }
 
     /// "Setup complete"'s `firstCardAction`: the board's own new-card path
