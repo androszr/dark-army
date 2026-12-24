@@ -1,8 +1,8 @@
 import XCTest
 @testable import BobPhone
 
-/// The Board tab's swipe on a Prep or Backlog card: which verb the first
-/// button wears, its words and the arithmetic of the slide. The same tables
+/// The Board's two-sided swipe: the card screen's gates and the arithmetic
+/// of a row that slides both ways. The same tables
 /// `host/tests/test_phone_card_swipe.py` runs under `swiftc`.
 final class CardSwipeTests: XCTestCase {
     private func card(_ fields: [String: Any]) -> BoardCard {
@@ -44,12 +44,11 @@ final class CardSwipeTests: XCTestCase {
         for column in ["in_progress", "done", ""] {
             XCTAssertNil(PhoneCardSwipe.primary(column: column, canRefine: true, canStart: true))
         }
-        XCTAssertEqual(PhoneCardSwipe.rows, ["prep", "backlog"])
     }
 
     // MARK: Review & merge on a Done card
 
-    func testReviewMergeIsTheDoneLinesVerbWhereTheMacOffersIt() {
+    func testReviewMergeIsTheDoneCardsVerbWhereTheMacOffersIt() {
         XCTAssertEqual(PhoneCardSwipe.primary(column: "done", canRefine: false,
                                               canStart: false, reviewMerge: true),
                        .reviewMerge)
@@ -98,7 +97,7 @@ final class CardSwipeTests: XCTestCase {
 
     // MARK: Clear on a merged Done card
 
-    func testClearIsTheMergedDoneLinesVerbWhenNothingElseIsLeft() {
+    func testClearIsTheMergedCardsVerbWhenNothingElseIsLeft() {
         XCTAssertTrue(PhoneCardSwipe.finishOffered(column: "done", mergeState: "merged"))
         XCTAssertFalse(PhoneCardSwipe.finishOffered(column: "done", mergeState: "conflict"))
         XCTAssertFalse(PhoneCardSwipe.finishOffered(column: "done", mergeState: ""))
@@ -112,21 +111,6 @@ final class CardSwipeTests: XCTestCase {
                                               fix: true, finish: true), .fix)
         XCTAssertNil(PhoneCardSwipe.primary(column: "in_progress", canRefine: false,
                                             canStart: false, finish: true))
-        XCTAssertEqual(PhoneCardSwipe.finishLabel, "Clear")
-        XCTAssertEqual(PhoneCardSwipe.finishShort, "Clear")
-        XCTAssertFalse(PhoneCardSwipe.finishSpoken.isEmpty)
-        XCTAssertEqual(PhoneCardLine.verbIcon(.finish), PhoneCardSwipe.finishIcon)
-        XCTAssertEqual(PhoneCardLine.actions(primary: .finish, canStart: false,
-                                             deletes: false, selects: false),
-                       [.finish, .more])
-    }
-
-    func testTheOpenedDoneCardListsReviewMergeThenViewMore() {
-        XCTAssertEqual(PhoneCardLine.actions(primary: .reviewMerge, canStart: false,
-                                             deletes: false, selects: false),
-                       [.reviewMerge, .more])
-        XCTAssertNotEqual(PhoneCardLine.verbIcon(.reviewMerge),
-                          PhoneCardLine.verbIcon(.start))
     }
 
     func testReviewMergeWireNameAndReceiptWords() {
@@ -137,7 +121,6 @@ final class CardSwipeTests: XCTestCase {
         XCTAssertEqual(PhoneCardSwipe.reviewMergeLabel, "Review & merge")
         XCTAssertEqual(PhoneCardSwipe.reviewMergeShort, "Review & merge")
         XCTAssertEqual(PhoneCardSwipe.reviewMergeSpoken, "Review and merge")
-        XCTAssertEqual(PhoneCardSwipe.reviewMergeRunningLabel, "Reviewing…")
     }
 
     func testFixLeadsADoneCardWhoseMergeStandsStopped() {
@@ -145,38 +128,67 @@ final class CardSwipeTests: XCTestCase {
                                               reviewMerge: true, fix: true), .fix)
         XCTAssertEqual(PhoneCardSwipe.primary(column: "done", canRefine: false, canStart: false,
                                               reviewMerge: true, fix: false), .reviewMerge)
-        XCTAssertEqual(PhoneCardSwipe.fixLabel, "Fix")
         XCTAssertEqual(PhoneCardSwipe.fixShort, "Fix")
         XCTAssertEqual(PhoneCardSwipe.fixSpoken, "Fix the merge")
     }
 
-    func testTheLabelsAreTheCardScreensWords() {
+    func testTheWordsThatStay() {
         XCTAssertEqual(PhoneCardSwipe.startLabel, "Start")
-        XCTAssertEqual(PhoneCardSwipe.deleteQuestion, "Delete card?")
-        XCTAssertEqual(PhoneCardSwipe.cancelLabel, "Cancel")
-        XCTAssertEqual(PhoneCardSwipe.refineLabel, "Refine")
-        XCTAssertEqual(PhoneCardSwipe.deleteLabel, "Delete")
-        XCTAssertEqual(PhoneCardSwipe.deleteSpoken, "Delete card")
-        XCTAssertEqual(PhoneCardSwipe.deleteIcon, "trash")
+        XCTAssertEqual(PhoneCardSwipe.armedLabel("Start"), "Start?")
     }
 
-    func testTheGestureHelpersClampAndThreshold() {
+    func testMarkAsDoneClosesTheTerminalOnlyWhereTheRunIsOverAndBound() {
+        let bound = card(["column_name": "in_progress", "link_state": "live",
+                          "session_id": "s1"])
+        let closing = PhoneCardSwipe.doneWrite(card: bound, closes: true)
+        XCTAssertEqual(closing.action, PhoneActions.closeTerminal)
+        XCTAssertEqual(closing.fields, ["session_id": "s1", "by_person": "1"])
+        let moved = PhoneCardSwipe.doneWrite(card: bound, closes: false)
+        XCTAssertEqual(moved.action, PhoneActions.boardUpdate)
+        XCTAssertEqual(moved.fields, ["card_id": "c1", "column_name": "done"])
+    }
+
+    // MARK: The slide, two ways
+
+    private func offset(_ travel: CGFloat, _ open: PhoneCardSwipe.Side?,
+                        next: CGFloat = 92, rest: CGFloat = 184) -> CGFloat {
+        PhoneCardSwipe.offset(forTranslation: travel, open: open, next: next, rest: rest)
+    }
+
+    func testTheCardNeverTravelsPastASidesButtons() {
+        XCTAssertEqual(offset(300, nil), 92)
+        XCTAssertEqual(offset(-300, nil), -184)
+        XCTAssertEqual(offset(-40, nil), -40)
+        XCTAssertEqual(offset(0, .next), 92)
+        XCTAssertEqual(offset(0, .rest), -184)
+        // A side with nothing in it does not move.
+        XCTAssertEqual(offset(300, nil, next: 0), 0)
+        XCTAssertEqual(offset(-300, nil, rest: 0), 0)
+    }
+
+    func testBothDirectionsThresholdsAndFlicks() {
         XCTAssertEqual(PhoneCardSwipe.minimumDrag, 20)
         XCTAssertEqual(PhoneCardSwipe.revealTravel, 56)
-        XCTAssertEqual(PhoneCardSwipe.offset(forTranslation: -300, revealed: false),
-                       -PhoneCardSwipe.actionsWidth)
-        XCTAssertEqual(PhoneCardSwipe.offset(forTranslation: 300, revealed: true), 0)
-        XCTAssertEqual(PhoneCardSwipe.offset(forTranslation: -40, revealed: false), -40)
-        XCTAssertTrue(PhoneCardSwipe.revealAfter(translation: -57, revealed: false))
-        XCTAssertFalse(PhoneCardSwipe.revealAfter(translation: -55, revealed: false))
-        XCTAssertFalse(PhoneCardSwipe.revealAfter(translation: 57, revealed: true))
-        XCTAssertTrue(PhoneCardSwipe.revealAfter(translation: 0, revealed: true))
-        // A quick flick opens or shuts whatever the travel.
+        XCTAssertEqual(PhoneCardSwipe.buttonWidth, 92)
+        XCTAssertEqual(PhoneCardSwipe.openAfter(translation: 56, open: nil), .next)
+        XCTAssertNil(PhoneCardSwipe.openAfter(translation: 55, open: nil))
+        XCTAssertEqual(PhoneCardSwipe.openAfter(translation: -56, open: nil), .rest)
+        XCTAssertNil(PhoneCardSwipe.openAfter(translation: -55, open: nil))
         XCTAssertEqual(PhoneCardSwipe.flickSpeed, 300)
-        XCTAssertTrue(PhoneCardSwipe.revealAfter(translation: -20, velocity: -400, revealed: false))
-        XCTAssertFalse(PhoneCardSwipe.revealAfter(translation: -20, velocity: -100, revealed: false))
-        XCTAssertFalse(PhoneCardSwipe.revealAfter(translation: 20, velocity: 400, revealed: true))
-        XCTAssertFalse(PhoneCardSwipe.revealAfter(translation: 20, velocity: -400, revealed: false))
+        XCTAssertEqual(PhoneCardSwipe.openAfter(translation: -20, velocity: -400, open: nil), .rest)
+        XCTAssertNil(PhoneCardSwipe.openAfter(translation: -20, velocity: -100, open: nil))
+        XCTAssertEqual(PhoneCardSwipe.openAfter(translation: 20, velocity: 400, open: nil), .next)
+    }
+
+    func testAnOpenSideOnlyShutsAndOneDragNeverCrossesTheMiddle() {
+        XCTAssertEqual(PhoneCardSwipe.openAfter(translation: 0, open: .next), .next)
+        XCTAssertNil(PhoneCardSwipe.openAfter(translation: -300, open: .next))
+        XCTAssertNil(PhoneCardSwipe.openAfter(translation: 300, open: .rest))
+        XCTAssertNil(PhoneCardSwipe.openAfter(translation: -20, velocity: -400, open: .next))
+        XCTAssertEqual(PhoneCardSwipe.openAfter(translation: -300, open: .rest), .rest)
+    }
+
+    func testAMostlyVerticalDragIsTheScrolls() {
         XCTAssertTrue(PhoneCardSwipe.dominantHorizontal(dx: 30, dy: 10))
         XCTAssertFalse(PhoneCardSwipe.dominantHorizontal(dx: 10, dy: 30))
     }

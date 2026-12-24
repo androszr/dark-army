@@ -473,15 +473,17 @@ def test_the_phone_decodes_the_marker_false_by_default():
 def test_both_clients_name_the_press():
     assert f'"{VERB}"' in _read(PHONE / "Actions.swift")
     assert f'"{VERB}"' in _read(PANEL / "BoardClient.swift")
-    for view in (PHONE / "PipelineView.swift",
-                 PANEL / "BoardProjectControls.swift"):
-        assert "Start project" in _read(view), view  # sentence case, UI audit F6
+    # The phone's press is in Backlog's menu, behind one question.
+    assert "PhoneActions.boardStartProject" in _read(PHONE / "BoardView.swift")
+    assert '"Start all \\(count) planned in \\(name)' in _read(PHONE / "BoardStage.swift")
+    view = PANEL / "BoardProjectControls.swift"
+    assert "Start project" in _read(view), view  # sentence case, UI audit F6
 
 
 def test_neither_start_project_source_carries_a_second_plan_gate():
     """Which cards actually start is the daemon's judgment. A `plan_path`
     test in Swift is a second copy of it that will drift."""
-    for view in (PHONE / "PipelineView.swift",
+    for view in (PHONE / "BoardStage.swift",
                  PANEL / "BoardProjectControls.swift"):
         text = _read(view)
         assert "plan_path" not in text, view

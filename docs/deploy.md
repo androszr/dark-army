@@ -459,10 +459,11 @@ counts, the run line and its tone). It is Foundation-only and **the whole
 file** is byte-equal between `panel/Sources/BobPanel/` and `ios/BobPhone/`,
 pinned and run by `test_deploy_rules.py`. The Mac draws `DeployGroupView`
 under the last row of the board's row stack, observing `BoardFeed`; a card
-row reveals the card. The phone draws `PhoneDeployGroupView` after the rows,
-only with `deploy_writable` for the presses; a card row searches the board
-for it and opens it in place. Neither client derives a fact. An armed press
-disarms, and old refusals clear, whenever `DeployRules.signature` changes
+row reveals the card. The phone draws the same group on its Ship page
+(`ShipView`, pushed from Done), with `deploy_writable` for the presses and
+each asked once; a card row opens the card. Neither client derives a fact. An
+armed press or an open question goes, and old refusals clear, whenever
+`DeployRules.signature` changes
 (a project's offer, what it would push or its run). On the phone both verbs
 are on `neverReplayed`: a lost reply is never sent again.
 

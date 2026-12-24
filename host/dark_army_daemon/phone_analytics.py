@@ -39,7 +39,9 @@ PHONE_SCREENS = (
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
     "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
-    "sheet_work_file", "sheet_notification", "new_look", "search", "other",
+    "sheet_work_file", "sheet_notification", "new_look", "search", "ship",
+    "epic", "board_select", "project", "library_reports", "library_notes",
+    "other",
 )
 
 #: How the app was opened (`FleetLinks.Entry` raw values).
@@ -73,6 +75,7 @@ VOICE_OUTCOMES = ("answered", "stale", "no_picture", "replied", "sent", "off",
 REFUSAL_CODES = _REFUSAL_CODES + ("none",)
 
 _DOORS = frozenset({"home", "away"})
+_STAGES = frozenset({"prep", "backlog", "queue", "active", "done"})
 _SCREENS = frozenset(PHONE_SCREENS)
 _VIA = frozenset({"tap", "link", "notification", "restore"})
 _REASONS = frozenset({"refused", "conflict", "too_large", "rate", "server",
@@ -112,7 +115,7 @@ PHONE_EVENTS: dict = {
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
-                       "startChanged", "remove"}),
+                       "startChanged", "remove", "pause"}),
         "from": frozenset({"bar", "menu", "refused", "plan_page"}),
         "state": frozenset({"idea", "planning", "planned", "nothingToDo", "waitsForCard",
                        "inLine", "starting", "building", "checking", "unattended",
@@ -126,12 +129,23 @@ PHONE_EVENTS: dict = {
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
-                       "startChanged", "remove", "other"})},
+                       "startChanged", "remove", "pause", "follow_up", "plan_ideas",
+                       "hide_project", "merge_all", "merge_batch",
+                       "start_batch", "plan_batch", "start_epic", "other"})},
     "phone_save_merged": {
         "outcome": frozenset({"merged", "collided", "refused_again"})},
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),
                                    "value": frozenset(FILTER_VALUES),
                                    "on": bool, "active": (0, 20)},
+    # The Board shows one stage at a time: another stage pressed, and a verb
+    # pressed behind a card's swipe. Words from closed sets, never a name.
+    "phone_board_stage_chosen": {"stage": _STAGES, "previous": _STAGES,
+                                 "first": bool},
+    "phone_board_card_swiped": {
+        "stage": _STAGES, "side": frozenset({"next", "rest"}),
+        "verb": frozenset({"refine", "start", "startUnplanned", "done", "answer",
+                           "reviewMerge", "fix", "sooner", "take_out", "remove",
+                           "clear"})},
     # A chip tap on the Board changed the project; `scope`, never a name.
     "phone_board_project_chosen": {"scope": frozenset({"one", "all"}),
                                    "scrolled": bool},

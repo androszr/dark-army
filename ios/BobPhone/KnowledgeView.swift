@@ -1,159 +1,89 @@
 import SwiftUI
 
-/// Read-only list of one enrolled project's notes. Picker over
-/// `snapshot.enrollment.enrolled` only. No Confirm / Edit / Mark stale.
+/// *What agents should know* about one enrolled project: one card per note,
+/// its question (else its key) small, its answer at body size, and a tag only
+/// for "archived" and "not yet confirmed". Read-only: no Confirm, Edit or
+/// Mark stale.
 struct KnowledgeView: View {
-    @Environment(\.decryptFeedback) private var decryptFeedback
     @ObservedObject var client: PhoneClient
-    @State private var root = ""
-    @State private var report = KnowledgeReport()
-    @State private var loading = false
-    @State private var detail = ""
-    /// True while a pull-to-refresh is out.
-    @State private var pulling = false
-    /// The project whose entries are on screen.
-    @State private var loadedRoot = ""
+    let root: String
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var fetch: Fetched<KnowledgeReport>
+    private let handed: Bool
 
-    private var enrolled: [EnrolledProject] {
-        client.snapshot.enrollment.enrolled
+    init(client: PhoneClient, root: String, name: String, report: KnowledgeReport? = nil) {
+        self.client = client
+        self.root = root
+        self.name = name
+        handed = report != nil
+        _fetch = State(initialValue: report.map {
+            Fetched(state: $0.entries.isEmpty ? .empty : .shown($0, old: nil))
+        } ?? Fetched())
     }
 
     var body: some View {
-        List {
-            if pulling {
-                AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                 spoken: "Checking with the Mac")
-                    .id("refresh")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            if enrolled.isEmpty {
-                Text("No project is enrolled")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.faint)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            } else {
-                Picker(selection: $root.decrypting(decryptFeedback)) {
-                    ForEach(enrolled) { project in
-                        Text(project.label.isEmpty ? project.root : project.label)
-                            .tag(project.root)
-                    }
-                } label: {
-                    Text("project")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                }
-                .accessibilityLabel("project")
-                .font(Theme.mono(12))
-                .tint(Theme.phosphor)
-                .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.amber)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Theme.bg)
-                    RetryButton { Task { await load() } }
-                        .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 6, trailing: 14))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Theme.bg)
-                }
-
-                ForEach(report.entries) { entry in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text(entry.key)
-                                .font(Theme.mono(12, weight: .semibold))
-                                .foregroundStyle(Theme.phosphor)
-                            Text(entry.sourceLabel)
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.dim)
-                            if entry.isStale {
-                                Text(entry.staleBadge)
-                                    .font(Theme.mono(11, weight: .semibold))
-                                    .foregroundStyle(Theme.amber)
-                            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                FetchedPage(
+                    thing: "The notes", state: fetch,
+                    empty: LookEmptyPage(symbol: "note.text", title: "No notes yet",
+                                         detail: "What your agents learn shows here."),
+                    retry: { fetch.retrying(); Task { await load() } }) { report in
+                        ForEach(report.entries) { entry in note(entry) }
+                        if report.truncated {
+                            Text(report.truncatedLine)
+                                .lookFont(.detail)
+                                .foregroundStyle(Look.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        if !entry.question.isEmpty {
-                            Text(entry.question)
-                                .font(Theme.mono(12))
-                                .foregroundStyle(Theme.phosphorBright)
-                        }
-                        Text(entry.answer)
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.phosphor)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(entry.isUnconfirmed
-                             ? entry.unconfirmedLabel
-                             : confirmedLine(entry.lastConfirmed))
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-                }
             }
+            .padding(Look.Size.edge)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle("knowledge")
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() },
+                                    title: "What agents should know", detail: name) },
+                  bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
         .decryptSurface("KnowledgeView")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.bar, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .task {
-            if root.isEmpty { root = enrolled.first?.root ?? "" }
-            await load()
-        }
-        .onChange(of: root) { _, _ in
-            Task { await load() }
-        }
+        .task { await load() }
         .refreshable {
             PhoneAnalytics.shared.pulled()
-            pulling = true
             await load()
-            pulling = false
         }
-        .tint(Theme.phosphor)
     }
 
-    private func confirmedLine(_ stamp: Double) -> String {
-        let date = Date(timeIntervalSince1970: stamp)
-        return "confirmed \(FormatterMemo.string(date, dateStyle: .medium, timeStyle: .short))"
+    private func note(_ entry: KnowledgeEntry) -> some View {
+        LookCard {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(entry.question.isEmpty ? entry.key : entry.question)
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(entry.answer)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                if entry.isStale { LookTag(words: "archived", tone: .warning) }
+                if entry.isUnconfirmed { LookTag(words: "not yet confirmed", tone: .warning) }
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
+
+    private static func isEmpty(_ report: KnowledgeReport) -> Bool { report.entries.isEmpty }
 
     private func load() async {
-        guard !root.isEmpty else {
-            report = KnowledgeReport()
-            detail = ""
-            return
-        }
-        let requested = root
-        // Only a changed project blanks the list; a pull or RETRY keeps it.
+        guard !handed, !root.isEmpty else { return }
         // A project last seen draws its held notes at once and revalidates.
-        let held = client.heldKnowledgeReport(root: requested)
-        if loadedRoot != requested { report = held ?? KnowledgeReport() }
-        loading = true
-        let fetched = await client.knowledgeReport(root: requested)
-        guard let outcome = KnowledgeLoad.apply(
-            requested: requested, current: root, fetched: fetched)
-        else { return }
-        loading = false
-        if fetched != nil || (loadedRoot != requested && held == nil) {
-            report = outcome.report
-        }
-        if fetched != nil { loadedRoot = requested }
-        detail = outcome.detail
+        fetch.hold(client.heldKnowledgeReport(root: root), isEmpty: Self.isEmpty)
+        let fetched = await client.knowledgeReport(root: root)
+        guard !Task.isCancelled,
+              let outcome = KnowledgeLoad.apply(requested: root, current: root,
+                                                fetched: fetched) else { return }
+        let good = fetched?.available == true
+        fetch.take(good ? outcome.report : nil, reason: good ? "" : outcome.detail,
+                   isEmpty: Self.isEmpty)
     }
 }

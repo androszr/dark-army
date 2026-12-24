@@ -9,7 +9,8 @@ import Foundation
 enum CardVerb: String, CaseIterable {
     case start, startHere, refine, approve, approveStart, done, reviewMerge,
          merge, fix, passed, failed, markChecked, markRead, promote, answer,
-         reviewRun, takeOut, moveUp, moveDown, startUnplanned, startChanged, remove
+         reviewRun, takeOut, moveUp, moveDown, startUnplanned, startChanged, remove,
+         pause
 }
 
 enum CardVerbWords {
@@ -41,6 +42,7 @@ enum CardVerbWords {
         case .startUnplanned: return "Start without a plan"
         case .startChanged: return "Start the changed plan"
         case .remove: return "Remove\u{2026}"
+        case .pause: return "Pause"
         }
     }
 
@@ -60,6 +62,7 @@ enum CardVerbWords {
         case .moveUp: return "arrow.up"
         case .moveDown: return "arrow.down"
         case .answer: return nil
+        case .pause: return "pause.fill"
         }
     }
 
@@ -79,6 +82,7 @@ enum CardVerbWords {
         case .markChecked, .markRead: return "Saving"
         case .promote: return "Making a card"
         case .answer: return "Answering"
+        case .pause: return "Pausing"
         case .reviewRun, .takeOut, .moveUp, .moveDown, .startUnplanned,
              .startChanged, .remove: return ""
         }
