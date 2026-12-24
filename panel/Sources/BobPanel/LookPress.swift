@@ -3,9 +3,42 @@ import SwiftUI
 
 // Taking a press back, and asking before one that cannot be taken back.
 
-/// The one held press: it waits five seconds with Undo, then is sent. There
-/// is no shared instance yet; the first real press brings it, with its flush
-/// on hide and quit.
+/// Writes a quit must not overtake: a held press is sent as the panel goes,
+/// and `terminate` in the same turn would end the process before it left.
+@MainActor
+enum LastSends {
+    private(set) static var count = 0
+    /// Under `PanelExit.backstopSeconds`, so a quit still wins its own exit.
+    nonisolated static let limit: TimeInterval = 0.7
+
+    static func run(_ send: @escaping @MainActor () async -> Void) {
+        count += 1
+        Task { @MainActor in
+            await send()
+            count -= 1
+        }
+    }
+
+    /// `then`, at once when nothing is on the wire, else when the last one
+    /// has answered or `limit` has passed.
+    static func settle(within limit: TimeInterval = limit,
+                       then: @escaping @MainActor () -> Void) {
+        guard count > 0 else {
+            then()
+            return
+        }
+        Task { @MainActor in
+            let deadline = Date().addingTimeInterval(limit)
+            while count > 0, Date() < deadline {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            then()
+        }
+    }
+}
+
+/// The one held press: it waits five seconds with Undo, then is sent. The
+/// window's one instance is `shared`; hiding the panel and quitting flush it.
 @MainActor
 final class LookPresses: ObservableObject {
     struct Press: Identifiable, Equatable {
@@ -13,6 +46,8 @@ final class LookPresses: ObservableObject {
         let words: String
         let since: Date
     }
+
+    static let shared = LookPresses()
 
     @Published private(set) var current: Press?
     let seconds: Double

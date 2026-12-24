@@ -34,10 +34,92 @@ Sheet-detaching is private to `PanelExit` and legal **only** on a path ending
 in process death. An open `NSMenu` starves the main thread and is *not*
 addressed.
 
+## The window's frame
+
+`WindowScaffold` arranges, and decides nothing: a glass sidebar
+(`WindowSidebar`) down the left with the window's three buttons inside its
+top, a toolbar row (`WindowToolbar`), the banners (`WindowBanners`), the
+place's content, the Chief Agent's column and the one held press's Undo
+toast. The window carries an empty unified `NSToolbar` only so the three
+buttons stand level with that row. Its floor is **960 by 600** logical points
+(`WindowLayout`, `PanelPlacement`), and every limit is there: below 1100 the
+column floats over the page (starts closed, never saved, Escape or ⌥⌘0 closes
+it), below 1000 the sidebar folds to icons, and a toolbar narrower than 760
+keeps one ring and drops *More*. A resize redraws the frame only when a limit
+is crossed. Where this section and an older one below disagree about the top
+bar, the project rail or the fleet rail, this one is current.
+
+**One owner of the place.** `WindowNav` holds the spot (`WindowPlace` and the
+opened agent), back and forward (`WindowTrail`, 50 steps, an agent that has
+left is skipped), the column's per-place choice (`chief_column_flips`; an
+older `fleet_rail_hidden` answers for the Dashboard only while the key is
+absent), `sidebar_width` and `sidebar_folded`, all in `panel-position.json`.
+`PanelView`'s old flags are computed from it. The sidebar lists Dashboard,
+Board, Terminals, Library, the projects, the three agents, then Autopilot,
+Scouting and History. The window opens on the Dashboard at launch and
+whenever something waits, else where it was (`WindowOpening`).
+
+**One coral count.** `NeedsYou` is the only caller of `Inbox.items`; the
+toolbar label and its list, the Dashboard's sidebar badge, the project rows
+and the Dashboard's cell all read it. Lead, Support and Chief rows show a
+hand, never a number.
+
+**One key table.** `WindowCommands` names every window key, its menu and its
+analytics word: ⌘1 to ⌘7 the seven views, ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
+and forward, ⌘J the next waiting, ⇧⌘N the list, ⌘K and ⌘F, ⌥⌘0 the column,
+⌃⌘S the sidebar, ⌘/ the shortcut sheet. The key monitor, the File, View and
+Go menus (`WindowMenus`), the sheet and the finder read it. A hosted terminal
+lets every ⌘ chord through except the line-editing keys, copy, paste and
+select all; ⌃ digits stay the terminal's. So **⌘K no longer clears a
+terminal**. Escape climbs one ladder, `RailLayout.escapeRung`: end typing,
+close the list under the coral label (the palette steers its own Escape, and
+a popover of the window closes itself), close the floating column, close a
+report, close the open agent, leave a drill, then go Back. It never puts the
+window away. `RailLayout.pane(for:)` turns the spot into the pane
+`ChiefPlacement` and the usage rules read.
+
+**An agent beside the Board.** On the Board, where the wide pane keeps 420
+points for the board and 480 for the agent, the two stand side by side with a
+draggable divider (`BoardBeside`, width `agent_pane_width`; a double press
+returns 480); everywhere else the agent covers the content. The pane's views
+are one stack in both cases, so the terminal is mounted once and the board is
+never unmounted or disabled; while covered it claims no keys.
+
+**Closing, asking and leaving.** Closing an agent takes its spot off both
+stacks (`WindowTrail.close`), and Escape's last rung on the Dashboard or the
+Board with nowhere behind does nothing. The opening rule stands aside when a
+banner, a card, the talk bubble or a menu moved the window while it was away
+(`WindowNav.noteAway` / `openOnShow`). Back onto an agent's place chooses
+that agent's tab. A refused Chief or Support open is said under the row, or as
+a banner while the sidebar is folded. A picked agent chooses its place before
+the move (`PanelView.placeForAgent`): from a page it opens on the Board, from a
+terminal place on Terminals when its terminal is hosted, else on the Board;
+`routeTerminals` only aims, since it also runs as Back arrives. Widening past 1100 closes the floating
+column. Find anything takes the caret from a hosted terminal and gives it back
+on a plain close. A sheet on the window greys the menus. Full screen puts the
+empty `NSToolbar` away. A quit sends the held press first, for at most 0.7
+seconds (`LastSends`, inside `PanelExit`'s one-second backstop). Before the
+first picture the label says *Connecting…*, never *All clear* or *live*.
+
+**Widths that give way.** A docked column is drawn no wider than leaves the
+toolbar 508 points (never under 260, `WindowLayout.dockedColumn`), the
+toolbar's title is cut last, its search field keeps 170 points and one limit
+ring stays. The column draws the Chief Agent's office from 380 points, so
+his name is whole at the standard 340. The shortcut sheet's groups scroll.
+
+**An old picture never looks live.** `DaemonClient.link` (`WindowLinkRule`:
+12 seconds unheard and 2 since the window asked) dims the content and the
+column's head and turns the label into *As of 14:02*; nothing is disabled.
+Before the first picture the content says it is connecting. The line under
+the toolbar's title (`WindowToolbar.detail`) says what is shown: *All
+projects · live*, one name, two names joined by *and*, else the number, with
+*· as of 14:02* while silent. A `DaemonClient` nobody started (a test's frame
+drawn off screen) asks port 0, never the running Dark Army.
+
 ## The panel is an ordinary window
 
 `.regular` activation policy, a titled/closable/miniaturizable/resizable
-`NSWindow` (`.fullSizeContentView`, hidden title: the brand bar sits in the title row) at `.normal` level with `.moveToActiveSpace`, in Cmd-Tab and
+`NSWindow` (`.fullSizeContentView`, hidden title: the toolbar row sits under it) at `.normal` level with `.moveToActiveSpace`, in Cmd-Tab and
 Lead Agents, with a real menu bar and Dock icon. The red close button and
 ⌘W put the window away exactly as the strip's toggle does (`windowWillClose`
 mirrors `hide()`; `isReleasedWhenClosed = false` keeps the object for the next
@@ -166,14 +248,10 @@ window is **unscaled**.
 
 ↑/↓ select, Enter jumps, Space unfolds the selected agent's last message in
 the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the
-terminal, `/` filters, `?` opens the shortcut sheet, ⌘K the command
-palette, ⌥⌘0 hides or shows the fleet rail, ⌃Tab / ⌃⇧Tab walk the
-board and the tucked pages (board → Reports → Autopilot → History → Scouting, wrapping), and
-Escape climbs `RailLayout.escapeRung`: give up a text box (reply,
-terminal input or filter), then close an open History run, then a chosen
-History day, then leave History, an open report, Reports, the Terminals
-view, then close the detail
-(`KeyRouter.detailOpen`), then pop the drill, then close the panel.
+terminal, the window's chords (*The window's frame*), ⌃Tab / ⌃⇧Tab walk
+the seven views, and
+Escape climbs `RailLayout.escapeRung` (*The window's frame* states the
+ladder).
 
 **The letters are one table, read twice** (25 Sep 2026,
 `plans/2026-09-25-usability-accessibility-pass.md`). `TriageKeys.table`
@@ -250,43 +328,40 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
 `plans/2026-12-06-ui-audit-pass.md`; pinned by
 `host/tests/test_mac_keyboard_and_layout.py`).
 
-- **⌘K opens the command palette and ⌥⌘0 hides or shows the fleet rail**:
-  `TriageKeys.windowChords`, matched by key code (40, 29) with ⌘ down, ⌃
-  and ⇧ up and ⌥ exactly as the row says. **Never ⌘J** — the jump list is
-  its own card. The monitor's rung sits below the hosted-terminal branch
-  and above the switcher, Escape and caret guards (neither chord types).
-  With the caret in a hosted terminal ⌘K stays the terminal's clear (`^L`,
-  the table below) and ⌥⌘0 is its `.triage` verdict, so the rail still
-  hides.
+- **⌘K is Find anything and ⌥⌘0 the Chief Agent column**, rows of
+  `WindowCommands.table` like every window key; ⌘J is Next waiting. The
+  monitor's rung sits below the hosted-terminal branch and above the
+  switcher, Escape and caret guards. A hosted terminal lets both through
+  (*The window's frame*).
 - **The palette owns no verb** (`CommandPalette.swift`, Foundation only;
   `CommandPaletteView`). It lists doors onto verbs the panel already
   performs, each with the key that does the same: the selected agent's
   letter verbs, Jump and the ⌥⌘1 / ⌥⌘2 tabs (from `TriageKeys`, listed
   only while an agent is selected, so Stop and Delete still arm first);
-  the views (Inbox, Agents, Map, Board, Terminals, Reports, History); the
-  window's rail toggle, the sheet and the filter; the rail's projects
-  (⌘1…⌘9, All, More projects… ⌘P); every agent row; every card (opened in
+  the seven views (⌘1…⌘7), the waiting list and the three agent places;
+  the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
+  All, More projects… ⇧⌘O); every agent row; every card (opened in
   the card window, `openEditor`); and Settings and its nine sections (the
   `.panelOpenSettings` post carries the section). Every word of the query
-  must match; a title starting with the query sorts first. It is a sheet:
-  the monitor's palette rung, **above** the sheet guard, takes ↑ / ↓
+  must match; a title starting with the query sorts first. The monitor's
+  palette rung, **above** the sheet guard, takes ↑ / ↓
   (wrapping), Return and Escape (`CommandPalette.key`); every other key
-  types. The choice runs from the sheet's `onDismiss`, so a verb that
-  opens another sheet never presents over one still leaving. An empty
-  result is a `Blankslate`.
+  types. It floats over the frame rather than being a sheet. Before
+  anything is typed it lists the seven views and what was lately chosen
+  (memory only); an empty result names the words typed.
 - **The shortcut sheet** (`ShortcutSheet`) replaced the one-line legend
-  under the bar: `TriageLegend.groups` — **Navigation, Agent, Board,
-  Window** — every key a keycap chip (`KeyCaps`) beside its word at 12pt,
+  under the bar: `TriageLegend.groups` — **Places, Projects, Agents, Going,
+  Window, On the selected agent** — every key a keycap chip (`KeyCaps`) beside its word at 12pt,
   each table key named exactly once; Done or Escape closes it.
   `TriageLegend.line` stays as the flattened text for VoiceOver and tests.
-- **The fleet rail is dragged between 360 and 640pt** (`FleetRailLayout`,
-  `FleetRailDivider`): the hairline has a 7pt grab with the left-right
-  resize cursor, the width moves live and is saved once on release, a
-  double click puts back the standard 400 (`FleetRailLayout.standard`;
-  it was 520, `PanelMetrics.width`, until the Chief column on 21 Dec 2026). The width is kept in `panel-position.json` under the **new**
-  key `fleet_rail_width` and the hidden state under `fleet_rail_hidden`,
+- **The Chief Agent column is dragged between 300 and 560pt**
+  (`FleetRailLayout`, `FleetRailDivider`): the hairline has a 7pt grab with
+  the left-right resize cursor, the width moves live and is saved once on
+  release, a double click puts back the standard 340. A width stored up to
+  the old 640 is drawn at 560. The width is kept in `panel-position.json`
+  under the key `fleet_rail_width` and the hidden state under `fleet_rail_hidden`,
   merge writes beside the frames and folds: an absent, malformed or
-  out-of-bounds width reads as 400, an absent or non-boolean hidden flag
+  out-of-bounds width reads as 340, an absent or non-boolean hidden flag
   as shown, the defaults remove their keys, and an older build ignores
   both. The map sizes off the drawn width (`EnvironmentValues.fleetRailWidth`).
   The window's floor still assumes the standard rail; a wider rail takes
@@ -598,8 +673,8 @@ on the board tile, the card window and the phone alike.
 and `bodyHeight` window arithmetic are gone. No `GeometryReader` may size the
 window from the window. `PanelView` still measures process-list content through
 `ListHeightKey` into its own `listMeasured`; `tableHeight` uses that measurement
-for the inner list, not for the outer window. The Chief column is 400 logical
-points by default and dragged between 360 and 640 (above), while adaptive
+for the inner list, not for the outer window. The Chief column is 340 logical
+points by default and dragged between 300 and 560 (above), while adaptive
 board tiles use 420–600 points in the remaining pane.
 Very narrow board panes can clip as documented in `PanelMetrics.boardTileMin`;
 ordinary-width usability and native accessibility still require observation
@@ -893,7 +968,7 @@ seven days; a 14pt ring with its figure beside it, the elapsed time a dot on
 the ring; the row fits in 136pt for two two-digit accounts and is no taller than
 the status tally capsule) just left of Rebuild & Deploy on every view, at the default
 layout priority. `ViewThatFits` tries all, the busiest four, the busiest two,
-then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in
+the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in
 account order). `UsageDialRules` is the only source of colour and thresholds,
 and both places open one `UsageDialDetails(focus:)` through `UsageDialButton`
 (`usage_dial_opened` carries `where`: `dashboard` or `top_bar`).
@@ -1051,8 +1126,9 @@ child window). It takes no `DaemonClient` data and is **not** in
 `publishSeen()`, so it never holds the live stream open. It opens dark when the
 Mac is dark or *Always dark* is on; Dark/Light, Glass/Solid and contrast last
 while it is open. *Always dark* (`always_dark`, off by default, panel-only)
-is read by this window alone. There is no shared `LookPresses` yet.
+is read by this window alone. The window's one held press is `LookPresses.shared`,
+flushed by both hide paths and by Quit.
 
-**Later steps** add the sidebar and banners (2), the board tile (4), the agent
-tile (6), the message field (7) and light for the whole app (12). Step 2 adds
-the shared `LookPresses`, with its flush on hide and quit.
+**Later steps** add the board tile (4), the agent tile (6), the message field
+(7) and light for the whole app (12). The sidebar and banners are built
+(*The window's frame*).
