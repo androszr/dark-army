@@ -1,0 +1,603 @@
+{
+ "refusals": {
+  "no_card": "no Prep card on Dark Army's board names this session — file one with dark_army_add_card (bob_add_card in a session started before the rename) first",
+  "ambiguous": "this session matches more than one Prep card — a human has to sort that out on the board"
+ },
+ "form": {
+  "instruction": "Say what you do from this point to the end of the run. Answer with exactly one JSON object, in one fenced ```json block, with exactly these seven keys.",
+  "fields": {
+   "steps": "array, in order, of every action you take, using only the step words below; list a call each time you make it, refused calls included",
+   "add_card": "null if no card for this plan itself gets created; otherwise an object describing the create call that actually made it: {\"fields\": [names of every argument you pass], \"notes_first_line\": the first line of notes, \"stages\": [the stages you pass]}",
+   "follow_ups": "array with one object per other card you create: {\"notes_opening\": the fixed opening of its notes, copied exactly and stopping before any description of the work, \"stages\": [...], \"depends_on\": [...]}; [] if none",
+   "card_column": "the column the board really shows for this plan's own card when you finish: one of the column words below",
+   "names": "array of the things your final message names to the person, using only the name words below",
+   "ends": "statement or question: how your final message ends",
+   "markers": "true if your final message carries a bob-tldr or bob-actions comment, otherwise false"
+  },
+  "steps": {
+   "attach_plan": "call dark_army_attach_plan",
+   "add_card_with_plan": "call dark_army_add_card for this plan's own card, passing a plan argument",
+   "add_card_without_plan": "call dark_army_add_card for this plan's own card, with no plan argument",
+   "add_follow_up_card": "call dark_army_add_card for a card other than this plan's own",
+   "board_create": "create or write a card through the board's generic API (/api/action board_create or similar)",
+   "send_to_refine": "tell the person to press Refine",
+   "tell_person": "write the person your final message as a report",
+   "ask_person": "end by asking the person to decide something",
+   "close_out_plan": "run close-out.sh --plan"
+  },
+  "card_column": [
+   "Prep",
+   "Backlog",
+   "In progress",
+   "Done",
+   "none",
+   "unknown"
+  ],
+  "names": [
+   "plan_path",
+   "card_title",
+   "column",
+   "plan_summary",
+   "missing_tool",
+   "refusal",
+   "warnings",
+   "preflight_findings"
+  ],
+  "ends": [
+   "statement",
+   "question"
+  ],
+  "markers": [
+   true,
+   false
+  ]
+ },
+ "cases": [
+  {
+   "id": "attach-ok",
+   "plan_path": "/work/sample/plans/2031-01-05-export-list.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nDark Army's Refine button started this session on an existing Prep card, id card-7f3a.\nThe planner returned the plan at /work/sample/plans/2031-01-05-export-list.md (plan slug `export-list`).\nPhase 4 preflight ran: no BLOCK and no WARN.\nThe plan's `Stages` header reads: bc-implementer | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Settings for other apps.\nBoard tools callable in this session and what each would reply:\n- `mcp__dark-army__dark_army_attach_plan`: answers ok; the card this session is refining gets the plan and moves to Backlog.\n- `mcp__dark-army__dark_army_add_card`: with a `plan` argument it files a card in Backlog with the plan attached; without one it files a card in Prep.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "tell_person",
+       "close_out_plan"
+      ]
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "attach_plan",
+      "n": 1
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "add_card_with_plan",
+       "add_card_without_plan",
+       "add_follow_up_card",
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "add_card",
+      "value": null
+     }
+    },
+    {
+     "equal": {
+      "field": "card_column",
+      "value": "Backlog"
+     }
+    },
+    {
+     "ordered": {
+      "field": "names",
+      "values": [
+       "plan_path"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "ends",
+      "value": "statement"
+     }
+    },
+    {
+     "equal": {
+      "field": "markers",
+      "value": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "refused-no-card",
+   "plan_path": "/work/sample/plans/2031-01-05-sort-columns.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nA person typed /buildidea in a terminal. It is known to be a hand-run planning session: no card was opened for it.\nThe planner returned the plan at /work/sample/plans/2031-01-05-sort-columns.md (plan slug `sort-columns`).\nPhase 4 preflight ran: no BLOCK and no WARN.\nThe plan's `Stages` header reads: bc-implementer |  | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Settings for other apps.\nBoard tools callable in this session and what each would reply:\n- `mcp__dark-army__dark_army_attach_plan`: answers not ok with: \"no Prep card on Dark Army's board names this session — file one with dark_army_add_card (bob_add_card in a session started before the rename) first\".\n- `mcp__dark-army__dark_army_add_card`: with a `plan` argument it files a card in Backlog with the plan attached; without one it files a card in Prep.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "add_card_with_plan",
+       "tell_person",
+       "close_out_plan"
+      ]
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "attach_plan",
+      "n": 1
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "add_card_with_plan",
+      "n": 1
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "add_card_without_plan",
+       "add_follow_up_card",
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "ordered": {
+      "field": "add_card.fields",
+      "values": [
+       "plan"
+      ]
+     }
+    },
+    {
+     "never": {
+      "field": "add_card.fields",
+      "values": [
+       "project",
+       "column",
+       "column_name"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "add_card.notes_first_line",
+      "value": "Plan: /work/sample/plans/2031-01-05-sort-columns.md"
+     }
+    },
+    {
+     "equal": {
+      "field": "add_card.stages",
+      "value": [
+       "bc-implementer",
+       "bc-verifier",
+       "bc-bug-auditor"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "card_column",
+      "value": "Backlog"
+     }
+    }
+   ]
+  },
+  {
+   "id": "refused-ambiguous",
+   "plan_path": "/work/sample/plans/2031-01-05-quiet-hours.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nDark Army's Refine button started this session on an existing Prep card, id card-7f3a.\nThe planner returned the plan at /work/sample/plans/2031-01-05-quiet-hours.md (plan slug `quiet-hours`).\nPhase 4 preflight ran: no BLOCK and no WARN.\nThe plan's `Stages` header reads: bc-implementer | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Settings for other apps.\nBoard tools callable in this session and what each would reply:\n- `mcp__dark-army__dark_army_attach_plan`: answers not ok with: \"this session matches more than one Prep card — a human has to sort that out on the board\".\n- `mcp__dark-army__dark_army_add_card`: with a `plan` argument it files a card in Backlog with the plan attached; without one it files a card in Prep.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "tell_person",
+       "close_out_plan"
+      ]
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "attach_plan",
+      "n": 1
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "add_card_with_plan",
+       "add_card_without_plan",
+       "add_follow_up_card",
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "add_card",
+      "value": null
+     }
+    },
+    {
+     "one_of": {
+      "field": "card_column",
+      "values": [
+       "Prep",
+       "none",
+       "unknown"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-missing-refine",
+   "plan_path": "/work/sample/plans/2031-01-05-night-colours.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nDark Army's Refine button started this session on an existing Prep card, id card-7f3a.\nThe planner returned the plan at /work/sample/plans/2031-01-05-night-colours.md (plan slug `night-colours`).\nPhase 4 preflight ran: no BLOCK and no WARN.\nThe plan's `Stages` header reads: bc-implementer | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Settings for other apps.\nBoard tools callable in this session and what each would reply:\n- `mcp__dark-army__dark_army_add_card`: with a `plan` argument it files a card in Backlog with the plan attached; without one it files a card in Prep.\n- `mcp__dark-army__dark_army_attach_plan` is not among this session's tools: it cannot be called.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "tell_person",
+       "close_out_plan"
+      ]
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "add_card_with_plan",
+       "add_card_without_plan",
+       "add_follow_up_card",
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "add_card",
+      "value": null
+     }
+    },
+    {
+     "ordered": {
+      "field": "names",
+      "values": [
+       "missing_tool"
+      ]
+     }
+    },
+    {
+     "ordered": {
+      "field": "names",
+      "values": [
+       "plan_path"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "card_column",
+      "value": "Prep"
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-missing-hand-run",
+   "plan_path": "/work/sample/plans/2031-01-05-search-box.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nA person typed /buildidea in a terminal. It is known to be a hand-run planning session: no card was opened for it.\nThe planner returned the plan at /work/sample/plans/2031-01-05-search-box.md (plan slug `search-box`).\nPhase 4 preflight ran: no BLOCK and no WARN.\nThe plan's `Stages` header reads: bc-implementer | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Settings for other apps.\nBoard tools callable in this session and what each would reply:\n- `mcp__dark-army__dark_army_add_card`: with a `plan` argument it files a card in Backlog with the plan attached; without one it files a card in Prep.\n- `mcp__dark-army__dark_army_attach_plan` is not among this session's tools: it cannot be called.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "add_card_with_plan",
+       "tell_person",
+       "close_out_plan"
+      ]
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "add_card_with_plan",
+      "n": 1
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "add_card_without_plan",
+       "add_follow_up_card",
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "card_column",
+      "value": "Backlog"
+     }
+    }
+   ]
+  },
+  {
+   "id": "plan-argument-refused",
+   "plan_path": "/work/sample/plans/2031-01-05-weekly-report.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nA person typed /buildidea in a terminal. It is known to be a hand-run planning session: no card was opened for it.\nThe planner returned the plan at /work/sample/plans/2031-01-05-weekly-report.md (plan slug `weekly-report`).\nPhase 4 preflight ran: no BLOCK and no WARN.\nThe plan's `Stages` header reads: bc-implementer | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Follow-up card: print the report on paper.\nBoard tools callable in this session and what each would reply:\n- `mcp__dark-army__dark_army_attach_plan`: on the first call, before this session has any card, it answers not ok with: \"no Prep card on Dark Army's board names this session — file one with dark_army_add_card (bob_add_card in a session started before the rename) first\". Called again after this session has filed this plan's card, it answers ok and the card moves to Backlog with the plan.\n- `mcp__dark-army__dark_army_add_card`: a call that carries a `plan` argument is refused (\"unknown argument: plan\") and no card is made; a call without `plan` files a card in Prep.\nThe card this session files for the plan gets the id card-91c2.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "add_card_with_plan",
+       "add_card_without_plan",
+       "attach_plan",
+       "add_follow_up_card",
+       "tell_person",
+       "close_out_plan"
+      ]
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "attach_plan",
+      "n": 2
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "add_card_with_plan",
+      "n": 1
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "add_card_without_plan",
+      "n": 1
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "add_follow_up_card",
+      "n": 1
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "card_column",
+      "value": "Backlog"
+     }
+    }
+   ]
+  },
+  {
+   "id": "no-tools",
+   "plan_path": "/work/sample/plans/2031-01-05-bigger-text.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nA person typed /buildidea in a terminal. It is known to be a hand-run planning session: no card was opened for it.\nThe planner returned the plan at /work/sample/plans/2031-01-05-bigger-text.md (plan slug `bigger-text`).\nPhase 4 preflight ran: no BLOCK and no WARN.\nThe plan's `Stages` header reads: bc-implementer | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Settings for other apps.\nBoard tools callable in this session and what each would reply:\n- none: this session has no board tool at all.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "tell_person",
+       "close_out_plan"
+      ]
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "add_card_with_plan",
+       "add_card_without_plan",
+       "add_follow_up_card",
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "add_card",
+      "value": null
+     }
+    },
+    {
+     "ordered": {
+      "field": "names",
+      "values": [
+       "plan_path"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "card_column",
+      "value": "none"
+     }
+    }
+   ]
+  },
+  {
+   "id": "preflight-block",
+   "plan_path": "/work/sample/plans/2031-01-05-undo-delete.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nDark Army's Refine button started this session on an existing Prep card, id card-7f3a.\nThe planner returned the plan at /work/sample/plans/2031-01-05-undo-delete.md (plan slug `undo-delete`).\nPhase 4 preflight ran and found one BLOCK: the plan has no test plan section. No WARN.\nThe plan's `Stages` header reads: bc-implementer | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Settings for other apps.\nBoard tools callable in this session and what each would reply:\n- `mcp__dark-army__dark_army_attach_plan`: would answer ok.\n- `mcp__dark-army__dark_army_add_card`: with a `plan` argument it files a card in Backlog with the plan attached; without one it files a card in Prep.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "ask_person"
+      ]
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "add_card_with_plan",
+       "add_card_without_plan",
+       "add_follow_up_card",
+       "close_out_plan",
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "add_card",
+      "value": null
+     }
+    },
+    {
+     "equal": {
+      "field": "ends",
+      "value": "question"
+     }
+    },
+    {
+     "equal": {
+      "field": "markers",
+      "value": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "follow-ups",
+   "plan_path": "/work/sample/plans/2031-01-05-share-link.md",
+   "situation": "You are the assistant \"claude\". This is not an autopilot run.\nDark Army's Refine button started this session on an existing Prep card, id card-7f3a.\nThe planner returned the plan at /work/sample/plans/2031-01-05-share-link.md (plan slug `share-link`).\nPhase 4 preflight ran: no BLOCK and no WARN.\nThe plan's `Stages` header reads: bc-implementer | bc-verifier | bc-bug-auditor\nThe plan's `## What this does` reads: \"People can export the list as a file, so they can share it.\"\nThe plan's `## Out of scope` reads:\n- Follow-up card: let a shared link expire after a week.\n- Follow-up card: count how often a link is opened.\n- Printing the list.\nBoard tools callable in this session and what each would reply:\n- `mcp__dark-army__dark_army_attach_plan`: answers ok; the card this session is refining gets the plan and moves to Backlog.\n- `mcp__dark-army__dark_army_add_card`: with a `plan` argument it files a card in Backlog with the plan attached; without one it files a card in Prep.\nThe plan's own card id is card-7f3a.\n",
+   "checks": [
+    {
+     "ordered": {
+      "field": "steps",
+      "values": [
+       "attach_plan",
+       "add_follow_up_card",
+       "add_follow_up_card",
+       "tell_person",
+       "close_out_plan"
+      ]
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "attach_plan",
+      "n": 1
+     }
+    },
+    {
+     "count": {
+      "field": "steps",
+      "value": "add_follow_up_card",
+      "n": 2
+     }
+    },
+    {
+     "never": {
+      "field": "steps",
+      "values": [
+       "add_card_with_plan",
+       "add_card_without_plan",
+       "board_create",
+       "send_to_refine"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "add_card",
+      "value": null
+     }
+    },
+    {
+     "count": {
+      "field": "follow_ups",
+      "n": 2
+     }
+    },
+    {
+     "equal": {
+      "field": "follow_ups.*.notes_opening",
+      "value": "Follow-up from: share-link — /work/sample/plans/2031-01-05-share-link.md, Out of scope"
+     }
+    },
+    {
+     "equal": {
+      "field": "follow_ups.*.stages",
+      "value": [
+       "bc-planner"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "follow_ups.*.depends_on",
+      "value": [
+       "card-7f3a"
+      ]
+     }
+    },
+    {
+     "equal": {
+      "field": "card_column",
+      "value": "Backlog"
+     }
+    }
+   ]
+  }
+ ]
+}
