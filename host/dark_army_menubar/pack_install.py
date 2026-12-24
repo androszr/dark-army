@@ -967,11 +967,13 @@ def _write_render(
                 digests.pop(key, None)
                 continue
             # Absent, or still the bytes the pack last wrote: the pack
-            # writes, and owns, it.
-            digests[key] = fresh
+            # writes, and owns, it. Recorded only once the write went
+            # through: a pass that raises saves these records, and a record
+            # of bytes never written would read the old ones as the project's.
             if _write_one(root, key, pack_render.splice(existing, data),
                           _FILE_MODE):
                 wrote += 1
+            digests[key] = fresh
             continue
         if is_seed_once(key):
             # Above the splice and settings forks: seeding is a
