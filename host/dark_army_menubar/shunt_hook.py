@@ -492,10 +492,16 @@ KEY_REASON = (
     "need the file, ask the person.")
 MAX_COMMAND_CHARS = 200000
 MAX_NESTING = 3
-SHELLS = ("sh", "bash", "zsh")
-WRAPPERS = ("command", "env", "nice", "nohup", "time", "sudo", "exec")
-# Options of a wrapper that take the next word as their value.
-WRAPPER_VALUE_FLAGS = ("-n", "-u", "-g", "-C", "-S", "-a")
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+SHELL_VALUE_FLAGS = ("--rcfile", "--init-file")
+# The words that run the command after them, and the options of each that take
+# the next word as their value (`-n` is a number to `nice`, a switch to `sudo`).
+WRAPPERS = {
+    "command": (), "nohup": (), "time": ("-o",), "nice": ("-n",),
+    "exec": ("-a",), "env": ("-u", "-C", "-P", "-S"),
+    "sudo": ("-u", "-g", "-C", "-D", "-R", "-T", "-U", "-h", "-p")}
+# These run a command found among their own arguments.
+CARRIERS = ("xargs", "find")
 KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{",
             "}", "fi", "done", "esac")
 NAME_ONLY = ("ls", "stat", "test", "[", "[[", "rm", "chmod", "mkdir",
@@ -503,7 +509,7 @@ NAME_ONLY = ("ls", "stat", "test", "[", "[[", "rm", "chmod", "mkdir",
 NAME_ONLY_GIT = ("check-ignore", "ls-files", "status", "add", "rm", "log")
 GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
 GREPS = ("grep", "egrep", "fgrep")
-INTERPRETERS = ("python", "python3", "perl", "ruby", "node", "osascript",
+INTERPRETERS = ("python", "perl", "ruby", "node", "osascript",
                 "awk", "gawk")
 # Search options that take a value, per family.
 GREP_SHORT = "efmABCDd"
@@ -984,8 +990,9 @@ def _word_hits(word, cwd):
     if "=" in word.value:
         values.append((word.value.split("=", 1)[1],
                        word.glob.split("=", 1)[-1]))
-    if word.value.startswith("@"):
-        values.append((word.value[1:], word.glob[1:]))
+    # curl's `@file`, alone or after an `=`.
+    values += [(value[1:], glob_text[1:]) for value, glob_text in values
+               if value.startswith("@")]
     hits = []
     for value, glob_text in values:
         if word.magic:
@@ -1182,6 +1189,9 @@ def _search(family, words, command, cwd, real, captured):
         if not _may_include_key([w.value for name, w in values
                                  if name == "--include"]):
             return False
+        left_out = [w.value for name, w in values if name == "--exclude"]
+        if left_out and "--include" not in flags and _may_include_key(left_out):
+            return False    # `--exclude=key` leaves the file out by name
         excluded = _exclusions(w.value for name, w in values
                                if name == "--exclude-dir")
         targets = positionals or [_dot()]
@@ -1244,6 +1254,26 @@ def _args_refused(words, command, cwd, captured):
     return False
 
 
+def _shell_operand(args):
+    """`(inline, index)` of a shell's first operand: the program text when
+    `-c` was given, else a script. `-o pipefail` takes the word after it."""
+    inline = False
+    at = 0
+    while at < len(args):
+        text = args[at].value
+        if text in ("-", "--"):
+            at += 1
+            break
+        if text.startswith("--"):
+            at += 2 if text in SHELL_VALUE_FLAGS else 1
+        elif text[:1] in ("-", "+") and len(text) > 1:
+            inline = inline or (text[0] == "-" and "c" in text)
+            at += 2 if text[-1] in "oO" else 1
+        else:
+            break
+    return inline, at
+
+
 def _command_refused(command, words, cwd, depth, real, captured):
     """Whether one simple command would print a key. `real` says a program
     run here is the one on disk, not the assistant's shell function."""
@@ -1260,7 +1290,7 @@ def _command_refused(command, words, cwd, depth, real, captured):
             real = real or name != "time"
             i += 1
             while i < len(words) and words[i].value.startswith("-"):
-                i += 2 if words[i].value in WRAPPER_VALUE_FLAGS else 1
+                i += 2 if words[i].value in WRAPPERS[name] else 1
         elif name in TIMEOUTS:
             real = True
             i += 1
@@ -1280,16 +1310,13 @@ def _command_refused(command, words, cwd, depth, real, captured):
                 and _text_refused(" ".join(w.value for w in args), cwd,
                                   depth + 1, real, captured))
     if name in SHELLS:
-        for at, word in enumerate(args):
-            text = word.value
-            if text.startswith("-") and not text.startswith("--") and "c" in text:
-                return (at + 1 < len(args) and depth < MAX_NESTING
-                        and _text_refused(args[at + 1].value, cwd, depth + 1,
-                                          True, captured))
-            if not text.startswith("-"):
-                if os.path.basename(text) == "gate.sh":
-                    name, args = "gate.sh", args[at + 1:]
-                break
+        inline, at = _shell_operand(args)
+        if inline:
+            return (at < len(args) and depth < MAX_NESTING
+                    and _text_refused(args[at].value, cwd, depth + 1, True,
+                                      captured))
+        if at < len(args) and os.path.basename(args[at].value) == "gate.sh":
+            name, args = "gate.sh", args[at + 1:]
     if name == "gate.sh":
         for at, word in enumerate(args):
             if word.value == "--":
@@ -1300,6 +1327,12 @@ def _command_refused(command, words, cwd, depth, real, captured):
                                              depth + 1, True, captured))
     if name in NAME_ONLY:
         return False
+    if name in CARRIERS and depth < MAX_NESTING:
+        for at, word in enumerate(args):
+            if (os.path.basename(word.value) in SHELLS
+                    and _command_refused(command, args[at:], cwd, depth + 1,
+                                         True, captured)):
+                return True
     if name == "find" and not any(w.value in ("-exec", "-execdir", "-ok", "-okdir")
                                   for w in args):
         return False
@@ -1318,7 +1351,7 @@ def _command_refused(command, words, cwd, depth, real, captured):
         return _search("grep", args, command, cwd, real, captured)
     if name == "rg":
         return _search("rg", args, command, cwd, real, captured)
-    if name in INTERPRETERS:
+    if name.rstrip("0123456789.") in INTERPRETERS:   # `python3.11` too
         for word in args:
             if _refused(_spelled_hits(word.value, cwd), captured):
                 return True
