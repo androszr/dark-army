@@ -441,3 +441,28 @@ def test_a_conflict_starts_unchanged_parts_on_the_macs_words():
     assert "retained.macPicked = CardSaveDefaults.macPicked(base: base, mine: mine)" \
         in _phone("CardEditPage.swift")
 
+
+def test_the_edit_page_offers_no_verb():
+    state = _between(_phone("CardDetailView.swift"), "var barState: LookBarState {", "\n    }\n")
+    assert 'let menu = page == .edit ? [] : menuVerbs(' in state
+
+
+def test_a_finished_scout_keeps_turn_into_a_card_beside_mark_as_read():
+    menu = _between(_phone("CardDetailView.swift"), "func menuVerbs(", "\n    }\n")
+    assert "if canPromote { add(.promote) }" in menu
+
+
+def test_try_again_keeps_the_new_tab():
+    retry = _between(_phone("CardDetailView.swift"), "private func retry(_ offer", "\n    }\n")
+    assert "clearRefusal()" not in retry.split("} else {")[0]
+    assert "clearRefusal()" in retry.split("} else {")[1]
+
+
+def test_a_save_with_nothing_changed_leaves_no_draft():
+    save = _between(_phone("CardEditPage.swift"), "if fields.isEmpty {", "return")
+    assert "draftTouched = false" in save
+
+
+def test_the_sender_asks_the_approval_before_its_start():
+    flush = _between(_phone("Client.swift"), "func flushReceipts() async", "\n    }\n")
+    assert flush.index("ReceiptLedger.approvalStop(for: receipt") < flush.index("receipts.markSending(")

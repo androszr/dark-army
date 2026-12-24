@@ -271,7 +271,9 @@ carries only those, and a lock or the background sends it at once
 (`PhoneClient.enqueueHeld`; away with no Face ID pass the press is recorded as
 not sent, never sent). Of two answers to
 one agent's question, held on its card and on the Dashboard or in Needs you,
-the later press wins and the other is dropped unsent (`AnswerBox.pick`). **Ask first**: Remove…, Start without a plan, Start the
+the later press wins and the other is dropped unsent (`AnswerBox.pick`).
+Approve and start is two presses in that order; where the approval does not go
+through, its Start is not sent and says so (`ReceiptLedger.approvalStop`). **Ask first**: Remove…, Start without a plan, Start the
 changed plan, and Mark as done while a session is at work. **Sent at once**:
 Run review, Take out, Move up, Move down and a typed message.
 
@@ -282,7 +284,7 @@ Answer, which opens the agent; the parked question's box; Passed and Failed…
 or Mark as checked; Mark as done; the message field or the state's words while
 work is running; the place in line with Take out; `CardSections.nextAction`'s
 verb; the state's short words. The menu holds every other verb, Remove… last,
-and is one list in the bar and the top bar.
+and is one list in the bar and the top bar; the Edit page draws none.
 
 **Three tabs and three pages** (`PhoneCardLayout`): Summary, Work, Plan; the
 pages Details (cost and time, branch and merge, how the run went, who worked
@@ -3124,7 +3126,7 @@ new tab, Review & merge, Clear; section headers may stay caps.
 moved. **One confirmation rule** outside the card screen: a reversible, expected
 verb fires at once; an irreversible one arms and an inline pair takes the
 button's place (the swipe's Delete above). The card screen's own rule is
-*A card shows its state first*, below. **Row headings** are the chevron,
+*A card shows its state first*, above. **Row headings** are the chevron,
 the name, the count in a pill and a `⋯` holding Select…, Review & merge all
 and Clear done… (each only where it can act); the caption shows only while
 the row is empty and is the Mac's except In progress, which reads "Being
@@ -3178,7 +3180,7 @@ on its card. The tile wears an amber `DECISION NEEDED` line above the title
 (the title is never rewritten), the line tag `DECISION` and the spoken part
 "decision needed", and the pipeline list the same line; all three read
 `decision_due`, composed once by the Mac and decoded tolerantly (absent keys
-mean no decision).The card screen shows the question in large type under its
+mean no decision). The card screen shows the question in large type under its
 state and the text box in the bar, sent through the queue as
 `board_decision_answer` with `expected_decision_question`, so a late replay
 against a replaced question is refused, not misapplied. The box is **absent**

@@ -268,6 +268,9 @@ extension PhoneCardDetailView {
         }
         let column = retained.draftColumn
         if fields.isEmpty {
+            // Typed and put back: nothing is unsaved, and the next edit is
+            // judged against the card as it is then.
+            draftTouched = false
             finishSave(column: column)
             return
         }

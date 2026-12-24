@@ -629,7 +629,9 @@ struct PhoneCardDetailView: View {
     }
 
     var barState: LookBarState {
-        let menu = menuVerbs(from: "menu", besides: barFace)
+        // None on the Edit page: a verb there would act without the words
+        // typed above it.
+        let menu = page == .edit ? [] : menuVerbs(from: "menu", besides: barFace)
         switch barFace {
         case .write(let kind):
             return .write(writeBar(kind, cancel: { opened = nil }))
@@ -1124,6 +1126,7 @@ struct PhoneCardDetailView: View {
             add(.failed)
         }
         if offersMarkRead { add(.markRead) }
+        if canPromote { add(.promote) }
         if canSpawnHere && !card.noWorkDue { add(.startHere) }
         if canRefine && board.startWhenPlannedSupported {
             plain("startWhenPlanned", "Start when planned",
@@ -1279,12 +1282,13 @@ struct PhoneCardDetailView: View {
 
     private func retry(_ offer: QueueNote) {
         PhoneAnalytics.shared.retryPressed(refusal: RefusalRecovery.code(offer.refusal))
-        clearRefusal()
         if RefusalRecovery.armedVerbs.contains(offer.action) {
             // The same Undo or question as the first press; the Mac re-runs
-            // every guard. Never a send by itself.
+            // every guard. Never a send by itself. `press` clears the refusal
+            // after reading from it that the Start was for a new tab.
             if let verb = Self.retryVerb(for: offer.action) { press(verb, from: "refused") }
         } else {
+            clearRefusal()
             Task { await client.retryReceipt(offer.id) }
         }
     }

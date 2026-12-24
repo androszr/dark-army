@@ -3948,6 +3948,11 @@ final class PhoneClient: ObservableObject {
                     receipts.gaveUp(receipt.id, why: why)
                     continue
                 }
+                if let why = ReceiptLedger.approvalStop(for: receipt,
+                                                        in: receipts.receipts) {
+                    receipts.gaveUp(receipt.id, why: why)
+                    continue
+                }
                 // A queue group is read afresh and checked first.
                 if receipt.action == PhoneActions.chiefQueueAnswer,
                    !(receipt.fields["group"] ?? "").isEmpty {
