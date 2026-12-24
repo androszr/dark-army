@@ -388,6 +388,11 @@ better is the manual check on the card. `taskpolicy` cost two to three times
 the wall time for no better p99, so it stays out. Processes launchd starts on
 the command's behalf (the iOS simulator) do not inherit the priority.
 
+**24 Dec 2026: never deeper than 10.** A wrapped command inside another one
+added a second `nice -n 10` and reached 20 on macOS, where eight workers starve
+and `os.nice(0)` raises `PermissionError`. `low-priority.sh` now lowers a
+command only as far as niceness 10 and leaves one already there alone.
+
 ## Six steps, in order of measured CPU
 
 Each step is: why, the step, the check. Take `before.json` first, do one step,

@@ -309,3 +309,9 @@ def test_the_ship_runs_ledger_is_private():
     """The improvement loop's run record names project roots and card titles."""
     assert paths.SHIP_RUNS_PATH == paths.STATE_DIR / "ship-runs.jsonl"
     assert paths.SHIP_RUNS_NAME in paths._PRIVATE_FILES
+
+
+def test_the_flaky_tests_record_is_private():
+    """Test names, card ids and failure text: 0600 like the other ledgers."""
+    assert paths.FLAKY_TESTS_NAME in paths._PRIVATE_FILES
+    assert paths.FLAKY_TESTS_PATH.name == paths.FLAKY_TESTS_NAME
