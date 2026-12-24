@@ -124,6 +124,57 @@ restore:
    other settings.)
 5. Open Dark Army.
 
+## The off-machine copy
+
+The daily copies above live on this Mac and are lost with it. When the
+board's source is **Remote**, a Postgres database on a server (Neon) is the
+source of truth and the board on this Mac is its fast working copy. The code
+is `host/dark_army_daemon/offsite.py`; the tests are
+`host/tests/test_offsite.py`.
+
+- **Choosing it:** the first-run checklist and Settings ▸ Board both show
+  *Where should your board and plans be kept?* — **Local** (this Mac only,
+  the default) or **Remote**. Remote asks for the database's connection
+  string the first time; the daemon connects to it before saving anything.
+  The choice is `board_source` in `preferences.json` (`"local"` default);
+  the connection string is only in `~/.dark-army/offsite.env` (0600,
+  `paths._PRIVATE_FILES`), never in preferences, a snapshot or the log.
+  From a terminal: `.venv/bin/python -m dark_army_daemon.offsite use remote
+  [--database-url …]` or `use local`.
+- **When:** once a day. A pass is due when none succeeded since the last
+  03:00 local (`offsite.NIGHT_HOUR`, `offsite.due()`): taken at night when
+  the Mac is awake, otherwise at the first look after it starts or wakes.
+  The daemon looks a minute after start and then every five minutes
+  (`offsite.CHECK_SECONDS`) — a local comparison, nothing sent — because a
+  sleeping Mac's timers do not count the night. Losing the Mac loses at most
+  the day's work since the last copy.
+- **What travels:** on the backup worker: every card
+  whose row or messages changed (`da_cards`, one JSON row per card, deleted
+  cards marked not removed); every **text** file under each project's
+  `plans/` folder and every file a card names as its plan, report, manual
+  check or evidence (`da_files`, **every version kept**, `da_files_latest`
+  the newest); and once a day a slim board snapshot — the whole board with
+  the run-timing tables emptied (`offsite.SLIM_TABLES`, about 95% of the
+  file and rebuildable), checked with `quick_check`, gzipped, in 2 MB chunks
+  (`da_snapshots`, `da_snapshot_chunks`), the newest 14 kept. Pictures, key
+  files, `.env` files and anything over 5 MB never travel.
+  `offsite-state.json` (0600) records what the server acknowledged, so only
+  changes are sent.
+- **Reading from it:** before the board opens, a Remote Mac with no
+  `board.db` (new or wiped) is rebuilt from the newest snapshot plus every
+  newer card on the server. On every daily pass, a file a live card names that
+  is gone from this Mac while its project folder is still here is put back
+  from the server; a file that exists is never overwritten.
+- **The wire:** Neon's HTTPS SQL endpoint, standard library only.
+- **Commands** (from `host/`): `offsite sync [--snapshot] [--full]`,
+  `offsite status`, `offsite fetch-board <new file> [--id N]`,
+  `offsite fetch-plans <folder>`. To put a fetched board in place, quit Dark
+  Army and follow *Putting a copy back* with the file in place of a day's.
+- **This Mac:** a Neon database (`dark-army-backup`, Frankfurt, free plan)
+  provisioned through the same Vercel team's Neon integration stockHODL
+  uses, connected to the `bob-relay` project's Development environment only
+  so its connection string can be read.
+
 ## Older builds
 
 The copy is the live file's own shape; there is no schema change, no new

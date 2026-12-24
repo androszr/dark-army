@@ -79,6 +79,7 @@ REPO_WIDE: frozenset[str] = frozenset({
 #: Never left out of a small run.
 SAFETY: frozenset[str] = frozenset({
     # Access, secrets and the phone's locked doors.
+    "test_key_guard.py",
     "test_lead_permission.py",
     "test_lead_permission_daemon.py",
     "test_hard_rules.py",

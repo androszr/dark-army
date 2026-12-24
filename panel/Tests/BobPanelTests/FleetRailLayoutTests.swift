@@ -35,15 +35,21 @@ final class FleetRailLayoutTests: XCTestCase {
     }
 
     func testTheBoundsAndTheStandard() {
-        XCTAssertEqual(FleetRailLayout.min, 360)
-        XCTAssertEqual(FleetRailLayout.max, 640)
-        XCTAssertEqual(FleetRailLayout.standard, 400)
-        XCTAssertEqual(FleetRailLayout.clamped(100), 360)
-        XCTAssertEqual(FleetRailLayout.clamped(900), 640)
+        XCTAssertEqual(FleetRailLayout.min, 300)
+        XCTAssertEqual(FleetRailLayout.max, 560)
+        XCTAssertEqual(FleetRailLayout.standard, 340)
+        XCTAssertEqual(FleetRailLayout.clamped(100), 300)
+        XCTAssertEqual(FleetRailLayout.clamped(900), 560)
         XCTAssertEqual(FleetRailLayout.clamped(480.4), 480)
-        // The rail is on the right: dragging the divider left widens it.
-        XCTAssertEqual(FleetRailLayout.dragged(from: 520, by: -60), 580)
-        XCTAssertEqual(FleetRailLayout.dragged(from: 520, by: 400), 360)
+        // The column is on the right: dragging the divider left widens it.
+        XCTAssertEqual(FleetRailLayout.dragged(from: 400, by: -60), 460)
+        XCTAssertEqual(FleetRailLayout.dragged(from: 400, by: 400), 300)
+    }
+
+    /// A width an older build saved past today's widest reads as the widest.
+    func testAnOldWideColumnReadsAsTheWidest() throws {
+        try writeRaw(["fleet_rail_width": 600])
+        XCTAssertEqual(PanelPlacement.fleetRailWidth(), 560)
     }
 
     /// An older file — frames and folds, no rail keys — opens on the
@@ -70,14 +76,14 @@ final class FleetRailLayoutTests: XCTestCase {
 
     func testSavesMergeAndTheDefaultsRemoveTheirKeys() throws {
         try writeRaw(["board_row_flips": ["done"], "future_key": 7])
-        PanelPlacement.saveFleetRailWidth(600)
+        PanelPlacement.saveFleetRailWidth(500)
         PanelPlacement.saveFleetRailHidden(true)
         var body = try readRaw()
-        XCTAssertEqual(body["fleet_rail_width"] as? Double, 600)
+        XCTAssertEqual(body["fleet_rail_width"] as? Double, 500)
         XCTAssertEqual(body["fleet_rail_hidden"] as? Bool, true)
         XCTAssertEqual(body["board_row_flips"] as? [String], ["done"])
         XCTAssertEqual(body["future_key"] as? Int, 7)
-        XCTAssertEqual(PanelPlacement.fleetRailWidth(), 600)
+        XCTAssertEqual(PanelPlacement.fleetRailWidth(), 500)
         XCTAssertTrue(PanelPlacement.fleetRailHidden())
 
         PanelPlacement.saveFleetRailWidth(FleetRailLayout.standard)
@@ -86,21 +92,5 @@ final class FleetRailLayoutTests: XCTestCase {
         XCTAssertNil(body["fleet_rail_width"])
         XCTAssertNil(body["fleet_rail_hidden"])
         XCTAssertEqual(body["future_key"] as? Int, 7)
-    }
-
-    /// ⌘K and ⌥⌘0, by key code; ⌘J is nobody's here.
-    func testTheWindowChords() {
-        XCTAssertEqual(TriageKeys.windowChord(keyCode: 40, command: true, option: false,
-                                              control: false, shift: false), .openPalette)
-        XCTAssertEqual(TriageKeys.windowChord(keyCode: 29, command: true, option: true,
-                                              control: false, shift: false), .toggleFleetRail)
-        XCTAssertNil(TriageKeys.windowChord(keyCode: 38, command: true, option: false,
-                                            control: false, shift: false))
-        // In a hosted terminal ⌘K is still the clear; ⌥⌘0 reaches the rail.
-        XCTAssertEqual(TerminalKeys.verdict(keyCode: 40, flags: [.command], characters: "k"),
-                       .type([0x0c]))
-        XCTAssertEqual(TerminalKeys.verdict(keyCode: 29, flags: [.command, .option],
-                                            characters: "0"),
-                       .triage(.toggleFleetRail))
     }
 }

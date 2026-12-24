@@ -501,10 +501,9 @@ final class ChatHoldsStillTests: XCTestCase {
         adopt(turns(45))
         let above = Above()
         let session = self.session
-        let column = ChiefColumn<AnyView, AnyView, AnyView, AnyView>(
+        let column = ChiefColumn<AnyView, AnyView, AnyView>(
             client: client, missionShown: false, missionOpen: false,
             hasOwnQuestion: false, onOpenChief: {},
-            counts: { AnyView(Color.clear.frame(height: 24)) },
             asks: { AnyView(QueueStandIn(above: above)) },
             chat: { AnyView(MissionChatPane(session: session, client: client, status: "ready",
                                             name: "Holds", canSend: true, chips: false)) },

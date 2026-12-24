@@ -144,3 +144,8 @@ The generator refuses, in every set:
 `subtle` and `needsYou` do not reach 4.5:1 on `hover` and `selected`, so a
 hovered or selected row uses `text` and `muted`, and coral words sit on
 `needsSoft`.
+
+**The window's frame** (`panel-window-contract.md`, *The window's frame*) is
+built from the Mac's parts: the sidebar is one glass surface, its count badges
+and the toolbar's label the only coral, and a `LookBanner` is a solid raised
+card under the toolbar, never glass, with its verbs as words.

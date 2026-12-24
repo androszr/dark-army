@@ -93,8 +93,7 @@ If the prompt that started this session ends with an `Objective:` block
 appended from the card), hand that block to the planner verbatim as
 `objective:` — it is the person's own objective, never reworded, and the
 plan's `## What this does` names who benefits while at least one acceptance
-criterion is tagged `(success criterion)`. Require the planner to read
-`.claude/agents/bc-planner.md` as its complete role specification.
+criterion is tagged `(success criterion)`.
 
 Wait for `PLAN: <path>` + abstract.
 
@@ -148,44 +147,40 @@ check numbers, or command output; those stay in your context.
 
 ## Phase 5: file the plan on the board
 
-**The plan is the deliverable, and this is where plan mode stops.** A plan
-nobody can find is not delivered: the handoff in this repository is a Backlog
-card on Dark Army's Kanban board, not a sentence in a terminal somebody has already
-scrolled past.
+**The plan is the deliverable, and this is where plan mode stops.** The handoff
+is a card on Dark Army's Kanban board.
 
-1. Re-read the plan file. The card is read by a person deciding what to pick up
-   next, not by the agent that will pick it up, so everything on it comes from
-   the plan's **plain-language zone** — never the technical zone.
-Only a confirmed no-refinement attribution result permits creating a new
-card. An attribution/ownership refusal or unknown reply is not that result:
-report it and leave the existing card alone; never create a duplicate or guess
-another identity. If attach is absent, create only when this is known to be a
-hand-run planning session without an existing refinement card; otherwise hand
-back the plan path and the missing tool. After authoring a card, attach once
-to that authored card and report the returned actual column. An unsuccessful
-attachment leaves Prep, not an invented Backlog. A preflight BLOCK attaches
-nothing and starts no implementation.
-
-2. **Attach first.** If this session was dispatched by Dark Army's Refine button, a
-   card for this work already sits in Prep — creating a second one is the
-   failure. So call the attach tool before anything else:
+1. Re-read the plan file. Everything on the card comes from its
+   **plain-language zone**, never the technical zone. A preflight BLOCK attaches
+   nothing and starts no implementation.
+2. **Attach first**, before any other board call: after Refine, a card for this
+   work already sits in Prep.
 
    ```
    mcp__dark-army__dark_army_attach_plan({ path: "<abs plan path>" })
    ```
 
-   If it answers ok, the card this session was refining now carries the plan
-   and has moved to **Backlog** — **do not also create a card**. Skip straight
-   to the user summary below, naming that card and saying it moved to Backlog
-   with the plan attached.
-
-   If it refuses because this session is not refining any card (a hand-run
-   `/buildidea`), fall through to step 3 and file one.
+   - If it answers ok, that card now carries the plan in **Backlog**: do not
+     create a card for this plan. File any follow-ups (below), then Skip
+     straight to the user summary below, naming that card and Backlog.
+   - If it refuses because this session is not refining any card (a hand-run
+     `/buildidea`), go to step 3. Only this confirmed no-refinement attribution
+     result permits a new card.
+   - Any other attribution or ownership refusal, or an unknown reply: report it
+     and leave the existing card alone; never create a duplicate or guess
+     another identity.
+   - If attach is absent (check the tool exists; a missing tool is not a
+     refusal), create a card (step 3) only when this is known to be a hand-run
+     planning session without an existing refinement card; otherwise hand back
+     the plan path and the missing tool. Either way, say in one plain sentence
+     that attach is missing and name the plan path as the handoff. Never send
+     the person to Refine as the repair (it writes a second plan), and never
+     bypass missing attribution through a generic board API write.
 3. File it:
 
    ```
    mcp__dark-army__dark_army_add_card({
-     title: "<the change, one line, imperative — 'Add X', not 'Plan for X'>",
+     title: "<the change, one line, imperative: 'Add X', not 'Plan for X'>",
      summary: "<what this is for, 1-3 sentences a non-developer could read>",
      plan: "<abs plan path>",
      notes: "Plan: <abs plan path>\n\nRead that plan first, then run: /buildidea implement <abs plan path>\nThe plan carries its own acceptance criteria — implement it, do not re-plan it.\n\n<the plan's `## What this does`, verbatim>",
@@ -194,108 +189,42 @@ nothing and starts no implementation.
    })
    ```
 
-   Split the plan's `Stages` value on `|`, trim each name, preserve its order,
-   and omit blanks. Pass that normalized list exactly; do not add a stage that
-   the plan did not declare.
-
-   **`summary` is not optional and it is not the title again.** It is the line
-   the card *leads with* on the board — the title names the change, the summary
-   says what it is for — and it is the only field on that card written for
-   somebody who will never open the instructions. Leave it out and the card
-   falls back to showing the first two lines of `notes`, which is the
-   `Plan: /Users/…` handoff line: correct, and useless to anyone deciding what
-   to pick up next. Take it from the plan's `## What this does`, cut to fit
-   (400 characters is the store's ceiling, two or three sentences is the point).
-
-   Leave `project` out. The daemon attributes a card to the calling session's own
-   project by pid, and naming it by hand is how a card lands on somebody else's
-   board.
-
-   **Two things about `notes`, both measured rather than guessed.** They used
-   to become the dispatched session's *entire* command-line prompt
-   (`dispatch.argv_for` hands over one positional). That is no longer
-   load-bearing for a planned card: `dispatch.start_prompt` builds the
-   implement handoff from `plan_path`, because `attach_plan` never rewrote
-   the leftover idea. Leading with the `Plan:` line is still what keeps an
-   agent-written summary on the safe side of `dispatch.guard` if the card has
-   no `plan_path` yet, so do not reorder it. And the board snapshot on
-   `/api/state` **truncates the prompt to 400 characters** for the panel,
-   while `board.db` keeps the whole thing: the text is not lost, but
-   everything past 400 characters is invisible to the person deciding
-   whether to press Start. Put the path and the `/buildidea implement` line first,
-   and keep the summary short enough to be read on the card.
-
-   **Do not ask for a column, and do not reach past this tool to get one.**
-   `/api/action` `board_create` would let you file straight into In progress, and that
-   is precisely the thing `channel_server.py` took away on purpose: a card an
-   agent can arm is a loop with no human in it. Arriving in In progress is what a
-   dispatch *means*, and pressing Start is the human's half of this skill.
-
-   **`plan` is what attaches the plan.** With it the card lands in **Backlog**
-   with `plan_path` set, in this one call, and the reply says so — do not call
-   `dark_army_attach_plan` for it. The `Plan:` line in `notes` is only the
-   person's pointer: a card whose plan is named in `notes` alone stays in
-   Prep, where Start opens a *planning* run no tool can finish, and the card
-   sticks there however much work that run does. Only when the tool refuses
-   the `plan` argument (a session born before Dark Army learned it) file
-   without it, then call `dark_army_attach_plan` once with the same path — and
-   file this session's other cards only *after* that attach, because a second
-   unplanned Prep card makes the attach fail closed.
-
-   **`dark_army_add_card` present and `dark_army_attach_plan` absent is its own case, and
-   it is the common one.** A channel process keeps the tool list it was born
-   with for the life of its session, so a session that started before the
-   attach verb shipped has the create verb and not the attach verb — the card
-   is filed and simply stays in **Prep** with no plan. Do not treat that as the
-   attach refusing: check whether the tool exists at all before reading a
-   refusal into its silence. When it is missing, say so in the summary in one
-   plain sentence — the card is in Prep, the plan is written and its path is on
-   the card — and name the plan path as the handoff. Do **not** press Refine's
-   route onto the user as the repair: Refine dispatches a *fresh* planning
-   session that will write a second plan from scratch, unaware of the one that
-   already exists, which is the failure this note exists to prevent.
-
-   **Codex's restricted board MCP can provide `dark_army_add_card`, `dark_army_attach_plan`
-   and `dark_army_close_card`.** Attach first; create only under the attribution rule
-   above. An older session can lack these tools: print the plan path and say
-   attachment did not happen. Never bypass missing attribution through a generic
-   board API write.
-4. If the tools are not there at all, say so in one sentence and carry on to
-   Phase 5b anyway. This is a real case, not a bug to work around: a machine
-   where Dark Army's board server is not registered has no `dark_army_add_card`
-   and no `dark_army_attach_plan` (only the channel needs `server:dark-army`).
-   Born before the rename, a session has them as `mcp__bob__bob_*`. The plan
-   file is still written, and naming its path is then the whole handoff.
+   - `summary` is required and is not the title again: take it from the plan's
+     `## What this does`, at most 400 characters.
+   - Keep the `Plan:` line first and the implement line next in `notes`: the
+     board shows only the first 400 characters.
+   - `stages`: split the plan's `Stages` value on `|`, trim each name, keep the
+     order, omit blanks, add none.
+   - Leave `project` out. Ask for no column and never reach past this tool for
+     one (`/api/action` `board_create`): Start is the person's.
+   - `plan` attaches in this call and the card lands in **Backlog**, so do not
+     call `dark_army_attach_plan` for it.
+   - Only if the tool refuses the `plan` argument: file without it, then attach
+     once with the same path. File this session's other cards only after that
+     attach, or it fails closed.
+   - An unsuccessful attachment leaves Prep, not an invented Backlog: report the
+     actual column.
+4. With no board tools at all, say so in one sentence, name the plan path as the
+   whole handoff, and carry on to Phase 5b.
 
 **The plan's follow-ups are filed here and only here.** After the plan's own
-card, each `## Out of scope` bullet beginning `Follow-up card:` becomes one
-Prep card (`notes` beginning `Follow-up from: <plan slug> — <abs plan path>,
-Out of scope`, `stages: ["bc-planner"]`, `depends_on: ["<the plan's own card
-id>"]`) — a follow-up builds on this plan's work, so it waits for it and
-Refine refuses to plan it before that card is done; with no add verb, list them
-in the summary. The implement run never files them, so there is one card each.
+card, each `## Out of scope` bullet beginning `Follow-up card:` becomes one Prep
+card (`notes` beginning `Follow-up from: <plan slug> — <abs plan path>, Out of
+scope`, `stages: ["bc-planner"]`, `depends_on: ["<the plan's own card id>"]`),
+so it waits for this plan's work. With no add verb, list them in the summary.
+The implement run never files them.
 
-Then tell the user, and keep it to four things:
+Then tell the user four things:
 
-- the card's title, and the column it actually landed in — **Backlog** when the
-  attach succeeded, **Prep** when the attach verb was missing. State the column
-  the board is really showing, never the one the happy path would have produced:
-  a summary claiming Backlog over a card sitting in Prep is a lie the user acts
-  on, and they find out by pressing Start on a card the plan gate refuses;
+- the card's title and the column it actually landed in, as the board shows it;
 - the plan path;
 - the plan's `## What this does`, quoted;
-- any Phase 4 WARN, one plain sentence each (see Phase 4).
+- any Phase 4 WARN, one plain sentence each.
 
-**Do not paste the technical zone**, do not ask for `accept`, and do not offer
-`iterate`. There is nothing to hold the turn open for: a plan that turns out to
-be wrong gets edited when it is picked up, and the card is where that is
-noticed. Implementation starts from the card or existing explicit
-authorization; do not add an approval question.
-
-Leave **no** `<!-- bob-tldr -->` and **no** `<!-- bob-actions -->` on that
-message. Both of those mark a turn that is waiting on somebody, and this one is
-not — writing one is how the session lands back under *Needs you*, which is the
-exact outcome this phase exists to avoid.
+**Do not paste the technical zone**, ask for `accept`, offer `iterate` or add an
+approval question: implementation starts from the card or existing explicit
+authorization. Put **no** `<!-- bob-tldr -->` and **no** `<!-- bob-actions -->`
+on that message: they mark a turn waiting on somebody.
 
 ## Phase 5b: close out
 

@@ -56,8 +56,6 @@ FOLDERS = {
 #: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
-    # The top bar's "+" says "+ Terminal" (22 Dec 2026).
-    "AdhocTerminal.swift": 1,
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
@@ -76,18 +74,20 @@ HELP_SITES = {
     # line, the project, the provider and the quiet time the tile cuts.
     "FleetTileView.swift": 1,
     "ProcessTable.swift": 4,
-    "ProjectRail.swift": 6,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 6,
+    "SettingsSection.swift": 1,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
     # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
     # the hover text keeps the whole of it (23 Dec 2026).
-    "SpeedUpPill.swift": 1,
     # 2026-12-23 the new look's quiet icon buttons say what they do.
-    "LookToolbar.swift": 1,
+    # The "+" among the usage rings says "+ Terminal".
+    "LookToolbar.swift": 2,
+    # The sidebar's glyph rows name themselves: a place or a project folded
+    # to its icon, and the Projects "+".
+    "WindowSidebar.swift": 3,
 }
 
 #: `AgentChatterView(` call sites outside the shared file, per app
@@ -170,7 +170,6 @@ PHONE_NAVIGATION_TITLES = {
 EXACT_COUNTS = (
     # The key monitor (`test_panel_keyboard_reach.py`; `docs/panel-window-contract.md`).
     ("panel", "KeyMonitor.swift", None, "TriageKeys.intent(", 1, True),
-    ("panel", "KeyMonitor.swift", None, "case 48:", 1, True),
     # Also `test_detail_tabs.py`'s one chord rung.
     ("panel", "KeyMonitor.swift", None, "TriageKeys.detailChord(", 1, True),
     ("panel", "KeyMonitor.swift", None, "TriageKeys.handsToControl(", 1, True),

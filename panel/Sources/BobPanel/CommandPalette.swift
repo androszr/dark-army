@@ -76,19 +76,29 @@ enum CommandPalette {
         var number: Int?
     }
 
-    /// The views, in the brand bar's and the rail's order, with the key
-    /// that walks to them. ⌃⇥ walks the board and the tucked pages; the
-    /// dashboard, Board and Terminals are the bar's segments and have no
-    /// key. Needs you and Chief are the Chief column's two parts.
-    static let views: [(name: String, shortcut: String)] = [
-        (name: "Dashboard", shortcut: ""),
-        (name: "Needs you", shortcut: ""),
-        (name: "Chief", shortcut: ""),
-        (name: "Board", shortcut: ""),
-        (name: "Terminals", shortcut: ""),
-        (name: "Reports", shortcut: "⌃⇥"),
-        (name: "History", shortcut: "⌃⇥"),
-    ]
+    /// The places, each with its own key, then the waiting list and the
+    /// three agent places.
+    static var views: [(name: String, title: String, shortcut: String)] {
+        WindowPlace.views.map {
+            (name: $0.rawValue, title: $0.title, shortcut: WindowCommands.glyph(.go($0)))
+        }
+        + [(name: "Needs you", title: "Needs you",
+            shortcut: WindowCommands.glyph(.needsList))]
+        + WindowPlace.agents.map {
+            (name: $0.rawValue, title: $0.title, shortcut: WindowCommands.glyph(.go($0)))
+        }
+    }
+
+    /// What the list holds before anything is typed: the seven places, then
+    /// up to five agents and cards lately chosen here (memory only).
+    static func opening(_ entries: [Entry], recent: [String]) -> [Entry] {
+        let places = entries.filter { entry in
+            guard case .view(let name) = entry.action else { return false }
+            return WindowPlace(rawValue: name).map { $0.number != nil } ?? false
+        }
+        let lately = recent.prefix(5).compactMap { id in entries.first { $0.id == id } }
+        return places + lately
+    }
 
     /// Every entry, in group order. `selected` is the selected agent's
     /// name, or nil: the agent verbs are listed only while one is selected,
@@ -116,26 +126,27 @@ enum CommandPalette {
             }
         }
         for view in views {
-            out.append(Entry(id: "view:\(view.name)", group: .views, title: view.name,
+            out.append(Entry(id: "view:\(view.name)", group: .views, title: view.title,
                              detail: "", shortcut: view.shortcut, action: .view(view.name)))
         }
-        for chord in TriageKeys.windowChords where chord.intent != .openPalette {
-            out.append(Entry(id: "window:\(chord.word)", group: .window,
-                             title: "Hide or show the \(chord.word)", detail: "",
-                             shortcut: chord.glyph, action: .intent(chord.intent)))
+        for command in [WindowCommand.map, .column, .sidebar, .shortcuts] {
+            guard let row = WindowCommands.row(command) else { continue }
+            out.append(Entry(id: "window:\(row.analytics)", group: .window,
+                             title: row.title, detail: "",
+                             shortcut: WindowCommands.glyph(command),
+                             action: .intent(.window(command))))
         }
-        out.append(Entry(id: "window:keys", group: .window, title: "Keyboard shortcuts",
-                         detail: "", shortcut: "?", action: .intent(.toggleKeys)))
         out.append(Entry(id: "project:", group: .projects, title: "All projects",
                          detail: "", shortcut: "", action: .project("")))
         for project in projects {
             out.append(Entry(id: "project:\(project.name)", group: .projects,
                              title: "Show \(project.name)", detail: "",
-                             shortcut: project.number.map { "⌘\($0)" } ?? "",
+                             shortcut: project.number.map { "⌃\($0)" } ?? "",
                              action: .project(project.name)))
         }
         out.append(Entry(id: "project:+", group: .projects, title: "More projects…",
-                         detail: "", shortcut: "⌘P", action: .moreProjects))
+                         detail: "", shortcut: WindowCommands.glyph(.pickProject),
+                         action: .moreProjects))
         for agent in agents {
             out.append(Entry(id: "agent:\(agent.id)", group: .agents, title: agent.name,
                              detail: [agent.project, agent.state].filter { !$0.isEmpty }
@@ -161,7 +172,7 @@ enum CommandPalette {
     }
 
     /// The intents listed under the selected agent: the letter verbs that
-    /// act on the selection. `/` and `?` are the window's.
+    /// act on the selection.
     static let agentIntents: [TriageIntent] = [.open, .dismiss, .stop, .retire, .wrapUp]
 
     /// The entries a query keeps: every word of it found somewhere in the
@@ -171,7 +182,10 @@ enum CommandPalette {
     static func filter(_ entries: [Entry], query: String) -> [Entry] {
         let words = query.lowercased().split(whereSeparator: { $0 == " " }).map(String.init)
         guard !words.isEmpty else { return entries }
-        let kept = entries.filter { entry in
+        // While words are typed the groups read cards first.
+        let order: [Group] = [.cards, .agents, .settings, .views, .projects, .agent, .window]
+        let ranked = order.flatMap { group in entries.filter { $0.group == group } }
+        let kept = ranked.filter { entry in
             let hay = "\(entry.group.rawValue) \(entry.title) \(entry.detail)".lowercased()
             return words.allSatisfy { hay.contains($0) }
         }

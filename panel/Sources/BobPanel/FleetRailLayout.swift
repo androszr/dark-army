@@ -1,22 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// The fleet rail's width and whether it is drawn at all (UI audit B4,
-/// 6 Dec 2026). The divider between the wide pane and the rail is dragged
-/// between `min` and `max`; a double click puts it back to `standard`, the
-/// 520pt `PanelMetrics.width` the rail was fixed at before. ⌥⌘0 and the
-/// brand bar's rail button hide it, and the wide pane takes the room.
+/// The Chief Agent column's width. The divider between the content and the
+/// column is dragged between `min` and `max`; a double click puts it back to
+/// `standard`. ⌥⌘0 and the toolbar's button open and close it
+/// (`ChiefColumnState`).
 ///
-/// Both facts are **panel-local** and live in `panel-position.json` beside
-/// the frames and the board's folds (`PanelPlacement.fleetRailWidth`,
-/// `fleetRailHidden`): new keys, a default on read — an absent, garbage or
-/// out-of-range value reads as the default — and merge writes, so an older
-/// build keeps its own keys and ignores these.
+/// The width is **panel-local** and lives in `panel-position.json`
+/// (`PanelPlacement.fleetRailWidth`): absent, garbage or out-of-range reads
+/// as the default, a width an older build saved between `max` and `oldMax`
+/// reads as `max`, and writes merge.
 enum FleetRailLayout {
-    static let min: CGFloat = 360
-    static let max: CGFloat = 640
-    /// The Chief column's default width (400pt; it was the 520pt rail).
-    static let standard: CGFloat = 400
+    static let min: CGFloat = WindowLayout.columnMin
+    static let max: CGFloat = WindowLayout.columnMax
+    static let standard: CGFloat = WindowLayout.column
+    /// The widest an earlier build saved.
+    static let oldMax: CGFloat = 640
 
     /// The width a drag or a stored value lands on: inside the bounds,
     /// whole points.
@@ -38,14 +37,14 @@ enum FleetRailLayout {
     /// The divider's grab area, wider than the 1pt line it draws.
     static let grabWidth: CGFloat = 7
 
-    /// The brand bar button's hover and spoken words.
+    /// The toolbar button's hover and spoken words.
     static func tooltip(hidden: Bool) -> String {
-        (hidden ? "Show the fleet rail" : "Hide the fleet rail") + " — ⌥⌘0"
+        (hidden ? "Show the Chief Agent column" : "Hide the Chief Agent column") + " — ⌥⌘0"
     }
 }
 
-/// The hairline between the wide pane and the fleet rail, and the handle
-/// that resizes the rail: a 1pt line with a wider invisible grab area, the
+/// The hairline between the content and the Chief Agent column, and the
+/// handle that resizes it: a 1pt line with a wider invisible grab area, the
 /// left-right resize cursor over it, a drag that moves the width live and
 /// saves it once on release, and a double click back to the standard width.
 struct FleetRailDivider: View {
@@ -71,7 +70,7 @@ struct FleetRailDivider: View {
             }
             .zIndex(1)
             .accessibilityElement()
-            .accessibilityLabel("Fleet rail width")
+            .accessibilityLabel("Chief Agent column width")
             .accessibilityValue("\(Int(width)) points")
             .accessibilityAdjustableAction { direction in
                 switch direction {
