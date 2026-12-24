@@ -477,6 +477,20 @@ def test_gitnexus_block_matches_the_local_helper():
     assert _route(GATE) == _route(LOCAL_GATE)
 
 
+_READER_OPEN = "# --- failure reader (shared with the pack's gate.sh;"
+_READER_CLOSE = "# --- end failure reader ---"
+
+
+def _reader(path: Path) -> str:
+    text = path.read_text()
+    start = text.index(_READER_OPEN)
+    return text[start:text.index(_READER_CLOSE, start) + len(_READER_CLOSE)]
+
+
+def test_failure_reader_matches_the_local_helper():
+    assert _reader(GATE) == _reader(LOCAL_GATE)
+
+
 # --- the keychain check (`gate.sh chrome`, exit 5) ---------------------------
 
 _CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
