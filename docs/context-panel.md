@@ -508,7 +508,7 @@ confirmation on its route: the inline pair asks **"Start without a plan?"**.
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to
 change` table as an iconed list; either half absent is omitted) above the
-document rendered by `MarkdownText`, both read through `BoardDocuments`'
+document rendered by `DocumentProseView`, both read through `BoardDocuments`'
 containment. A missing plan file is one orange line plus the path.
 
 **A card leads with its summary.** `summary` is its own field end to end
@@ -670,7 +670,7 @@ open in the default browser; any other scheme becomes its label; only `.md` is r
 hanging indents fold into the item; a single newline is not a line break.
 `Markdown.tableAlignments` obeys a table's `:--` marks, else trails all-figure columns, in a
 `MarkdownTableLayout`; code spans are tinted. The phone copy from `enum Markdown {` down is
-byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised. `chart`/`compare`/`checklist` fences: `MarkdownBlocks`, pinned by `test_markdown_blocks.py` (`docs/agent-pack.md`, *Native blocks*).
+byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised; the Mac's long-document readers select across paragraphs (`DocumentProseView`, `docs/comm-composer.md`, *Selecting, Mac*). `chart`/`compare`/`checklist` fences: `MarkdownBlocks`, pinned by `test_markdown_blocks.py` (`docs/agent-pack.md`, *Native blocks*).
 
 **An agent banner is a monitor, and a burst of them is one row** (the
 control room, `AgentBanner` / `MarkdownPiece` / `AgentBannerWall` in the same
