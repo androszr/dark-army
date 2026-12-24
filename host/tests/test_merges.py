@@ -690,14 +690,19 @@ def test_public_text_is_idempotent():
     assert merges.public_text(once) == once
 
 
+#: CPU time, never the wall clock: a loaded CI runner stalls a test, and only
+#: a quadratic pattern (minutes on these inputs) spends this much work.
+_SCRUB_CPU_SECONDS = 3.0
+
+
 def test_public_text_stays_fast_on_long_runs():
     for raw in ("a." * 50000, "a-" * 50000 + "@x", "a@" * 50000,
                 "1." * 50000, "x://" * 30000, "a/" * 50000,
                 "a.b/" * 25000, "#1" * 50000,
                 "github.com/o/r/issues/1/" + "." * 50000 + " x"):
-        began = time.monotonic()
+        began = time.process_time()
         got = merges.public_text(raw)
-        assert time.monotonic() - began < 0.5, raw[:20]
+        assert time.process_time() - began < _SCRUB_CPU_SECONDS, raw[:20]
         assert len(got) <= merges.RUBRIC_FIELD_MAX_CHARS
 
 
@@ -814,9 +819,9 @@ def test_public_text_stays_fast_on_underscore_and_chain_runs():
     for raw in ("a_" * 50000, "_" * 50000, "#1/" * 30000, "a-" * 50000,
                 "_a." * 30000, "a_a@" * 30000, "a_o/" * 30000,
                 "x.home-" * 20000, "_1.1.1.1" * 15000, "_#1" * 30000):
-        began = time.monotonic()
+        began = time.process_time()
         merges.public_text(raw)
-        assert time.monotonic() - began < 0.5, raw[:20]
+        assert time.process_time() - began < _SCRUB_CPU_SECONDS, raw[:20]
 
 
 def _leaky_answer():
