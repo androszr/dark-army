@@ -1758,9 +1758,10 @@ pick_tests() {
 }
 
 # cpu_seconds <times-file>: the children's user + system seconds off the
-# shell's own `times` (its second line).
+# shell's own `times` (its second line). In the C locale: under one that writes
+# `0,1` the ledger row could not be read back, and no attempt was ever recorded.
 cpu_seconds() {
-    awk 'NR == 2 { gsub(",", "."); n = 0
+    LC_ALL=C awk 'NR == 2 { gsub(",", "."); n = 0
                    for (i = 1; i <= NF; i++) { split($i, p, /[ms]/); n += p[1] * 60 + p[2] }
                    printf "%.3f", n }' "$1"
 }
@@ -1958,7 +1959,7 @@ cmd_run() {
     wall=$(( wall - $(lock_wait "$log") ))
     [ "$wall" -ge 0 ] || wall=0
     local cpu
-    cpu="$(awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
+    cpu="$(LC_ALL=C awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
     echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
     if [ -n "$fp0" ]; then
         fp1="$(fingerprint "$gate")"

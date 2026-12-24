@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import waits
+
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("flaky_tests_tool", REPO / "tools/flaky_tests.py")
 tool = importlib.util.module_from_spec(_spec)
@@ -108,6 +110,8 @@ def case(tmp_path, _template, monkeypatch) -> Case:
     record = tmp_path / "state" / "flaky-tests.jsonl"
     monkeypatch.setenv("DARK_ARMY_FLAKY_RECORD", str(record))
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    # The control's line must arrive; how fast a busy Mac logs it is no promise.
+    monkeypatch.setattr(tool, "LOG_WAIT_S", waits.PROCESS_WAIT_S)
     return Case(repo, scratch, record)
 
 
