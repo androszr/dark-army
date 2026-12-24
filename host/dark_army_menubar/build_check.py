@@ -236,7 +236,7 @@ def _app_version(repo_root) -> str:
     return match.group(1) if match else ""
 
 
-def build_manifest(repo_root, mode="strict") -> dict:
+def build_manifest(repo_root, mode="strict", scan="") -> dict:
     """What this bundle was actually built from. Every key is always present;
     anything unavailable is ``""`` rather than missing, so a reader never has
     to tell absent from unknown."""
@@ -245,6 +245,9 @@ def build_manifest(repo_root, mode="strict") -> dict:
         "built_at": datetime.now(timezone.utc).replace(microsecond=0)
                             .strftime("%Y-%m-%dT%H:%M:%SZ"),
         "mode": mode,
+        # What the security scan said (`tools/semgrep_gate.py`): `clean` or
+        # why the code was not scanned. Read by `dev_build.security_scan`.
+        "security_scan": scan,
         "app_version": _app_version(repo_root),
         "tools": {
             "swift": _tool_version(["swift", "--version"]),
@@ -684,6 +687,7 @@ def _parser() -> argparse.ArgumentParser:
     man.add_argument("--out", required=True)
     man.add_argument("--repo-root", required=True)
     man.add_argument("--mode", choices=("strict", "dev"), default="strict")
+    man.add_argument("--scan", default="")
     release = sub.add_parser(
         "release", help="decide the release version, or write release-manifest.json")
     release.add_argument("--repo-root", required=True)
@@ -751,7 +755,7 @@ def main(argv: Sequence[str]) -> int:
         if verdict.ok:
             return 0
     elif args.command == "manifest":
-        manifest = build_manifest(args.repo_root, args.mode)
+        manifest = build_manifest(args.repo_root, args.mode, args.scan)
         try:
             write_manifest(args.out, manifest)
         except OSError as exc:

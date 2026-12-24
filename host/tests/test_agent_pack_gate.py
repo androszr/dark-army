@@ -265,7 +265,9 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
     assert "gate.sh dispatch <n>" in implement
     assert "printf" not in implement and "grep -qE" not in implement
     assert "gate.sh" in adapter
-    assert '"Bash(bash .claude/skills/buildidea/gate.sh:*)"' in settings
+    assert '"Bash(bash .claude/skills/buildidea/gate.sh:*)"' not in settings
+    for sub in ("chrome", "simulator-pick", "gitnexus"):
+        assert f'"Bash(bash .claude/skills/buildidea/gate.sh {sub}:*)"' in settings
 
 
 # --- a failed run red only on PRE-EXISTING ids is not counted ----------------------
