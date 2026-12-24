@@ -9,10 +9,17 @@ otherwise it prints nothing. Armed only inside a project that carries
 `.claude/skills/shunt/SKILL.md`; never for a reviewer; never for a
 session with an exemption marker; never for an instruction file (a skill,
 an agent brief, a plan, the root contract), which is read whole because a
-summary of a procedure drops the steps. No external dependencies.
-"""
-# SHUNT_SCRIPT_VERSION: 2026-09-23-dark-army
+summary of a procedure drops the steps.
 
+It has a second job, done first: a command (or a `Read`) that would print
+one of Dark Army's protected key files is refused, in every project, for
+reviewers too. That half reads the command's text, so it is a partial
+guard, not a lock on the file. Anything it cannot parse is an allow. It
+never opens a protected file. No external dependencies.
+"""
+# SHUNT_SCRIPT_VERSION: 2026-12-24-key-guard
+
+import fnmatch
 import json
 import os
 import re
@@ -468,9 +475,993 @@ def _check_shell(tool_input, cwd, threshold, root=""):
     return None
 
 
+# --- the key check ------------------------------------------------------------
+
+# A protected file is `key` in one of these folders (anywhere but directly
+# under the home folder), or one of `STATE_SECRETS` in Dark Army's own.
+KEY_DIR_NAMES = (".dark-army", ".bob-companion")
+STATE_SECRETS = ("api-token", "relay.json", "devices.json", "grok-bot.json",
+                 "grok-bot.secrets", "grok-bot-mcp-token")
+# Let through inside `$(...)` alone: a probe recipe holds the session token in
+# a variable and never prints it.
+CAPTURABLE = "api-token"
+KEY_REASON = (
+    "Refused by Dark Army: this command would print a protected key file. "
+    "Leave the key folder out of a search (--exclude-dir=.dark-army) or use "
+    "the built-in search tool. Do not try another spelling; if you truly "
+    "need the file, ask the person.")
+MAX_COMMAND_CHARS = 200000
+MAX_NESTING = 3
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+SHELL_VALUE_FLAGS = ("--rcfile", "--init-file")
+# The words that run the command after them, and the options of each that take
+# the next word as their value (`-n` is a number to `nice`, a switch to `sudo`).
+WRAPPERS = {
+    "command": (), "nohup": (), "time": ("-o",), "nice": ("-n",),
+    "exec": ("-a",), "env": ("-u", "-C", "-P", "-S"),
+    "sudo": ("-u", "-g", "-C", "-D", "-R", "-T", "-U", "-h", "-p")}
+# These run a command found among their own arguments.
+CARRIERS = ("xargs", "find")
+KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{",
+            "}", "fi", "done", "esac")
+NAME_ONLY = ("ls", "stat", "test", "[", "[[", "rm", "chmod", "mkdir",
+             "touch", "echo", "printf")
+NAME_ONLY_GIT = ("check-ignore", "ls-files", "status", "add", "rm", "log")
+GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
+GREPS = ("grep", "egrep", "fgrep")
+INTERPRETERS = ("python", "perl", "ruby", "node", "osascript",
+                "awk", "gawk")
+# Search options that take a value, per family.
+GREP_SHORT = "efmABCDd"
+RG_SHORT = "efgtTmABCEMdjr"
+GIT_GREP_SHORT = "efmABC"
+LONG_VALUES = frozenset((
+    "--regexp", "--file", "--max-count", "--after-context", "--before-context",
+    "--context", "--exclude", "--include", "--exclude-dir", "--include-dir",
+    "--label", "--directories", "--devices", "--binary-files", "--glob",
+    "--iglob", "--type", "--type-not", "--type-add", "--encoding",
+    "--max-columns", "--max-depth", "--threads", "--replace", "--sort",
+    "--sortr", "--colors", "--max-filesize", "--pre", "--pre-glob",
+    "--ignore-file", "--context-separator", "--engine"))
+TIMEOUTS = ("timeout", "gtimeout")
+TIMEOUT_VALUE_FLAGS = ("-s", "-k", "--signal", "--kill-after")
+MAX_BRACE_WORDS = 64
+MAX_BRACE_CHARS = 4096
+_ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*\+?=")
+_ENV_PREFIX = re.compile(r"^\$(\{HOME\}|HOME\b|\{PWD\}|PWD\b)")
+_SPELLED = re.compile("(?:%s)/(?:%s)(?![\\w.-])" % (
+    "|".join(map(re.escape, KEY_DIR_NAMES)),
+    "|".join(map(re.escape, ("key",) + STATE_SECRETS))), re.IGNORECASE)
+_SPELLED_STOP = " \t\n'\"`(),;=:<>[]{}|&"
+_META = "*?["
+
+
+class _Word:
+    """One shell word: its text, the same text as an `fnmatch` pattern
+    (quoted metacharacters made literal) and whether it is a wildcard."""
+
+    def __init__(self):
+        self.text = []
+        self.pattern = []
+        self.magic = False
+        self.bracket = False
+        self.brace = False
+
+    def add(self, chars, quoted):
+        for c in chars:
+            if c == "{" and not quoted:
+                self.brace = True
+            self.text.append(c)
+            if c not in _META:
+                self.pattern.append(c)
+            elif quoted:
+                self.pattern.append("[" + c + "]")
+            else:
+                self.pattern.append(c)
+                if c == "[":
+                    self.bracket = True
+                else:
+                    self.magic = True
+        if not quoted and "]" in chars and self.bracket:
+            self.magic = True
+
+    def done(self):
+        self.value = "".join(self.text)
+        self.glob = "".join(self.pattern)
+        return self
+
+
+class _Command:
+    def __init__(self, piped=False):
+        self.words = []
+        self.inputs = []
+        self.subs = []      # `(text, captured)` of its substitutions
+        self.piped = piped
+        self.enter = False  # it follows a `(`
+        self.leave = False  # it follows a `)`
+
+
+def _closing_paren(text, start):
+    """The index of the `)` closing the `(` just before `start`; quote
+    aware. ValueError when there is none."""
+    depth = 1
+    i = start
+    size = len(text)
+    while i < size:
+        c = text[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c in "'\"`":
+            end = i + 1
+            while end < size and text[end] != c:
+                end += 2 if (text[end] == "\\" and c != "'") else 1
+            if end >= size:
+                raise ValueError("unbalanced quote")
+            i = end + 1
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if not depth:
+                return i
+        i += 1
+    raise ValueError("unbalanced parenthesis")
+
+
+def _substitution(text, i, subs):
+    """A `$(...)` or backtick substitution at `i`: record its inner text and
+    return the index past it, or 0 when `i` starts neither."""
+    if text.startswith("$(", i):
+        end = _closing_paren(text, i + 2)
+        subs.append((text[i + 2:end], True))
+        return end + 1
+    if text[i] == "`":
+        end = i + 1
+        while end < len(text) and text[end] != "`":
+            end += 2 if text[end] == "\\" else 1
+        if end >= len(text):
+            raise ValueError("unbalanced backtick")
+        subs.append((text[i + 1:end], True))
+        return end + 1
+    return 0
+
+
+def _lex(text):
+    """The commands of a shell text: a small scanner that
+    knows quotes, comments, redirections and separators, so a `;` or a key's
+    name inside a quoted message is only text. Raises ValueError."""
+    commands = [_Command()]
+    word = None
+    target = ""     # where the word being read goes: "", "in" or "skip"
+    i = 0
+    size = len(text)
+
+    def flush():
+        nonlocal word, target
+        if word is None:
+            return
+        word.done()
+        if target == "in":
+            commands[-1].inputs.append(word)
+        elif target != "skip":
+            commands[-1].words.append(word)
+        word = None
+        target = ""
+
+    def current():
+        nonlocal word
+        if word is None:
+            word = _Word()
+        return word
+
+    while i < size:
+        c = text[i]
+        if c in " \t\r":
+            flush()
+            i += 1
+        elif c == "\\":
+            if text[i + 1:i + 2] != "\n":
+                current().add(text[i + 1:i + 2], True)
+            i += 2
+        elif c == "'" or text.startswith("$'", i):
+            start = i + (2 if c == "$" else 1)
+            end = text.find("'", start)
+            if end < 0:
+                raise ValueError("unbalanced quote")
+            current().add(text[start:end], True)
+            i = end + 1
+        elif c == '"':
+            i += 1
+            current()
+            while i < size and text[i] != '"':
+                if text[i] == "\\" and text[i + 1:i + 2] in ('"', "\\", "$", "`"):
+                    current().add(text[i + 1], True)
+                    i += 2
+                    continue
+                past = _substitution(text, i, commands[-1].subs)
+                if past:
+                    current().add("$()", True)
+                    i = past
+                    continue
+                current().add(text[i], True)
+                i += 1
+            if i >= size:
+                raise ValueError("unbalanced quote")
+            i += 1
+        elif c == "`" or text.startswith("$(", i):
+            i = _substitution(text, i, commands[-1].subs)
+            current().add("$()", True)
+        elif c == "#" and word is None:
+            end = text.find("\n", i)
+            i = size if end < 0 else end
+        elif c in "<>" and text[i + 1:i + 2] == "(":
+            flush()
+            end = _closing_paren(text, i + 2)
+            commands[-1].subs.append((text[i + 2:end], False))
+            i = end + 1
+        elif c in "<>":
+            if word is not None and "".join(word.text).isdigit():
+                word = None     # the file descriptor of `2>`
+            flush()
+            if text.startswith("<<<", i):
+                target, i = "skip", i + 3
+            elif text.startswith("<<", i):
+                target, i = "skip", i + (3 if text[i + 2:i + 3] == "-" else 2)
+            elif text[i + 1:i + 2] == "&":
+                target, i = "skip", i + 2
+            elif c == "<":
+                target, i = "in", i + 1
+            else:
+                target = "skip"
+                i += 2 if text[i + 1:i + 2] in (">", "|") else 1
+        elif text.startswith("&>", i):
+            flush()
+            target = "skip"
+            i += 3 if text.startswith("&>>", i) else 2
+        elif c in "\n;&|()":
+            flush()
+            target = ""
+            pipe = c == "|" and text[i + 1:i + 2] != "|"
+            commands.append(_Command(piped=pipe))
+            commands[-1].enter = c == "("
+            commands[-1].leave = c == ")"
+            i += 2 if text[i:i + 2] in ("||", "&&", "|&") else 1
+        else:
+            current().add(c, False)
+            i += 1
+    flush()
+    return commands
+
+
+def _without_heredocs(text):
+    """`text` without its heredoc bodies. A `<<` inside quotes, a comment or
+    arithmetic opens none, and neither does one whose closing word never
+    comes: text that only looks like a heredoc must hide nothing."""
+    if "<<" not in text:
+        return text
+    out, last, i, size = [], 0, 0, len(text)
+    stack = [""]        # "" commands, ")" inside parentheses, '"' quoted
+    pending = []
+    while i < size:
+        c = text[i]
+        if c == "\\":
+            i += 2
+            continue
+        if stack[-1] == '"':
+            if c == '"':
+                stack.pop()
+            elif text.startswith("$(", i) and not text.startswith("$((", i):
+                stack.append(")")
+                i += 1
+            i += 1
+            continue
+        if c == "'":
+            end = text.find("'", i + 1)
+            if end < 0:
+                break
+            i = end + 1
+            continue
+        if c == "#" and (i == 0 or text[i - 1] in " \t\n;&|("):
+            end = text.find("\n", i)
+            i = size if end < 0 else end
+            continue
+        if text.startswith("((", i):
+            end = text.find("))", i + 2)
+            if end >= 0:
+                i = end + 2
+                continue
+        if text.startswith("<<<", i):
+            i += 3
+            continue
+        if text.startswith("<<", i):
+            match = _HEREDOC.match(text, i)
+            if match:
+                pending.append((match.group(2),
+                                match.group(0).startswith("<<-")))
+            i = match.end() if match else i + 2
+            continue
+        if c == '"':
+            stack.append('"')
+        elif c == "(":
+            stack.append(")")
+        elif c == ")" and len(stack) > 1:
+            stack.pop()
+        elif c == "\n" and pending:
+            after = i + 1
+            for word, dash in pending:
+                closing = re.compile(r"^%s%s$" % (
+                    r"\t*" if dash else "", re.escape(word)), re.M)
+                found = closing.search(text, after)
+                if not found:
+                    break
+                after = found.end() + 1
+            pending = []
+            if after > i + 1:
+                out.append(text[last:i + 1])
+                last = i = after
+                continue
+        i += 1
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _first_brace(text):
+    """The alternatives of the first `{a,b}` list in `text`, or None."""
+    start = text.find("{")
+    while start >= 0:
+        depth, commas = 0, []
+        for end in range(start, len(text)):
+            c = text[end]
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if not depth:
+                    break
+            elif c == "," and depth == 1:
+                commas.append(end)
+        if not depth and commas:
+            edges = [start] + commas + [end]
+            return [text[:start] + text[a + 1:b] + text[end + 1:]
+                    for a, b in zip(edges, edges[1:])]
+        start = text.find("{", start + 1)
+    return None
+
+
+def _braces(text):
+    """`text` with its brace lists written out; itself when there is none,
+    or too many."""
+    if "{" not in text or len(text) > MAX_BRACE_CHARS:
+        return [text]
+    done, todo = [], [text]
+    while todo:
+        if len(done) + len(todo) > MAX_BRACE_WORDS:
+            return [text]
+        item = todo.pop(0)
+        parts = _first_brace(item)
+        if parts is None:
+            done.append(item)
+        else:
+            todo[:0] = parts
+    return done
+
+
+def _expanded(words):
+    """The words as the shell hands them on: unquoted braces written out."""
+    out = []
+    for word in words:
+        values = _braces(word.value) if word.brace else []
+        globs = _braces(word.glob) if word.brace else []
+        if not values or len(values) != len(globs):
+            out.append(word)
+            continue
+        for value, glob_text in zip(values, globs):
+            piece = _Word()
+            piece.value, piece.glob, piece.magic = value, glob_text, word.magic
+            out.append(piece)
+    return out
+
+
+def _expand(raw, cwd):
+    """`raw` with a leading `~`, `$HOME` or `$PWD` filled in."""
+    match = _ENV_PREFIX.match(raw)
+    if match:
+        base = _home() if "HOME" in match.group(1) else cwd
+        return base + raw[match.end():] if base else raw
+    if raw == "~" or raw.startswith("~/"):
+        return _home() + raw[1:]
+    return os.path.expanduser(raw) if raw.startswith("~") else raw
+
+
+def _is_protected(path):
+    parent, name = os.path.split(path)
+    above, folder = os.path.split(parent)
+    name = name.lower()     # the disk ignores letter case
+    if folder.lower() not in KEY_DIR_NAMES:
+        return False
+    at_home = os.path.realpath(above).lower() == _home().lower()
+    if name == "key":
+        return not at_home
+    return at_home and name in STATE_SECRETS
+
+
+def _protected(raw, cwd):
+    """The protected, existing file the literal path `raw` names, or "".
+    A link is followed; the file itself is only ever `lstat`ed."""
+    if not raw or "\0" in raw:
+        return ""
+    path = _expand(raw, cwd)
+    if not os.path.isabs(path):
+        if not cwd:
+            return ""
+        path = os.path.join(cwd, path)
+    for candidate in (os.path.normpath(path), os.path.realpath(path)):
+        if _is_protected(candidate) and os.path.lexists(candidate):
+            return candidate
+    return ""
+
+
+def _key_folders(start):
+    """The key folders holding a key at `start` or above it, the home folder
+    skipped: the notify script's walk. No folder is ever listed."""
+    found = []
+    if not start:
+        return found
+    home = _home()
+    here = os.path.realpath(start)
+    for _ in range(MAX_WALK_DEPTH):
+        if here.lower() != home.lower():
+            for name in KEY_DIR_NAMES:
+                folder = os.path.join(here, name)
+                if os.path.lexists(os.path.join(folder, "key")):
+                    found.append(folder)
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    return found
+
+
+def _component_matches(pattern, name):
+    if name.startswith(".") and not pattern.startswith((".", "[.]")):
+        return False    # a leading dot has to be typed
+    return fnmatch.fnmatchcase(name.lower(), pattern.lower())
+
+
+def _path_matches(pattern, path):
+    wanted = pattern.split("/")
+    parts = path.split("/")
+    return (len(wanted) == len(parts)
+            and all(_component_matches(w, p) for w, p in zip(wanted, parts)))
+
+
+def _absolute_pattern(glob_text, cwd):
+    """A wildcard word as an absolute, normalised pattern, its literal
+    leading folders resolved; "" when it cannot be placed."""
+    literal = lambda text: re.sub(r"([*?[])", r"[\1]", text)
+    match = _ENV_PREFIX.match(glob_text)
+    if match:
+        base = _home() if "HOME" in match.group(1) else cwd
+        glob_text = literal(base) + glob_text[match.end():]
+    elif glob_text == "~" or glob_text.startswith("~/"):
+        glob_text = literal(_home()) + glob_text[1:]
+    if not os.path.isabs(glob_text):
+        if not cwd:
+            return ""
+        glob_text = literal(cwd) + "/" + glob_text
+    parts = os.path.normpath(glob_text).split("/")
+    cut = next((i for i, p in enumerate(parts) if any(c in p for c in _META)),
+               len(parts))
+    if cut > 1:
+        head = os.path.realpath("/".join(parts[:cut]))
+        parts = head.split("/") + parts[cut:]
+    return "/".join(parts)
+
+
+def _glob_hits(word, cwd):
+    """The existing protected files a wildcard word reaches, matched against
+    the short list of known ones: nothing is listed or walked."""
+    pattern = _absolute_pattern(word.glob, cwd)
+    if not pattern:
+        return []
+    home = _home()
+    known = [os.path.join(home, folder, name)
+             for folder in KEY_DIR_NAMES for name in STATE_SECRETS]
+    known += [os.path.join(folder, "key") for folder in _key_folders(cwd)]
+    # A key folder spelled out under another literal folder.
+    parts = pattern.split("/")
+    for i, part in enumerate(parts):
+        prefix = "/".join(parts[:i]) or "/"
+        if any(c in prefix for c in _META):
+            break
+        for name in KEY_DIR_NAMES:
+            if (_component_matches(part, name)
+                    and prefix.lower() != home.lower()):
+                known.append(os.path.join(prefix, name, "key"))
+    return [path for path in known
+            if _path_matches(pattern, path) and os.path.lexists(path)]
+
+
+def _word_hits(word, cwd):
+    """The protected files one argument names."""
+    values = [(word.value, word.glob)]
+    if "=" in word.value:
+        values.append((word.value.split("=", 1)[1],
+                       word.glob.split("=", 1)[-1]))
+    # curl's `@file`, alone or after an `=`.
+    values += [(value[1:], glob_text[1:]) for value, glob_text in values
+               if value.startswith("@")]
+    hits = []
+    for value, glob_text in values:
+        if word.magic:
+            piece = _Word()
+            piece.value, piece.glob = value, glob_text
+            hits.extend(_glob_hits(piece, cwd))
+        else:
+            found = _protected(value, cwd)
+            if found:
+                hits.append(found)
+    return hits
+
+
+def _spelled_hits(text, cwd):
+    """The protected files an inline program's text spells."""
+    hits = []
+    for match in _SPELLED.finditer(text):
+        start = match.start()
+        floor = max(0, start - 4096)
+        while start > floor and text[start - 1] not in _SPELLED_STOP:
+            start -= 1
+        found = _protected(text[start:match.end()], cwd)
+        if found:
+            hits.append(found)
+    return hits
+
+
+def _refused(hits, captured):
+    """Whether any hit is one this place may not print."""
+    return any(not (captured and os.path.basename(h) == CAPTURABLE)
+               for h in hits)
+
+
+def _parse_search(words, shorts):
+    """`(flags, values, positionals)` of a search command's arguments:
+    `flags` the option names, `values` the `(option, word)` pairs of the
+    options that take one."""
+    flags, values, positionals = [], [], []
+    i = 0
+    ended = False
+    while i < len(words):
+        word = words[i]
+        text = word.value
+        i += 1
+        if ended or not text.startswith("-") or text == "-":
+            positionals.append(word)
+            continue
+        if text == "--":
+            ended = True
+            continue
+        name, value = "", None
+        if text.startswith("--"):
+            name, eq, rest = text.partition("=")
+            flags.append(name)
+            if eq:
+                value = rest
+            elif name not in LONG_VALUES:
+                continue
+        else:
+            for at, letter in enumerate(text[1:], 1):
+                flags.append("-" + letter)
+                if letter in shorts:
+                    name, value = "-" + letter, text[at + 1:] or None
+                    break
+            if not name:
+                continue
+        if value is None:
+            if i >= len(words):
+                continue
+            values.append((name, words[i]))
+            i += 1
+        else:
+            piece = _Word()
+            piece.add(value, True)
+            values.append((name, piece.done()))
+    return flags, values, positionals
+
+
+def _folder_name(text):
+    """The folder an exclusion glob names: `**/.dark-army/**` is the folder."""
+    text = text.rstrip("/")
+    while text.endswith(("/**", "/*")):
+        text = text.rsplit("/", 1)[0]
+    while text.startswith(("**/", "./", "/")):
+        text = text.split("/", 1)[1]
+    return text
+
+
+def _absolute(raw, cwd):
+    """The real path a literal word names, or "" when it cannot be placed."""
+    path = _expand(raw, cwd)
+    if not os.path.isabs(path):
+        if not cwd:
+            return ""
+        path = os.path.join(cwd, path)
+    return os.path.realpath(path)
+
+
+def _sweeps(targets, excluded, cwd, inside, below):
+    """Whether a recursive search of `targets` would read a key. `inside`
+    judges a key folder the search names or starts in, `below` one it meets
+    on the way down, where an exclusion can leave it out."""
+    for word in targets:
+        if word.magic:
+            pattern = _absolute_pattern(word.glob, cwd)
+            if any(_path_matches(pattern, k) and inside(k)
+                   for k in _key_folders(cwd)):
+                return True
+            continue
+        path = _absolute(word.value, cwd)
+        if not path or not os.path.isdir(path):
+            continue
+        here = path.lower()
+        for folder in _key_folders(cwd) + _key_folders(path):
+            low = folder.lower()
+            if here == low or here.startswith(low + os.sep):
+                if inside(folder):
+                    return True
+            elif (low.startswith(here.rstrip(os.sep) + os.sep)
+                    and not any(fnmatch.fnmatchcase(os.path.basename(folder), e)
+                                for e in excluded)
+                    and below(folder)):
+                return True
+    return False
+
+
+def _self_ignoring(folder):
+    """Whether the key folder's own ignore file is exactly `*`."""
+    try:
+        fd = os.open(os.path.join(folder, ".gitignore"),
+                     os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        return os.read(fd, 64).strip() == b"*"
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _in_git(folder):
+    """Whether a `.git` sits at or above `folder`; `rg` reads no
+    `.gitignore` outside a repository."""
+    here = folder
+    for _ in range(MAX_WALK_DEPTH):
+        if os.path.lexists(os.path.join(here, ".git")):
+            return True
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    return False
+
+
+def _dot():
+    word = _Word()
+    word.add(".", True)
+    return word.done()
+
+
+def _exclusions(texts):
+    return [_folder_name(part) for text in texts for part in _braces(text)]
+
+
+def _may_include_key(globs):
+    """Whether a search limited to these file globs can still read `key`."""
+    return not globs or any(
+        fnmatch.fnmatchcase("key", os.path.basename(part).lower())
+        for glob_text in globs for part in _braces(glob_text))
+
+
+def _search(family, words, command, cwd, real, captured):
+    """Whether a `grep`, `rg` or `git grep` would print a key: by naming one,
+    or by sweeping up a key folder it would not skip."""
+    shorts = {"grep": GREP_SHORT, "rg": RG_SHORT, "git": GIT_GREP_SHORT}[family]
+    flags, values, positionals = _parse_search(words, shorts)
+    if family == "rg" and "--files" in flags:
+        return False    # names only
+    given = {"-e", "--regexp", "-f", "--file"}
+    if not given.intersection(flags) and positionals:
+        positionals = positionals[1:]     # the pattern, not a file
+    named = [w for name, w in values if name in ("-f", "--file")]
+    for word in positionals + named + command.inputs:
+        if _refused(_word_hits(word, cwd), captured):
+            return True
+    excluded = []
+    if family == "grep":
+        if not {"-r", "-R", "--recursive",
+                "--dereference-recursive"}.intersection(flags):
+            return False
+        if not _may_include_key([w.value for name, w in values
+                                 if name == "--include"]):
+            return False
+        left_out = [w.value for name, w in values if name == "--exclude"]
+        if left_out and "--include" not in flags and _may_include_key(left_out):
+            return False    # `--exclude=key` leaves the file out by name
+        excluded = _exclusions(w.value for name, w in values
+                               if name == "--exclude-dir")
+        targets = positionals or [_dot()]
+
+        def inside(folder):
+            return True     # naming it is asking for it, ignore files or not
+
+        def below(folder):
+            # The assistant's own `grep` is a function that skips ignored
+            # files; any other grep, or a key folder that does not ignore
+            # itself, reads the key.
+            return (real or "--no-ignore-files" in flags
+                    or not _self_ignoring(folder))
+    elif family == "rg":
+        if not positionals and command.piped:
+            return False    # it reads the pipe
+        globs = [w.value for name, w in values
+                 if name in ("-g", "--glob", "--iglob")]
+        if not _may_include_key([g for g in globs if not g.startswith("!")]):
+            return False
+        excluded = _exclusions(g[1:] for g in globs if g.startswith("!"))
+        targets = positionals or [_dot()]
+        unrestricted = flags.count("-u") + flags.count("--unrestricted")
+        unignored = (unrestricted > 0 or "--no-ignore" in flags
+                     or "--no-ignore-vcs" in flags)
+        hidden = unrestricted > 1 or "--hidden" in flags or "-." in flags
+
+        def inside(folder):
+            return (unignored or not _self_ignoring(folder)
+                    or not ("--no-require-git" in flags or _in_git(folder)))
+
+        def below(folder):
+            return hidden and inside(folder)   # the folder is a dot folder
+    else:
+        if not {"--no-index", "--no-exclude-standard"}.intersection(flags):
+            return False
+        targets, left_out = [], []
+        for word in positionals:
+            text = word.value
+            for magic in (":!", ":^", ":(exclude)"):
+                if text.startswith(magic):
+                    left_out.append(text[len(magic):])
+                    break
+            else:
+                targets.append(word)
+        excluded = _exclusions(left_out)
+        targets = targets or [_dot()]
+
+        def inside(folder):
+            return True
+
+        below = inside
+    return _sweeps(targets, excluded, cwd, inside, below)
+
+
+def _args_refused(words, command, cwd, captured):
+    for word in list(words) + command.inputs:
+        if _refused(_word_hits(word, cwd), captured):
+            return True
+    return False
+
+
+def _shell_operand(args):
+    """`(inline, index)` of a shell's first operand: the program text when
+    `-c` was given, else a script. `-o pipefail` takes the word after it."""
+    inline = False
+    at = 0
+    while at < len(args):
+        text = args[at].value
+        if text in ("-", "--"):
+            at += 1
+            break
+        if text.startswith("--"):
+            at += 2 if text in SHELL_VALUE_FLAGS else 1
+        elif text[:1] in ("-", "+") and len(text) > 1:
+            inline = inline or (text[0] == "-" and "c" in text)
+            at += 2 if text[-1] in "oO" else 1
+        else:
+            break
+    return inline, at
+
+
+def _command_refused(command, words, cwd, depth, real, captured):
+    """Whether one simple command would print a key. `real` says a program
+    run here is the one on disk, not the assistant's shell function."""
+    if _args_refused((), command, cwd, captured):
+        return True     # a `<` target, whatever reads it
+    words = _expanded(words)
+    i = 0
+    while i < len(words):
+        value = words[i].value
+        name = os.path.basename(value)
+        if _ASSIGNMENT.match(value) or value in KEYWORDS:
+            i += 1
+        elif name in WRAPPERS:
+            real = real or name != "time"
+            i += 1
+            while i < len(words) and words[i].value.startswith("-"):
+                i += 2 if words[i].value in WRAPPERS[name] else 1
+        elif name in TIMEOUTS:
+            real = True
+            i += 1
+            while i < len(words) and words[i].value.startswith("-"):
+                i += 2 if words[i].value in TIMEOUT_VALUE_FLAGS else 1
+            i += 1      # the duration
+        else:
+            break
+    if i >= len(words):
+        return False
+    head = words[i].value
+    name = os.path.basename(head)
+    args = words[i + 1:]
+    real = real or "/" in head
+    if name == "eval":
+        return (depth < MAX_NESTING
+                and _text_refused(" ".join(w.value for w in args), cwd,
+                                  depth + 1, real, captured))
+    if name in SHELLS:
+        inline, at = _shell_operand(args)
+        if inline:
+            return (at < len(args) and depth < MAX_NESTING
+                    and _text_refused(args[at].value, cwd, depth + 1, True,
+                                      captured))
+        if at < len(args) and os.path.basename(args[at].value) == "gate.sh":
+            name, args = "gate.sh", args[at + 1:]
+    if name == "gate.sh":
+        for at, word in enumerate(args):
+            if word.value == "--":
+                if _args_refused(args[:at], command, cwd, captured):
+                    return True
+                return (depth < MAX_NESTING
+                        and _command_refused(command, args[at + 1:], cwd,
+                                             depth + 1, True, captured))
+    if name in NAME_ONLY:
+        return False
+    if name in CARRIERS and depth < MAX_NESTING:
+        for at, word in enumerate(args):
+            if (os.path.basename(word.value) in SHELLS
+                    and _command_refused(command, args[at:], cwd, depth + 1,
+                                         True, captured)):
+                return True
+    if name == "find" and not any(w.value in ("-exec", "-execdir", "-ok", "-okdir")
+                                  for w in args):
+        return False
+    if name == "git":
+        at = 0
+        while at < len(args) and args[at].value.startswith("-"):
+            if args[at].value == "-C" and at + 1 < len(args):
+                cwd = _moved(args[at + 1].value, cwd)
+            at += 2 if args[at].value in GIT_VALUE_FLAGS else 1
+        sub = args[at].value if at < len(args) else ""
+        if sub in NAME_ONLY_GIT:
+            return False
+        if sub == "grep":
+            return _search("git", args[at + 1:], command, cwd, real, captured)
+    if name in GREPS:
+        return _search("grep", args, command, cwd, real, captured)
+    if name == "rg":
+        return _search("rg", args, command, cwd, real, captured)
+    if name.rstrip("0123456789.") in INTERPRETERS:   # `python3.11` too
+        for word in args:
+            if _refused(_spelled_hits(word.value, cwd), captured):
+                return True
+    return _args_refused(args, command, cwd, captured)
+
+
+def _moved(target, cwd):
+    """The working folder after `cd target`; unchanged when it is no folder."""
+    path = _expand(target, cwd)
+    if not os.path.isabs(path):
+        if not cwd:
+            return cwd
+        path = os.path.join(cwd, path)
+    return os.path.realpath(path) if os.path.isdir(path) else cwd
+
+
+def _folder_change(words):
+    """`(verb, operands)` when the command moves the shell, else None; seen
+    past keywords, braces and assignments."""
+    i = 0
+    while i < len(words):
+        value = words[i].value
+        if not (_ASSIGNMENT.match(value) or value in KEYWORDS
+                or value in ("builtin", "command")):
+            break
+        i += 1
+    if i >= len(words) or words[i].value not in ("cd", "pushd", "popd"):
+        return None
+    return words[i].value, [w.value for w in words[i + 1:]
+                            if w.value == "-" or not w.value.startswith("-")]
+
+
+def _text_refused(text, cwd, depth, real, captured):
+    """Whether any command in a shell text would print a key. A text this
+    cannot parse is an allow."""
+    try:
+        commands = _lex(_without_heredocs(text))
+    except (ValueError, RecursionError):
+        return False
+    previous, pushed, shells = cwd, [], []
+    for command in commands:
+        if command.enter:
+            shells.append((cwd, previous, list(pushed)))
+        elif command.leave and shells:
+            cwd, previous, pushed = shells.pop()    # a subshell's cd ends
+        if depth < MAX_NESTING:
+            for inner, is_capture in command.subs:
+                if _text_refused(inner, cwd, depth + 1, real,
+                                 captured or is_capture):
+                    return True
+        move = _folder_change(command.words)
+        if move is None:
+            if _command_refused(command, command.words, cwd, depth, real,
+                                captured):
+                return True
+            continue
+        verb, operands = move
+        if verb == "popd":
+            if pushed:
+                previous, cwd = cwd, pushed.pop()
+        elif operands[:1] == ["-"]:
+            cwd, previous = previous, cwd
+        elif operands or verb == "cd":
+            if verb == "pushd":
+                pushed.append(cwd)
+            previous, cwd = cwd, _moved(operands[0] if operands else "~", cwd)
+    return False
+
+
+def key_refusal(payload):
+    """The reason to refuse a tool call that would print a protected key
+    file, or None. Armed everywhere: no skill marker, no exemption."""
+    if not isinstance(payload, dict):
+        return None
+    event = _first(payload, "hook_event_name", "hookEventName")
+    if event not in (None, "PreToolUse", "pre_tool_use"):
+        return None
+    tool = _first(payload, "tool_name", "toolName")
+    tool_input = _first(payload, "tool_input", "toolInput")
+    if not isinstance(tool_input, dict):
+        return None
+    cwd = _first(payload, "cwd", "workingDirectory")
+    cwd = os.path.realpath(cwd) if isinstance(cwd, str) and cwd else ""
+    if tool in READ_TOOLS:
+        raw = _first(tool_input, "file_path", "path", "filePath")
+        if isinstance(raw, str) and _protected(raw.strip(), cwd):
+            return KEY_REASON
+        return None
+    if tool not in SHELL_TOOLS:
+        return None
+    text = _shell_text(_first(tool_input, "command", "cmd"))
+    if not text.strip() or len(text) > MAX_COMMAND_CHARS:
+        return None
+    workdir = _first(tool_input, "workdir", "cwd", "working_directory")
+    if isinstance(workdir, str) and workdir.strip():
+        cwd = _moved(workdir.strip(), cwd)
+    # Only Claude's own `Bash` has the ignore-skipping `grep` function. Codex
+    # names its shell `Bash` too; `turn_id` is a field only Codex sends.
+    real = tool != "Bash" or "turn_id" in payload
+    if _text_refused(text, cwd, 0, real, False):
+        return KEY_REASON
+    return None
+
+
 def _deny(path, lines, scope, threshold):
-    reason = REASON.format(lines=lines, scope=scope, threshold=threshold,
-                           path=path)
+    _write_deny(REASON.format(lines=lines, scope=scope, threshold=threshold,
+                              path=path))
+
+
+def _write_deny(reason):
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                   "permissionDecision": "deny",
                                   "permissionDecisionReason": reason}}
@@ -515,6 +1506,13 @@ def main():
     except (ValueError, OSError):
         return
     try:
+        refusal = key_refusal(payload)
+    except Exception:
+        refusal = None      # fail open, and still run the size guard
+    try:
+        if refusal is not None:
+            _write_deny(refusal)
+            return
         verdict = decide(payload)
         if verdict is not None:
             _deny(*verdict)
