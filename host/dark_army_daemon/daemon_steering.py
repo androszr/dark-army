@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
 from collections import deque
-from typing import Optional
+from typing import NamedTuple, Optional
 
-from . import steering
+from . import session_io, steering
 
 logger = logging.getLogger("dark-army.steering")
 
@@ -45,6 +46,16 @@ OWN_ACTIONS = {"answer": "answer_burst", "autocompact": "autocompact",
                "account_handoff": "account_handoff"}
 
 _CARD_KINDS = ("card_message", "card_ask")
+
+
+class Undelivered(NamedTuple):
+    """One message that was not typed, remembered in memory only. `payload`
+    holds the full words only where `item["can_resend"]`, else `None`."""
+    at: float
+    item: dict
+    handle: str
+    kind: str
+    payload: Optional[dict]
 
 
 class SteeringMixin:
@@ -74,14 +85,18 @@ class SteeringMixin:
     # --- one entry point ---------------------------------------------------
 
     async def _steer(self, kind: str, session_id: str, payload: dict, *,
-                     work=None, key: Optional[str] = None) -> tuple:
+                     work=None, key: Optional[str] = None, twin: bool = True,
+                     placed: Optional[list] = None) -> tuple:
         """Type `kind` into `session_id`, after anything already waiting for
         it. `(ok, detail)`: the body's own answer, or
         `STEER_QUEUED_NOTE` when the wait passes
         `STEER_REPLY_WAIT_SECONDS` (the entry is still typed).
 
         `work` is a memory-only coroutine function run in place of the
-        kind's body; `key` names a lane that is not the session's."""
+        kind's body; `key` names a lane that is not the session's. `twin`
+        False never joins a replayed entry saying the same words (a resend);
+        `placed` receives the entry once it is in the lane to stay."""
+        from_door = steering.take_from_door()
         lanes = self._steering_lanes()
         key = key or self._steer_lane_key(session_id)
         if lanes.running_key() == key:
@@ -106,13 +121,14 @@ class SteeringMixin:
             live = lanes.find_dedupe(caller.dedupe, since)
             if live is not None:
                 return await self._steer_wait(live.future)
-        twin = lanes.find_replay_twin(key, kind, payload, caller.source, now)
-        if twin is not None and twin.future is not None:
-            return await self._steer_wait(twin.future)
+        same = (lanes.find_replay_twin(key, kind, payload, caller.source, now)
+                if twin else None)
+        if same is not None and same.future is not None:
+            return await self._steer_wait(same.future)
         entry = steering.Entry(
             kind=kind, session_id=session_id, payload=dict(payload or {}),
             source=caller.source, dedupe=caller.dedupe, created_at=now,
-            work=work)
+            work=work, from_door=from_door)
         # The place in the lane is taken now, before any store write, so
         # arrival order is the order of the calls.
         future = lanes.reserve(key, entry)
@@ -125,6 +141,8 @@ class SteeringMixin:
             lanes.withdraw(entry)
             raise
         lanes.release(entry)
+        if placed is not None:
+            placed.append(entry)
         return await self._steer_wait(future)
 
     def _steer_nowait(self, kind: str, session_id: str, work, *,
@@ -188,10 +206,15 @@ class SteeringMixin:
             if kd.journal == "steer":
                 entry.action_id = await self._journal_begin(
                     "steer", entry.session_id)
+            stored = entry.payload
+            if entry.from_door:
+                # So a replay after a restart is still a person's own words.
+                # No body reads it, and an older build ignores it.
+                stored = {**stored, "from_door": True}
             row = await self._board_call("steer_enqueue", {
                 "session_id": entry.session_id, "kind": entry.kind,
                 "source": entry.source, "dedupe": entry.dedupe,
-                "payload": entry.payload, "action_id": entry.action_id,
+                "payload": stored, "action_id": entry.action_id,
                 "created_at": entry.created_at})
         except Exception:
             if not self.__dict__.get("_steer_warned"):
@@ -307,6 +330,128 @@ class SteeringMixin:
             logger.warning("steering: could not resolve an entry",
                            exc_info=True)
 
+    # --- taking a message back, and sending it again -------------------------
+
+    async def cancel_waiting_message(self, session_id: str,
+                                     message_id: str) -> tuple:
+        """A person's press: take a waiting message out of its lane.
+        `(ok, detail)`. One being typed cannot be cancelled."""
+        lanes = self._steering_lanes()
+        if lanes.stopping:
+            return False, steering.STEER_CANCEL_RESTARTING
+        found = lanes.find_handle(message_id)
+        if found is None:
+            return False, steering.STEER_GONE
+        key, entry = found
+        if (not session_id
+                or entry.kind not in steering.MESSAGE_KINDS
+                or not entry.from_door
+                or (entry.session_id != session_id
+                    and key != self._steer_lane_key(session_id))):
+            return False, steering.STEER_GONE
+        # Found and removed with nothing awaited in between.
+        verdict = lanes.cancel(message_id)
+        if verdict == "typing":
+            return False, steering.STEER_CANCEL_TYPING
+        if verdict != "cancelled":
+            return False, steering.STEER_GONE
+        # The row is closed before the answer is yes: a row left `queued`
+        # would be typed by a restart. One still being written has no id yet.
+        if entry.written is not None:
+            await entry.written.wait()
+        if entry.recorded:
+            try:
+                landed = await self._board_call(
+                    "steer_resolve", entry.id, "cancelled", False,
+                    steering.STEER_CANCELLED)
+            except Exception:
+                logger.warning("steering: could not record a cancel",
+                               exc_info=True)
+                landed = False
+            if not landed:
+                return False, steering.STEER_CANCEL_UNRECORDED
+        self._steer_log_act("steer_cancelled", entry.session_id, entry.kind,
+                            entry.source, entry.created_at)
+        return True, steering.STEER_CANCEL_DONE
+
+    async def resend_waiting_message(self, session_id: str,
+                                     message_id: str) -> tuple:
+        """A person's press: send an undelivered message again, once. The
+        answer is `_steer`'s own. It never starts anything: a card question
+        goes to the card's live session or is refused."""
+        if self._steering_lanes().stopping:
+            return False, steering.STEER_SHUTDOWN_REFUSAL
+        self._steer_prune_undelivered(time.time())
+        # Taken out with nothing awaited, so a second press finds nothing.
+        record = self._steer_take_undelivered(session_id, message_id)
+        if record is None:
+            return False, steering.STEER_GONE
+        payload = dict(record.payload or {})
+        placed: list = []
+        try:
+            if record.kind in _CARD_KINDS:
+                card = await self._board_call(
+                    "get", str(payload.get("card_id") or ""))
+                if (not card
+                        or str(card.get("session_id") or "") != session_id):
+                    return False, steering.STEER_RESEND_MOVED
+            with steering.calling(steering.Caller("mac", "", from_door=True)):
+                ok, detail = await self._steer(
+                    record.kind, session_id, payload, twin=False,
+                    placed=placed)
+            if record.kind == "reply" and (ok or detail in (
+                    session_io.PTY_BUSY_REFUSAL,
+                    session_io.PTY_TYPED_NOT_SENT_REFUSAL)):
+                # The reply door's own mark (`ApiServer._reply`): a Lead tab
+                # the person wrote to is theirs. A card's doors never mark.
+                note = getattr(self, "note_person_typed", None)
+                if note is not None:
+                    note(session_id, f"{payload.get('text')}\r")
+            return ok, detail
+        finally:
+            if placed:
+                entry = placed[0]
+                self._steer_log_act("steer_resent", session_id, record.kind,
+                                    entry.source, record.at)
+            else:
+                # No place was taken: the offer stays, with its own time.
+                self._steer_put_back(session_id, record)
+
+    def _steer_take_undelivered(self, session_id: str,
+                                message_id: str) -> Optional[Undelivered]:
+        memory = self.__dict__.get("_steer_undelivered") or {}
+        for record in list(memory.get(session_id, ())):
+            if (message_id and record.handle == message_id
+                    and record.payload is not None):
+                memory[session_id].remove(record)
+                if not memory[session_id]:
+                    del memory[session_id]
+                self._message_queue_changed()
+                return record
+        return None
+
+    def _steer_put_back(self, session_id: str, record: Undelivered) -> None:
+        memory = self.__dict__.setdefault("_steer_undelivered", {})
+        records = sorted([*memory.get(session_id, ()), record],
+                         key=lambda r: r.at)
+        memory[session_id] = deque(
+            records, maxlen=steering.UNDELIVERED_PER_SESSION)
+        self._steer_bound_sessions(memory)
+        self._message_queue_changed()
+
+    def _steer_bound_sessions(self, memory: dict) -> None:
+        while len(memory) > steering.UNDELIVERED_MAX_SESSIONS:
+            del memory[min(memory, key=lambda k: memory[k][-1].at)]
+
+    def _steer_log_act(self, what: str, session_id: str, kind: str,
+                       source: str, created_at) -> None:
+        """The diary line for a cancel or a resend: kind, source and age,
+        never the words or the mark."""
+        self._log_event(
+            what, session_id=session_id,
+            nickname=self._steer_nickname(session_id),
+            detail=self._steer_detail(kind, source, created_at, ""))
+
     # --- the diary and the card's thread -------------------------------------
 
     def _steer_nickname(self, session_id: str) -> str:
@@ -378,7 +523,9 @@ class SteeringMixin:
         self._steer_note_undelivered(
             session_id=entry.session_id, kind=entry.kind,
             source=entry.source, created_at=entry.created_at, state=state,
-            text=(entry.payload or {}).get("text"), why=why)
+            text=(entry.payload or {}).get("text"), why=why,
+            from_door=entry.from_door, touched=entry.touched,
+            payload=entry.payload)
 
     def _steer_note_row(self, row: dict, state: str, why: str) -> None:
         self._steer_note_undelivered(
@@ -386,28 +533,38 @@ class SteeringMixin:
             kind=str(row.get("kind") or ""),
             source=str(row.get("source") or "mac"),
             created_at=row.get("created_at"), state=state,
-            text=(row.get("payload") or {}).get("text"), why=why)
+            text=(row.get("payload") or {}).get("text"), why=why,
+            from_door=bool((row.get("payload") or {}).get("from_door")),
+            payload=row.get("payload"))
 
     def _steer_note_undelivered(self, *, session_id, kind, source, created_at,
-                                state, text, why, now=None) -> None:
-        """Remember, in memory only, a message that was not typed. Only the
-        composed item is kept: the excerpt, never the full text. Call it
-        before `steer_resolve` blanks the stored words."""
+                                state, text, why, now=None, from_door=False,
+                                touched=False, payload=None) -> None:
+        """Remember, in memory only, a message that was not typed. The full
+        words are kept only where the message may be sent again: a person's
+        own, of a kind whose excerpt is shown, with no write ever begun.
+        Call it before `steer_resolve` blanks the stored words."""
         if kind in steering.DETAIL_HIDDEN_KINDS or not session_id:
             return
         try:
+            can_resend = bool(
+                kind in steering.EXCERPT_KINDS and from_door and not touched
+                and state != "interrupted" and payload)
+            handle = secrets.token_hex(8)
             item = steering.detail_item(
                 kind=kind, source=source, created_at=created_at,
-                group="undelivered", state=state, text=text, why=why)
+                group="undelivered", state=state, text=text, why=why,
+                handle=handle, can_resend=can_resend)
+            kept = None
+            if can_resend:
+                kept = {k: v for k, v in payload.items() if k != "from_door"}
             stamp = time.time() if now is None else float(now)
             memory = self.__dict__.setdefault("_steer_undelivered", {})
             memory.setdefault(
                 session_id,
                 deque(maxlen=steering.UNDELIVERED_PER_SESSION)
-            ).append((stamp, item))
-            while len(memory) > steering.UNDELIVERED_MAX_SESSIONS:
-                oldest = min(memory, key=lambda k: memory[k][-1][0])
-                del memory[oldest]
+            ).append(Undelivered(stamp, item, handle, kind, kept))
+            self._steer_bound_sessions(memory)
         except Exception:
             logger.debug("steering: could not note an undelivered entry",
                          exc_info=True)
@@ -419,8 +576,8 @@ class SteeringMixin:
         if not memory:
             return
         for sid in list(memory):
-            kept = deque((t, i) for t, i in memory[sid]
-                         if now - t <= steering.UNDELIVERED_SECONDS)
+            kept = deque(r for r in memory[sid]
+                         if now - r.at <= steering.UNDELIVERED_SECONDS)
             if kept:
                 memory[sid] = deque(kept, maxlen=steering.UNDELIVERED_PER_SESSION)
             else:
@@ -466,10 +623,11 @@ class SteeringMixin:
                 steering.detail_item(
                     kind=v.kind, source=v.source, created_at=v.created_at,
                     group="waiting",
-                    state="typing" if v.running else "waiting", text=v.text)
+                    state="typing" if v.running else "waiting", text=v.text,
+                    handle=v.handle, can_cancel=v.can_cancel)
                 for v in by_session.get(sid, ())]
-            gone = [i for _t, i in sorted(
-                memory.get(sid, ()), key=lambda p: p[0], reverse=True)]
+            gone = [r.item for r in sorted(
+                memory.get(sid, ()), key=lambda r: r.at, reverse=True)]
             composed = steering.compose_detail(items, gone)
             if composed is not None:
                 details[sid] = composed
@@ -486,7 +644,7 @@ class SteeringMixin:
                     (k, tuple((v.kind, v.created_at, v.running)
                               for v in views))
                     for k, views in waiting.items())),
-                tuple(sorted((sid, len(q), q[-1][0])
+                tuple(sorted((sid, tuple(r.handle for r in q))
                              for sid, q in memory.items() if q)))
             if sig == self.__dict__.get("_message_queue_sig", ((), ())):
                 return
@@ -590,7 +748,9 @@ class SteeringMixin:
                     dedupe=str(row.get("dedupe") or ""),
                     created_at=float(row["created_at"]),
                     id=str(row["id"]), action_id=str(row.get("action_id") or ""),
-                    replayed=True, recorded=True)
+                    replayed=True, recorded=True,
+                    from_door=bool((row.get("payload") or {}).get(
+                        "from_door")))
                 lanes.submit(key, entry, force=True)
                 rep["replayed"] += 1
         logger.info("steering: %d replayed, %d not delivered, %d interrupted, "

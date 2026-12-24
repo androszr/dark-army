@@ -217,87 +217,93 @@ the Checks window on `manual_check_path` (the card itself where the flag has ste
 on the phone it opens that card over the agent sheet, Back returning. An unflagged
 report keeps today's caption.
 
-**A card opens with five things over five tabs, in `CardSections`' order,
-and the phone re-derives none of it.** Since 6 Dec 2026 the MORE row and its
-fold rows are gone: a row of `PhoneCardTab` pills at 44pt — Summary,
-Work, Plan, Messages, Edit (`CardSections.tabs(for:)`; every section lives
-in one tab by `CardSections.tab(for:)`, the timeline in Work) — is fixed at
-the top of the screen (`safeAreaInset`), never in the scroll; the Plan tab's
-DECISIONS section lists the questions the plan recorded (`decisions`, a
-sibling of `timeline` on the sealed card read, `CardFull.decisions`, tolerant;
-read-only on the phone, nothing re-derived from plan text); Summary opens
-with the lead and `CardSections.summaryHead` (status, DONE & CLOSE, the
-message box, queued) in a raised panel, and every tab draws its sections in
-the stage's order, each under its `rowText` heading; a tab change starts at
-the top. OTHER ACTIONS is on screen when Summary is; CHANGES is
-fetched when Work is shown. What follows describes the sections' content
-and the stage's emphasis; read "row under MORE" as "section in its tab". On a card in Prep, Backlog or Done
-the card screen leads with the title, the summary, the assistant row (`PhoneProviderSwitch` where `canRetool`,
-else the inert mark and name of what ran — `assistantRecord` — so a bound
-or finished card still says which assistant has it), one line saying where
-the card stands (`CardSections.stateWords(for:linked:)` — "Planned — ready
-to start", "An assistant is working on it", or "In progress — nobody
-working on it yet" for an In progress card with no link at all; the check
-line `CardSections.statusLine` on a card waiting on one) and the **one next
-action**: `CardSections.nextAction(stage:reach:)` over a `CardSections.Reach`
-the screen fills from the gates it already computes (`canRefine`, `canStart`,
-`canMessageSession`, `PhoneCardAck.showsManualClear` / `showsReview`) — a
-Prep card leads with Refine, a planned card with Start, a card being worked
-with the message box, a card waiting on a check with Mark checked under the
-steps (Passed / Failed instead where the card names a check file), an ended run with Done, a finished card with Mark reviewed under the
-close note. Then the sections through `CardSections.order(for:)` — the rule
-the Mac's card window reads, copied byte-equal into `CardDetailView.swift`
-and pinned by `host/tests/test_card_sections.py`: everything else sits
-behind one `MORE · n` row (`CardSections.more`, `CardSections.shown`, the
-count from `Facts.hidden`), each hidden section a `PhoneCardFoldRow` of its
-own once MORE is open. **Three exceptions and only three** open by
-themselves (`CardSections.leads`): the check's steps while a check is open — on the manual-check stage and on a
-Done card still carrying one — because the steps are the next action; the close note on a Done
-card, because Reviewed is a judgment about that note; and a scout's
-`REPORT` on the ended and Done stages, because the report is what the card
-was for (on a build card the section has no content and draws nothing).
-The stage is `CardSections.stage`
-over `column`, `link_state`, the daemon's `manual_check_due` and its
-`run_active` — a bound card the daemon says is not running is `ended`, the
-pipeline band's own ENDED — never the tool. Every fold row is at touch
-measure — a header to VoiceOver, read as
-`shown` / `hidden`, its label `CardSections.rowText`'s (`WHAT CHANGED · 4
-files`) — and the open set, MORE's own state included, is `@State` on the
-view, **not** on `PhoneCardDraftState`, so closing the screen or the card
-changing column starts back at the rule. The other verbs — Start in a new
-tab, the Start when planned checkbox, Start where Refine leads, the armed Done the column
-mover raises — are the `OTHER ACTIONS` row under MORE; Collaboration is the
-`COLLABORATION` row there, no longer a second fold outside the rule; Delete is
-its own section, last in every order. A verb the band draws is not drawn
-again in its own section (`nextAction != .x` guards), so none appears twice
-and none is lost. An arm raised where its button is not on screen — the
-column mover under EDIT CARD arms Done or Start, a plan-gate refusal after
-a move arms Start — is confirmed in the band (`armedElsewhere`) while OTHER
-ACTIONS is closed, or `Arm.timeoutSeconds` would disarm it unseen. The
-MESSAGES row is absent while the band draws the box. **Mark checked** and
-**Mark reviewed** are each drawn only
-where the Mac states its own marker (`manual_clear_writable` /
+**A card opens on its state** (*A card shows its state first*, below): the
+sentence, the one bar at the bottom, and three tabs. The Plan tab lists the
+questions the plan recorded (`decisions`, a sibling of `timeline` on the
+sealed card read, `CardFull.decisions`, tolerant; read-only, nothing
+re-derived from plan text). **Mark as checked** and **Mark as read** are
+drawn only where the Mac states its own marker (`manual_clear_writable` /
 `review_writable`, absent decodes false) and the card is due
-(`PhoneCardAck`); armed then confirmed, echoing the steps or the close
-identity that were on screen from the live snapshot card — never the cache —
-so the Mac's store WHERE refuses a stale picture in its own words.
+(`PhoneCardAck`), echoing the steps or the close identity on the live
+snapshot card at the tap, never the cache, so the Mac's store WHERE refuses
+a stale picture in its own words.
 
-**An In progress card is answered from half height.** It opens medium,
-draggable to large, and large under the accessibility text sizes, like the
-agent sheet. Its portrait, title, summary, meta line and assistant row
-(`identityLead`) move under the pinned sections — status, the band, QUEUED
-and WAITS ON — and above MORE, so at half height the status line and the
-message box are the first screen. The lead order follows the column
-(`statusFirst`, the table's own `answers`), never the detent, so nothing
-reshuffles on a drag. The seed's column at open decides; a card changing
-column while its sheet is up does not move the sheet, and the next open
-reads the new column. The keyboard grows it one way, as every sheet. Where
-the box is not offered (`canMessageSession` false) the band draws nothing
-and the lead is the status alone. Pinned by
-`test_phone_sheets.py::test_an_in_progress_card_leads_with_the_band`.
+**A card opens at full height**, so the bar is under the thumb; an In
+progress card can still be dragged to half, and the keyboard grows it one
+way, as every sheet. A card draws its own top bar (`PhoneSheetChrome`: Back,
+Close, the sideways swipe and its spoken names); where a card is pushed
+without the sheet's frame the bar draws Back.
 
 Pinned by `test_phone_sheets.py`, `SheetPresentationTests.swift`, and the phone
 text, accessibility, decrypt and terminal-tab contract suites.
+
+## A card shows its state first
+
+(22 Dec 2026, `plans/2026-12-22-phone-redesign-5-card-state-first.md`.) A card
+says in one sentence what is happening, and one bar at the bottom holds what
+can be done about it. The bar is there in every state of a card: it has no
+condition, and `CardBarRule.face` returns a value with words for every input.
+
+**The sentence** is `CardStateRule.read` (`CardStateRule.swift`, Foundation,
+read by the screen and by the Board so they cannot disagree). First match
+wins:
+
+| When | Says |
+|---|---|
+| the session waits, or a decision is parked | "Mira needs your answer", and how long |
+| nothing to do | "There is nothing to do here" |
+| a check is due | "One thing for you to check" |
+| the last start failed | "Not started", the Mac's reason |
+| queued | "Second in line" |
+| starting, being planned | "Starting", "Being planned" |
+| in progress and worked on | "Building" or "Checking the work", the time left |
+| in progress, nobody | "Nobody is working on it", or "The agent stopped before closing the card" |
+| Done | fixing, being reviewed, merging, the merge stopped and why, merged and live, merged, report ready, ready to merge, done |
+| otherwise | waits for another card, planned and ready, an idea |
+
+**The verbs** (`CardVerbWords`) are Start, Start in a new tab, Plan it,
+Approve the plan, Approve and start, Mark as done, Review & merge, Merge, Let
+Mira fix it, Passed, Failed…, Mark as checked, Mark as read, Turn into a card
+and the answer's own words. Each is **held five seconds with Undo**
+(`CardPress` over `LookPresses`): Face ID is asked first where the phone is
+away, fields and echoes are read off the live card at the tap, the held send
+carries only those, and a lock or the background sends it at once
+(`PhoneClient.enqueueHeld`; away with no Face ID pass the press is recorded as
+not sent, never sent). Of two answers to
+one agent's question, held on its card and on the Dashboard or in Needs you,
+the later press wins and the other is dropped unsent (`AnswerBox.pick`).
+Approve and start is two presses in that order; where the approval does not go
+through, its Start is not sent and says so (`ReceiptLedger.approvalStop`). **Ask first**: Remove…, Start without a plan, Start the
+changed plan, and Mark as done while a session is at work. **Sent at once**:
+Run review, Take out, Move up, Move down and a typed message.
+
+**The bar** (`CardBarRule.face`), first match: the text box the person opened;
+Undo; a refusal with its way out; the queue's word; "Removing"; Approve the
+plan (tab Plan); the message field (tab Work); the session's answers, or
+Answer, which opens the agent; the parked question's box; Passed and Failed…
+or Mark as checked; Mark as done; the message field or the state's words while
+work is running; the place in line with Take out; `CardSections.nextAction`'s
+verb; the state's short words. The menu holds every other verb, Remove… last,
+and is one list in the bar and the top bar; the Edit page draws none.
+
+**Three tabs and three pages** (`PhoneCardLayout`): Summary, Work, Plan; the
+pages Details (cost and time, branch and merge, how the run went, who worked
+on it, where it came from), Edit and the scout's report, all inside the one
+sheet with Back. A card that asks something of the person draws rows "What
+changed" and "The plan" in place of the tabs on Summary. A new card or stage
+returns to Summary. **Edit** saves its boxes and choices with the one check
+mark as one guarded `board_update`, then moves the stage; closing keeps the
+draft; a card changed on the Mac too shows only the parts that differ, each as
+"On this phone" or "On your Mac". The priority slider moves in fives, never
+rewrites a number nobody moved, and No opinion is its own button.
+
+**The recorded exception:** the Mac keeps `CardSections.tabs(for:)` and its
+five tabs; the phone does not draw them. `CardSections` stays byte-equal, and
+`PhoneCardLayout.home(of:stage:)` gives every section of it a home on the
+phone, with no `default`, so a new section does not compile without one.
+
+Pinned by `test_phone_card_state_first.py`, `CardStateRuleTests.swift`,
+`CardBarRuleTests.swift`, `PhoneCardLayoutTests.swift`.
 
 ## The Board tab is searched from a line at its top
 
@@ -1577,19 +1583,17 @@ confirmed. **Move up / Move down** and **Rename… / Reset name** are one press,
 by decision: each is reversible by the opposite press, destroys nothing and
 starts nothing.
 
-**The card screen leads with its column's verb.** `CardActionWeight` is
-copied byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned
-equal to the panel's by `test_phone_parity_verbs.py`; the card screen's
-`weighted(_:)` outlines the one verb the rule names (Refine in Prep, Start in
-Backlog, Done in In progress, Answer in any column but Done while a decision waits and the Mac takes it, Review & merge or Fix in Done) and every other
-verb draws dim. While the Mac says a card is being worked on (`being_worked`,
-`docs/panel-window-contract.md`) In progress names no Done: **Done & close**
-is offered on an ended run, or once the field is `false` (the terminal may
-still be open; a card that never had a session says "Done"). On a live link
-it closes a terminal, so it arms and an inline pair confirms; on an ended run
-it is one press. A Mac too old to
-send the field changes nothing. By hand, Done stays in the column menu. A
-swipe never offers it.
+**The card screen fills its column's verb.** `CardActionWeight` is copied
+byte-for-byte into `ios/BobPhone/CardActionWeight.swift` and pinned equal to
+the panel's by `test_phone_parity_verbs.py`; the bar asks
+`CardActionWeight.isPrimary` before it draws a verb as the one filled button,
+so a verb that is not the column's is drawn plain. While the Mac says a card
+is being worked on (`being_worked`, `docs/panel-window-contract.md`) In
+progress names no Done: **Mark as done** is offered on an ended run, or once
+the field is `false` (the terminal may still be open). On a live link it
+closes a terminal; a session still at work makes it ask first. A Mac too old
+to send the field changes nothing. By hand, Done stays in the menu. A swipe
+never offers it.
 
 **Comm keeps history.** The Comm tab's chat is the conversation the Mac
 already serves (the `conversation` read), oldest first with the newest at
@@ -3128,16 +3132,10 @@ card to decide (`AskRules.decideTitle`); it pushes
 on the phone. **Verbs are sentence case** — Start, Done, Refine, Start in a
 new tab, Review & merge, Clear; section headers may stay caps.
 `CardActionWeight` keeps its rule byte-equal with the Mac's; only labels
-moved. **One confirmation rule**: a reversible, expected verb fires at once
-— Refine, and Start on a planned card; an irreversible one — Delete, Done
-that clears a live session, Start unplanned or on a changed plan, Clear done
-— arms, and an inline pair (the question, `Cancel`, then the verb) takes the
-button's place, so the confirming press is never on the arming spot
-(`armPair` on the card screen; the swipe's Delete above). **The card sheet**
-draws its one `CardSections.nextAction` in a bar pinned by
-`.safeAreaInset(edge: .bottom)` at the 48pt control height, with a `⋯` menu
-holding **Start in a new tab** beside Start; the body keeps the message box,
-and Start when planned is a real checkbox. **Row headings** are the chevron,
+moved. **One confirmation rule** outside the card screen: a reversible, expected
+verb fires at once; an irreversible one arms and an inline pair takes the
+button's place (the swipe's Delete above). The card screen's own rule is
+*A card shows its state first*, above. **Row headings** are the chevron,
 the name, the count in a pill and a `⋯` holding Select…, Review & merge all
 and Clear done… (each only where it can act); the caption shows only while
 the row is empty and is the Mac's except In progress, which reads "Being
@@ -3191,16 +3189,12 @@ on its card. The tile wears an amber `DECISION NEEDED` line above the title
 (the title is never rewritten), the line tag `DECISION` and the spoken part
 "decision needed", and the pipeline list the same line; all three read
 `decision_due`, composed once by the Mac and decoded tolerantly (absent keys
-mean no decision). The card screen draws a `DECISION` section directly after
-STATUS (`CardSections.Section.decision`, pinned, byte-copied from the Mac):
-the question verbatim, a field and **Answer**, armed then confirmed and sent
-through the queue as `board_decision_answer` with `expected_decision_question`,
-so a late replay against a replaced question is refused, not misapplied.
-**Answer is drawn absent** unless the board says `decision_answer_writable`;
-once answered the section reads "You answered: …". Where Answer is offered
-on a card outside Done it is the card screen's outlined verb
-(`weighted(.answer)`, `CardActionWeight`'s `answerOffered`; `CardSections`'
-`.answer` draws nothing in the bar), and "Done & close", Start and Refine (under OTHER ACTIONS) draw dim. Answering starts nothing;
+mean no decision). The card screen shows the question in large type under its
+state and the text box in the bar, sent through the queue as
+`board_decision_answer` with `expected_decision_question`, so a late replay
+against a replaced question is refused, not misapplied. The box is **absent**
+unless the board says `decision_answer_writable`; once answered the card
+reads "You answered: …". Answering starts nothing;
 the bot paired on the phone link is refused the verb.
 
 (13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked

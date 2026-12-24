@@ -128,8 +128,11 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    read first; the message names the cards from their `Merge card/…`
    subjects. No card title or other board text is put inside a step.
    Dark Army's own merge commits already carry the review's rubric as a
-   body and trailers, path-free (`merges.merge_body`,
-   `docs/card-worktrees.md`), so the push takes it to the remote.
+   body and trailers (`merges.merge_body`, `docs/card-worktrees.md`), cleaned of
+   home paths, URL credentials, emails, IPv4 addresses, home-network names
+   and issue references (`merges.public_text`), so the push takes it to the
+   remote and step 1 should not trip on Dark Army's own merge text. Card titles
+   in subjects are the person's own words and are not scrubbed.
 3. **push**: `git push <remote> refs/heads/<branch>:refs/heads/<branch>`,
    never `--force`, so a HEAD moved meanwhile never reaches the trunk. A
    moved remote is a failed step in git's words.
@@ -195,7 +198,11 @@ tests, then **runs every suite the project's CI runs, whole**
 panel's `swift test` and the phone app's release build,
 `tools/phone_archive_check.py --since <remote>/<branch>` through
 `tools/suite_lock.py`, whose exit 1 or 2 is a BLOCK and whose `GAP:` line is
-repeated word for word in the `STEP push` line; *When GitHub goes red*). Covering tests never reach
+repeated word for word in the `STEP push` line; *When GitHub goes red*) and
+the security scan, `host/.venv/bin/python tools/semgrep_gate.py scan`, outside
+the suite queue: exit 4 is a BLOCK; exit 3 does not stop the push, and its
+`NOT SCANNED` line is repeated word for word in the `STEP push` line
+(`docs/security-scan.md`). Covering tests never reach
 the repository-wide guards — a role's context budget, the tooltip allowlist,
 a byte cap — which fail on files the change never touched; each failure is a
 BLOCK, fixed and the suite rerun whole, and a suite still red or not runnable

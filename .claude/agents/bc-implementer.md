@@ -118,7 +118,7 @@ name in brackets is the row's `gate` value in the ledger.
 |---|---|---|
 | Tests, targeted (`pytest-targeted`) | `cd host && .venv/bin/pytest -q -p no:cacheprovider <files>` — the plan's `## Test plan` files plus `host/tests/test_<module>.py` for every module the delta touched **when that file exists**. A touched module with no such file is named in `NOTES` and is never passed as a pytest path | always, first |
 | Tests, touched (`pytest-touched`) | `gate.sh run pytest-touched <dispatch>`, **no command**: `tools/touched_tests.py` picks the files the change touches and the guard set (`gate.sh touched` prints the pick) | once at the end, after the targeted files and the other gates. The fix loop is `pytest-targeted` on the failing ids, then this once more |
-| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | **never of your own.** Only when the pick says `full`: `run pytest-touched` then becomes this row, so keep it last. Two attempts: after a red run you fixed, at most once more. The card's one full run is the coordinator's, after the reviews |
+| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | **never of your own.** By hand it is refused (exit 2). It appears only when the picker itself fails (`full`): `run pytest-touched` then becomes this row, so keep it last. Two attempts: after a red run you fixed, at most once more. The card's one full run is the coordinator's, after the reviews |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
 | Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
@@ -201,8 +201,9 @@ next attempt. A row carries exactly:
 - `gate` — one of `pytest-targeted`, `pytest-touched`, `pytest-full`, `compileall`, `swift`,
   `bundle`, `phone`
 - `attempt` — integer, the runs before this one
-- `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
-  error line; a PRE-EXISTING id is excluded
+- `failing_ids` — the pytest node ids or, for a non-pytest gate, the failed
+  test names, else the compile errors or one error line, else empty; a
+  PRE-EXISTING id is excluded
 - `all_failing_ids` — every id named
 - `delta_digest` — `{ git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {}; } | shasum -a 256 | cut -c1-16`,
   run from the repo root

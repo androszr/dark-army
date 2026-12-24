@@ -60,7 +60,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
 
 - **Action journal** — `docs/action-journal.md`.
 
-- **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; `docs/steering-queue.md`.
+- **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; at the desk a person may cancel a waiting message of their own or send an undelivered one again (`cancel_waiting_message` / `resend_waiting_message`); `docs/steering-queue.md`.
 
 - **dark_army_daemon/** — Async Python daemon (asyncio): session state
   tracking with staleness eviction and subagent lifecycle tracking. The board
@@ -701,7 +701,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
       is the only module under `host/` that writes into a project root,
       `PACK_DESTINATIONS` is the allowlist re-checked at the instant of the
       write, and its three `PANEL_ACTIONS` are on neither loopback nor
-      `LAN_ACTIONS`; `SEED_ONCE_KEYS` (the `/knowledge` skill, seeded if
+      `LAN_ACTIONS`; a file the project changed is never replaced; `SEED_ONCE_KEYS` (the `/knowledge` skill, seeded if
       absent) and the `.gitignore` block (`gitignore_offered`, offered
       once) are exceptions to "the pack rewrites what it owns".
   - **`first_run.py`** — a fresh install writes the marker and enables launch
