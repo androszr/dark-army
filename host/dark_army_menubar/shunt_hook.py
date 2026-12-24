@@ -481,7 +481,7 @@ def _check_shell(tool_input, cwd, threshold, root=""):
 # under the home folder), or one of `STATE_SECRETS` in Dark Army's own.
 KEY_DIR_NAMES = (".dark-army", ".bob-companion")
 STATE_SECRETS = ("api-token", "relay.json", "devices.json", "grok-bot.json",
-                 "grok-bot.secrets", "grok-bot-mcp-token")
+                 "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env")
 # Let through inside `$(...)` alone: a probe recipe holds the session token in
 # a variable and never prints it.
 CAPTURABLE = "api-token"

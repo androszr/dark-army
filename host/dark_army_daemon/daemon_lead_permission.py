@@ -129,7 +129,9 @@ class LeadPermissionMixin:
                 rec["taken"].remove(cid)
         # A milestone typed later would let its tab press the card, and a
         # take-back notice would take it from the new holder.
+        dropped = []
         for t, line in (state.get("queued") or {}).items():
+            dropped += self._permission_routed(line, cid, t == tab)
             line[:] = [e for e in line
                        if not (e.get("kind") == "milestone"
                                and e.get("card") == cid
@@ -137,6 +139,18 @@ class LeadPermissionMixin:
         coord = state.setdefault("coordinating", {}).get(cid)
         if coord and coord.get("tab") != tab:
             coord.update(tab=tab, label=label, terminal=terminal)
+        for routed in dropped:
+            self._lead_route_undelivered(routed)
+
+    @staticmethod
+    def _permission_routed(line, cid: str, holder=None) -> list:
+        """The waiting questions about to leave `line` with their card: each
+        goes up at once instead of waiting out its Lead's clock unasked.
+        `holder` narrows it to what `_permission_give` drops."""
+        return [e["route"] for e in line
+                if e.get("kind") == "milestone" and e.get("card") == cid
+                and e.get("route")
+                and (holder is None or (e.get("cards") == []) == holder)]
 
     # --- the limit ---------------------------------------------------------
 
@@ -453,17 +467,21 @@ class LeadPermissionMixin:
         else:
             for p in self._delegate_pool("mission"):
                 self._permission_mark_taken(p["tab"], cid)
+        dropped = []
         lists = list(state.get("handing") or ())
         lists += [m.get("cards") for m in
                   (state.get("pending_meta") or {}).values()]
         for line in (state.get("queued") or {}).values():
             lists += [e.get("cards") for e in line]
+            dropped += self._permission_routed(line, cid)
             line[:] = [e for e in line
                        if not (e.get("kind") == "milestone"
                                and e.get("card") == cid)]
         for got in lists:
             while got and cid in got:
                 got.remove(cid)
+        for routed in dropped:
+            self._lead_route_undelivered(routed)
         self._chief_save_lines()
         return tab if (held or coord) else ""
 

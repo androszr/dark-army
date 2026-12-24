@@ -297,12 +297,20 @@ final class WindowFixRuleTests: XCTestCase {
         XCTAssertTrue(sent)
         XCTAssertEqual(LastSends.count, 0)
 
-        LastSends.run { try? await Task.sleep(nanoseconds: 500_000_000) }
+        // Held open until the test lets it go, so no clock decides this.
+        var release = false
+        LastSends.run {
+            while !release { try? await Task.sleep(nanoseconds: 10_000_000) }
+        }
         let gaveUp = expectation(description: "bounded")
         LastSends.settle(within: 0.05) { gaveUp.fulfill() }
-        await fulfillment(of: [gaveUp], timeout: 0.4)
+        await fulfillment(of: [gaveUp], timeout: 10)
         XCTAssertEqual(LastSends.count, 1)
-        try await Task.sleep(nanoseconds: 600_000_000)
+        release = true
+        let letGo = expectation(description: "let go")
+        LastSends.settle(within: 10) { letGo.fulfill() }
+        await fulfillment(of: [letGo], timeout: 20)
+        XCTAssertEqual(LastSends.count, 0)
         XCTAssertLessThan(LastSends.limit, PanelExit.backstopSeconds)
     }
 

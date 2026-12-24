@@ -218,3 +218,77 @@ def test_once_a_day_after_the_night_mark(env, monkeypatch):
     mark = offsite.last_night()
     assert _t.localtime(mark).tm_hour == offsite.NIGHT_HOUR
     assert mark <= _t.time() < mark + 86400 + 3600
+
+
+def test_another_database_is_sent_everything(env, monkeypatch):
+    _remote(env)
+    assert offsite.sync(today="2026-12-24") == offsite.SYNCED
+    first, second = env["server"], FakeServer()
+    monkeypatch.setattr(offsite.Neon, "query",
+                        lambda self, sql, params=(): second.query(sql, params))
+    monkeypatch.setattr(offsite.Neon, "transaction",
+                        lambda self, st: second.transaction(st))
+    _remote(env, "postgresql://u:p@ep-y.neon.tech/db")
+    assert offsite.due() is True
+    assert offsite.sync(today="2026-12-24") == offsite.SYNCED
+    assert any("CREATE TABLE" in c for c in second.calls)
+    assert set(second.cards) == set(first.cards)
+    assert set(second.files) == set(first.files)
+    assert second.snapshots[1]["complete"]
+
+
+def test_a_new_password_is_still_the_same_database(env):
+    _remote(env)
+    offsite.sync(today="2026-12-24")
+    _remote(env, "postgresql://u:other@ep-x.neon.tech/db?sslmode=require")
+    assert offsite.due() is False
+
+
+def test_a_failed_restore_spoils_nothing_and_is_tried_again(env, monkeypatch):
+    _remote(env)
+    offsite.sync(today="2026-12-24")
+    server, board = env["server"], env["state"] / "board.db"
+    for name in ("board.db", "board.db-wal", "board.db-shm"):
+        (env["state"] / name).unlink(missing_ok=True)
+
+    def offline(self, sql, params=()):
+        raise OSError("offline")
+    with monkeypatch.context() as m:
+        m.setattr(offsite.Neon, "query", offline)
+        assert offsite.restore_board_if_missing() is False
+    # The daemon opens an empty board, and the next pass is online.
+    store = BoardStore(board)
+    store.connect()
+    store.close()
+    assert offsite.sync(today="2026-12-25") == offsite.SYNCED
+    assert not any(c["deleted"] for c in server.cards.values())
+    assert len(server.snapshots) == 1
+    # The next start puts the board back, and passes are ordinary again.
+    assert offsite.restore_board_if_missing() is True
+    assert env["card"]["id"] in offsite.read_cards(board)
+    assert offsite.sync(today="2026-12-26") == offsite.SYNCED
+    assert len(server.snapshots) == 2
+
+
+def test_an_owed_restore_keeps_cards_made_since(env):
+    _remote(env)
+    offsite.sync(today="2026-12-24")
+    offsite._set_restore_owed(True)
+    board = env["state"] / "board.db"
+    board.unlink()
+    store = BoardStore(board)
+    store.connect()
+    new, detail = store.create({"title": "made since", "project": "proj",
+                                "root": str(env["project"])})
+    assert new is not None, detail
+    store.close()
+    assert offsite.restore_board_if_missing() is True
+    assert set(offsite.read_cards(board)) == {env["card"]["id"], new["id"]}
+    assert not offsite._load_state().get("restore_owed")
+
+
+def test_an_empty_database_owes_no_restore(env):
+    _remote(env)
+    (env["state"] / "board.db").unlink()
+    assert offsite.restore_board_if_missing() is False
+    assert not offsite._load_state().get("restore_owed")

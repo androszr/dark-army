@@ -83,7 +83,7 @@ final class DemoWindow {
         let options: UInt32 = (1 << 0) | (1 << 3)   // boundsIgnoreFraming | bestResolution
         guard let whole = create(.null, includingWindow, UInt32(window.windowNumber),
                                  options)?.takeRetainedValue(),
-              whole.width > 0 else { return nil }
+              whole.width > 1 else { return nil }
         let scale = CGFloat(whole.width) / size.width
         // The capture's origin is the window's top-left corner.
         let top = host.isFlipped ? area.minY : size.height - area.maxY

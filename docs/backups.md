@@ -165,15 +165,17 @@ is `host/dark_army_daemon/offsite.py`; the tests are
   newer card on the server. On every daily pass, a file a live card names that
   is gone from this Mac while its project folder is still here is put back
   from the server; a file that exists is never overwritten.
+- **A restore that failed is owed.** When the board was missing and the server
+  could not be reached, `offsite-state.json` keeps `restore_owed`: no card is
+  marked deleted on the server and no snapshot is sent until the restore
+  succeeds; the next start tries again and keeps any card made since.
+- **One state per database.** The state file names the database it is about (a
+  digest, no login); another database starts from nothing and is sent everything.
 - **The wire:** Neon's HTTPS SQL endpoint, standard library only.
 - **Commands** (from `host/`): `offsite sync [--snapshot] [--full]`,
   `offsite status`, `offsite fetch-board <new file> [--id N]`,
   `offsite fetch-plans <folder>`. To put a fetched board in place, quit Dark
   Army and follow *Putting a copy back* with the file in place of a day's.
-- **This Mac:** a Neon database (`dark-army-backup`, Frankfurt, free plan)
-  provisioned through the same Vercel team's Neon integration stockHODL
-  uses, connected to the `bob-relay` project's Development environment only
-  so its connection string can be read.
 
 ## Older builds
 
