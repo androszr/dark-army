@@ -56,7 +56,8 @@ final class PanelUsage {
     }
     func stampSettings(_ via: SettingsVia) { settingsStamp = (via, now) }
 
-    private func freshStamp() -> PanelVia? {
+    /// How the last press arrived, or nil once a second has passed.
+    func freshStamp() -> PanelVia? {
         guard let stamped, now >= stamped.at,
               now.timeIntervalSince(stamped.at) <= PanelUsageRules.stampSeconds
         else { return nil }

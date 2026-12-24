@@ -162,7 +162,6 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         guard enabled(command) else { return }
         if window()?.isVisible != true { show() }
         nav.noteAsked()
-        PanelUsage.shared.stamp(.menu)
-        keys.send(.window(command))
+        keys.send(.window(command), fromMenu: true)
     }
 }

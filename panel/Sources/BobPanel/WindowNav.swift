@@ -27,7 +27,6 @@ final class WindowNav: ObservableObject {
     /// Whether the snapshot still lists an agent; back and forward skip the
     /// ones it does not.
     var isListed: (String) -> Bool = { _ in true }
-    /// Where the last spot is moved from, for the analytics stamp.
     /// What the menus may grey out, published by the panel.
     var commandState = WindowCommandState()
     /// ⇧⌘M: the Dashboard's Map opens expanded.

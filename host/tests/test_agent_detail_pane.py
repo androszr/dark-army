@@ -446,7 +446,8 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
         < receive.index("routeTerminals(to: row.agent.id)")
     route = _block(view, "private func routeTerminals(to now: String?)")
     assert "guard terminalsOpen else { return }" in route
-    assert "if now != nil, terminalsMission { nav.go(.terminals)" in route
+    # It only aims: a move here, run as Back arrives, would undo Back.
+    assert "aimTerminals(at: now)" in route and "nav." not in route
     assert ".onChange(of: selected) { _, now in routeTerminals(to: now) }" in view
     assert "if now != terminalRequest?.agentId { terminalRequest = nil }" in view
     pane = _read(DETAIL)

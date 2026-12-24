@@ -180,6 +180,9 @@ def test_the_monitor_reads_the_window_keys_once_below_the_terminal_branch():
     # Find steers its own list above the sheet guard.
     palette = code.index("CommandPalette.key(for: event.keyCode)")
     assert palette < code.index("if event.window?.isSheet == true || self.panel?.attachedSheet != nil")
+    # A sheet opened over it keeps its own Return, Escape and arrows.
+    rung = code[code.index("if CommandPaletteKeys.isOpen"):palette]
+    assert "attachedSheet == nil" in rung and "isSheet == true" not in rung
 
 
 def test_the_view_performs_the_window_commands():
@@ -187,6 +190,8 @@ def test_the_view_performs_the_window_commands():
     handler = _block(view, "private func handle(_ intent: TriageIntent) {")
     assert "case .window(let command):" in handler and "perform(command)" in handler
     perform = _block(view, "private func perform(_ command: WindowCommand) {")
+    # The sender stamped the press; naming a key here would hide the menu.
+    assert ".key" not in perform
     assert "case .find:" in perform and "openFind()" in perform
     assert "nav.toggleColumn(overlay: bands.overlayColumn)" in perform
     assert "nav.toggleSidebar()" in perform

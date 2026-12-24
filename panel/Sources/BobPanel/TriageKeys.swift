@@ -141,7 +141,6 @@ enum TriageLegend {
         }
     }
 
-    /// The whole sheet as one line, for VoiceOver and for the tests.
     /// The groups holding only the keys whose glyph or word has every typed
     /// word; all of them for an empty search.
     static func matching(_ query: String) -> [Group] {
@@ -156,6 +155,7 @@ enum TriageLegend {
         }
     }
 
+    /// The whole sheet as one line, for VoiceOver and for the tests.
     static var line: String {
         groups.flatMap(\.keys).map { "\($0.glyph) \($0.word)" }.joined(separator: " · ")
     }

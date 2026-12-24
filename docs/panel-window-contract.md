@@ -91,7 +91,10 @@ Board with nowhere behind does nothing. The opening rule stands aside when a
 banner, a card, the talk bubble or a menu moved the window while it was away
 (`WindowNav.noteAway` / `openOnShow`). Back onto an agent's place chooses
 that agent's tab. A refused Chief or Support open is said under the row, or as
-a banner while the sidebar is folded. Widening past 1100 closes the floating
+a banner while the sidebar is folded. A picked agent chooses its place before
+the move (`PanelView.placeForAgent`): from a page it opens on the Board, from a
+terminal place on Terminals when its terminal is hosted, else on the Board;
+`routeTerminals` only aims, since it also runs as Back arrives. Widening past 1100 closes the floating
 column. Find anything takes the caret from a hosted terminal and gives it back
 on a plain close. A sheet on the window greys the menus. Full screen puts the
 empty `NSToolbar` away. A quit sends the held press first, for at most 0.7

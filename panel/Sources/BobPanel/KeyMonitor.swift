@@ -25,13 +25,13 @@ extension AppDelegate {
             // covered by this
             // guard too, and is handed back for AppKit to dismiss the sheet
             // with rather than consumed.
-            // **The command palette is a sheet that steers its own list**:
+            // **Find anything floats over the frame and steers its own list**:
             // ↑ / ↓ move the cursor, Return runs the entry and Escape closes,
-            // while every other key types into its search box. Above the
-            // sheet guard, which would otherwise hand the arrows to the
-            // field editor (`CommandPaletteKeys`, `CommandPalette.key`).
+            // while every other key types into its search box. A sheet over it
+            // (⌘T's) keeps its own keys. Above the caret guards, which would
+            // otherwise hand the arrows to the field editor (`CommandPaletteKeys`, `CommandPalette.key`).
             if CommandPaletteKeys.isOpen,
-               event.window?.isSheet == true || CommandPaletteKeys.owns(event.window),
+               self.panel?.attachedSheet == nil, CommandPaletteKeys.owns(event.window),
                let key = CommandPalette.key(for: event.keyCode) {
                 CommandPaletteKeys.perform(key)
                 return nil
