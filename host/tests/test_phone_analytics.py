@@ -341,6 +341,29 @@ def _swift_cases(path: str, enum: str) -> list:
     return raws
 
 
+def test_every_grid_menu_section_has_a_screen():
+    """A Menu page with no screen name is counted as `other`, and only the
+    simulator run used to notice. Off the grid: `usage`, `designSystem`.
+    Exempt: `accounts`, `maintenance`, `magpie`, the same three as
+    `testEveryTabMenuSectionAndSheetKindHasAScreen` in
+    `ios/BobPhoneTests/PhoneAnalyticsTests.swift`; the two move together.
+    """
+    def snake(word: str) -> str:
+        return re.sub(r"[A-Z]", lambda m: "_" + m.group(0).lower(), word)
+
+    sections = _swift_cases("ios/BobPhone/MenuView.swift", "MenuSection")
+    assert {"history", "comm", "fleet"} <= set(sections)
+    rules = (ROOT / "ios/BobPhone/PhoneAnalyticsRules.swift").read_text(encoding="utf-8")
+    skipped = {"usage", "designSystem", "accounts", "maintenance", "magpie"}
+    unnamed = [
+        raw for raw in sections
+        if raw not in skipped
+        and 'if menu == "%s"' % raw not in rules
+        and "menu_" + snake(raw) not in phone_analytics.PHONE_SCREENS
+    ]
+    assert unnamed == []
+
+
 def test_swift_screens_equal_the_python_list():
     raws = _swift_cases("ios/BobPhone/PhoneAnalyticsRules.swift", "PhoneScreen")
     assert tuple(raws) == phone_analytics.PHONE_SCREENS
