@@ -738,6 +738,16 @@ final class DaemonClient: ObservableObject {
     /// panel showing a minute-old fleet was indistinguishable from a current
     /// one — so each says so. The strip, dedupe and decode run off the main
     /// actor (`prepareFrame`); only `apply` is on it.
+    /// Read until a conversation just opened is on the snapshot, four seconds
+    /// at most: moved to sooner, it is not yet known whose it is.
+    func awaitMissionTab(_ id: String) async {
+        for _ in 0..<16 {
+            await refresh()
+            if snapshot.mission.tabs.contains(where: { $0.id == id }) { return }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+    }
+
     func refresh() async {
         // Read before the request goes out, not after it returns: a stream
         // frame applied while the GET is in flight is newer than its answer.

@@ -166,8 +166,6 @@ enum WindowLayout {
     static let boardBeside: CGFloat = 420
     static let agentBeside: CGFloat = 480
 
-    /// The crossed limits, as one value to watch: a resize redraws the frame
-    /// only when one of these changes.
     /// The least the toolbar keeps beside a docked Chief column.
     static let toolbarFloor: CGFloat = 508
     /// The narrowest a docked column is squeezed to keep that floor.
@@ -187,6 +185,8 @@ enum WindowLayout {
         sidebarMax + inset + 1 + toolbarFloor + columnMax
     }
 
+    /// The crossed limits, as one value to watch: a resize redraws the frame
+    /// only when one of these changes.
     struct Bands: Equatable {
         var overlayColumn: Bool
         var foldSidebar: Bool

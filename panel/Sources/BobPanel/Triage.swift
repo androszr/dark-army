@@ -107,8 +107,10 @@ final class KeyRouter: ObservableObject {
     @Published var controlFocused = false
     private var seq = 0
 
-    func send(_ intent: TriageIntent) {
-        PanelUsage.shared.key(intent)
+    /// A menu press is no keyboard shortcut: it only says how the move that
+    /// follows was asked for.
+    func send(_ intent: TriageIntent, fromMenu: Bool = false) {
+        if fromMenu { PanelUsage.shared.stamp(.menu) } else { PanelUsage.shared.key(intent) }
         seq += 1
         event = TriageEvent(intent: intent, seq: seq)
     }

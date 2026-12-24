@@ -263,8 +263,9 @@ struct PanelView: View {
                 nav.closeAgent()
                 return
             }
-            // A page draws no agent: the row opens over the board.
-            if page != nil { nav.openAgent(id, on: .board) } else { nav.openAgent(id) }
+            nav.openAgent(id, on: Self.placeForAgent(
+                from: nav.spot.place,
+                hosted: scopedTerminalEntries.contains { $0.sessionId == id }))
         }
     }
     /// The row a focus request put the selection on, and the sequence number of
@@ -1362,15 +1363,15 @@ struct PanelView: View {
     private func perform(_ command: WindowCommand) {
         switch command {
         case .go(let place):
-            goPlace(place, via: .key)
+            goPlace(place)
         case .map:
-            goPlace(.dashboard, via: .key)
+            goPlace(.dashboard)
             nav.mapAsked = true
         case .nextView, .previousView:
             let views = WindowPlace.views
             let step = command == .nextView ? 1 : -1
             let at = views.firstIndex(of: nav.spot.place) ?? 0
-            goPlace(views[(at + step + views.count) % views.count], via: .key)
+            goPlace(views[(at + step + views.count) % views.count])
         case .project(let n):
             let tiles = ProjectRailRules.tiles(onBoard: snapshot.board.projects,
                                                waiting: [], working: [],
@@ -1455,10 +1456,11 @@ struct PanelView: View {
         if next != now { Panel.send(action: "set_panel_scale", value: next) }
     }
 
-    /// A press on one of the sidebar's or the menu's places.
-    private func goPlace(_ place: WindowPlace, via: PanelVia) {
+    /// A press on one of the window's places. A key, a menu item and the
+    /// palette stamped the press themselves, so they name no `via`.
+    private func goPlace(_ place: WindowPlace, via: PanelVia? = nil) {
         actions.disarm()
-        PanelUsage.shared.stamp(via)
+        if let via { PanelUsage.shared.stamp(via) }
         switch place {
         case .chief:
             openChiefFromBanner(surface: "rail")
@@ -1477,8 +1479,9 @@ struct PanelView: View {
                             ? WindowBannerRules.supportRefused : result.detail
                         return
                     }
-                    await client.refresh()
-                    openMissionTab(result.detail)
+                    let id = result.detail
+                    await client.awaitMissionTab(id)
+                    openMissionTab(id)
                 }
             }
         case .terminals:
@@ -1490,6 +1493,15 @@ struct PanelView: View {
         default:
             nav.go(place)
         }
+    }
+
+    /// The place a picked agent opens on, decided before the move so the
+    /// trail never holds an agent on a place that would send it on: a page
+    /// draws no agent, and the terminal places show only a hosted one, on
+    /// Terminals.
+    static func placeForAgent(from place: WindowPlace, hosted: Bool) -> WindowPlace {
+        if place.isTerminalPlace { return hosted ? .terminals : .board }
+        return RailLayout.page(for: place) == nil ? place : .board
     }
 
     private func missionPlace(for tab: String) -> WindowPlace {
@@ -1990,11 +2002,7 @@ struct PanelView: View {
             let result = await client.chiefOpen()
             guard result.ok else { return }
             let id = result.detail
-            for _ in 0..<16 {
-                await client.refresh()
-                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
-                try? await Task.sleep(nanoseconds: 250_000_000)
-            }
+            await client.awaitMissionTab(id)
             if let tab = client.snapshot.mission.tabs.first(where: { $0.id == id }) {
                 CommDrafts.restore(tab.sessionId, prefill)
                 opened()
@@ -2020,11 +2028,7 @@ struct PanelView: View {
                 return
             }
             let id = result.detail
-            for _ in 0..<16 {
-                await client.refresh()
-                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
-                try? await Task.sleep(nanoseconds: 250_000_000)
-            }
+            await client.awaitMissionTab(id)
             pressSupport(id)
         }
     }
@@ -2062,21 +2066,15 @@ struct PanelView: View {
         }
     }
 
-    /// What the open Terminals view does with a row asked for: show its
-    /// terminal when Dark Army hosts it in scope — leaving the Lead
-    /// Agents group — or close so the row's detail shows. Run on a change
-    /// of `selected`, and by a Jump directly: a Jump to the row that is
-    /// already selected changes nothing, and on `onChange` alone it left
-    /// Lead Agents (or another session's terminal) on screen.
+    /// Show a picked row's terminal in the open Terminals view. Picking it
+    /// already chose the place (`placeForAgent`), so this only aims and never
+    /// moves the window: it also runs when Back arrives. Run on a change of
+    /// `selected`, and by a Jump directly: a Jump to the row that is already
+    /// selected changes nothing, and on `onChange` alone it left another
+    /// session's terminal on screen.
     private func routeTerminals(to now: String?) {
         guard terminalsOpen else { return }
-        if let now, !scopedTerminalEntries.contains(where: { $0.sessionId == now }) {
-            nav.openAgent(now, on: .board)
-        } else {
-            // A hosted row picked leaves the Lead Agents group.
-            if now != nil, terminalsMission { nav.go(.terminals); nav.openAgent(now ?? "") }
-            aimTerminals(at: now)
-        }
+        aimTerminals(at: now)
     }
 
     private func aimTerminals(at id: String?) {

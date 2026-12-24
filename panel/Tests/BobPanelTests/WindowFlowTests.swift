@@ -105,6 +105,23 @@ final class WindowFlowTests: XCTestCase {
         XCTAssertEqual(MissionTabChoice.shared.selected, "chief")
     }
 
+    /// Picked over Lead Agents, an agent opens where it can be drawn and one
+    /// Back returns: the trail holds no step that would send Back forward again.
+    func testBackFromAnAgentPickedOverLeadsReturnsToLeads() throws {
+        try mount()
+        try clickRow("Lead Agents")
+        for hosted in [true, false] {
+            client.snapshot.agents.running[0].ownTerminal = hosted
+            window.settle(0.2)
+            requestShowSession(openAgentId)
+            window.settle(0.4)
+            XCTAssertEqual(nav.spot, WindowSpot(hosted ? .terminals : .board,
+                                                agent: client.snapshot.agents.running[0].id))
+            press(.window(.back))
+            XCTAssertEqual(nav.spot, WindowSpot(.leads))
+        }
+    }
+
     func testAMoveAskedForWhileAwayBeatsTheOpeningRule() throws {
         try mount()
         nav.noteAway()
@@ -198,6 +215,25 @@ final class WindowFlowTests: XCTestCase {
 /// The frame's rules behind the same fixes.
 @MainActor
 final class WindowFixRuleTests: XCTestCase {
+    func testAPickedAgentOpensOnlyWhereItIsDrawn() {
+        for place in WindowPlace.allCases {
+            let page = RailLayout.page(for: place) != nil
+            XCTAssertEqual(PanelView.placeForAgent(from: place, hosted: true),
+                           place.isTerminalPlace ? .terminals : page ? .board : place)
+            XCTAssertEqual(PanelView.placeForAgent(from: place, hosted: false),
+                           place.isTerminalPlace || page ? .board : place)
+        }
+    }
+
+    /// The move a menu press asks for is counted as the menu's, not a key's.
+    func testAMenuPressIsNotCountedAsAKey() {
+        let keys = KeyRouter()
+        keys.send(.window(.go(.board)))
+        XCTAssertEqual(PanelUsage.shared.freshStamp(), .key)
+        keys.send(.window(.go(.board)), fromMenu: true)
+        XCTAssertEqual(PanelUsage.shared.freshStamp(), .menu)
+    }
+
     func testClosingAnAgentLeavesItOnNeitherStack() {
         let board = WindowSpot(.board), a = WindowSpot(.board, agent: "a")
         var trail = WindowTrail()

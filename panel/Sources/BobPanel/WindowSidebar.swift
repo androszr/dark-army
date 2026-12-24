@@ -462,11 +462,7 @@ struct WindowSidebar: View {
                 return
             }
             let id = result.detail
-            for _ in 0..<16 {
-                await client.refresh()
-                if client.snapshot.mission.tabs.contains(where: { $0.id == id }) { break }
-                try? await Task.sleep(nanoseconds: 250_000_000)
-            }
+            await client.awaitMissionTab(id)
             if target == .chief {
                 PanelAnalytics.track("chief_opened", ["surface": "rail"])
             }
@@ -534,7 +530,6 @@ struct WindowSidebar: View {
                 }
                 await client.refresh()
             } else {
-                notes[.support] = nil
                 unenrolNote = result.detail.isEmpty
                     ? "Dark Army refused the un-enrolment." : result.detail
                 askUnenrol(tile)
