@@ -33,6 +33,9 @@ enum PhoneScreen: String, CaseIterable {
     case sheetNotification = "sheet_notification"
     case newLook = "new_look"
     case search
+    case project
+    case libraryReports = "library_reports"
+    case libraryNotes = "library_notes"
     case other
 }
 

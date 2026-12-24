@@ -39,7 +39,8 @@ PHONE_SCREENS = (
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
     "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
-    "sheet_work_file", "sheet_notification", "new_look", "search", "other",
+    "sheet_work_file", "sheet_notification", "new_look", "search", "project",
+    "library_reports", "library_notes", "other",
 )
 
 #: How the app was opened (`FleetLinks.Entry` raw values).
@@ -112,7 +113,7 @@ PHONE_EVENTS: dict = {
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
-                       "startChanged", "remove"}),
+                       "startChanged", "remove", "pause"}),
         "from": frozenset({"bar", "menu", "refused", "plan_page"}),
         "state": frozenset({"idea", "planning", "planned", "nothingToDo", "waitsForCard",
                        "inLine", "starting", "building", "checking", "unattended",
@@ -126,7 +127,8 @@ PHONE_EVENTS: dict = {
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
-                       "startChanged", "remove", "other"})},
+                       "startChanged", "remove", "pause", "follow_up", "plan_ideas",
+                       "hide_project", "other"})},
     "phone_save_merged": {
         "outcome": frozenset({"merged", "collided", "refused_again"})},
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),

@@ -66,21 +66,9 @@ final class Arm: ObservableObject {
         /// reverse; armed on the joined id list, so a card offered or
         /// withdrawn between the two presses re-arms rather than fires.
         case reviewMergeAll
-        /// Hide from the list on the project screen: takes a project off the
-        /// board's list. Its own slot, armed on the project's root, so
-        /// nothing else armed can confirm it.
-        case projectHide
         /// + Terminal on the Terminals screen: starts an assistant with no
         /// card behind it. Its own slot, armed on the folder and assistant.
         case spawnTerminal
-        /// Fix with an agent on a goal's Trouble: starts an assistant in the
-        /// goal's project. Its own slot, armed on the goal's id.
-        case autopilotFix
-        /// Create plans and Delete on the Scouting screen. Each its own slot,
-        /// armed on the joined idea keys, so a changed tick re-arms rather
-        /// than fires and one can never confirm the other.
-        case scoutingPlan
-        case scoutingDelete
         /// Wrap up on an agent: closes the terminal and finishes its card.
         /// Its own slot, armed on the session, so Close terminal armed beside
         /// it can never confirm it.
@@ -122,11 +110,7 @@ final class Arm: ObservableObject {
     @Published private(set) var startEpic: String?
     @Published private(set) var rebuild: String?
     @Published private(set) var reviewMergeAll: String?
-    @Published private(set) var projectHide: String?
     @Published private(set) var spawnTerminal: String?
-    @Published private(set) var autopilotFix: String?
-    @Published private(set) var scoutingPlan: String?
-    @Published private(set) var scoutingDelete: String?
     @Published private(set) var wrapUp: String?
     @Published private(set) var acceptOutcome: String?
     @Published private(set) var requestRevision: String?
@@ -166,11 +150,7 @@ final class Arm: ObservableObject {
         startEpic = nil
         rebuild = nil
         reviewMergeAll = nil
-        projectHide = nil
         spawnTerminal = nil
-        autopilotFix = nil
-        scoutingPlan = nil
-        scoutingDelete = nil
         wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
@@ -201,11 +181,7 @@ final class Arm: ObservableObject {
         case .startEpic: startEpic = id
         case .rebuild: rebuild = id
         case .reviewMergeAll: reviewMergeAll = id
-        case .projectHide: projectHide = id
         case .spawnTerminal: spawnTerminal = id
-        case .autopilotFix: autopilotFix = id
-        case .scoutingPlan: scoutingPlan = id
-        case .scoutingDelete: scoutingDelete = id
         case .wrapUp: wrapUp = id
         case .acceptOutcome: acceptOutcome = id
         case .requestRevision: requestRevision = id
@@ -257,11 +233,7 @@ final class Arm: ObservableObject {
         case .startEpic: armed = startEpic
         case .rebuild: armed = rebuild
         case .reviewMergeAll: armed = reviewMergeAll
-        case .projectHide: armed = projectHide
         case .spawnTerminal: armed = spawnTerminal
-        case .autopilotFix: armed = autopilotFix
-        case .scoutingPlan: armed = scoutingPlan
-        case .scoutingDelete: armed = scoutingDelete
         case .wrapUp: armed = wrapUp
         case .acceptOutcome: armed = acceptOutcome
         case .requestRevision: armed = requestRevision
@@ -303,11 +275,7 @@ final class Arm: ObservableObject {
         startEpic = nil
         rebuild = nil
         reviewMergeAll = nil
-        projectHide = nil
         spawnTerminal = nil
-        autopilotFix = nil
-        scoutingPlan = nil
-        scoutingDelete = nil
         wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil

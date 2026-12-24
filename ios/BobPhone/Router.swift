@@ -138,6 +138,22 @@ final class PhoneRouter: ObservableObject {
         // After `go`, which clears it.
         pendingSection = spot?.menu == true
             ? MenuSection(rawValue: spot?.section ?? "") : nil
+        if let part = spot?.part, !part.isEmpty {
+            libraryPart = part
+            libraryAsk += 1
+        } else {
+            libraryPart = ""
+        }
+    }
+
+    /// Bumped by a link that names a Library part; an open Library listens.
+    @Published private(set) var libraryAsk = 0
+    private var libraryPart = ""
+
+    /// The part a link named, consumed once.
+    func takeLibraryPart() -> String? {
+        defer { libraryPart = "" }
+        return libraryPart.isEmpty ? nil : libraryPart
     }
 
     /// Bumped by a talk link; the Chief Agent's chat listens for it.

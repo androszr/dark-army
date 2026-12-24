@@ -137,6 +137,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
 #: closure reaches one of these is slow.
 SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     # Fixtures whose tests spawn git, a shell or an interpreter.
+    ("test_phone_library.py", "library_out"),
     ("conftest.py", "enforce_enrolment"),
     ("test_channel_reload.py", "rig"),
     ("test_build_check.py", "fake_repo"),

@@ -107,8 +107,9 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 "DashboardView.swift": 1,
                 # 13 Dec 2026: the Autopilot list and a goal's page.
                 "AutopilotView.swift": 2,
-                # 16 Dec 2026: the Scouting ideas list pulls like its siblings.
-                "ScoutingScreen.swift": 1}
+                # 16 Dec 2026: the Scouting ideas list pulls like its siblings;
+                # 23 Dec 2026: an article's own page too, and Results.
+                "ScoutingScreen.swift": 2, "OutcomeScreens.swift": 1}
     actual = {}
     begins = 0
     for path in PHONE.glob("*.swift"):
@@ -254,7 +255,7 @@ def test_every_navigation_link_has_an_inventoried_destination():
         for link in links:
             assert link.group(1) in allowed, (path.name, link.group(1))
             count += 1
-    assert count == 7
+    assert count == 6
 
 
 def test_native_picker_launch_and_cancel_return_are_explicit():

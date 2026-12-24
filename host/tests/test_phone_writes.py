@@ -67,15 +67,11 @@ ARM_SLOTS = (
     "reviewMergeAll",
     # Hide from the list on the project screen (1 Dec 2026): its own slot,
     # armed on the project's root.
-    "projectHide",
     # The 3 Dec 2026 parity verbs: each its own slot.
     "spawnTerminal",
     # Fix with an agent on an Autopilot goal's Trouble (13 Dec 2026): its own slot.
-    "autopilotFix",
     # The Scouting screen's Create plans and Delete (16 Dec 2026): each its
     # own slot, armed on the joined idea keys.
-    "scoutingPlan",
-    "scoutingDelete",
     "wrapUp",
     "acceptOutcome",
     "requestRevision",

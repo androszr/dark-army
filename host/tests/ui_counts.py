@@ -156,11 +156,10 @@ PHONE_FIXED_SIZE_FLOOR = {
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
     '"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
-    '"knowledge"', '"access log"', '"usage"', '"project"',
-    '"scouting"', '"manual checks"', '"scout reports"', '"report"',
-    '"Design system"', '"plans"', '"history"', '"rebuild"',
-    '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"', '"fleet"'}
+    '"access log"', '"usage"', '"scouting"', '"manual checks"',
+    '"Design system"', '"history"', '"rebuild"', '"terminals"', '"files"',
+    '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
+    '"accounts"', '"library"', '"goals"', '"comm"', '"map"', '"fleet"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

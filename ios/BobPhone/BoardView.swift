@@ -220,9 +220,6 @@ struct BoardView: View {
             }
             ScrollView {
                 VStack(spacing: 0) {
-                    if board.outcomesSupported {
-                        PhoneOutcomeProjects(client: client)
-                    }
                     pipelineLink
                     searchField
                     filterChips

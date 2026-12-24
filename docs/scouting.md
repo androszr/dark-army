@@ -178,7 +178,8 @@ Doors: loopback `POST /api/action` behind `_authorised` (desk token and Origin),
 The Mac's Scouting page is a tucked tab beside History (`ScoutingPane`,
 `ScoutingPageState`): add line, pending rows, each source's ideas, a bar for
 **Create plans (n)** and **Delete (n)**, each armed then confirmed. The phone's
-Scouting tile gains an Ideas | Reports switch (`docs/phone-contract.md`). Both
+**Ideas to borrow** plans with Undo and asks before deleting
+(`docs/phone-contract.md`); its reports are in the Library. Both
 draw the daemon's words verbatim; `ScoutingRules.swift` (selectable, toggled,
 pruned, `maxPlan`, the button titles, `priorityWord`, `joined`) is byte-pinned
 between them. An open page shows its `inspiration` under **THE BIG PICTURE** above its

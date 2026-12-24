@@ -198,6 +198,8 @@ def test_neither_read_rides_the_poll_or_the_background_refresh():
         # The Search tab's own load.
         ("SearchView.swift", "plansIndex("): 1,
         ("PlanReaderView.swift", "planBody("): 1,
+        # A project's page counts its plans.
+        ("ProjectScreen.swift", "plansIndex("): 1,
     }, callers
     widget = ROOT / "ios" / "BobPhoneWidget"
     for path in widget.glob("*.swift"):
@@ -206,28 +208,22 @@ def test_neither_read_rides_the_poll_or_the_background_refresh():
 
 
 def test_titles_are_literals_and_prose_is_never_clipped():
-    assert '.navigationTitle("plans")' in _read(PHONE / "PlansView.swift")
+    assert 'title: "Library"' in _read(PHONE / "LibraryView.swift")
     assert 'title: "Plan")' in _read(PHONE / "PlanReaderView.swift")
     for name in PHONE_FILES:
         assert ".lineLimit(" not in _read(PHONE / name), name
 
 
 def test_the_list_rows_speak_as_one_element_from_what_they_draw():
-    text = _read(PHONE / "PlansView.swift")
-    row = text.split("struct PlanListRow", 1)[1]
+    row = _function(_read(PHONE / "PlansView.swift"), "planRow")
     assert ".accessibilityElement(children: .combine)" in row
-    assert ".accessibilityLabel(spoken)" in row
     assert '.accessibilityHint("Opens the plan")' in row
-    spoken = row.split("private var spoken: String", 1)[1]
-    for forbidden in ("snapshot", "filter(", ".count"):
-        assert forbidden not in spoken, forbidden
-    assert ".accessibilityHidden(true)" in row, "the › glyph is decorative"
-    assert 'accessibilityLabel("Search the plans")' in text
+    assert ".accessibilityLabel(" not in row, "the row speaks what it draws"
 
 
 def test_the_list_fetches_once_and_never_a_body():
     lst = _read(PHONE / "PlansView.swift")
-    assert "PlansLoad.apply(" in lst and 'let requested = "index"' in lst
+    assert "PlansLoad.apply(" in lst and 'requested: "index"' in lst
     assert "planBody" not in lst, "the list never fetches a body"
     assert ".task { await load() }" in lst
     assert ".navigationDestination(item: $openedPath)" in lst
@@ -256,7 +252,7 @@ def test_the_menu_gates_plans_on_the_macs_marker():
     assert "plans: client.snapshot.board.plansSupported" in menu
     screen = menu.rsplit("case .plans:", 1)[1]
     assert "if client.snapshot.board.plansSupported" in screen
-    assert "PlansView(client: client)" in screen
+    assert "LibraryView(client: client)" in screen
     assert "MenuNotYet(" in screen, "an older Mac keeps the page that says so"
     models = _read(PHONE / "Models.swift")
     assert 'case plansSupported = "plans_supported"' in models
