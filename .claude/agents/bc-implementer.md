@@ -71,7 +71,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 5. Read the ledger, then run the gates in the order `## Gates` states. On
    failure, fix and re-run. **Three attempts per
    gate per dispatch** (attempt 0, 1 and 2; a green targeted or touched run, or
-   one red only on PRE-EXISTING ids, is not counted); on the third failure
+   one red only on PRE-EXISTING or FLAKY ids, is not counted); on the third failure
    report `STATUS: partial` with the failing ids and **never start a fourth**.
    The same ids red on two consecutive attempts (`gate.sh` exit 4) stop it the
    same way. **After either stop, with the fix written, start the gate once
@@ -159,8 +159,8 @@ the touched run.
 **A red test is not automatically yours.** On `main` other runs build in the same
 tree, and a card's own folder can hold an earlier run's work.
 Every red id outside the files you touched goes through `bash
-.claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
-of three words per id:
+.claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is
+one of four words per id:
 
 - **YOURS** — the delta touches the test or the module it is named after, or
   a tree the test greps (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) **and** the
@@ -176,6 +176,9 @@ of three words per id:
   (`gate.sh` holds the list), even when this card touched one file of it.
   List it under `IN-FLIGHT:`, never fix it, never count it; the last
   run to finish is the one that must be green on the whole tree.
+- **FLAKY** — the helper showed that your change does not reach it and that
+  it passes alone. List it under `FLAKY:` by its full name, never fix or
+  count it; an edit means asking again.
 
 Only an id the baseline collected and executed can be PRE-EXISTING. A patch
 that no longer applies is `UNAVAILABLE`; classify then still checks the
@@ -254,6 +257,7 @@ GATES: pytest-targeted ✓ (N passed, 0 failed) | pytest-touched ✓ (N passed, 
 LEDGER: <path> (<n> rows; <gate>: <attempts> …)
 PRE-EXISTING: <ids or "none">
 IN-FLIGHT: <ids or "none">
+FLAKY: <ids or "none">
 NOTES: <deviations from the plan and why>
 TESTS-FIRST: <the helper's status line>
 UNCHECKED: <numbered steps a person must follow, then "Why not automated: …" —

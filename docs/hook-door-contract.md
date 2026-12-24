@@ -81,6 +81,9 @@ broker — relocated from `docs/context-host.md` on 25 Sep 2026 (the
 *trim role load context host* plan; `docs/ship-efficiency.md` tracks the
 paragraph as `3171734ffe6d`).
 
+An argument of another process that is not UTF-8 never costs an event: the
+handler's `ps` listing is read with the bad bytes replaced.
+
 > **It carries two standing hints into every Claude session.** On
 > `session_start`, for Claude only (never Grok), the handler prints
 > `TLDR_HINT` and `WORK_REPORT_HINT` on stdout, unconditionally; a third,
