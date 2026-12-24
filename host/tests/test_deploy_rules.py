@@ -184,7 +184,12 @@ def test_both_deploy_groups_follow_the_project_choice():
     phone = (ROOT / "ios" / "BobPhone" / "ShipView.swift").read_text()
     assert "BoardProjects.matches(project: $0.project, active: project)" in phone
     assert "Self.group(board, project: activeProject)" in phone
-    assert '["roots": DeployRules.offeredRoots(group).joined(separator: "\\n")]' in phone
+    # "Ship all" always names the roots its question listed, one project
+    # chosen or all of them, and the question closes when a destination moves.
+    assert "act: \"Ship all\", keep: \"Not yet\") { shipAll(offered) }" in phone
+    assert '["roots": offered.joined(separator: "\\n")]' in phone
+    assert "activeProject.isEmpty ? [:]" not in phone
+    assert ".onChange(of: group.projects.map(DeployRules.remoteLine))" in phone
     board = (ROOT / "ios" / "BobPhone" / "BoardView.swift").read_text()
     assert "ShipView(client: client, activeProject: activeProject)" in board
 

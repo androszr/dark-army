@@ -450,7 +450,7 @@ or drop; the person's own cards follow under `Your cards`, or under their
 epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb and a quiet "In progress"), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **The board draws one line per card** (`BoardRowDensity`; the
-phone's is `PhoneCardLine`, with no choice), in the tile rows: importance, title, the summary's start, marks
+phone's is `BoardTile`, with no choice), in the tile rows: importance, title, the summary's start, marks
 (DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
 (`change_risk`, a label only), NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,

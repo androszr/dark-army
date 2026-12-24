@@ -119,12 +119,30 @@ enum BoardPress {
                 if refused.isEmpty { refused = why }
             }
             if !accepted.isEmpty {
-                UserDefaults.standard.set(MergeRunRule.encode(accepted),
-                                          forKey: MergeRunRule.key)
-                UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
+                keepRun(accepted, client: client)
             }
             BoardPressReports.shared.say(id, refusal: refused)
         }
+    }
+
+    /// The result on screen stays until closed: a second press joins it,
+    /// and only the newly pressed cards lose their old refusals.
+    static func keepRun(_ accepted: [String], client: PhoneClient) {
+        let store = UserDefaults.standard
+        let previous = MergeRunRule.decode(store.string(forKey: MergeRunRule.key) ?? "")
+        let byId = Dictionary(client.snapshot.board.cards.map { ($0.id, $0) },
+                              uniquingKeysWith: { a, _ in a })
+        let unmerged = Set(previous.filter { id in
+            guard let card = byId[id] else { return client.doneArchiveState != .ready }
+            return card.column == "done" && card.mergeState != "merged"
+        })
+        let run = MergeRunRule.carried(previous, unmerged: unmerged, new: accepted)
+        let notes = MergeRunRule.without(
+            MergeRunRule.decodeNotes(store.string(forKey: MergeRunRule.notesKey) ?? ""),
+            Set(accepted))
+        store.set(MergeRunRule.encode(run), forKey: MergeRunRule.key)
+        store.set(MergeRunRule.encodeNotes(notes.filter { run.contains($0.key) }),
+                  forKey: MergeRunRule.notesKey)
     }
 
     /// The word `phone_undo_pressed` carries for a held press of the Board's.
@@ -273,7 +291,10 @@ struct BoardSelectView: View {
             }
         } bottom: {
             if refusal.isEmpty {
-                LookActionBar(state: .verbs(main: main, more: tools))
+                // One card ticked and no assistant to offer: no bar at all.
+                if main != nil || !tools.isEmpty {
+                    LookActionBar(state: .verbs(main: main, more: tools))
+                }
             } else {
                 LookActionBar(state: .refused(words: refusal, verb: main, more: tools))
             }

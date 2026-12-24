@@ -340,11 +340,21 @@ def test_the_swipe_survives_a_cancelled_drag_and_reads_every_note():
     assert ".accessibilityActions {" in row and "next + rest" in row
     board = _code(_read(BOARD))
     card = board.split("    private func cardRow(", 1)[1].split(
-        "    private func drawnOrder(", 1)[0]
+        "    private func tallySpoken(", 1)[0]
     assert "client.readQueueNote(for: card.id)" in card
     # The Mac's note is drawn ahead of the phone's own refusal.
     assert card.index("client.queueNote(for: card.id)?.text") < card.index(
         "client.pipelineNotices[card.id]")
+
+
+def test_the_swipe_actions_stay_hidden_while_the_line_is_at_rest():
+    # The swipe buttons are taller than a one-line card; drawn at rest they
+    # peek out above and below it.
+    row = _code(_read(SWIPE_ROW))
+    assert ".opacity(shown ? 1 : 0)" in row
+    assert "side(next, shown: at > 0)" in row
+    assert "side(rest, shown: at < 0)" in row
+    assert ".disabled(!shown)" in row
 
 
 def test_the_doors_already_carry_the_three_verbs():

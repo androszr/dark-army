@@ -40,6 +40,7 @@ private struct QueueFrameReport: ViewModifier {
 struct PhoneQueueGroup: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @ObservedObject var client: PhoneClient
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let project: String
     /// The project's queued cards that are on screen, in any order.
     let cards: [BoardCard]
@@ -232,34 +233,29 @@ struct PhoneQueueGroup: View {
                              onOpen: swipe.onOpen) {
             VStack(alignment: .leading, spacing: 4) {
                 DecryptButton(action: { sheets.show(sheet(card)) }) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(BoardQueueLine.placeWord(place, ready: ready))
-                            .lookFont(.detail, .semibold)
-                            .foregroundStyle(isNext ? Look.accent : Look.muted)
-                            .frame(minWidth: 40, alignment: .leading)
-                        PhoneProviderMark(provider: card.tool, size: 11)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title)
-                                .lookFont(.body, .semibold)
-                                .foregroundStyle(ready ? Look.text : Look.muted)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if calls.waitsOnPerson {
-                                CardStateChip(calls)
+                    Group {
+                        // At the largest text the title takes the whole width,
+                        // so no word of it is broken.
+                        if dynamicTypeSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                    rowPlace(place, ready: ready, isNext: isNext)
+                                    PhoneProviderMark(provider: card.tool, size: 11)
+                                    Spacer(minLength: 0)
+                                    dragHandle(ready: ready)
+                                }
+                                rowWords(card, title: title, ready: ready,
+                                         calls: calls, under: under)
                             }
-                            if !under.isEmpty {
-                                Text(under)
-                                    .lookFont(.fine)
-                                    .foregroundStyle(ready ? Look.muted : Look.warning)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                rowPlace(place, ready: ready, isNext: isNext)
+                                PhoneProviderMark(provider: card.tool, size: 11)
+                                rowWords(card, title: title, ready: ready,
+                                         calls: calls, under: under)
+                                Spacer(minLength: 0)
+                                dragHandle(ready: ready)
                             }
-                        }
-                        Spacer(minLength: 0)
-                        if board.queueWritable && ready {
-                            Image(systemName: "line.3.horizontal")
-                                .foregroundStyle(Look.muted)
-                                .accessibilityHidden(true)
                         }
                     }
                     .padding(Look.Size.edge)
@@ -292,6 +288,43 @@ struct PhoneQueueGroup: View {
             }
         }
         .modifier(QueueFrameReport(key: card.id))
+    }
+
+    private func rowPlace(_ place: Int, ready: Bool, isNext: Bool) -> some View {
+        Text(BoardQueueLine.placeWord(place, ready: ready))
+            .lookFont(.detail, .semibold)
+            .foregroundStyle(isNext ? Look.accent : Look.muted)
+            .frame(minWidth: 40, alignment: .leading)
+    }
+
+    private func rowWords(_ card: BoardCard, title: String, ready: Bool,
+                          calls: CardStateReading, under: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .lookFont(.body, .semibold)
+                .foregroundStyle(ready ? Look.text : Look.muted)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if calls.waitsOnPerson {
+                CardStateChip(calls)
+            }
+            if !under.isEmpty {
+                Text(under)
+                    .lookFont(.fine)
+                    .foregroundStyle(ready ? Look.muted : Look.warning)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func dragHandle(ready: Bool) -> some View {
+        if board.queueWritable && ready {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(Look.muted)
+                .accessibilityHidden(true)
+        }
     }
 
     private func note(_ text: String, key: String) -> some View {
@@ -336,7 +369,8 @@ struct PhoneQueueGroup: View {
               let before = BoardQueueLine.onto(moving.id, target: target, in: whole),
               let card = byId[moving.id] else { return }
         held = BoardQueueRules.Held(order: BoardQueueRules.moved(ids, from: index, to: to),
-                                    since: Date())
+                                    since: Date(), moved: moving.id)
+        client.notePipeline(card.id, "")
         moveTo(card, beforeId: before)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(BoardQueueRules.holdSeconds))
@@ -346,10 +380,10 @@ struct PhoneQueueGroup: View {
 
     private func release() {
         guard let holding = held else { return }
-        let refused = holding.order.contains {
-            client.queueNote(for: $0) != nil
-                || !(client.pipelineNotices[$0] ?? "").isEmpty
-        }
+        // Only this move: an old refusal on any card says nothing about it.
+        let refused = client.refused(action: PhoneActions.boardQueueMove,
+                                     scope: holding.moved, since: holding.since)
+            || !(client.pipelineNotices[holding.moved] ?? "").isEmpty
         if BoardQueueRules.released(holding, reported: reported, refused: refused,
                                     now: Date()) {
             held = nil

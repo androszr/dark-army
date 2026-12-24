@@ -49,7 +49,8 @@ def test_the_phone_holds_the_press_with_undo_and_keeps_the_result():
     # One queued press a card, never a loop of awaited sends.
     assert "client.enqueueHeld(action: PhoneActions.boardReviewMerge" in merge
     assert "await client.post(" not in merge
-    assert "MergeRunRule.encode(accepted)" in merge
+    assert "keepRun(accepted, client: client)" in merge
+    assert "MergeRunRule.encode(run)" in select
     assert "@AppStorage(MergeRunRule.key)" in PHONE_VIEW.read_text(encoding="utf-8")
 
 

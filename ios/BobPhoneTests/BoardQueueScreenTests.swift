@@ -65,7 +65,7 @@ final class BoardQueueScreenTests: XCTestCase {
                          project: String = "") throws -> (UIWindow, Frames, PhoneClient) {
         let client = PhoneClient()
         client.snapshot.board = board
-        let choice = PhoneProjectChoice()
+        let choice = BoardStageScreenTests.freshChoice()
         choice.name = project
         let frames = Frames()
         let view = NavigationStack {

@@ -47,6 +47,12 @@ final class BoardPicturesTests: XCTestCase {
         board.refineBatchSupported = true
         board.startBatchSupported = true
         board.startEpicSupported = true
+        board.projects = ["inkwell", "trailhead"].map { name in
+            var one = BoardProject()
+            one.name = name
+            one.root = "/sample/\(name)"
+            return one
+        }
         board.cards = [
             card(1, "prep", "Tags for the toy notes"),
             card(2, "prep", "A calmer pretend welcome page", project: "trailhead"),
@@ -104,7 +110,7 @@ final class BoardPicturesTests: XCTestCase {
     private func page<V: View>(_ view: V, client: PhoneClient) -> AnyView {
         AnyView(NavigationStack { view }
             .environmentObject(PhoneSheetRouter())
-            .environmentObject(PhoneProjectChoice()))
+            .environmentObject(BoardStageScreenTests.freshChoice()))
     }
 
     private func shots() -> [(String, () -> AnyView)] {
@@ -154,7 +160,7 @@ final class BoardPicturesTests: XCTestCase {
         // cannot be opened from code, so it has no picture.
         out.append(("project-chosen", {
             let made = client(full)
-            let choice = PhoneProjectChoice()
+            let choice = BoardStageScreenTests.freshChoice()
             choice.name = "trailhead"
             return AnyView(NavigationStack {
                 BoardView(client: made, outbox: OutboxStore(), opening: .backlog)
@@ -210,12 +216,20 @@ final class BoardPicturesTests: XCTestCase {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
-        let before = UserDefaults.standard.string(forKey: MergeRunRule.key)
-        defer { UserDefaults.standard.set(before, forKey: MergeRunRule.key) }
-        for variant in Self.variants {
+        // A Merge's saved run and its notes: each shot starts without them,
+        // and the simulator app keeps its own.
+        let keys = [MergeRunRule.key, MergeRunRule.notesKey]
+        let before = keys.map { ($0, UserDefaults.standard.string(forKey: $0)) }
+        defer {
+            for (key, value) in before { UserDefaults.standard.set(value, forKey: key) }
+        }
+        // One variant a run: the tool sets the simulator for it, and drawing
+        // the others here would overwrite their pictures.
+        let wanted = environment["DARK_ARMY_LOOK_VARIANT"] ?? "glass"
+        for variant in Self.variants where variant.name == wanted {
             for light in [false, true] {
                 for (name, make) in shots() {
-                    UserDefaults.standard.removeObject(forKey: MergeRunRule.key)
+                    keys.forEach(UserDefaults.standard.removeObject)
                     let view = make()
                         .environment(\.lookOptions, LookOptions(solidBars: variant.solid))
                         .environment(\.signalGlassAllowed, !variant.solid)

@@ -31,14 +31,20 @@ final class BoardStageScreenTests: XCTestCase {
         return board
     }
 
-    private final class Frames { var values: [String: CGRect] = [:] }
+    /// A choice of its own, `ALL`: the standard defaults are the simulator
+    /// app's, and a project saved there would filter every later screen.
+    static func freshChoice() -> PhoneProjectChoice {
+        let suite = "board-screen-tests"
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        return PhoneProjectChoice(defaults: UserDefaults(suiteName: suite)!)
+    }
 
     private func mount(_ board: Board, size: CGSize, large: Bool = false,
                        opening: BoardStage = BoardStage.launch,
                        type: DynamicTypeSize? = nil,
                        client made: PhoneClient? = nil) throws -> UIWindow {
         let client = made ?? PhoneClient()
-        let choice = PhoneProjectChoice()
+        let choice = Self.freshChoice()
         client.snapshot.board = board
         let view = NavigationStack {
             BoardView(client: client, outbox: OutboxStore(), opening: opening)
@@ -120,6 +126,41 @@ final class BoardStageScreenTests: XCTestCase {
             for (label, frame) in found where label.hasPrefix("Sample card") {
                 XCTAssertLessThanOrEqual(frame.maxX, size.width + 0.5, label)
                 XCTAssertGreaterThanOrEqual(frame.minX, -0.5, label)
+            }
+        }
+    }
+
+    /// Queue's stages stand above its list, where a stack can be squeezed:
+    /// each is as tall there as in the scrolling list, and none overlaps.
+    func testQueueStagesAreNotSquashedAtTheLargestText() throws {
+        var board = preps(3)
+        var queued = Self.card(50, column: "backlog", title: "Waiting in line")
+        queued.queueState = "queued"
+        queued.queuePlace = 1
+        board.cards.append(queued)
+        let names = BoardStage.allCases.map { "\($0.title), " }
+        func stages(_ opening: BoardStage, _ size: CGSize) throws -> [String: CGRect] {
+            let window = try mount(board, size: size, large: true, opening: opening)
+            defer { window.isHidden = true }
+            var found: [(String, CGRect)] = []
+            labels(window, into: &found)
+            var out: [String: CGRect] = [:]
+            for (label, frame) in found {
+                if let name = names.first(where: { label.hasPrefix($0) }) { out[name] = frame }
+            }
+            return out
+        }
+        for size in sizes {
+            let whole = try stages(.backlog, size)
+            let held = try stages(.queue, size)
+            XCTAssertEqual(whole.count, names.count, "\(whole.keys)")
+            XCTAssertEqual(held.count, names.count, "\(held.keys)")
+            for (name, frame) in whole {
+                XCTAssertEqual(held[name]?.height ?? 0, frame.height, accuracy: 1, name)
+            }
+            let down = held.values.sorted { $0.minY < $1.minY }
+            for (above, below) in zip(down, down.dropFirst()) {
+                XCTAssertLessThanOrEqual(above.maxY, below.minY + 0.5, "\(above) \(below)")
             }
         }
     }
@@ -218,11 +259,44 @@ final class BoardStageScreenTests: XCTestCase {
         XCTAssertEqual(presses.current?.id, CardPress.id(.reviewMerge, card: card.id))
         presses.undo()
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        XCTAssertNil(client.pipelineNotices[card.id])
+        // The press itself clears the card's note; a send would write one.
+        XCTAssertEqual(client.pipelineNotices[card.id] ?? "", "")
         try activate(word, in: window)
         presses.flush()
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         XCTAssertNil(presses.current)
         XCTAssertEqual(client.pipelineNotices[card.id], "no longer paired")
+    }
+
+    /// A card of a merge run that can still be merged has its button on the
+    /// result, and it is the tile's own held press.
+    func testAMergeResultOffersReviewAndMergeAsAHeldPress() throws {
+        let presses = LookPresses()
+        let before = (CardPress.presses, CardPress.isAway)
+        CardPress.presses = presses
+        CardPress.isAway = { _ in false }
+        let store = UserDefaults.standard
+        let saved = (store.string(forKey: MergeRunRule.key),
+                     store.string(forKey: MergeRunRule.notesKey))
+        defer {
+            (CardPress.presses, CardPress.isAway) = before
+            store.set(saved.0, forKey: MergeRunRule.key)
+            store.set(saved.1, forKey: MergeRunRule.notesKey)
+        }
+        var board = Board()
+        board.available = true
+        board.mergeWritable = true
+        var card = Self.card(1, column: "done", title: "Ready to merge")
+        card.reviewMergeOffered = true
+        card.worktreeBranch = "card/sample"
+        board.cards = [card]
+        let spoken = "\(CardVerbWords.title(.reviewMerge)), \(card.title)"
+        store.set(MergeRunRule.encode([card.id]), forKey: MergeRunRule.key)
+        store.removeObject(forKey: MergeRunRule.notesKey)
+        let window = try mount(board, size: sizes[0], opening: .done)
+        defer { window.isHidden = true }
+        try activate(spoken, in: window)
+        XCTAssertEqual(presses.current?.id, CardPress.id(.reviewMerge, card: card.id))
+        presses.undo()
     }
 }

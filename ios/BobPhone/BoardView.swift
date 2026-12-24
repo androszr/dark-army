@@ -7,6 +7,7 @@ private final class BoardScrollSpot {
     var down = false
     var atEnd = true
     var queueLanded = false
+    var landing = 0
 }
 
 /// A row of the Board's list: no separator, no system ground.
@@ -51,6 +52,8 @@ struct BoardView: View {
     /// The cards a Merge was last pressed on, kept until the person closes it.
     @AppStorage(MergeRunRule.key) private var mergeRun = ""
     @AppStorage(MergeRunRule.notesKey) private var mergeNotes = ""
+    /// The notes above the list that were put away.
+    @State private var dismissedNotes: Set<String> = []
 
     @State private var stage: BoardStage
     @State private var page: BoardPage?
@@ -109,8 +112,14 @@ struct BoardView: View {
                 projectStrip.background(Look.canvas)
             }
             // Queue opens at its bottom, so its stages stand above the list.
+            // At the largest text they can outgrow their share: then
+            // they scroll, the chosen one in the middle.
             if board.available && shownStage == .queue {
-                head(project: activeProject)
+                ViewThatFits(in: .vertical) {
+                    head(project: activeProject)
+                    ScrollView { head(project: activeProject) }
+                        .defaultScrollAnchor(.center)
+                }
             }
             ScrollViewReader { proxy in
                 List {
@@ -232,9 +241,20 @@ struct BoardView: View {
     private func land(_ proxy: ScrollViewProxy) {
         let queue = shownStage == .queue
         spot.queueLanded = queue
+        spot.landing += 1
+        let mine = spot.landing
         DispatchQueue.main.async {
             if queue {
                 proxy.scrollTo(Self.listEnd, anchor: .bottom)
+                // A lazy list only guesses the height of rows not yet drawn,
+                // so the first jump can stop short: go again once they are.
+                for wait in [0.1, 0.3] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                        if spot.landing == mine {
+                            proxy.scrollTo(Self.listEnd, anchor: .bottom)
+                        }
+                    }
+                }
             } else {
                 proxy.scrollTo(Self.listTop, anchor: .top)
             }
@@ -538,9 +558,13 @@ struct BoardView: View {
     @ViewBuilder
     private func notes(_ stage: BoardStage) -> some View {
         ForEach(Self.noteKeys(stage), id: \.self) { key in
-            if let text = client.queueNote(for: key)?.text ?? client.pipelineNotices[key],
-               !text.isEmpty {
+            // A read refusal stays in the queue for ten minutes, so the one
+            // put away is remembered by its press.
+            let kept = client.queueNote(for: key)
+            let queued = kept.flatMap { dismissedNotes.contains($0.id) ? nil : $0 }
+            if let text = queued?.text ?? client.pipelineNotices[key], !text.isEmpty {
                 DecryptButton {
+                    if let kept { dismissedNotes.insert(kept.id) }
                     client.readQueueNote(for: key)
                     client.notePipeline(key, "")
                 } label: {
@@ -655,8 +679,9 @@ struct BoardView: View {
         let detail = [project, BoardEpics.tallyLine(stages: stages,
                                                     here: group.ids.count)]
             .filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
-        let calling = all.lazy.map { client.boardReading($0) }
-            .first { $0.waitsOnPerson }
+        // A card that needs the person outranks one merely ready to merge.
+        let waiting = all.map { client.boardReading($0) }.filter { $0.waitsOnPerson }
+        let calling = waiting.first { $0.tone == .needsYou } ?? waiting.first
         return LookCard(needsYou: calling?.tone == .needsYou) {
             VStack(alignment: .leading, spacing: 8) {
                 LookRow(symbol: "square.stack.3d.up",
@@ -921,14 +946,16 @@ struct BoardView: View {
         case .undo:
             Task { @MainActor in
                 await CardPress.hold(verb, card: card.id, title: card.title,
-                                     client: client) { write(verb, card: card) }
+                                     client: client) {
+                    write(verb, card: card, held: true)
+                }
             }
         case .now:
             write(verb, card: card)
         }
     }
 
-    private func write(_ verb: CardVerb, card: BoardCard) {
+    private func write(_ verb: CardVerb, card: BoardCard, held: Bool = false) {
         let action: String
         var fields = ["card_id": card.id]
         if verb == .reviewMerge || verb == .fix { forgetMergeNote(card.id) }
@@ -942,17 +969,25 @@ struct BoardView: View {
         case .done:
             let done = PhoneCardSwipe.doneWrite(card: card, closes: true)
             send(card, action: done.action, fields: done.fields,
-                 now: done.action == PhoneActions.closeTerminal)
+                 now: done.action == PhoneActions.closeTerminal, held: held)
             return
         default:
             return
         }
-        send(card, action: action, fields: fields)
+        send(card, action: action, fields: fields, held: held)
     }
 
-    /// `now` is a press that must not be banked: sent with `post`.
+    /// `now` is a press that must not be banked: sent with `post`. `held` is
+    /// one whose five seconds are over: written down at once, as the card
+    /// screen does it, a terminal close included, so leaving the app within
+    /// them cannot lose it.
     private func send(_ card: BoardCard, action: String, fields: [String: String],
-                      now: Bool = false) {
+                      now: Bool = false, held: Bool = false) {
+        if held {
+            let result = client.enqueueHeld(action: action, fields: fields, scope: card.id)
+            client.notePipeline(card.id, result.ok ? "" : result.detail)
+            return
+        }
         Task { @MainActor in
             let result = now
                 ? await client.post(action: action, fields: fields, scope: card.id)
@@ -1095,8 +1130,10 @@ struct BoardView: View {
             let busy = Set(ids.filter { id in
                 byId[id].map { MergeRunRule.underWay(client.boardReading($0).kind) } ?? false
             })
+            // At work, or with a press on its way: no old refusal counts.
+            let active = busy.union(ids.filter { client.mergeInPlay($0) })
             let notes = Dictionary(
-                ids.filter { !busy.contains($0) }
+                ids.filter { !active.contains($0) }
                     .compactMap { id in mergeNote(id).map { (id, $0) } },
                 uniquingKeysWith: { a, _ in a })
             let outcomes = ids.map { id -> (String, MergeRunRule.Outcome) in
@@ -1107,6 +1144,8 @@ struct BoardView: View {
                     merged: card?.mergeState == "merged",
                     needsYou: reading.map { $0.waitsOnPerson && $0.kind != .ready } ?? false,
                     note: notes[id] ?? "",
+                    idle: !active.contains(id)
+                        && card.map { $0.column == "done" && showsReviewMerge($0) } == true,
                     archiveReady: archiveReady)))
             }
             LookCard(needsYou: outcomes.contains { $0.1 == .needsYou }) {
@@ -1145,7 +1184,7 @@ struct BoardView: View {
                 if !now.isEmpty && text != mergeNotes { mergeNotes = text }
             }
             // Tried again from anywhere, the card's own screen included.
-            .onChange(of: busy, initial: true) { _, now in
+            .onChange(of: active, initial: true) { _, now in
                 for id in now { forgetMergeNote(id) }
             }
         }
@@ -1165,14 +1204,21 @@ struct BoardView: View {
     /// the one kept with the run. An empty one is none.
     private func mergeNote(_ id: String) -> String? {
         nonEmpty(client.pipelineNotices["merge:\(id)"])
-            ?? nonEmpty(client.queueNote(for: id)?.text)
+            ?? nonEmpty(client.mergeRefusal(for: id)?.text)
             ?? nonEmpty(MergeRunRule.decodeNotes(mergeNotes)[id])
     }
 
     private func stopped(_ card: BoardCard) -> some View {
         let why = mergeNote(card.id)
             ?? client.boardReading(card).headline
-        return HStack(spacing: 10) {
+        let reading = client.boardReading(card)
+        let offersMerge = showsReviewMerge(card) && !client.mergeInPlay(card.id)
+            && !MergeRunRule.underWay(reading.kind)
+        // Under the title at the largest text, where beside it has no room.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
             DecryptButton { sheets.show(.card(card)) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.title)
@@ -1191,6 +1237,14 @@ struct BoardView: View {
                 TileVerbButton(verb: LookVerb(
                     id: "merge-fix-\(card.id)", title: PhoneCardSwipe.fixShort,
                     role: .main) { press(.fix, card: card) })
+            }
+            if offersMerge {
+                // Never filled: several rows must not show several of those.
+                let word = CardVerbWords.title(.reviewMerge)
+                let named = word + ", " + card.title
+                TileVerbButton(verb: LookVerb(
+                    id: "result-merge-\(card.id)", title: word, role: .plain,
+                    spoken: named) { press(.reviewMerge, card: card) })
             }
         }
     }

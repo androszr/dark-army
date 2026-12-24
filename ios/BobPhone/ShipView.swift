@@ -87,6 +87,10 @@ struct ShipView: View {
             ask = nil
             refusals = [:]
         }
+        // Where it goes is in the question too.
+        .onChange(of: group.projects.map(DeployRules.remoteLine)) { _, _ in
+            ask = nil
+        }
     }
 
     private func head(_ words: String) -> some View {
@@ -121,7 +125,7 @@ struct ShipView: View {
                 let projects = group.projects.filter { offered.contains($0.root) }
                 let words = ShipWords.allQuestion(projects)
                 ask = LookAsk(id: "ship-all", title: words.title, detail: words.detail,
-                              act: "Ship all", keep: "Not yet") { shipAll() }
+                              act: "Ship all", keep: "Not yet") { shipAll(offered) }
             }
         }
     }
@@ -299,13 +303,12 @@ struct ShipView: View {
         }
     }
 
-    /// With a project chosen, the press names the roots on screen; with all
-    /// of them, the Mac takes every one it offers.
-    private func shipAll() {
+    /// Always names the roots the question was asked about, so nothing the
+    /// person was not told of can go.
+    private func shipAll(_ offered: [String]) {
         sending = "ship-all"
         report = ""
-        let fields: [String: String] = activeProject.isEmpty ? [:]
-            : ["roots": DeployRules.offeredRoots(group).joined(separator: "\n")]
+        let fields = ["roots": offered.joined(separator: "\n")]
         Task { @MainActor in
             let result = await client.post(action: PhoneActions.deployAll,
                                            fields: fields, scope: "deploy:all")

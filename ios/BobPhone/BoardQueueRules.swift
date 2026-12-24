@@ -36,6 +36,8 @@ enum BoardQueueRules {
     struct Held: Equatable {
         var order: [String]
         var since: Date
+        /// The card that was dragged.
+        var moved = ""
     }
 
     /// What is drawn while a drag is held: the held order, with a card that

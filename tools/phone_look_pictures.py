@@ -132,6 +132,12 @@ BOARD_DRAWINGS = {
     "select-done": ("board-select",),
     "epic": ("board-epics",),
     "ship": ("board-deploy",),
+    "project-chosen": ("board-project-strip",),
+    "queue-waiting": ("board-pipeline",),
+    "ship-question": ("agents-confirmations",),
+    "swipe-next": ("board-swipe",),
+    "swipe-rest": ("board-swipe",),
+    "undo-bar": ("undo-rule",),
 }
 
 #: test class -> its shots and the index's heading.

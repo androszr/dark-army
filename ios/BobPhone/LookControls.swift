@@ -176,11 +176,13 @@ struct LookSegments: View {
                 }
             } else {
                 // Counted segments are as wide as their words, and stack
-                // where the names do not fit on one line.
+                // where the names do not fit on one line. Never squeezed
+                // shorter than they are.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 4) { segments }
                     VStack(spacing: 4) { segments }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(4)

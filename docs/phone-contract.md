@@ -353,7 +353,8 @@ offers nothing. iOS 18 and later use a UIKit pan that the list's scroll pan
 waits on; iOS 17 a simultaneous drag. VoiceOver has every button as an action
 on the card. Each press follows the card screen's rule
 (`CardVerbWords.confirm`): held five seconds with Undo, asked once, or sent
-at once. It counts `phone_board_card_swiped`; another stage pressed counts
+at once. A held press is written to the queue as its wait ends
+(`enqueueHeld`), a terminal close included. It counts `phone_board_card_swiped`; another stage pressed counts
 `phone_board_stage_chosen`.
 
 **The thin line** under the stages has one fact and a three-dots menu, drawn
@@ -367,7 +368,8 @@ with each project's counter as "run 3 agents at once".
 
 **Queue** (`PhoneQueueGroup`) is the pipeline page's replacement. The project
 row, the stages and the thin line stand above its list, which opens at its
-bottom. Per project: the figures (`BoardQueueLine`, byte-equal with the
+bottom; where the stages outgrow their share of the screen (the largest text)
+they scroll in place, never squeezed (`BoardStageScreenTests`). Per project: the figures (`BoardQueueLine`, byte-equal with the
 Mac's), the whole line with the next card at the bottom, a drag that trades
 with the ready card of its own kind it was dropped on (`BoardQueueRules`; the
 order is held until the board reports it, the Mac refuses, or 15 seconds),
@@ -378,8 +380,10 @@ and counters under the empty words.
 
 **Done** words a finished card's next step on the card itself. It has the Ship
 row (merged, not yet out, or live this week) and, after a merge of several,
-its result: "3 merged, 1 needs you", a Fix on the one that stopped, kept until
-closed (`MergeRunRule`, the ids in `board.mergeRun`, dropped on un-pairing).
+its result: "3 merged, 1 needs you", a Fix on the one that stopped and an
+unfilled Review & merge on one that can still be merged, kept until closed
+(`MergeRunRule`, the ids in `board.mergeRun`, dropped on un-pairing). The
+phone's own "nothing has changed" is never kept as a card's refusal.
 A merge of several is one queued press a card.
 
 **Choosing several** (`BoardSelectView`) lists what could be ticked, the
@@ -394,7 +398,8 @@ on a card says when it starts.
 **Ship** (`ShipView`) lists each project with what would go (other changes
 unfold), whether the place is public and its run, the first shippable one's
 button filled, Ship all below, releases whose notes open on their own page,
-and Live; every Ship is asked once and sent with `post` (`docs/deploy.md`).
+and Live; every Ship is asked once and sent with `post`, Ship all naming the
+roots its question listed (`docs/deploy.md`).
 
 **Empty** is one sentence and one button (`BoardStageRule.empty`); Done still
 loading never says empty. With no board the page says so, when the Mac was

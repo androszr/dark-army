@@ -256,6 +256,15 @@ enum Runner {
         check("at work", M.outcome(M.Card()) == .working
               && M.headline([.merged, .working]) == "1 merged, 1 still going")
 
+        check("idle needs you", M.outcome(M.Card(idle: true)) == .needsYou)
+        check("stop kept", M.decodeNotes(M.keeping("", run: "a1,b2", card: "a1",
+                                                   why: "No.") ?? "") == ["a1": "No."]
+              && M.keeping("", run: "a1", card: "b2", why: "No.") == nil
+              && M.keeping("", run: "a1", card: "a1", why: "") == nil)
+        check("earlier run carried",
+              M.carried(["a1", "b2", "c3"], unmerged: ["a1", "c3"], new: ["c3", "d4"])
+              == ["c3", "d4", "a1"])
+
         // Ship's words.
         typealias S = ShipWords
         var p = DeployProject()
@@ -343,6 +352,58 @@ def test_a_press_that_opens_a_terminal_is_never_queued():
         assert f"PhoneActions.{verb}" in text, verb
         assert not re.search(
             r"enqueue(Held)?\(\s*action:\s*PhoneActions\." + verb + r"\b", text), verb
+
+
+def test_a_held_press_is_written_down_when_its_wait_ends():
+    """Leaving the app flushes the held press; only `enqueueHeld` writes it
+    on the unlock then in force, a terminal close included."""
+    board = _code(PHONE / "BoardView.swift")
+    assert "write(verb, card: card, held: true)" in board
+    send = board[board.index("private func send(_ card: BoardCard"):]
+    held = send[send.index("if held {"):send.index("Task {")]
+    assert "client.enqueueHeld(action: action, fields: fields, scope: card.id)" in held
+    assert "client.post(" not in held and "return" in held
+    write = board[board.index("private func write(_ verb: CardVerb"):
+                  board.index("private func send(_ card: BoardCard")]
+    assert "now: done.action == PhoneActions.closeTerminal, held: held)" in write
+    assert "send(card, action: action, fields: fields, held: held)" in write
+    assert "PhoneCardSwipe.doneWrite(card: card, closes: true)" in write
+
+
+def test_a_stopped_merge_is_saved_whatever_screen_is_up():
+    client = _code(PHONE / "Client.swift")
+    assert "receipts.onStopped = { PhoneClient.keepMergeStop($0) }" in client
+    ledger = _code(PHONE / "Receipts.swift")
+    note = ledger[ledger.index("private func note(_ id: String"):]
+    assert "tellIfStopped(before, receipts[index])" in note[:400]
+    assert "onStopped?(receipts[index])" in ledger
+    board = _code(PHONE / "BoardView.swift")
+    assert "client.mergeRefusal(for: id)" in board
+    assert "nonEmpty(client.queueNote(for: id)?.text)" not in board
+    assert "idle: !active.contains(id)" in board
+    assert "keepRun(accepted, client: client)" in _code(PHONE / "BoardSelectView.swift")
+
+
+def test_a_note_put_away_stays_away():
+    board = _code(PHONE / "BoardView.swift")
+    notes = board[board.index("private func notes(_ stage: BoardStage)"):]
+    notes = notes[:notes.index('"Puts this note away"')]
+    assert "dismissedNotes.contains($0.id) ? nil : $0" in notes
+    assert "dismissedNotes.insert(kept.id)" in notes
+
+
+def test_an_epic_row_keeps_the_mark_of_a_card_that_needs_you():
+    board = _code(PHONE / "BoardView.swift")
+    assert "waiting.first { $0.tone == .needsYou } ?? waiting.first" in board
+
+
+def test_a_held_drag_is_let_go_only_by_its_own_refused_move():
+    queue = _code(PHONE / "BoardQueueGroup.swift")
+    release = queue[queue.index("private func release()"):
+                    queue.index("private func moveTo(")]
+    assert "action: PhoneActions.boardQueueMove" in release
+    assert "scope: holding.moved, since: holding.since" in release
+    assert "queueNote" not in release and "holding.order" not in release
 
 
 def test_the_board_writes_no_state_words_and_no_verb_words_of_its_own():

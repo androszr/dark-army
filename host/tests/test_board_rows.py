@@ -154,7 +154,12 @@ def test_the_phone_board_is_one_stage_at_a_time_in_one_scroll():
     assert "columnSelectionChanged" not in text
     assert '@AppStorage("board.rowFlips")' not in code
     body = code.split("var body: some View", 1)[1].split("private var projectStrip", 1)[0]
-    assert "List {" in body and "ScrollView {" not in body
+    assert "List {" in body
+    # The one other scroll: Queue's stages, which stand above the list, only
+    # where they cannot fit (the largest text).
+    assert body.count("ScrollView {") == 1
+    assert "ViewThatFits(in: .vertical)" in body
+    assert "ScrollView { head(project: activeProject) }" in body
     for gone in ("chipStrip", "rowHeading", "rowBody"):
         assert gone not in code, gone
     assert ".lineLimit(" not in code

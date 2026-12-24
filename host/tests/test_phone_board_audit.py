@@ -99,8 +99,10 @@ def test_an_unpair_drops_the_held_press_and_only_sent_merges_are_kept():
     assert "MergeRunRule.notesKey" in forget
     merge = _block(_code("BoardSelectView.swift"), "static func merge(")
     assert "if result.ok { accepted.append(card) }" in merge
-    assert "MergeRunRule.encode(accepted)" in merge
+    assert "keepRun(accepted, client: client)" in merge
     assert "MergeRunRule.encode(ids)" not in merge
+    kept = _block(_code("BoardSelectView.swift"), "static func keepRun(")
+    assert "MergeRunRule.carried(previous, unmerged: unmerged, new: accepted)" in kept
 
 
 def test_two_merge_alls_have_their_own_held_press():
