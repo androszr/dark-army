@@ -36,4 +36,8 @@ final class ProjectRulesTests: XCTestCase {
         XCTAssertEqual(above.lines, ["12 were what you wanted.", "11 were handed in."])
         XCTAssertNil(above.fraction)
     }
+
+    func testACutListsCountSaysSo() {
+        XCTAssertEqual(ProjectRules.detail(.plans, .atLeast(3)), "At least 3")
+    }
 }

@@ -417,7 +417,12 @@ stage unfolded; **Working here** (the fleet rows and spare terminals); and
 **About this project**: Changes, Plans and reports, What agents should know,
 Results, Work folders (`ProjectRules`; a row the Mac does not serve is absent,
 one that failed says "Did not load"). Those facts are read one after another
-on appear and on a pull, never by the poll. A `board_create` or hide refusal
+on appear and on a pull, never by the poll. The plan list is asked for with the
+project's `root` (enrolled projects), held apart from the all-projects copy, so
+its old plans are not cut by other projects' newer ones; where the Mac still
+cut a list the count reads "At least N". Its Library is that project's alone:
+plans by folder, notes by folder, and it never takes a link's asked part. A
+`board_create` or hide refusal
 is said in the Mac's words.
 
 **The dashboard's speed-up strip** (`docs/speed-up.md`): `PhoneSpeedUpStrip` (in `BrandBar.swift`, mounted once on `DashboardView`, a card per project) draws every entry of `board.speed_up`, one card each with its `line` verbatim and, behind `speed_up_stop_writable`, a **Stop** that posts `board_speed_up_stop` with that entry's `root`. Absent when the list is empty; the phone cannot start one.
@@ -1341,9 +1346,13 @@ card flagged with steps alone.
 
 **Goals open from the Menu's Goals row.** Against a Mac that publishes
 `autopilot_supported`, `AutopilotView` lists every goal (running and waiting
-first, finished last), a paused one with **Go on** held with Undo. A goal
+first, finished last), a paused one with **Go on** held with Undo. The pages behind the
+rows' days and budget words are read again on a pull and when a goal's state or
+done count changes. A goal
 pushes `AutopilotGoalView`, which draws the one goal page, `GoalPageBody`
-(also on a goal card's screen and on its pilot's agent screen): how far it
+(also on a goal card's screen and on its pilot's agent screen; a step whose card
+the board does not list says "That card is not on the board right now.", and a
+page read for the list is drawn at once, then read again): how far it
 is, Needs you, Now, Next, Done folded, Trouble with **Fix with an agent**
 asked once, and Done when; its bar offers **Pause** (the card back to
 Backlog, held with Undo) and Message. The words are the Mac's
@@ -1394,15 +1403,18 @@ text search (three characters, 300 ms, `scout_reports_body_search_supported`,
 
 `FetchedPage` over `Fetched<V>` (`FetchedPage.swift`): placeholders while the
 first read runs; a first failure says "<thing> did not load", why, and **Try
-again**; a later failure keeps the page and says from what time it is; an
-empty answer is its own page. Held presses that are not a card's verb go
+again** (which reads as loading until the reply); a later failure keeps the page and says from what time it is; an
+empty answer is its own page. Against a Mac that does not serve the Library,
+the ideas, the changes or the goals, `FetchedNotYet` says so ("Goals need a
+newer Dark Army") with **Rebuild on your Mac** where offered. Held presses that are not a card's verb go
 through `HeldPress` (Face ID at the tap when away, then Undo).
 
 **Plans are the Library's first part.** Against a Mac that publishes
 `plans_supported`, `PlansView` lists every enrolled project's plans: those
 waiting for approval on top (`LibraryRules.waits`: in Backlog, planned, not
 approved, started, queued, pilot-marked or blocked), three then **Show all**,
-in the board's own order; then one group per project, the chosen one first,
+in the board's own order (where the Mac cut the list, a waiting plan it left out
+is drawn from its card); then one group per project, the chosen one first,
 each row with the card's state, its column or the day. A pressed row pushes
 `PlanReaderView`, which fetches the text **on open** and never on the poll or
 `backgroundRefresh`; a card the phone holds draws its button and bar. The

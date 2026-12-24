@@ -15,6 +15,8 @@ struct AutopilotView: View {
     @State private var pages: [String: AutopilotPage]
     @State private var opened: String?
     @State private var refused = ""
+    /// Each kept page's goal as it stood when the page was read.
+    @State private var stamps: [String: String] = [:]
     private let handed: Bool
 
     static let pagesRead = 5
@@ -62,7 +64,7 @@ struct AutopilotView: View {
                         symbol: "flag", title: "No goals yet",
                         detail: "Write one with your Mac's assistant, then press Start "
                             + "on its card."),
-                    retry: { Task { await load() } }) { list in
+                    retry: { fetch.retrying(); Task { await load() } }) { list in
                         ForEach(Self.ordered(list.goals)) { goal in row(goal) }
                     }
             }
@@ -78,12 +80,24 @@ struct AutopilotView: View {
                               row: fetch.value?.goals.first { $0.id == id },
                               page: pages[id], handed: handed)
         }
+        // The Mac's words for a *Go on* it did not take; the goal's own page
+        // reads its own while it is open.
+        .onChange(of: refusedGoal) { _, id in
+            guard let id, let queued = client.queueNote(for: id) else { return }
+            refused = queued.text
+            client.readQueueNote(for: id)
+        }
         .task { await load() }
         .rereadWhileShowing { await load() }
         .refreshable {
             PhoneAnalytics.shared.pulled()
-            await load()
+            await load(pulled: true)
         }
+    }
+
+    private var refusedGoal: String? {
+        guard opened == nil else { return nil }
+        return fetch.value?.goals.first { client.queueNote(for: $0.id) != nil }?.id
     }
 
     private func card(_ id: String) -> BoardCard? {
@@ -180,18 +194,27 @@ struct AutopilotView: View {
         }
     }
 
-    private func load() async {
+    private func load(pulled: Bool = false) async {
         guard !handed else { return }
         let fetched = await client.autopilotList()
         guard !Task.isCancelled else { return }
         let good = fetched?.available == true
-        fetch.take(good ? fetched : nil, isEmpty: Self.isEmpty)
+        // An answer without the goals is not silence from the Mac.
+        fetch.take(good ? fetched : nil,
+                   reason: good || fetched == nil ? "" : "Your Mac could not read the goals.",
+                   isEmpty: Self.isEmpty)
         guard let list = fetch.value else { return }
         let unfinished = Self.ordered(list.goals).filter { $0.state != "finished" }
-        for goal in unfinished.prefix(Self.pagesRead) where pages[goal.id] == nil {
+        for goal in unfinished.prefix(Self.pagesRead) {
+            // Read again on a pull, or once the goal's state or steps moved.
+            let stamp = "\(goal.state):\(goal.done)"
+            guard pulled || pages[goal.id] == nil || stamps[goal.id] != stamp else { continue }
             let page = await client.autopilotPage(goal: goal.id)
             guard !Task.isCancelled else { return }
-            if page?.available == true { pages[goal.id] = page }
+            if page?.available == true {
+                pages[goal.id] = page
+                stamps[goal.id] = stamp
+            }
         }
     }
 }
@@ -207,8 +230,8 @@ struct AutopilotGoalView: View {
     @ObservedObject private var presses = LookPresses.shared
     @Environment(\.dismiss) private var dismiss
     @State private var page: AutopilotPage?
-    @State private var note = ""
     @State private var refused = ""
+    @State private var pulls = 0
     private let handed: Bool
 
     static let pauseSentence = "What is being built is finished; nothing new starts."
@@ -244,14 +267,8 @@ struct AutopilotGoalView: View {
                     .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                if !note.isEmpty {
-                    Text(note)
-                        .lookFont(.body)
-                        .foregroundStyle(Look.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 GoalPageBody(client: client, goalId: goalId, page: handed ? page : nil,
-                             open: open, onPage: { page = $0 })
+                             kept: page, pulls: pulls, open: open, onPage: { page = $0 })
             }
             .padding(Look.Size.edge)
         }
@@ -260,7 +277,12 @@ struct AutopilotGoalView: View {
                   bottom: { bar })
         .toolbar(.hidden, for: .navigationBar)
         .decryptSurface("AutopilotGoalView")
-        .refreshable { PhoneAnalytics.shared.pulled() }
+        .refreshable {
+            PhoneAnalytics.shared.pulled()
+            pulls += 1
+        }
+        // A pause or a *Go on* moved the card: the page is read again.
+        .onChange(of: card?.column) { _, _ in pulls += 1 }
         .onChange(of: client.queueNote(for: goalId), initial: true) { _, queued in
             guard let queued else { return }
             refused = queued.text
@@ -268,13 +290,12 @@ struct AutopilotGoalView: View {
         }
     }
 
-    private func open(_ cardId: String) {
+    private func open(_ cardId: String) -> Bool {
         guard let step = client.snapshot.board.cards.first(where: { $0.id == cardId }) else {
-            note = "That card is not on the board right now."
-            return
+            return false
         }
-        note = ""
         sheets.show(.card(step))
+        return true
     }
 
     private var canMessage: Bool {
@@ -327,14 +348,15 @@ struct AutopilotGoalView: View {
             return .waiting(words: Receipt.spoken(mark: mark))
         }
         if card.column == "in_progress" {
-            let message = canMessage ? LookVerb(id: "message", title: "Message",
-                                                symbol: "text.bubble", role: .plain) {
+            let pause = LookVerb(id: "pause", title: CardVerbWords.title(.pause),
+                                 symbol: CardVerbWords.symbol(.pause),
+                                 role: .plain) { press(.pause, card: card) }
+            guard canMessage else { return .verbs(main: pause) }
+            // As drawn: Pause, then Message filled.
+            return .verbs(main: LookVerb(id: "message", title: "Message",
+                                         symbol: "text.bubble", role: .main) {
                 sheets.show(.card(card))
-            } : nil
-            return .verbs(main: LookVerb(id: "pause", title: CardVerbWords.title(.pause),
-                                         symbol: CardVerbWords.symbol(.pause),
-                                         role: .plain) { press(.pause, card: card) },
-                          second: message)
+            }, second: pause)
         }
         if state == "paused" {
             return .verbs(main: LookVerb(id: "go", title: "Go on",

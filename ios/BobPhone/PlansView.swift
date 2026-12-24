@@ -10,22 +10,31 @@ struct PlansView: View {
     @ObservedObject var client: PhoneClient
     /// Only this project's, or every one for "".
     var project = ""
+    /// That project's folder: its list is asked for on its own.
+    var root = ""
     @EnvironmentObject private var choice: PhoneProjectChoice
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var fetch: Fetched<PlanIndex>
-    /// The path of the plan pushed onto this stack.
-    @State private var openedPath: String?
+    /// The plan pushed onto this stack, as it was when pressed.
+    @State private var opened: OpenedPlan?
     /// The groups a person asked to see whole ("" is the waiting one).
     @State private var whole: Set<String> = []
 
     /// Handed for a picture: drawn as given and never read again.
     private let handed: Bool
 
-    init(client: PhoneClient, project: String = "", fetched: Fetched<PlanIndex>? = nil) {
+    init(client: PhoneClient, project: String = "", root: String = "",
+         fetched: Fetched<PlanIndex>? = nil) {
         self.client = client
         self.project = project
+        self.root = root
         handed = fetched != nil
         _fetch = State(initialValue: fetched ?? Fetched())
+    }
+
+    /// The Mac refuses a folder that is not enrolled.
+    private var askedRoot: String {
+        client.snapshot.enrollment.enrolled.contains { $0.root == root } ? root : ""
     }
 
     private static func isEmpty(_ index: PlanIndex) -> Bool { index.rows.isEmpty }
@@ -37,15 +46,15 @@ struct PlansView: View {
                     thing: "The plans", state: fetch,
                     empty: LookEmptyPage(symbol: "doc.text", title: "No plans yet",
                                          detail: "Plans your agents write show here."),
-                    retry: { Task { await load() } }) { index in
+                    retry: { fetch.retrying(); Task { await load() } }) { index in
                         list(index)
                     }
             }
             .padding(Look.Size.edge)
         }
         // On the scroll view, never inside a lazy row.
-        .navigationDestination(item: $openedPath) { path in
-            PlanReaderView(client: client, row: row(for: path))
+        .navigationDestination(item: $opened) { opened in
+            PlanReaderView(client: client, row: opened.row)
         }
         .task { await load() }
         .rereadWhileShowing { await load() }
@@ -57,8 +66,13 @@ struct PlansView: View {
 
     @ViewBuilder
     private func list(_ index: PlanIndex) -> some View {
-        let rows = index.rows.filter { project.isEmpty || $0.project == project }
-        let waiting = LibraryRules.waitingRows(rows, board: client.snapshot.board)
+        let folder = askedRoot
+        let mine = { (row: PlanRow) in
+            project.isEmpty || row.project == project || (!folder.isEmpty && row.root == folder)
+        }
+        let rows = index.rows.filter(mine)
+        let waiting = LibraryRules.waitingRows(
+            rows, board: client.snapshot.board, truncated: index.truncated).filter(mine)
         let groups = LibraryRules.groups(rows, excluding: waiting,
                                          chosen: choice.active(board: client.snapshot.board))
         if !waiting.isEmpty {
@@ -69,7 +83,7 @@ struct PlansView: View {
             group(item.project.isEmpty ? "Other plans" : item.project, key: item.project,
                   rows: item.rows, limit: LibraryRules.groupShown, waiting: false)
         }
-        if rows.isEmpty {
+        if rows.isEmpty && waiting.isEmpty {
             Text("No plans for this project.")
                 .lookFont(.body)
                 .foregroundStyle(Look.muted)
@@ -93,7 +107,7 @@ struct PlansView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .lookProbe(waiting ? "waiting" : "group")
-            LookCard(needsYou: waiting) {
+            LookCard {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(open ? rows : Array(rows.prefix(limit))) { row in
                         planRow(row, waiting: waiting)
@@ -110,7 +124,7 @@ struct PlansView: View {
     private func planRow(_ row: PlanRow, waiting: Bool) -> some View {
         let detail = waiting ? metaLine(row) : stateLine(row)
         return DecryptButton {
-            openedPath = row.path
+            opened = OpenedPlan(row: row)
         } label: {
             AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize,
                           spacing: Look.Size.gap) {
@@ -174,18 +188,11 @@ struct PlansView: View {
         return column.isEmpty ? day(row) : column
     }
 
-    private func row(for path: String) -> PlanRow {
-        if let row = fetch.value?.rows.first(where: { $0.path == path }) { return row }
-        var row = PlanRow()
-        row.path = path
-        return row
-    }
-
     private func load() async {
         guard !handed else { return }
         // The last copy draws at once; the read below revalidates it.
-        fetch.hold(client.heldPlansIndex(), isEmpty: Self.isEmpty)
-        let fetched = await client.plansIndex()
+        fetch.hold(client.heldPlansIndex(root: askedRoot), isEmpty: Self.isEmpty)
+        let fetched = await client.plansIndex(root: askedRoot)
         guard !Task.isCancelled,
               let outcome = PlansLoad.apply(requested: "index", current: "index",
                                             fetched: fetched) else { return }

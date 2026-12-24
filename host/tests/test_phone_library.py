@@ -47,6 +47,9 @@ struct BoardCard {
     var startWhenPlanned = false
     var goalMark = ""
     var dependencies: [Dependency] = []
+    var root = ""
+    var project = ""
+    var title = ""
 }
 struct Board {
     var cards: [BoardCard] = []

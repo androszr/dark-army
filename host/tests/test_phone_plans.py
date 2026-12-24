@@ -226,7 +226,11 @@ def test_the_list_fetches_once_and_never_a_body():
     assert "PlansLoad.apply(" in lst and 'requested: "index"' in lst
     assert "planBody" not in lst, "the list never fetches a body"
     assert ".task { await load() }" in lst
-    assert ".navigationDestination(item: $openedPath)" in lst
+    assert ".navigationDestination(item: $opened)" in lst
+    # The reader gets the pressed row, never one worked out again from a path.
+    assert "opened = OpenedPlan(row: row)" in lst
+    assert "PlanReaderView(client: client, row: opened.row)" in lst
+    assert "func row(for" not in lst
     assert ".scoutReportsIndex(" not in lst and ".scoutReportBody(" not in lst
 
 

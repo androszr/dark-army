@@ -327,16 +327,10 @@ struct MenuSectionScreen: View {
     let selected: Bool
 
     /// A section whose page draws its own bar (the Library, Ideas to borrow,
-    /// Goals, Changes); its "not here yet" page keeps the system one.
+    /// Goals, Changes), its "not here yet" page included.
     private var ownBar: Bool {
-        let board = client.snapshot.board
         switch section {
-        case .plans:
-            return board.plansSupported || board.scoutReportsSupported
-                || board.knowledgeSupported
-        case .scouting: return board.scoutingSupported || board.scoutReportsSupported
-        case .autopilot: return board.autopilotSupported
-        case .files: return board.projectGitSupported
+        case .plans, .scouting, .autopilot, .files: return true
         default: return false
         }
     }
@@ -385,16 +379,17 @@ struct MenuSectionScreen: View {
             } else if client.snapshot.board.scoutReportsSupported {
                 LibraryView(client: client, part: .reports)
             } else {
-                MenuNotYet(path: "~/scouting",
-                           sentence: "Scout reports open here once the Mac's Dark Army lists them.")
-                    .navigationTitle("scouting")
+                FetchedNotYet(title: "Ideas", page: "Ideas to borrow",
+                              client: client)
+                    .navigationTitle("ideas")
             }
         case .autopilot:
             // The goals only against a Mac that serves them.
             if client.snapshot.board.autopilotSupported {
                 AutopilotView(client: client)
             } else {
-                FetchedNotYet(title: "Goals", client: client)
+                FetchedNotYet(title: "Goals", page: "Goals",
+                              client: client)
                     .navigationTitle("goals")
             }
         case .checks:
@@ -414,8 +409,8 @@ struct MenuSectionScreen: View {
                 || client.snapshot.board.knowledgeSupported {
                 LibraryView(client: client)
             } else {
-                MenuNotYet(path: "~/plans",
-                           sentence: "Plans open here once the Mac's Dark Army lists them.")
+                FetchedNotYet(title: "Plans", page: "Library",
+                              client: client)
                     .navigationTitle("library")
             }
         case .rebuild:
@@ -443,9 +438,9 @@ struct MenuSectionScreen: View {
             if client.snapshot.board.projectGitSupported {
                 ProjectChangesEntry(client: client)
             } else {
-                MenuNotYet(path: "~/files",
-                           sentence: "Files open here once the Mac's Dark Army serves a project's git.")
-                    .navigationTitle("files")
+                FetchedNotYet(title: "Changes", page: "Changes",
+                              client: client)
+                    .navigationTitle("changes")
             }
         case .accounts:
             // The page only against a Mac that publishes the section with

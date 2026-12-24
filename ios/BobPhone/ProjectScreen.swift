@@ -107,6 +107,8 @@ struct ProjectScreen: View {
             LookTopBar(lead: .back { dismiss() }, title: name,
                        detail: ProjectRules.agentsWorking(working), menu: menu)
         }, bottom: { undoBar })
+        // The bar is this page's own; the title names the page on its stack.
+        .navigationTitle("project")
         .toolbar(.hidden, for: .navigationBar)
         .decryptSurface("ProjectScreen")
         .navigationDestination(item: $pushed) { row in destination(row) }
@@ -278,15 +280,8 @@ struct ProjectScreen: View {
     /// The Board with this project chosen and that stage open.
     private func openBoard(_ column: String) {
         choice.name = name
-        let key = "board.rowFlips"
-        let flips = BoardRowFold.decode(joined: UserDefaults.standard.string(forKey: key) ?? "")
-        if BoardRowFold.folded(column, flipped: flips) {
-            UserDefaults.standard.set(
-                BoardRowFold.encode(joined: BoardRowFold.toggled(column, flipped: flips)),
-                forKey: key)
-        }
         dismiss()
-        PhoneRouter.shared.go(.board)
+        BoardStage.open(column)
     }
 
     // MARK: who works here
@@ -300,7 +295,7 @@ struct ProjectScreen: View {
                 .foregroundStyle(Look.muted)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            LookCard(needsYou: sessions.contains { $0.category == .waiting }) {
+            LookCard {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(sessions) { row in person(row) }
                     ForEach(spareTerminals) { entry in
@@ -332,7 +327,8 @@ struct ProjectScreen: View {
         return LookRow(symbol: "person", title: who,
                        detail: [word, card].filter { !$0.isEmpty }.joined(separator: " · "),
                        opens: { sheets.show(.agent(row.agent, row.category)) },
-                       face: (Cast.character(for: row.agent), state))
+                       face: (Cast.character(for: row.agent), state),
+                       detailInk: waiting ? Look.needsYou : Look.muted)
     }
 
     private func heading(_ words: String) -> some View {
@@ -379,7 +375,7 @@ struct ProjectScreen: View {
     private func destination(_ row: ProjectRow) -> some View {
         switch row {
         case .changes: ProjectGitView(client: client, root: root, name: name)
-        case .plans: LibraryView(client: client, project: name)
+        case .plans: LibraryView(client: client, project: name, root: root)
         case .notes: KnowledgeView(client: client, root: root, name: name)
         case .results: PhoneResultsPage(client: client, root: root, name: name)
         case .workFolders: ProjectFoldersView(rows: folders, name: name)
@@ -401,18 +397,22 @@ struct ProjectScreen: View {
         if markers.plans || markers.reports {
             var total = 0
             var failed = false
+            var cut = false
             if markers.plans {
-                let index = await client.plansIndex()
+                let asked = enrolled ? root : ""
+                let index = await client.plansIndex(root: asked)
                 failed = index?.available != true
-                total += index?.rows.filter { $0.project == name }.count ?? 0
+                cut = index?.truncated == true
+                total += index?.rows.filter { !asked.isEmpty || $0.project == name }.count ?? 0
             }
             if markers.reports {
                 let index = await client.scoutReportsIndex()
                 failed = failed || index?.available != true
+                cut = cut || index?.truncated == true
                 total += index?.rows.filter { $0.project == name }.count ?? 0
             }
             guard !Task.isCancelled else { return }
-            facts[.plans] = failed ? .failed : .count(total)
+            facts[.plans] = failed ? .failed : (cut ? .atLeast(total) : .count(total))
         }
         if markers.notes {
             let report = await client.knowledgeReport(root: root)
@@ -433,6 +433,21 @@ struct ProjectScreen: View {
             guard !Task.isCancelled else { return }
             worktrees = page.rows
         }
+    }
+}
+
+/// The Board with one stage unfolded, from a page that counts its cards.
+@MainActor
+enum BoardStage {
+    static func open(_ column: String) {
+        let key = "board.rowFlips"
+        let flips = BoardRowFold.decode(joined: UserDefaults.standard.string(forKey: key) ?? "")
+        if BoardRowFold.folded(column, flipped: flips) {
+            UserDefaults.standard.set(
+                BoardRowFold.encode(joined: BoardRowFold.toggled(column, flipped: flips)),
+                forKey: key)
+        }
+        PhoneRouter.shared.go(.board)
     }
 }
 

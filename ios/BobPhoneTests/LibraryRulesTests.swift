@@ -63,6 +63,47 @@ final class LibraryRulesTests: XCTestCase {
         XCTAssertEqual(groups[0].rows.map(\.path), ["/b", "/x"])
     }
 
+    func testAWaitingPlanTheCutListLeftOutIsBuiltFromItsCard() {
+        let gone = card("gone") {
+            $0.root = "/r"; $0.project = "one"; $0.title = "Old plan"
+            $0.planPath = "/r/plans/2026-01-05-old.md"
+        }
+        let cards = board([gone])
+        XCTAssertTrue(LibraryRules.waitingRows([], board: cards).isEmpty)
+        let built = LibraryRules.waitingRows([], board: cards, truncated: true)
+        XCTAssertEqual(built.map(\.path), ["/r/plans/2026-01-05-old.md"])
+        XCTAssertEqual(built.first?.project, "one")
+        XCTAssertEqual(built.first?.day, "2026-01-05")
+        XCTAssertEqual(built.first?.cardId, "gone")
+        XCTAssertEqual(built.first?.title, "Old plan")
+    }
+
+    func testAPlanTwoCardsShareIsListedAsTheWaitingCardsOwn() {
+        let built = card("built") { $0.column = "done"; $0.planPath = "/r/plans/shared.md" }
+        let waits = card("waits") { $0.planPath = "/r/plans/shared.md"; $0.title = "Second" }
+        var listed = row("/r/plans/shared.md", "one", card: "built")
+        listed.cardTitle = "First"
+        listed.cardColumn = "done"
+        let waiting = LibraryRules.waitingRows([listed], board: board([built, waits]))
+        XCTAssertEqual(waiting.map(\.cardId), ["waits"])
+        XCTAssertEqual(waiting.first?.cardTitle, "Second")
+        XCTAssertEqual(waiting.first?.cardColumn, "backlog")
+        XCTAssertTrue(LibraryRules.groups([listed], excluding: waiting, chosen: "").isEmpty)
+    }
+
+    func testTheOpenedPlanStaysOnItsCardAfterApprove() {
+        var first = card("first") { $0.planPath = "/r/plans/shared.md" }
+        let second = card("second") { $0.planPath = "/r/plans/shared.md" }
+        let listed = row("/r/plans/shared.md", "one", card: "first")
+        let opened = LibraryRules.waitingRows([listed], board: board([first, second]))
+            .first.map { OpenedPlan(row: $0) }
+        first.planApproved = "x"
+        XCTAssertEqual(
+            LibraryRules.waitingRows([listed], board: board([first, second])).map(\.cardId),
+            ["second"], "the list moves on to the other card")
+        XCTAssertEqual(opened?.row.cardId, "first", "the reader does not")
+    }
+
     func testTheChosenProjectComesFirstThenTheNewestPlan() {
         let rows = [row("/1", "old", day: "2026-01-01"), row("/2", "new", day: "2026-12-01"),
                     row("/3", "chosen", day: "2025-01-01")]

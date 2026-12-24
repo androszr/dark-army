@@ -843,9 +843,10 @@ struct AgentDetailView: View {
             // A goal card's own page (`GoalPageBody`): what needs you, what
             // runs now, what is next and what was done.
             GoalPageBody(client: client, goalId: card.id, open: { id in
-                if let step = client.snapshot.board.cards.first(where: { $0.id == id }) {
-                    sheets.show(.card(step))
-                }
+                guard let step = client.snapshot.board.cards.first(where: { $0.id == id })
+                else { return false }
+                sheets.show(.card(step))
+                return true
             })
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, alignment: .leading)

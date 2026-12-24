@@ -4817,7 +4817,13 @@ extension PhoneClient {
     func heldScoutReportsIndex(query: String = "") -> ScoutReportIndex? {
         readMemo.held(ReadMemo.key("scout_reports", ["q": query]))
     }
-    func heldPlansIndex() -> PlanIndex? { readMemo.held(ReadMemo.key("plans")) }
+    func heldPlansIndex(root: String = "") -> PlanIndex? {
+        readMemo.held(Self.plansKey(root))
+    }
+    /// One project's list is held apart from the all-projects one.
+    private static func plansKey(_ root: String) -> String {
+        root.isEmpty ? ReadMemo.key("plans") : ReadMemo.key("plans", ["root": root])
+    }
     func heldHistoryWeek() -> HistoryWeekReport? {
         readMemo.held(ReadMemo.key("history_week"))
     }
@@ -4825,9 +4831,11 @@ extension PhoneClient {
         readMemo.held(ReadMemo.key("history_insights", ["range": range]))
     }
 
-    func plansIndex() async -> PlanIndex? {
+    func plansIndex(root: String = "") async -> PlanIndex? {
         guard let record, !backgroundRun else { return nil }
-        let body: [String: Any] = [:]
+        // One enrolled project's list is bounded apart, so its old plans are
+        // not cut by every other project's newer ones.
+        let body: [String: Any] = root.isEmpty ? [:] : ["root": root]
         let answer: RelayChannel.Answer?
         if knowsItIsAway, let channel {
             answer = await channel.request(kind: "plans", body: body,
@@ -4841,7 +4849,7 @@ extension PhoneClient {
               answer.failure.isEmpty, answer.status == 200 else { return nil }
         guard let decoded = try? JSONDecoder().decode(PlanIndex.self, from: answer.body)
         else { return nil }
-        readMemo.hold(decoded, for: ReadMemo.key("plans"))
+        readMemo.hold(decoded, for: Self.plansKey(root))
         return decoded
     }
 

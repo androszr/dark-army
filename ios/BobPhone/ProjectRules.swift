@@ -18,9 +18,10 @@ struct ProjectMarkers: Equatable {
     var workFolders = 0
 }
 
-/// One row's read: still out, failed, or a number.
+/// One row's read: still out, failed, a number, or the number of a list the
+/// Mac cut.
 enum ProjectFact: Equatable {
-    case loading, failed, count(Int)
+    case loading, failed, count(Int), atLeast(Int)
 }
 
 enum ProjectRules {
@@ -54,6 +55,7 @@ enum ProjectRules {
         switch fact {
         case .loading: return ""
         case .failed: return failedWords
+        case .atLeast(let n): return "At least \(n)"
         case .count(let n):
             switch row {
             case .changes: return counted(n, "file", "files")

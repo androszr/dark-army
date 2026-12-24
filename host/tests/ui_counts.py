@@ -123,7 +123,10 @@ HELP_SITES = {
 #: becoming `CommChatView` (20 Dec 2026).
 #: phone 43 to 40 (23 Dec 2026, the redesign's step 3): the Dashboard's
 #: typed line, Needs you's and the usage sheet's left with the new pages.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 40}
+#: phone 40 to 31 (24 Dec 2026, the redesign's step 9): the Library, the
+#: project page and its pages, the goals and the ideas load through
+#: `FetchedPage`, which draws no typed line.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 31}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -156,10 +159,10 @@ PHONE_FIXED_SIZE_FLOOR = {
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
     '"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
-    '"access log"', '"usage"', '"scouting"', '"manual checks"',
-    '"Design system"', '"history"', '"rebuild"', '"terminals"', '"files"',
+    '"access log"', '"usage"', '"ideas"', '"manual checks"',
+    '"Design system"', '"history"', '"rebuild"', '"terminals"', '"changes"',
     '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"accounts"', '"library"', '"goals"', '"comm"', '"map"', '"fleet"'}
+    '"accounts"', '"library"', '"project"', '"goals"', '"comm"', '"map"', '"fleet"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

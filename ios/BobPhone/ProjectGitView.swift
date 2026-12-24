@@ -33,7 +33,7 @@ struct ProjectGitView: View {
                     thing: "The changes", state: fetch,
                     empty: LookEmptyPage(symbol: "checkmark", title: "No changes",
                                          detail: "Everything is saved."),
-                    retry: { Task { await load() } }) { page in
+                    retry: { fetch.retrying(); Task { await load() } }) { page in
                         content(page)
                     }
             }
@@ -157,7 +157,7 @@ struct ProjectChangeView: View {
     let root: String
     let file: ProjectGitPage.File?
     @Environment(\.dismiss) private var dismiss
-    @State private var diff: ProjectGitDiff?
+    @State private var fetch: Fetched<ProjectGitDiff>
     private let handed: Bool
 
     init(client: PhoneClient, root: String, file: ProjectGitPage.File?,
@@ -166,7 +166,8 @@ struct ProjectChangeView: View {
         self.root = root
         self.file = file
         handed = diff != nil
-        _diff = State(initialValue: diff)
+        _fetch = State(initialValue: diff.map { Fetched(state: .shown($0, old: nil)) }
+                       ?? Fetched())
     }
 
     var body: some View {
@@ -177,15 +178,13 @@ struct ProjectChangeView: View {
                     .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                ProjectGitDiffText(diff: diff)
-                if diff != nil && diff?.available != true {
-                    LookVerbButton(verb: LookVerb(id: "retry", title: "Try again",
-                                                  symbol: "arrow.clockwise", role: .plain) {
-                        PhoneAnalytics.shared.retryPressed(refusal: diff?.reason ?? "")
-                        diff = nil
-                        Task { await load() }
-                    })
-                }
+                FetchedPage(
+                    thing: "The change", state: fetch,
+                    empty: LookEmptyPage(symbol: "doc.text", title: "Nothing to show",
+                                         detail: "This file has no lines that changed."),
+                    retry: { fetch.retrying(); Task { await load() } }) { diff in
+                        ProjectGitDiffText(diff: diff)
+                    }
             }
             .padding(Look.Size.edge)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,10 +197,12 @@ struct ProjectChangeView: View {
     }
 
     private func load() async {
-        guard !handed, let file, diff == nil else { return }
+        guard !handed, let file, fetch.value == nil else { return }
         let next = await client.fetchProjectGitDiff(root: root, file: file.index)
         guard !Task.isCancelled else { return }
-        diff = next ?? ProjectGitDiff()
+        let good = next?.available == true
+        fetch.take(good ? next : nil, reason: good ? "" : (next?.reason ?? ""),
+                   isEmpty: { $0.text.isEmpty })
     }
 }
 
@@ -264,32 +265,22 @@ struct ProjectChangesEntry: View {
 
 /// One changed file's diff, coloured by line, wrapped to the phone's width.
 struct ProjectGitDiffText: View {
-    let diff: ProjectGitDiff?
+    let diff: ProjectGitDiff
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let diff, diff.available {
-                ForEach(Array(diff.text.split(separator: "\n",
-                                              omittingEmptySubsequences: false)
-                              .enumerated()), id: \.offset) { _, line in
-                    Text(line.isEmpty ? " " : String(line))
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Self.colour(ProjectGitRules.kind(of: line)))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if diff.truncated {
-                    Text("— the rest of this file's changes is not shown —")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Look.muted)
-                        .padding(.top, 6)
-                }
-            } else {
-                Text(diff == nil ? "Reading the changes…"
-                     : (diff!.reason.isEmpty ? "Your Mac did not answer."
-                                             : diff!.reason))
+            ForEach(Array(diff.text.split(separator: "\n", omittingEmptySubsequences: false)
+                          .enumerated()), id: \.offset) { _, line in
+                Text(line.isEmpty ? " " : String(line))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Self.colour(ProjectGitRules.kind(of: line)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if diff.truncated {
+                Text("— the rest of this file's changes is not shown —")
                     .font(Theme.mono(11))
                     .foregroundStyle(Look.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
             }
         }
         .padding(8)

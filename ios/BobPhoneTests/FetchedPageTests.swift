@@ -40,6 +40,17 @@ final class FetchedPageTests: XCTestCase {
         XCTAssertEqual(fetch.state, .shown([3], old: nil))
     }
 
+    func testTryAgainOnAFailedPageReadsAsLoading() {
+        var fetch = Fetched<[Int]>()
+        take(&fetch, nil, "The Mac said no.")
+        fetch.retrying()
+        XCTAssertEqual(fetch.state, .loading)
+        XCTAssertEqual(fetch.reason, "")
+        take(&fetch, [1])
+        fetch.retrying()
+        XCTAssertEqual(fetch.state, .shown([1], old: nil))
+    }
+
     func testAHeldCopyShowsAtOnceWithNoLine() {
         var fetch = Fetched<[Int]>()
         fetch.hold([1], isEmpty: { $0.isEmpty })

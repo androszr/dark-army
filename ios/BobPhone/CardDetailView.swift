@@ -1703,9 +1703,10 @@ struct PhoneCardDetailView: View {
     private var track: some View {
         if card.kind == "goal" {
             GoalPageBody(client: client, goalId: card.id, open: { id in
-                if let step = client.snapshot.board.cards.first(where: { $0.id == id }) {
-                    sheets.show(.card(step))
-                }
+                guard let step = client.snapshot.board.cards.first(where: { $0.id == id })
+                else { return false }
+                sheets.show(.card(step))
+                return true
             })
         } else if card.column == "done" && !card.worktreeBranch.isEmpty {
             let dots = CardJourneyTrack.mergeDots(card, isLive: stateFacts.isLive)

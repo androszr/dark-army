@@ -150,7 +150,7 @@ struct PhoneResultsPage: View {
                     thing: "The results", state: fetch,
                     empty: LookEmptyPage(symbol: "chart.bar", title: "No results yet",
                                          detail: "Finished work shows here."),
-                    retry: { Task { await load() } }) { facts in
+                    retry: { fetch.retrying(); Task { await load() } }) { facts in
                         page(facts)
                     }
             }
@@ -163,10 +163,7 @@ struct PhoneResultsPage: View {
         .toolbar(.hidden, for: .navigationBar)
         .decryptSurface("PhoneResultsPage")
         .navigationDestination(isPresented: $figures) {
-            ScrollView {
-                if let report { OutcomeSummaryView(report: report).padding(Look.Size.edge) }
-            }
-            .background(Look.canvas)
+            if let report { PhoneFiguresPage(report: report, name: name) }
         }
         .task { await load() }
         .refreshable { PhoneAnalytics.shared.pulled(); await load() }
@@ -185,8 +182,8 @@ struct PhoneResultsPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let fraction = words.fraction {
-                    LookProgressBar(value: fraction,
-                                    spoken: "\(facts.accepted) of \(facts.submitted)")
+                    let share = "\(facts.accepted) of \(facts.submitted)"
+                    LookProgressBar(value: fraction, spoken: share)
                 }
                 if !words.again.isEmpty {
                     Text(words.again)
@@ -222,6 +219,25 @@ struct PhoneResultsPage: View {
         fetch.take(summary.map {
             ResultsFacts(accepted: $0.accepted, submitted: $0.submitted,
                          reworked: $0.reworked)
-        }, isEmpty: { _ in false })
+        }, reason: summary != nil || fresh == nil ? "" : "Your Mac could not read the results.",
+           isEmpty: { _ in false })
+    }
+}
+
+/// *All figures*: the outcome summary as it always was, under the page's bar.
+struct PhoneFiguresPage: View {
+    let report: OutcomeReport
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            OutcomeSummaryView(report: report).padding(Look.Size.edge)
+        }
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "All figures",
+                                    detail: name) },
+                  bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
     }
 }

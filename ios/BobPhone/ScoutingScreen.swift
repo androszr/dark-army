@@ -14,11 +14,15 @@ final class BorrowModel: ObservableObject {
     @Published var sending = false
     @Published var planned = 0
     @Published var refusal = ""
+    @Published var refusalTitle = BorrowModel.notPlanned
     /// The cards the last confirmed press made.
     @Published var plannedCards: [String] = []
     let handed: Bool
 
     static let scope = "scouting:plan"
+    static let notPlanned = "Not planned"
+    static let notDeleted = "Not deleted"
+    static let notConfirmed = "Not confirmed yet"
     /// The reads after a press before the Mac's answer is taken as it is.
     static let confirmReads = 6
 
@@ -46,6 +50,7 @@ final class BorrowModel: ObservableObject {
     func confirm(_ keys: [String], client: PhoneClient) async {
         sending = true
         refusal = ""
+        refusalTitle = Self.notPlanned
         planned = 0
         var seen = 0
         for read in 0..<Self.confirmReads {
@@ -67,7 +72,10 @@ final class BorrowModel: ObservableObject {
         }
         sending = false
         planned = seen
-        if seen == 0 { refusal = "Your Mac has not said the ideas are planned yet." }
+        if seen == 0 {
+            refusalTitle = Self.notConfirmed
+            refusal = "Your Mac has not said the ideas are planned yet."
+        }
     }
 }
 
@@ -92,7 +100,7 @@ struct ScoutingScreen: View {
                     thing: "The ideas", state: model.fetch,
                     empty: LookEmptyPage(symbol: "lightbulb", title: "No articles yet",
                                          detail: "Paste a link below to read its ideas."),
-                    retry: { Task { await model.load(client) } }) { list in
+                    retry: { model.fetch.retrying(); Task { await model.load(client) } }) { list in
                         articles(list)
                     }
             }
@@ -189,8 +197,9 @@ struct ScoutingScreen: View {
     }
 }
 
-/// One article's ideas, with the bar that plans the ticked ones. Both writes
-/// are sent now or not at all, and never replayed.
+/// One article's ideas, with the bar that plans the ticked ones. The plan
+/// press is held with Undo, then queued once and never replayed after a send;
+/// delete is sent at once.
 struct BorrowArticleView: View {
     @ObservedObject var client: PhoneClient
     @ObservedObject var model: BorrowModel
@@ -199,6 +208,7 @@ struct BorrowArticleView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var sheets: PhoneSheetRouter
+    @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject private var presses = LookPresses.shared
     @State private var selection: Set<String>
     @State private var expanded: Set<String> = []
@@ -227,7 +237,13 @@ struct BorrowArticleView: View {
             .split(separator: ",").map(String.init)
     }
 
-    private var pressId: String { "borrow:plan:" + keys.joined(separator: ",") }
+    private var pressPrefix: String { "borrow:plan:\(sourceId):" }
+
+    /// This article's held plan press. Found by its article, so a tick
+    /// changed during the five seconds never hides its Undo.
+    private var heldPlan: LookPresses.Press? {
+        presses.current.flatMap { $0.id.hasPrefix(pressPrefix) ? $0 : nil }
+    }
 
     var body: some View {
         ScrollView {
@@ -263,21 +279,19 @@ struct BorrowArticleView: View {
         .toolbar(.hidden, for: .navigationBar)
         .decryptSurface("BorrowArticleView")
         .lookAsk($ask)
+        // A tick on an idea that is no longer open goes: the Mac refuses the
+        // whole press when one is.
+        .onChange(of: model.list.openKeys) { _, open in
+            selection = ScoutingRules.pruned(selection, open: Set(open))
+        }
         .refreshable {
             PhoneAnalytics.shared.pulled()
-            await reload()
+            await model.load(client)
         }
         .onDisappear {
             model.planned = 0
             model.refusal = ""
         }
-    }
-
-    /// A tick on an idea that is no longer open goes: the Mac refuses the
-    /// whole press when one is.
-    private func reload() async {
-        await model.load(client)
-        selection = ScoutingRules.pruned(selection, open: Set(model.list.openKeys))
     }
 
     private var menu: [LookVerb] {
@@ -307,8 +321,13 @@ struct BorrowArticleView: View {
             Task { @MainActor in
                 let result = await client.post(action: PhoneActions.scoutingDelete,
                                                fields: ["keys": chosen.joined(separator: ",")])
-                if result.ok { selection = [] } else { model.refusal = result.detail }
-                await reload()
+                if result.ok {
+                    selection = []
+                } else {
+                    model.refusalTitle = BorrowModel.notDeleted
+                    model.refusal = result.detail
+                }
+                await model.load(client)
             }
         })
     }
@@ -407,20 +426,21 @@ struct BorrowArticleView: View {
 
     @ViewBuilder
     private var bar: some View {
-        if let press = HeldPress.current(pressId), !selection.isEmpty {
-            let id = pressId
+        if let press = heldPlan {
+            let id = press.id
             LookActionBar(state: .holding(words: "Planning", since: press.since) {
                 HeldPress.undo(id, action: "plan_ideas")
             })
         } else if model.sending {
             LookActionBar(state: .waiting(words: "Planning…"))
         } else if !model.refusal.isEmpty {
-            LookActionBar(state: .refused(words: "Not planned", detail: model.refusal,
+            LookActionBar(state: .refused(words: model.refusalTitle, detail: model.refusal,
                                           verb: LookVerb(id: "close", title: "Close",
                                                          role: .plain) { model.refusal = "" }))
         } else if model.planned > 0 {
             LookActionBar(state: .waiting(
                 words: BorrowRules.onBoard(model.planned),
+                symbol: "checkmark.circle.fill",
                 verb: LookVerb(id: "show", title: "Show", role: .main) { show() }))
         } else if !selection.isEmpty {
             let count = selection.count
@@ -454,7 +474,10 @@ struct BorrowArticleView: View {
         if cards.count == 1 {
             openCard(cards[0])
         } else {
-            PhoneRouter.shared.go(.board)
+            let projects = Set(client.snapshot.board.cards
+                .filter { cards.contains($0.id) }.map(\.project))
+            if projects.count == 1, let project = projects.first { choice.name = project }
+            BoardStage.open("prep")
         }
     }
 
@@ -463,7 +486,9 @@ struct BorrowArticleView: View {
     private func plan() {
         let chosen = keys
         guard ScoutingRules.createEnabled(count: chosen.count) else { return }
-        let client = client, model = model, id = pressId
+        let client = client, model = model
+        let id = pressPrefix + chosen.sorted().joined(separator: ",")
+        model.refusalTitle = BorrowModel.notPlanned
         model.refusal = ""
         model.planned = 0
         Task {

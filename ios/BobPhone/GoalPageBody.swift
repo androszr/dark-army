@@ -10,8 +10,10 @@ import SwiftUI
 struct GoalPageBody: View {
     @ObservedObject var client: PhoneClient
     let goalId: String
-    /// Opens a card.
-    let open: (String) -> Void
+    /// Opens a card; false where the board does not list it.
+    let open: (String) -> Bool
+    /// Stepped by the host on a pull or after its own press: read again now.
+    let pulls: Int
     /// Told each page read, for the bar of the goal's own page.
     var onPage: (AutopilotPage) -> Void
 
@@ -21,22 +23,56 @@ struct GoalPageBody: View {
     @State private var ask: LookAsk?
     @State private var fixWorking = false
     @State private var fixWords = ""
+    /// The pressed row whose card the board does not list, "" for none.
+    @State private var missed = ""
+    /// The screen reader goes to the words, so they are heard.
+    @AccessibilityFocusState private var missedFocus: Bool
     @State private var reloads = 0
     private let handed: Bool
 
     static let nextLimit = 4
+    static let missingCard = "That card is not on the board right now."
 
+    /// `row` names the pressed row, so the words land where the press was.
+    private func openCard(_ id: String, from row: String) {
+        guard !open(id) else {
+            missed = ""
+            return
+        }
+        missed = row
+        missedFocus = false
+        // After the note is in the tree.
+        Task { @MainActor in missedFocus = true }
+    }
+
+    /// Drawn in the pressed row's own place, on screen however long the page.
+    @ViewBuilder
+    private func missedNote(_ row: String) -> some View {
+        if missed == row {
+            Text(Self.missingCard)
+                .lookFont(.body)
+                .foregroundStyle(Look.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityFocused($missedFocus)
+        }
+    }
+
+    /// `page` is drawn as given and never read; `kept` is the copy read for
+    /// the list, drawn at once and then read again.
     init(client: PhoneClient, goalId: String, page: AutopilotPage? = nil,
-         open: @escaping (String) -> Void,
+         kept: AutopilotPage? = nil, pulls: Int = 0, open: @escaping (String) -> Bool,
          onPage: @escaping (AutopilotPage) -> Void = { _ in }) {
         self.client = client
         self.goalId = goalId
         self.open = open
+        self.pulls = pulls
         self.onPage = onPage
         handed = page != nil
-        _fetch = State(initialValue: page.map { Fetched(state: .shown($0, old: nil)) }
+        let first = page ?? kept
+        _fetch = State(initialValue: first.map { Fetched(state: .shown($0, old: nil)) }
                        ?? Fetched())
-        _pageGoal = State(initialValue: page == nil ? "" : goalId)
+        _pageGoal = State(initialValue: first == nil ? "" : goalId)
     }
 
     var body: some View {
@@ -45,13 +81,13 @@ struct GoalPageBody: View {
                 thing: "The goal", state: pageGoal == goalId || handed ? fetch : Fetched(),
                 empty: LookEmptyPage(symbol: "flag", title: "Nothing here yet",
                                      detail: "The goal has no page yet."),
-                retry: { reloads += 1 }) { page in
+                retry: { fetch.retrying(); reloads += 1 }) { page in
                     content(page.detail)
                 }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .lookAsk($ask)
-        .task(id: "\(goalId)-\(reloads)") { await keepReading(goalId) }
+        .task(id: "\(goalId)-\(reloads)-\(pulls)") { await keepReading(goalId) }
     }
 
     private func keepReading(_ goal: String) async {
@@ -60,12 +96,16 @@ struct GoalPageBody: View {
             fetch.reset()
             pageGoal = goal
             fixWords = ""
+            missed = ""
         }
         while !Task.isCancelled {
             let reply = await client.autopilotPage(goal: goal)
             guard !Task.isCancelled else { return }
             let good = reply?.available == true
-            fetch.take(good ? reply : nil, reason: good ? "" : (reply?.reason ?? ""),
+            let why = reply.map {
+                $0.reason.isEmpty ? "Your Mac could not read the goal." : $0.reason
+            }
+            fetch.take(good ? reply : nil, reason: good ? "" : (why ?? ""),
                        isEmpty: { _ in false })
             if let reply, good { onPage(reply) }
             try? await Task.sleep(nanoseconds: GoalMap.pollSeconds * 1_000_000_000)
@@ -125,9 +165,10 @@ struct GoalPageBody: View {
             LookCard(needsYou: true) {
                 VStack(spacing: 0) {
                     ForEach(detail.needsYou) { item in
+                        missedNote("needs:\(item.id)")
                         LookRow(symbol: "hand.raised.fill", title: item.words,
                                 detail: item.cardId.isEmpty ? "" : item.buttonTitle,
-                                opens: item.cardId.isEmpty ? nil : { open(item.cardId) },
+                                opens: item.cardId.isEmpty ? nil : { openCard(item.cardId, from: "needs:\(item.id)") },
                                 tone: .needsYou)
                     }
                 }
@@ -181,8 +222,9 @@ struct GoalPageBody: View {
                     let sub = stop.mark == .done && !stop.recap.isEmpty ? stop.recap
                         : [stop.words, stop.mark == .now ? stop.figures : ""]
                             .filter { !$0.isEmpty }.joined(separator: " · ")
+                    missedNote("step:\(stop.id)")
                     LookRow(symbol: Self.symbol(stop.mark), title: stop.title, detail: sub,
-                            opens: stop.cardId.isEmpty ? nil : { open(stop.cardId) },
+                            opens: stop.cardId.isEmpty ? nil : { openCard(stop.cardId, from: "step:\(stop.id)") },
                             tone: stop.mark == .held ? .warning
                                 : (stop.mark == .ahead ? .plain : .good))
                 }
@@ -224,7 +266,10 @@ struct GoalPageBody: View {
                                     .foregroundStyle(Look.warning)
                             }
                             if !item.cardId.isEmpty {
-                                DecryptButton("Open card") { open(item.cardId) }
+                                missedNote("trouble:\(item.id)")
+                                DecryptButton("Open card") {
+                                    openCard(item.cardId, from: "trouble:\(item.id)")
+                                }
                                     .buttonStyle(.look(.plain, .small))
                             }
                         }

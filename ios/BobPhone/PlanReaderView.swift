@@ -214,7 +214,7 @@ struct PlanReaderView: View {
             thing: "The plan", state: fetch,
             empty: LookEmptyPage(symbol: "doc.text", title: "An empty plan",
                                  detail: "There is nothing written in it."),
-            retry: { Task { await load() } }) { plan in
+            retry: { fetch.retrying(); Task { await load() } }) { plan in
                 LookProse(plan.body)
             }
     }

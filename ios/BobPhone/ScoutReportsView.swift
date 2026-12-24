@@ -34,7 +34,7 @@ struct ScoutReportsView: View {
                     thing: "The reports", state: fetch,
                     empty: LookEmptyPage(symbol: "binoculars", title: "No reports yet",
                                          detail: "What a scout finds shows here."),
-                    retry: { Task { await load() } }) { index in
+                    retry: { fetch.retrying(); Task { await load() } }) { index in
                         list(index)
                     }
             }
@@ -119,8 +119,7 @@ struct ScoutReportCard: View {
             LookCard {
                 AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize,
                               spacing: Look.Size.gap) {
-                    Image(systemName: amber ? "questionmark.circle.fill"
-                                            : "checkmark.circle.fill")
+                    Image(systemName: "binoculars.fill")
                         .lookFont(.lead)
                         .foregroundStyle(amber ? Look.warning : Look.accent)
                         .accessibilityHidden(true)

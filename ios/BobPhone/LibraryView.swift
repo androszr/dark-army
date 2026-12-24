@@ -11,6 +11,8 @@ struct LibraryView: View {
     @ObservedObject var client: PhoneClient
     /// Only this project's, named under the title.
     let project: String
+    /// That project's folder, "" with no project.
+    let root: String
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var router = PhoneRouter.shared
     @State private var part: String
@@ -19,9 +21,10 @@ struct LibraryView: View {
     private let reports: Fetched<ScoutReportIndex>?
 
     init(client: PhoneClient, part: Part = .plans, project: String = "",
-         plans: Fetched<PlanIndex>? = nil, reports: Fetched<ScoutReportIndex>? = nil) {
+         root: String = "", plans: Fetched<PlanIndex>? = nil, reports: Fetched<ScoutReportIndex>? = nil) {
         self.client = client
         self.project = project
+        self.root = root
         self.plans = plans
         self.reports = reports
         _part = State(initialValue: part.rawValue)
@@ -59,9 +62,10 @@ struct LibraryView: View {
                     .padding(.horizontal, Look.Size.edge)
             }
             switch shown {
-            case .plans: PlansView(client: client, project: project, fetched: plans)
+            case .plans:
+                PlansView(client: client, project: project, root: root, fetched: plans)
             case .reports: ScoutReportsView(client: client, project: project, fetched: reports)
-            case .notes: LibraryNotesView(client: client, project: project)
+            case .notes: LibraryNotesView(client: client, project: project, root: root)
             }
         }
         .accessibilityElement(children: .contain)
@@ -82,8 +86,10 @@ struct LibraryView: View {
         .onChange(of: router.libraryAsk) { _, _ in takeAsked() }
     }
 
-    /// A link that named a part.
+    /// A link that named a part. It means the Menu's Library, never one
+    /// opened from a project's page.
     private func takeAsked() {
+        guard project.isEmpty else { return }
         if let asked = router.takeLibraryPart() { part = asked }
     }
 
@@ -109,13 +115,16 @@ struct LibraryView: View {
 struct LibraryNotesView: View {
     @ObservedObject var client: PhoneClient
     let project: String
+    let root: String
     @EnvironmentObject private var choice: PhoneProjectChoice
     @State private var opened: String?
 
     private var rows: [EnrolledProject] {
         let chosen = choice.active(board: client.snapshot.board)
+        // One project's notes are matched by folder: the two lists may word
+        // a name differently.
         let all = client.snapshot.enrollment.enrolled.filter {
-            project.isEmpty || Self.name($0) == project
+            project.isEmpty || (root.isEmpty ? Self.name($0) == project : $0.root == root)
         }
         return all.filter { Self.name($0) == chosen } + all.filter { Self.name($0) != chosen }
     }

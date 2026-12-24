@@ -40,6 +40,15 @@ final class LibraryPicturesTests: XCTestCase {
             default: break
             }
         }
+        // The two goals the pictures name, as cards, so their bars and faces
+        // draw; and a Mac that offers to rebuild itself.
+        for (id, column) in [("demo-goal", "in_progress"), ("demo-goal-2", "backlog")] {
+            snapshot.board.cards.append(try decode(BoardCard.self, [
+                "id": id, "kind": "goal", "column_name": column,
+                "title": "Make the forecast work offline", "project": "pocket-weather",
+                "link_state": column == "in_progress" ? "live" : ""]))
+        }
+        snapshot.rebuild = try decode(RebuildSection.self, ["available": true])
         change(&snapshot)
         client.snapshot = snapshot
         client.status = .live
@@ -277,7 +286,9 @@ final class LibraryPicturesTests: XCTestCase {
             ("results-none", "", wrap(PhoneResultsPage(
                 client: client, root: Self.weather, name: "pocket-weather",
                 facts: .init(accepted: 0, submitted: 225, reworked: 5)))),
-            ("goals", "", wrap(AutopilotView(client: client, list: goalList))),
+            ("goals", "", wrap(AutopilotView(
+                client: client, list: goalList,
+                pages: ["demo-goal": try goalPage("running")]))),
             ("goal", "", wrap(AutopilotGoalView(
                 client: client, goalId: "demo-goal", row: goalRow,
                 page: try goalPage("running"), handed: true))),
@@ -286,7 +297,8 @@ final class LibraryPicturesTests: XCTestCase {
                 page: try goalPage("paused"), handed: true))),
             ("goal-failed", "", wrap(AutopilotGoalView(
                 client: client, goalId: "demo-goal", row: goalRow))),
-            ("not-yet", "", wrap(FetchedNotYet(title: "Goals", client: client))),
+            ("not-yet", "", wrap(FetchedNotYet(title: "Goals", page: "Goals",
+                                             client: client))),
         ]
     }
 

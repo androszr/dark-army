@@ -14,6 +14,7 @@ struct ScoutReportReaderView: View {
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sheets: PhoneSheetRouter
+    @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject private var presses = LookPresses.shared
     @State private var fetch: Fetched<ScoutReportBody>
     /// Why a press was not taken, in the Mac's words.
@@ -62,7 +63,7 @@ struct ScoutReportReaderView: View {
                     thing: "The report", state: fetch,
                     empty: LookEmptyPage(symbol: "doc.text", title: "An empty report",
                                          detail: "There is nothing written in it."),
-                    retry: { Task { await load(force: true) } }) { report in
+                    retry: { fetch.retrying(); Task { await load(force: true) } }) { report in
                         answer(report)
                     }
                 Text(report.map { $0.path.isEmpty ? row.path : $0.path } ?? row.path)
@@ -83,6 +84,7 @@ struct ScoutReportReaderView: View {
             if let report { ReportTextView(report: report) }
         }
         .task { await load() }
+        .onChange(of: refusedFollowUp) { _, line in followUpRefused(line) }
         .onChange(of: client.queueNote(for: card?.id ?? ""), initial: true) { _, queued in
             noteArrived(queued)
         }
@@ -199,7 +201,8 @@ struct ScoutReportReaderView: View {
             }
             return .waiting(words: "It is on the board",
                             verb: LookVerb(id: "show", title: "Show", role: .main) {
-                                PhoneRouter.shared.go(.board)
+                                if !row.project.isEmpty { choice.name = row.project }
+                                BoardStage.open("prep")
                             })
         }
         if canPromote {
@@ -223,6 +226,20 @@ struct ScoutReportReaderView: View {
         refused = queued.text
         promoted = false
         client.readQueueNote(for: id)
+    }
+
+    private var refusedFollowUp: String? {
+        filed.sorted().first { client.queueNote(for: tokens[$0] ?? "") != nil }
+    }
+
+    /// The Mac did not make a follow-up's card: its words, and the line is
+    /// offered again (the same token, so a retry is the same create).
+    private func followUpRefused(_ line: String?) {
+        guard let line, let token = tokens[line],
+              let queued = client.queueNote(for: token) else { return }
+        refused = queued.text
+        filed.remove(line)
+        client.readQueueNote(for: token)
     }
 
     /// `board_promote` on the live card, held with Undo.

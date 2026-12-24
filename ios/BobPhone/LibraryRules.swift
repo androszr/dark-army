@@ -33,13 +33,56 @@ enum LibraryRules {
         board.cards.filter { $0.kind == "goal" && $0.column == "in_progress" }
     }
 
-    /// The listed plans whose card waits, in the board's order, each once.
-    static func waitingRows(_ rows: [PlanRow], board: Board) -> [PlanRow] {
+    /// The plans whose card waits, in the board's order, each once. Where the
+    /// Mac cut the list (`truncated`) a waiting plan it left out is built from
+    /// its card, so it never vanishes; on a whole list, a card without a row
+    /// has a plan the Mac does not serve.
+    static func waitingRows(_ rows: [PlanRow], board: Board,
+                            truncated: Bool = false) -> [PlanRow] {
         var byCard: [String: PlanRow] = [:]
-        for row in rows where !row.cardId.isEmpty && byCard[row.cardId] == nil {
-            byCard[row.cardId] = row
+        var byPath: [String: PlanRow] = [:]
+        for row in rows {
+            if !row.cardId.isEmpty && byCard[row.cardId] == nil { byCard[row.cardId] = row }
+            byPath[row.path] = row
         }
-        return waiting(in: board).compactMap { byCard[$0.id] }
+        var seen = Set<String>()
+        return waiting(in: board).compactMap { card -> PlanRow? in
+            // A plan two cards share is listed under one of them: the entry
+            // is the waiting card's, so its buttons act on that card.
+            var shared = byPath[planFile(card)]
+            shared?.cardId = card.id
+            shared?.cardTitle = card.title
+            shared?.cardColumn = card.column
+            let row = byCard[card.id] ?? shared ?? (truncated ? cardRow(card) : nil)
+            guard let row, seen.insert(row.path).inserted else { return nil }
+            return row
+        }
+    }
+
+    /// The card's plan as the Mac reads it: an absolute path.
+    static func planFile(_ card: BoardCard) -> String {
+        card.planPath.hasPrefix("/") || card.root.isEmpty
+            ? card.planPath : card.root + "/" + card.planPath
+    }
+
+    static func cardRow(_ card: BoardCard) -> PlanRow {
+        var row = PlanRow()
+        row.path = planFile(card)
+        row.name = (row.path as NSString).lastPathComponent
+        row.root = card.root
+        row.project = card.project
+        row.day = fileDay(row.name)
+        row.title = card.title
+        row.cardId = card.id
+        row.cardTitle = card.title
+        row.cardColumn = card.column
+        return row
+    }
+
+    /// `2026-12-22` off the front of a plan's file name, else "".
+    static func fileDay(_ name: String) -> String {
+        name.range(of: #"^\d{4}-\d{2}-\d{2}"#, options: .regularExpression)
+            .map { String(name[$0]) } ?? ""
     }
 
     struct Group: Equatable {
@@ -165,4 +208,14 @@ enum LibraryRules {
         }
         return paragraph.joined(separator: " ")
     }
+}
+
+/// The plan a person pressed. The reader keeps this row: one worked out again
+/// from the path would follow the list, and after Approve could name another
+/// card on the same plan.
+struct OpenedPlan: Hashable {
+    let row: PlanRow
+
+    static func == (a: OpenedPlan, b: OpenedPlan) -> Bool { a.row.path == b.row.path }
+    func hash(into hasher: inout Hasher) { hasher.combine(row.path) }
 }

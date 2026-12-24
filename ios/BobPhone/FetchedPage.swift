@@ -60,6 +60,11 @@ struct Fetched<Value: Equatable>: Equatable {
         return nil
     }
 
+    /// *Try again* on a failed page: it reads as loading until the reply.
+    mutating func retrying() {
+        if case .failed = state { state = .loading; reason = "" }
+    }
+
     /// The last copy draws at once; no line until a read has failed.
     mutating func hold(_ held: Value?, isEmpty: (Value) -> Bool) {
         guard let held, value == nil, !isEmpty(held) else { return }
@@ -108,7 +113,7 @@ struct FetchedPage<Value: Equatable, Content: View>: View {
             .accessibilityLabel("Loading")
         case .failed(let reason):
             LookEmptyPage(symbol: "wifi.slash", title: FetchedRule.failedTitle(thing),
-                          detail: reason, verb: tryAgain)
+                          detail: reason, verb: tryAgain(.main))
                 .frame(minHeight: 280)
         case .empty:
             empty.frame(minHeight: 280)
@@ -120,7 +125,7 @@ struct FetchedPage<Value: Equatable, Content: View>: View {
                             .lookFont(.detail)
                             .foregroundStyle(Look.warning)
                             .fixedSize(horizontal: false, vertical: true)
-                        LookVerbButton(verb: tryAgain, size: .small)
+                        LookVerbButton(verb: tryAgain(.plain), size: .small)
                     }
                 }
                 content(value)
@@ -128,11 +133,11 @@ struct FetchedPage<Value: Equatable, Content: View>: View {
         }
     }
 
-    private var tryAgain: LookVerb {
+    private func tryAgain(_ role: LookButtonStyle.Role) -> LookVerb {
         let why = fetched.reason
         let retry = retry
         return LookVerb(id: "retry", title: "Try again", symbol: "arrow.clockwise",
-                        role: .plain) {
+                        role: role) {
             PhoneAnalytics.shared.retryPressed(refusal: why)
             retry()
         }
@@ -142,7 +147,10 @@ struct FetchedPage<Value: Equatable, Content: View>: View {
 /// Against a Mac that does not serve a page.
 struct FetchedNotYet: View {
     let title: String
+    /// The page's own name, in its bar.
+    let page: String
     @ObservedObject var client: PhoneClient
+    @Environment(\.dismiss) private var dismiss
 
     private var offered: Bool {
         RebuildRules.offered(section: client.snapshot.rebuild,
@@ -161,6 +169,11 @@ struct FetchedNotYet: View {
                     PhoneRouter.shared.open(url)
                 }
             } : nil)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Look.canvas)
+            .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: page) },
+                      bottom: { EmptyView() })
+            .toolbar(.hidden, for: .navigationBar)
     }
 }
 

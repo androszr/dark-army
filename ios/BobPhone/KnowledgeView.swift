@@ -29,7 +29,7 @@ struct KnowledgeView: View {
                     thing: "The notes", state: fetch,
                     empty: LookEmptyPage(symbol: "note.text", title: "No notes yet",
                                          detail: "What your agents learn shows here."),
-                    retry: { Task { await load() } }) { report in
+                    retry: { fetch.retrying(); Task { await load() } }) { report in
                         ForEach(report.entries) { entry in note(entry) }
                         if report.truncated {
                             Text(report.truncatedLine)

@@ -138,8 +138,12 @@ final class PhoneRouter: ObservableObject {
         // After `go`, which clears it.
         pendingSection = spot?.menu == true
             ? MenuSection(rawValue: spot?.section ?? "") : nil
-        if let part = spot?.part, !part.isEmpty {
-            libraryPart = part
+        // `plans` names the Library's first part, so one already open on
+        // another moves back to it.
+        var named = spot?.part ?? ""
+        if named.isEmpty, spot?.section == "plans" { named = "plans" }
+        if !named.isEmpty {
+            libraryPart = named
             libraryAsk += 1
         } else {
             libraryPart = ""
