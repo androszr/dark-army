@@ -442,7 +442,7 @@ after a confirmed press per project.
   the folder is not from starter-pack. The update skill,
   `.claude/skills/security-audit-update/`, is Dark Army-only and absent from
   the template: the template inside Dark Army's checkout is the master, so
-  a project running it would change only a copy the next resync overwrites.
+  a project running it would change only its own copy, never the pack.
   Pinned by `test_security_audit_skill.py`, `test_security_audit_upstream.py`,
   `test_agent_pack_render.py`, `test_agent_pack_gitignore.py` and
   `test_third_party_notices.py`.

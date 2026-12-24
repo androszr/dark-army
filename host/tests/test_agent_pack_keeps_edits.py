@@ -495,6 +495,31 @@ def test_a_pass_that_raises_saves_what_it_wrote(project, monkeypatch):
     assert row["digests_sync_at"] == before
 
 
+def test_a_context_file_whose_write_raised_still_updates_next_time(
+        project, monkeypatch):
+    """The record is of what was written: one made before a write that failed
+    would freeze an untouched docs/context.md as the project's own."""
+    root, folder = project
+    _install(folder)
+    before = (root / CONTEXT).read_bytes()
+
+    _newer(monkeypatch, CONTEXT)
+    real = pack_install._write_one
+
+    def boom(at, key, data, mode):
+        if key == CONTEXT:
+            raise OSError("disk full")
+        return real(at, key, data, mode)
+
+    monkeypatch.setattr(pack_install, "_write_one", boom)
+    pack_install.resync_all()
+    assert _row(folder)["last_result"] == "resync failed"
+    assert (root / CONTEXT).read_bytes() == before
+    monkeypatch.setattr(pack_install, "_write_one", real)
+    pack_install.resync_all()
+    assert NEWER.strip() in (root / CONTEXT).read_bytes()
+
+
 def test_a_raising_install_saves_what_it_wrote(project, monkeypatch):
     root, folder = project
     _install(folder)
