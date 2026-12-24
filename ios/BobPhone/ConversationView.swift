@@ -666,7 +666,8 @@ struct ChatThumbnail: View {
         }
         guard let preview, !Task.isCancelled else { return }
         guard preview.available else { refusal = preview.reason; return }
-        picture = await Task.detached(priority: .utility) {
+        // A person is waiting for it, and the phone's saves fill the utility lane.
+        picture = await Task.detached(priority: .userInitiated) {
             ChatThumbnail.small(preview)
         }.value
     }
