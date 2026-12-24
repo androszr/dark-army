@@ -650,6 +650,39 @@ def test_a_resync_adds_the_guard_rows_once_and_keeps_the_projects_deny(
     assert "Read(**/.dark-army/key)" in pack_ledger.entry(folder)["settings_deny_owned"]
 
 
+def test_a_resync_takes_out_the_dropped_reader_rows_and_keeps_the_projects_own(
+        tmp_path, monkeypatch):
+    """A project synced by an older build records the dropped rows as owned,
+    so the next sync removes them; a row the project added stays."""
+    import json
+    root = tmp_path / "proj"
+    root.mkdir()
+    monkeypatch.setattr("dark_army_daemon.paths.AGENT_PACK_PATH",
+                        tmp_path / "agent-pack.json")
+    folder = _admit(monkeypatch, root)
+    ok, detail, owned = pack_install.install_pack(
+        folder, "ios", "xx", "sample-app")
+    assert ok, detail
+
+    dropped = ["Bash(grep:*)", "Bash(awk:*)", "Bash(plutil:*)"]
+    path = root / ".claude" / "settings.json"
+    settings = json.loads(path.read_text())
+    settings["permissions"]["allow"] += dropped + ["Bash(mine:*)"]
+    path.write_text(json.dumps(settings))
+    pack_ledger.update(folder, settings_allow_owned=owned + dropped)
+
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "ios", "xx", "sample-app")
+    assert ok, detail
+    allow = json.loads(path.read_text())["permissions"]["allow"]
+    recorded = pack_ledger.entry(folder)["settings_allow_owned"]
+    for row in dropped:
+        assert row not in allow
+        assert row not in recorded
+    assert allow.count("Bash(mine:*)") == 1
+    assert allow.count("Bash(plutil -extract aps-environment raw -o - -)") == 1
+
+
 def test_detect_app_reads_the_xcodeproj_name(tmp_path):
     (tmp_path / "ios" / "Ledgerly.xcodeproj").mkdir(parents=True)
     assert pack_install.detect_app(str(tmp_path)) == "Ledgerly"
