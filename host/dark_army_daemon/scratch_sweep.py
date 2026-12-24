@@ -1,7 +1,9 @@
 """Clearing the scratch folders agents leave behind in the temporary area.
 
 Every Claude Code session gets a scratch folder under
-``/private/tmp/claude-<uid>/``, and agents fill it with build copies — Xcode
+``<temp>/claude-<uid>/``, where ``<temp>`` is ``/private/tmp`` unless the
+person moved it with Claude Code's ``CLAUDE_CODE_TMPDIR`` (`claude_temp_dir`),
+and agents fill it with build copies — Xcode
 DerivedData, copies of the panel, probe trees — at 0.7–1.5 GB apiece. Nothing
 cleared them when the session ended: on 5 Dec 2026 there were about 13 GB
 under the per-project layout, 3.5 GB under the newer ``s/<number>`` layout and
@@ -41,6 +43,7 @@ import fnmatch
 import json
 import logging
 import os
+import pwd
 import re
 import shutil
 import stat as stat_mod
@@ -93,18 +96,60 @@ _READ_CHUNK = 1024 * 1024
 
 @dataclass(frozen=True)
 class Roots:
-    """Where the two shapes live: ``claude`` is ``/private/tmp/claude-<uid>``,
-    ``tmp`` the shared temporary folder the loose glob is matched in."""
+    """Where the two shapes live: ``claude`` is ``<temp>/claude-<uid>``
+    (`claude_temp_dir`), ``tmp`` the shared temporary folder the loose glob
+    is matched in."""
     claude: Path
     tmp: Path
 
 
+#: Where Claude Code keeps its temporary folders unless the person moved them.
+DEFAULT_TEMP_DIR = "/private/tmp"
+#: Claude Code's own setting that moves them: it then puts ``claude-<uid>/``
+#: (and ``cc-socks/``) inside this folder instead, in the same layout.
+TEMP_DIR_ENV = "CLAUDE_CODE_TMPDIR"
+
+
+def _user_settings_path() -> Path:
+    """`~/.claude/settings.json` of the real account, whatever ``$HOME`` says."""
+    return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".claude" / "settings.json"
+
+
+def claude_temp_dir(environ: Optional[dict] = None,
+                    settings_path: Optional[Path] = None) -> Path:
+    """The folder Claude Code puts ``claude-<uid>/`` in, resolved.
+
+    ``CLAUDE_CODE_TMPDIR`` from this process's environment first, then from
+    the ``env`` block of the person's ``~/.claude/settings.json`` — the app
+    is started by launchd and rarely inherits a shell's variables, while
+    every Claude Code session reads that block — else ``/private/tmp``. A
+    value that is not an absolute path to an existing folder, or a settings
+    file that cannot be read, falls back to the default: the sweep then
+    looks where it always did, and deletes nothing it could not before."""
+    env = os.environ if environ is None else environ
+    value = env.get(TEMP_DIR_ENV) or ""
+    if not value:
+        try:
+            with open(settings_path or _user_settings_path(), "rb") as f:
+                data = json.loads(f.read(1024 * 1024))
+            block = data.get("env") if isinstance(data, dict) else None
+            raw = block.get(TEMP_DIR_ENV) if isinstance(block, dict) else None
+            value = raw if isinstance(raw, str) else ""
+        except (OSError, ValueError):
+            value = ""
+    if value and os.path.isabs(value) and os.path.isdir(value):
+        return Path(os.path.realpath(value))
+    return Path(DEFAULT_TEMP_DIR)
+
+
 def default_roots() -> Optional[Roots]:
     """The real roots, or None under pytest — mirroring `paths._home()`, so no
-    test that builds a daemon can reach the running fleet's scratch folders."""
+    test that builds a daemon can reach the running fleet's scratch folders.
+    Read once, at the daemon's start: moving the folder takes a restart."""
     if "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"):
         return None
-    return Roots(Path("/private/tmp/claude-%d" % os.getuid()), Path("/private/tmp"))
+    return Roots(claude_temp_dir() / ("claude-%d" % os.getuid()),
+                 Path(DEFAULT_TEMP_DIR))
 
 
 def _contains(folder: str, path: str) -> bool:

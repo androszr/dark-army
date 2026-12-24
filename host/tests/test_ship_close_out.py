@@ -831,7 +831,7 @@ def _lone_close_out(tmp_path, scratch, extra_env=None):
     home.mkdir(exist_ok=True)
     env = dict(os.environ, HOME=str(home), SCRATCH=str(scratch))
     for name in ("GROK_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID",
-                 "BOB_CLOSE_OUT_SHIM"):
+                 "BOB_CLOSE_OUT_SHIM", "CLAUDE_CODE_TMPDIR"):
         env.pop(name, None)
     env.update(extra_env or {})
     return subprocess.run(["bash", str(bin_dir / "close-out.sh")], env=env,
@@ -880,6 +880,34 @@ def test_close_out_leaves_a_build_folder_outside_the_scratch_root(tmp_path):
     done = _lone_close_out(tmp_path, scratch)
     assert done.returncode == 0
     assert done.stdout == LEFT_OPEN_LINE + "\n"
+    assert (scratch / "build" / "dd" / "Build" / "out.o").exists()
+
+
+def test_close_out_empties_the_build_folder_under_a_moved_temp_dir(tmp_path):
+    # CLAUDE_CODE_TMPDIR moves Claude Code's claude-<uid> folder; a scratch
+    # folder inside the moved one is emptied just the same.
+    moved = tmp_path / "moved-temp"
+    scratch = moved / ("claude-%d" % os.getuid()) / "s" / "1" / "scratchpad"
+    scratch.mkdir(parents=True)
+    _build_in(scratch)
+    done = _lone_close_out(tmp_path, scratch,
+                           {"CLAUDE_CODE_TMPDIR": str(moved)})
+    assert done.returncode == 0
+    assert done.stdout == LEFT_OPEN_LINE + "\n"
+    assert not (scratch / "build").exists()
+    assert (scratch / "notes.md").read_text() == "kept"
+
+
+def test_a_moved_temp_dir_does_not_widen_to_its_own_root(tmp_path):
+    # The scratch folder must sit inside claude-<uid>, not merely inside the
+    # moved folder.
+    moved = tmp_path / "moved-temp"
+    scratch = moved / "elsewhere"
+    scratch.mkdir(parents=True)
+    _build_in(scratch)
+    done = _lone_close_out(tmp_path, scratch,
+                           {"CLAUDE_CODE_TMPDIR": str(moved)})
+    assert done.returncode == 0
     assert (scratch / "build" / "dd" / "Build" / "out.o").exists()
 
 

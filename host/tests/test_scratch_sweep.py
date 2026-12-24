@@ -684,3 +684,44 @@ def test_a_failed_remove_is_deferred_on_the_end_path_too(roots, monkeypatch):
     s.run_pass(_no_live)
     assert len(tries) == 2
     assert folder.exists()
+
+
+# ── where the claude-<uid> folder lives ────────────────────────────────────
+# Claude Code's CLAUDE_CODE_TMPDIR moves it; the daemon learns that from its
+# own environment or from the env block of ~/.claude/settings.json.
+
+
+def test_the_temp_dir_defaults_to_private_tmp(tmp_path):
+    assert sw.claude_temp_dir({}, tmp_path / "absent.json") == Path("/private/tmp")
+
+
+def test_the_temp_dir_follows_the_environment_first(tmp_path):
+    moved, other = tmp_path / "moved", tmp_path / "other"
+    moved.mkdir()
+    other.mkdir()
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"env": {sw.TEMP_DIR_ENV: str(other)}}))
+    got = sw.claude_temp_dir({sw.TEMP_DIR_ENV: str(moved)}, settings)
+    assert got == Path(os.path.realpath(moved))
+
+
+def test_the_temp_dir_follows_the_settings_env_block(tmp_path):
+    moved = tmp_path / "moved"
+    moved.mkdir()
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"env": {sw.TEMP_DIR_ENV: str(moved)}}))
+    assert sw.claude_temp_dir({}, settings) == Path(os.path.realpath(moved))
+
+
+@pytest.mark.parametrize("value", ["relative/dir", "/no/such/folder/anywhere", 7, ""])
+def test_an_unusable_temp_dir_falls_back_to_the_default(tmp_path, value):
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"env": {sw.TEMP_DIR_ENV: value}}))
+    assert sw.claude_temp_dir({}, settings) == Path("/private/tmp")
+
+
+@pytest.mark.parametrize("body", ["{not json", "[1, 2]", '{"env": "x"}'])
+def test_an_unreadable_settings_file_falls_back_to_the_default(tmp_path, body):
+    settings = tmp_path / "settings.json"
+    settings.write_text(body)
+    assert sw.claude_temp_dir({}, settings) == Path("/private/tmp")

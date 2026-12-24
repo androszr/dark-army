@@ -12,7 +12,7 @@ The ladder, in order:
    one. A card's worktree lives at `<root>/.worktrees/card-<id8>/`, inside its
    checkout, so it resolves to the checkout's name with no special case.
 0b. **A scratchpad path mangling an enrolled root.** Claude Code puts a
-   session's scratchpad under `/tmp/claude-<uid>/<mangled-project-path>/<uuid>/`,
+   session's scratchpad under `<temp>/claude-<uid>/<mangled-project-path>/<uuid>/`,
    which says which repo it is for. Matched by re-mangling each enrolled root
    (`/` → `-`) and comparing, never by decoding the segment: `-` → `/` is
    ambiguous the moment a directory name contains a hyphen.
