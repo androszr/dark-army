@@ -1,14 +1,14 @@
 import SwiftUI
 
 /// **The Chief Agent's column** (`plans/2026-12-21-chief-column-dashboard-map.md`):
-/// the window's right side on every top view, in place of the Inbox / Agents /
+/// the window's right side, opened per place (`ChiefColumnState`), in place of the Inbox / Agents /
 /// Map / Chief tab strip. From the top: his face and mood, a one-line count of
 /// the team, the person's question queue, then his chat with
 /// its fixed question dock and the composer with hold-to-talk filling the rest.
 /// The queue is as tall as its questions, and one scroll under the counts
 /// moves it with the slot below (`plans/2026-12-22-queue-shares-one-scroll.md`).
 /// The column draws no Needs you list (`plans/2026-12-21-remove-chief-column-needs-you.md`):
-/// the top bar's waiting tally opens the top waiting entry instead.
+/// the toolbar's coral label lists what waits instead.
 ///
 /// The column only arranges what the panel hands it; every verb is the
 /// panel's own. **Each of his questions shows once, in his chat's dock**
@@ -31,6 +31,8 @@ enum ChiefColumnRules {
     /// low header (21 Dec 2026), the scene's own 96 × 28 shape.
     static let officeHeight: CGFloat = 48
     static let officeWidth: CGFloat = officeHeight * 96 / 28
+    /// The narrowest column that draws the office beside his whole name.
+    static let officeFrom: CGFloat = 380
 
     /// The header's second line: his mood in plain words — except while he
     /// asks, when the dock is the one place that says so (the counts' tally
@@ -156,7 +158,7 @@ private struct ChiefScrollLayout: Layout {
     }
 }
 
-struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
+struct ChiefColumn<Asks: View, Chat: View, Team: View>: View {
     @ObservedObject var client: DaemonClient
     /// Lead Agents' terminals are on screen (`ChiefPlacement.missionOnScreen`;
     /// the Chief tab may be the one showing).
@@ -166,10 +168,10 @@ struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
     let missionOpen: Bool
     let hasOwnQuestion: Bool
     let onOpenChief: () -> Void
-    @ViewBuilder let counts: () -> Counts
     @ViewBuilder let asks: () -> Asks
     @ViewBuilder let chat: () -> Chat
     @ViewBuilder let team: () -> Team
+    @Environment(\.fleetRailWidth) private var columnWidth
 
     @ObservedObject private var tabChoice = MissionTabChoice.shared
     @ObservedObject private var teamChoice = ChiefTeamChoice.shared
@@ -222,7 +224,7 @@ struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            counts()
+                .stalePicture(client.link)
             Divider()
             scrolled
         }
@@ -297,9 +299,12 @@ struct ChiefColumn<Counts: View, Asks: View, Chat: View, Team: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // His corner office, live, beside his name: what he is
                 // doing, drawn (`ChiefOffice.swift`).
-                ChiefOfficeView(mood: mood)
-                    .frame(width: ChiefColumnRules.officeWidth,
-                           height: ChiefColumnRules.officeHeight)
+                // In a narrow column his name wins over the drawing.
+                if columnWidth >= ChiefColumnRules.officeFrom {
+                    ChiefOfficeView(mood: mood)
+                        .frame(width: ChiefColumnRules.officeWidth,
+                               height: ChiefColumnRules.officeHeight)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.top, 10)

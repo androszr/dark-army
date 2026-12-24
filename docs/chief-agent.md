@@ -1024,12 +1024,11 @@ prompt keeps its name.
 
 ## Surfaces
 
-- **Mac rail.** The top tile (`ProjectRail.chiefTile`) is an icon in a box
-  (`ChiefAgent.railSymbol`, a briefcase), as Lead Agents' and Support Agents'
-  doors are, with the caption "chief agent". His portrait is for his rows.
-  - A press opens or finds him and shows his conversation in the terminals
-    view. A second press closes the view.
-  - His sessions count on his tile, not on Lead Agents'.
+- **Mac sidebar.** The first row under *Agents* (`WindowSidebar`) wears
+  `ChiefAgent.railSymbol`, a briefcase. His portrait is for his rows.
+  - A press, or ⇧⌘C, opens or finds him and shows his conversation in the
+    terminals view. A second press does nothing; Back leaves.
+  - His waiting and working show on his row, not on Lead Agents'.
   - Comm's strip shows only his tab while it is chosen, with no **+**
     (`ProjectRailRules.isChief`, `stripIds`).
 - **Mac team panel (21 Dec 2026).** While Lead Agents › Chief is in the middle

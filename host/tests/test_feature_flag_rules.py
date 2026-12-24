@@ -109,18 +109,11 @@ def test_the_key_monitor_stands_aside_for_the_flags_window():
 
 
 def test_the_top_bar_has_a_flags_button_that_posts_the_notification():
-    bar = (PANEL / "SettingsSection.swift").read_text()
-    assert "var onFlags: (() -> Void)? = nil" in bar
-    block = bar[bar.index("if let onFlags {"):]
-    block = block[:block.index("if let onKeys {")]
-    assert 'Image(systemName: "flag")' in block
-    assert '.help("Feature flags")' in block
-    assert '.accessibilityLabel("Feature flags")' in block
-    assert ".clickable()" in block and ".reportsKeyboardFocus()" in block
-    assert bar.index("if let onRail {") < bar.index("if let onFlags {") \
-        < bar.index("if let onKeys {")
+    bar = (PANEL / "WindowToolbar.swift").read_text()
+    assert 'moreRow("Flags", "", onFlags)' in bar
     view = (PANEL / "PanelView.swift").read_text()
-    assert "onFlags: { NotificationCenter.default.post(name: .panelOpenFlags, object: nil) }" in view
+    assert "onFlags: { perform(.flags) }" in view
+    assert "NotificationCenter.default.post(name: .panelOpenFlags, object: nil)" in view
     assert 'Foundation.Notification.Name("bob.panelOpenFlags")' in (
         PANEL / "BoardState.swift").read_text()
 

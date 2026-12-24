@@ -47,17 +47,12 @@ def test_nothing_lights_a_removed_section():
         assert gone not in code, gone
 
 
-def test_the_tally_opens_the_top_entry_or_is_not_a_button():
+def test_the_top_waiting_entry_opens_from_the_shared_count():
     code = _code(_read("PanelView.swift"))
-    assert "onStatus: inbox.isEmpty ? nil :" in code
-    assert len(re.findall(r"openTopWaiting\(\)", code)) >= 4  # def + 3 callers
     body = code[code.index("func openTopWaiting()"):]
     body = body[:body.index("\n    }\n")]
-    assert "BrandBarRules.tallyTarget(inboxItems)" in body
+    assert "needs.next(after: nil)" in body
     assert "open(item: top)" in body
-    bar = _code(_read("SettingsSection.swift"))
-    assert ".accessibilityHint(BrandBarRules.tallyHint)" in bar
-    assert "Opens Inbox" not in bar
 
 
 def test_the_inbox_model_stays():
