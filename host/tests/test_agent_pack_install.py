@@ -664,7 +664,8 @@ def test_a_resync_takes_out_the_dropped_reader_rows_and_keeps_the_projects_own(
         folder, "ios", "xx", "sample-app")
     assert ok, detail
 
-    dropped = ["Bash(grep:*)", "Bash(awk:*)", "Bash(plutil:*)"]
+    dropped = ["Bash(grep:*)", "Bash(awk:*)", "Bash(plutil:*)",
+               "Bash(bash .claude/skills/buildidea/gate.sh:*)"]
     path = root / ".claude" / "settings.json"
     settings = json.loads(path.read_text())
     settings["permissions"]["allow"] += dropped + ["Bash(mine:*)"]
