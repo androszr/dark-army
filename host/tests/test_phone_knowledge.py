@@ -42,19 +42,17 @@ def test_root_rides_the_json_body_not_a_query_string():
     assert "addingPercentEncoding" not in head
 
 
-def test_navigation_title_is_the_literal():
+def test_the_title_is_a_literal_and_the_project_is_under_it():
     text = (PHONE / "KnowledgeView.swift").read_text()
-    assert '.navigationTitle("knowledge")' in text
+    assert 'title: "What agents should know", detail: name' in text
     assert ".lineLimit(" not in text
 
 
-def test_phone_load_uses_the_shared_apply_and_clears_on_change():
-    """The phone has no easy unit-test seam; the Mac pins KnowledgeLoad.
-    The view must call the same apply and drop the previous list before
-    the await, or a slower reply for A lands under B."""
+def test_phone_load_uses_the_shared_apply_for_one_project():
+    """One project per page (`root` is fixed when it is made), so a reply for
+    another project has nowhere to land; the Mac pins KnowledgeLoad."""
     text = (PHONE / "KnowledgeView.swift").read_text()
-    assert "let requested = root" in text
-    assert "report = KnowledgeReport()" in text
+    assert "let root: String" in text
     assert "KnowledgeLoad.apply(" in text
-    assert "requested: requested" in text
+    assert "requested: root" in text
     assert "current: root" in text

@@ -156,6 +156,25 @@ final class PhoneProjectChoice: ObservableObject {
         }
     }
 
+    /// The held Hide of the project's own page: the same verb, sent through
+    /// `enqueueHeld` once its five seconds are over, settled and refused the
+    /// same way.
+    func sendHeldHide(root: String, client: PhoneClient, surface: String) {
+        guard !root.isEmpty, settlingProjects[root] == nil else { return }
+        clearRefusal()
+        settle(root: root, wantShown: false)
+        let result = client.enqueueHeld(action: PhoneActions.boardProjectHide,
+                                        fields: ["root": root], scope: surface)
+        if !result.ok { refused(root: root, surface: surface, detail: result.detail) }
+    }
+
+    /// The Mac did not take a show or a hide.
+    func refused(root: String, surface: String, detail: String) {
+        unsettle(root: root)
+        refusalText = detail
+        refusalSurface = surface
+    }
+
     /// The pure core, Foundation only, so a `swiftc` probe can compile it
     /// beside `FleetProjects` alone.
     enum Rules {

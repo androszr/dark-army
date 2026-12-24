@@ -27,8 +27,7 @@ def test_no_declared_minimum_under_44_on_a_control():
     for name, needle in (("FleetView.swift", ".frame(minHeight: 44)"),
                          ("AgentDetailView.swift", ".frame(minHeight: 44)"),
                          ("TerminalsView.swift", ".frame(minHeight: 44)"),
-                         ("PlansView.swift", "minHeight: 44, alignment: .leading"),
-                         ("ScoutReportsView.swift", "minHeight: 44, alignment: .leading"),
+                         ("PlansView.swift", "minHeight: Look.Size.row, alignment: .leading"),
                          ("ProjectChoice.swift", "minWidth: 44, minHeight: 44")):
         assert needle in _code(_read(name)), name
     board = _code(_read("BoardView.swift"))
@@ -75,13 +74,15 @@ def test_every_read_screen_pulls_and_every_failure_sentence_retries():
                  "RebuildView", "FlagsView", "CardDetailView", "AgentDetailView", "ProjectScreen",
                  "DashboardView"):
         assert ".refreshable {" in _read(name + ".swift"), name
-    for name in ("PlansView", "ScoutReportsView", "KnowledgeView",
-                 "ManualChecksView", "ProjectScreen"):
-        assert "RetryButton" in _read(name + ".swift"), name
+    assert "RetryButton" in _read("ManualChecksView.swift")
+    # The redesigned pages draw their failure through the one `FetchedPage`.
+    for name in ("PlansView", "ScoutReportsView", "KnowledgeView"):
+        assert "FetchedPage(" in _read(name + ".swift"), name
+    assert "Try again" in _read("FetchedPage.swift")
     # The project screen's pull reloads the whole screen, not the worktrees alone.
     project = _read("ProjectScreen.swift")
     pull = project.split(".refreshable {")[1].split("}")[0]
-    assert "client.refreshNow()" in pull and "loadWorktrees()" in pull
+    assert "client.refreshNow()" in pull and "await load()" in pull
 
 
 def test_row_actions_reuse_needs_yous_verbs_and_stay_two_press():

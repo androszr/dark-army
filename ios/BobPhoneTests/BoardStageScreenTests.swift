@@ -150,6 +150,30 @@ final class BoardStageScreenTests: XCTestCase {
         }
     }
 
+    /// A project page's numbers and *Show* name a stage: a Board first
+    /// drawn after the press opens on it, and one already up moves to it.
+    func testAnotherPageOpensTheBoardAtItsStage() throws {
+        _ = PhoneRouter.shared.takeBoardStage()
+        var board = crowded()
+        board.cards.append(Self.card(200, column: "done", title: "The finished one"))
+        board.cards.append(Self.card(201, column: "prep", title: "The new idea"))
+        func shows(_ title: String, _ window: UIWindow) -> Bool {
+            var found: [(String, CGRect)] = []
+            labels(window, into: &found)
+            return found.contains { $0.0.hasPrefix(title) }
+        }
+        // One Board, as in the app: a second would take the first one's ask.
+        PhoneRouter.shared.openBoard(.prep)
+        let window = try mount(board, size: sizes[0])
+        defer { window.isHidden = true }
+        XCTAssertTrue(shows("The new idea", window))
+        XCTAssertFalse(shows("The finished one", window))
+        PhoneRouter.shared.openBoard(.done)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertTrue(shows("The finished one", window))
+        XCTAssertNil(PhoneRouter.shared.takeBoardStage(), "taken once")
+    }
+
     func testNothingIsWiderThanTheWindowAtTheLargestText() throws {
         for size in sizes {
             let window = try mount(crowded(), size: size, large: true)

@@ -2863,8 +2863,8 @@ struct Board: Decodable {
         return all.filter { !off.contains($0.id) }
     }
 
-    /// A row of the project screen's CARDS. Done is the whole of it: a card
-    /// that moved on to Live is drawn nowhere else on that screen.
+    /// The whole of a row, for trading places: Done keeps the cards that moved
+    /// on to Live.
     func projectScreenCards(in column: String) -> [BoardCard] {
         column == "done" ? cards(in: column) : shownCards(in: column)
     }

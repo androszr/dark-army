@@ -1000,7 +1000,7 @@ struct PhoneCardDetailView: View {
             fields = PhoneCardAck.reviewFields(live)
         case .promote: action = PhoneActions.boardPromote
         case .approveStart, .answer, .reviewRun, .takeOut, .moveUp, .moveDown,
-             .startUnplanned, .startChanged, .remove:
+             .startUnplanned, .startChanged, .remove, .pause:
             return
         }
         let typed = $manualNote, sent = manualNote
@@ -1683,7 +1683,12 @@ struct PhoneCardDetailView: View {
     @ViewBuilder
     private var track: some View {
         if card.kind == "goal" {
-            GoalMissionTile(client: client, goalId: card.id)
+            GoalPageBody(client: client, goalId: card.id, open: { id in
+                guard let step = client.snapshot.board.cards.first(where: { $0.id == id })
+                else { return false }
+                sheets.show(.card(step))
+                return true
+            })
         } else if card.column == "done" && !card.worktreeBranch.isEmpty {
             let dots = CardJourneyTrack.mergeDots(card, isLive: stateFacts.isLive)
             CardJourneyTrack(dots: dots, spoken: CardJourneyTrack.spokenWords(dots))

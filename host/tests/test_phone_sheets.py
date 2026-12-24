@@ -71,11 +71,11 @@ def test_one_sheet_and_one_full_screen_terminal():
     # presentation, so its Light switch stays inside it. The Comm tab has
     # none since 1 Dec 2026: Lead Agents' terminal is the tab's main view.
     assert sorted(covers) == ["AgentDetailView.swift", "ProfileView.swift"]
-    # Profile links to the knowledge notes, to the phone doors' access log
+    # Profile links to the phone doors' access log
     # and to the bundled Design system (UI audit Q11, off the Menu grid).
     # The composer links to Profile ("Add a key under Profile").
     assert Counter(links) == Counter({"UsageView.swift": 2,
-                                      "ProfileView.swift": 3,
+                                      "ProfileView.swift": 2,
                                       "ComposerView.swift": 1})
 
 

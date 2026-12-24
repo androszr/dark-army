@@ -171,6 +171,12 @@ struct BoardView: View {
             dragged = ""
             PhoneAnalytics.shared.boardStageChosen(new, previous: old)
         }
+        // Another page asked for a stage: now, or as the Board is first drawn.
+        .onReceive(PhoneRouter.shared.$boardAsk) { _ in
+            guard let asked = PhoneRouter.shared.takeBoardStage() else { return }
+            page = nil
+            stage = asked
+        }
         .onChange(of: choice.name) { _, _ in
             opened = nil
             frozen = nil

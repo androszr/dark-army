@@ -105,49 +105,139 @@ struct PhoneOutcomeCard: View {
     }
 }
 
-struct PhoneOutcomeProjects: View {
-    @Environment(\.decryptFeedback) private var decryptFeedback
+/// A project's results over the last 30 days: what was wanted, what needed
+/// another try, the accepted cards the board still holds, then *All figures*.
+/// An unjudged card is never called unwanted.
+struct PhoneResultsPage: View {
     @ObservedObject var client: PhoneClient
-    /// The project this is drawn under, chosen at the start.
-    var preset = ""
-    @State private var root = ""
-    @State private var expanded = false
+    let root: String
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @State private var fetch: Fetched<ResultsFacts>
     @State private var report: OutcomeReport?
-    @State private var lastFetch = Date.distantPast
-    var body: some View {
-        // The hint belongs to the *header*, never to the group. SwiftUI
-        // propagates a label, value, hint or trait put on a container that is
-        // not itself an element down onto everything inside it — on the group
-        // this hint reached the Project picker and every row of the report,
-        // describing none of them.
-        DisclosureGroup(isExpanded: $expanded.decrypting(decryptFeedback)) {
-            Picker("Project", selection: $root.decrypting(decryptFeedback)) {
-                Text("Choose a project").tag("")
-                ForEach(client.snapshot.board.projects, id: \.root) { project in
-                    Text(project.name).tag(project.root)
-                }
-            }
-            .accessibilityLabel("Project")
-            if let report { ScrollView { OutcomeSummaryView(report: report) }.frame(maxHeight: 260) }
-        } label: {
-            Text("Project outcomes · last 30 UTC days")
-                .accessibilityHint(expanded ? "Hides the project outcome report"
-                                            : "Shows the project outcome report")
-        }
-        .font(Theme.mono(12))
-        .padding(8)
-        .onAppear { if root.isEmpty { root = preset } }
-        .task(id: "\(expanded)-\(root)") { await load() }
-        .onChange(of: client.snapshot.generatedAt) { _, _ in
-            if expanded && Date().timeIntervalSince(lastFetch) >= 30 { Task { await load() } }
+    @State private var figures = false
+
+    /// The three numbers the page draws.
+    struct ResultsFacts: Equatable {
+        var accepted = 0
+        var submitted = 0
+        var reworked = 0
+    }
+
+    /// Handed for a picture: drawn as given and never read.
+    private let handed: Bool
+
+    init(client: PhoneClient, root: String, name: String, facts: ResultsFacts? = nil) {
+        self.client = client
+        self.root = root
+        self.name = name
+        handed = facts != nil
+        _fetch = State(initialValue: facts.map { Fetched(state: .shown($0, old: nil)) }
+                       ?? Fetched())
+    }
+
+    private var accepted: [BoardCard] {
+        client.snapshot.board.cards(in: "done").filter {
+            $0.project == name && $0.outcomeStatus == "accepted"
         }
     }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                FetchedPage(
+                    thing: "The results", state: fetch,
+                    empty: LookEmptyPage(symbol: "chart.bar", title: "No results yet",
+                                         detail: "Finished work shows here."),
+                    retry: { fetch.retrying(); Task { await load() } }) { facts in
+                        page(facts)
+                    }
+            }
+            .padding(Look.Size.edge)
+        }
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "Results",
+                                    detail: name) },
+                  bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
+        .decryptSurface("PhoneResultsPage")
+        .navigationDestination(isPresented: $figures) {
+            if let report { PhoneFiguresPage(report: report, name: name) }
+        }
+        .task { await load() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await load() }
+    }
+
+    @ViewBuilder
+    private func page(_ facts: ResultsFacts) -> some View {
+        let words = ResultsWords.make(accepted: facts.accepted, submitted: facts.submitted,
+                                      reworked: facts.reworked)
+        LookCard {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(words.lines.enumerated()), id: \.offset) { at, line in
+                    Text(line)
+                        .lookFont(at == 0 ? .headline : .body)
+                        .foregroundStyle(at == 0 ? Look.text : Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let fraction = words.fraction {
+                    let share = "\(facts.accepted) of \(facts.submitted)"
+                    LookProgressBar(value: fraction, spoken: share)
+                }
+                if !words.again.isEmpty {
+                    Text(words.again)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        if !accepted.isEmpty {
+            LookCard {
+                VStack(spacing: 0) {
+                    ForEach(accepted) { card in
+                        LookRow(symbol: "checkmark", title: card.title, detail: "What you wanted") {
+                            sheets.show(.card(card))
+                        }
+                    }
+                }
+            }
+        }
+        if report != nil {
+            DecryptButton("All figures") { figures = true }
+                .buttonStyle(.look(.plain, wide: true))
+        }
+    }
+
     private func load() async {
-        guard expanded, !root.isEmpty else { report = nil; return }
-        lastFetch = Date()
-        let wanted = root
-        let fresh = await client.outcomeReport(root: wanted)
-        guard !Task.isCancelled, root == wanted else { return }
-        report = fresh
+        guard !handed else { return }
+        let fresh = await client.outcomeReport(root: root)
+        guard !Task.isCancelled else { return }
+        let summary = fresh?.available == true ? fresh?.summary : nil
+        if summary != nil { report = fresh }
+        fetch.take(summary.map {
+            ResultsFacts(accepted: $0.accepted, submitted: $0.submitted,
+                         reworked: $0.reworked)
+        }, reason: summary != nil || fresh == nil ? "" : "Your Mac could not read the results.",
+           isEmpty: { _ in false })
+    }
+}
+
+/// *All figures*: the outcome summary as it always was, under the page's bar.
+struct PhoneFiguresPage: View {
+    let report: OutcomeReport
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            OutcomeSummaryView(report: report).padding(Look.Size.edge)
+        }
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "All figures",
+                                    detail: name) },
+                  bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
