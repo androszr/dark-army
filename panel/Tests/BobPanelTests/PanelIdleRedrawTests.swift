@@ -42,12 +42,12 @@ final class PanelIdleRedrawTests: XCTestCase {
         let keys = KeyRouter()
         var count = 0
         let bag = keys.objectWillChange.sink { count += 1 }
-        keys.historyOpen = false
-        keys.reportsOpen = false
+        keys.listOpen = false
+        keys.reportOpen = false
         XCTAssertEqual(count, 0)
-        keys.historyOpen = true
+        keys.listOpen = true
         XCTAssertEqual(count, 1)
-        keys.historyOpen = true
+        keys.listOpen = true
         XCTAssertEqual(count, 1)
         _ = bag
     }

@@ -265,7 +265,9 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
     assert "gate.sh dispatch <n>" in implement
     assert "printf" not in implement and "grep -qE" not in implement
     assert "gate.sh" in adapter
-    assert '"Bash(bash .claude/skills/buildidea/gate.sh:*)"' in settings
+    assert '"Bash(bash .claude/skills/buildidea/gate.sh:*)"' not in settings
+    for sub in ("chrome", "simulator-pick", "gitnexus"):
+        assert f'"Bash(bash .claude/skills/buildidea/gate.sh {sub}:*)"' in settings
 
 
 # --- a failed run red only on PRE-EXISTING ids is not counted ----------------------
@@ -475,6 +477,20 @@ def _route(path: Path) -> str:
 
 def test_gitnexus_block_matches_the_local_helper():
     assert _route(GATE) == _route(LOCAL_GATE)
+
+
+_READER_OPEN = "# --- failure reader (shared with the pack's gate.sh;"
+_READER_CLOSE = "# --- end failure reader ---"
+
+
+def _reader(path: Path) -> str:
+    text = path.read_text()
+    start = text.index(_READER_OPEN)
+    return text[start:text.index(_READER_CLOSE, start) + len(_READER_CLOSE)]
+
+
+def test_failure_reader_matches_the_local_helper():
+    assert _reader(GATE) == _reader(LOCAL_GATE)
 
 
 # --- the keychain check (`gate.sh chrome`, exit 5) ---------------------------

@@ -4,7 +4,8 @@
 # gate.sh runs every agent gate through it, and the verifier's suite rows name
 # it. CI never runs it (`.github/workflows/` calls pytest and swift directly).
 #
-#   low-priority.sh <cmd…>             exec the command at `nice -n 10`
+#   low-priority.sh <cmd…>             exec the command at niceness 10, or at
+#                                      the caller's own when already lower
 #   SHIP_PRIORITY=normal low-priority.sh <cmd…>
 #                                      exec it unchanged — a person's switch
 #                                      for a run they are waiting on; an agent
@@ -32,4 +33,9 @@ fi
 if [ "${SHIP_PRIORITY:-low}" = "normal" ]; then
     exec "$@"
 fi
-exec nice -n 10 "$@"
+# Low priority is niceness 10, never deeper: a second `nice -n 10` reached
+# 20, where every worker starves and os.nice(0) raises EPERM.
+current="$(ps -o nice= -p $$ 2>/dev/null | tr -d ' ')"
+case "$current" in ''|*[!0-9-]*) current=0 ;; esac
+[ "$current" -ge 10 ] && exec "$@"
+exec nice -n "$((10 - current))" "$@"

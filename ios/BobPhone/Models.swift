@@ -1955,6 +1955,10 @@ struct Agent: Decodable, Identifiable {
     /// when its editor window went away. An older daemon sends no key and
     /// this decodes empty, and the table then says "done" as it always did.
     var finishWord = ""
+    /// Who has this agent's question while nobody has called the person: a
+    /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
+    /// Drawn verbatim; empty on an older daemon.
+    var withWho = ""
     var branch = ""
     var question = AgentQuestion()
     /// Every question of that same dialog, in order — the flat `question` is
@@ -2054,6 +2058,7 @@ struct Agent: Decodable, Identifiable {
         case workReport = "work_report"
         case messageQueue = "message_queue"
         case finishWord = "finish_word"
+        case withWho = "with_who"
         case interactionNote = "interaction_note"
         case askNote = "ask_note"
         case canType = "can_type"
@@ -2110,6 +2115,7 @@ struct Agent: Decodable, Identifiable {
         workReport = c.maybe(.workReport)
         messageQueue = c.maybe(.messageQueue)
         finishWord = c.value(.finishWord, "")
+        withWho = c.value(.withWho, "")
         branch = c.value(.branch, "")
         question = c.value(.question, AgentQuestion())
         questions = c.value(.questions, [])
@@ -2857,8 +2863,8 @@ struct Board: Decodable {
         return all.filter { !off.contains($0.id) }
     }
 
-    /// A row of the project screen's CARDS. Done is the whole of it: a card
-    /// that moved on to Live is drawn nowhere else on that screen.
+    /// The whole of a row, for trading places: Done keeps the cards that moved
+    /// on to Live.
     func projectScreenCards(in column: String) -> [BoardCard] {
         column == "done" ? cards(in: column) : shownCards(in: column)
     }
@@ -3129,7 +3135,7 @@ struct Board: Decodable {
     func finishedRun(in project: String) -> [BoardCard] {
         let stopped = cards.filter {
             $0.project == project && $0.column != "done" && !$0.runActive
-                && !$0.sessionId.isEmpty
+                && !$0.isQueued && !$0.sessionId.isEmpty
                 && ($0.isInFlight || $0.linkState == "ended")
         }
         let done = cards.filter { $0.project == project && $0.column == "done" }
@@ -4177,6 +4183,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var mergeFixRunning = false
     /// The daemon decides which cards have lost their session.
     var needsYou = false
+    /// Which stop this is and what the Mac says about it; both empty from an
+    /// older Mac.
+    var needsYouMark = ""
+    var needsYouLine = ""
     /// Lead Agents asked for this card to be started (the daemon's
     /// `start_ask_id`, fresh and still startable). The ask starts nothing:
     /// it puts the card on Needs you, and the person's press on START is the
@@ -4331,6 +4341,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var priority = ""
     /// When the card was added, epoch seconds; 0 where the Mac sent none.
     var createdAt: Double = 0
+    /// When the card landed in Done, 0 where the Mac did not say.
+    var doneAt: Double = 0
     var area = ""
     /// Who added the card: `owner`, `workflow` or `analytics`, composed once
     /// by the Mac (`BoardFacets`). An absent key — a Mac older than the
@@ -4454,6 +4466,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case reviewMergePlace = "review_merge_place"
         case mergeFixRunning = "merge_fix_running"
         case needsYou = "needs_you"
+        case needsYouMark = "needs_you_mark"
+        case needsYouLine = "needs_you_line"
         case startAskId = "start_ask_id"
         case startAskedAt = "start_asked_at"
         case manualSteps = "manual_steps"
@@ -4475,6 +4489,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case withPartner = "with_partner"
         case priority, area, kind, source, author
         case createdAt = "created_at"
+        case doneAt = "done_at"
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
@@ -4551,6 +4566,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
             && (c.maybe(.noWorkDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
+        needsYouMark = c.value(.needsYouMark, "")
+        needsYouLine = c.value(.needsYouLine, "")
         startAskId = c.value(.startAskId, "")
         startAskedAt = c.value(.startAskedAt, 0)
         prompt = c.value(.prompt, "")
@@ -4578,6 +4595,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         withPartner = c.value(.withPartner, "") == "1"
         priority = c.value(.priority, "")
         createdAt = c.value(.createdAt, 0)
+        doneAt = c.value(.doneAt, 0)
         area = c.value(.area, "")
         source = c.value(.source, "")
         author = c.value(.author, "")

@@ -1,130 +1,187 @@
 import SwiftUI
 
-/// One project, gathered: its live sessions, its cards grouped by column, its
-/// hosted terminals and its worktrees, each row opening what it names. Pushed
-/// on whichever tab was in front when the chosen chip was pressed again
-/// (`PhoneProjectChoice.open`); the back button returns there. Not a sheet
-/// kind: `PhoneSheetKind` stays at six.
+/// One project's home: its numbers, who works there, and one row each for its
+/// changes, plans and reports, notes, results and separate work folders.
+/// Pushed on whichever tab was in front when the chosen chip was pressed
+/// again (`PhoneProjectChoice.open`); the back button returns there. Not a
+/// sheet kind: `PhoneSheetKind` stays at six.
 ///
 /// Everything is the Mac's own word, read where the other tabs read it: the
-/// sessions are Fleet's rows (`FleetView.rows`, Lead Agents dropped), the
-/// cards and their columns are the board's, the terminals are the Terminals
-/// screen's entries, and the worktrees are the sealed `worktrees` read, asked
-/// for when the screen appears and on a pull — never by the poll, the
-/// background refresh or the widget.
+/// agents are Fleet's rows (`FleetView.rows`), the numbers are the board's
+/// cards, a terminal with no agent in the list is the Terminals screen's
+/// entry. The five small reads run one after another when the page appears
+/// and on a pull — never by the poll, the background refresh or the widget —
+/// and one that fails never hides the others.
 ///
-/// At the foot, where the Mac says it honours it (`project_show_writable`)
-/// and the project is on the board's list: **Hide from the list**, armed then
-/// confirmed, with the Mac's refusal drawn under it.
+/// The menu holds *New idea here* and **Hide from the list**, held with Undo;
+/// the Mac's refusal is drawn at the top.
 struct ProjectScreen: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
+    @ObservedObject private var presses = LookPresses.shared
     let name: String
 
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var arm = Arm()
+    @State private var facts: [ProjectRow: ProjectFact]
     @State private var worktrees: [WorktreeRow] = []
-    @State private var worktreesLoaded = false
-    @State private var worktreesFailed = false
-    /// A pull is out: the one line that says so while the worktrees read runs.
-    @State private var refreshing = false
+    @State private var pushed: ProjectRow?
     /// The paused projects whose Resume press is in flight, and the Mac's
     /// refusal in its own words under the line it was about.
     @State private var resumingRoots: Set<String> = []
     @State private var tripRefusals: [String: String] = [:]
+    @State private var wasListed = false
+    /// A picture or a test hands the rows in and nothing is read.
+    private let handed: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(client: PhoneClient, name: String, facts: [ProjectRow: ProjectFact]? = nil) {
+        self.client = client
+        self.name = name
+        self.handed = facts != nil
+        _facts = State(initialValue: facts ?? [:])
+    }
 
     private var snapshot: Snapshot { client.snapshot }
     private var board: Board { snapshot.board }
 
-    /// The board's listing of this project: its folder, for the hide.
+    /// The board's listing of this project: its folder, for the reads and
+    /// the hide.
     private var listed: BoardProject? {
         board.projects.first { $0.name == name }
     }
 
+    private var root: String { listed?.root ?? "" }
+
+    /// The enrolled project in the same folder; its notes are its own.
+    private var enrolled: Bool {
+        snapshot.enrollment.enrolled.contains { $0.root == root }
+    }
+
+    private var markers: ProjectMarkers {
+        ProjectMarkers(
+            git: board.projectGitSupported && !root.isEmpty,
+            plans: board.plansSupported,
+            reports: board.scoutReportsSupported,
+            notes: board.knowledgeSupported && enrolled,
+            outcomes: board.outcomesSupported && !root.isEmpty,
+            workFolders: folders.count)
+    }
+
+    private var folders: [WorktreeRow] { worktrees.filter { $0.project == name } }
+
+    /// An agent that waits first, then the working, then the sleeping ones.
     private var sessions: [FleetView.Row] {
-        FleetView.rows(snapshot: snapshot).filter {
-            $0.agent.project == name
-                && ($0.category == .waiting || $0.category == .running
-                    || $0.category == .sleeping)
+        let mine = FleetView.rows(snapshot: snapshot).filter { $0.agent.project == name }
+        return [Category.waiting, .running, .sleeping].flatMap { kind in
+            mine.filter { $0.category == kind }
         }
     }
 
-    private var terminals: [TerminalTabs.Entry] {
-        TerminalSwitcher.entries(snapshot).filter { $0.project == name }
+    /// Terminals without an agent in the list keep a row of their own.
+    private var spareTerminals: [TerminalTabs.Entry] {
+        let shown = Set(sessions.map(\.agent.sessionId))
+        return TerminalSwitcher.entries(snapshot)
+            .filter { $0.project == name && !shown.contains($0.sessionId) }
     }
+
+    private var working: Int { sessions.filter { $0.category == .running }.count }
+
+    private var hideId: String { "project:hide:\(root)" }
+    private var surface: String { "project:\(name)" }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if refreshing {
-                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                     spoken: "Checking with the Mac")
-                        .id("refresh")
-                }
-                header
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                refusal
                 tripGroup
-                sessionsGroup
-                cardsGroup
-                terminalsGroup
-                worktreesGroup
-                hideFooter
+                numbers
+                people
+                about
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(Look.Size.edge)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Theme.bg)
-        .overlay(ScanlineOverlay())
+        .background(Look.canvas)
+        .lookBars(top: {
+            LookTopBar(lead: .back { dismiss() }, title: name,
+                       detail: ProjectRules.agentsWorking(working), menu: menu)
+        }, bottom: { undoBar })
+        // The bar is this page's own; the title names the page on its stack.
         .navigationTitle("project")
-        // The one read this screen makes itself: the worktrees, on appear
-        // and on a pull. The rest is the snapshot the poll already keeps.
-        .tint(Theme.phosphor)
+        .toolbar(.hidden, for: .navigationBar)
+        .decryptSurface("ProjectScreen")
+        .navigationDestination(item: $pushed) { row in destination(row) }
         .refreshable {
             PhoneAnalytics.shared.pulled()
-            refreshing = true
-            // The whole screen: the poll's picture (chips, sessions, cards,
-            // settings) and the one read the screen makes itself.
             await client.refreshNow()
-            await loadWorktrees()
-            refreshing = false
+            await load()
         }
-        .task { await loadWorktrees() }
-        .onDisappear { arm.disarm() }
+        .task(id: root) { await load() }
+        .onAppear {
+            wasListed = listed != nil
+            PhoneAnalytics.shared.pushOverlay("project")
+        }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("project") }
         // The project left the board's list: this screen has nothing left
         // to gather, so the way back is taken for the person.
         .onChange(of: listed == nil) { _, gone in
             if gone && wasListed { dismiss() }
         }
-        .onAppear { wasListed = listed != nil }
+        .onChange(of: client.queueNote(for: surface), initial: true) { _, note in
+            guard let note else { return }
+            choice.refused(root: root, surface: surface, detail: note.text)
+            client.readQueueNote(for: surface)
+        }
     }
 
-    @State private var wasListed = false
+    private var menu: [LookVerb] {
+        var verbs = [LookVerb(id: "idea", title: "New idea here", symbol: "plus",
+                              role: .plain) {
+            choice.name = name
+            PhoneRouter.shared.openComposer()
+        }]
+        if board.projectShowWritable, listed != nil, choice.settlingProjects[root] == nil {
+            verbs.append(LookVerb(id: "hide", title: "Hide from the list",
+                                  symbol: "eye.slash", role: .plain) { hide() })
+        }
+        return verbs
+    }
 
-    // MARK: the header
-
-    private var header: some View {
-        let facts = snapshot.projectChipFacts
-        let branch = snapshot.agents.checkoutBranch(name)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(name)
-                .font(Theme.mono(15, weight: .semibold))
-                .foregroundStyle(Theme.phosphorBright)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            if !branch.isEmpty {
-                Text("branch \(branch)")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
+    private func hide() {
+        let client = client, choice = choice, root = root, surface = surface
+        choice.clearRefusal()
+        Task {
+            let held = await HeldPress.hold(id: hideId, words: "Hiding \(name)",
+                                            client: client) {
+                choice.sendHeldHide(root: root, client: client, surface: surface)
             }
-            Text(ProjectChipFacts.spoken(
-                title: name, count: sessions.count, noun: (one: "agent", many: "agents"),
-                waiting: facts.waiting[name, default: 0],
-                working: facts.working.contains(name)))
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
+            if !held {
+                choice.refused(root: root, surface: surface,
+                               detail: ReceiptLedger.faceNeededLine)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var undoBar: some View {
+        if let press = HeldPress.current(hideId) {
+            let id = hideId
+            LookActionBar(state: .holding(words: press.words, since: press.since) {
+                HeldPress.undo(id, action: "hide_project")
+            })
+        }
+    }
+
+    @ViewBuilder
+    private var refusal: some View {
+        let words = choice.refusal(on: surface)
+        if !words.isEmpty {
+            Text(words)
+                .lookFont(.body)
+                .foregroundStyle(Look.warning)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Dark Army says: \(words)")
         }
     }
 
@@ -138,32 +195,29 @@ struct ProjectScreen: View {
     @ViewBuilder
     private var tripGroup: some View {
         ForEach(board.mergeTrips.filter { $0.project == name }) { trip in
-            VStack(alignment: .leading, spacing: 6) {
-                Text("AUTOMATIC STARTS PAUSED")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.attention)
-                    .accessibilityAddTraits(.isHeader)
-                Text(trip.line)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .fixedSize(horizontal: false, vertical: true)
-                if board.mergeTripResumeWritable {
-                    let busy = resumingRoots.contains(trip.root)
-                    DecryptButton(action: { resume(trip) }) {
-                        Text(busy ? "Resuming…" : "Resume")
-                            .font(Theme.mono(13, weight: .semibold))
-                            .foregroundStyle(Theme.phosphor)
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(busy)
-                    .accessibilityLabel("Resume automatic starts in \(name)")
-                }
-                if let refusal = tripRefusals[trip.root], !refusal.isEmpty {
-                    Text(refusal)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.attention)
+            LookCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    LookTag(words: "Automatic starts paused", symbol: "pause.fill",
+                            tone: .warning)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(trip.line)
+                        .lookFont(.body)
+                        .foregroundStyle(Look.text)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Dark Army says: \(refusal)")
+                    if board.mergeTripResumeWritable {
+                        let busy = resumingRoots.contains(trip.root)
+                        DecryptButton(busy ? "Resuming…" : "Resume") { resume(trip) }
+                            .buttonStyle(.look(.main))
+                            .disabled(busy)
+                            .accessibilityLabel("Resume automatic starts in \(name)")
+                    }
+                    if let words = tripRefusals[trip.root], !words.isEmpty {
+                        Text(words)
+                            .lookFont(.body)
+                            .foregroundStyle(Look.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("Dark Army says: \(words)")
+                    }
                 }
             }
             .accessibilityElement(children: .contain)
@@ -185,207 +239,239 @@ struct ProjectScreen: View {
         }
     }
 
-    // MARK: sessions
+    // MARK: numbers
 
-    @ViewBuilder
-    private var sessionsGroup: some View {
-        PhoneSectionHeader(title: "SESSIONS")
-        if sessions.isEmpty {
-            CommentLine(text: "no live sessions here")
+    /// The three numbers, counted as the Board's stages are.
+    private var numbers: some View {
+        let count = { (stage: BoardStage) in
+            board.shownCards(in: stage.column).filter { $0.project == name }.count
         }
-        ForEach(sessions) { row in
-            DecryptButton(action: { sheets.show(.agent(row.agent, row.category)) }) {
-                PhoneProcessRow(
-                    agent: row.agent, category: row.category,
-                    cardLine: AgentDetailView.cardLine(
-                        card: board.card(forSession: row.agent.sessionId),
-                        sessionId: row.agent.sessionId),
-                    estimate: board.card(forSession: row.agent.sessionId)?.runEstimate)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: cards
-
-    @ViewBuilder
-    private var cardsGroup: some View {
-        PhoneSectionHeader(title: "CARDS")
-        let groups = BoardRowFold.rows.map { column in
-            (column: column, cards: board.projectScreenCards(in: column).filter { $0.project == name })
-        }
-        if groups.allSatisfy({ $0.cards.isEmpty }) {
-            CommentLine(text: "no cards here")
-        }
-        ForEach(groups.filter { !$0.cards.isEmpty }, id: \.column) { group in
-            Text(Self.columnTitle(group.column))
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.dim)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(group.cards) { card in
-                DecryptButton(action: { sheets.show(.card(card)) }) {
-                    ProjectCardRow(card: card)
+        let items: [(title: String, stage: BoardStage)] = [
+            ("Active", .active), ("Planned", .backlog), ("Done", .done)]
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+        // One under another at the largest text: a word never breaks in two.
+        return AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
+            ForEach(items, id: \.stage) { item in
+                let number = count(item.stage)
+                DecryptButton { openBoard(item.stage) } label: {
+                    VStack(spacing: 2) {
+                        Text("\(number)")
+                            .lookFont(.headline)
+                            .foregroundStyle(Look.text)
+                        Text(item.title)
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Look.Size.row)
+                    .background(shape.fill(Look.card))
+                    .lookContrastEdge(shape)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(item.title): \(number)")
+                .accessibilityHint("Opens the Board on this project")
             }
         }
     }
 
-    private static func columnTitle(_ column: String) -> String {
-        switch column {
-        case "prep": return "PREP"
-        case "backlog": return "BACKLOG"
-        case "queue": return "QUEUE"
-        case "in_progress": return "IN PROGRESS"
-        case "done": return "DONE"
-        default: return column.uppercased()
-        }
+    /// The Board with this project chosen and that stage open.
+    private func openBoard(_ stage: BoardStage) {
+        choice.name = name
+        dismiss()
+        PhoneRouter.shared.openBoard(stage)
     }
 
-    // MARK: terminals
+    // MARK: who works here
 
     @ViewBuilder
-    private var terminalsGroup: some View {
-        PhoneSectionHeader(title: "TERMINALS")
-        if terminals.isEmpty {
-            CommentLine(text: "no hosted terminals here")
-        }
-        ForEach(terminals) { entry in
-            DecryptButton(action: {
-                TerminalSwitcher.open(entry.sessionId, client: client, sheets: sheets)
-            }) {
-                TerminalEntryRow(entry: entry)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(TerminalTabs.spoken(entry, selected: false))
-            .accessibilityHint("Opens its terminal")
-        }
-    }
-
-    // MARK: worktrees
-
-    @ViewBuilder
-    private var worktreesGroup: some View {
-        PhoneSectionHeader(title: "WORKTREES")
-        let mine = worktrees.filter { $0.project == name }
-        if worktreesFailed {
-            CommentLine(text: "The Mac did not answer the worktrees read.")
-            RetryButton { Task { await loadWorktrees() } }
-        } else if worktreesLoaded && mine.isEmpty {
-            CommentLine(text: "no worktrees here")
-        }
-        ForEach(mine) { row in
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title.isEmpty ? row.branch : row.title)
-                    .font(Theme.mono(13, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !row.branch.isEmpty && row.branch != row.title {
-                    Text(row.branch)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !row.word.isEmpty {
-                    Text(row.word)
-                        .font(Theme.mono(11, weight: .semibold))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !row.line.isEmpty {
-                    Text(row.line)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(minHeight: 44, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    @MainActor
-    private func loadWorktrees() async {
-        if let page = await client.fetchWorktrees() {
-            worktrees = page.rows
-            worktreesFailed = false
+    private var people: some View {
+        heading("Working here")
+        if sessions.isEmpty && spareTerminals.isEmpty {
+            Text("Nobody is working here right now.")
+                .lookFont(.body)
+                .foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
-            worktreesFailed = true
-        }
-        worktreesLoaded = true
-    }
-
-    // MARK: hide
-
-    /// Armed then confirmed, and only where the Mac honours it and lists the
-    /// project. Absent otherwise — never inert.
-    @ViewBuilder
-    private var hideFooter: some View {
-        if board.projectShowWritable, let project = listed {
-            let armed = arm.projectHide == project.root
-            let pending = choice.settlingProjects[project.root] != nil
-            VStack(alignment: .leading, spacing: 6) {
-                Rectangle().fill(Theme.hair).frame(height: 1)
-                DecryptButton(role: armed ? .destructive : nil, action: { hide(project) }) {
-                    Text(pending ? "Hiding…" : (armed ? "Really hide?" : "Hide from the list"))
-                        .font(Theme.mono(13))
-                        .foregroundStyle(armed ? Theme.alarm : Theme.dim)
-                        .frame(minHeight: 44)
-                }
-                .disabled(pending)
-                .accessibilityLabel(armed
-                    ? "Confirm hide \(name) from the list, step two of two"
-                    : "Hide \(name) from the list, step one of two")
-                if !choice.refusal(on: "project:\(name)").isEmpty {
-                    Text(choice.refusal(on: "project:\(name)"))
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Dark Army says: \(choice.refusal(on: "project:\(name)"))")
+            LookCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(sessions) { row in person(row) }
+                    ForEach(spareTerminals) { entry in
+                        DecryptButton(action: {
+                            TerminalSwitcher.open(entry.sessionId, client: client,
+                                                  sheets: sheets)
+                        }) {
+                            TerminalEntryRow(entry: entry)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(TerminalTabs.spoken(entry, selected: false))
+                        .accessibilityHint("Opens its terminal")
+                    }
                 }
             }
         }
     }
 
-    private func hide(_ project: BoardProject) {
-        guard arm.confirm(.projectHide, id: project.root) else {
-            arm.arm(.projectHide, id: project.root)
-            return
+    private func person(_ row: FleetView.Row) -> some View {
+        let waiting = row.category == .waiting
+        let state: LookFace.State = waiting ? .needsYou
+            : (row.category == .running ? .working : .quiet)
+        let who = row.agent.nickname.isEmpty
+            ? String(row.agent.sessionId.prefix(6)) : row.agent.nickname
+        let card = AgentDetailView.cardLine(
+            card: board.card(forSession: row.agent.sessionId),
+            sessionId: row.agent.sessionId)
+        let word = waiting ? "Needs you" : (row.category == .running ? "Working" : "Sleeping")
+        return LookRow(symbol: "person", title: who,
+                       detail: [word, card].filter { !$0.isEmpty }.joined(separator: " · "),
+                       opens: { sheets.show(.agent(row.agent, row.category)) },
+                       face: (Cast.character(for: row.agent), state),
+                       detailInk: waiting ? Look.needsYou : Look.muted)
+    }
+
+    private func heading(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.lead)
+            .foregroundStyle(Look.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: about
+
+    @ViewBuilder
+    private var about: some View {
+        let rows = ProjectRules.rows(markers)
+        if !rows.isEmpty {
+            heading("About this project")
+            LookCard {
+                VStack(spacing: 0) {
+                    ForEach(rows, id: \.self) { row in
+                        LookRow(symbol: Self.symbol(row), title: ProjectRules.title(row),
+                                detail: row == .workFolders
+                                    ? ProjectRules.detail(row, .count(folders.count))
+                                    : ProjectRules.detail(row, facts[row] ?? .loading),
+                                opens: { pushed = row },
+                                tone: facts[row] == .failed ? .warning : .good)
+                    }
+                }
+            }
         }
-        choice.send(root: project.root, show: false, client: client,
-                    surface: "project:\(name)")
+    }
+
+    private static func symbol(_ row: ProjectRow) -> String {
+        switch row {
+        case .changes: return "doc.text.below.ecg"
+        case .plans: return "books.vertical"
+        case .notes: return "note.text"
+        case .results: return "chart.bar"
+        case .workFolders: return "folder"
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ row: ProjectRow) -> some View {
+        switch row {
+        case .changes: ProjectGitView(client: client, root: root, name: name)
+        case .plans: LibraryView(client: client, project: name, root: root)
+        case .notes: KnowledgeView(client: client, root: root, name: name)
+        case .results: PhoneResultsPage(client: client, root: root, name: name)
+        case .workFolders: ProjectFoldersView(rows: folders, name: name)
+        }
+    }
+
+    // MARK: the reads
+
+    /// One after another: away they share one mailbox. The first rows first,
+    /// and the task goes with the page.
+    private func load() async {
+        guard !handed else { return }
+        if markers.git {
+            let page = await client.fetchProjectGit(root: root)
+            guard !Task.isCancelled else { return }
+            facts[.changes] = page?.available == true
+                ? .count(page?.filesTotal ?? 0) : .failed
+        }
+        if markers.plans || markers.reports {
+            var total = 0
+            var failed = false
+            var cut = false
+            if markers.plans {
+                let asked = enrolled ? root : ""
+                let index = await client.plansIndex(root: asked)
+                failed = index?.available != true
+                cut = index?.truncated == true
+                total += index?.rows.filter { !asked.isEmpty || $0.project == name }.count ?? 0
+            }
+            if markers.reports {
+                let index = await client.scoutReportsIndex()
+                failed = failed || index?.available != true
+                cut = cut || index?.truncated == true
+                total += index?.rows.filter { $0.project == name }.count ?? 0
+            }
+            guard !Task.isCancelled else { return }
+            facts[.plans] = failed ? .failed : (cut ? .atLeast(total) : .count(total))
+        }
+        if markers.notes {
+            let report = await client.knowledgeReport(root: root)
+            guard !Task.isCancelled else { return }
+            facts[.notes] = report?.available == true
+                ? .count(report?.entries.count ?? 0) : .failed
+        }
+        if markers.outcomes {
+            let report = await client.outcomeReport(root: root)
+            guard !Task.isCancelled else { return }
+            if let summary = report?.summary, report?.available == true {
+                facts[.results] = .count(summary.submitted)
+            } else {
+                facts[.results] = .failed
+            }
+        }
+        if let page = await client.fetchWorktrees() {
+            guard !Task.isCancelled else { return }
+            worktrees = page.rows
+        }
     }
 }
 
-/// One card on the project screen: priority, the title in full, and the
-/// merge's word where the card is Done. A row that opens the card, not the
-/// Board tab's swipeable line.
-struct ProjectCardRow: View {
-    let card: BoardCard
+/// The project's separate work folders, as the Mac words them.
+struct ProjectFoldersView: View {
+    let rows: [WorktreeRow]
+    let name: String
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if !card.priority.isEmpty {
-                    Text("P \(card.priority)")
-                        .font(Theme.mono(10, weight: .semibold))
-                        .foregroundStyle(Theme.faint)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                ForEach(rows) { row in
+                    LookCard {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.title.isEmpty ? row.branch : row.title)
+                                .lookFont(.strong)
+                                .foregroundStyle(Look.text)
+                            if !row.branch.isEmpty && row.branch != row.title {
+                                Text(row.branch)
+                                    .font(Theme.mono(12))
+                                    .foregroundStyle(Look.muted)
+                            }
+                            ForEach([row.word, row.line].filter { !$0.isEmpty }, id: \.self) {
+                                Text($0)
+                                    .lookFont(.detail)
+                                    .foregroundStyle(Look.muted)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .combine)
+                    }
                 }
-                Text(card.title)
-                    .font(Theme.mono(13, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            if card.column == "done",
-               let word = CardMerge.statusWord(mergeState: card.mergeState) {
-                Text(word)
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.dim)
-            }
+            .padding(Look.Size.edge)
         }
-        .frame(minHeight: 44, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "Work folders",
+                                    detail: name) },
+                  bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
     }
 }

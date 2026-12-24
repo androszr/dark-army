@@ -84,7 +84,7 @@ final class BoardPinnedProjectsTests: XCTestCase {
     private func board(_ snapshot: Snapshot, choice: PhoneProjectChoice) throws -> UIWindow {
         let client = PhoneClient()
         client.snapshot = snapshot
-        let window = try window(BoardView(client: client, outbox: OutboxStore())
+        let window = try window(BoardView(client: client, outbox: OutboxStore(), opening: .prep)
             .environmentObject(PhoneSheetRouter())
             .environmentObject(choice)
             .environment(\.dynamicTypeSize, .large))
@@ -165,7 +165,7 @@ final class BoardPinnedProjectsTests: XCTestCase {
                        stripFrame.minY, accuracy: 0.5)
     }
 
-    func testChoosingAnotherProjectLandsAtTheTopAndKeepsTheFolds() throws {
+    func testChoosingAnotherProjectLandsAtTheTop() throws {
         let choice = try choice()
         let window = try board(snapshot(projects: ["alpha", "beta"],
                                         cards: [("alpha", 60), ("beta", 1)]),

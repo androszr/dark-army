@@ -58,8 +58,8 @@ final class RowSelectionTests: XCTestCase {
     }
 
     func testTheVerbAndTheArmedVerbCarryTheCount() {
-        XCTAssertEqual(PhoneRowSelection.verb("prep", count: 3), "Refine 3 together")
-        XCTAssertEqual(PhoneRowSelection.armedVerb("prep", count: 3), "Refine 3 cards?")
+        XCTAssertEqual(PhoneRowSelection.verb("prep", count: 3), "Plan 3 together")
+        XCTAssertEqual(PhoneRowSelection.armedVerb("prep", count: 3), "Plan 3 cards?")
         XCTAssertEqual(PhoneRowSelection.minimum, 2)
         XCTAssertEqual(PhoneRowSelection.scope, "batch:refine")
     }
@@ -155,8 +155,9 @@ final class RowSelectionTests: XCTestCase {
     func testTheStartVerbAndArmedVerbCarryTheCount() {
         XCTAssertEqual(PhoneRowSelection.verb("backlog", count: 3), "Start 3 together")
         XCTAssertEqual(PhoneRowSelection.armedVerb("backlog", count: 3), "Start 3 cards?")
-        XCTAssertEqual(PhoneRowSelection.armedVerb("prep", count: 3), "Refine 3 cards?")
-        XCTAssertEqual(PhoneRowSelection.verb("done", count: 3), "")
+        XCTAssertEqual(PhoneRowSelection.armedVerb("prep", count: 3), "Plan 3 cards?")
+        XCTAssertEqual(PhoneRowSelection.verb("done", count: 3), "Merge 3")
+        XCTAssertEqual(PhoneRowSelection.verb("in_progress", count: 3), "")
         XCTAssertEqual(PhoneRowSelection.startScope, "batch:start")
         XCTAssertNotEqual(PhoneRowSelection.startScope, PhoneRowSelection.scope)
     }

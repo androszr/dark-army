@@ -48,8 +48,8 @@ def test_the_grid_holds_sections_in_order():
     # still reads as before.
     assert re.search(r"case usage, [^\n]*autopilot, accounts\n", menu)
     assert 'case .accounts: return "Accounts"' in menu
-    for title in ('"Usage"', '"History"', '"Scouting"', '"Manual checks"',
-                  '"Plans"', '"Rebuild & restart"', '"Design system"'):
+    for title in ('"Usage"', '"History"', '"Ideas to borrow"', '"Manual checks"',
+                  '"Library"', '"Goals"', '"Rebuild & restart"', '"Design system"'):
         assert f"return {title}" in menu, title
     # Review and Worktrees have no section: their words land on a tab
     # (`PhoneTab.retired`), never on a Menu page.
@@ -67,7 +67,7 @@ def test_the_places_are_rows_in_three_groups():
     groups = view[view.index("static let groups"):]
     groups = groups[:groups.index("\n    ]\n")]
     listed = re.findall(r"\.(\w+)", groups)
-    assert listed == ["plans", "scouting", "files", "autopilot", "checks", "magpie",
+    assert listed == ["plans", "scouting", "autopilot", "checks", "magpie",
                       "comm", "map", "terminals", "history",
                       "accounts", "maintenance", "flags", "rebuild"]
     assert "LazyVGrid" not in view

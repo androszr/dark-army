@@ -59,9 +59,10 @@ PROPOSABLE = (
                "marking sessions stuck on the same failure"),
 )
 
-#: What the person keeps for their own hands: every action named here is
-#: refused as outside the list, and `test_setting_asks.py` proves the list
-#: disjoint from `PROPOSABLE`, the phone tuples and the bot's never-list.
+#: What is never *proposed*: every action named here is refused as outside
+#: the list, and `test_setting_asks.py` proves the list disjoint from
+#: `PROPOSABLE`, the phone tuples and the bot's never-list. A hand-off's
+#: press of a Settings row has its own guards in `daemon_handoff_verbs.py`.
 HANDS_ONLY = frozenset({
     "kill_all", "set_board_dispatch", "set_board_autostart", "set_channel",
     "set_auto_compact", "set_limit_resume", "set_stuck_nudge_enabled",
@@ -80,12 +81,14 @@ ANALYTICS_SETTINGS = tuple(p.id for p in PROPOSABLE) + (OUTSIDE,)
 OUTSIDE_LIST_REFUSAL = (
     "'{asked}' is not a setting Lead Agents may propose. The kill "
     "switch, phone access and pairing, the desk key, autopilot and starting "
-    "sessions, accounts, analytics and maintenance stay the person's own to "
-    "change. Lead Agents may propose only: Compact cards, the "
+    "sessions, accounts, analytics and maintenance are never proposed. Lead "
+    "Agents may propose only: Compact cards, the "
     "notification sound, notification banners, the cyber cursor, Terminals "
-    "as a chat, and marking sessions stuck on the same failure. Tell the "
-    "person it is theirs to change and where it lives, or open the row for "
-    "them with dark_army_open_setting instead.")
+    "as a chat, and marking sessions stuck on the same failure. On a Chief "
+    "Agent hand-off that quotes the person asking for this change, press its "
+    "row with dark_army_handoff_action (action setting). Otherwise tell the "
+    "person where it lives, or open the row for them with "
+    "dark_army_open_setting.")
 ALREADY_SET_REFUSAL = "{title} is already {state}: nothing to propose"
 NOT_MISSION_REFUSAL = "only Lead Agents can propose a setting change"
 BAD_VALUE_REFUSAL = "say whether to turn it on (true) or off (false)"
@@ -97,9 +100,10 @@ UNKNOWN_ROW_REFUSAL = (
     "GET /api/settings-list")
 
 LIST_RULE = (
-    "Lead Agents may propose a change only to the rows marked 'may "
-    "propose'; everything else is the person's to change: open the row for "
-    "them.")
+    "On a Chief Agent hand-off that quotes the person asking for the change, "
+    "a Lead presses the row (dark_army_handoff_action, action setting). "
+    "Otherwise Lead Agents may propose a change only to the rows marked 'may "
+    "propose'; for any other row, open it for the person.")
 
 
 def proposable(setting) -> Optional[Proposable]:

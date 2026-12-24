@@ -972,7 +972,8 @@ merges the main line into the branch there.
 script's rules** (*The setup script*: APFS, a trusted project, a real private
 `.dark-army`, a regular untracked file the person owns that nobody else can
 write) through the same `_exec_setup_script`, with
-`MERGE_CHECK_TIMEOUT_SECONDS` (1800) and its log at
+`MERGE_CHECK_TIMEOUT_SECONDS` (1800; Dark Army's own landing check has its own
+limit, below) and its log at
 `<root>/.worktrees/card-<id8>.merge.log`. A refused script is a refused merge in
 words (`blocked`), never a silent skip; a non-zero exit or the time limit is
 `checks_failed` with the exit code and the log's path; **no script merges, and
@@ -1004,13 +1005,34 @@ is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 `tools/landing_check.py` **of the merge commit**: the whole host suite, always,
 and the Mac and phone suites when `panel/`/`ios/` differ between the reviewed
 branch (`HEAD^2`) and the merge commit (the phone's when `ios/` does), each at
-low priority through `tools/suite_lock.py --timeout 900`, the phone's also
-under its simulator's lock (`docs/machine-load.md`, *One simulator at a time*).
+low priority through `tools/suite_lock.py --front` (*The merge's place in the
+queue*, under *Review and merge*), the phone's also under its simulator's lock
+(`docs/machine-load.md`, *One simulator at a time*).
 Every merge of the
 checkout runs it, a plain MERGE and the batch included. No failing test is run
-again. Exit 75 means nothing was proved (the queue gave up or ended a stuck
-run, or another run held the simulator); anything else non-zero is `checks_failed`. A plain MERGE that meets 75
-stops as `blocked` (`CHECK_UNTESTED_NOTE`). Each check that ran writes a
+again.
+
+**Waiting and testing are two budgets**, each for the whole check, all suites
+together. A suite's turn begins at the queue's first `acquired` line; before it
+is waiting, after it testing (the simulator's own lock wait, at most 120 s,
+included: it holds the queue). Waiting may take `WAIT_SECONDS` (3600) and
+testing `TEST_SECONDS` (1800); each suite is given what is left as
+`--timeout` and, never above the queue's own limit for that command, as
+`--run-limit`. The long wait applies only where `DARK_ARMY_CHECK_SECONDS`, set
+by the app, is at least 5400; an app that does not set it kills the whole check
+at 1800 s, and waits `OLD_DAEMON_WAIT_SECONDS` (900). The app's own limit on
+this check, `LANDING_CHECK_TIMEOUT_SECONDS` (6000), is a backstop above both.
+
+| Ending | Exit | What the card records |
+|---|---|---|
+| Every suite passed, however long the wait | 0 | the merge goes on |
+| A suite failed | 1 | `checks_failed`, with the log |
+| Tests ended by the queue with the testing budget spent | 1 | `checks_failed`; the log says the tests ran past 30 minutes |
+| The waiting budget ran out, a stuck run was ended with testing time left, or another run held the simulator | 75 | nothing proved: back in the line up to three times (`LANDING_BUSY_NOTE`), a plain MERGE `blocked` (`CHECK_UNTESTED_NOTE`) |
+| The 6000 s backstop | (killed) | `blocked` (`LANDING_TIMED_OUT_NOTE`), never red, not retried; the diary line says `timed_out` |
+
+Red wins over a 75. Another project's script, or an edited one here, keeps the
+1800 s limit and its timeout is `checks_failed`. Each check that ran writes a
 `card_merge_check` diary line (status, mode, seconds).
 
 While the Chief Agent's or the person's Rebuild & restart builds or
@@ -1070,6 +1092,35 @@ decided on the executor with the check file's `Status` memoised by
 and `reviewOffered` all take it (`daemonOffers`), so a Failed or open hand-check
 offers none of MERGE, Fix and Run review on the tile, the card window or the
 phone; an older daemon publishes no key and reads as not offered.
+
+**The merge's place in the queue** (24 Dec 2026,
+`plans/2026-12-23-merging-card-tests-go-next.md`). The test queue
+(`tools/suite_lock.py`) is first come, first served, except that the landing
+check's suites pass `--front`. **Nobody else may use the flag**: no builder,
+reviewer, verifier, `gate.sh` run or release build. It never stops or signals
+the run in progress. The rule:
+
+1. If the last run to hold the lock was not a front run, or that is unknown, a
+   front ticket stands **first**.
+2. If it was a front run, still running or ended, a front ticket stands
+   **behind** the live ordinary ticket that joined first; with none it stands
+   first. So a merge run and a waiting build take turns.
+3. Front tickets go in the order they joined.
+
+The place is only a file name, so a copy of the tool that knows nothing of it
+honours both: `00-front-<stamp>` sorts before every ordinary name, and
+`<that ticket's name>-front-<stamp>` sorts right after it. A front waiter
+re-reads the holder line before every look, and once more after taking the
+lock, giving it back where rule 2 now applies. The holder line and the
+record's rows carry `"front": true` for front runs alone. Each suite of a
+merge is its own front run. A copy from before tickets is not in the line at
+all and can still take a free moment.
+
+`python3 tools/suite_line_report.py --merges 10 --since <ISO>` reads the record
+and ends `merges: MET`, `NOT MET` or `TOO FEW`: a median wait per merge of at
+most 5 minutes, no merge that gave up, and building cards' median wait grown by
+at most one run. The way back is removing `--front` from
+`tools/landing_check.py`.
 
 **After it lands**, the folder is removed through the release's own gates
 (`_maybe_release_worktree(merging=True)`: the crew-output keep, the pack

@@ -56,8 +56,6 @@ FOLDERS = {
 #: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
-    # The top bar's "+" says "+ Terminal" (22 Dec 2026).
-    "AdhocTerminal.swift": 1,
     "AgentDetailPane.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
@@ -76,18 +74,23 @@ HELP_SITES = {
     # line, the project, the provider and the quiet time the tile cuts.
     "FleetTileView.swift": 1,
     "ProcessTable.swift": 4,
-    "ProjectRail.swift": 6,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 6,
+    "SettingsSection.swift": 1,
     "SettingsSidebar.swift": 1,
     "TerminalsPane.swift": 1,
     # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
     # the hover text keeps the whole of it (23 Dec 2026).
-    "SpeedUpPill.swift": 1,
     # 2026-12-23 the new look's quiet icon buttons say what they do.
-    "LookToolbar.swift": 1,
+    # The "+" among the usage rings says "+ Terminal".
+    "LookToolbar.swift": 2,
+    # Needs you's Dismiss (an x, which an icon cannot say) and Dismiss all,
+    # which says on hover what it hides and what it leaves (card c00a7fec).
+    "NeedsYouDismiss.swift": 2,
+    # The sidebar's glyph rows name themselves: a place or a project folded
+    # to its icon, and the Projects "+".
+    "WindowSidebar.swift": 3,
 }
 
 #: `AgentChatterView(` call sites outside the shared file, per app
@@ -123,7 +126,10 @@ HELP_SITES = {
 #: becoming `CommChatView` (20 Dec 2026).
 #: phone 43 to 40 (23 Dec 2026, the redesign's step 3): the Dashboard's
 #: typed line, Needs you's and the usage sheet's left with the new pages.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 40}
+#: phone 34 to 25 (24 Dec 2026, the redesign's step 9): the Library, the
+#: project page and its pages, the goals and the ideas load through
+#: `FetchedPage`, which draws no typed line.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 25}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -155,12 +161,11 @@ PHONE_FIXED_SIZE_FLOOR = {
 #: Every `.navigationTitle` argument on the phone, as written
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
-    '"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
-    '"knowledge"', '"access log"', '"usage"', '"project"',
-    '"scouting"', '"manual checks"', '"scout reports"', '"report"',
-    '"Design system"', '"plans"', '"history"', '"rebuild"',
-    '"terminals"', '"files"', '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"autopilot"', '"goal"', '"accounts"', '"comm"', '"map"', '"fleet"'}
+    '"new card"', '"profile"', '"agents"', '"timing"',
+    '"access log"', '"usage"', '"ideas"', '"manual checks"',
+    '"Design system"', '"history"', '"rebuild"', '"terminals"', '"changes"',
+    '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
+    '"accounts"', '"library"', '"project"', '"goals"', '"comm"', '"map"', '"fleet"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced
@@ -170,7 +175,6 @@ PHONE_NAVIGATION_TITLES = {
 EXACT_COUNTS = (
     # The key monitor (`test_panel_keyboard_reach.py`; `docs/panel-window-contract.md`).
     ("panel", "KeyMonitor.swift", None, "TriageKeys.intent(", 1, True),
-    ("panel", "KeyMonitor.swift", None, "case 48:", 1, True),
     # Also `test_detail_tabs.py`'s one chord rung.
     ("panel", "KeyMonitor.swift", None, "TriageKeys.detailChord(", 1, True),
     ("panel", "KeyMonitor.swift", None, "TriageKeys.handsToControl(", 1, True),

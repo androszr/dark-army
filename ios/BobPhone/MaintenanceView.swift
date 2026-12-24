@@ -4,7 +4,7 @@ import SwiftUI
 /// one switch per chore and each chore's line, drawn verbatim from the Mac's
 /// `maintenance` section. A press is held as `settlingPreferences` until a
 /// snapshot reports it, following the autostart switch's shape
-/// (`PipelineView`): it does not flick back for one poll after a 200. The
+/// (`BoardQueueGroup`): it does not flick back for one poll after a 200. The
 /// start hour stays at the desk, so there is no control for it here.
 struct MaintenanceView: View {
     @ObservedObject var client: PhoneClient

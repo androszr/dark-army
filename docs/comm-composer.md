@@ -99,7 +99,8 @@ pinned file names one button on both sides.
 `Markdown.inline` (the parser stays byte-pinned): headings, bullets, quotes,
 tables and code all sit in one run a drag crosses; a person's bubble is the same
 view, words verbatim. Code wraps by character, its copy glyph at the box's
-corner. Charts, comparison cards, checklists and banners stay pictures and split
+corner; table columns are sized to what they hold for the width drawn
+(`ChatTables.swift`). Charts, comparison cards, checklists and banners stay pictures and split
 the run; only `Markdown.isWebLink` links open. A drag leaving its message by
 more than 4 pt, a shift-click on a second message or Select All makes a **range
 of whole messages** (`CommTranscriptSelection`, bubble ids), each row softly
@@ -108,7 +109,12 @@ highlighted (`CommRangeMark`); a plain click clears it. ⌘C copies
 agent's name above each change of speaker, a folded message in full, steps and
 notes left out. Echo rows stay unselectable; the talk key types only into an
 editable view (`DictationFocus.promotionTarget`). Event `comm_selection_copied
-{surface: mac, messages, via: drag|shift|all}`.
+{surface: mac, messages, via: drag|shift|all}`. The Mac's long-document readers
+(a card's Plan tab, its scout Report section, manual-check file, opened
+referenced file and Work report, the Reports pane reader and the Checks window)
+draw through `DocumentProseView`, the same `ChatProseView` in document mode: no
+message range, ⌘A selects the document and Copy writes rich and plain text.
+Event `document_text_copied {reader, paragraphs}`.
 
 **Copy, phone** (`CommChatView.swift`). A long press on a reply raises a
 context menu *Copy*, *Copy markdown*, *Share* (the whole run); a code block's

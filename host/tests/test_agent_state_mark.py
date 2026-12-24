@@ -27,7 +27,7 @@ MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane",
                 "FleetMapView", "AgentDetailPane", "BoardCardView", "BoardCardSheet",
                 "FleetTileView")
 # Needs you draws faces whose ring says the state since the redesign's step 3.
-PHONE_SURFACES = ("ProcessTable", "AgentDetailView", "BoardView")
+PHONE_SURFACES = ("ProcessTable", "AgentDetailView")
 
 
 def _text(path: Path) -> str:
@@ -163,7 +163,7 @@ def test_every_surface_draws_the_mark():
 
 def test_the_drawing_surfaces_name_the_view_or_the_labelled_words():
     for path in _surfaces():
-        if path.name in ("BoardCardView.swift", "BoardView.swift"):
+        if path.name == "BoardCardView.swift":
             assert ".labelled(" in _text(path), path
         else:
             assert "StateMarkView(" in _text(path), path
