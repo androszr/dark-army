@@ -64,7 +64,7 @@ final class PairingStore: ObservableObject {
         let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let typed = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty, port > 0, !trimmedCode.isEmpty else {
-            error = "Need a host, a port and a code."
+            error = "Type the address and the code."
             return
         }
         let target: HostAddress.Cleaned
@@ -180,7 +180,7 @@ final class PairingStore: ObservableObject {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         guard !typed.isEmpty, port > 0, !trimmedCode.isEmpty else {
-            error = "Need a host, a port and a code."
+            error = "Type the address and the code."
             return
         }
         guard let key = Data(base64Encoded: homeKey), key.count == 32 else {
@@ -675,16 +675,24 @@ struct PairingRecord: Codable, Equatable {
 
 /// Where the pairing QR lives on the Mac, in the panel's own words: the
 /// settings window's Devices page draws `Pair a device…` only while Phone
-/// access is on (`SettingsMenuModel.deviceRows`). One line, so a new person
-/// never has to hunt for the other half of this screen.
+/// access is on (`SettingsMenuModel.deviceRows`). Three short steps, so a
+/// new person never has to hunt for the other half of this screen.
 enum PairingWords {
-    static let whereOnMac = "On your Mac: Dark Army › Settings… (⌘,) › Devices › "
-        + "turn on Phone access, then Pair a device…"
+    static let title = "Connect your Mac"
+    static let steps = [
+        "Open Dark Army on your Mac",
+        "Choose Settings… (⌘,), then Devices, turn on Phone access, then Pair a device…",
+        "Point this phone at the code",
+    ]
+    static let typeInstead = "Type the code instead"
+    static let scanInstead = "Scan the code instead"
+    static let typingHint = "Type the two lines you see on your Mac under Settings, Devices."
+    static let connect = "Connect"
+    static let connecting = "Connecting…"
+    static let tryAgain = "Try again"
     static let cameraOff = "Camera is off"
-    static let cameraDenied = "Allow the camera in Settings to scan the code, "
-        + "or type the host, port and code below."
-    static let cameraMissing = "This device has no camera to scan with. "
-        + "Type the host, port and code below."
+    static let cameraDenied = "Allow the camera for Dark Army in Settings to scan the code."
+    static let cameraMissing = "This device has no camera to scan with."
     static let openSettings = "Open Settings"
 }
 
@@ -707,12 +715,20 @@ enum CameraAccess: Equatable {
 
 struct PairingView: View {
     @ObservedObject var store: PairingStore
-    @State private var host = ""
-    @State private var port = "19875"
+    /// A still picture in the camera's place, so the scanning page can be
+    /// drawn where there is no camera; nil in the app.
+    var still: Image? = nil
+    @State private var address = ""
     @State private var code = ""
-    /// Which of the three wells has the keyboard, so its frame can brighten.
+    /// Which of the two wells has the keyboard, so its frame can brighten.
     @FocusState private var focus: String?
     @State private var camera: CameraAccess = .undecided
+    /// The person chose to type. With no camera, typing leads without it.
+    @State private var typing = false
+    /// Which scanned code is sent on; held for as long as the page stands.
+    @State private var gate = ScanGate()
+    /// The last code the scanner sent, for **Try again**. Memory only.
+    @State private var scanned = ""
     @Environment(\.scenePhase) private var scenePhase
 
     /// Every field's box is at least a fingertip tall (UI audit Q8): the
@@ -720,77 +736,33 @@ struct PairingView: View {
     static let fieldMinHeight: CGFloat = 44
     private var innerMinHeight: CGFloat { Self.fieldMinHeight - 2 * FieldWell.vPad }
 
+    private var cameraOut: Bool { camera == .denied || camera == .missing }
+    private var typed: Bool { typing || cameraOut }
+
     var body: some View {
-        // Scrolls, so the Pair button is never stranded under a raised
-        // keyboard or past the bottom at a large text size.
+        // Scrolls, so Connect is never stranded under a raised keyboard or
+        // past the bottom at a large text size.
         ScrollView {
-            VStack(spacing: 16) {
-                PromptLine(path: "~", command: "pair", size: 13)
-                Text("Scan the code on your Mac, or type the host, port and code.")
-                    .font(Theme.Text.meta.prose())
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.dim)
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                Text(PairingWords.title)
+                    .lookFont(.headline)
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(PairingWords.whereOnMac)
-                    .font(Theme.Text.meta.prose())
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                viewfinder
-                TextField("", text: $host,
-                          prompt: Text("Host").foregroundStyle(Theme.faint))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.asciiCapable)
-                    .focused($focus, equals: "host")
-                    .frame(minHeight: innerMinHeight)
-                    .fieldWell(focused: focus == "host", onTap: { focus = "host" })
-                    .accessibilityLabel("Host")
-                TextField("", text: $port,
-                          prompt: Text("Port").foregroundStyle(Theme.faint))
-                    .keyboardType(.numberPad)
-                    .focused($focus, equals: "port")
-                    .frame(minHeight: innerMinHeight)
-                    .fieldWell(focused: focus == "port", onTap: { focus = "port" })
-                    .accessibilityLabel("Port")
-                TextField("", text: $code,
-                          prompt: Text("Code").foregroundStyle(Theme.faint))
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .focused($focus, equals: "code")
-                    .frame(minHeight: innerMinHeight)
-                    .fieldWell(focused: focus == "code", onTap: { focus = "code" })
-                    .accessibilityLabel("Code")
-                if !store.error.isEmpty {
-                    Text(store.error)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.alarm)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if typed {
+                    typingPage
+                } else {
+                    scanningPage
                 }
-                DecryptButton(store.busy ? "Pairing…" : "Pair") {
-                    Task {
-                        await store.pair(host: host,
-                                         port: Int(port) ?? 0,
-                                         code: code,
-                                         name: UIDevice.current.name)
-                    }
-                }
-                .disabled(store.busy)
-                .buttonStyle(AlarmOutline(variant: .primary))
-                .accessibilityLabel(store.busy ? "Pairing" : "Pair with this Mac")
             }
-            .padding()
-            .frame(maxWidth: .infinity)
+            .padding(Look.Size.edge)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .font(Theme.mono(13))
-        .foregroundStyle(Theme.phosphorBright)
         .tint(Theme.phosphor)
         .textFieldStyle(.plain)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
-        .overlay(ScanlineOverlay())
+        .background(Look.canvas)
         .decryptSurface("pairing")
         .onAppear { checkCamera(ask: true) }
         // Back from Settings with the switch flipped: read it again.
@@ -799,55 +771,194 @@ struct PairingView: View {
         }
     }
 
-    /// The live viewfinder when the camera can run, else `Camera is off`
-    /// in words with the way to turn it on.
+    // MARK: - scanning
+
     @ViewBuilder
-    private var viewfinder: some View {
-        switch camera {
-        case .ready:
-            ScannerView { payload in
-                Task { await store.applyScan(payload) }
+    private var scanningPage: some View {
+        viewfinder
+        if store.error.isEmpty {
+            steps
+        }
+        LookVerbButton(verb: LookVerb(id: "type", title: PairingWords.typeInstead,
+                                      role: .plain) {
+            store.error = ""
+            typing = true
+        }, wide: true)
+    }
+
+    private var steps: some View {
+        LookCard {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                ForEach(Array(PairingWords.steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(index + 1)")
+                            .lookFont(.detail, .semibold)
+                            .foregroundStyle(Look.accent)
+                        Text(step)
+                            .lookFont(.body)
+                            .foregroundStyle(Look.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
-            .frame(height: 240)
-            .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
-            // A viewfinder has nothing to read out, and the three fields
-            // below are the whole route for somebody who cannot aim it.
-            .accessibilityHidden(true)
-        case .undecided:
-            // The system's own question is on screen; an empty frame holds
-            // the place so nothing jumps when it is answered.
-            Rectangle()
-                .fill(Theme.well)
-                .frame(height: 240)
-                .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
-                .accessibilityHidden(true)
-        case .denied, .missing:
-            VStack(spacing: 10) {
-                Image(systemName: "video.slash")
-                    .font(Theme.Text.heading.prose())
-                    .foregroundStyle(Theme.muted)
-                    .accessibilityHidden(true)
-                Text(PairingWords.cameraOff)
-                    .font(Theme.Text.title.prose(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .accessibilityAddTraits(.isHeader)
-                Text(camera == .missing ? PairingWords.cameraMissing
-                                        : PairingWords.cameraDenied)
-                    .font(Theme.Text.meta.prose())
-                    .foregroundStyle(Theme.muted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                DecryptButton(PairingWords.openSettings, action: openSettings)
-                    .buttonStyle(AlarmOutline(variant: .secondary))
-                    .accessibilityHint("Opens this app's page in the Settings app")
-            }
-            .padding()
-            .frame(maxWidth: .infinity, minHeight: 240)
-            .overlay(Rectangle().strokeBorder(Theme.control, lineWidth: 1))
         }
     }
 
+    /// The live viewfinder when the camera can run, with what went wrong on
+    /// glass over it; the camera keeps looking.
+    @ViewBuilder
+    private var viewfinder: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+        switch camera {
+        case .ready:
+            Group {
+                if let still {
+                    still.resizable().scaledToFit().padding(90)
+                } else {
+                    ScannerView(gate: gate) { payload in scan(payload) }
+                }
+            }
+                .frame(maxWidth: .infinity)
+                .frame(height: 320)
+                .background(shape.fill(Look.card))
+                .clipShape(shape)
+                // A viewfinder has nothing to read out; typing is the whole
+                // route for somebody who cannot aim it.
+                .accessibilityHidden(true)
+                .overlay(alignment: .bottom) { scanNote }
+        case .undecided:
+            // The system's own question is on screen; an empty frame holds
+            // the place so nothing jumps when it is answered.
+            shape.fill(Look.card)
+                .frame(height: 320)
+                .accessibilityHidden(true)
+        case .denied, .missing:
+            LookCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(PairingWords.cameraOff)
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(camera == .missing ? PairingWords.cameraMissing
+                                            : PairingWords.cameraDenied)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    DecryptButton(PairingWords.openSettings, action: openSettings)
+                        .buttonStyle(.look(.plain, .small))
+                        .accessibilityHint("Opens this app's page in the Settings app")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var scanNote: some View {
+        if store.busy {
+            PairingBusyNote()
+                .padding(10)
+        } else if !store.error.isEmpty {
+            PairingScanNote(error: store.error) {
+                gate.free(scanned)
+                if gate.take(scanned) { scan(scanned) }
+            }
+            .padding(10)
+        }
+    }
+
+    private func scan(_ payload: String) {
+        guard !store.busy else {
+            gate.release(payload)
+            return
+        }
+        scanned = payload
+        Task {
+            await store.applyScan(payload)
+            if store.record == nil {
+                gate.refuse(payload)
+            } else {
+                gate.clear()
+            }
+        }
+    }
+
+    // MARK: - typing
+
+    @ViewBuilder
+    private var typingPage: some View {
+        Text(PairingWords.typingHint)
+            .lookFont(.body)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        field("Address", prompt: "my-mac.local", text: $address, id: "address")
+            .textInputAutocapitalization(.never)
+            .keyboardType(.asciiCapable)
+        field("Code", prompt: "From your Mac", text: $code, id: "code")
+            .textInputAutocapitalization(.characters)
+        if !store.error.isEmpty {
+            Text(store.error)
+                .lookFont(.detail)
+                .foregroundStyle(Look.danger)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        LookVerbButton(verb: LookVerb(
+            id: "connect", title: store.busy ? PairingWords.connecting : PairingWords.connect,
+            role: .main, spoken: store.busy ? "Connecting" : "Connect to this Mac",
+            action: connect), wide: true)
+            .disabled(store.busy)
+        if cameraOut {
+            viewfinder
+        } else {
+            LookVerbButton(verb: LookVerb(id: "scan", title: PairingWords.scanInstead,
+                                          role: .plain) {
+                store.error = ""
+                typing = false
+            }, wide: true)
+        }
+    }
+
+    private func field(_ label: String, prompt: String, text: Binding<String>,
+                       id: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .accessibilityHidden(true)
+            TextField("", text: text,
+                      prompt: Text(prompt).foregroundStyle(Look.muted))
+                .autocorrectionDisabled()
+                .lookFont(.body)
+                .foregroundStyle(Look.text)
+                .focused($focus, equals: id)
+                .frame(minHeight: innerMinHeight)
+                .accessibilityLabel(label)
+        }
+        .fieldWell(focused: focus == id, look: true, onTap: { focus = id })
+    }
+
+    /// `host:port` goes through `HostAddress.check`; a bare host means the
+    /// Mac's own port.
+    private func connect() {
+        var host = address
+        var port = Self.defaultPort
+        if case .ok(let cleaned) = HostAddress.check(host: address, typedPort: Self.defaultPort) {
+            host = cleaned.host
+            port = cleaned.port
+        }
+        Task {
+            await store.pair(host: host, port: port, code: code,
+                             name: UIDevice.current.name)
+        }
+    }
+
+    static let defaultPort = 19875
+
     private func checkCamera(ask: Bool) {
+        guard still == nil else {
+            camera = .ready
+            return
+        }
         let now = CameraAccess.current()
         camera = now
         guard ask, now == .undecided else { return }
@@ -862,17 +973,62 @@ struct PairingView: View {
     }
 }
 
-/// Camera preview that reports the first QR payload, then stops.
+/// A good code was read and the pairing is running, on glass where the note
+/// about a bad one would stand.
+struct PairingBusyNote: View {
+    var body: some View {
+        Text(PairingWords.connecting)
+            .lookFont(.strong)
+            .foregroundStyle(Look.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous))
+    }
+}
+
+/// What went wrong with a scanned code, on glass over the live scanner.
+struct PairingScanNote: View {
+    let error: String
+    let retry: () -> Void
+
+    var body: some View {
+        let note = ScanNote.about(error)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(note.title)
+                .lookFont(.strong)
+                .foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(ScanNote.stillLooking)
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if note.retry {
+                LookVerbButton(verb: LookVerb(id: "again", title: PairingWords.tryAgain,
+                                              role: .main, action: retry), size: .small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Camera preview that keeps looking and reports each QR payload its gate
+/// lets through.
 struct ScannerView: UIViewControllerRepresentable {
+    var gate: ScanGate
     var onCode: (String) -> Void
 
     func makeUIViewController(context: Context) -> ScannerController {
         let controller = ScannerController()
+        controller.gate = gate
         controller.onCode = onCode
         return controller
     }
 
     func updateUIViewController(_ controller: ScannerController, context: Context) {
+        controller.gate = gate
         controller.onCode = onCode
     }
 }
@@ -880,8 +1036,10 @@ struct ScannerView: UIViewControllerRepresentable {
 final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCode: ((String) -> Void)?
     private let session = AVCaptureSession()
+    /// Start and stop in the order they were asked, off the main thread.
+    private let running = DispatchQueue(label: "scanner.session", qos: .userInitiated)
     private var preview: AVCaptureVideoPreviewLayer?
-    private var handled = false
+    var gate = ScanGate()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -909,24 +1067,31 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        DispatchQueue.global(qos: .userInitiated).async { [session] in
+        running.async { [session] in
             if !session.isRunning { session.startRunning() }
         }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if session.isRunning { session.stopRunning() }
+        running.async { [session] in
+            if session.isRunning { session.stopRunning() }
+        }
+        gate.clear()
     }
 
     func metadataOutput(_ output: AVCaptureMetadataOutput,
                         didOutput metadataObjects: [AVMetadataObject],
                         from connection: AVCaptureConnection) {
-        guard !handled,
-              let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-              let value = obj.stringValue, !value.isEmpty else { return }
-        handled = true
-        session.stopRunning()
+        guard let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              let value = obj.stringValue else { return }
+        take(value)
+    }
+
+    /// One code the camera read. The session keeps running: the gate, not
+    /// the camera, decides what is sent.
+    func take(_ value: String) {
+        guard gate.take(value) else { return }
         onCode?(value)
     }
 }

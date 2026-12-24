@@ -13,8 +13,22 @@ import UserNotifications
 enum LeaseReminder {
     static let identifier = "lease-reminder"
     static let lead: TimeInterval = 12 * 60 * 60
-    static let title = "Away access ends soon"
-    static let body = "Dark Army can still read your Mac, but pressing anything from away stops in about twelve hours. Check in on home Wi-Fi to renew it."
+    static let body = "Open Dark Army once at home to keep it. Tap to see the connection."
+
+    /// Said as of the moment it fires, from the real expiry in the phone's own
+    /// calendar.
+    static func title(expiresAt: Double, firingAt: Date,
+                      calendar: Calendar = .current) -> String {
+        let expiry = Date(timeIntervalSince1970: expiresAt)
+        let today = calendar.isDate(expiry, inSameDayAs: firingAt)
+        return "Away access ends " + (today ? "today" : "tomorrow")
+    }
+
+    /// A tap on this reminder, known by its own local identifier: it lands on
+    /// the connection panel. Never a route word, which mirrors the Mac's.
+    static func isTap(identifier tapped: String) -> Bool {
+        tapped == identifier
+    }
 
     /// When to fire: `lead` before the expiry, only where that moment is
     /// still ahead. No window (0) or one already inside the lead is nil.
@@ -34,7 +48,7 @@ enum LeaseReminder {
             return
         }
         let content = UNMutableNotificationContent()
-        content.title = title
+        content.title = title(expiresAt: expiresAt, firingAt: fire)
         content.body = body
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(

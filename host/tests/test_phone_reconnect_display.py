@@ -372,12 +372,10 @@ def test_every_link_state_draws_the_one_banner():
     assert "PhoneAnalytics.shared.retryPressed()" in banner and "action()" in banner
     assert "@State" not in banner and "@ObservedObject" not in banner
     assert 'static let retryNow = "Retry now"' in brand
-    assert 'static let pairAgain = "Pair again"' in brand
-    for name in ("HeldPictureBanner", "ReconnectBar", "UnpairedBanner"):
+    for name in ("HeldPictureBanner", "ReconnectBar"):
         body = _struct(brand, name)
         assert "ConnectivityBanner(" in body, name
         assert "Theme.Text.micro" not in body, name
-    assert "actionTitle: ConnectivityWords.pairAgain" in _struct(brand, "UnpairedBanner")
 
 
 def test_the_tab_root_hands_retry_and_pair_again_down():
@@ -387,8 +385,9 @@ def test_the_tab_root_hands_retry_and_pair_again_down():
     top = _read(TOP_BAR)
     assert 'label: "Check again", action: retry' in top
     assert "Task { await client.refreshNow() }" in top
-    assert "onPairAgain: onForget" in app
-    assert "UnpairedBanner(" in app
+    # The lost pairing is one sheet whose Connect again forgets the record.
+    assert "connectAgain: forget" in app
+    assert "UnpairedPresenter()" in app
     # The old bare red sentence is gone from the status bar.
     assert "Theme.danger.opacity(0.12)" not in app
 

@@ -2,9 +2,9 @@
 """Pictures of the phone's new look, beside the drawings they came from.
 
 Boots one simulator that is shut down, builds the phone's tests once, runs
-one pictures test class for each variant (`--test`: `LookPicturesTests`, the
-New look page, unless `TabsPicturesTests`, the tabs, the Menu and Search, is
-named) and writes `index.html` with each picture beside its drawing. The `contrast` and `text` variants are set on the
+one pictures entry for each variant (`--test`: `LookPicturesTests`, the
+New look page, unless `TabsPicturesTests`, the tabs, the Menu and Search, or
+`OutsidePictures`, the pages before the app and the tiles, is named) and writes `index.html` with each picture beside its drawing. The `contrast` and `text` variants are set on the
 simulator itself and put back afterwards. A simulator that is already booted
 belongs to somebody else: it is refused, and only the one this run started is
 shut down.
@@ -58,10 +58,48 @@ TABS_DRAWINGS = {
     "confirm": ("agents-confirmations",),
 }
 
-#: test class -> its shots and the index's heading.
+#: The same for the pages before the app, the tiles and the Lock Screen card.
+OUTSIDE_DRAWINGS = {
+    "lock": ("setup-lock",),
+    "connecting": ("setup-connecting",),
+    "pairing": ("setup-pairing",),
+    "camera-off": ("setup-pairing-camera-off",),
+    "bad-code": ("setup-pairing-error",),
+    "notification-page": ("setup-permissions",),
+    "un-paired": ("setup-unpaired",),
+    "small-asking": ("out-widget-small",),
+    "medium-asking": ("out-widget-medium",),
+    "large-asking": ("out-widget-large",),
+    "small-quiet": ("out-widget-small",),
+    "medium-quiet": ("out-widget-medium",),
+    "old-numbers": ("out-widget-states",),
+    "not-connected": ("out-widget-states",),
+    "circle": ("out-widget-circular",),
+    "wide": ("out-widget-circular",),
+    "chief": ("out-chief-widget",),
+    "card-asking": ("out-live-lock-ask",),
+    "card-quiet": ("out-live-lock-fleet",),
+    "island-expanded": ("out-island-expanded",),
+}
+
+#: What no test can draw: named in the index beside its drawing.
+DRAWN_BY_IOS = {
+    "OutsidePictures": ("out-notification", "out-notification-actions", "out-controls",
+                        "out-island-compact", "out-lease-reminder", "out-siri"),
+}
+
+#: entry -> its shots and the index's heading.
 TESTS = {
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
+    "OutsidePictures": (OUTSIDE_DRAWINGS, "Lock, widgets and notifications, step 11"),
+}
+
+#: An entry whose classes stand in more than one target; every other entry is
+#: one class of its own name in the app's tests.
+TARGETS = {
+    "OutsidePictures": ("BobPhoneTests/OutsidePicturesTests",
+                        "BobPhoneWidgetTests/OutsideTilePicturesTests"),
 }
 
 #: variant -> the drawing of the whole look it stands beside.
@@ -110,7 +148,8 @@ def take(udid: str, derived: Path, out: Path, variant: str,
         if variant == "text":
             run("xcrun", "simctl", "ui", udid, "content_size", LARGEST_TEXT)
         xcodebuild("test-without-building", udid, derived,
-                   f"-only-testing:BobPhoneTests/{test}",
+                   *(f"-only-testing:{name}"
+                     for name in TARGETS.get(test, (f"BobPhoneTests/{test}",))),
                    env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
                         "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
     finally:
@@ -159,6 +198,12 @@ def write_index(out: Path, drawings: Path,
                 if not any((drawings / f"{d}{suffix}").is_file() for d in names):
                     body.append("<p>No exact drawing.</p>")
                 body.append("</div>")
+    for drawing in DRAWN_BY_IOS.get(test, ()):
+        source = drawings / f"{drawing}.webp"
+        body.append(f"<h2>{drawing}</h2><div><p>drawn by iOS, see the hand check</p>")
+        if source.is_file():
+            body.append(figure(os.path.relpath(source, out), f"drawn: {drawing}"))
+        body.append("</div>")
     (out / "index.html").write_text("\n".join(body) + "\n")
 
 

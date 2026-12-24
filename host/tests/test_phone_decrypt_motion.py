@@ -77,7 +77,12 @@ def test_every_app_owned_button_uses_semantic_wrapper():
     for path in PHONE.glob("*.swift"):
         if path.name == "DecryptFeedback.swift":
             continue
-        assert not re.search(r"\bButton\s*[(\{]", _code(path.read_text())), path.name
+        code = _code(path.read_text())
+        if path.name == "VoiceIntents.swift":
+            # Siri's snippet is drawn by iOS, which runs only its own intent
+            # buttons there: no wrapper can reach it.
+            code = code.replace('Button("Open Needs you", intent:', "", 1)
+        assert not re.search(r"\bButton\s*[(\{]", code), path.name
     wrapper = (PHONE / "DecryptFeedback.swift").read_text()
     assert "Button(role: role)" in wrapper
     assert "feedback.activate(enabled: enabled, action: action)" in wrapper

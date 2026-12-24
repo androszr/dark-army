@@ -28,8 +28,6 @@ extension EnvironmentValues {
 struct SearchView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @ObservedObject var client: PhoneClient
-    /// The lost pairing's banner press.
-    let onForget: () -> Void
     @Environment(\.phoneSearchSeed) private var seed
     @Environment(\.self) private var environment
 
@@ -95,13 +93,6 @@ struct SearchView: View {
         // field is not in the page's safe area while the keyboard is up, so
         // chips stacked there lie on it.
         .safeAreaInset(edge: .top, spacing: 0) { chips.background(Look.canvas) }
-        .safeAreaInset(edge: .bottom) {
-            if client.status == .unpaired {
-                UnpairedBanner(message: client.lastError.isEmpty
-                               ? "no longer paired" : client.lastError,
-                               onPairAgain: onForget)
-            }
-        }
         .searchable(text: $query, prompt: "Search")
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)

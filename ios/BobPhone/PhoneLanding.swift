@@ -20,6 +20,8 @@ enum PhoneLanding {
         var usage = false
         /// The new-card composer.
         var composer = false
+        /// The top bar's connection panel.
+        var connection = false
     }
 
     /// The tabs a composer or the Menu can stand on: the four with the
@@ -35,6 +37,7 @@ enum PhoneLanding {
         case "worktrees": return Spot(tab: "board")
         case "compose": return Spot(tab: "board", composer: true)
         case "usage": return Spot(tab: "dashboard", usage: true)
+        case "connection": return Spot(tab: "dashboard", connection: true)
         case "menu": return Spot(tab: "dashboard", menu: true)
         case "comm": return Spot(tab: nil, menu: true, section: word)
         default:

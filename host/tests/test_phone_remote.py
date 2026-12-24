@@ -526,12 +526,12 @@ def test_the_pairing_screen_scrolls_and_says_where_the_code_is():
     text = PAIRING.read_text()
     view = text[text.index("struct PairingView: View {"):text.index("struct ScannerView")]
     assert "ScrollView {" in view
-    # The one line names the panel's real route to the QR — the settings
+    # The second step names the panel's real route to the QR — the settings
     # window's Devices page, whose `Pair a device…` row shows only while
     # Phone access is on (`SettingsMenuModel.deviceRows`).
-    assert "Text(PairingWords.whereOnMac)" in view
-    assert ('"On your Mac: Dark Army › Settings… (⌘,) › Devices › "\n'
-            '        + "turn on Phone access, then Pair a device…"') in text
+    assert "PairingWords.steps" in view
+    assert ('"Choose Settings… (⌘,), then Devices, turn on Phone access, '
+            'then Pair a device…",') in text
     rows = (PAIRING.parents[2] / "panel" / "Sources" / "BobPanel"
             / "SettingsDeviceRows.swift").read_text()
     assert 'title: "Pair a device…"' in rows
@@ -559,4 +559,6 @@ def test_every_pairing_field_is_a_fingertip_tall():
     text = PAIRING.read_text()
     assert "static let fieldMinHeight: CGFloat = 44" in text
     assert "Self.fieldMinHeight - 2 * FieldWell.vPad" in text
-    assert text.count(".frame(minHeight: innerMinHeight)") == 3
+    assert text.count(".frame(minHeight: innerMinHeight)") == 1
+    # That one is the helper both typed fields are drawn by.
+    assert text.count('field("') == 2

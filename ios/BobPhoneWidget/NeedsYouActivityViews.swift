@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 /// The Lock Screen card and the Dynamic Island for the one agent at the top
-/// of Needs you: the portrait, the nickname, the kind word, a clock counting
+/// of Needs you: the portrait, the nickname, what it wants, a clock counting
 /// from when the row went quiet, and the card or session it is working.
 ///
 /// A tap opens the review (`bobphone://review?run=`) while the card names a
@@ -26,42 +26,10 @@ struct NeedsYouActivityWidget: Widget {
                 .widgetURL(FleetLinks.waiter(kind: context.state.kind, runId: context.state.runId, sessionId: context.state.sessionId))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    if context.state.hasFace {
-                        WidgetFacePortrait(slug: context.state.slug, size: 44)
-                            .opacity(context.isStale ? 0.5 : 1)
-                            .accessibilityHidden(true)
-                    } else {
-                        WidgetBrandMark(size: 36)
-                            .opacity(context.isStale ? 0.5 : 1)
-                    }
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    if context.state.hasFace {
-                        NeedsYouClock(state: context.state, stale: context.isStale)
-                    } else {
-                        FleetFreshness(updated: context.state.updatedDate,
-                                       stale: context.isStale)
-                    }
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    if context.state.hasFace {
-                        NeedsYouWords(state: context.state, stale: context.isStale)
-                    } else {
-                        FleetCountsRow(state: context.state, stale: context.isStale)
-                    }
-                }
+                // The same card, so what VoiceOver finds there is what it
+                // finds on the Lock Screen.
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let row = context.state.buttonRow(stale: context.isStale) { row }
-                        FleetFiguresLine(state: context.state, stale: context.isStale)
-                        if !context.state.work.isEmpty {
-                            Text(context.state.work)
-                                .font(.system(size: 12))
-                                .foregroundStyle(context.isStale ? WidgetTheme.muted : WidgetTheme.text)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+                    NeedsYouLockScreenView(state: context.state, stale: context.isStale)
                 }
             } compactLeading: {
                 IslandCompactLeading(state: context.state, stale: context.isStale)
@@ -76,92 +44,177 @@ struct NeedsYouActivityWidget: Widget {
     }
 }
 
-/// The Lock Screen banner. **A decision** (a fresh card offering Allow / Deny
-/// or Acknowledge, UI audit Q3) is the waiting face — portrait, "<name>
-/// wants to run a command" (`askLine`, from the ask's `tool_class`), the
-/// clock over the freshness — then the card title, then the full-width
-/// button row, 44pt tall; the counts and figures give it their room.
-/// **Otherwise** it is the glitch mark with a live dot (no prompt line), the
-/// waiting face when somebody waits, the three counts with a glyph each, a
-/// hairline, then the last hour's burn in bright ink beside the running
-/// totals in dim ink. Stretched to the full
-/// width and led from the left — an unstretched stack is centred by iOS,
-/// which left a blank gutter where the face would be. iOS caps the Lock
-/// Screen card at 160pt and crops anything taller flush to the edge, so
-/// the pane stays inside that in every state — an 80-character work line
-/// on two lines, double-digit counts, the hourly rate — at the narrowest
-/// phone: a 36pt face, the counts on one line, one hairline, 4pt between
-/// rows and a real inset on all four sides. `NeedsYouLockScreenLayoutTests`
-/// lays each state out and holds it under the ceiling. One spoken sentence
-/// for VoiceOver.
+/// The Lock Screen card and the island's expanded view. **Somebody waits**:
+/// their face at 50pt in a coral ring, the name, what they want (`askLine`),
+/// the card title, a coral clock counting up, the queue line when there is
+/// one and, while the card is fresh and offers them, Deny and a filled Allow
+/// at 44pt. **Nobody waits**: the mask, how many agents work and how many
+/// stand by. Money and tokens are decoded and not drawn.
+///
+/// iOS caps the card at 160pt and crops anything taller flush to the edge, so
+/// the queue line is dropped first and the title second (`ViewThatFits`
+/// under `HeightCeiling`); `NeedsYouLockScreenLayoutTests` lays each state
+/// out at three widths.
+///
+/// VoiceOver finds the words as one spoken line and each button as its own
+/// element after it: words, Deny, Allow. Nothing above the button row may
+/// ignore its children, which is what hid Allow and Deny.
 struct NeedsYouLockScreenView: View {
     let state: NeedsYouAttributes.ContentState
     let stale: Bool
 
+    static let ceiling: CGFloat = 160
+    static let faceSize: CGFloat = 50
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let row = state.buttonRow(stale: stale) {
-                HStack(alignment: .center, spacing: 12) {
-                    WidgetFacePortrait(slug: state.slug, size: 36)
-                        .accessibilityHidden(true)
-                    NeedsYouWords(state: state, stale: stale)
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        NeedsYouClock(state: state, stale: stale)
-                        FleetFreshness(updated: state.updatedDate, stale: stale)
-                    }
-                }
-                if !state.work.isEmpty {
-                    Text(state.work)
-                        .font(.system(size: 11))
-                        .foregroundStyle(WidgetTheme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                row
-            } else {
-                summary
+        HeightCeiling(height: Self.ceiling) {
+            ViewThatFits(in: .vertical) {
+                card(queue: true, title: true)
+                card(queue: false, title: true)
+                card(queue: false, title: false)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 13)
         .opacity(stale ? 0.6 : 1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(NeedsYouSpoken.label(state: state, stale: stale))
+        .accessibilityElement(children: .contain)
     }
 
-    /// The card with nothing to press: the mark and the freshness, the face
-    /// when somebody waits, the counts, one hairline, the figures.
-    @ViewBuilder private var summary: some View {
-        HStack(spacing: 6) {
-            WidgetBrandMark(size: 12)
-            QueueLine(state: state, stale: stale)
-                .layoutPriority(-1)
-            Spacer(minLength: 8)
-            FleetFreshness(updated: state.updatedDate, stale: stale)
+    private var who: String {
+        state.nickname.isEmpty ? "an agent" : state.nickname
+    }
+
+    private func card(queue: Bool, title: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let row = state.buttonRow(stale: stale, subject: who + " " + state.askLine) {
+                HStack(alignment: .top, spacing: 10) {
+                    face
+                    VStack(alignment: .leading, spacing: 2) {
+                        NeedsYouWords(state: state, stale: stale)
+                        if title && !state.work.isEmpty {
+                            Text(state.work)
+                                .font(.system(size: 12))
+                                .foregroundStyle(WidgetTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    NeedsYouClock(state: state, stale: stale)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(NeedsYouSpoken.label(state: state, stale: stale))
+                if queue { QueueLine(state: state, stale: stale) }
+                row
+            } else {
+                summary(title: title)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(NeedsYouSpoken.label(state: state, stale: stale))
+                if queue { QueueLine(state: state, stale: stale) }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var face: some View {
+        WidgetFacePortrait(slug: state.slug, size: Self.faceSize)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(stale ? WidgetTheme.muted : WidgetTheme.needsYou,
+                                           lineWidth: 2))
+    }
+
+    /// The card with nothing to press: the waiter when there is one, else the
+    /// mask and the fleet.
+    @ViewBuilder private func summary(title: Bool) -> some View {
         if state.hasFace {
-            HStack(alignment: .center, spacing: 12) {
-                WidgetFacePortrait(slug: state.slug, size: 36)
-                    .accessibilityHidden(true)
-                NeedsYouWords(state: state, stale: stale)
-                Spacer(minLength: 8)
+            HStack(alignment: .top, spacing: 10) {
+                face
+                VStack(alignment: .leading, spacing: 2) {
+                    NeedsYouWords(state: state, stale: stale)
+                    if title && !state.work.isEmpty {
+                        Text(state.work)
+                            .font(.system(size: 12))
+                            .foregroundStyle(WidgetTheme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if stale { CardLastHeard(updated: state.updatedDate) }
+                }
+                Spacer(minLength: 4)
                 NeedsYouClock(state: state, stale: stale)
             }
-            if !state.work.isEmpty {
-                Text(state.work)
-                    .font(.system(size: 11))
-                    .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
-                    .fixedSize(horizontal: false, vertical: true)
+        } else {
+            HStack(alignment: .center, spacing: 12) {
+                WidgetBrandMark(size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.workingLine)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(state.standingByLine)
+                        .font(.system(size: 12))
+                        .foregroundStyle(WidgetTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                if stale { FleetFreshness(updated: state.updatedDate, stale: stale) }
             }
         }
-        FleetCountsRow(state: state, stale: stale, inline: true)
-        FleetRule()
-        FleetFiguresLine(state: state, stale: stale)
     }
 }
 
-/// The question queue's line in the summary's header row, beside the mark:
+/// An old card with a waiter says how old, in amber; an unstamped one (an
+/// older relay) says only that it is a while.
+struct CardLastHeard: View {
+    let updated: Date?
+
+    var body: some View {
+        line
+            .font(.system(size: 12))
+            .foregroundStyle(WidgetTheme.attention)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var line: Text {
+        guard let updated else { return Text("Last heard a while ago") }
+        return LastHeardLines.line(updated)
+    }
+}
+
+/// Proposes at most `height` to its one child and takes the child's own size,
+/// so `ViewThatFits` inside it chooses against the system's ceiling however
+/// tall a proposal it is handed.
+struct HeightCeiling: Layout {
+    let height: CGFloat
+
+    private func proposal(_ given: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: given.width, height: min(given.height ?? height, height))
+    }
+
+    func sizeThatFits(proposal given: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(proposal(given)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal given: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: proposal(given))
+    }
+}
+
+extension NeedsYouAttributes.ContentState {
+    /// "4 agents working"; a count the card does not carry is a dash, never
+    /// zero.
+    var workingLine: String {
+        guard let working else { return "\u{2013} working" }
+        return working == 1 ? "1 agent working" : "\(working) agents working"
+    }
+
+    var standingByLine: String {
+        "\(standingBy.map(String.init) ?? "\u{2013}") standing by"
+    }
+}
+
+/// The question queue's line on the card:
 /// "3 queued · an agent's question · 14 min". The count, the asker kind and
 /// the wait only; never the question's words, which never leave the Mac.
 /// One line, truncating, at a lower layout priority than the freshness text,
@@ -185,7 +238,7 @@ struct QueueLine: View {
                         Text(words)
                     }
                 }
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .lineLimit(1)
                 .foregroundStyle(blocking && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
             }
@@ -194,22 +247,21 @@ struct QueueLine: View {
     }
 }
 
-/// The island's left pill: always the mask, so the pill says Dark Army at a
-/// glance, then the waiting face when somebody waits, else the working
-/// count behind the Lock Screen's play glyph.
+/// The island's left pill: the waiting face when somebody waits, else the
+/// mask and the working count behind the play glyph.
 struct IslandCompactLeading: View {
     let state: NeedsYouAttributes.ContentState
     let stale: Bool
 
     var body: some View {
         HStack(spacing: 4) {
-            WidgetBrandMark(size: 16)
-                .opacity(stale ? 0.5 : 1)
             if state.hasFace {
-                WidgetFacePortrait(slug: state.slug, size: 20)
+                WidgetFacePortrait(slug: state.slug, size: 22)
                     .clipShape(Circle())
-                    .accessibilityHidden(true)
+                    .accessibilityLabel(state.nickname)
             } else {
+                WidgetBrandMark(size: 16)
+                    .opacity(stale ? 0.5 : 1)
                 IslandCount(value: state.working, glyph: "play.fill",
                             alarm: false, stale: stale)
             }
@@ -263,21 +315,11 @@ struct IslandCount: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: glyph)
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(alarm && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
                 .accessibilityHidden(true)
             FleetCountMark(value: value, alarm: alarm, stale: stale)
         }
-    }
-}
-
-/// A one-point Signal hairline, the pane's row divider.
-struct FleetRule: View {
-    var body: some View {
-        Rectangle()
-            .fill(WidgetTheme.line)
-            .frame(height: 1)
-            .accessibilityHidden(true)
     }
 }
 
@@ -298,7 +340,7 @@ struct FleetFreshness: View {
                 .fill(stale ? WidgetTheme.muted : WidgetTheme.accent)
                 .frame(width: 6, height: 6)
             age
-                .font(.system(size: 10))
+                .font(.system(size: 12))
                 .foregroundStyle(WidgetTheme.muted)
         }
         .accessibilityHidden(true)
@@ -327,14 +369,14 @@ struct NeedsYouWords: View {
     let stale: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 1) {
             Text(state.nickname.isEmpty ? "an agent" : state.nickname)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
+                .font(.system(size: 12))
+                .foregroundStyle(WidgetTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Text(state.askLine)
-                .font(.system(size: 12))
-                .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.needsYou)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -358,59 +400,9 @@ struct NeedsYouClock: View {
             Text(state.sinceDate, style: .timer)
                 .font(.system(size: size, design: .monospaced))
                 .monospacedDigit()
-                .foregroundStyle(WidgetTheme.accent)
+                .foregroundStyle(WidgetTheme.needsYou)
                 .multilineTextAlignment(.trailing)
         }
-    }
-}
-
-/// One sentence for a screen reader, assembled only from what the card
-/// draws — the system reads the timer itself, so it is not restated.
-/// Three counts: a glyph and a number over a word. A nil count is a dash,
-/// never zero. The needs-you number and glyph are alarm ink only while it
-/// is above zero; the word is always spelled, so colour is never alone.
-struct FleetCountsRow: View {
-    let state: NeedsYouAttributes.ContentState
-    let stale: Bool
-    /// The Lock Screen draws each count on one line — glyph, number, word —
-    /// to stay inside the card's height; the island keeps the stacked cell.
-    var inline: Bool = false
-
-    var body: some View {
-        HStack(alignment: inline ? .firstTextBaseline : .top, spacing: inline ? 12 : 18) {
-            cell(state.working, "working", glyph: "play.fill", alarm: false)
-            cell(state.needsYou, "need you", glyph: "hand.raised.fill",
-                 alarm: (state.needsYou ?? 0) > 0)
-            cell(state.standingBy, "standing by", glyph: "moon.zzz.fill", alarm: false)
-        }
-    }
-
-    private func cell(_ value: Int?, _ word: String, glyph: String,
-                      alarm: Bool) -> some View {
-        let layout = inline
-            ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 4))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
-        return layout {
-            HStack(spacing: 4) {
-                Image(systemName: glyph)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(alarm && !stale ? WidgetTheme.needsYou : WidgetTheme.muted)
-                    .accessibilityHidden(true)
-                Text(value.map(String.init) ?? "\u{2013}")
-                    .font(.system(size: inline ? 14 : 17, weight: .bold, design: .monospaced))
-                    .foregroundStyle(ink(alarm: alarm))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(word)
-                .font(.system(size: 10))
-                .foregroundStyle(WidgetTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func ink(alarm: Bool) -> Color {
-        if stale { return WidgetTheme.muted }
-        return alarm ? WidgetTheme.needsYou : WidgetTheme.text
     }
 }
 
@@ -428,56 +420,8 @@ struct FleetCountMark: View {
     }
 }
 
-/// The last hour's burn, bright, then the running totals, dim. Before the
-/// Mac has watched long enough to say a rate, the totals take the bright
-/// slot alone. The cost is private: the person's Lock Screen setting can
-/// hide it. The words live on the content state.
-struct FleetFiguresLine: View {
-    let state: NeedsYouAttributes.ContentState
-    let stale: Bool
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if state.hasRate {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
-                    .accessibilityHidden(true)
-                if let cost = state.costRateWord {
-                    Text(cost)
-                        .privacySensitive()
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
-                        .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
-                }
-                if let tokens = state.tokensRateWord {
-                    Text(tokens)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
-                }
-                Spacer(minLength: 6)
-                Text("\(state.costWord) \u{00B7} \(state.tokensWord)")
-                    .privacySensitive()
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(WidgetTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(state.costWord)
-                    .privacySensitive()
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\u{00B7}")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(WidgetTheme.muted)
-                Text(state.tokensWord)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(stale ? WidgetTheme.muted : WidgetTheme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
+/// One sentence for a screen reader, assembled only from what the card
+/// draws — the system reads the timer itself, so it is not restated.
 enum NeedsYouSpoken {
     static func label(state: NeedsYouAttributes.ContentState, stale: Bool) -> String {
         var parts: [String] = []
@@ -485,14 +429,10 @@ enum NeedsYouSpoken {
             parts.append((state.nickname.isEmpty ? "an agent" : state.nickname)
                          + " " + state.askLine)
             if !state.work.isEmpty { parts.append(state.work) }
+        } else {
+            parts.append(state.workingLine)
+            parts.append(state.standingByLine)
         }
-        parts.append("\(state.working.map(String.init) ?? "\u{2013}") working")
-        parts.append("\(state.needsYou.map(String.init) ?? "\u{2013}") need you")
-        parts.append("\(state.standingBy.map(String.init) ?? "\u{2013}") standing by")
-        if let rate = state.costRateWord {
-            parts.append("\(rate.replacingOccurrences(of: "/h", with: "")) an hour")
-        }
-        parts.append(state.costWord)
         if let count = state.queueCount, count > 0 {
             var queued = count == 1 ? "1 question queued" : "\(count) questions queued"
             if let top = NeedsYouAttributes.QueueSource.phrase(state.queueTopSource) {

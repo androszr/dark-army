@@ -101,7 +101,7 @@ def test_the_well_added_no_colour_of_its_own():
 
 @pytest.mark.parametrize(
     "path,minimum",
-    [(COMPOSER, 1), (ANSWER_BOX, 1), (PAIRING, 3)])
+    [(COMPOSER, 1), (ANSWER_BOX, 1), (PAIRING, 1)])
 def test_every_typing_surface_uses_the_shared_well(path, minimum):
     """The composer routes all three of its inputs through one `field(…)`
     helper, so its own count is the helper's single call; pairing draws its

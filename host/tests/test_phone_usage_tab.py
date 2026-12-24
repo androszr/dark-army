@@ -118,7 +118,7 @@ def test_usage_lives_in_the_menu_once():
     assert "MenuSection.onGrid.filter(lit)" in menu
     assert "allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }" in menu
     bar = _read(PHONE / "BrandBar.swift")
-    sheet = bar[bar.index("struct UsageSheet"):]
+    sheet = bar[bar.index("struct UsageSheet"):bar.index("enum AwaySpan")]
     assert "UsageView(usage: client.usage," in sheet
     assert ".presentationDetents([.medium, .large])" in sheet
     assert "UsageSheet(client: client)" in app
