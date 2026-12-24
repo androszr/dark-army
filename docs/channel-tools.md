@@ -395,15 +395,20 @@ they did not have:
   least 1) and `expected_token` (64 characters), both forwarded by the
   channel. Without the true pair the refusal states them. `rebuild` takes
   `persons_word`, or `standing_decision` (boolean) for the Chief Agent's own
-  decision (*He decides on Rebuild & restart*).
-- `dark_army_propose_setting` — **Lead Agents proposes one Settings
-  switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`). Claude
+  decision (*He decides on Rebuild & restart*). `setting` presses a Settings
+  row the person asked to have changed (`docs/chief-agent.md`, *A setting the
+  person asked for*).
+- `dark_army_propose_setting` — **the Chief Agent or Lead Agents proposes
+  one Settings switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`).
+  A change the person asked for is not proposed: it is pressed on a hand-off
+  (`docs/chief-agent.md`, *A setting the person asked for*). Claude
   only. The schema is `{setting: string ≤ 64, on: boolean}`, both required,
   with **no enum** on `setting`, so the refusal in words is the daemon's and
   reachable. `SettingAsksMixin.propose_setting` refuses, in this order: any
-  caller but Lead Agents (`not_mission`), a setting not among the six on
+  caller but the Chief Agent's and Lead Agents' tabs (`not_mission`), a setting not among the six on
   `setting_asks.PROPOSABLE` (`outside_list`, naming the kill switch and the
-  other safety switches as the person's own), a non-bool `on` (`bad_value`),
+  other safety switches as never proposed, and pointing a change the person
+  asked for, quoted on a Chief Agent hand-off, at the hand-off press), a non-bool `on` (`bad_value`),
   a row the published list already shows at that value (`already_set`). It
   writes **no preference**: one proposal per switch is held in memory for an
   hour (a newer one replaces it), published as `setting_asks` on the loopback
@@ -415,10 +420,10 @@ they did not have:
   `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple as
   `setting_propose_request`. Pinned by `host/tests/test_setting_asks.py`.
 
-- `dark_army_open_setting` — **Lead Agents opens Settings at one row**
-  when the person asks where a setting lives. Claude only; `{row: string ≤
+- `dark_army_open_setting` — **the Chief Agent or Lead Agents opens
+  Settings at one row** when the person asks where a setting lives. Claude only; `{row: string ≤
   160}`, the row id from `GET /api/settings-list`. `open_setting_row` refuses
-  a stranger, no list yet and an unknown row; when Lead Agents' session
+  a stranger, no list yet and an unknown row; when the calling session
   is not in `_panel_focused_sessions()` it answers ok with `opened: false` and
   says where the row is, in words, and opens nothing; otherwise, at most once
   per two seconds, it steps `setting_asks.open.serial`, which the panel's

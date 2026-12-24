@@ -1127,9 +1127,11 @@ PROPOSE_SETTING_TOOL = {
     "description": (
         "Propose turning one Dark Army setting on or off. It changes "
         "nothing: the person sees one sentence on Needs you on the Mac and "
-        "presses Apply. Only Lead Agents may call it, only for the six "
-        "settings GET /api/settings-list marks 'may propose'. Safety "
-        "switches are refused."
+        "presses Apply. Only the Chief Agent and Lead Agents may call it, "
+        "only for the six settings GET /api/settings-list marks 'may "
+        "propose'. Safety switches are refused. A change the person asked "
+        "for is not proposed: the Chief Agent hands it to a Lead, who "
+        "presses the row with dark_army_handoff_action."
     ),
     "inputSchema": {
         "type": "object",
@@ -1155,8 +1157,8 @@ OPEN_SETTING_TOOL = {
     "description": (
         "Open Dark Army's Settings window on the Mac at one row, when the "
         "person asks where a setting lives. It changes nothing. Give the row "
-        "id in brackets from GET /api/settings-list. Only Lead Agents "
-        "may call it."
+        "id in brackets from GET /api/settings-list. Only the Chief Agent "
+        "and Lead Agents may call it."
     ),
     "inputSchema": {
         "type": "object",
@@ -1598,8 +1600,10 @@ HANDOFF_TOOL = {
         "accepted, not done: Dark Army rebuilds and restarts at a quiet "
         "moment and tells him. enroll / unenroll take root. setting "
         "takes row (the id in brackets from GET /api/settings-list) and on "
-        "for a switch; rows on the Security and Devices pages need "
-        "persons_word too. delete_done (deletes one project's finished "
+        "for a switch (a choice from several values is its own row): press "
+        "it when the hand-off quotes the person asking for the change, and "
+        "pass persons_word; rows on the Security, Devices and Advanced "
+        "pages, and Restart and Quit, are refused without it. delete_done (deletes one project's finished "
         "cards for good) and hide_live (only hides that project's rows in "
         "Live, deleting nothing) both take root and persons_word; "
         "delete_done also needs expected_count and expected_token, and a "

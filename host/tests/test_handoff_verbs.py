@@ -201,6 +201,24 @@ async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
     assert not ok
 
 
+@pytest.mark.asyncio
+async def test_a_choice_row_is_pressed_with_no_on(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_wake_surfaces", AsyncMock())
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [
+        {"id": "pick:set_board_parallel:2", "title": "2",
+         "crumb": "Board › Agents per project", "section": "board",
+         "kind": "pick"}])
+    ok, _, _ = await d.handoff_action("lead-main", "setting", {
+        "row": "pick:set_board_parallel:2",
+        "persons_word": "set agents per project to 2"})
+    assert ok
+    press = d.setting_asks_snapshot()["press"]
+    assert press["row_id"] == "pick:set_board_parallel:2"
+    assert press["wanted"] == ""
+
+
 def test_the_tool_is_on_the_channel_and_names_its_limits():
     names = [t["name"] for t in channel_server.tools_for_host(channel_server.HOST_CLAUDE)]
     assert "dark_army_handoff_action" in names
