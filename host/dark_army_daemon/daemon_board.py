@@ -9042,6 +9042,9 @@ class BoardVerbsMixin:
                 canonical, argv, name, stamp=origin.stamp("adhoc"))
             if not spawned:
                 return False, spawn_detail
+            if in_terminal_app:
+                self.analytics().track("terminal_window_opened",
+                                       {"kind": "adhoc", "receipt": bool(pid)})
 
             now = time.time()
             self._adhoc_attempt = now
@@ -20927,6 +20930,8 @@ class BoardVerbsMixin:
         door = "" if missing else str(settled.get("door") or "")
         await self._board_call("record_review_verdict", card_id, verdict, tip,
                                stored)
+        if stored:
+            self._log_merge_scrub(card, text)
         if verdict == "stop":
             self._chief_review_stopped(card_id)
         # A SHIP stopped for a missing field says so, never "ship it" alone.
@@ -21372,9 +21377,26 @@ class BoardVerbsMixin:
                                stored)
         card = await self._board_call("get", card_id)
         if card is not None:
+            if stored:
+                self._log_merge_scrub(card, text)
             risk = await self._stored_change_risk(card_id)
             self._log_card_event(card, "card_review_verdict", verdict=verdict,
                                  door=door, risk=risk)
+
+    def _log_merge_scrub(self, card: dict, text: str) -> None:
+        """A diary line when the rubric just stored from `text` had anything
+        replaced for the merge commit: how many and which kind, never the
+        words."""
+        count, kind = merges.scrub_tally(text)
+        if not count or getattr(self, "_event_log", None) is None:
+            return
+        # Straight to `_log_event`: `_log_card_event`'s own `kind` argument
+        # would collide with the detail key of the same name.
+        self._log_event("merge_body_scrubbed",
+                        project=str(card.get("project") or ""),
+                        title=str(card.get("title") or ""),
+                        card_id=str(card.get("id") or ""),
+                        detail={"count": count, "kind": kind})
 
     async def _stored_change_risk(self, card_id: str) -> str:
         """The card's stored change-risk word for the diary, `none` without
@@ -23788,6 +23810,8 @@ class BoardVerbsMixin:
             if not ok:
                 stamps.pop(account["id"], None)
                 return False, detail
+            self.analytics().track("terminal_window_opened",
+                                   {"kind": "sign_in", "receipt": bool(pid)})
             # A Terminal window has no pty handle; the receipt pid, when
             # there is one, lets the sweep release the entry the moment a
             # session reports it — the bind window otherwise.

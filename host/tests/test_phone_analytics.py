@@ -381,7 +381,7 @@ def test_refusal_and_the_new_save_event_are_admitted_only_as_listed():
 
 def test_an_undone_press_says_which_kind_and_nothing_else():
     clean = phone_analytics.clean_event
-    for action in ("allow", "deny", "answer", "dismiss"):
+    for action in ("allow", "deny", "answer", "dismiss", "reviewMerge", "other"):
         assert clean("phone_undo_pressed", {"action": action}) == {"action": action}
     forged = clean("phone_undo_pressed", {"action": "rm -rf", "title": "secret"})
     assert not forged

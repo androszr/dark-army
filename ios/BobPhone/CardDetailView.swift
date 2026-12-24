@@ -39,112 +39,123 @@ enum PlanSplitMemo {
     }
 }
 
-/// Card screen, pushed from a tap on a board card.
+/// Card screen: the state first, the one bar always.
 ///
 /// Asks the Mac for this one card in full the moment it opens (`fetchCard`),
 /// because the live frame deliberately carries only a *preview* of a card's
 /// instructions — a phone living off that frame could start work it could not
-/// read. The full text, the plan document the card points at, the in-place
-/// editors and the plan approval all hang off that one read; Save is held,
-/// saying why, until it lands, so a correction can never overwrite good
-/// instructions with a shortened copy of themselves.
-/// `@MainActor`, and the reason is the press: `setTool`, `setModel` and
-/// every other method here starts a `Task` for `send`, and a `Task` made
-/// inside a method that is not isolated runs off the main actor — so the
-/// `pressed` write that draws QUEUED landed on a background thread and no
-/// redraw followed until the next unrelated one (a return to the app, on
-/// 21 Sep 2026). With the whole view on the main actor, every task it
-/// starts inherits it, and the mark is on screen at the tap.
+/// read. The full text, the plan document the card points at, the editors and
+/// the plan approval all hang off that one read; Save is held, saying why,
+/// until it lands, so a correction can never overwrite good instructions with
+/// a shortened copy of themselves.
+///
+/// The sentence it opens on comes from `CardStateRule`, the bar's face from
+/// `CardBarRule`, the tabs and pages from `PhoneCardLayout`
+/// (`docs/phone-contract.md`, *A card shows its state first*). The Details
+/// page is `CardDetailsPage.swift`, the Edit page `CardEditPage.swift`.
+///
+/// `@MainActor`, and the reason is the press: every method here starts a
+/// `Task` for `send`, and a `Task` made inside a method that is not isolated
+/// runs off the main actor — so the `pressed` write landed on a background
+/// thread and no redraw followed until the next unrelated one (a return to the
+/// app, on 21 Sep 2026).
 @MainActor
 struct PhoneCardDetailView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
-    @StateObject private var retained: PhoneCardDraftState
+    @StateObject var retained: PhoneCardDraftState
 
-    init(seed: BoardCard, client: PhoneClient, retained: PhoneCardDraftState? = nil) {
+    init(seed: BoardCard, client: PhoneClient, retained: PhoneCardDraftState? = nil,
+         page: PhoneCardLayout.Page = .card, tab: PhoneCardLayout.Tab = .summary,
+         opened: CardWriteKind? = nil) {
         self.seed = seed
         self.client = client
         _retained = StateObject(wrappedValue: retained ?? PhoneCardDraftState())
+        _page = State(initialValue: page)
+        _tab = State(initialValue: tab)
+        _opened = State(initialValue: opened)
     }
 
     let seed: BoardCard
     @ObservedObject var client: PhoneClient
-    @Environment(\.dismiss) private var dismiss
-    @StateObject private var arm = Arm()
-    private var note: String {
+    @Environment(\.dismiss) var dismiss
+    @Environment(\.phoneSheetChrome) var chrome
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @ObservedObject var presses = LookPresses.shared
+
+    var note: String {
         get { retained.note }
         nonmutating set { retained.note = newValue }
     }
     /// The card id whose GOAL THREAD block was last counted, so the event
     /// fires once per card open and not on every redraw.
-    @State private var threadCountedFor = ""
-    @State private var pendingSkip = false
-    /// Confirm should retry `board_update` (launcher off / already has a
-    /// session), not `board_dispatch`. Mac's `pendingUnplanned` with
-    /// `dispatches: false`.
-    @State private var pendingPlainMove = false
-    /// The confirmation on screen is the *changed plan* one, not the
-    /// unplanned one. A separate slot because the two refusals mean different
-    /// things and the armed label must say which — confirming "Start
-    /// unplanned?" on a card that has a plan would be a button lying about
-    /// what pressing it agrees to.
-    @State private var pendingChangedPlan = false
-    /// Which control made the press in play. The queue's mark says *a*
-    /// press for this card is queued, on its way or landed; this says which
-    /// control wears it. Held until the mark goes — a press is queued, not
-    /// awaited — except for the synchronous Save, which clears it itself.
-    @State private var pressed: Pressed?
-    /// The receipt whose refusal this screen last acted on, so a plan-gate
-    /// refusal arms Start once per press and not on every redraw.
-    @State private var armedForNote = ""
+    @State var threadCountedFor = ""
+    /// Which control made the press in play. The queue's mark says *a* press
+    /// for this card is queued, on its way or landed; this says which wears it.
+    @State var pressed: Pressed?
+    /// The receipt whose refusal this screen last acted on, so one refusal is
+    /// read once and not on every redraw.
+    @State private var readNote = ""
+    /// The verb, kind and receipt of the refusal in the bar.
+    @State var refusalAction = ""
+    @State var refusalIsPlanGate = false
+    @State var refusalIsPlanChanged = false
+    @State private var refusalWasMove = false
+    @State private var refusalOwnTerminal = false
     /// A Retry the Mac's refusal makes sense of (`RefusalRecovery.move ==
-    /// .offerRetry`): the receipt, its verb and the kind of refusal. Drawn
-    /// under the note; cleared with it.
-    @State private var retryOffer: QueueNote?
-    /// A confirmed Delete is in the queue. Written down is not landed: the
-    /// screen stays while the press is in play, so a refusal from the Mac's
-    /// re-check has a screen to land on, and pops once the board stops
-    /// listing the card or the mark leaves with nothing said against it.
-    @State private var deleteQueued = false
-    /// This card as the Mac holds it, with its plan. Nil until the read
-    /// lands, and on an older Mac that 404s the `card` kind it stays nil for
-    /// ever — which is exactly what holds Save and hides Approve.
-    private var cardFull: CardFull? {
+    /// .offerRetry`).
+    @State var retryOffer: QueueNote?
+    /// A confirmed Remove is in the queue. The screen stays while the press is
+    /// in play, so a refusal from the Mac's re-check has a screen to land on,
+    /// and pops once the board stops listing the card.
+    @State var deleteQueued = false
+    @State var page: PhoneCardLayout.Page
+    @State var tab: PhoneCardLayout.Tab
+    /// The text box the person opened in the bar.
+    @State var opened: CardWriteKind?
+    /// The one question before a press that cannot be taken back.
+    @State var ask: LookAsk?
+    @State var ticked: Set<Int> = []
+    @State var decisionsOpen = false
+    @State var instructionsOpen = false
+    /// The outcome's revision the person was looking at when they pressed
+    /// Not quite.
+    @State var outcomeRevision = 0
+    @State private var notQuiteKey = (signature: "", key: "")
+
+    /// The card as this phone holds it, or nil until the read lands, and on an
+    /// older Mac for ever — which is what holds Save and hides Approve.
+    var cardFull: CardFull? {
         get { retained.cardFull }
         nonmutating set { retained.cardFull = newValue }
     }
-    /// The three fields this screen may correct, seeded once per card.
-    private var draftTitle: String {
+    var draftTitle: String {
         get { retained.draftTitle }
         nonmutating set { retained.draftTitle = newValue }
     }
-    private var draftSummary: String {
+    var draftSummary: String {
         get { retained.draftSummary }
         nonmutating set { retained.draftSummary = newValue }
     }
-    private var draftPrompt: String {
+    var draftPrompt: String {
         get { retained.draftPrompt }
         nonmutating set { retained.draftPrompt = newValue }
     }
-    /// The importance number, as typed: `""` is "no opinion", `"0"` is the
-    /// lowest score, and the two are different. A string, never an `Int`,
-    /// because the Mac's `_board_fields` turns a JSON `0` into `""`.
-    private var draftArea: String {
+    var draftArea: String {
         get { retained.draftArea }
         nonmutating set { retained.draftArea = newValue }
     }
-    private var draftPriority: String {
+    /// The importance number, as typed: `""` is "no opinion", `"0"` is the
+    /// lowest score. A string, because the Mac's `_board_fields` turns a JSON
+    /// `0` into `""`.
+    var draftPriority: String {
         get { retained.draftPriority }
         nonmutating set { retained.draftPriority = newValue }
     }
-    /// Which card id the drafts above belong to, and whether anybody has
-    /// typed into them. Both guard the re-seed when the full read lands: the
-    /// arriving text must never overwrite what a person is in the middle of
-    /// writing, and must never land on a different card's screen.
-    private var draftFor: String {
+    var draftFor: String {
         get { retained.draftFor }
         nonmutating set { retained.draftFor = newValue }
     }
-    private var draftTouched: Bool {
+    var draftTouched: Bool {
         get { retained.draftTouched }
         nonmutating set {
             // The first keystroke pins the revision the text was typed
@@ -159,62 +170,38 @@ struct PhoneCardDetailView: View {
             retained.draftTouched = newValue
         }
     }
-    private var editing: Bool {
+    var editing: Bool {
         get { retained.editing }
         nonmutating set { retained.editing = newValue }
     }
-    /// The Mac's own copy, reported inside a `CARD_CHANGED_REFUSAL`. While
-    /// this is set the editors keep every typed word and the screen draws
-    /// both versions with two plainly labelled ways out. There is no third,
-    /// silent path.
-    private var conflict: CardStated? {
+    /// The Mac's own copy, reported inside a `CARD_CHANGED_REFUSAL`.
+    var conflict: CardStated? {
         get { retained.conflict }
         nonmutating set { retained.conflict = newValue }
     }
-    /// The cached plan document, read from disk **once** per card rather
-    /// than from the `plan` computed property. `draftPrompt` is retained view state, so
-    /// evaluating a 64 KiB `Data(contentsOf:)` in the view body was one file
-    /// read per keystroke while editing a card out of reach — which is
-    /// precisely the situation this whole feature exists for.
-    private var cachedPlanText: String? {
+    var cachedPlanText: String? {
         get { retained.cachedPlanText }
         nonmutating set { retained.cachedPlanText = newValue }
     }
-    /// Whether the plan's technical half is unfolded. View state only:
-    /// never cached, never sent, reset per card in `loadFull`.
-    private var planDetailOpen: Bool {
+    var planDetailOpen: Bool {
         get { retained.planDetailOpen }
         nonmutating set { retained.planDetailOpen = newValue }
     }
-    /// Whether the Send-a-message field is disclosed, and what is in it. The
-    /// button *is* the deliberate gesture — no arm-then-confirm, which on
-    /// this screen guards only the acts that destroy something.
-    private var messageOpen: Bool {
-        get { retained.messageOpen }
-        nonmutating set { retained.messageOpen = newValue }
-    }
-    private var messageText: String {
+    var messageText: String {
         get { retained.messageText }
         nonmutating set { retained.messageText = newValue }
     }
-    /// Whether a message has been written into the queue from this screen
-    /// — its own slot rather than `note` because `note` is the orange
-    /// refusal line. The phone carries no conversation for a card that is not a
-    /// goal, so without
-    /// this a press leaves no positive evidence at all that the keystrokes
-    /// reached a terminal. Set on the press; what is drawn is `sendLine`,
-    /// read off the receipt, never a stored word.
-    private var sendNote: String {
+    /// Whether a message has been written into the queue from this screen;
+    /// what is drawn is `sendLine`, read off the receipt.
+    var sendNote: String {
         get { retained.sendNote }
         nonmutating set { retained.sendNote = newValue }
     }
 
-    /// The message box's confirmation, read off the message's own receipt
-    /// each draw so it moves with the press — the queue's line while it is
-    /// queued or going out, "Sent." once it landed or aged off — and says
-    /// nothing while the Mac's words about it are the note. A stored
-    /// "queued" that never changed was the reported bug.
-    private var sendLine: String {
+    /// The message box's confirmation, read off the message's own receipt each
+    /// draw — the queue's line while it is queued or going out, "Sent." once it
+    /// landed — and nothing while the Mac's words about it are the note.
+    var sendLine: String {
         guard !sendNote.isEmpty else { return "" }
         switch client.queuedState(action: PhoneActions.boardMessage,
                                   for: card.id) {
@@ -225,147 +212,82 @@ struct PhoneCardDetailView: View {
         case .done, nil: return "Sent."
         }
     }
-    /// The tick as this phone has just set it, until the Mac's own board
-    /// says the same thing. A one-field toggle is answered by the next
-    /// ordinary check-in — up to a whole poll cycle away, and through the
-    /// relay longer still — and a checkbox that does not move under the
-    /// thumb reads as a press that missed. Set on the press, cleared when a
-    /// board frame agrees or when the Mac refuses. View state only: never
-    /// sent, never cached, and the card is still the authority.
-    @State private var pendingStartWhenPlanned: Bool?
-    /// The note typed under Passed / Failed on a card flagged with a check
-    /// file, and which of the two the arm is holding. View state only.
-    @State private var manualNote = ""
-    @State private var manualOutcomeArmed = ""
-    /// The answer being typed to the question a session parked on this card.
-    /// View state only: sent on the confirmed press, never cached.
-    @State private var decisionDraft = ""
-    /// The assistant and the model the person just tapped, held on screen
-    /// as the selection while the press is on its way. The same idiom as
-    /// the tick above and for the same reason: the receipt for either
-    /// pick lasts until a board frame names the value asked for, which
-    /// through the relay is long enough that a tile still drawn on the
-    /// Mac's old value read as a tap that missed — and a person tapped
-    /// again, or could not say which one they had chosen. Cleared when
-    /// the mark leaves (landed or refused), on a refusal's note, and
-    /// when another card comes behind the same view. View state only.
-    @State private var pendingTool: String?
-    @State private var pendingModel: String?
-    /// The effort the person just tapped, held on screen the same way and for
-    /// the same reason as `pendingModel`. View state only.
-    @State private var pendingEffort: String?
-    /// Which folded sections the person has opened on *this* screen. Plain
-    /// screen state, deliberately **not** on `PhoneCardDraftState`, which the
-    /// router keeps per card across opens: `CardSections` decides what is
-    /// open by default per stage and this holds only the presses on top of
-    /// it, cleared on a card swap and on a stage change so every open starts
-    /// back at the rule. Never cached, never sent.
-    @State private var pickedTab: CardSections.Tab?
+    /// The tick as this phone has just set it, until the Mac's own board says
+    /// the same thing.
+    @State var pendingStartWhenPlanned: Bool?
+    /// The note typed under Failed on a card flagged with a check file.
+    @State var manualNote = ""
+    /// The answer being typed to the question parked on this card.
+    @State var decisionDraft = ""
+    @State var notQuiteDraft = ""
+    @State var ownWords = ""
+    /// The CHANGES page (`card_changes`), fetched when Work opens and held for
+    /// this screen's life. View state only.
+    @State var changes: CardChangesReport?
+    @State var changesFailed = false
+    @State var openChangeFile: Int?
+    @State var changeDiff: CardChangeDiff?
 
-    /// The acting controls on this screen, one slot each.
-    private enum Pressed {
-        case start, startHere, done, refine, delete, move, reorder, tool, model, effort
-        case save, approve, message, startWhenPlanned
-        case manualClear, manualOutcome, review, promote, dependencies, decisionAnswer
-        case merge, mergeFix, reviewRun, reviewMerge, leaveLine
+    /// The controls on this screen that wear the queue's mark themselves.
+    enum Pressed {
+        case move, reorder, save, approve, message, startWhenPlanned,
+             dependencies, delete, other
     }
 
-    /// A finished card's verb picked from the bar's menu (`doneMenu`) that
-    /// is armed then confirmed on this screen: the menu's confirming
-    /// question is a system dialog, so the confirm is never folded away
-    /// under MORE where the menu's press could not be seen.
-    private enum MenuVerb: String, Identifiable {
-        case reviewMerge, merge, fix, review
-        var id: String { rawValue }
-    }
-    @State private var menuConfirm: MenuVerb?
+    var board: Board { client.snapshot.board }
 
-    /// The CHANGES page (`card_changes`), fetched when its fold row opens and
-    /// held for this screen's life; the one file whose changes are open, by
-    /// its index in that page and the tip the page was read at. View state
-    /// only: on no card, in no cache, never read by the poll.
-    @State private var changes: CardChangesReport?
-    @State private var changesFailed = false
-    @State private var openChangeFile: Int?
-    @State private var changeDiff: CardChangeDiff?
+    /// This card as the phone itself holds it.
+    var cached: CachedCard? { client.cardCache.card(seed.id) }
 
-    private var board: Board { client.snapshot.board }
-
-    /// This card as the phone itself holds it. The complete instructions and
-    /// the complete plan, kept on disk by `CardCacheStore`, so a card opened
-    /// out of reach reads exactly as it does at the desk.
-    private var cached: CachedCard? { client.cardCache.card(seed.id) }
-
-    private var card: BoardCard {
+    var card: BoardCard {
         client.boardCard(id: seed.id) ?? seed
     }
 
     /// Whether `card` is the live frame's copy rather than the `seed`
-    /// fallback. The two acknowledgments echo what the Mac is showing
-    /// *now*, so they draw only off a live card: a reviewed Done card
-    /// leaves a `done=review` frame the moment `reviewed_at` lands and
-    /// would otherwise fall back to a seed that still reads unreviewed,
-    /// re-offering Mark reviewed until the Done archive is refetched.
-    private var cardIsLive: Bool {
+    /// fallback. The presses that echo what the Mac is showing draw only off a
+    /// live card.
+    var cardIsLive: Bool {
         client.boardCard(id: seed.id) != nil
     }
 
-    /// What the tick should draw: this phone's un-landed press where there
-    /// is one, else the card.
-    private var startWhenPlannedShown: Bool {
+    var startWhenPlannedShown: Bool {
         pendingStartWhenPlanned ?? card.startWhenPlanned
     }
 
-    private var isBusy: Bool {
+    var isBusy: Bool {
         card.linkState == "dispatching" || card.linkState == "live"
             || card.refineState == "dispatching" || card.refineState == "live"
     }
 
-    /// The word the pressed control wears — QUEUED, SENDING…, SENT — while
-    /// its press is in play; `SENDING…` for the one synchronous press
-    /// (Save) that is still awaited.
-    private var mark: String { client.queueMark(for: card.id) ?? "SENDING…" }
+    /// The word the pressed control wears — QUEUED, SENDING…, SENT.
+    var mark: String { client.queueMark(for: card.id) ?? "SENDING…" }
 
-    /// The same word as a screen reader says it — "Queued", "Sending",
-    /// "Sent" — never "Sending" for a control drawn QUEUED.
-    private var spokenMark: String { Receipt.spoken(mark: mark) }
+    /// The same word as a screen reader says it.
+    var spokenMark: String { Receipt.spoken(mark: mark) }
 
-    /// A confirmed Delete for this card, from the instant it goes out until
-    /// the board stops listing the card. The board list's own predicate, so
-    /// this screen and the row behind it cannot disagree about whether a
-    /// card is on its way out. A superset of what this read used to be —
-    /// `outAction != nil` below already covered the in-flight half.
-    private var settlingHere: Bool {
+    /// A confirmed Remove for this card, from the instant it goes out until
+    /// the board stops listing the card.
+    var settlingHere: Bool {
         client.cardLeaving(card.id)
     }
 
-    /// The card is on its way out — a confirmed Delete the Mac accepted,
-    /// until the board stops listing it. Every acting control dims with
-    /// it, and with **nothing else**: a press is queued, not awaited, so
-    /// the controls are the person's again the moment a press is written
-    /// down, and Approve then Start go in two quick taps. A new name rather
-    /// than `isBusy`, which already means "the card's session is live".
-    private var sending: Bool { settlingHere }
+    /// Every acting control dims while the card is on its way out, and with
+    /// **nothing else**: a press is queued, not awaited.
+    var sending: Bool { settlingHere }
 
-    /// The one seam every acting control sends through. Disarms first, so a
-    /// stale confirmation cannot fire against a card the Mac has just
-    /// changed; every caller captures what it needs before confirming.
+    /// The one seam every press that is not held goes through.
     ///
-    /// Two routes. A press whose *reply body* this screen reads — the
-    /// guarded Save (`expected_revision`, whose 409 carries the Mac's copy;
-    /// Prepare, the composer's, is the other and is never sent from here)
-    /// — stays on the synchronous `post`, `refreshAfter` passed straight
-    /// through. Every other verb is written into the queue and comes back
-    /// at once; the Mac's own later words arrive through `queueNote(for:)`.
-    ///
-    /// `synchronous` takes the first route for a press that must never be
-    /// banked: Move up / Move down, which replayed later would land against
-    /// an order that has changed (the Board tab's `moveCard` rule).
-    private func send(_ action: String, _ fields: [String: String],
-                      as slot: Pressed,
-                      refreshAfter: Bool = true,
-                      synchronous: Bool = false) async -> PhoneActionResult {
-        arm.disarm()
+    /// Two routes. A press whose *reply body* this screen reads — the guarded
+    /// Save (`expected_revision`, whose 409 carries the Mac's copy) — stays on
+    /// the synchronous `post`. Every other verb is written into the queue and
+    /// comes back at once. `synchronous` takes the first route for a press that
+    /// must never be banked: Move up / Move down.
+    func send(_ action: String, _ fields: [String: String],
+              as slot: Pressed,
+              refreshAfter: Bool = true,
+              synchronous: Bool = false) async -> PhoneActionResult {
+        // A question raised over the card as it was must not fire after a write.
+        ask = nil
         pressed = slot
         let scope = card.id
         if synchronous || fields["expected_revision"] != nil {
@@ -375,1451 +297,142 @@ struct PhoneCardDetailView: View {
         }
         let result = await client.enqueue(action: action, fields: fields,
                                           scope: scope)
-        // A refused enqueue — the duplicate or the Face ID sentence — never
-        // entered the queue, so there is no mark to wait for; nor is there
-        // one if the press already left it.
         if !result.ok || client.queueMark(for: scope) == nil { pressed = nil }
         return result
     }
 
     /// The Board tab's swipe reads this same rule, so it lives in
-    /// `PhoneCardSwipe.canStart` (`CardSwipe.swift`) and both surfaces call
-    /// the one body.
-    private var canStart: Bool {
+    /// `PhoneCardSwipe.canStart` (`CardSwipe.swift`).
+    var canStart: Bool {
         PhoneCardSwipe.canStart(card: card, dispatchEnabled: board.dispatchEnabled)
     }
 
-    /// START HERE: spawn Dark Army's own terminal for a card that has none
-    /// connected. Absent when Start already does that, or against a Mac
-    /// that ignores the flag.
-    private var canSpawnHere: Bool {
+    /// Start in a new tab: Dark Army's own terminal for a card that has none.
+    /// Absent when Start already does that, or against a Mac that ignores it.
+    var canSpawnHere: Bool {
         canStart
             && board.ownTerminalSpawnSupported
             && !board.ownTerminalEnabled
     }
 
-    /// The Board tab's tick rule is this button's rule: one function, so a
-    /// card the Prep row lets you tick for a batch is exactly a card whose
-    /// own screen offers Refine (`PhoneRowSelection.tickable`).
-    private var canRefine: Bool {
+    var canRefine: Bool {
         PhoneRowSelection.tickable("prep", card: card,
                                    dispatchEnabled: board.dispatchEnabled)
     }
 
-    /// Same as the Mac's `doneClears`: a live (or dispatching) arrival in
-    /// Done disposes the bound tab. Codex never arms — Dark Army cannot type there.
-    private var doneClears: Bool {
+    /// Same as the Mac's `doneClears`: a live arrival in Done disposes the
+    /// bound tab. Codex never — Dark Army cannot type there.
+    var doneClears: Bool {
         guard card.tool != "codex" else { return false }
         return card.linkState == "dispatching"
             || (card.linkState == "live" && !card.sessionId.isEmpty)
     }
 
-    private var startsUnplanned: Bool { card.planPath.isEmpty && !card.isScout }
+    var startsUnplanned: Bool { card.planPath.isEmpty && !card.isScout }
 
-    /// Whether the assistant (and so the model) is still the person's to
-    /// choose. The Mac's `canRetool` — no bound session, not dispatching —
-    /// plus the Done exclusion: a finished card states what ran, it does not
-    /// offer to change it.
-    private var canRetool: Bool {
+    /// The plan was approved and its words have changed since: what the Mac's
+    /// plan gate refuses.
+    var planChangedSinceApproval: Bool {
+        guard let plan, plan.available, !plan.digest.isEmpty,
+              !card.planApproved.isEmpty else { return false }
+        return card.planApproved != plan.digest
+    }
+
+    /// Whether the assistant is still the person's to choose.
+    var canRetool: Bool {
         card.sessionId.isEmpty
             && card.linkState != "dispatching"
             && card.column != "done"
     }
 
-    /// The card's own column decides the lead order through the phone
-    /// sheet's rule table, the same rule that opens it at half height.
-    private var statusFirst: Bool { PhoneSheet.answers(.card, card.column) }
+    // MARK: - What the card is doing
 
-    /// The portrait, the card's name, the SCOUT tag, the summary, the meta
-    /// line and the assistant row: drawn first on most cards, under the
-    /// pinned sections on a card answered from half height.
-    @ViewBuilder private var identityLead: some View {
-        if let face = sheetFace {
-            PixelMark(character: face.character, state: face.state,
-                      size: PixelMark.sheetSize)
-                .frame(maxWidth: .infinity)
-        }
-        Text(card.title.isEmpty ? "untitled" : card.title)
-            .font(Theme.Text.heading.prose(.semibold))
-            .foregroundStyle(Theme.text)
-        if card.isScout {
-            Text("SCOUT")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.phosphor)
-                .padding(.horizontal, 5).padding(.vertical, 2)
-                .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
-        }
-        // The summary in full — `fullSummary` prefers the fetched
-        // row, then the phone's own copy, over the frame's, which
-        // the Mac clips at `BOARD_SNAPSHOT_SUMMARY_CHARS` with no
-        // ellipsis. Drawn here once; Instructions carries the
-        // prompt alone.
-        if !fullSummary.isEmpty {
-            Text(fullSummary)
-                .font(Theme.Text.title.prose())
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-        if !metaLine.isEmpty {
-            Text(metaLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-        }
-        // The Mac's partner switch, a statement and no control: the sealed
-        // door refuses a write that carries it.
-        if card.withPartner {
-            Text("Runs with a partner")
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-        }
-        // Who added it, in words (`BoardFacets.addedLine`); nothing from a
-        // Mac older than the column.
-        if !BoardFacets.addedLine(card.source).isEmpty {
-            if !BoardFacets.authorFace(card.author).isEmpty {
-                // Dark Army's own card wears Dark Army's own face.
-                HStack(spacing: 6) {
-                    PixelMark(character: BoardFacets.authorFace(card.author),
-                              state: .sleep, size: 20)
-                    Text(BoardFacets.addedLine(card.source))
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.dim)
-                }
-            } else {
-                Text(BoardFacets.addedLine(card.source))
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-            }
-        }
-        // When it was added, so an old card reads as old.
-        if !BoardFacets.addedWhen(card.createdAt).isEmpty {
-            Text(BoardFacets.addedWhen(card.createdAt))
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-        }
-        if canRetool {
-            assistantPicker
-        } else if !card.tool.isEmpty {
-            assistantRecord
-        }
+    /// The session this card is about: its own, or the planning one.
+    var sessionId: String {
+        !card.sessionId.isEmpty ? card.sessionId
+            : (card.isRefining ? card.refineSessionId : "")
     }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                if client.refreshing {
-                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                     spoken: "Checking with the Mac")
-                        .id("refresh")
-                }
-                // Summary opens with the lead — the portrait and the card's
-                // name, its summary, the meta line and the assistant row —
-                // then where it stands and the one next action
-                // (`CardSections.summaryHead`); every tab then draws its
-                // sections in the order `CardSections` gives this stage. A
-                // card in In progress is answered from half height, so its
-                // lead sits under the status instead (`statusFirst`, the
-                // sheet table's own rule): the status and the message box are
-                // the first screen. The refusal lines show whatever the tab.
-                if shownTab == .summary {
-                    if !statusFirst {
-                        identityLead
-                    }
-                    statusPanel
-                    if statusFirst {
-                        identityLead
-                    }
-                }
-                if !note.isEmpty {
-                    Text(note)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.attention)
-                    if let offer = retryOffer {
-                        retryButton(offer)
-                    }
-                }
-                if let notice = client.boardNotices[card.id], !notice.isEmpty {
-                    Text(notice)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.attention)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            tabBody
-            }
-        }
-        // A new tab starts at its top, not at the last tab's offset.
-        .id(shownTab)
-        // The tab bar is fixed at the top of the screen, never in the
-        // scroll, so it never moves while the tab under it scrolls.
-        .safeAreaInset(edge: .top, spacing: 0) { tabBar }
-        .scrollDismissesKeyboard(.interactively)
-        // The one next action, in a 48pt bar pinned to the bottom of the
-        // sheet, above the home indicator (UI audit B1).
-        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
-        // The poll's picture first, then this card's own full read; a
-        // draft the person has started is never overwritten (`loadFull`).
-        .refreshable {
-            PhoneAnalytics.shared.pulled()
-            await client.refreshNow()
-            await loadFull(force: true)
-        }
-        .tint(Theme.phosphor)
-        .background(Theme.bg)
-        .overlay(ScanlineOverlay())
-        // An inline bar title ellipsises and cannot wrap, so the bar says
-        // what kind of screen this is. The card's whole title is drawn
-        // above, in the body, and always has been.
-
-        .decryptSurface("CardDetailView")
-        .onAppear {
-            arm.onDisarm = {
-                pendingSkip = false
-                pendingPlainMove = false
-                pendingChangedPlan = false
-            }
-            // A refusal that landed while this screen was not up — the
-            // plan gate's words included — is read on arrival, not only on
-            // a change seen while drawn; `Arm`'s window would otherwise
-            // have run out unseen.
-            noteArrived(client.queueNote(for: card.id))
-        }
-        .onDisappear { arm.disarm() }
-        // The Mac has answered: the card is the authority again. Also fires
-        // for a change somebody made at the desk, which is the right answer
-        // too — the board wins, and the tick stops holding a value nobody
-        // is waiting on.
-        .onChange(of: client.queueMark(for: card.id)) { _, mark in
-            // The press left the queue — landed or refused — so the
-            // pressed control goes back to its own words.
-            if mark == nil && pressed != .save { pressed = nil }
-            if mark == nil {
-                pendingTool = nil
-                pendingModel = nil
-                pendingEffort = nil
-                leaveDeletedCard()
-            }
-        }
-        .onChange(of: cardIsLive) { _, _ in leaveDeletedCard() }
-        .onChange(of: client.queueNote(for: card.id)) { _, queued in
-            noteArrived(queued)
-        }
-        .onChange(of: card.startWhenPlanned) { _, landed in
-            if pendingStartWhenPlanned == landed { pendingStartWhenPlanned = nil }
-        }
-        // A different card behind the same view identity keeps none of the
-        // last one's un-landed press.
-        .onChange(of: seed.id) { _, _ in
-            pendingStartWhenPlanned = nil
-            pendingTool = nil
-            pendingModel = nil
-            pendingEffort = nil
-            pickedTab = nil
-            changes = nil
-            changesFailed = false
-            openChangeFile = nil
-            changeDiff = nil
-        }
-        // A card that moves column while its screen is up starts back at the
-        // rule for where it is now.
-        .onChange(of: stage) { _, _ in pickedTab = nil }
-        .task(id: seed.id) { await loadFull() }
-        // A goal's thread stays current while its card is open: the count
-        // moving on the snapshot asks for the card again.
-        .onChange(of: card.threadCount) { _, _ in
-            if card.kind == "goal" { Task { await loadFull(force: true) } }
-        }
-        // The branch against the main line, read when CHANGES opens and
-        // again only when a merge or a review moves the card — never from
-        // the poll, `backgroundRefresh` or the widget.
-        .task(id: changesFetchKey) { await loadChanges() }
+    var sessionRow: (agent: Agent, bucket: String)? {
+        client.fleetRow(session: sessionId).map { (agent: $0.0, bucket: $0.1) }
     }
 
-    // MARK: - Which sections lead, and which fold
+    /// The stages running under this card's session right now.
+    var liveStageNames: Set<String> {
+        guard let row = sessionRow else { return [] }
+        return Set(row.agent.subagentRows.map(\.label).filter { !$0.isEmpty })
+    }
+
+    /// The person this card is about: the bound agent, else the area's usual
+    /// lead, else nobody — never a hashed stranger.
+    var face: (slug: String, state: LookFace.State)? {
+        if let row = sessionRow {
+            let state: LookFace.State = row.bucket == "waiting" ? .needsYou
+                : (row.bucket == "running" ? .working : .quiet)
+            return (Cast.character(for: row.agent), state)
+        }
+        let lead = card.leadFace.isEmpty ? Areas.anchor(card.area) : card.leadFace
+        guard !lead.isEmpty else { return nil }
+        return (lead, .quiet)
+    }
+
+    var agentName: String {
+        guard let row = sessionRow else { return "" }
+        return row.agent.nickname
+    }
+
+    var stateFacts: CardStateFacts {
+        var facts = CardStateFacts()
+        if let row = sessionRow {
+            facts.bucket = row.bucket == "waiting" || row.bucket == "running" ? row.bucket : ""
+            facts.agent = row.agent.nickname
+            let now = client.snapshot.generatedAt
+            if row.agent.quietSince > 0 {
+                facts.waitingSince = row.agent.quietSince
+            } else if now > 0 && row.agent.idleSeconds > 0 {
+                facts.waitingSince = now - row.agent.idleSeconds
+            }
+        }
+        // The bar asks for an answer, so the first sentence says so too.
+        if sessionQuestion != nil { facts.bucket = "waiting" }
+        facts.checking = liveStageNames.contains("bc-verifier")
+            || liveStageNames.contains("bc-bug-auditor")
+        facts.place = CardStateRule.place(of: card.id, in: board.cards)
+        facts.isLive = CardStateRule.isLive(card, in: board.live)
+        return facts
+    }
+
+    var reading: CardStateReading {
+        CardStateRule.read(card, facts: stateFacts,
+                           now: client.snapshot.generatedAt)
+    }
 
     /// Where this card is in its life, off the snapshot's copy.
-    private var stage: CardSections.Stage {
+    var stage: CardSections.Stage {
         CardSections.stage(column: card.column, linkState: card.linkState,
                            manualCheckDue: card.manualCheckDue,
                            runActive: card.runActive || card.beingWorked == true)
     }
 
-    /// What a closed row may say, all of it already on the card.
-    private var foldFacts: CardSections.Facts {
-        var f = CardSections.Facts()
-        if let head = card.workRecord {
-            f.files = head.files
-            f.filesTotal = head.filesTotal
-            f.filesAvailable = head.filesAvailable
-            f.hasReport = head.report
-        }
-        f.planAttached = !card.planPath.isEmpty
-        f.planApproved = !card.planApproved.isEmpty
-        f.planMissing = plan.map { !$0.available } ?? false
-        f.reportAttached = !card.reportPath.isEmpty
-        f.isScout = card.isScout
-        f.manualNote = !card.manualSteps.isEmpty
-        f.messages = card.kind == "goal" ? (cardFull?.thread?.total ?? 0) : 0
-        f.crewStages = Specialists.parse(card.workflow).count
-        if let report = cardFull?.timeline, let first = report.steps.first,
-           let at = first.at {
-            f.age = CardTimeline.elapsed(report.generatedAt - at)
-        }
-        f.hidden = CardSections.hidden(for: stage).filter { hasContent($0) }.count
-        return f
-    }
+    // MARK: - What the card offers
 
-    /// Whether a section has anything to draw on this card — each section's
-    /// own presence gate, restated so a fold row is never a chevron that
-    /// opens nothing. The phone draws no run record, no documents list and no
-    /// attachments, and its session is the OPEN TERMINAL line under status.
-    private func hasContent(_ s: CardSections.Section) -> Bool {
-        switch s {
-        case .status: return true
-        case .manualCheck: return !card.manualSteps.isEmpty
-        // Draws nothing on a card with no question parked on it.
-        case .decision: return !card.decisionQuestion.isEmpty
-        case .closeSignature:
-            return card.column == "done" && !card.closeNote.isEmpty
-        // Every scout: the report once it is attached, and until then the
-        // line saying the scout is still out.
-        case .report: return card.isScout
-        case .objective: return board.outcomesSupported
-        // DONE & CLOSE stands above the folds in the band's place, so the
-        // band does not draw a second Done under it.
-        // Every next action but the message box is the bottom bar's
-        // (`actionBar`), so the band in the body is the box alone.
-        case .verbs: return nextAction == .reply
-        case .otherVerbs:
-            return canSpawnHere || arm.startHere != nil
-                || (canRefine && board.startWhenPlannedSupported)
-                || (canRefine && !card.noWorkDue && nextAction != .refine)
-                || (canStart && nextAction != .start)
-                || (arm.done != nil && nextAction != .done)
-                || mergeControlsShown
-        case .collaboration: return client.snapshot.collaboration != nil
-        case .more: return CardSections.hidden(for: stage).contains { hasContent($0) }
-        case .plan: return !card.planPath.isEmpty && plan != nil
-        case .workRecord: return card.workRecord != nil
-        case .changes:
-            return cardIsLive && board.cardChangesSupported
-                && !card.worktreeBranch.isEmpty
-                && (stage == .done || stage == .ended)
-        case .run, .documents, .attachments, .session: return false
-        case .editor: return true
-        case .instructions: return !fullPrompt.isEmpty
-        case .crew:
-            return !Specialists.parse(card.workflow).isEmpty
-                || !Specialists.parse(card.agentTrail).isEmpty
-        // The band draws the box while the card is being worked
-        // (`messageSection`'s own gate), so the row would open on nothing.
-        case .thread:
-            return (canMessageSession && nextAction != .reply)
-                || !goalPosts.isEmpty
-        case .queue: return card.queueState == "queued"
-        // The rows and the Unblocks line; the Add picker lives under EDIT
-        // CARD, so a card with no links draws no empty section here.
-        case .dependencies:
-            return !card.dependencies.isEmpty || !card.dependents.isEmpty
-        case .timeline: return board.cardTimelineSupported && cardFull?.timeline != nil
-        case .decisions: return !decisionRows.isEmpty
-        case .danger: return true
-        }
-    }
-
-    // MARK: - Tabs
-
-    /// The tabs with something to show on this card, from each section's
-    /// own presence gate — a tab is never a press that opens nothing.
-    private var availableTabs: Set<CardSections.Tab> {
-        // Summary always has the card's name.
-        Set(CardSections.Tab.allCases.filter { tab in
-            tab == .summary
-                || CardSections.sections(in: tab, stage: stage).contains { hasContent($0) }
-        })
-    }
-
-    /// The tab on screen: the pick while it has content, else the stage's
-    /// first tab that does.
-    private var shownTab: CardSections.Tab? {
-        CardSections.shownTab(picked: pickedTab, stage: stage, available: availableTabs)
-    }
-
-    /// Sections whose body already draws its own heading.
-    /// WHAT CHANGED and PLAN are titled here, by the tab body, and draw no
-    /// heading of their own: their own copy under the tab's would say it twice.
-    private static let selfTitled: Set<CardSections.Section> = [.manualCheck, .decision, .crew]
-
-    /// Where the card stands, DONE & CLOSE where a run has finished, and the
-    /// message box while it is worked — in one raised panel atop Summary.
-    private var statusPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(CardSections.summaryHead, id: \.self) { s in
-                if hasContent(s) {
-                    section(s)
-                }
-                if s == .status, showsDoneClose {
-                    doneCloseButton
-                }
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hair, lineWidth: 1))
-    }
-
-    /// The tab bar, a row of pills that wraps onto a second line where they
-    /// do not fit, fixed at the top of the screen over the scroll.
-    ///
-    /// Never a horizontal ScrollView: inside the top safe-area inset of the
-    /// sheet's vertical scroll, a ScrollView placed its pills a whole inset
-    /// lower than its own band — under the card's title — so the band drew
-    /// empty and the card screen showed no tabs at all.
-    private var tabBar: some View {
-        let tabs = CardSections.tabs(for: stage).filter { availableTabs.contains($0) }
-        let current = shownTab
-        return BoardFilterFlow(spacing: 2) {
-            ForEach(tabs, id: \.self) { tab in
-                PhoneCardTab(label: CardSections.tabText(tab, facts: foldFacts),
-                             selected: tab == current) {
-                    pickedTab = tab
-                }
-            }
-        }
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bg)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
-    }
-
-    /// The tab's sections, in the stage's order, each under its heading
-    /// where its body draws none and the tab holds more than one.
-    @ViewBuilder
-    private var tabBody: some View {
-        if let tab = shownTab {
-            let list = CardSections.sections(in: tab, stage: stage).filter { hasContent($0) }
-            VStack(alignment: .leading, spacing: 20) {
-                ForEach(list, id: \.self) { s in
-                    VStack(alignment: .leading, spacing: 8) {
-                        if list.count > 1 || tab == .summary, !Self.selfTitled.contains(s) {
-                            Text(CardSections.rowText(s, facts: foldFacts))
-                                .font(Theme.Text.micro.mono())
-                                .tracking(0.8)
-                                .foregroundStyle(Theme.phosphor)
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                        section(s)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .id(tab)
-        }
-    }
-
-    /// One section's body; every piece keeps its own gate.
-    @ViewBuilder
-    private func section(_ s: CardSections.Section) -> some View {
-        switch s {
-        case .status: statusSection
-        case .manualCheck: manualCheckSection
-        case .decision: decisionSection
-        case .closeSignature: closeSignatureSection
-        case .objective:
-            if board.outcomesSupported {
-                PhoneOutcomeCard(client: client, card: card).id(card.id)
-            }
-        case .verbs: verbs
-        case .otherVerbs: otherVerbs
-        case .plan: planSection
-        case .report: reportSection
-        case .workRecord:
-            PhoneWorkRecordSection(client: client, card: card)
-                .id(card.id)
-        case .changes: changesSection
-        case .run, .documents, .attachments, .session: EmptyView()
-        case .editor:
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            columnPicker
-            // The assistant row is in the lead now, above the sections.
-            if canRetool, shownAssistant != ProviderChoice.local,
-               !ProviderChoice.models(shown: shownAssistant,
-                                      options: board.modelOptions(for: card.tool)).isEmpty {
-                modelPicker
-            }
-            // The effort under the model, behind the same retool gate and
-            // drawn only where the Mac sent levels for this assistant on this
-            // model (absent against an older Mac).
-            if canRetool,
-               !board.effortOptions(for: card.tool, model: pendingModel ?? card.model).isEmpty {
-                effortPicker
-            }
-            editorSection
-            dependencyPicker
-        case .instructions: instructionsSection
-        case .crew: crewSection
-        case .thread: messageSection
-        case .queue:
-            Text(card.queueReason.isEmpty ? "queued" : card.queueReason)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-        case .dependencies: dependenciesSection
-        case .timeline: timelineSection
-        case .decisions: decisionsSection
-        case .danger: dangerSection
-        case .collaboration:
-            CollaborationView(client: client, focus: .card(card.id),
-                              initiallyExpanded: true)
-        case .more: EmptyView()
-        }
-    }
-
-    // MARK: - Waits on
-
-    /// The cards this one waits on, one row each — the title, the Mac's met
-    /// bit as a word, and ✕ to stop waiting on it where this Mac takes the
-    /// write — then the Mac's Unblocks line, verbatim.
-    @ViewBuilder
-    private var dependenciesSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(card.dependencies) { dep in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(dep.title.isEmpty ? "untitled" : dep.title)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.phosphor)
-                    Text(Self.dependencyWord(dep))
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(dep.met ? Theme.phosphor : Theme.dim)
-                    Spacer(minLength: 8)
-                    if board.dependenciesSupported {
-                        DecryptButton {
-                            setDependencies(card.linkedIds.filter { $0 != dep.id })
-                        } label: {
-                            Text("\u{2715}")
-                                .font(Theme.Text.meta.mono())
-                                .frame(minWidth: 44, minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.phosphor)
-                        .disabled(sending)
-                        .accessibilityLabel("Stop waiting on \(dep.title.isEmpty ? "untitled" : dep.title)")
-                    }
-                }
-            }
-            if !card.dependentsLine.isEmpty {
-                Text(card.dependentsLine)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-            }
-        }
-    }
-
-    /// **Add…** under EDIT CARD: this project's other cards, none in Done,
-    /// none already listed, and nothing once the list holds the store's
-    /// eight. Drawn only where this Mac takes the write
-    /// (`dependencies_supported`), so an older Mac never drops a list at
-    /// its door while the screen says it was saved.
-    @ViewBuilder
-    private var dependencyPicker: some View {
-        let choices = dependencyChoices
-        if board.dependenciesSupported, card.column != "done", !choices.isEmpty {
-            Menu {
-                ForEach(choices) { other in
-                    DecryptButton(other.title.isEmpty ? "untitled" : other.title) {
-                        setDependencies(card.linkedIds + [other.id])
-                    }
-                }
-            } label: {
-                // The press's mark while a link is on its way, the column
-                // and model choosers' relabel rule.
-                Text(pressed == .dependencies ? mark : "WAITS ON \u{00b7} Add\u{2026}")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.phosphor)
-                    .frame(minHeight: 44, alignment: .leading)
-            }
-            .disabled(sending)
-            .accessibilityLabel("Add a card this one waits on")
-        }
-    }
-
-    private var dependencyChoices: [BoardCard] {
-        BoardCard.dependencyChoices(for: card, in: board.cards)
-    }
-
-    /// The Mac's word for the row, the one `dependency_line` uses; the
-    /// fallback is for an older Mac that sends none. `met` is never
-    /// re-derived here; the column only says *why*.
-    static func dependencyWord(_ dep: CardDependency) -> String {
-        if !dep.word.isEmpty { return dep.word }
-        if dep.column == "done" { return "done" }
-        return dep.met ? "check pending" : "not yet"
-    }
-
-    /// Write the whole list, guarded at the revision of the copy on screen,
-    /// so a card changed underneath is refused in the Mac's words rather
-    /// than overwritten. The Mac refuses a loop, a self-wait and another
-    /// project in words, drawn in the note.
-    private func setDependencies(_ ids: [String]) {
-        let live = card
-        Task {
-            let result = await send(PhoneActions.boardUpdate,
-                                    ["card_id": live.id,
-                                     "blocked_by": ids.joined(separator: "\n"),
-                                     "expected_revision": String(live.revision)],
-                                    as: .dependencies)
-            apply(result)
-        }
-    }
-
-    // MARK: - Timeline
-
-    /// The moments in the card's life as the Mac composed them, off the one
-    /// `card` read this screen already makes on open — no second request,
-    /// nothing on the poll. Each row is one spoken string; the decoration is
-    /// hidden from VoiceOver; nothing wraps under a `.lineLimit`. The last
-    /// line says where the card is now, formatted once against the report's
-    /// own clock.
-    @ViewBuilder
-    private var timelineSection: some View {
-        if let report = cardFull?.timeline {
-            VStack(alignment: .leading, spacing: 8) {
-                if !report.available {
-                    Text(report.reason.isEmpty ? "the timeline could not be read"
-                                               : report.reason)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.amber)
-                } else {
-                    let rows = CardTimeline.rows(report)
-                    if rows.isEmpty {
-                        Text("nothing recorded yet")
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.dim)
-                    }
-                    ForEach(rows) { row in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(row.when)
-                                    .font(Theme.Text.micro.mono())
-                                    .foregroundStyle(row.when == CardTimeline.notObserved
-                                                     ? Theme.dim : Theme.phosphor)
-                                Spacer(minLength: 8)
-                                if let gap = row.gap, !gap.isEmpty {
-                                    Text(gap)
-                                        .font(Theme.Text.micro.mono())
-                                        .foregroundStyle(Theme.dim)
-                                }
-                            }
-                            Text(row.label)
-                                .font(Theme.Text.meta.mono(row.durable ? .medium : .regular))
-                                .foregroundStyle(Theme.phosphor)
-                            if !row.note.isEmpty {
-                                Text(row.note)
-                                    .font(Theme.Text.micro.mono())
-                                    .foregroundStyle(Theme.dim)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(timelineSpoken(row))
-                    }
-                    if report.truncated {
-                        Text("older moments not listed")
-                            .font(Theme.Text.micro.mono())
-                            .foregroundStyle(Theme.dim)
-                    }
-                    if !report.recentOnlyNote.isEmpty {
-                        Text(report.recentOnlyNote)
-                            .font(Theme.Text.micro.mono())
-                            .foregroundStyle(Theme.dim)
-                    }
-                    if let line = CardTimeline.openLine(report, now: report.generatedAt) {
-                        Rectangle().fill(Theme.hair).frame(height: 1)
-                            .accessibilityHidden(true)
-                        Text(line)
-                            .font(Theme.Text.meta.mono(.medium))
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                }
-            }
-        }
-    }
-
-    private func timelineSpoken(_ row: CardTimeline.Row) -> String {
-        var parts = [row.label]
-        if !row.note.isEmpty { parts.append(row.note) }
-        parts.append(row.when)
-        if let gap = row.gap, !gap.isEmpty { parts.append("after " + gap) }
-        return parts.joined(separator: ", ")
-    }
-
-    /// Why a Done card is not done (`CardMerge.notDoneReasons`, byte-equal
-    /// with the Mac's): an amber box, one block per cause.
-    @ViewBuilder
-    private var notDoneCallout: some View {
-        let reasons = CardMerge.notDoneReasons(
-            column: card.column, branch: CardMerge.workBranch(card.worktreeBranch, kind: card.kind),
-            mergeState: card.mergeState, manualDue: card.manualCheckDue,
-            fixRunning: card.mergeFixRunning,
-            reviewMergeRunning: card.reviewMergeRunning,
-            reviewMergePlace: card.reviewMergePlace,
-            reviewRunning: card.reviewRunning, verdict: card.reviewVerdict,
-            mergeIsYours: showsMerge && !showsReviewMerge)
-        if !reasons.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("NOT DONE YET — WHY")
-                    .font(Theme.Text.meta.mono(.semibold))
-                    .foregroundStyle(Theme.amber)
-                ForEach(reasons, id: \.headline) { reason in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(reason.headline)
-                            .font(Theme.Text.body.prose(.semibold))
-                            .foregroundStyle(Theme.text)
-                        Text(reason.detail)
-                            .font(Theme.Text.meta.prose())
-                            .foregroundStyle(Theme.dim)
-                        Text("→ " + reason.next)
-                            .font(Theme.Text.meta.prose(.medium))
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.amber.opacity(0.08))
-            .overlay(Rectangle().stroke(Theme.amber.opacity(0.6), lineWidth: 1))
-        }
-    }
-
-    /// Where the card stands, in a line or two: the shared sentence for a
-    /// card waiting on a check, the starting / refining caret, the way
-    /// through to a hosted terminal, and a dispatch refusal. Absent where
-    /// there is nothing to say.
-    @ViewBuilder
-    private var statusSection: some View {
-        Text(stage == .manualCheck ? CardSections.statusLine
-                                   : CardSections.stateWords(
-                                        for: stage, linked: !card.linkState.isEmpty,
-                                        working: card.beingWorked != false))
-            .font(Theme.Text.meta.mono(.medium))
-            .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
-            .fixedSize(horizontal: false, vertical: true)
-        // A refinement found nothing to plan: the Mac's own line, its reason in
-        // the planner's words; Delete leads in the bar.
-        if card.noWorkDue {
-            Text(PhoneInbox.nothingToDoDetail(card.noWorkNote))
-                .font(Theme.Text.meta.mono(.medium))
-                .foregroundStyle(Theme.amber)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        // In Done but not done: the root cause, the Mac's own box.
-        notDoneCallout
-        // Its place in a batch — the Mac's line, the tile's words.
-        if !card.batchLine.isEmpty {
-            Text(card.batchLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(card.isBatchWaiting ? Theme.faint : Theme.phosphor)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(card.batchLine)
-        }
-        // What the last MERGE press came to and the review's verdict, the
-        // Mac's words verbatim (`merge_line`, `CardMerge.verdictLine`) —
-        // drawn only against a Mac that publishes them, amber where it
-        // needs you.
-        // Where the work lives: its branch, or on main (branch kept or gone).
-        if card.column == "done", let line = CardMerge.branchLine(
-            branch: CardMerge.workBranch(card.worktreeBranch, kind: card.kind), mergeState: card.mergeState) {
-            Text(line)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(card.mergeState == "merged" ? Theme.phosphor : Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(line)
-        }
-        if card.mergeFixRunning {
-            Text("FIXING… — the card's assistant is settling the merge")
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.phosphor)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        if board.mergeWritable, !card.mergeLine.isEmpty {
-            Text(card.mergeLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(CardMerge.stopStates
-                    .contains(card.mergeState) ? Theme.amber : Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(card.mergeLine)
-        }
-        if card.reviewMergePlace > 0 {
-            // Waiting its turn in the project's Review & merge line: the
-            // Mac's own unarmed, clear-never-set verb (`board_unqueue`).
-            DecryptButton(pressed == .leaveLine ? mark : "Take out of the line") {
-                pressLeaveLine()
-            }
-            .font(Theme.Text.meta.mono())
-            .foregroundStyle(Theme.dim)
-            .disabled(sending)
-            .accessibilityLabel("Take this card out of the Review & merge line")
-        }
-        if board.reviewRunWritable, let verdict = CardMerge.verdictLine(
-            verdict: card.reviewVerdict, running: card.reviewRunning,
-            current: changes?.review.current ?? true) {
-            Text(verdict)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        liveState
-        // A refinement batch's member says its place in the set, rank only
-        // (the daemon publishes no size), off `batch_rank` and only while
-        // refining in Prep. The Mac's own words; see `batchPlanningLine`.
-        if !card.batchPlanningLine.isEmpty {
-            Text(card.batchPlanningLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        // How the run is going — `RunHealthLine.text`, byte-equal with the
-        // panel's, the Mac's own reading drawn verbatim with the size word
-        // first. Drawn only where this Mac says it publishes the reading
-        // (`runHealthSupported`): against an older Mac the line is absent,
-        // never broken. Amber on the Mac's `attention` bit, never colour
-        // alone. Wraps; the phone clips no prose.
-        if board.runHealthSupported, let health = card.runHealth {
-            Text(RunHealthLine.text(health))
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(health.attention ? Theme.amber : Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(RunHealthLine.spoken(health))
-        }
-        // How much the change can hurt — `ChangeRiskLabel.text`, byte-equal
-        // with the Mac's, the word first and amber on sensitive. Absent where
-        // the Mac sends none (an older Mac, a project with no map); no
-        // `*_supported` gate, a read-only field whose absence draws nothing.
-        if let risk = ChangeRiskLabel.text(card.changeRisk) {
-            Text(risk)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(ChangeRiskLabel.warns(card.changeRisk) ? Theme.amber : Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(ChangeRiskLabel.spoken(card.changeRisk) ?? risk)
-        }
-        // The agent sheet's journey rail, and under it each other run the
-        // card is going through as its own rail, labelled by kind
-        // (`CardJourney.runRails`: Prep, Review & merge, Deploy). Timed off
-        // the on-open read's timeline where this Mac sends one; its open
-        // line is the TIMELINE section's, so the rail draws none here.
-        if card.kind == "goal" {
-            // A goal card draws its mission map instead of the five-stage
-            // journey: the route, now, ahead, done and its outcomes.
-            GoalMissionTile(client: client, goalId: card.id)
-                .padding(.vertical, 4)
-        } else {
-            JourneyRail(steps: CardJourney.steps(card: card, report: cardFull?.timeline),
-                        caption: nil,
-                        marks: CardJourney.checkMarks(cardFull?.timeline))
-        }
-        ForEach(CardJourney.runRails(
-            card: card,
-            planner: Specialists.parse(card.agentTrail).contains("bc-planner"),
-            report: cardFull?.timeline, deploy: board.deploy)) { rail in
-            RunRailView(rail: rail)
-        }
-        terminalLink
-        // The Mac's cost-and-time line (`RunFigures.line`, byte-equal with
-        // the panel's), drawn only where this Mac says it publishes the
-        // figures — an older one sends no marker and the line is absent,
-        // never blank. Wraps; the phone clips no prose.
-        if board.runFiguresSupported, let figures = RunFigures.line(card.runFigures) {
-            Text(figures)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(figures)
-        }
-        // Which Claude account ran it, the Mac's words verbatim; absent on a
-        // Main run (`account_line`, `docs/launch-accounts.md`).
-        if !card.accountLine.isEmpty {
-            Text(card.accountLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(card.accountLine)
-        }
-        // The local model's own line, the Mac's words verbatim; absent on
-        // every card that did not run there (`local_line`).
-        if !card.localLine.isEmpty {
-            Text(card.localLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(card.localLine)
-        }
-        // An agent-filed bug report's place on GitHub: the Mac's sentence
-        // verbatim and a link once it is open. No press here — opening is
-        // the Mac's alone (`docs/agent-issues.md`).
-        if let issue = card.issue {
-            if !issue.line.isEmpty {
-                Text(issue.line)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let url = issue.link {
-                Link(issue.number > 0 ? "GitHub issue #\(issue.number)" : "GitHub issue",
-                     destination: url)
-                    .font(Theme.Text.meta.mono())
-            }
-        }
-        // Which preparation step the card is on, or where it stopped — the
-        // Mac's line, verbatim, dim, above the reason; absent from an older Mac.
-        if let prep = card.worktreePrepare, !prep.line.isEmpty {
-            if !prep.failed, prep.stepStartedAt > 0 {
-                // The setup step's running time (`PrepareClock`), aged on
-                // the phone's own once-a-second clock.
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let words = PrepareClock.line(
-                        prep.line, running: true, startedAt: prep.stepStartedAt,
-                        now: context.date.timeIntervalSince1970)
-                    Text(words)
-                        .font(Theme.Text.meta.mono())
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(words)
-                }
-            } else {
-                Text(prep.line)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(prep.line)
-            }
-        }
-        if !card.dispatchError.isEmpty {
-            Text(card.dispatchError)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.attention)
-                .fixedSize(horizontal: false, vertical: true)
-            if let prep = card.worktreePrepare, prep.failed, prep.retry {
-                // Retry is Start: the same verb and gates on the Mac, which
-                // resumes at the step that failed. The plan gate's
-                // confirmation arrives on the receipt, as for Start.
-                DecryptButton {
-                    PhoneAnalytics.shared.retryPressed()
-                    Task {
-                        await dispatchStart(skipPlanGate: false,
-                                            ownTerminal: prep.ownTerminal)
-                    }
-                } label: {
-                    Text("Retry")
-                        .font(Theme.Text.meta.mono(.medium))
-                        .foregroundStyle(Theme.phosphor)
-                        .frame(minHeight: 44, alignment: .leading)
-                }
-                .accessibilityLabel("Retry")
-            }
-        }
-    }
-
-    /// The steps the assistant left, verbatim. The badge says whether the
-    /// check is *due* — the daemon's word — while the steps are drawn
-    /// whenever there are any, so a stale note can still be read. Under
-    /// them, where this Mac honours the verb from a phone
-    /// (`PhoneCardAck.showsManualClear`), **Mark checked**: armed then
-    /// confirmed, the Mac's own words on the button, and the steps that
-    /// were on screen echoed back so a stale picture clears nothing else.
-    @ViewBuilder
-    private var manualCheckSection: some View {
-        if !card.manualSteps.isEmpty {
-            if card.manualCheckDue {
-                Text("MANUAL CHECK NEEDED")
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.amber)
-                    .tracking(0.8)
-            }
-            MarkdownText(source: card.manualSteps, base: 13, mono: true)
-                .equatable()
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-            if !card.manualCheckPath.isEmpty && !manualCheckRefused {
-                manualCheckFile
-            } else {
-                if manualCheckRefused {
-                    Text(manualCheckRefusal)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.amber)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                // The band draws the press on the manual-check stage; this
-                // copy is for a stale note read at any other stage.
-                if nextAction != .markChecked {
-                    manualClearButton
-                }
-            }
-        }
-    }
-
-    /// The check file under the steps, off the on-open read (`reportSection`'s
-    /// branches), then — where this Mac takes the press from a phone —
-    /// **Passed** / **Failed**, each armed then confirmed, with a note. The
-    /// Mac writes the outcome into the file and clears the card's steps.
-    @ViewBuilder
-    private var manualCheckFile: some View {
-        if let check = cardFull?.manualCheck, fetched != nil {
-            if check.available {
-                MarkdownText(source: check.text, base: 12, mono: true)
-                    .equatable()
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(check.reason.isEmpty
-                     ? "that check could not be read" : check.reason)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-            }
-        } else {
-            Text(fetched == nil ? "the check is on the Mac — fetching"
-                                : "this Mac does not send the check yet")
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-        }
-        Text(card.manualCheckPath)
-            .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.faint)
-            .textSelection(.enabled)
-        if cardIsLive && PhoneCardAck.showsManualOutcome(card: card, board: board) {
-            TextField("note (optional)", text: $manualNote, axis: .vertical)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.phosphor)
-                .padding(8)
-                .background(Theme.well)
-                .hidesKeyboard()
-                .onChange(of: manualNote) { _, value in
-                    if value.count > ManualCheckRules.noteLimit {
-                        manualNote = String(value.prefix(ManualCheckRules.noteLimit))
-                    }
-                }
-            HStack(spacing: 12) {
-                DecryptButton(manualOutcomeLabel("passed")) {
-                    pressManualOutcome("passed")
-                }
-                .buttonStyle(AlarmOutline())
-                .disabled(sending)
-                DecryptButton(manualOutcomeLabel("failed")) {
-                    pressManualOutcome("failed")
-                }
-                .buttonStyle(AlarmOutline())
-                .disabled(sending)
-            }
-        }
-    }
-
-    private func manualOutcomeLabel(_ status: String) -> String {
-        let word = status == "passed" ? "Passed" : "Failed"
-        if pressed == .manualOutcome && manualOutcomeArmed == status { return mark }
-        return arm.manualOutcome != nil && manualOutcomeArmed == status
-            ? word + "?" : word
-    }
-
-    /// Arm, then send — `pressManualClear`'s discipline: the path comes off
-    /// the live card before `confirm`, and the Mac re-checks that the file
-    /// still says open.
-    private func pressManualOutcome(_ status: String) {
-        let fields = PhoneCardAck.manualOutcomeFields(
-            card, status: status, note: manualNote)
-        if manualOutcomeArmed == status
-            && arm.confirm(.manualOutcome, id: card.id) {
-            Task {
-                let result = await send(PhoneActions.boardManualOutcome, fields,
-                                        as: .manualOutcome)
-                if result.ok { manualNote = "" }
-                apply(result)
-            }
-        } else {
-            manualOutcomeArmed = status
-            arm.arm(.manualOutcome, id: card.id)
-        }
-    }
-
-    /// The Mac's on-open read says it will not serve this card's check file
-    /// any more, so Passed / Failed would be refused: Mark checked comes
-    /// back in their place.
-    private var manualCheckRefused: Bool {
-        fetched != nil && cardFull?.manualCheck?.available == false
-    }
-
-    private var manualCheckRefusal: String {
-        let reason = cardFull?.manualCheck?.reason ?? ""
-        return reason.isEmpty ? "the check file cannot be read"
-                              : "the check file cannot be read — \(reason)"
-    }
-
-    /// The one-way question a session parked on this card, at the top of the
-    /// card: the question as written, a field and **Answer** — armed then
-    /// confirmed, and drawn **absent** against a Mac that does not take the
-    /// verb (`decisionAnswerWritable`). The press echoes the question it
-    /// drew, so a late replay against a replaced question is refused, not
-    /// misapplied. Answering starts nothing.
-    @ViewBuilder
-    private var decisionSection: some View {
-        if !card.decisionQuestion.isEmpty {
-            Text(card.decisionDue ? "DECISION NEEDED" : "DECISION")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(card.decisionDue ? Theme.amber : Theme.dim)
-                .tracking(0.8)
-            Text(card.decisionQuestion)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.phosphor)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            if cardIsLive && PhoneCardAck.showsDecisionAnswer(card: card, board: board) {
-                TextField("your answer", text: $decisionDraft, axis: .vertical)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(8)
-                    .background(Theme.well)
-                    .hidesKeyboard()
-                    .onChange(of: decisionDraft) { _, value in
-                        if value.count > 1000 {
-                            decisionDraft = String(value.prefix(1000))
-                        }
-                    }
-                DecryptButton(decisionAnswerLabel) { pressDecisionAnswer() }
-                    .buttonStyle(weighted(.answer))
-                    .disabled(sending || decisionDraft
-                        .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel(pressed == .decisionAnswer
-                        ? spokenMark
-                        : (arm.decisionAnswer != nil
-                            ? "Answer, press again to confirm" : "Answer"))
-            } else if !card.decisionDue, !card.decisionAnswer.isEmpty {
-                Text("You answered: \(card.decisionAnswer)")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var decisionAnswerLabel: String {
-        if pressed == .decisionAnswer { return mark }
-        return arm.decisionAnswer != nil ? "Answer?" : "Answer"
-    }
-
-    /// Arm, then send. The echo is the question on the live snapshot card
-    /// at the confirming press; the store's WHERE is the answer if it moved.
-    private func pressDecisionAnswer() {
-        let fields = PhoneCardAck.decisionAnswerFields(card, answer: decisionDraft)
-        if arm.confirm(.decisionAnswer, id: card.id) {
-            Task {
-                let result = await send(PhoneActions.boardDecisionAnswer, fields,
-                                        as: .decisionAnswer)
-                if result.ok { decisionDraft = "" }
-                apply(result)
-            }
-        } else {
-            arm.arm(.decisionAnswer, id: card.id)
-        }
-    }
-
-    /// Mark checked: a card flagged with steps alone, or with a check file
-    /// the Mac will no longer serve.
-    private var offersManualClear: Bool {
-        PhoneCardAck.showsManualClear(card: card, board: board)
-            || (manualCheckRefused
-                && PhoneCardAck.showsManualClearOverRefusedFile(card: card, board: board))
-    }
-
-    @ViewBuilder
-    private var manualClearButton: some View {
-        if cardIsLive && offersManualClear {
-            DecryptButton(manualClearLabel) { pressManualClear() }
-                .buttonStyle(AlarmOutline())
-                .disabled(sending)
-                .accessibilityLabel(pressed == .manualClear
-                    ? spokenMark
-                    : (arm.manualClear != nil
-                        ? "Mark checked, press again to confirm"
-                        : "Mark checked"))
-        }
-    }
-
-    private var manualClearLabel: String {
-        if pressed == .manualClear { return mark }
-        return arm.manualClear != nil ? "Mark checked?" : "Mark checked"
-    }
-
-    /// Arm, then send. The echo is captured from the **live snapshot card**
-    /// before `confirm` — never the cache, never the seed — so what goes to
-    /// the Mac is what the person was looking at when they pressed twice;
-    /// the store's WHERE is the answer if even that had moved on.
-    private func pressManualClear() {
-        let fields = PhoneCardAck.manualClearFields(card)
-        if arm.confirm(.manualClear, id: card.id) {
-            Task {
-                let result = await send(PhoneActions.boardManualClear, fields,
-                                        as: .manualClear)
-                apply(result)
-            }
-        } else {
-            arm.arm(.manualClear, id: card.id)
-        }
-    }
-
-    /// The decisions the plan recorded for the card on screen; `[]` until the
-    /// on-open read lands for it, and from an older Mac.
-    private var decisionRows: [CardDecision] {
-        guard let full = cardFull, full.card?.id == card.id else { return [] }
-        return full.decisions ?? []
-    }
-
-    /// The questions asked when the plan was written: each with the option
-    /// chosen, who chose it and when, and one line of why. Read-only — a
-    /// record of choices, with no Reopen on the phone.
-    @ViewBuilder
-    private var decisionsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(decisionRows) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.question)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.phosphor)
-                        .fixedSize(horizontal: false, vertical: true)
-                    (Text("Chose ").foregroundColor(Theme.dim)
-                        + Text(row.chosen.isEmpty ? "—" : row.chosen)
-                            .fontWeight(.semibold).foregroundColor(Theme.phosphor)
-                        + Text(row.others.isEmpty ? "" : "  ·  not " + row.others.joined(separator: ", "))
-                            .foregroundColor(Theme.dim))
-                        .font(Theme.Text.meta.mono())
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(row.byLine + (row.reopened ? " · Reopened" : ""))
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.dim)
-                    if !row.why.isEmpty {
-                        Text(row.why)
-                            .font(Theme.Text.micro.mono())
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var instructionsSection: some View {
-        // The prompt alone: the summary is the lead's (`fullSummary`,
-        // drawn once under the title).
-        if !fullPrompt.isEmpty {
-            // Prepare writes the instructions as Markdown; drawn as
-            // its bytes, a card read as a list of `**` and `- `.
-            MarkdownText(source: fullPrompt, base: 12, mono: true)
-                .equatable()
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// The assistant's close, verbatim, and under it — where this Mac
-    /// honours the verb from a phone and the close is still unread
-    /// (`PhoneCardAck.showsReview`) — **Mark reviewed**, armed then
-    /// confirmed, echoing the close identity that was on screen. Reading a
-    /// result never accepts an outcome; that decision stays on the Mac.
-    @ViewBuilder
-    private var closeSignatureSection: some View {
-        if card.column == "done" && !card.closeNote.isEmpty {
-            if !card.closedByName.isEmpty {
-                Text("closed by \(card.closedByName)")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-            }
-            Text(card.closeNote)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-                .textSelection(.enabled)
-            // The run's own path, composed by the Mac from closed words
-            // (`card_run_steps.run_path`): verbatim, plain text.
-            if let line = cardFull?.timeline?.runPath?.line, !line.isEmpty {
-                Text(line)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-            }
-            // What the agent checked itself, as text: the evidence file's
-            // own words, which name the screenshots (not drawn here).
-            if let evidence = cardFull?.evidence, evidence.available,
-               fetched != nil {
-                Text("checked by the assistant")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                MarkdownText(source: evidence.text, base: 12, mono: true)
-            }
-            // The band draws the press on a Done card; this copy is for the
-            // ended-stage row under MORE.
-            if nextAction != .review {
-                reviewButton
-            }
-        }
-    }
-
-    /// A scout's report, as a document — the whole point of a scout card,
-    /// which until 21 Sep 2026 showed its report as a path in a line of
-    /// text. `MarkdownText` is the plan's renderer (`Markdown.swift`, byte-
-    /// pinned to the panel's). Its own section (`CardSections.Section.report`),
-    /// a lead once the scout has come back. Before the attach the section
-    /// says the scout is still out, so the wait between Start and the
-    /// report reads as expected rather than as a miss. With a
-    /// `report_path`: on the Mac's on-open read it is the text; before that
-    /// read lands, or from an older Mac, the path and a line saying so.
-    /// Under a Done scout's report, **Promote** — one press, unarmed as on
-    /// the Mac — against a Mac that honours the verb from a phone.
-    @ViewBuilder
-    private var reportSection: some View {
-        if card.reportPath.isEmpty {
-            Text(card.column == "in_progress"
-                 ? "Scouting — the report lands here when the investigation finishes."
-                 : "No report yet — the scout writes one when it is started.")
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-        } else {
-            // The verdict the Mac stored at the attach, in full above the
-            // report (`ScoutVerdictLine`, byte-pinned with the Mac). An
-            // older Mac sends no verdict, and nothing is drawn.
-            if let verdict = ScoutVerdictLine.text(
-                verdict: card.reportVerdict,
-                recommendation: card.reportRecommendation) {
-                Text(verdict)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.phosphor)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(ScoutVerdictLine.spoken(
-                        verdict: card.reportVerdict,
-                        recommendation: card.reportRecommendation))
-            }
-            if let report = cardFull?.report, fetched != nil {
-                if report.available {
-                    MarkdownText(source: report.text, base: 12, mono: true)
-                        .equatable()
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text(report.reason.isEmpty
-                         ? "that report could not be read" : report.reason)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.dim)
-                    Text(card.reportPath)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.faint)
-                        .textSelection(.enabled)
-                }
-            } else {
-                Text(fetched == nil ? "the report is on the Mac — fetching"
-                                    : "this Mac does not send the report yet")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                Text(card.reportPath)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-                    .textSelection(.enabled)
-            }
-            if canPromote {
-                DecryptButton(promoteLabel) { pressPromote() }
-                    .buttonStyle(AlarmOutline())
-                    .disabled(sending)
-                    .accessibilityLabel("Promote this report to a build card")
-            }
-        }
-    }
-
-    /// `BoardCardSheet.canPromote`'s terms: a Done scout with a report, on a
-    /// Mac that takes the verb from a phone. Live card only — a seed could
-    /// still read Done after the Mac has already promoted it.
-    private var canPromote: Bool {
-        cardIsLive && board.promoteSupported && card.isScout
-            && !card.reportPath.isEmpty && card.column == "done"
-    }
-
-    private var promoteLabel: String {
-        pressed == .promote ? mark : "Promote to a build card"
-    }
-
-    /// One press, no arm: promoting creates a card and destroys nothing,
-    /// and the store refuses a second press in its own words.
-    private func pressPromote() {
-        Task {
-            let result = await send(PhoneActions.boardPromote,
-                                    ["card_id": card.id], as: .promote)
-            apply(result)
-        }
-    }
-
-    @ViewBuilder
-    private var reviewButton: some View {
-        if cardIsLive && PhoneCardAck.showsReview(card: card, board: board) {
-            DecryptButton(reviewLabel) { pressReview() }
-                .buttonStyle(AlarmOutline())
-                .disabled(sending)
-                .accessibilityLabel(pressed == .review
-                    ? spokenMark
-                    : (arm.review != nil
-                        ? "Mark reviewed, press again to confirm"
-                        : "Mark reviewed"))
-        }
-    }
-
-    private var reviewLabel: String {
-        if pressed == .review { return mark }
-        return arm.review != nil ? "Mark reviewed?" : "Mark reviewed"
-    }
-
-    /// `pressManualClear`'s twin: the close identity is captured from the
-    /// live snapshot card before `confirm`.
-    private func pressReview() {
-        let fields = PhoneCardAck.reviewFields(card)
-        if arm.confirm(.review, id: card.id) {
-            Task {
-                let result = await send(PhoneActions.boardReview, fields,
-                                        as: .review)
-                apply(result)
-            }
-        } else {
-            arm.arm(.review, id: card.id)
-        }
-    }
-
-    // MARK: - Review and merge
-
-    /// MERGE: the shared rule (`CardMerge`) and this Mac's marker, on a live
-    /// card — a seed could still read Done after the Mac merged it. Once
-    /// the CHANGES page is read, the Mac's own `merge_offered` also has its
-    /// say (a Failed hand-check shows nowhere else on the card).
-    private var showsMerge: Bool {
+    var showsMerge: Bool {
         cardIsLive && board.mergeWritable
+            && card.mergeState != "queued"
             && CardMerge.offered(column: card.column, branch: card.worktreeBranch,
                                  mergeState: card.mergeState,
                                  manualDue: !card.manualSteps.isEmpty,
                                  daemonOffers: card.mergeOffered)
     }
 
-    private var showsMergeFix: Bool {
+    var showsMergeFix: Bool {
         cardIsLive && board.mergeWritable
             && CardMerge.fixOffered(mergeState: card.mergeState,
                                     daemonOffers: card.mergeOffered,
                                     fixRunning: card.mergeFixRunning)
     }
 
-    private var showsReviewRun: Bool {
+    var showsReviewRun: Bool {
         cardIsLive && board.reviewRunWritable
             && CardMerge.reviewOffered(column: card.column,
                                        branch: card.worktreeBranch,
@@ -1829,165 +442,1432 @@ struct PhoneCardDetailView: View {
     }
 
     /// Review & merge: the Mac's own `review_merge_offered` on a live Done
-    /// card — **also while a manual check is still open** — and `merge_writable`.
-    private var showsReviewMerge: Bool {
+    /// card — also while a manual check is still open — and `merge_writable`.
+    var showsReviewMerge: Bool {
         cardIsLive && board.mergeWritable
+            && card.mergeState != "queued"
             && CardMerge.reviewMergeOffered(
                 column: card.column, branch: card.worktreeBranch,
                 running: card.reviewMergeRunning || card.reviewRunning,
                 daemonOffers: card.reviewMergeOffered)
     }
 
-    private var mergeControlsShown: Bool {
-        (showsMerge && nextAction != .merge) || (showsMergeFix && nextAction != .fix) || showsReviewRun
-            || (showsReviewMerge && nextAction != .reviewMerge)
-            || (board.mergeWritable && card.column == "done" && card.reviewMergeRunning)
-            || (board.mergeWritable && card.mergeState == "merging")
+    /// The Mac's on-open read says it will not serve this card's check file
+    /// any more, so Passed / Failed would be refused: Mark checked comes back.
+    var manualCheckRefused: Bool {
+        fetched != nil && cardFull?.manualCheck?.available == false
     }
 
-    /// The three presses. MERGE and Fix are armed then confirmed, each in
-    /// its own `Arm` slot; Run review is one press. `queueMark` and
-    /// `queueNote` speak for them as for every verb.
-    @ViewBuilder
-    private var mergeVerbs: some View {
-        if showsMerge, nextAction != .merge {
-            DecryptButton(mergeLabel) { pressMerge() }
-                .buttonStyle(AlarmOutline(color: Theme.dim))
-                .disabled(sending)
-                .accessibilityLabel(pressed == .merge
-                    ? spokenMark
-                    : (arm.merge != nil ? "Merge into main, press again to confirm"
-                                        : "Merge into main"))
-        } else if board.mergeWritable && card.mergeState == "merging" {
-            Text(CardMerge.mergeLabel(mergeState: "merging", armed: false))
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
+    var manualCheckRefusal: String {
+        let reason = cardFull?.manualCheck?.reason ?? ""
+        return reason.isEmpty ? "the check file cannot be read"
+                              : "the check file cannot be read — \(reason)"
+    }
+
+    var offersManualClear: Bool {
+        PhoneCardAck.showsManualClear(card: card, board: board)
+            || (manualCheckRefused
+                && PhoneCardAck.showsManualClearOverRefusedFile(card: card, board: board))
+    }
+
+    var offersManualOutcome: Bool {
+        cardIsLive && !card.manualCheckPath.isEmpty && !manualCheckRefused
+            && PhoneCardAck.showsManualOutcome(card: card, board: board)
+    }
+
+    var offersMarkRead: Bool {
+        cardIsLive && PhoneCardAck.showsReview(card: card, board: board)
+    }
+
+    var canPromote: Bool {
+        cardIsLive && board.promoteSupported && card.isScout
+            && !card.reportPath.isEmpty && card.column == "done"
+    }
+
+    /// Whether a waiting decision's Answer is on this screen.
+    var answerOffered: Bool {
+        cardIsLive && PhoneCardAck.showsDecisionAnswer(card: card, board: board)
+    }
+
+    /// Whether this card's assistant can be typed at from here. Every term is
+    /// the Mac's own answer, re-checked at the press; the last is the version
+    /// marker.
+    var canMessageSession: Bool {
+        guard board.cardMessageWritable, card.linkState == "live",
+              !card.sessionId.isEmpty,
+              let (row, _) = client.fleetRow(session: card.sessionId)
+        else { return false }
+        return row.canMessage
+    }
+
+    /// A run that has ended on a card still In progress, or whose assistant
+    /// the Mac says has stopped (`being_worked` false; an older Mac says
+    /// nothing, which offers nothing). Not while a run is dispatching or
+    /// refining.
+    var showsDoneClose: Bool {
+        cardIsLive
+            && card.column == "in_progress"
+            && (stage == .ended
+                || (stage == .running
+                    && CardActionWeight.turnOver(beingWorked: card.beingWorked)))
+            && card.linkState != "dispatching"
+            && card.refineState != "dispatching"
+            && card.refineState != "live"
+    }
+
+    /// What this screen can reach from where it is; the rule turns it into
+    /// the one verb the card leads with.
+    var reach: CardSections.Reach {
+        CardSections.Reach(
+            canRefine: canRefine && !card.noWorkDue,
+            canStart: canStart && !card.noWorkDue,
+            canReply: canMessageSession,
+            canMarkChecked: cardIsLive
+                && offersManualClear
+                && card.manualCheckDue,
+            canMarkDone: card.column == "in_progress" && !isBusy,
+            canReview: offersMarkRead,
+            canReviewMerge: showsReviewMerge,
+            canMerge: showsMerge,
+            canFix: showsMergeFix,
+            canAnswer: answerOffered)
+    }
+
+    var nextAction: CardSections.NextAction {
+        CardSections.nextAction(stage: stage, reach: reach)
+    }
+
+    /// The session's open question, where the card is not finished.
+    var sessionQuestion: (agent: Agent, shape: CardBarQuestion)? {
+        guard card.column != "done", let row = sessionRow else { return nil }
+        let agent = row.agent
+        if client.snapshot.permissions.contains(where: { $0.sessionId == sessionId }) {
+            return (agent, .openAgent)
         }
-        // The bottom bar's lead (`barVerb`) is drawn there alone.
-        if showsMergeFix, nextAction != .fix {
-            fixButton
+        let options = agent.question.options
+        guard !options.isEmpty else { return nil }
+        if agent.canType && agent.questionList.count <= 1 && !agent.question.multiSelect
+            && options.count <= 4 {
+            return (agent, .pickOne(options.count))
         }
-        if showsReviewMerge {
-            if nextAction != .reviewMerge { reviewMergeButton }
-        } else if board.mergeWritable && card.column == "done" && card.reviewMergeRunning {
-            PhoneReviewMergeRunning(card: card)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
+        return (agent, .openAgent)
+    }
+
+    var approvalOpen: Bool {
+        guard board.planApprovalSupported, let plan, plan.available,
+              !plan.digest.isEmpty else { return false }
+        return PlanApprovalStatus.decide(approved: card.planApproved, digest: plan.digest,
+                                         approvedAt: card.planApprovedAt).offersButton
+    }
+
+    /// An answer is scoped to the session, not the card, so its mark and the
+    /// Mac's refusal are read from there.
+    var answerMark: String? {
+        AnswerBox.isAnswer(client.queuedReceipt(for: sessionId)?.action)
+            ? client.queueMark(for: sessionId) : nil
+    }
+
+    var answerNote: QueueNote? {
+        let found = client.queueNote(for: sessionId)
+        return AnswerBox.isAnswer(found?.action) ? found : nil
+    }
+
+    /// Which question typed words are for.
+    var answerSubject: String {
+        let question = sessionQuestion?.agent.question
+        return CardAnswerSubject.key(decision: answerOffered ? card.decisionQuestion : nil,
+                                     id: question?.id ?? "", text: question?.text ?? "")
+    }
+
+    // MARK: - The bar
+
+    var barInputs: CardBarInputs {
+        let now = reading
+        var i = CardBarInputs()
+        i.opened = opened
+        i.held = CardPress.held(card: card.id) != nil
+        i.refused = !note.isEmpty
+        i.mark = client.queueMark(for: card.id).map { Receipt.spoken(mark: $0) } ?? ""
+        if i.mark.isEmpty, let answer = answerMark { i.mark = Receipt.spoken(mark: answer) }
+        i.removing = settlingHere
+        i.onEditPage = page == .edit
+        i.onPlanTab = page == .card && tab == .plan
+        i.onWorkTab = page == .card && tab == .work
+        i.approvalOpen = approvalOpen
+        i.canMessage = canMessageSession
+        i.question = sessionQuestion?.shape ?? .none
+        i.parkedAnswer = answerOffered
+        i.checkOutcome = offersManualOutcome && card.manualCheckDue
+        i.markChecked = cardIsLive && offersManualClear && card.manualCheckDue
+        i.doneOffered = showsDoneClose
+        i.deleteOffered = card.noWorkDue
+        // Clearing a place in line is the one verb every Mac takes.
+        i.canTakeOut = card.queueState == "queued"
+        i.kind = now.kind
+        i.headline = now.headline
+        i.short = now.short
+        i.nextAction = nextAction
+        i.column = card.column
+        i.cardKind = card.kind
+        i.reviewMergeOffered = showsReviewMerge
+        i.fixOffered = showsMergeFix
+        i.answerOffered = answerOffered
+        i.working = card.beingWorked ?? false
+        return i
+    }
+
+    var barFace: CardBarFace {
+        let inputs = barInputs
+        let face = CardBarRule.face(inputs)
+        // A finished scout with a report makes a card from here, never over
+        // a press on its way or a card on its way out.
+        if case .waiting = face, canPromote, page != .edit,
+           inputs.mark.isEmpty, !inputs.removing {
+            return .verb(.promote, filled: false)
         }
-        if showsReviewRun {
-            DecryptButton(pressed == .reviewRun ? mark : "Run review") { pressReviewRun() }
-                .buttonStyle(AlarmOutline(color: Theme.dim))
-                .disabled(sending)
-                .accessibilityLabel(pressed == .reviewRun ? spokenMark : "Run a review")
-        }
+        return face
     }
 
-    private var fixButton: some View {
-        DecryptButton(fixLabel) { pressMergeFix() }
-            .buttonStyle(weighted(.fix))
-            .disabled(sending)
-            .accessibilityLabel(pressed == .mergeFix
-                ? spokenMark
-                : (arm.mergeFix != nil ? "Fix the merge, press again to confirm"
-                                       : "Fix the merge"))
-    }
-
-    private var reviewMergeButton: some View {
-        DecryptButton(reviewMergeLabel) { pressReviewMerge() }
-            .buttonStyle(weighted(.reviewMerge))
-            .disabled(sending)
-            .accessibilityLabel(pressed == .reviewMerge
-                ? spokenMark
-                : (arm.reviewMerge != nil
-                    ? "Review and merge, press again to confirm"
-                    : PhoneCardSwipe.reviewMergeSpoken))
-    }
-
-    private var mergeLabel: String {
-        if pressed == .merge { return mark }
-        return CardMerge.mergeLabel(mergeState: card.mergeState,
-                                    armed: arm.merge != nil)
-    }
-
-    private var reviewMergeLabel: String {
-        if pressed == .reviewMerge { return mark }
-        return arm.reviewMerge != nil
-            ? PhoneCardLine.armedLabel(PhoneCardSwipe.reviewMergeLabel)
-            : PhoneCardSwipe.reviewMergeLabel
-    }
-
-    private var fixLabel: String {
-        if pressed == .mergeFix { return mark }
-        return CardMerge.fixLabel(armed: arm.mergeFix != nil)
-    }
-
-    /// Echoes the branch tip the CHANGES page was read at when it was read;
-    /// the Mac refuses a branch that moved since, in words.
-    private func pressMerge() {
-        let fields = PhoneCardAck.mergeFields(card, tip: changes?.branchTip ?? "")
-        if arm.confirm(.merge, id: card.id) {
-            Task {
-                let result = await send(PhoneActions.boardMerge, fields,
-                                        as: .merge)
-                apply(result)
+    var barState: LookBarState {
+        // None on the Edit page: a verb there would act without the words
+        // typed above it.
+        let menu = page == .edit ? [] : menuVerbs(from: "menu", besides: barFace)
+        switch barFace {
+        case .write(let kind):
+            return .write(writeBar(kind, cancel: { opened = nil }))
+        case .holding:
+            guard let press = CardPress.held(card: card.id) else {
+                return .waiting(words: reading.short, more: menu)
             }
-        } else {
-            arm.arm(.merge, id: card.id)
-        }
-    }
-
-    private func pressMergeFix() {
-        if arm.confirm(.mergeFix, id: card.id) {
-            Task {
-                let result = await send(PhoneActions.boardMergeFix,
-                                        ["card_id": card.id], as: .mergeFix)
-                apply(result)
+            let verb = CardPress.verb(of: press)
+            return .holding(words: verb.map(CardVerbWords.held) ?? press.words,
+                            since: press.since) {
+                PhoneAnalytics.shared.undoPressed(verb)
+                CardPress.undo(card: card.id)
             }
-        } else {
-            arm.arm(.mergeFix, id: card.id)
-        }
-    }
-
-    /// Armed then confirmed: it ends in a merge onto main, and a card with
-    /// an open manual check is recorded Passed by the press.
-    private func pressReviewMerge() {
-        if arm.confirm(.reviewMerge, id: card.id) {
-            Task {
-                let result = await send(PhoneActions.boardReviewMerge,
-                                        ["card_id": card.id], as: .reviewMerge)
-                apply(result)
+        case .refused:
+            return refusedState(menu)
+        case .waiting(let words, let takeOut):
+            let verb = takeOut
+                ? barVerb(.takeOut, filled: false, from: "bar") : nil
+            return .waiting(words: words, detail: waitingDetail, verb: verb, more: menu)
+        case .approve:
+            return .verbs(main: LookVerb(id: "approve", title: CardVerbWords.title(.approve),
+                                         symbol: CardVerbWords.symbol(.approve), role: .main) {
+                              press(.approve, from: "bar")
+                          },
+                          second: LookVerb(id: "change", title: "Change\u{2026}", symbol: nil,
+                                           role: .plain) { page = .edit },
+                          more: menu)
+        case .message:
+            return .write(writeBar(.message, cancel: nil))
+        case .answers:
+            guard let question = sessionQuestion?.agent.question else {
+                return .waiting(words: reading.short, more: menu)
             }
-        } else {
-            arm.arm(.reviewMerge, id: card.id)
+            return .answers(answerOptions(question), chosen: nil, pick: { option in
+                pickAnswer(option, question: question)
+            }, writeOwn: { opened = .answer })
+        case .openAgent:
+            return .verbs(main: LookVerb(id: "answer", title: CardVerbWords.title(.answer),
+                                         symbol: nil, role: .main) { openAgent() },
+                          more: menu)
+        case .parked:
+            return .write(writeBar(.answer, cancel: nil))
+        case .check(let outcome):
+            if outcome {
+                return .verbs(main: barVerb(.passed, filled: true, from: "bar"),
+                              second: barVerb(.failed, filled: false, from: "bar"),
+                              more: menu)
+            }
+            return .verbs(main: barVerb(.markChecked, filled: true, from: "bar"), more: menu)
+        case .verb(let verb, let filled):
+            var title = CardVerbWords.title(verb)
+            if verb == .merge && card.mergeState != "" && card.mergeState != "merged" {
+                title = "Merge again"
+            }
+            var button = barVerb(verb, filled: filled, from: "bar")
+            button.title = title
+            return .verbs(main: button, more: menu)
         }
     }
 
-    /// One press, no arm: leaving the Review & merge line starts and
-    /// destroys nothing; the undo is pressing Review & merge again.
+    /// What stands under a waiting bar: the estimate, the Mac's words.
+    private var waitingDetail: String {
+        let now = reading
+        if !now.timeLeft.isEmpty { return now.timeLeft }
+        return now.kind == .inLine ? card.queueReason : ""
+    }
+
+    func barVerb(_ verb: CardVerb, filled: Bool, from: String) -> LookVerb {
+        LookVerb(id: verb.rawValue, title: CardVerbWords.title(verb),
+                 symbol: CardVerbWords.symbol(verb),
+                 role: verb == .remove ? .destructive : (filled ? .main : .plain)) {
+            press(verb, from: from)
+        }
+    }
+
+    private func refusedState(_ menu: [LookVerb]) -> LookBarState {
+        let start = refusalAction == PhoneActions.boardDispatch
+            || refusalAction == PhoneActions.boardUpdate && refusalIsPlanGate
+        var way: LookVerb?
+        if refusalIsPlanGate {
+            way = canRefine
+                ? barVerb(.refine, filled: true, from: "refused")
+                : barVerb(.startUnplanned, filled: false, from: "refused")
+        } else if refusalIsPlanChanged {
+            way = LookVerb(id: "read", title: "Read the plan", symbol: "doc.text",
+                           role: .main) {
+                clearRefusal()
+                page = .card
+                tab = .plan
+            }
+        } else if let offer = retryOffer {
+            way = LookVerb(id: "retry", title: "Try again", symbol: "arrow.clockwise",
+                           role: .main) { retry(offer) }
+        }
+        return .refused(words: start ? "Not started" : "Not done", retry: way,
+                        detail: note,
+                        verb: LookVerb(id: "dismiss", title: "Close", role: .plain) {
+                            clearRefusal()
+                        },
+                        more: menu)
+    }
+
+    func clearRefusal() {
+        note = ""
+        retryOffer = nil
+        refusalAction = ""
+        refusalIsPlanGate = false
+        refusalIsPlanChanged = false
+        refusalWasMove = false
+        refusalOwnTerminal = false
+    }
+
+    private func answerOptions(_ question: AgentQuestion) -> [LookOption] {
+        question.options.enumerated().map { index, label in
+            LookOption(id: String(index), label: label,
+                       detail: question.detail(at: index),
+                       recommended: label.localizedCaseInsensitiveContains("recommended"))
+        }
+    }
+
+    private func pickAnswer(_ option: LookOption, question: AgentQuestion) {
+        guard let index = Int(option.id) else { return }
+        PhoneAnalytics.shared.cardVerbPressed(.answer, from: "bar", state: reading.kind)
+        let client = client, session = sessionId
+        hold(.answer, answering: session) {
+            AnswerBox.pick(index: index, question: question,
+                           session: session, client: client)
+        }
+    }
+
+    func openAgent() {
+        guard let row = sessionRow, let category = Category(rawValue: row.bucket) else { return }
+        sheets.show(.agent(row.agent, category))
+    }
+
+    /// One text box, four uses, each with its own draft.
+    private func writeBar(_ kind: CardWriteKind, cancel: (() -> Void)?) -> LookWriteBar {
+        switch kind {
+        case .message:
+            let name = agentName.isEmpty ? "the agent" : agentName
+            return LookWriteBar(prompt: "Message \(name)", text: $retained.messageText,
+                                mic: "card-message-\(card.id)", cancel: cancel) {
+                Task { await sendMessage() }
+            }
+        case .answer:
+            return LookWriteBar(prompt: CardBarFace.parked.words,
+                                text: answerOffered ? $decisionDraft : $ownWords,
+                                mic: "card-answer-\(card.id)", cancel: cancel) {
+                sendWrittenAnswer()
+            }
+        case .failed:
+            return LookWriteBar(prompt: CardBarFace.write(.failed).words, text: $manualNote,
+                                mic: "card-failed-\(card.id)", cancel: cancel) {
+                sendFailed()
+            }
+        case .notQuite:
+            return LookWriteBar(prompt: CardBarFace.write(.notQuite).words,
+                                text: $notQuiteDraft,
+                                mic: "card-outcome-\(card.id)", cancel: cancel) {
+                Task { await sendNotQuite() }
+            }
+        }
+    }
+
+    private func sendWrittenAnswer() {
+        PhoneAnalytics.shared.cardVerbPressed(.answer, from: "bar", state: reading.kind)
+        let client = client, id = card.id
+        if answerOffered {
+            // The echo is the question on the live card at this tap.
+            let fields = PhoneCardAck.decisionAnswerFields(
+                card, answer: String(decisionDraft.prefix(1000)))
+            opened = nil
+            let draft = $decisionDraft, sent = decisionDraft
+            hold(.answer) {
+                let result = client.enqueueHeld(action: PhoneActions.boardDecisionAnswer,
+                                                fields: fields, scope: id)
+                // Written down: the box does not offer the same words again.
+                if result.ok && draft.wrappedValue == sent { draft.wrappedValue = "" }
+                return result
+            }
+        } else if let question = sessionQuestion?.agent.question {
+            let text = ownWords, session = sessionId, held = retained
+            opened = nil
+            Task {
+                let refused = await AnswerBox.answerInOwnWords(
+                    text: text, question: question, session: session, client: client)
+                if refused.isEmpty { ownWords = "" } else { held.note = refused }
+            }
+        }
+    }
+
+    private func sendFailed() {
+        press(.failed, from: "bar", written: true)
+    }
+
+    private func sendNotQuite() async {
+        let text = notQuiteDraft
+        // The same words at the same revision are one decision, so a replay
+        // keeps its key; other words are a new one.
+        let signature = "\(outcomeRevision)|\(PhoneOutcomeDecision.note(text))"
+        if notQuiteKey.signature != signature {
+            notQuiteKey = (signature, UUID().uuidString)
+        }
+        let result = await client.post(
+            action: PhoneActions.boardRequestRevision,
+            fields: PhoneOutcomeDecision.fields(
+                cardId: card.id, revision: outcomeRevision,
+                key: notQuiteKey.key, note: text),
+            scope: card.id)
+        if result.ok {
+            notQuiteDraft = ""
+            opened = nil
+        } else {
+            note = result.detail
+            opened = nil
+        }
+    }
+
+    // MARK: - The presses
+
+    /// Hold a verb for five seconds, Face ID first where the phone is away.
+    /// `answering` is the session whose question this press answers.
+    private func hold(_ verb: CardVerb, answering: String? = nil,
+                      send: @escaping @MainActor () -> PhoneActionResult) {
+        let id = card.id, title = card.title, client = client, held = retained
+        Task {
+            let ok = await CardPress.hold(verb, card: id, title: title, client: client) {
+                let result = send()
+                if !result.ok { held.note = result.detail }
+            }
+            if !ok {
+                held.note = ReceiptLedger.faceNeededLine
+            } else if let answering {
+                // The later press wins (`AnswerBox.queue`'s rule).
+                VerdictHold.answers.drop(prefix: PressID.answerPrefix(session: answering))
+            }
+        }
+    }
+
+    /// The one press every verb goes through, from the bar, the menu or a
+    /// refusal. Fields and echoes are read off the live card at the tap, and
+    /// a held press carries only them and the client.
+    func press(_ verb: CardVerb, from: String, written: Bool = false) {
+        // A card on its way out takes no more presses.
+        guard !sending else { return }
+        var verb = verb
+        if verb == .failed && !written {
+            opened = .failed
+            return
+        }
+        if (verb == .start || verb == .startHere) && (startsUnplanned || refusalIsPlanGate) {
+            if verb == .start { verb = .startUnplanned }
+        } else if verb == .start && planChangedSinceApproval {
+            verb = .startChanged
+        }
+        PhoneAnalytics.shared.cardVerbPressed(verb, from: from, state: reading.kind)
+        // What a way out of a refusal must repeat, read before it is cleared.
+        let afterMove = refusalWasMove
+        let ownTerminal = refusalOwnTerminal
+        if ownTerminal && verb == .start { verb = .startHere }
+        clearRefusal()
+        let live = card
+        let sessionLive = doneClears
+            || (showsDoneClose && live.linkState == "live" && !live.sessionId.isEmpty)
+        var how = CardVerbWords.confirm(verb, working: live.beingWorked,
+                                        sessionLive: sessionLive)
+        // A new tab without a plan, or with a changed one, asks as Start does.
+        let skip = startsUnplanned || verb == .startUnplanned
+        if verb == .startHere && (skip || planChangedSinceApproval) { how = .ask }
+        switch how {
+        case .ask: ask = question(for: verb, afterMove: afterMove, ownTerminal: ownTerminal)
+        case .now: sendNow(verb)
+        case .undo: holdVerb(verb)
+        }
+    }
+
+    /// `afterMove` is a refused column move: its way past the plan gate is the
+    /// same move again, not a dispatch.
+    private func question(for verb: CardVerb, afterMove: Bool = false,
+                          ownTerminal: Bool = false) -> LookAsk {
+        let id = card.id
+        switch verb {
+        case .remove:
+            return LookAsk(id: id, title: "Remove this card?", detail: "It leaves the board.",
+                           act: "Remove card", keep: "Keep it") { performRemove() }
+        case .done:
+            return LookAsk(id: id, title: "Mark this card done?",
+                           detail: "Its agent may still be at work, and its terminal closes.",
+                           act: "Mark as done", keep: "Keep it open") { performDone() }
+        case .startChanged:
+            return LookAsk(id: id, title: "Start with the changed plan?",
+                           detail: "The plan was edited after you approved it.",
+                           act: "Start", keep: "Not yet") {
+                performStart(ownTerminal: ownTerminal, afterMove: afterMove)
+            }
+        case .startHere:
+            return LookAsk(id: id, title: "Start in a new tab without the approved plan?",
+                           detail: "The agent starts on the card as it is.",
+                           act: "Start", keep: "Not yet") { performStart(ownTerminal: true) }
+        default:
+            return LookAsk(id: id, title: "Start without a plan?",
+                           detail: "The agent starts on the card as it is.",
+                           act: "Start unplanned", keep: "Not yet") {
+                performStart(ownTerminal: ownTerminal, afterMove: afterMove)
+            }
+        }
+    }
+
+    private func performStart(ownTerminal: Bool, afterMove: Bool = false) {
+        // A press still held goes first: the Start is made after it.
+        CardPress.flush(card: card.id)
+        Task {
+            if afterMove {
+                await updateInProgress(skipPlanGate: true)
+            } else {
+                await dispatchStart(skipPlanGate: true, ownTerminal: ownTerminal)
+            }
+        }
+    }
+
+    private func performRemove() {
+        CardPress.undo(card: card.id)
+        Task {
+            let result = await send(PhoneActions.boardDelete,
+                                    ["card_id": card.id], as: .delete)
+            apply(result, pop: true)
+        }
+    }
+
+    /// Done closes the terminal first where the run is over and still bound
+    /// (`close_terminal` with `by_person`), else it is the plain move.
+    private func doneWrite() -> (action: String, fields: [String: String]) {
+        let live = card
+        if showsDoneClose && live.linkState == "live" && !live.sessionId.isEmpty {
+            return (PhoneActions.closeTerminal,
+                    ["session_id": live.sessionId, "by_person": "1"])
+        }
+        return (PhoneActions.boardUpdate, ["card_id": live.id, "column_name": "done"])
+    }
+
+    private func performDone() {
+        CardPress.undo(card: card.id)
+        let write = doneWrite()
+        Task {
+            let result = await send(write.action, write.fields, as: .move)
+            apply(result)
+        }
+    }
+
+    private func holdVerb(_ verb: CardVerb) {
+        let client = client, id = card.id, live = card
+        let action: String
+        var fields = ["card_id": id]
+        switch verb {
+        case .start: action = PhoneActions.boardDispatch
+        case .startHere:
+            action = PhoneActions.boardDispatch
+            fields["own_terminal"] = "true"
+        case .refine: action = PhoneActions.boardRefine
+        case .approve:
+            guard let plan else { return }
+            action = PhoneActions.boardApprovePlan
+            fields["plan_path"] = plan.path
+            fields["plan_digest"] = plan.digest
+        case .done:
+            let write = doneWrite()
+            action = write.action
+            fields = write.fields
+        case .reviewMerge: action = PhoneActions.boardReviewMerge
+        case .merge:
+            action = PhoneActions.boardMerge
+            fields = PhoneCardAck.mergeFields(live, tip: changes?.branchTip ?? "")
+        case .fix: action = PhoneActions.boardMergeFix
+        case .passed, .failed:
+            action = PhoneActions.boardManualOutcome
+            fields = PhoneCardAck.manualOutcomeFields(
+                live, status: verb == .passed ? "passed" : "failed",
+                note: verb == .passed ? "" : String(manualNote.prefix(ManualCheckRules.noteLimit)))
+            opened = nil
+        case .markChecked:
+            action = PhoneActions.boardManualClear
+            fields = PhoneCardAck.manualClearFields(live)
+        case .markRead:
+            action = PhoneActions.boardReview
+            fields = PhoneCardAck.reviewFields(live)
+        case .promote: action = PhoneActions.boardPromote
+        case .approveStart, .answer, .reviewRun, .takeOut, .moveUp, .moveDown,
+             .startUnplanned, .startChanged, .remove:
+            return
+        }
+        let typed = $manualNote, sent = manualNote
+        hold(verb) {
+            let result = client.enqueueHeld(action: action, fields: fields, scope: id)
+            if result.ok && verb == .failed && typed.wrappedValue == sent {
+                typed.wrappedValue = ""
+            }
+            return result
+        }
+    }
+
+    private func sendNow(_ verb: CardVerb) {
+        switch verb {
+        case .reviewRun: pressReviewRun()
+        case .takeOut: pressLeaveLine()
+        case .moveUp: if let slot = reorderSlot(up: true) { reorder(to: slot) }
+        case .moveDown: if let slot = reorderSlot(up: false) { reorder(to: slot) }
+        default: break
+        }
+    }
+
     private func pressLeaveLine() {
         Task {
             let result = await send(PhoneActions.boardUnqueue,
-                                    ["card_id": card.id], as: .leaveLine)
+                                    ["card_id": card.id], as: .other)
             apply(result)
         }
     }
 
-    /// One press, no arm: a review changes no files and a second press is
-    /// refused in words while one is running.
     private func pressReviewRun() {
         Task {
             let result = await send(PhoneActions.boardReviewRun,
-                                    ["card_id": card.id], as: .reviewRun)
+                                    ["card_id": card.id], as: .other)
             apply(result)
         }
     }
 
-    /// One request per open of the fold row and per moment the page can go
-    /// stale (a merge landing, a verdict arriving). `"closed"` while the row
-    /// is shut, so nothing is read for a card nobody is looking at.
+    func reorderSlot(up: Bool) -> PhoneCardReorder.Slot? {
+        let column = board.reorderNeighbours(of: card)
+            .map { (id: $0.id, priority: $0.priority) }
+        return PhoneCardReorder.slot(moving: card.id, up: up,
+                                     column: card.column, in: column)
+    }
+
+    /// Sent at once and never banked: replayed later it would land against an
+    /// order that has changed.
+    private func reorder(to slot: PhoneCardReorder.Slot) {
+        Task {
+            let result = await send(PhoneActions.boardReorder,
+                                    PhoneCardReorder.fields(cardId: card.id, slot: slot),
+                                    as: .reorder, synchronous: true)
+            apply(result)
+        }
+    }
+
+    /// One field, no `expected_revision`: a one-field toggle is not a form
+    /// save.
+    private func setStartWhenPlanned() {
+        let live = card
+        let wanted = !startWhenPlannedShown
+        pendingStartWhenPlanned = wanted
+        Task {
+            let result = await send(
+                PhoneActions.boardUpdate,
+                ["card_id": live.id,
+                 "start_when_planned": wanted ? "1" : ""],
+                as: .startWhenPlanned,
+                refreshAfter: false)
+            if !result.ok { pendingStartWhenPlanned = nil }
+            apply(result)
+        }
+    }
+
+    /// Everything the card offers that is not the bar's verb, one list for the
+    /// bar and the top bar, Remove last.
+    func menuVerbs(from: String, besides face: CardBarFace) -> [LookVerb] {
+        if settlingHere { return [] }
+        var shown: CardVerb?
+        if case .verb(let verb, _) = face { shown = verb }
+        var list: [LookVerb] = []
+        func add(_ verb: CardVerb) {
+            guard verb != shown else { return }
+            list.append(LookVerb(id: verb.rawValue, title: CardVerbWords.title(verb),
+                                 symbol: CardVerbWords.symbol(verb),
+                                 role: verb == .remove ? .destructive : .plain) {
+                press(verb, from: from)
+            })
+        }
+        func plain(_ id: String, _ title: String, _ symbol: String,
+                   _ action: @escaping () -> Void) {
+            list.append(LookVerb(id: id, title: title, symbol: symbol, role: .plain,
+                                 action: action))
+        }
+        if canStart && !card.noWorkDue { add(.start) }
+        if canRefine && !card.noWorkDue { add(.refine) }
+        if showsReviewMerge { add(.reviewMerge) }
+        if showsMergeFix { add(.fix) }
+        if showsMerge { add(.merge) }
+        if showsReviewRun { add(.reviewRun) }
+        // The bar offers these only while the check is due.
+        if offersManualOutcome && !card.manualCheckDue {
+            add(.passed)
+            add(.failed)
+        }
+        if offersMarkRead { add(.markRead) }
+        if canPromote { add(.promote) }
+        if canSpawnHere && !card.noWorkDue { add(.startHere) }
+        if canRefine && board.startWhenPlannedSupported {
+            plain("startWhenPlanned", "Start when planned",
+                  startWhenPlannedShown ? "checkmark.square.fill" : "square") {
+                setStartWhenPlanned()
+            }
+        }
+        plain("edit", "Edit", "pencil") { page = .edit }
+        if board.parityVerbsWritable {
+            if reorderSlot(up: true) != nil { add(.moveUp) }
+            if reorderSlot(up: false) != nil { add(.moveDown) }
+        }
+        if let (agent, category) = client.snapshot.agents.hostedAgent(for: card) {
+            plain("terminal", "Open terminal", "terminal") {
+                sheets.show(.agent(agent, category))
+            }
+        }
+        for (column, title) in [("prep", "Move to Prep"), ("backlog", "Move to Backlog"),
+                                ("in_progress", "Move to In progress"),
+                                ("done", "Move to Done")]
+        where column != card.column && !(column == "done" && shown == .done) {
+            plain("column-" + column, title, "arrow.right") { move(to: column) }
+        }
+        if card.reviewMergePlace > 0 { add(.takeOut) }
+        if !card.noWorkDue || shown != .remove { add(.remove) }
+        return list
+    }
+
+    /// A column move that is not the bar's verb.
+    func move(to column: String) {
+        let live = card
+        if live.queueState == "queued" {
+            note = live.queueReason.isEmpty ? "queued" : live.queueReason
+            return
+        }
+        if column == live.column { return }
+        // A move drops the press still held, which was made for the old column;
+        // a move that asks first drops it only once it is confirmed.
+        if column == "prep" || column == "backlog" {
+            CardPress.undo(card: card.id)
+            Task {
+                let result = await send(PhoneActions.boardReset,
+                                        ["card_id": live.id,
+                                         "column_name": column],
+                                        as: .move)
+                apply(result)
+            }
+            return
+        }
+        if column == "done" {
+            if doneClears {
+                ask = question(for: .done)
+            } else {
+                performDone()
+            }
+            return
+        }
+        let hasSession = !live.sessionId.isEmpty || !live.linkState.isEmpty
+        if live.tool.isEmpty && board.dispatchEnabled && !hasSession {
+            note = "Choose an assistant on the card first — dropping it here starts one."
+            return
+        }
+        if hasSession || !board.dispatchEnabled {
+            // The menu never carries the flag — only the question after.
+            CardPress.undo(card: card.id)
+            Task { await updateInProgress(skipPlanGate: false) }
+            return
+        }
+        if live.planPath.isEmpty && !live.isScout {
+            ask = question(for: .startUnplanned)
+            return
+        }
+        press(.start, from: "menu")
+    }
+
+    private func dispatchStart(skipPlanGate: Bool, ownTerminal: Bool = false) async {
+        var fields = ["card_id": card.id]
+        if skipPlanGate { fields["skip_plan_gate"] = "true" }
+        if ownTerminal { fields["own_terminal"] = "true" }
+        let result = await send(PhoneActions.boardDispatch, fields, as: .move)
+        apply(result)
+    }
+
+    private func updateInProgress(skipPlanGate: Bool) async {
+        var fields = ["card_id": card.id, "column_name": "in_progress"]
+        if skipPlanGate { fields["skip_plan_gate"] = "true" }
+        let result = await send(PhoneActions.boardUpdate, fields, as: .move)
+        apply(result)
+    }
+
+    /// The Retry on the preparation step: Start again, which resumes at the
+    /// step that failed.
+    func retryPreparation(ownTerminal: Bool) {
+        PhoneAnalytics.shared.retryPressed()
+        Task {
+            var fields = ["card_id": card.id]
+            if ownTerminal { fields["own_terminal"] = "true" }
+            let result = await send(PhoneActions.boardDispatch, fields, as: .move)
+            apply(result)
+        }
+    }
+
+    /// The Mac's own words about this card's last queued press, once per
+    /// receipt. They stand in the bar until the next press or Close.
+    private func answerRefused(_ queued: QueueNote?) {
+        guard let queued else { return }
+        note = queued.text
+        client.readQueueNote(for: sessionId)
+    }
+
+    private func noteArrived(_ queued: QueueNote?) {
+        guard let queued, queued.id != readNote else { return }
+        readNote = queued.id
+        pendingStartWhenPlanned = nil
+        note = queued.text
+        retryOffer = Self.offersRetry(queued) ? queued : nil
+        refusalAction = queued.action
+        client.readQueueNote(for: card.id)
+        let result = PhoneActionResult(ok: false, detail: queued.text)
+        refusalIsPlanGate = result.isPlanGateRefusal
+        refusalIsPlanChanged = result.isPlanChangedRefusal
+        refusalWasMove = queued.action == PhoneActions.boardUpdate
+        refusalOwnTerminal = queued.action == PhoneActions.boardDispatch
+            && client.receipts.receipts.first { $0.id == queued.id }?
+                .fields["own_terminal"] != nil
+    }
+
+    // MARK: - Retry under a refusal
+
+    /// The card verb an armed action re-asks through, or nil where this screen
+    /// has none (so no Retry is drawn for a verb that would otherwise send by
+    /// itself).
+    private static func retryVerb(for action: String) -> CardVerb? {
+        switch action {
+        case PhoneActions.boardDispatch: return .start
+        case PhoneActions.boardRefine: return .refine
+        case PhoneActions.boardDelete: return .remove
+        case PhoneActions.boardMerge: return .merge
+        case PhoneActions.boardMergeFix: return .fix
+        case PhoneActions.boardReviewMerge: return .reviewMerge
+        default: return nil
+        }
+    }
+
+    private static func offersRetry(_ queued: QueueNote) -> Bool {
+        guard RefusalRecovery.move(verb: queued.action, refusal: queued.refusal,
+                                   attempt: 0) == .offerRetry else { return false }
+        if RefusalRecovery.armedVerbs.contains(queued.action) {
+            return retryVerb(for: queued.action) != nil
+        }
+        return true
+    }
+
+    private func retry(_ offer: QueueNote) {
+        PhoneAnalytics.shared.retryPressed(refusal: RefusalRecovery.code(offer.refusal))
+        if RefusalRecovery.armedVerbs.contains(offer.action) {
+            // The same Undo or question as the first press; the Mac re-runs
+            // every guard. Never a send by itself. `press` clears the refusal
+            // after reading from it that the Start was for a new tab.
+            if let verb = Self.retryVerb(for: offer.action) { press(verb, from: "refused") }
+        } else {
+            clearRefusal()
+            Task { await client.retryReceipt(offer.id) }
+        }
+    }
+
+    // MARK: - The card in full, and the plan it points at
+
+    var fullPrompt: String {
+        if let text = fetched?.prompt, !text.isEmpty { return text }
+        if let text = cached?.prompt, !text.isEmpty { return text }
+        return card.prompt
+    }
+
+    var fullSummary: String {
+        if let text = fetched?.summary, !text.isEmpty { return text }
+        if let text = cached?.summary, !text.isEmpty { return text }
+        return card.summary
+    }
+
+    /// Whether the whole of the instructions are on screen. What holds Save.
+    var haveFullText: Bool {
+        if fetched != nil { return true }
+        guard let held = cached else { return false }
+        return held.revision == card.revision
+    }
+
+    /// The revision a Save is guarded against — **the revision of the text
+    /// actually on screen**, which is not always the frame's: the drafts are
+    /// seeded from the phone's own copy before `fetchCard` returns, and
+    /// guarding those with a newer frame number would silently overwrite
+    /// words the person never saw. Typed text keeps the number it was typed
+    /// against (`editRevision`).
+    var shownRevision: Int {
+        if draftTouched, let base = retained.editRevision { return base }
+        return seedRevision
+    }
+
+    /// The revision of the copy the editors were seeded from.
+    var seedRevision: Int {
+        if let row = fetched { return row.revision }
+        return cached?.revision ?? card.revision
+    }
+
+    /// The fields of the copy the editors were seeded from.
+    var seededStated: [String: String] {
+        let row = cardFull?.card
+        return ["title": row?.title ?? card.title,
+                "summary": row?.summary ?? fullSummary,
+                "prompt": row?.prompt ?? fullPrompt,
+                "priority": row?.priority ?? card.priority,
+                "area": row?.area ?? card.area]
+    }
+
+    /// The fetched card, but only while it is still *this* card.
+    var fetched: BoardCard? {
+        guard let full = cardFull, let row = full.card, row.id == card.id
+        else { return nil }
+        return row
+    }
+
+    /// The plan as the Mac just sent it, else the phone's own copy: the whole
+    /// offline story.
+    var plan: CardPlan? {
+        if fetched != nil, let live = cardFull?.plan { return live }
+        guard let held = cached, !held.planPath.isEmpty else { return nil }
+        var offline = CardPlan()
+        offline.path = held.planPath
+        if held.planAvailable, let text = cachedPlanText, !text.isEmpty {
+            offline.available = true
+            offline.text = text
+            offline.digest = held.planDigest
+        } else {
+            offline.available = false
+            offline.reason = held.planReason.isEmpty
+                ? "the plan is not on this phone yet" : held.planReason
+        }
+        return offline
+    }
+
+    /// Ask the Mac for this card in full, then seed the editors from it —
+    /// **once**, and only while the person has not typed.
+    func loadFull(force: Bool = false) async {
+        let id = card.id
+        if draftFor != id {
+            draftFor = id
+            draftTouched = false
+            conflict = nil
+            // One read per card, on the task rather than in the body.
+            cachedPlanText = client.cardCache.planText(id)
+            planDetailOpen = false
+            draftTitle = card.title
+            draftSummary = fullSummary
+            draftPrompt = fullPrompt
+            draftPriority = card.priority
+            draftArea = card.area
+            retained.resetChoices()
+            // A different card: drop the read that belonged to the last one.
+            cardFull = nil
+        }
+        if cardFull != nil && !force { return }
+        let answer = await client.fetchCard(id, thread: card.kind == "goal")
+        guard card.id == id else { return }
+        // A forced re-read that fails keeps the read already held.
+        if answer != nil || !force { cardFull = answer }
+        if cachedPlanText == nil { cachedPlanText = client.cardCache.planText(id) }
+        guard let row = answer?.card, row.id == id, !draftTouched else { return }
+        draftTitle = row.title
+        draftSummary = row.summary
+        draftPrompt = row.prompt
+        draftPriority = row.priority
+        draftArea = row.area
+    }
+
+    /// Say something to the assistant already working this card. One line: the
+    /// Mac refuses a line break, so breaks become spaces. A message is sent at
+    /// once, as in every chat.
+    func sendMessage() async {
+        let text = messageText
+            .components(separatedBy: .newlines).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        sendNote = ""
+        let result = await send(PhoneActions.boardMessage,
+                                ["card_id": card.id, "text": text],
+                                as: .message)
+        apply(result)
+        if result.ok {
+            messageText = ""
+            sendNote = "queued"
+        }
+    }
+
+    func apply(_ result: PhoneActionResult, pop: Bool = false) {
+        retryOffer = nil
+        if result.ok {
+            clearRefusal()
+            // Written down is not landed: the screen leaves when the card
+            // does (`leaveDeletedCard`).
+            if pop { deleteQueued = true }
+        } else if result.refusalCode == "already" {
+            clearRefusal()
+        } else if !result.detail.isEmpty {
+            note = result.detail
+        }
+    }
+
+    /// A queued Remove's exit.
+    private func leaveDeletedCard() {
+        guard deleteQueued else { return }
+        if !cardIsLive { dismiss(); return }
+        if client.queueMark(for: card.id) == nil {
+            if client.queueNote(for: card.id) == nil {
+                dismiss()
+            } else {
+                deleteQueued = false
+            }
+        }
+    }
+
+    // MARK: - The page
+
+    private var topBar: some View {
+        var buttons: [LookBarButton] = []
+        let lead: LookTopLead
+        if page != .card {
+            lead = .back { page = .card }
+        } else if let chrome, let back = chrome.back {
+            lead = .back(back)
+            buttons.append(LookBarButton(id: "close", symbol: "xmark", label: "Close",
+                                         action: chrome.close))
+        } else if let chrome {
+            lead = .close(chrome.close)
+        } else {
+            lead = .back { dismiss() }
+        }
+        if page == .edit {
+            buttons.insert(LookBarButton(id: "save", symbol: "checkmark", label: "Save this card") {
+                if let conflict { saveChosen(conflict) } else { Task { await saveCard() } }
+            }, at: 0)
+        }
+        return LookTopBar(lead: lead, title: pageTitle,
+                          buttons: buttons,
+                          menu: page == .card ? menuVerbs(from: "menu", besides: barFace) : [])
+            .simultaneousGesture(DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                .onEnded { value in
+                    if let direction = AgentSheetSwipe.direction(dx: value.translation.width,
+                                                                 dy: value.translation.height) {
+                        chrome?.move(direction)
+                    }
+                })
+            .accessibilityActions {
+                if let labels = chrome?.labels {
+                    DecryptButton(labels.next) { chrome?.move(.next) }
+                    DecryptButton(labels.previous) { chrome?.move(.previous) }
+                }
+            }
+    }
+
+    private var pageTitle: String? {
+        switch page {
+        case .card: return nil
+        case .details: return "Details"
+        case .edit: return "Edit"
+        case .report: return "Report"
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                if client.refreshing {
+                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
+                                     spoken: "Checking with the Mac")
+                        .id("refresh")
+                }
+                waits
+                switch page {
+                case .card: cardPage
+                case .details: detailsPage
+                case .edit: editPage
+                case .report: reportPage
+                }
+                if let notice = client.boardNotices[card.id], !notice.isEmpty {
+                    Text(notice)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, Look.Size.edge)
+            .padding(.vertical, Look.Size.gap)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .lookProbe("page")
+        }
+        // A new page or tab starts at its top.
+        .id("\(page)-\(tab.rawValue)")
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable {
+            PhoneAnalytics.shared.pulled()
+            await client.refreshNow()
+            await loadFull(force: true)
+        }
+        .tint(Theme.phosphor)
+        .background(Look.canvas)
+        .lookBars(top: { topBar }, bottom: {
+            LookActionBar(state: barState)
+        })
+        .lookAsk($ask)
+        .toolbar(.hidden, for: .navigationBar)
+        .decryptSurface("CardDetailView")
+        .onAppear { noteArrived(client.queueNote(for: card.id)) }
+        .onChange(of: client.queueMark(for: card.id)) { _, mark in
+            if mark == nil && pressed != .save { pressed = nil }
+            if mark == nil { leaveDeletedCard() }
+        }
+        .onChange(of: cardIsLive) { _, _ in leaveDeletedCard() }
+        .onChange(of: client.queueNote(for: card.id)) { _, queued in
+            noteArrived(queued)
+        }
+        .onChange(of: answerNote, initial: true) { _, queued in
+            answerRefused(queued)
+        }
+        // Words typed for one question are never sent to another.
+        .onChange(of: answerSubject) { _, _ in
+            ownWords = ""
+            decisionDraft = ""
+            if opened == .answer { opened = nil }
+        }
+        .onChange(of: card.startWhenPlanned) { _, landed in
+            if pendingStartWhenPlanned == landed { pendingStartWhenPlanned = nil }
+        }
+        // A different card behind the same view identity keeps none of the
+        // last one's presses, pages or text.
+        .onChange(of: seed.id) { _, _ in
+            pendingStartWhenPlanned = nil
+            changes = nil
+            changesFailed = false
+            openChangeFile = nil
+            changeDiff = nil
+            returnToSummary()
+        }
+        // A card that moves stage while its screen is up starts back at the
+        // state.
+        .onChange(of: stage) { _, _ in returnToSummary() }
+        .task(id: seed.id) { await loadFull() }
+        // A goal's thread stays current while its card is open.
+        .onChange(of: card.threadCount) { _, _ in
+            if card.kind == "goal" { Task { await loadFull(force: true) } }
+        }
+        // The branch against the main line, read when Work opens and again
+        // only when a merge or a review moves the card.
+        .task(id: changesFetchKey) { await loadChanges() }
+    }
+
+    private func returnToSummary() {
+        page = .card
+        tab = .summary
+        opened = nil
+        ask = nil
+        ticked = []
+    }
+
+    /// The waits this card is in, drawn by the chatter view above the page.
+    @ViewBuilder
+    private var waits: some View {
+        if pressed == .delete || settlingHere {
+            AgentChatterView(.line, wait: .deleting, seed: card.id,
+                             spoken: "Deleting this card")
+                .id(card.id)
+        } else if card.linkState == "dispatching" {
+            AgentChatterView(.caret, wait: .starting, seed: card.id,
+                             spoken: "Starting this card")
+                .id(card.id)
+        } else if card.isRefining {
+            AgentChatterView(.caret, wait: .refining, seed: card.id,
+                             spoken: "Refining this card")
+                .id(card.id)
+        }
+    }
+
+    @ViewBuilder
+    private var cardPage: some View {
+        let now = reading
+        let face = face
+        CardIdentityRow(title: card.title,
+                        project: card.project,
+                        face: face?.slug, faceState: face?.state ?? .quiet,
+                        symbol: card.isScout ? "binoculars.fill" : "square.stack.fill")
+        // On Summary the state stands above the tabs.
+        if tab != .summary { tabs(now) }
+        switch tab {
+        case .summary: summaryTab(now)
+        case .work: workTab
+        case .plan: planTab
+        }
+    }
+
+    @ViewBuilder
+    private func tabs(_ now: CardStateReading) -> some View {
+        if PhoneCardLayout.showsTabs(now.kind, tab: tab) {
+            LookSegments(items: PhoneCardLayout.Tab.allCases.map { (id: $0.rawValue,
+                                                                  title: $0.rawValue) },
+                         choice: Binding(get: { tab.rawValue },
+                                         set: { tab = PhoneCardLayout.Tab(rawValue: $0) ?? .summary }))
+        }
+    }
+
+    private func heading(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.detail, .semibold)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    func prose(_ words: String, ink: LookColor = Look.text) -> some View {
+        Text(words)
+            .lookFont(.body)
+            .foregroundStyle(ink)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func document(_ source: String) -> some View { LookProse(source) }
+
+    // MARK: - Summary
+
+    @ViewBuilder
+    private func summaryTab(_ now: CardStateReading) -> some View {
+        CardStatePanel(now) { track }
+        tabs(now)
+        // The goal card's checks, above its Start: a warning that never gates.
+        if nextAction == .start, let readiness = card.readiness {
+            CardReadinessList(readiness: readiness)
+        }
+        if card.decisionDue && !card.decisionQuestion.isEmpty {
+            questionText(card.decisionQuestion)
+        } else if let question = sessionQuestion?.agent.question, !question.text.isEmpty {
+            questionText(question.text)
+        } else if !card.decisionQuestion.isEmpty && !card.decisionAnswer.isEmpty {
+            prose("You answered: \(card.decisionAnswer)", ink: Look.muted)
+        }
+        checkBlock
+        closeBlock
+        reportBlock
+        if !fullSummary.isEmpty {
+            heading("What it does")
+            prose(fullSummary)
+        }
+        if board.outcomesSupported {
+            PhoneOutcomeCard(client: client, card: card,
+                             filled: barFace.filled == 0) { revision in
+                outcomeRevision = revision
+                opened = .notQuite
+            }
+            .id(card.id)
+        }
+        rows(now)
+    }
+
+    private func questionText(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.lead)
+            .foregroundStyle(Look.text)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The journey's dots, or a goal card's mission map in their place.
+    @ViewBuilder
+    private var track: some View {
+        if card.kind == "goal" {
+            GoalMissionTile(client: client, goalId: card.id)
+        } else if card.column == "done" && !card.worktreeBranch.isEmpty {
+            let dots = CardJourneyTrack.mergeDots(card, isLive: stateFacts.isLive)
+            CardJourneyTrack(dots: dots, spoken: CardJourneyTrack.spokenWords(dots))
+        } else {
+            let steps = CardJourney.steps(card: card, report: cardFull?.timeline)
+            CardJourneyTrack(dots: CardJourneyTrack.dots(steps),
+                             spoken: CardJourney.spoken(steps))
+        }
+    }
+
+    /// A check's steps as rows to tick: the check file's where the Mac sent
+    /// it, else the card's own.
+    @ViewBuilder
+    private var checkBlock: some View {
+        if !card.manualSteps.isEmpty {
+            let file = fetched == nil ? nil : cardFull?.manualCheck
+            let text = file?.available == true ? (file?.text ?? "") : card.manualSteps
+            heading(card.manualCheckDue ? "Your check" : "Manual check")
+            CardCheckSteps(steps: CardCheckRule.steps(text), ticked: $ticked)
+            let reason = CardCheckRule.reason(text)
+            if !reason.isEmpty { prose(reason, ink: Look.muted) }
+            if manualCheckRefused {
+                prose(manualCheckRefusal, ink: Look.warning)
+            } else if !card.manualCheckPath.isEmpty {
+                if file == nil {
+                    prose(fetched == nil ? "the check is on the Mac — fetching"
+                                         : "this Mac does not send the check yet",
+                          ink: Look.muted)
+                }
+                Text(card.manualCheckPath)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Look.subtle)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The agent's close note, its run path and what it checked itself.
+    @ViewBuilder
+    private var closeBlock: some View {
+        if card.column == "done" && !card.closeNote.isEmpty {
+            heading(card.awaitsReview ? "What changed for you" : "Last words")
+            document(PhoneCardText.separated(card.closeNote))
+            if !card.closedByName.isEmpty {
+                prose("closed by \(card.closedByName)", ink: Look.muted)
+            }
+            if let line = cardFull?.timeline?.runPath?.line, !line.isEmpty {
+                prose(line, ink: Look.muted)
+            }
+            if let evidence = cardFull?.evidence, evidence.available, fetched != nil {
+                heading("Checked by the assistant")
+                document(evidence.text)
+            }
+        }
+    }
+
+    /// A scout's answer and why, and the way to the whole report.
+    @ViewBuilder
+    private var reportBlock: some View {
+        if card.isScout {
+            if card.reportPath.isEmpty {
+                prose(card.column == "in_progress"
+                      ? "Scouting — the report lands here when the investigation finishes."
+                      : "No report yet — the scout writes one when it is started.",
+                      ink: Look.muted)
+            } else {
+                if let verdict = ScoutVerdictLine.text(
+                    verdict: card.reportVerdict,
+                    recommendation: card.reportRecommendation) {
+                    heading("The answer")
+                    prose(verdict)
+                        .accessibilityLabel(ScoutVerdictLine.spoken(
+                            verdict: card.reportVerdict,
+                            recommendation: card.reportRecommendation))
+                }
+                LookRow(symbol: "doc.text", title: "Read the report", detail: "") {
+                    page = .report
+                }
+            }
+        }
+    }
+
+    /// A scout's report as a document.
+    @ViewBuilder
+    var reportPage: some View {
+        if let report = cardFull?.report, fetched != nil {
+            if report.available {
+                document(report.text)
+            } else {
+                prose(report.reason.isEmpty ? "that report could not be read" : report.reason,
+                      ink: Look.muted)
+            }
+        } else {
+            prose(fetched == nil ? "the report is on the Mac — fetching"
+                                 : "this Mac does not send the report yet", ink: Look.muted)
+        }
+        Text(card.reportPath)
+            .font(Theme.mono(12))
+            .foregroundStyle(Look.subtle)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Who builds it, the live helper, the risk, Details; and the rows that
+    /// open Work and Plan where the card asks something of the person.
+    @ViewBuilder
+    private func rows(_ now: CardStateReading) -> some View {
+        VStack(spacing: 0) {
+            if PhoneCardLayout.asksPerson(now.kind) {
+                LookRow(symbol: "clock.arrow.circlepath", title: "What changed", detail: "") {
+                    tab = .work
+                }
+                LookRow(symbol: "doc.text", title: "The plan", detail: "") { tab = .plan }
+            }
+            if !card.tool.isEmpty {
+                let who = PhoneProviderMark.label(for: card.tool)
+                    + (card.effort.isEmpty ? "" : ", \(card.effort) effort")
+                LookRow(symbol: "cpu", title: who,
+                        detail: canRetool ? "Change who builds it" : "",
+                        opens: canRetool ? { page = .edit } : nil)
+            }
+            let helpers = sessionRow?.agent.subagentRows.count ?? 0
+            if helpers > 0 {
+                LookRow(symbol: "person.2.fill",
+                        title: helpers == 1 ? "1 helper" : "\(helpers) helpers",
+                        detail: "") { page = .details }
+            }
+            if let risk = Self.riskWords(card.changeRisk) {
+                LookRow(symbol: "shield.lefthalf.filled", title: risk, detail: "")
+            }
+            LookRow(symbol: "list.bullet.rectangle", title: "Details", detail: "") {
+                page = .details
+            }
+        }
+        terminalLink
+    }
+
+    /// The live screen is the agent: offered where Dark Army hosts the
+    /// card's session.
+    @ViewBuilder
+    private var terminalLink: some View {
+        if let (agent, category) = client.snapshot.agents.hostedAgent(for: card) {
+            DecryptButton("Open terminal") { sheets.show(.agent(agent, category)) }
+                .buttonStyle(.look(.plain, .small))
+                .accessibilityLabel("Open this session's terminal")
+        }
+    }
+
+    static func riskWords(_ risk: String) -> String? {
+        switch risk {
+        case "docs": return "Documentation only"
+        case "ordinary": return "Ordinary change"
+        case "sensitive": return "Sensitive change"
+        default: return nil
+        }
+    }
+
+    // MARK: - Work
+
+    /// One request per open of the tab and per moment the page can go stale.
     private var changesFetchKey: String {
-        guard shownTab == .work, cardIsLive,
-              board.cardChangesSupported else { return "closed" }
+        guard page == .card, tab == .work, cardIsLive,
+              board.cardChangesSupported, !card.worktreeBranch.isEmpty,
+              stage == .done || stage == .ended else { return "closed" }
         return "\(card.id)-\(card.mergeState)-\(card.reviewVerdict)-\(card.reviewRunning)"
     }
 
@@ -2024,1786 +1904,173 @@ struct PhoneCardDetailView: View {
         }
     }
 
-    /// The branch against the main line: commits, then files with their
-    /// counts, a file's changes on a tap. Every sentence is the Mac's; the
-    /// phone counts and words nothing itself.
+    /// One list of files (the branch's page where it can be read, the run's
+    /// own record otherwise), what happened, then the conversation.
+    @ViewBuilder
+    private var workTab: some View {
+        terminalLink
+        if card.workRecord == nil && changesFetchKey == "closed" && changes == nil
+            && goalPosts.isEmpty && cardFull?.timeline == nil {
+            prose("Nothing to show yet.", ink: Look.muted)
+        }
+        let branchRead = changes?.available == true
+        if card.workRecord != nil {
+            PhoneWorkRecordSection(client: client, card: card, showsFiles: !branchRead)
+                .id(card.id)
+        }
+        if changesFetchKey != "closed" || changes != nil { changesSection }
+        timelineSection
+        conversation
+    }
+
+    /// The branch against the main line. Every sentence is the Mac's.
     @ViewBuilder
     private var changesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let report = changes {
-                if !report.available {
-                    Text(report.reason)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    // The review's pull-request rubric, the daemon's words
-                    // verbatim, only while the verdict is current.
-                    if report.review.current {
-                        ForEach(Array(report.review.rubricLines.enumerated()), id: \.offset) { pair in
-                            Text(pair.element)
-                                .font(Theme.Text.meta.mono())
-                                .foregroundStyle(Theme.dim)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Text("\(report.ahead) ahead of \(report.trunk), \(report.behind) behind")
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.dim)
-                    ForEach(report.commits) { commit in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(commit.sha8)
-                                .font(Theme.Text.micro.mono())
-                                .foregroundStyle(Theme.faint)
-                            Text(commit.subject)
-                                .font(Theme.Text.meta.mono())
-                                .foregroundStyle(Theme.phosphor)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    if report.commitsTruncated {
-                        Text("· more commits than are listed")
-                            .font(Theme.Text.micro.mono())
-                            .foregroundStyle(Theme.faint)
-                    }
-                    ForEach(Array(report.files.enumerated()), id: \.offset) { pair in
-                        changeFileRow(pair.offset, pair.element)
-                    }
-                    if report.filesTruncated {
-                        Text("· \(report.filesTotal) files changed, not all listed")
-                            .font(Theme.Text.micro.mono())
-                            .foregroundStyle(Theme.faint)
-                    }
-                    if !report.mergeOffered, !report.mergeRefusal.isEmpty {
-                        Text(report.mergeRefusal)
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
+        if let report = changes {
+            if !report.available {
+                prose(report.reason, ink: Look.warning)
+            } else {
+                heading("Files")
+                if report.review.current {
+                    ForEach(Array(report.review.rubricLines.enumerated()), id: \.offset) { pair in
+                        prose(pair.element, ink: Look.muted)
                     }
                 }
-            } else if changesFailed {
-                Text("Dark Army could not be reached for this branch's changes.")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-            } else {
-                Text("Reading the branch…")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
+                let largest = report.files.map { $0.added + $0.removed }.max() ?? 0
+                VStack(spacing: 0) {
+                    ForEach(Array(report.files.enumerated()), id: \.offset) { pair in
+                        changeFileRow(pair.offset, pair.element, largest: largest)
+                    }
+                }
+                if report.filesTruncated {
+                    prose("· \(report.filesTotal) files changed, not all listed",
+                          ink: Look.muted)
+                }
+                prose("\(report.ahead) ahead of \(report.trunk), \(report.behind) behind",
+                      ink: Look.muted)
+                ForEach(report.commits) { commit in
+                    prose("\(commit.sha8)  \(commit.subject)", ink: Look.muted)
+                }
+                if report.commitsTruncated {
+                    prose("· more commits than are listed", ink: Look.muted)
+                }
+                if !report.mergeOffered, !report.mergeRefusal.isEmpty {
+                    prose(report.mergeRefusal, ink: Look.muted)
+                }
             }
+        } else if changesFailed {
+            prose("Dark Army could not be reached for this branch's changes.", ink: Look.muted)
+        } else {
+            prose("Reading the branch…", ink: Look.muted)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private func changeFileRow(_ index: Int, _ file: CardChangeFile) -> some View {
+    private func changeFileRow(_ index: Int, _ file: CardChangeFile, largest: Int) -> some View {
         let counts = file.binary ? "binary" : "+\(file.added) \u{2212}\(file.removed)"
         DecryptButton(action: { openChange(index) }) {
-            HStack(spacing: 8) {
-                Text(file.path)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.phosphor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .multilineTextAlignment(.leading)
-                Text(counts)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.dim)
-            }
-            .frame(minHeight: 44)
-            .accessibilityElement(children: .combine)
+            CardFileRow(path: file.path, counts: counts,
+                        share: largest > 0
+                            ? Double(file.added + file.removed) / Double(largest) : 0)
         }
         .buttonStyle(.plain)
         if openChangeFile == index {
             if let diff = changeDiff {
                 if diff.available {
-                    ScrollView(.horizontal) {
-                        Text(diff.text)
-                            .font(Theme.Text.micro.mono())
-                            .foregroundStyle(Theme.dim)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    CardDiffText(text: diff.text)
                     if diff.truncated {
-                        Text("· only the start of this file's changes")
-                            .font(Theme.Text.micro.mono())
-                            .foregroundStyle(Theme.faint)
+                        prose("· only the start of this file's changes", ink: Look.muted)
                     }
                 } else {
-                    Text(diff.reason)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
+                    prose(diff.reason, ink: Look.warning)
                 }
             } else {
-                Text("Reading that file…")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
+                prose("Reading that file…", ink: Look.muted)
             }
         }
     }
 
-    /// Delete, armed then confirmed, on its own at the very bottom — out of
-    /// `verbs`, so the acting row never ends in the one press that destroys.
+    /// The moments in the card's life as the Mac composed them, off the one
+    /// `card` read this screen already makes. Each row is one spoken string.
     @ViewBuilder
-    private var dangerSection: some View {
-        // The bar carries it as the primary on a no-work card
-        // (`noWorkDeleteButton`): once on the screen, never twice.
-        if !card.noWorkDue { deleteControl(primary: false) }
-    }
-
-    /// Delete, armed then confirmed: the danger section's press, and the
-    /// bar's primary where a refinement found nothing to plan.
-    @ViewBuilder
-    private func deleteControl(primary: Bool) -> some View {
-        // Delete always confirms (UI audit B2): the press arms, and the
-        // inline `Delete card? [Cancel] [Delete]` pair takes its place.
-        if arm.deleteCard != nil && pressed != .delete && !settlingHere {
-            armPair("Delete card?", verb: "Delete", danger: true) {
-                if arm.confirm(.deleteCard) {
-                    Task {
-                        let result = await send(PhoneActions.boardDelete,
-                                                ["card_id": card.id],
-                                                as: .delete)
-                        apply(result, pop: true)
+    private var timelineSection: some View {
+        if board.cardTimelineSupported, let report = cardFull?.timeline {
+            heading("What happened")
+            if !report.available {
+                prose(report.reason.isEmpty ? "the timeline could not be read"
+                                            : report.reason, ink: Look.warning)
+            } else {
+                let rows = CardTimeline.rows(report)
+                if rows.isEmpty { prose("nothing recorded yet", ink: Look.muted) }
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.label)
+                            .lookFont(.body, row.durable ? .semibold : .regular)
+                            .foregroundStyle(Look.text)
+                        Text([row.when, row.gap.map { "after " + $0 } ?? ""]
+                            .filter { !$0.isEmpty }.joined(separator: " · "))
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                        if !row.note.isEmpty {
+                            Text(row.note)
+                                .lookFont(.fine)
+                                .foregroundStyle(Look.muted)
+                        }
                     }
-                }
-            }
-        } else {
-            DecryptButton(deleteLabel) {
-                arm.arm(.deleteCard, id: card.id)
-            }
-            .buttonStyle(primary ? weighted(.delete) : AlarmOutline(variant: .danger))
-            .disabled(sending)
-        }
-        // The typed line under the verbs for as long as `deleteLabel`
-        // reads SENDING… — the request plus the settling hold, until the
-        // board stops listing the card. The label swap stays.
-        if pressed == .delete || settlingHere {
-            AgentChatterView(.line, wait: .deleting, seed: card.id,
-                             spoken: "Deleting this card")
-                .id(card.id)
-        }
-    }
-
-    /// The panel's `BoardCardView.liveState`, on the phone: a blinking
-    /// cursor and the panel's own caption while a session is being started
-    /// for this card, or while a refinement is at work on it. The Start
-    /// half reads the press *and* the daemon's `linkState`, so the cursor
-    /// appears the instant the button is pressed and stays until the card
-    /// binds; the Refine half is the daemon's `refineState` alone, because
-    /// the card never leaves Prep for it and nothing else says it is live.
-    @ViewBuilder
-    private var liveState: some View {
-        if pressed == .start || pressed == .startHere
-            || card.linkState == "dispatching" {
-            HStack(spacing: 5) {
-                AgentChatterView(.caret, wait: .starting, seed: card.id,
-                                 spoken: "Starting this card")
-                    .id(card.id)
-                Text("starting — waiting for the session to appear")
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-            }
-        } else if card.isRefining {
-            HStack(spacing: 5) {
-                AgentChatterView(.caret, wait: .refining, seed: card.id,
-                                 spoken: "Refining this card")
-                    .id(card.id)
-                Text(card.refineState == "live"
-                     ? "refining — answer the interview in the terminal"
-                     : "refining — waiting for the session to appear")
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-            }
-        }
-    }
-
-    /// The live screen lives on the agent, not on this card. Drawn only
-    /// when Dark Army hosts that terminal, so an editor-run session does not
-    /// grow a second way through to a screen this phone cannot draw.
-    @ViewBuilder
-    private var terminalLink: some View {
-        if let (agent, category) = client.snapshot.agents.hostedAgent(for: card) {
-            DecryptButton(action: { sheets.show(.agent(agent, category)) }) {
-                Text("Open terminal")
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.phosphor)
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open this session's terminal")
-        }
-    }
-
-    /// Project and model only: the assistant is on the switcher above and
-    /// the column and link are the state line's words.
-    private var metaLine: String {
-        var parts: [String] = []
-        if !card.project.isEmpty { parts.append(card.project) }
-        if !card.model.isEmpty { parts.append(card.model) }
-        if !card.effort.isEmpty { parts.append(card.effort) }
-        return parts.joined(separator: " · ")
-    }
-
-    /// The crew with names and room to breathe — the Mac card window's block,
-    /// the same view one style along. Drawn nothing at all where the card has
-    /// neither declared nor run anything; the heading follows the band rather
-    /// than standing over an empty space.
-    @ViewBuilder
-    private var crewSection: some View {
-        let workflow = Specialists.parse(card.workflow)
-        let trail = Specialists.parse(card.agentTrail)
-        if !workflow.isEmpty || !trail.isEmpty || !card.area.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("CREW")
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-                    .accessibilityHidden(true)
-                CrewBand(workflow: workflow, trail: trail, live: liveStageNames,
-                         crew: card.crew, lead: card.area, promised: card.leadFace,
-                         style: .grid)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(CrewBand.caption(workflow: workflow, trail: trail,
-                                                 live: liveStageNames,
-                                                 crew: card.crew, lead: card.area,
-                                                 promised: card.leadFace))
-        }
-    }
-
-    /// The person this card is about, when one is known. The bound agent
-    /// (the same session pick as `liveStageNames`), else the area's usual
-    /// lead. Nil when neither is known — no hashed stranger.
-    private var sheetFace: (character: String, state: Cast.State)? {
-        let sid = !card.sessionId.isEmpty
-            ? card.sessionId
-            : (card.isRefining ? card.refineSessionId : "")
-        if let (agent, bucket) = client.fleetRow(session: sid),
-           let category = Category(rawValue: bucket) {
-            return (Cast.character(for: agent), Cast.state(for: agent, category: category))
-        }
-        let lead = card.leadFace.isEmpty ? Areas.anchor(card.area) : card.leadFace
-        guard !lead.isEmpty else { return nil }
-        return (lead, .sleep)
-    }
-
-    /// The stages running under this card's session right now, through the
-    /// fleet's own `row(session:)` — the board face's helper, same rule.
-    private var liveStageNames: Set<String> {
-        let sid = !card.sessionId.isEmpty
-            ? card.sessionId
-            : (card.isRefining ? card.refineSessionId : "")
-        guard let (agent, _) = client.fleetRow(session: sid) else {
-            return []
-        }
-        return Set(agent.subagentRows.map(\.label).filter { !$0.isEmpty })
-    }
-
-    private var columnPicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("column")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                // The menu below carries this name in its own label now, and
-                // a caption that is its own element makes VoiceOver say it
-                // twice.
-                .accessibilityHidden(true)
-            Menu {
-                DecryptButton("Prep") { move(to: "prep") }
-                DecryptButton("Backlog") { move(to: "backlog") }
-                DecryptButton("In progress") { move(to: "in_progress") }
-                DecryptButton("Done") { move(to: "done") }
-            } label: {
-                Text(pressed == .move ? mark
-                     : (card.column.isEmpty ? "move to…" : card.column.replacingOccurrences(of: "_", with: " ")))
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.phosphor)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-            }
-            .disabled(sending)
-            .accessibilityLabel("Move this card to another column")
-            .accessibilityValue(pressed == .move ? spokenMark : (card.column.isEmpty ? "not set" : card.column.replacingOccurrences(of: "_", with: " ")))
-            reorderVerbs
-        }
-    }
-
-    /// Move up and Move down within the column, among this project's cards
-    /// — the verbs the card opened in place on the Board tab carried until
-    /// a tap went straight to this screen (13 Dec 2026). The same rule
-    /// (`PhoneCardReorder`), the same gate, sent at once and never banked.
-    @ViewBuilder
-    private var reorderVerbs: some View {
-        let column = board.reorderNeighbours(of: card)
-            .map { (id: $0.id, priority: $0.priority) }
-        let up = PhoneCardReorder.slot(moving: card.id, up: true,
-                                       column: card.column, in: column)
-        let down = PhoneCardReorder.slot(moving: card.id, up: false,
-                                         column: card.column, in: column)
-        if board.parityVerbsWritable, up != nil || down != nil {
-            HStack(spacing: 6) {
-                if let up {
-                    DecryptButton(pressed == .reorder ? mark : PhoneCardReorder.upLabel) {
-                        reorder(to: up)
-                    }
-                    .buttonStyle(AlarmOutline(color: Theme.dim, size: 11))
-                    .disabled(sending || pressed == .reorder)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(timelineSpoken(row))
                 }
-                if let down {
-                    DecryptButton(pressed == .reorder ? mark : PhoneCardReorder.downLabel) {
-                        reorder(to: down)
-                    }
-                    .buttonStyle(AlarmOutline(color: Theme.dim, size: 11))
-                    .disabled(sending || pressed == .reorder)
+                if report.truncated { prose("older moments not listed", ink: Look.muted) }
+                if !report.recentOnlyNote.isEmpty {
+                    prose(report.recentOnlyNote, ink: Look.muted)
+                }
+                if let line = CardTimeline.openLine(report, now: report.generatedAt) {
+                    prose(line)
                 }
             }
         }
     }
 
-    private func reorder(to slot: PhoneCardReorder.Slot) {
-        Task {
-            let result = await send(PhoneActions.boardReorder,
-                                    PhoneCardReorder.fields(cardId: card.id, slot: slot),
-                                    as: .reorder, synchronous: true)
-            apply(result)
-        }
-    }
-
-    /// The assistant, as the tile row. Sends `tool` alone:
-    /// the store clears the model in the same write, and `post` re-polls
-    /// before it returns, so the reset is on screen without a second writer
-    /// of that rule here.
-    private var assistantPicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("assistant")
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-                // The press's own word — QUEUED, SENDING…, SENT — beside
-                // the caption while the pick is on its way: the tiles
-                // below are dimmed and still show the Mac's value, so
-                // without this line a tap looked like nothing happened
-                // until the next board frame carried the new tool.
-                if pressed == .tool {
-                    Text(mark)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.phosphor)
-                }
-            }
-            // The group below is named Assistant, and a caption that is
-            // its own element makes VoiceOver say it twice; the group's
-            // value already reads "Sending" while the pick is in play.
-            .accessibilityHidden(true)
-            // The same row of marks the composer draws, dimmed while this
-            // card's pick is on its way — which lasts until the card
-            // names the tool asked for (`ReceiptEffect.cardTool`), not
-            // merely until the Mac said 200 — and drawn on the tile the
-            // person tapped for that whole stretch, so the row says which
-            // one is coming rather than which one the Mac last had.
-            // Local beside Claude: a Claude card on a `local:<tag>` model,
-            // drawn as its own tile (`ProviderChoice.shown`).
-            PhoneProviderSwitch(tools: ProviderChoice.offered(
-                                    tools: board.tools, localModels: board.localModels,
-                                    model: pendingModel ?? card.model),
-                                installed: board.installed,
-                                selected: ProviderChoice.shown(
-                                    tool: pendingTool ?? card.tool,
-                                    model: pendingModel ?? card.model),
-                                // A Local pick on a Claude card is a model
-                                // write: the row waits on it all the same.
-                                sending: pressed == .tool || pressed == .model,
-                                pick: pickAssistant)
-                .disabled(sending)
-            // Local chosen: which model Ollama runs, right here rather than
-            // down in the editor.
-            if shownAssistant == ProviderChoice.local {
-                modelPicker
-            }
-        }
-    }
-
-    /// The tile the row shows chosen, the pick on its way included.
-    private var shownAssistant: String {
-        ProviderChoice.shown(tool: pendingTool ?? card.tool,
-                             model: pendingModel ?? card.model)
-    }
-
-    /// Which assistant has the card once the switcher is gone — a bound,
-    /// dispatching or finished card states what ran and does not offer to
-    /// change it. The tile row's idiom: the mark and its name, inert, one
-    /// spoken element named as the switcher's group is.
-    private var assistantRecord: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("assistant")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                .accessibilityHidden(true)
-            // The mark is decoration beside its own name, as the agent
-            // detail draws it; the name is the one spoken element.
-            HStack(spacing: 5) {
-                PhoneProviderMark(provider: card.tool, size: 11)
-                    .accessibilityHidden(true)
-                Text(PhoneProviderMark.label(for: card.tool))
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                    .accessibilityLabel("Assistant")
-                    .accessibilityValue(PhoneProviderMark.label(for: card.tool))
-            }
-        }
-    }
-
-    /// The model, drawn only where the chosen assistant offers any. The first
-    /// row is Default, which sends `""` — "let the assistant decide".
-    private var modelPicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("model")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                // The menu below carries this name in its own label now, and
-                // a caption that is its own element makes VoiceOver say it
-                // twice.
-                .accessibilityHidden(true)
-            Menu {
-                // Under Local a card always names one of its models, and
-                // under every other tile the local ones are Local's.
-                if shownAssistant != ProviderChoice.local {
-                    DecryptButton("Default") { setModel("") }
-                }
-                ForEach(ProviderChoice.models(shown: shownAssistant,
-                                              options: board.modelOptions(for: card.tool)),
-                        id: \.self) { name in
-                    DecryptButton(Board.modelLabel(name)) { setModel(name) }
-                }
-            } label: {
-                // The name the person chose, with the press's word beside
-                // it while the pick is on its way — never the mark alone,
-                // which hid what had been chosen until the board agreed.
-                HStack(spacing: 8) {
-                    Text(shownModelLabel)
-                        .foregroundStyle(pressed == .model ? Theme.dim : Theme.phosphor)
-                    if pressed == .model {
-                        Text(mark)
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                }
-                .font(Theme.Text.meta.mono())
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-                .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
-            }
-            .disabled(sending)
-            // Held while its own pick is on its way, the assistant row's
-            // rule: a second choice queued behind the first is two writes
-            // racing for one field.
-            .disabled(pressed == .model)
-            .accessibilityLabel("Model")
-            .accessibilityValue(pressed == .model
-                                ? "\(shownModelLabel), \(spokenMark)"
-                                : shownModelLabel)
-            // The Mac's one honest warning under a local choice: free and
-            // private, but much weaker than Claude and slower
-            // (`docs/local-model.md`). Plain words, no error styling.
-            if board.isLocal(card.model), !board.localNote.isEmpty {
-                Text(board.localNote)
-                    .font(Theme.Text.micro.prose())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    /// The effort, under the model: Default sends `""`. Sends `effort` alone
-    /// in its own `board_update` — the model's rule: the client dedupes one
-    /// in-flight POST per verb, and gluing it onto another write would make
-    /// the second a silent empty refusal.
-    private var effortPicker: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("effort")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                .accessibilityHidden(true)
-            Menu {
-                DecryptButton("Default") { setEffort("") }
-                ForEach(board.effortOptions(for: card.tool,
-                                            model: pendingModel ?? card.model),
-                        id: \.self) { level in
-                    DecryptButton(level) { setEffort(level) }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(shownEffortLabel)
-                        .foregroundStyle(pressed == .effort ? Theme.dim : Theme.phosphor)
-                    if pressed == .effort {
-                        Text(mark)
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                }
-                .font(Theme.Text.meta.mono())
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-                .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
-            }
-            .disabled(sending)
-            .disabled(pressed == .effort)
-            .accessibilityLabel("Effort")
-            .accessibilityValue(pressed == .effort
-                                ? "\(shownEffortLabel), \(spokenMark)"
-                                : shownEffortLabel)
-        }
-    }
-
-    private var shownEffortLabel: String {
-        let level = pendingEffort ?? card.effort
-        return level.isEmpty ? "Default" : level
-    }
-
-    /// The model name on the menu's face: the one just chosen while its
-    /// press is in play, the card's own otherwise.
-    private var shownModelLabel: String {
-        let name = pendingModel ?? card.model
-        return name.isEmpty ? "Default" : Board.modelLabel(name)
-    }
-
-    /// A tap on the row, turned into the card's (tool, model) pair by the
-    /// shared rule: Local is Claude on a local model, Claude from Local is
-    /// Claude's Default — a model write; any other pick is the tool alone.
-    private func pickAssistant(_ picked: String) {
-        let live = card
-        guard let write = ProviderChoice.write(
-            picked: picked, tool: pendingTool ?? live.tool,
-            model: pendingModel ?? live.model,
-            localModels: board.localModels) else { return }
-        if write.tool == live.tool {
-            setModel(write.model)
-        } else {
-            setTool(write.tool, model: write.model)
-        }
-    }
-
-    private func setTool(_ name: String, model: String = "") {
-        let live = card
-        if name == live.tool { return }
-        // Acknowledged on the tap: the tile moves now and stays there
-        // until the board names it; a refused enqueue never entered the
-        // queue, so the tile goes back at once.
-        pendingTool = name
-        var fields = ["card_id": live.id, "tool": name]
-        if !model.isEmpty {
-            // Local from another assistant: the model rides the same write.
-            pendingModel = model
-            fields["model"] = model
-        }
-        Task {
-            let result = await send(PhoneActions.boardUpdate, fields, as: .tool)
-            if !result.ok {
-                pendingTool = nil
-                if !model.isEmpty { pendingModel = nil }
-            }
-            apply(result)
-        }
-    }
-
-    /// `setTool`'s shape exactly: immediate, unguarded, one field. No
-    /// `expected_revision` — a one-field toggle is not a form save — and
-    /// deliberately **not** in `settlingActions`: the row is not leaving, and
-    /// the next board frame carries the new value.
-    private func setStartWhenPlanned() {
-        let live = card
-        let wanted = !startWhenPlannedShown
-        // Acknowledged on send: the tick moves now, and `sending` never
-        // covers this press, so the card's other buttons do not grey behind
-        // a value that is already on screen.
-        pendingStartWhenPlanned = wanted
-        Task {
-            let result = await send(
-                PhoneActions.boardUpdate,
-                ["card_id": live.id,
-                 "start_when_planned": wanted ? "1" : ""],
-                as: .startWhenPlanned,
-                refreshAfter: false)
-            // Turned away before it was queued (a duplicate, a declined
-            // Face ID sheet): the card never changed, so neither may the
-            // tick. A refusal from the Mac arrives later, on the receipt,
-            // and `noteArrived` resets the tick the same way.
-            if !result.ok { pendingStartWhenPlanned = nil }
-            apply(result)
-        }
-    }
-
-    private func setModel(_ name: String) {
-        let live = card
-        if name == live.model { return }
-        pendingModel = name
-        Task {
-            let result = await send(PhoneActions.boardUpdate,
-                                    ["card_id": live.id, "model": name],
-                                    as: .model)
-            if !result.ok { pendingModel = nil }
-            apply(result)
-        }
-    }
-
-    private func setEffort(_ level: String) {
-        let live = card
-        if level == live.effort { return }
-        pendingEffort = level
-        Task {
-            let result = await send(PhoneActions.boardUpdate,
-                                    ["card_id": live.id, "effort": level],
-                                    as: .effort)
-            if !result.ok { pendingEffort = nil }
-            apply(result)
-        }
-    }
-
-    // MARK: - The one next action
-
-    /// What this screen can reach from where it is, filled from the gates it
-    /// already computes; the rule turns it into the one verb the card leads
-    /// with.
-    private var reach: CardSections.Reach {
-        CardSections.Reach(
-            canRefine: canRefine && !card.noWorkDue,
-            canStart: canStart && !card.noWorkDue,
-            canReply: canMessageSession,
-            canMarkChecked: cardIsLive
-                && offersManualClear
-                && card.manualCheckDue,
-            canMarkDone: card.column == "in_progress" && !isBusy,
-            canReview: cardIsLive && PhoneCardAck.showsReview(card: card, board: board),
-            canReviewMerge: showsReviewMerge,
-            canMerge: showsMerge,
-            canFix: showsMergeFix,
-            canAnswer: answerOffered)
-    }
-
-    /// Whether a waiting decision's Answer is on this screen — the gate the
-    /// decision section already draws it behind. Absent promotes nothing.
-    private var answerOffered: Bool {
-        cardIsLive && PhoneCardAck.showsDecisionAnswer(card: card, board: board)
-    }
-
-    /// The one call into the rule; every guard below reads this.
-    private var nextAction: CardSections.NextAction {
-        CardSections.nextAction(stage: stage, reach: reach)
-    }
-
-    /// The band in the body: the message box, the one next action that is
-    /// not a button. Every other next action is the bottom bar's
-    /// (`actionBar`), so none appears twice and none is lost; the rest are
-    /// under OTHER ACTIONS.
-    @ViewBuilder
-    private var verbs: some View {
-        switch nextAction {
-        case .reply:
-            messageBox
-        case .refine, .start, .markChecked, .done, .review, .reviewMerge, .merge, .fix, .answer, .none:
-            EmptyView()
-        }
-    }
-
-    /// Whether the bottom bar draws: a next action that is a button, or an
-    /// armed press whose confirmation is not on screen.
-    private var barShown: Bool {
-        (nextAction != .none && nextAction != .reply && nextAction != .answer
-            && !(nextAction == .done && showsDoneClose))
-            || card.noWorkDue
-            || armedOffScreen
-    }
-
-    /// The bar (UI audit B1): the one next action at the 48pt control
-    /// height, full width, with Start's menu (Start in a new tab) beside it
-    /// where that differs from Start. An armed press's inline pair sits
-    /// above it.
-    @ViewBuilder
-    private var actionBar: some View {
-        if barShown {
-            GlassReader { glass in
-                let bar = VStack(alignment: .leading, spacing: 8) {
-                    armedElsewhere
-                    if nextAction == .start, let readiness = card.readiness {
-                        readinessList(readiness)
-                    }
-                    do {
-                        HStack(spacing: 12) {
-                            barVerb
-                                .frame(maxWidth: .infinity)
-                            if nextAction == .start && canSpawnHere && arm.start == nil {
-                                startMenu
-                            }
-                            if !doneMenuVerbs.isEmpty {
-                                doneMenu
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: SignalTokens.Size.phoneControl)
-                if glass {
-                    // One glass plate holds the whole bar; its verbs are
-                    // hairline capsules, never glass on glass.
-                    bar
-                        .environment(\.signalVerbOnPlate, true)
-                        .glassBar(fallback: Theme.bg, fallbackStroke: nil)
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 4)
-                        // The text scrolling under the plate fades out
-                        // rather than showing a line of words below it.
-                        .background(alignment: .bottom) {
-                            LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg],
-                                           startPoint: .top, endPoint: .center)
-                                .ignoresSafeArea(edges: .bottom)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                } else {
-                    bar
-                        .background(Theme.bg)
-                        .overlay(alignment: .top) {
-                            Rectangle().fill(Theme.hair).frame(height: 1)
-                        }
-                }
-            }
-        }
-    }
-
-    /// The goal card's readiness checks, just above START: the Mac's line,
-    /// then each check as a mark, its label, its state in words and its fix.
-    /// A warning that never gates. Nothing wraps under a `lineLimit`.
-    private func readinessList(_ readiness: ProjectReadiness) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(readiness.line)
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(readiness.warn ? Theme.amber : Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-            ForEach(readiness.items) { item in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(item.passes ? "✓" : "✗") \(item.label) · \(item.stateWord)")
-                        .foregroundStyle(Theme.text)
-                    if !item.detail.isEmpty {
-                        Text(item.detail).foregroundStyle(Theme.faint)
-                    }
-                    if !item.passes, !item.fix.isEmpty {
-                        Text(item.fix).foregroundStyle(Theme.faint)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .font(Theme.Text.micro.mono())
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var barVerb: some View {
-        if card.noWorkDue {
-            // A refinement found nothing to plan: Delete is the bar's one
-            // outlined verb (`CardActionWeight`'s `deleteOffered`).
-            noWorkDeleteButton
-        } else {
-            nextActionBarVerb
-        }
-    }
-
-    @ViewBuilder
-    private var nextActionBarVerb: some View {
-        switch nextAction {
-        case .refine:
-            refineButton
-        case .start:
-            startButton
-        case .markChecked:
-            manualClearButton
-        case .done:
-            if !showsDoneClose {
-                DecryptButton(pressed == .move ? mark : "Done") { move(to: "done") }
-                    .buttonStyle(weighted(.done))
-                    .disabled(sending)
-            }
-        case .review:
-            reviewButton
-        case .reviewMerge:
-            reviewMergeButton
-        case .merge:
-            DecryptButton(mergeLabel) { pressMerge() }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor))
-                .disabled(sending)
-                .accessibilityLabel(pressed == .merge
-                    ? spokenMark
-                    : (arm.merge != nil ? "Merge into main, press again to confirm"
-                                        : "Merge into main"))
-        case .fix:
-            fixButton
-        case .reply, .answer, .none:
-            EmptyView()
-        }
-    }
-
-    /// Delete as the primary of a Prep card whose refinement found nothing to
-    /// plan: `deleteControl`'s press, outlined here and left out of the danger
-    /// section so it appears once. The daemon closes the planning terminal as
-    /// the card goes.
-    private var noWorkDeleteButton: some View { deleteControl(primary: true) }
-
-    /// The sheet's menu beside Start (UI audit F6): Start in a new tab, a
-    /// terminal Dark Army itself opens — the old START HERE.
-    private var startMenu: some View {
-        Menu {
-            DecryptButton("Start in a new tab") { pressStartHere() }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(Theme.Text.title.mono(.semibold))
-                .foregroundStyle(Theme.phosphor)
-                .frame(width: 48, height: 48)
-                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .disabled(sending)
-        .accessibilityLabel("More ways to start")
-    }
-
-    /// A finished card's other verbs, beside the bar's lead: everything the
-    /// card offers that the lead is not, so none of them waits behind MORE
-    /// and OTHER ACTIONS. Empty off Done, and while an arm owns the bar.
-    private var doneMenuVerbs: [CardSections.NextAction] {
-        guard stage == .done, !armedOffScreen else { return [] }
-        var verbs: [CardSections.NextAction] = []
-        if showsReviewMerge && nextAction != .reviewMerge { verbs.append(.reviewMerge) }
-        if showsMergeFix && nextAction != .fix { verbs.append(.fix) }
-        if showsMerge && nextAction != .merge { verbs.append(.merge) }
-        if showsReviewRun { verbs.append(.none) }   // Run review: one press
-        if cardIsLive && PhoneCardAck.showsReview(card: card, board: board)
-            && nextAction != .review { verbs.append(.review) }
-        return verbs
-    }
-
-    /// The menu beside a Done card's lead (`doneMenuVerbs`). An armed verb
-    /// asks its question in a dialog and fires on the dialog's confirm,
-    /// through the same press the OTHER ACTIONS button makes.
-    private var doneMenu: some View {
-        Menu {
-            ForEach(doneMenuVerbs, id: \.self) { verb in
-                switch verb {
-                case .reviewMerge:
-                    DecryptButton(PhoneCardSwipe.reviewMergeLabel) { menuConfirm = .reviewMerge }
-                case .fix:
-                    DecryptButton("Fix the merge") { menuConfirm = .fix }
-                case .merge:
-                    DecryptButton("Merge into main") { menuConfirm = .merge }
-                case .review:
-                    DecryptButton("Mark reviewed") { menuConfirm = .review }
-                default:
-                    DecryptButton("Run review") { pressReviewRun() }
-                }
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(Theme.Text.title.mono(.semibold))
-                .foregroundStyle(Theme.phosphor)
-                .frame(width: 48, height: 48)
-                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .disabled(sending)
-        .accessibilityLabel("More actions for this card")
-        .confirmationDialog(menuQuestion, isPresented: Binding(
-            get: { menuConfirm != nil },
-            set: { if !$0 { menuConfirm = nil } }), titleVisibility: .visible) {
-            DecryptButton(menuConfirmVerb) { fireMenuVerb() }
-            DecryptButton("Cancel", role: .cancel) { menuConfirm = nil }
-        }
-    }
-
-    private var menuQuestion: String {
-        switch menuConfirm {
-        case .reviewMerge: return "Review this card's branch and merge it into main?"
-        case .merge: return "Merge this card's branch into main?"
-        case .fix: return "Send the card's assistant to fix the merge?"
-        case .review: return "Mark this card reviewed?"
-        case nil: return ""
-        }
-    }
-
-    private var menuConfirmVerb: String {
-        switch menuConfirm {
-        case .reviewMerge: return PhoneCardSwipe.reviewMergeLabel
-        case .merge: return "Merge"
-        case .fix: return "Fix"
-        case .review: return "Mark reviewed"
-        case nil: return ""
-        }
-    }
-
-    /// The dialog's confirm is the second press: arm the verb's own slot,
-    /// then make the same press the screen's button makes, which confirms.
-    private func fireMenuVerb() {
-        guard let verb = menuConfirm else { return }
-        menuConfirm = nil
-        switch verb {
-        case .reviewMerge:
-            arm.arm(.reviewMerge, id: card.id)
-            pressReviewMerge()
-        case .merge:
-            arm.arm(.merge, id: card.id)
-            pressMerge()
-        case .fix:
-            arm.arm(.mergeFix, id: card.id)
-            pressMergeFix()
-        case .review:
-            arm.arm(.review, id: card.id)
-            pressReview()
-        }
-    }
-
-    /// The inline confirmation (UI audit B2): the question, then Cancel and
-    /// the verb side by side, so the confirming press is never where the
-    /// arming one was.
-    private func armPair(_ question: String, verb: String, danger: Bool,
-                         confirm: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(question)
-                .font(Theme.Text.body.prose(.medium))
-                .foregroundStyle(Theme.attention)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                DecryptButton("Cancel") { arm.disarm() }
-                    .buttonStyle(AlarmOutline(variant: .quiet))
-                    .frame(maxWidth: .infinity)
-                DecryptButton(verb, action: confirm)
-                    .buttonStyle(AlarmOutline(variant: danger ? .danger : .primary))
-                    .frame(maxWidth: .infinity)
-                    .disabled(sending)
-            }
-        }
-    }
-
-    /// Whether OTHER ACTIONS is on screen — its tab is the one shown — so
-    /// an armed press made *there* is confirmed there.
-    private var otherVerbsOnScreen: Bool {
-        shownTab == CardSections.tab(for: .otherVerbs)
-    }
-
-    /// An arm this card holds whose confirming button is not the band's
-    /// own verb and is not on screen: the column mover under EDIT CARD arms
-    /// Done and Start, a plan-gate refusal after a move arms Start or
-    /// Start here, and `Arm.timeoutSeconds` would disarm before a person
-    /// found the closed OTHER ACTIONS row. The band draws it instead.
-    private var armedOffScreen: Bool {
-        !otherVerbsOnScreen
-            && ((arm.start != nil && nextAction != .start)
-                || arm.startHere != nil
-                || (arm.done != nil && nextAction != .done))
-    }
-
-    /// The armed buttons `armedOffScreen` names, above the band's own verb.
-    /// Each is the same button OTHER ACTIONS draws, so a press confirms
-    /// the same arm; that row is closed whenever these draw, so none
-    /// appears twice.
-    @ViewBuilder
-    private var armedElsewhere: some View {
-        if armedOffScreen {
-            if arm.start != nil && nextAction != .start {
-                startButton
-            }
-            if arm.startHere != nil {
-                startHereButton
-            }
-            if arm.done != nil && nextAction != .done {
-                doneArmedButton
-            }
-        }
-    }
-
-    /// The verbs that are not the one next action, behind MORE: Refine where
-    /// Answer leads (a parked card waiting on a decision), START HERE,
-    /// the start-when-planned tick, Start where Refine or Answer leads, and
-    /// the armed Done the column mover raises.
-    @ViewBuilder
-    private var otherVerbs: some View {
-        if canRefine && !card.noWorkDue && nextAction != .refine {
-            refineButton
-        }
-        if canStart && nextAction != .start {
-            startButton
-        }
-        if canSpawnHere || arm.startHere != nil {
-            startHereButton
-        }
-        if arm.done != nil && nextAction != .done {
-            doneArmedButton
-        }
-        mergeVerbs
-        // "Start the work by itself the moment the plan lands." Unarmed:
-        // setting it destroys nothing and the undo is pressing it again. Two
-        // gates, `canRefine` and the version marker, so it sits exactly where
-        // a Refine could still happen and is drawn *absent* — never present
-        // and refused — against a Mac that predates the column.
-        if canRefine && board.startWhenPlannedSupported {
-            // A real checkbox labelled Start when planned (UI audit F6).
-            DecryptButton(action: { setStartWhenPlanned() }) {
-                HStack(spacing: 10) {
-                    Image(systemName: startWhenPlannedShown ? "checkmark.square.fill" : "square")
-                        .font(Theme.Text.title.prose())
-                        .foregroundStyle(startWhenPlannedShown ? Theme.accent : Theme.muted)
-                        .accessibilityHidden(true)
-                    Text("Start when planned")
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(Theme.text)
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: SignalTokens.Size.phoneControl)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // Deliberately **not** `sending`: this press is drawn the
-            // instant it is made, so there is nothing to wait behind, and
-            // `post`'s own per-card dedupe still refuses a second one in
-            // flight. `settlingHere` stays — a card on its way out is not
-            // a card to tick.
-            .disabled(settlingHere)
-            .accessibilityLabel(startWhenPlannedShown
-                ? "Start the work when the plan lands, on. Press to turn off."
-                : "Start the work when the plan lands, off. Press to turn on.")
-        }
-    }
-
-    /// The card's one outlined verb is its column's (`CardActionWeight`,
-    /// byte-equal with the Mac's): that verb draws the full outline and every
-    /// other verb on the screen draws dim. An absent primary promotes
-    /// nothing, and an armed press keeps its own alarm colour.
-    private func weighted(_ verb: CardActionWeight.Verb) -> AlarmOutline {
-        CardActionWeight.isPrimary(
-            verb, column: card.column, kind: card.kind,
-            reviewMergeOffered: showsReviewMerge, fixOffered: showsMergeFix,
-            answerOffered: answerOffered, deleteOffered: card.noWorkDue,
-            working: card.beingWorked ?? false)
-            ? AlarmOutline().asPrimaryVerb() : AlarmOutline(color: Theme.dim)
-    }
-
-    /// Start (UI audit F6, B2): a planned card starts at once; an armed
-    /// Start — unplanned, a changed plan, or raised by the column mover —
-    /// is confirmed by the inline pair in the button's place.
-    @ViewBuilder
-    private var startButton: some View {
-        if arm.start != nil && pressed != .start {
-            armPair(startQuestion, verb: startConfirmVerb, danger: false) { pressStart() }
-        } else {
-            DecryptButton(startLabel) { pressStart() }
-                .buttonStyle(weighted(.start))
-                .disabled(sending)
-        }
-    }
-
-    /// Start in a new tab — the old START HERE — in OTHER ACTIONS, and in
-    /// the sheet's menu beside Start (`startMenu`).
-    @ViewBuilder
-    private var startHereButton: some View {
-        if arm.startHere != nil && pressed != .startHere {
-            armPair(startHereQuestion, verb: startConfirmVerb, danger: false) { pressStartHere() }
-        } else {
-            DecryptButton(startHereLabel) { pressStartHere() }
-                .buttonStyle(weighted(.startHere))
-                .disabled(sending)
-                .accessibilityLabel("Start on Dark Army's own terminal")
-        }
-    }
-
-    /// The Done the column mover armed (it clears a live session), confirmed
-    /// by the inline pair here or under OTHER ACTIONS — whichever is on screen.
-    @ViewBuilder
-    private var doneArmedButton: some View {
-        if pressed == .done {
-            DecryptButton(mark) {}
-                .buttonStyle(AlarmOutline(color: Theme.alarm))
-                .disabled(true)
-        } else {
-            armPair("Done, and clear its session?", verb: "Done & clear", danger: true) {
-                confirmDone()
-            }
-        }
-    }
-
-    /// Refine fires at once (UI audit B2): the session it opens is an
-    /// interview, which asks before it does anything.
-    private var refineButton: some View {
-        DecryptButton(refineLabel) {
-            Task { await dispatchRefine() }
-        }
-        .buttonStyle(weighted(.refine))
-        .disabled(sending)
-    }
-
-    private var startQuestion: String {
-        if pendingChangedPlan { return "Start with the changed plan?" }
-        if startsUnplanned || pendingSkip { return "Start without a plan?" }
-        return "Start this card?"
-    }
-
-    private var startHereQuestion: String {
-        if pendingChangedPlan { return "Start in a new tab with the changed plan?" }
-        if startsUnplanned || pendingSkip { return "Start in a new tab without a plan?" }
-        return "Start in a new tab?"
-    }
-
-    private var startConfirmVerb: String {
-        startsUnplanned || pendingSkip ? "Start unplanned" : "Start"
-    }
-
-    private var startLabel: String {
-        if pressed == .start { return mark }
-        return "Start"
-    }
-
-    private var startHereLabel: String {
-        if pressed == .startHere { return mark }
-        return "Start in a new tab"
-    }
-
-    private var refineLabel: String {
-        if pressed == .refine { return mark }
-        return "Refine"
-    }
-
-    /// SENDING… outlives the request here: the card is in `settlingCards`
-    /// until the Mac's board stops listing it, and a screen that has not
-    /// popped yet must not offer Delete again in the meantime.
-    private var deleteLabel: String {
-        // The queue's own word while the press is in play; the literal only
-        // once the Mac accepted it and the card is on its way out.
-        if pressed == .delete { return mark }
-        if settlingHere { return "SENDING…" }
-        return "Delete card"
-    }
-
-    private func pressStart() {
-        let skip = startsUnplanned || pendingSkip
-        let plain = pendingPlainMove
-        // A planned card starts at once (UI audit B2); only an unplanned
-        // Start, a changed plan or the column mover's plain move arms.
-        if arm.start == nil && !skip && !plain && !pendingChangedPlan {
-            Task { await dispatchStart(skipPlanGate: false) }
-            return
-        }
-        if arm.confirm(.start) {
-            Task {
-                if plain {
-                    await updateInProgress(skipPlanGate: true, as: .start)
-                } else {
-                    await dispatchStart(skipPlanGate: skip)
-                }
-            }
-        } else {
-            pendingSkip = skip
-            arm.arm(.start, id: card.id)
-        }
-    }
-
-    private func pressStartHere() {
-        let skip = startsUnplanned || pendingSkip
-        if arm.startHere == nil && !skip && !pendingChangedPlan {
-            Task {
-                await dispatchStart(skipPlanGate: false, ownTerminal: true,
-                                    as: .startHere)
-            }
-            return
-        }
-        if arm.confirm(.startHere) {
-            Task {
-                await dispatchStart(skipPlanGate: skip, ownTerminal: true,
-                                    as: .startHere)
-            }
-        } else {
-            pendingSkip = skip
-            arm.arm(.startHere, id: card.id)
-        }
-    }
-
-    private func confirmDone() {
-        if arm.confirm(.done) {
-            Task { await sendDone(as: .done) }
-        }
-    }
-
-    private func move(to column: String) {
-        let live = card
-        if live.queueState == "queued" {
-            note = live.queueReason.isEmpty ? "queued" : live.queueReason
-            return
-        }
-        if column == live.column { return }
-        if column == "prep" || column == "backlog" {
-            Task {
-                let result = await send(PhoneActions.boardReset,
-                                        ["card_id": live.id,
-                                         "column_name": column],
-                                        as: .move)
-                apply(result)
-            }
-            return
-        }
-        if column == "done" {
-            if doneClears {
-                if arm.done != nil, arm.confirm(.done) {
-                    Task { await sendDone(as: .done) }
-                } else {
-                    arm.arm(.done, id: live.id)
-                }
-                return
-            }
-            Task { await sendDone(as: .move) }
-            return
-        }
-        let hasSession = !live.sessionId.isEmpty || !live.linkState.isEmpty
-        if live.tool.isEmpty && board.dispatchEnabled && !hasSession {
-            note = "Choose an assistant on the card first — dropping it here starts one."
-            return
-        }
-        if hasSession || !board.dispatchEnabled {
-            // Menu never carries the flag — only pressStart after confirm.
-            Task { await updateInProgress(skipPlanGate: false, as: .move) }
-            return
-        }
-        if live.planPath.isEmpty && !live.isScout {
-            pendingSkip = true
-            note = ""
-            arm.arm(.start, id: live.id)
-            return
-        }
-        Task { await dispatchStart(skipPlanGate: false) }
-    }
-
-    private func dispatchStart(skipPlanGate: Bool,
-                               ownTerminal: Bool = false,
-                               as slot: Pressed = .start) async {
-        var fields = ["card_id": card.id]
-        if skipPlanGate { fields["skip_plan_gate"] = "true" }
-        if ownTerminal { fields["own_terminal"] = "true" }
-        // The plan gate's two confirmations arrive on the receipt, not the
-        // return: `noteArrived` arms Start when the queued press is refused
-        // in the gate's words.
-        let result = await send(PhoneActions.boardDispatch, fields, as: slot)
-        apply(result)
-    }
-
-    private func updateInProgress(skipPlanGate: Bool,
-                                  as slot: Pressed) async {
-        var fields = ["card_id": card.id, "column_name": "in_progress"]
-        if skipPlanGate { fields["skip_plan_gate"] = "true" }
-        // The gate's confirmations arrive on the receipt (`noteArrived`).
-        let result = await send(PhoneActions.boardUpdate, fields, as: slot)
-        apply(result)
-    }
-
-    /// The Mac's own words about this card's last queued press. A plan-gate
-    /// refusal arms Start with the matching confirmation — the same two
-    /// branches `dispatchStart` and `updateInProgress` used to take off the
-    /// synchronous return, driven by the receipt instead — **once per
-    /// receipt** (`armedForNote`), so a redraw cannot re-arm a confirmation
-    /// the person already answered or let time out. Any other refusal is
-    /// the note; a refused tick goes back to the card's own value. Every
-    /// refusal drawn here is **read** (`readQueueNote`): the record stays
-    /// the card's newest receipt — so an older refusal can never surface
-    /// under a confirmation still armed — and ages off the QUEUE list as
-    /// finished business rather than sitting there for ever.
-    private func noteArrived(_ queued: QueueNote?) {
-        guard let queued, queued.id != armedForNote else { return }
-        armedForNote = queued.id
-        pendingStartWhenPlanned = nil
-        pendingTool = nil
-        pendingModel = nil
-        pendingEffort = nil
-        note = queued.text
-        retryOffer = Self.offersRetry(queued) ? queued : nil
-        client.readQueueNote(for: card.id)
-        let result = PhoneActionResult(ok: false, detail: queued.text)
-        guard result.isPlanGateRefusal || result.isPlanChangedRefusal else {
-            return
-        }
-        pendingSkip = true
-        pendingPlainMove = queued.action == PhoneActions.boardUpdate
-        pendingChangedPlan = result.isPlanChangedRefusal
-        let ownTerminal = queued.action == PhoneActions.boardDispatch
-            && (client.receipts.receipts.first { $0.id == queued.id }?
-                .fields["own_terminal"] != nil)
-        arm.arm(ownTerminal ? .startHere : .start, id: card.id)
-    }
-
-    // MARK: - Retry under a refusal
-
-    /// The confirmation an armed verb's Retry re-arms: the card screen's own
-    /// slot for it, or nil where this screen has none (so no Retry is drawn
-    /// for a verb that would otherwise have to send by itself).
-    private static func retrySlot(for action: String) -> Arm.Slot? {
-        switch action {
-        case PhoneActions.boardDispatch: return .start
-        case PhoneActions.boardRefine: return .refine
-        case PhoneActions.boardDelete: return .deleteCard
-        case PhoneActions.boardMerge: return .merge
-        case PhoneActions.boardMergeFix: return .mergeFix
-        case PhoneActions.boardReviewMerge: return .reviewMerge
-        default: return nil
-        }
-    }
-
-    /// Whether this refusal draws Retry: the Mac named a kind where trying
-    /// again makes sense, and the verb is either unarmed (a Retry re-sends
-    /// it as a new press) or has a confirmation here to re-arm.
-    private static func offersRetry(_ queued: QueueNote) -> Bool {
-        guard RefusalRecovery.move(verb: queued.action, refusal: queued.refusal,
-                                   attempt: 0) == .offerRetry else { return false }
-        if RefusalRecovery.armedVerbs.contains(queued.action) {
-            return retrySlot(for: queued.action) != nil
-        }
-        return true
-    }
-
-    private func retryButton(_ offer: QueueNote) -> some View {
-        DecryptButton {
-            PhoneAnalytics.shared.retryPressed(refusal: RefusalRecovery.code(offer.refusal))
-            retryOffer = nil
-            if RefusalRecovery.armedVerbs.contains(offer.action) {
-                // The same confirmation as the first press; the Mac re-runs
-                // every guard when it is confirmed. Never a send by itself.
-                note = ""
-                if let slot = Self.retrySlot(for: offer.action) {
-                    arm.arm(slot, id: card.id)
-                }
-            } else {
-                Task { await client.retryReceipt(offer.id) }
-            }
-        } label: {
-            Text("Retry")
-                .font(Theme.Text.meta.mono(.medium))
-                .foregroundStyle(Theme.phosphor)
-                .frame(minHeight: 44, alignment: .leading)
-        }
-        .accessibilityLabel("Retry")
-    }
-
-    // MARK: - Done & close
-
-    /// A run that has ended on a card still In progress, or whose assistant
-    /// the Mac says has stopped (`being_worked` false; an older Mac says
-    /// nothing, which offers nothing) — the terminal may still be open, which
-    /// is exactly when the band's Done was withheld (`isBusy`). Not while a
-    /// run is working, dispatching or refining: closing then would cut work
-    /// off, not tidy it away.
-    private var showsDoneClose: Bool {
-        cardIsLive
-            && card.column == "in_progress"
-            && (stage == .ended
-                || (stage == .running
-                    && CardActionWeight.turnOver(beingWorked: card.beingWorked)))
-            && card.linkState != "dispatching"
-            && card.refineState != "dispatching"
-            && card.refineState != "live"
-    }
-
-    /// A card that never had a session has no terminal to close. On a live
-    /// link the press closes one, so it arms and the inline pair confirms
-    /// (`CardActionWeight.closeArms`); an ended run stays one press.
-    @ViewBuilder
-    private var doneCloseButton: some View {
-        let bare = card.linkState.isEmpty && card.sessionId.isEmpty
-        if arm.doneClose != nil && pressed != .done
-            && CardActionWeight.closeArms(linkState: card.linkState) {
-            armPair("Done, and close its terminal?", verb: "Done & close",
-                    danger: true) {
-                if arm.confirm(.doneClose, id: card.id) { pressDoneClose() }
-            }
-        } else {
-            DecryptButton(pressed == .done ? mark : (bare ? "Done" : "Done & close")) {
-                if CardActionWeight.closeArms(linkState: card.linkState) {
-                    arm.arm(.doneClose, id: card.id)
-                } else {
-                    pressDoneClose()
-                }
-            }
-            .buttonStyle(weighted(.done))
-            .disabled(sending)
-            .accessibilityLabel(bare ? "Mark done" : "Mark done and close the terminal")
-        }
-    }
-
-    /// One press, both halves. With a live terminal it is the fleet's own
-    /// Close terminal carrying `by_person`: the Mac closes the tab first
-    /// and only then finishes the card (`close_session_terminal`), so a
-    /// refused close — an open permission prompt — leaves the card where
-    /// it is. With no terminal left it is the plain move to Done.
-    private func pressDoneClose() {
-        let live = card
-        if live.linkState == "live" && !live.sessionId.isEmpty {
-            Task {
-                let result = await send(PhoneActions.closeTerminal,
-                                        ["session_id": live.sessionId,
-                                         "by_person": "1"],
-                                        as: .done)
-                apply(result)
-            }
-            return
-        }
-        Task { await sendDone(as: .done) }
-    }
-
-    private func sendDone(as slot: Pressed) async {
-        let result = await send(PhoneActions.boardUpdate,
-                                ["card_id": card.id, "column_name": "done"],
-                                as: slot)
-        apply(result)
-    }
-
-    private func dispatchRefine() async {
-        let result = await send(PhoneActions.boardRefine,
-                                ["card_id": card.id], as: .refine)
-        apply(result)
-    }
-
-    // MARK: - The card in full, and the plan it points at
-
-    /// The card's real instructions when the full read has landed, else the
-    /// snapshot's preview. Never a blank: an older Mac, or a read still in
-    /// flight, keeps drawing exactly what this screen drew before.
-    private var fullPrompt: String {
-        if let text = fetched?.prompt, !text.isEmpty { return text }
-        if let text = cached?.prompt, !text.isEmpty { return text }
-        return card.prompt
-    }
-
-    private var fullSummary: String {
-        if let text = fetched?.summary, !text.isEmpty { return text }
-        if let text = cached?.summary, !text.isEmpty { return text }
-        return card.summary
-    }
-
-    /// Whether the whole of the instructions are on screen — the live read,
-    /// or the phone's own copy of the *current* revision. What holds Save.
-    private var haveFullText: Bool {
-        if fetched != nil { return true }
-        guard let held = cached else { return false }
-        return held.revision == card.revision
-    }
-
-    /// The revision a Save is guarded against — **the revision of the text
-    /// actually on screen**, which is not always the frame's.
-    ///
-    /// `fullPrompt` / `fullSummary` prefer the phone's own copy over the
-    /// frame's preview, and the drafts are seeded from those before
-    /// `fetchCard` returns (away, over the relay, that can be tens of
-    /// seconds). So a cache at revision 3 against a frame at revision 4 —
-    /// somebody edited on the Mac — would guard the person's typing with
-    /// `expected_revision: 4`, the guard would *match*, and the Mac's
-    /// revision-4 words would be silently overwritten by an edit made on
-    /// top of revision 3. That is the exact overwrite this whole guard
-    /// exists to prevent, so the number follows the text, never the frame.
-    ///
-    /// Typed text keeps the number it was typed against (`editRevision`) —
-    /// also across a lock, when the restored rung fetches the card afresh
-    /// and the fetched row would otherwise vouch for text it never showed.
-    private var shownRevision: Int {
-        if draftTouched, let base = retained.editRevision { return base }
-        return seedRevision
-    }
-
-    /// The revision of the copy the editors were seeded from.
-    private var seedRevision: Int {
-        // **Both** branches, which is what the paragraph above already
-        // claims. The fetched row seeds the drafts once, while nobody has
-        // typed; a card edited on the Mac after that read landed moves the
-        // *frame* to a newer revision while the editors still show the
-        // fetched text, so guarding with `card.revision` there is the same
-        // silent overwrite one branch over. `BoardState.applyFetchedCard`
-        // is the panel's answer to exactly this, and it moves the number
-        // with the text too.
-        if let row = fetched { return row.revision }
-        return cached?.revision ?? card.revision
-    }
-
-    /// The fields of the copy the editors were seeded from, exactly as
-    /// `discardEdits` seeds them: the fetched row where the phone holds it,
-    /// else the frame. Captured where `shownRevision` is, so the merge base
-    /// and the guard's number name the same copy.
-    private var seededStated: [String: String] {
-        let row = cardFull?.card
-        return ["title": row?.title ?? card.title,
-                "summary": row?.summary ?? fullSummary,
-                "prompt": row?.prompt ?? fullPrompt,
-                "priority": row?.priority ?? card.priority,
-                "area": row?.area ?? card.area]
-    }
-
-    /// The fetched card, but only while it is still *this* card — the read is
-    /// keyed on the seed's id and a stale answer must never paint a new
-    /// screen.
-    private var fetched: BoardCard? {
-        guard let full = cardFull, let row = full.card, row.id == card.id
-        else { return nil }
-        return row
-    }
-
-    /// The plan as the Mac just sent it, else the phone's own copy. The
-    /// cached branch is the whole offline story: a card opened with no Mac
-    /// in reach still shows its plan laid out as a document.
-    private var plan: CardPlan? {
-        if fetched != nil, let live = cardFull?.plan { return live }
-        guard let held = cached, !held.planPath.isEmpty else { return nil }
-        var offline = CardPlan()
-        offline.path = held.planPath
-        if held.planAvailable, let text = cachedPlanText, !text.isEmpty {
-            offline.available = true
-            offline.text = text
-            offline.digest = held.planDigest
-        } else {
-            offline.available = false
-            offline.reason = held.planReason.isEmpty
-                ? "the plan is not on this phone yet" : held.planReason
-        }
-        return offline
-    }
-
-    /// The plan document, as a document. `MarkdownText` is the same renderer
-    /// the instructions already use — `Markdown.swift` is byte-pinned to the
-    /// panel's, so making a plan look better on a phone is not a thing this
-    /// screen may do on its own.
-    ///
-    /// An unavailable plan draws the Mac's own `reason`, one line, never
-    /// silence: a card pointing at a file that is gone is exactly the state a
-    /// person needs told, because the Mac's plan gate treats it as unplanned.
-    @ViewBuilder
-    private var planSection: some View {
-        // Titled by the tab body where the tab holds more than the plan;
-        // under the Plan tab alone, the tab is its name.
-        if !card.planPath.isEmpty, let plan {
-            if plan.available {
-                let split = PlanSplitMemo.split(plan.text)
-                MarkdownText(source: split.summary, base: 12, mono: true)
-                    .equatable()
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let detail = split.detail {
-                    DecryptButton { planDetailOpen.toggle() } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "chevron.right")
-                                .font(Theme.Text.micro.mono())
-                                .rotationEffect(.degrees(planDetailOpen ? 90 : 0))
-                                .accessibilityHidden(true)
-                            Text("TECHNICAL DETAIL")
-                                .font(Theme.Text.micro.mono())
-                                .tracking(0.8)
-                        }
-                        .foregroundStyle(Theme.phosphor)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Technical detail")
-                    .accessibilityValue(planDetailOpen ? "shown" : "hidden")
-                    .accessibilityHint(planDetailOpen
-                                       ? "Hides the technical half of the plan"
-                                       : "Shows the technical half of the plan")
-                    if planDetailOpen {
-                        MarkdownText(source: detail, base: 12, mono: true)
-                            .equatable()
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                approvalSection(plan)
-            } else {
-                Text(plan.reason.isEmpty
-                     ? "that plan could not be read" : plan.reason)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                Text(card.planPath)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-                    .textSelection(.enabled)
-            }
-        }
-    }
-
-    /// Approval as a section of its own: a rule, an `APPROVAL` heading, one
-    /// sentence saying where the plan stands, and — where a press is still
-    /// wanted — a full-width button at touch measure. Approved means *this
-    /// wording*, so the sentence reads against the digest the Mac just sent
-    /// rather than against a flag (`PlanApprovalStatus.decide`), and a plan
-    /// edited after approval says so instead of quietly offering the button
-    /// again. Absent — never inert — on a Mac that does not take an approval
-    /// at all, and on an offline copy that holds no digest to approve.
-    @ViewBuilder
-    private func approvalSection(_ plan: CardPlan) -> some View {
-        if board.planApprovalSupported && !plan.digest.isEmpty {
-            let status = PlanApprovalStatus.decide(approved: card.planApproved,
-                                                   digest: plan.digest,
-                                                   approvedAt: card.planApprovedAt)
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            Text("APPROVAL")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                .tracking(0.8)
-                .accessibilityAddTraits(.isHeader)
-            Text(status.sentence)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(status.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if status.offersButton {
-                DecryptButton { Task { await approvePlan(plan) } } label: {
-                    Text(pressed == .approve ? mark : "Approve this plan")
-                        .frame(maxWidth: .infinity,
-                               minHeight: PlanApprovalStatus.touchFloor
-                                   - 2 * AlarmOutline.vPad)
-                }
-                .buttonStyle(AlarmOutline())
-                .disabled(sending)
-                .accessibilityLabel(pressed == .approve
-                                    ? spokenMark : "Approve this plan")
-                .accessibilityHint(status.hint)
-            }
-        }
-    }
-
-    private func approvePlan(_ plan: CardPlan) async {
-        let result = await send(PhoneActions.boardApprovePlan,
-                                ["card_id": card.id,
-                                 "plan_path": plan.path,
-                                 "plan_digest": plan.digest],
-                                as: .approve)
-        // No refetch: the approval lands on the snapshot's own
-        // `plan_approved`, which the status above reads.
-        apply(result)
-    }
-
-    /// Ask the Mac for this card in full, then seed the editors from it —
-    /// **once**, and only while the person has not typed. A re-seed over a
-    /// half-written correction is the sibling of the bug the panel already
-    /// answered with `applyFetchedCard`.
-    private func loadFull(force: Bool = false) async {
-        let id = card.id
-        if draftFor != id {
-            draftFor = id
-            draftTouched = false
-            conflict = nil
-            // One read per card, on the task rather than in the body.
-            cachedPlanText = client.cardCache.planText(id)
-            planDetailOpen = false
-            draftTitle = card.title
-            // The phone's own copy, where it holds one, so the editors are
-            // seeded with the whole text rather than the frame's preview
-            // even with no Mac in reach.
-            draftSummary = fullSummary
-            draftPrompt = fullPrompt
-            draftPriority = card.priority
-            draftArea = card.area
-            // A different card: drop the read that belonged to the last one,
-            // or the guard below would answer "already fetched" and this
-            // screen would live off the frame's preview for ever.
-            cardFull = nil
-        }
-        if cardFull != nil && !force { return }
-        let answer = await client.fetchCard(id, thread: card.kind == "goal")
-        guard card.id == id else { return }
-        // A forced re-read that fails keeps the read already held: nil would
-        // drop the full text and the revision a Save is judged against.
-        if answer != nil || !force { cardFull = answer }
-        // The sweep may have filled or replaced the cached document while
-        // this screen was open; re-read it once, here, not in the body.
-        if cachedPlanText == nil { cachedPlanText = client.cardCache.planText(id) }
-        guard let row = answer?.card, row.id == id, !draftTouched else { return }
-        draftTitle = row.title
-        draftSummary = row.summary
-        draftPrompt = row.prompt
-        draftPriority = row.priority
-        draftArea = row.area
-    }
-
-    // MARK: - Correcting the card
-
-    /// Why Save is refused, or nil. **Held with a reason rather than absent**:
-    /// `board_update` is honoured by every Mac, so this is a not-yet, not a
-    /// capability the Mac lacks. The wording is the panel's own, verbatim.
-    private var saveHoldReason: String? {
-        if draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Name it first"
-        }
-        if !haveFullText && card.promptTruncated {
-            return "Waiting for the full instructions"
-        }
-        if !haveFullText && card.summaryTruncated {
-            return "Waiting for the full description"
-        }
-        // Belt to `shownRevision`'s braces. The guard above only fires on
-        // the truncation flags, so a prompt under
-        // `BOARD_SNAPSHOT_PROMPT_CHARS` never reached it — and a card whose
-        // cached copy is behind the frame is a card whose editors are
-        // showing words somebody has already changed. `shownRevision` makes
-        // that save *refuse* rather than overwrite; this makes it not
-        // happen at all, and says why.
-        if !haveFullText && cached != nil {
-            return "Waiting for the newer version"
-        }
-        return nil
-    }
-
-    /// Whether this card's assistant can be typed at from here. Every term
-    /// is the Mac's own answer, re-checked at the press; the last is the
-    /// version marker, so against an older Mac the button is absent rather
-    /// than drawn and 404ed inside the sealed reply.
-    private var canMessageSession: Bool {
-        guard board.cardMessageWritable, card.linkState == "live",
-              !card.sessionId.isEmpty,
-              let (row, _) = client.fleetRow(session: card.sessionId)
-        else { return false }
-        return row.canMessage
-    }
-
-    /// Say something to the assistant already working this card — the Mac's
-    /// `messagesTerminal` box, in `editorSection`'s own disclosure idiom.
-    /// Single-line on purpose: the Mac refuses a message containing a line
-    /// break, because the keystrokes end in a newline and the tail of a
-    /// two-line message would be typed at a prompt that had already moved on.
-    @ViewBuilder
-    private var messageSection: some View {
-        if !goalPosts.isEmpty { goalThreadBlock }
-        // The band draws the box while the card is being worked; here it
-        // stays for a stage the band leads with something else.
-        if canMessageSession, nextAction != .reply {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            messageBox
-        }
-    }
-
-    /// A goal card's posts, newest fifty or fewer as the Mac sent them. Empty
-    /// for a card that is not a goal, and from an older Mac.
+    private func timelineSpoken(_ row: CardTimeline.Row) -> String {
+        var parts = [row.label]
+        if !row.note.isEmpty { parts.append(row.note) }
+        parts.append(row.when)
+        if let gap = row.gap, !gap.isEmpty { parts.append("after " + gap) }
+        return parts.joined(separator: ", ")
+    }
+
+    /// A goal card's posts, newest fifty or fewer as the Mac sent them.
     private var goalPosts: [GoalThreadPost] {
         card.kind == "goal" ? (cardFull?.thread?.posts ?? []) : []
     }
 
-    /// The goal's shared conversation, read-only: who said what and the
-    /// Mac's own line about who each post woke. Posting stays with the agents.
+    /// Goal posts as today, else the one line saying where a message went.
+    @ViewBuilder
+    private var conversation: some View {
+        if !goalPosts.isEmpty {
+            goalThreadBlock
+        }
+        if !sendLine.isEmpty { prose(sendLine, ink: Look.muted) }
+    }
+
+    /// The goal's shared conversation, read-only.
     @ViewBuilder
     private var goalThreadBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("GOAL THREAD")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.dim)
-            Text("The goal's cards talking to each other. Read-only here.")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
+            heading("Goal thread")
+            prose("The goal's cards talking to each other. Read-only here.", ink: Look.muted)
             ForEach(goalPosts) { post in
                 if GoalThreadRule.isPost(via: post.via, kind: post.kind) {
                     goalPostRow(post)
                 } else {
-                    Text(post.text)
-                        .font(Theme.Text.micro.prose())
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
+                    prose(post.text, ink: Look.muted)
                 }
             }
             if let thread = cardFull?.thread, thread.more {
-                Text("Showing the latest \(goalPosts.count) of \(thread.total) "
-                     + "posts — the rest are on the Mac.")
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
+                prose("Showing the latest \(goalPosts.count) of \(thread.total) "
+                      + "posts — the rest are on the Mac.", ink: Look.muted)
             }
         }
         .task(id: card.id) {
@@ -3819,505 +2086,128 @@ struct PhoneCardDetailView: View {
         let isPerson = GoalThreadRule.isPerson(author: post.author)
         let name = GoalThreadRule.name(author: post.author,
                                        authorName: post.authorName)
+        LookCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 6) {
+                    if !isPerson {
+                        LookFace(slug: Cast.character(forNickname: name), state: .quiet,
+                                 size: 24)
+                    }
+                    Text(name)
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.text)
+                    Text(GoalThreadRule.verb)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                    Spacer(minLength: 8)
+                    if post.createdAt > 0 {
+                        Text(Date(timeIntervalSince1970: post.createdAt),
+                             format: .dateTime.month(.abbreviated).day().hour().minute())
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.subtle)
+                    }
+                }
+                document(post.text)
+                if !post.delivery.isEmpty { prose(post.delivery, ink: Look.muted) }
+            }
+        }
+    }
+
+    // MARK: - Plan
+
+    /// The decisions the plan recorded for the card on screen.
+    private var decisionRows: [CardDecision] {
+        guard let full = cardFull, full.card?.id == card.id else { return [] }
+        return full.decisions ?? []
+    }
+
+    /// The approval's sentence above the text, the plan in reading type, then
+    /// the decisions and the instructions folded. Approve is in the bar.
+    @ViewBuilder
+    private var planTab: some View {
+        if !card.planPath.isEmpty, let plan {
+            if plan.available {
+                if board.planApprovalSupported && !plan.digest.isEmpty {
+                    let status = PlanApprovalStatus.decide(approved: card.planApproved,
+                                                           digest: plan.digest,
+                                                           approvedAt: card.planApprovedAt)
+                    Text(status.sentence)
+                        .lookFont(.strong)
+                        .foregroundStyle(status.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHint(status.hint)
+                }
+                CardPlanBody(source: plan.text, detailOpen: $retained.planDetailOpen)
+            } else {
+                prose(plan.reason.isEmpty ? "that plan could not be read" : plan.reason,
+                      ink: Look.muted)
+                Text(card.planPath)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Look.subtle)
+                    .textSelection(.enabled)
+            }
+        } else if card.planPath.isEmpty {
+            prose("No plan yet.", ink: Look.muted)
+        } else {
+            prose("Reading the plan…", ink: Look.muted)
+        }
+        if !decisionRows.isEmpty {
+            fold("Decisions", open: $decisionsOpen) { decisionsSection }
+        }
+        if !fullPrompt.isEmpty {
+            // Prepare writes the instructions as Markdown.
+            fold("Instructions", open: $instructionsOpen) { document(fullPrompt) }
+        }
+    }
+
+    private func fold<Content: View>(_ title: String, open: Binding<Bool>,
+                                     @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 6) {
-                if !isPerson {
-                    PixelMark(character: Cast.character(forNickname: name),
-                              state: .sleep, size: 20)
+            DecryptButton { open.wrappedValue.toggle() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(open.wrappedValue ? 90 : 0))
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
-                Text(name)
-                    .font(Theme.Text.meta.prose(.semibold))
-                    .foregroundStyle(isPerson ? Theme.text : Theme.phosphor)
-                Text(GoalThreadRule.verb)
-                    .font(Theme.Text.meta.prose())
-                    .foregroundStyle(Theme.muted)
-                Spacer(minLength: 8)
-                if post.createdAt > 0 {
-                    Text(Date(timeIntervalSince1970: post.createdAt),
-                         format: .dateTime.month(.abbreviated).day().hour().minute())
-                        .font(Theme.Text.micro.prose())
-                        .foregroundStyle(Theme.subtle)
-                }
+                .lookFont(.strong)
+                .foregroundStyle(Look.accent)
+                .frame(minHeight: Look.Size.target)
+                .contentShape(Rectangle())
             }
-            MarkdownText(source: post.text, base: 12, mono: true)
-            if !post.delivery.isEmpty {
-                Text(post.delivery)
-                    .font(Theme.Text.micro.prose())
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
-        .overlay(alignment: .leading) {
-            Rectangle().fill(isPerson ? Theme.subtle : Theme.phosphor)
-                .frame(width: 2)
-        }
-    }
-
-    @ViewBuilder
-    private var messageBox: some View {
-        if canMessageSession {
-            DecryptButton(messageOpen ? "Close" : "Send a message") {
-                messageOpen.toggle()
-            }
-            .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.phosphor)
-            .frame(minHeight: 44, alignment: .leading)
             .buttonStyle(.plain)
-            Text("Typed straight onto that terminal's input line — the same "
-                 + "as typing it there yourself.")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-            if messageOpen {
-                TextField("", text: $retained.messageText, axis: .vertical)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.phosphorBright)
-                    .textFieldStyle(.plain)
-                    .hidesKeyboard()
-                    .padding(6)
-                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                    // `TextField("", …)` has an *empty* label.
-                    .accessibilityLabel("Message to this session")
-                DecryptButton(pressed == .message ? mark : "Send") {
-                    Task { await sendMessage() }
-                }
-                .buttonStyle(AlarmOutline())
-                .accessibilityLabel(pressed == .message
-                                    ? spokenMark : "Send this message")
-                .disabled(sending || messageText.trimmingCharacters(
-                    in: .whitespacesAndNewlines).isEmpty)
-            }
-            if !sendLine.isEmpty {
-                Text(sendLine)
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-            }
+            .accessibilityValue(open.wrappedValue ? "shown" : "hidden")
+            if open.wrappedValue { content() }
         }
     }
 
-    /// On a refusal the typed text is left alone: every one of the Mac's
-    /// seven refusals is something the person can fix by editing what they
-    /// wrote or by waiting, and clearing the field would make them type it
-    /// again. Deliberately not in `settlingCards` — the card is not leaving,
-    /// which is `low_priority`'s own argument.
-    private func sendMessage() async {
-        let text = messageText.trimmingCharacters(
-            in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        sendNote = ""
-        let result = await send(PhoneActions.boardMessage,
-                                ["card_id": card.id, "text": text],
-                                as: .message)
-        apply(result)
-        if result.ok {
-            messageText = ""
-            messageOpen = false
-            // A message is in the queue: `sendLine` reads its receipt from
-            // here on — the queue's line, then "Sent." — the whole
-            // confirmation on this screen, since the phone carries no
-            // conversation for a card that is not a goal to scroll back through.
-            sendNote = "queued"
-        }
-    }
-
-    /// The fields a person may correct here, in the Mac's four groups —
-    /// what it is, where it runs, how important, what to do — each under a
-    /// heading VoiceOver reads as one, every box named by the words above
-    /// it (`editorField`), at touch measure, with the Save it needs right
-    /// under the last box rather than at the foot of the screen. Hidden
-    /// while the card's assistant is working, which is what the Mac's own
-    /// saved-card editor allows.
+    /// The questions asked when the plan was written. Read-only.
     @ViewBuilder
-    private var editorSection: some View {
-        if !isBusy {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            DecryptButton(editing ? "Close editor" : "Edit fields") { editing.toggle() }
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.phosphor)
-                .frame(minHeight: 44, alignment: .leading)
-                .buttonStyle(.plain)
-                .accessibilityLabel(editing ? "Close the editor" : "Edit this card's fields")
-                .accessibilityHint(editing
-                                   ? "Hides the boxes. Unsaved changes are kept until you leave the card."
-                                   : "Shows boxes for the title, description, instructions, area and priority.")
-            if editing {
-                editorGroup("What it is") {
-                    editorField("Title", "One line naming the work.") {
-                        TextField("", text: $retained.draftTitle, axis: .vertical)
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.phosphorBright)
-                            .textFieldStyle(.plain)
-                            .hidesKeyboard()
-                            .padding(10)
-                            .frame(minHeight: 44)
-                            .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                            .onChange(of: draftTitle) { _, _ in draftTouched = true }
-                    }
-                    editorField("In plain words",
-                                "What this is for, so somebody who will never read "
-                                + "the instructions can tell what the board is saying.") {
-                        TextEditor(text: $retained.draftSummary)
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.dim)
-                            .scrollContentBackground(.hidden)
-                            .hidesKeyboard()
-                            .frame(minHeight: 88)
-                            .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                            .onChange(of: draftSummary) { _, _ in draftTouched = true }
-                    }
-                }
-                // **Absent, never inert** against an older Mac: it would drop
-                // the field and then 400 an update whose only named field was
-                // dropped.
-                if board.areasSupported {
-                    editorGroup("Where it runs") {
-                        editorField("Area", "Which part of the product this serves.") {
-                            AreaGrid(selected: $retained.draftArea)
-                                .onChange(of: draftArea) { _, _ in draftTouched = true }
-                        }
-                    }
-                }
-                if board.prioritySupported {
-                    editorGroup("How important") {
-                        editorField("Priority",
-                                    "A whole number from 0 to 100; empty means no "
-                                    + "opinion. The number decides the order in its column.") {
-                            TextField("0–100", text: $retained.draftPriority)
-                                .font(Theme.Text.meta.mono())
-                                .foregroundStyle(Theme.phosphorBright)
-                                .textFieldStyle(.plain)
-                                .keyboardType(.numberPad)
-                                .hidesKeyboard()
-                                .padding(10)
-                                .frame(minHeight: 44)
-                                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                                .onChange(of: draftPriority) { _, _ in draftTouched = true }
-                            if let problem = PriorityInput.problem(draftPriority) {
-                                Text(problem)
-                                    .font(Theme.Text.micro.mono())
-                                    .foregroundStyle(Theme.amber)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityLabel("Priority problem: " + problem)
-                            }
-                        }
-                    }
-                }
-                editorGroup("What to do") {
-                    editorField("Instructions",
-                                "Handed to the assistant word for word when the card starts.") {
-                        TextEditor(text: $retained.draftPrompt)
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.dim)
-                            .scrollContentBackground(.hidden)
-                            .hidesKeyboard()
-                            .frame(minHeight: 200)
-                            .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                            .onChange(of: draftPrompt) { _, _ in draftTouched = true }
-                    }
-                }
-                if let reason = saveHoldReason {
-                    Text(reason)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if draftTouched {
-                    Text("Unsaved changes — press Save to keep them.")
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.amber)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: 12) {
-                    DecryptButton(pressed == .save ? "SENDING…" : "Save") {
-                        Task { await saveCard() }
-                    }
-                    .buttonStyle(AlarmOutline())
-                    .accessibilityLabel(pressed == .save ? spokenMark : "Save this card")
-                    .disabled(sending || saveHoldReason != nil)
-                    if draftTouched {
-                        DecryptButton("Discard") { discardEdits() }
-                            .font(Theme.Text.micro.mono())
-                            .foregroundStyle(Theme.phosphor)
-                            .frame(minHeight: 44)
-                            .buttonStyle(.plain)
-                            .disabled(sending)
-                            .accessibilityLabel("Discard changes")
-                            .accessibilityHint("Puts the card's own words back in every box")
-                    }
-                }
-                if let conflict { conflictSection(conflict) }
-            }
-        }
-    }
-
-    /// A titled group of boxes: a heading VoiceOver reads as a heading, a
-    /// hairline, then the boxes — one accessibility container so a screen
-    /// reader can skip it whole. The Mac's `editorGroup`, one style along.
-    private func editorGroup<Content: View>(_ title: String,
-                                            @ViewBuilder _ content: () -> Content)
-        -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title.uppercased())
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.dim)
-                .tracking(0.8)
-                .accessibilityAddTraits(.isHeader)
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
-    }
-
-    /// One labelled box: the words above it are its name and its help for a
-    /// screen reader too — a bare `TextField("")` under a `Text` reads as
-    /// "text field", which is every box on the card sounding the same.
-    private func editorField<Content: View>(_ label: String, _ hint: String,
-                                            @ViewBuilder _ content: () -> Content)
-        -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.phosphor)
-            content()
-                .accessibilityLabel(label)
-                .accessibilityHint(hint)
-            Text(hint)
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The card's own values back into every box — the full text where the
-    /// phone holds it, the frame's preview otherwise, exactly as the editors
-    /// were seeded. Sends nothing.
-    private func discardEdits() {
-        let row = cardFull?.card
-        draftTitle = row?.title ?? card.title
-        draftSummary = row?.summary ?? fullSummary
-        draftPrompt = row?.prompt ?? fullPrompt
-        draftPriority = row?.priority ?? card.priority
-        draftArea = row?.area ?? card.area
-        draftTouched = false
-    }
-
-    /// Save, guarded. `expected_revision` is the revision of the copy on
-    /// screen, so a card somebody changed underneath is **refused in the
-    /// Mac's words** rather than overwritten — and the refusal carries what
-    /// the Mac holds, which is what lets this screen show both without a
-    /// second fetch that may not be possible.
-    private func saveCard(expecting: Int? = nil) async {
-        guard saveHoldReason == nil else { return }
-        var fields = ["card_id": card.id,
-                      "title": draftTitle,
-                      "summary": draftSummary,
-                      "prompt": draftPrompt,
-                      // Always a string: a JSON `0` would reach the Mac's
-                      // `str(... or "")` coercion and store `""` — unscored
-                      // rather than the lowest score.
-                      "priority": draftPriority,
-                      "expected_revision": String(expecting ?? shownRevision)]
-        if board.areasSupported { fields["area"] = draftArea }
-        var result = await send(PhoneActions.boardUpdate, fields, as: .save)
-        // The Mac refused as stale. When the other change touched different
-        // fields (`CardSaveMerge`), resend only the person's own, once, at
-        // the Mac's revision, as a **new** press (`send` mints a new token),
-        // and count it. A same-field change falls through to show-both.
-        if expecting == nil, result.isCardChangedRefusal,
-           let theirs = result.current, let base = retained.editBase,
-           RefusalRecovery.move(verb: PhoneActions.boardUpdate, refusal: "stale",
-                                attempt: 0) == .autoRetryOnce {
-            var mine = ["title": draftTitle, "summary": draftSummary,
-                        "prompt": draftPrompt, "priority": draftPriority]
-            if board.areasSupported { mine["area"] = draftArea }
-            let stated = ["title": theirs.title, "summary": theirs.summary,
-                          "prompt": theirs.prompt, "priority": theirs.priority,
-                          "area": theirs.area]
-            if let resend = CardSaveMerge.resend(base: base, mine: mine,
-                                                 theirs: stated) {
-                var again = resend
-                again["card_id"] = card.id
-                again["expected_revision"] = String(theirs.revision)
-                let second = await send(PhoneActions.boardUpdate, again, as: Pressed.save)
-                PhoneAnalytics.shared.saveMerged(second.ok ? "merged" : "refused_again")
-                result = second
-                if second.ok { retained.editBase = nil }
-            } else {
-                PhoneAnalytics.shared.saveMerged("collided")
-            }
-        }
-        if result.isCardChangedRefusal {
-            // Every typed field is kept exactly as it was written. The
-            // Mac's own words go in the note; its version is drawn beneath
-            // the editors with two ways out.
-            conflict = result.current
-            note = result.detail
-            return
-        }
-        apply(result)
-        if result.ok {
-            draftTouched = false
-            conflict = nil
-            await loadFull(force: true)
-        }
-    }
-
-    /// What the Mac holds, beside what you typed, and the only two presses
-    /// out of it. **Keep mine** re-sends the same fields at the revision the
-    /// refusal reported; **Use the Mac's** replaces the editors' contents
-    /// with the Mac's and clears the conflict, sending nothing.
-    @ViewBuilder
-    private func conflictSection(_ current: CardStated) -> some View {
-        Rectangle().fill(Theme.hair).frame(height: 1)
-        Text("WHAT THE MAC HOLDS")
-            .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.amber)
-            .tracking(0.8)
-        conflictField("title", current.title)
-        conflictField("description", current.summary)
-        conflictField("instructions", current.prompt)
-        // The number is on `STATED_FIELDS` expressly so a conflicted phone
-        // sees the Mac's beside its own — and **USE THE MAC'S** below applies
-        // it, so leaving it undrawn would replace a typed priority the person
-        // never saw. `conflictField` no-ops on an empty value, so a card
-        // nobody has scored still shows three lines.
-        conflictField("priority", current.priority)
-        if board.areasSupported { conflictField("area", current.area) }
-        HStack(spacing: 12) {
-            DecryptButton("Keep mine") {
-                Task { await saveCard(expecting: current.revision) }
-            }
-            .buttonStyle(AlarmOutline())
-            .disabled(sending)
-            DecryptButton("Use the Mac's") {
-                draftTitle = current.title
-                draftSummary = current.summary
-                draftPrompt = current.prompt
-                draftPriority = current.priority
-                draftArea = current.area
-                // The editors now hold the Mac's copy, at its number.
-                retained.editRevision = current.revision
-                conflict = nil
-                note = ""
-            }
-            .buttonStyle(AlarmOutline())
-            .disabled(sending)
-        }
-    }
-
-    @ViewBuilder
-    private func conflictField(_ label: String, _ value: String) -> some View {
-        if !value.isEmpty {
-            Text(label)
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-            Text(value)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func apply(_ result: PhoneActionResult, pop: Bool = false) {
-        retryOffer = nil
-        if result.ok {
-            note = ""
-            pendingSkip = false
-            pendingPlainMove = false
-            pendingChangedPlan = false
-            // Written down is not landed: the screen leaves when the card
-            // does (`leaveDeletedCard`), never on the queue's own `ok`.
-            if pop { deleteQueued = true }
-        } else if result.refusalCode == "already" {
-            // The thing asked for is already so: not a failure. The refusal
-            // path has already refreshed the board.
-            note = ""
-        } else if !result.detail.isEmpty {
-            note = result.detail
-        }
-    }
-
-    /// A queued Delete's exit: the board no longer listing the card pops
-    /// the screen; the mark leaving with nothing said pops it too; the mark
-    /// leaving **with** the Mac's words keeps the screen, where they are
-    /// drawn.
-    private func leaveDeletedCard() {
-        guard deleteQueued else { return }
-        if !cardIsLive { dismiss(); return }
-        if client.queueMark(for: card.id) == nil {
-            if client.queueNote(for: card.id) == nil {
-                dismiss()
-            } else {
-                deleteQueued = false
-            }
-        }
-    }
-}
-
-/// One tab of the card screen at touch measure: the tab's name over a
-/// phosphor underline when it is the one on screen, its tail as a small
-/// badge beside the name (a count, ✓ for an approved plan, ! for a missing
-/// one) so five tabs fit one row on a phone. Spoken whole, from the
-/// shared `tabText`, as a selected or unselected tab.
-struct PhoneCardTab: View {
-    let label: String
-    let selected: Bool
-    let pick: () -> Void
-
-    /// `"Work · 35"` → ("Work", "35"); a bare label has no tail.
-    private var parts: (name: String, tail: String) {
-        guard let r = label.range(of: " · ") else { return (label, "") }
-        return (String(label[..<r.lowerBound]), String(label[r.upperBound...]))
-    }
-
-    /// The badge's glyph and whether it warns: a count stays a count, the
-    /// plan's two words become a mark.
-    private var badge: (text: String, warn: Bool)? {
-        switch parts.tail {
-        case "": return nil
-        case "approved": return ("\u{2713}", false)
-        case "missing": return ("!", true)
-        default: return (parts.tail, false)
-        }
-    }
-
-    var body: some View {
-        DecryptButton(action: pick) {
-            HStack(spacing: 5) {
-                Text(parts.name)
-                    .font(Theme.Text.body.prose(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Theme.phosphorBright : Theme.dim)
-                if let badge {
-                    Text(badge.text)
-                        .font(Theme.Text.micro.mono(.medium))
-                        .foregroundStyle(badge.warn ? Theme.bg
-                                         : (selected ? Theme.bg : Theme.dim))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(badge.warn ? Theme.attention
-                                                   : (selected ? Theme.phosphor : Theme.card)))
+    private var decisionsSection: some View {
+        ForEach(decisionRows) { row in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.question)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.text)
+                Text("Chose \(row.chosen.isEmpty ? "—" : row.chosen)"
+                     + (row.others.isEmpty ? "" : "  ·  not " + row.others.joined(separator: ", ")))
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                Text(row.byLine + (row.reopened ? " · Reopened" : ""))
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
+                if !row.why.isEmpty {
+                    Text(row.why)
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 44)
-            .overlay(alignment: .bottom) {
-                Capsule()
-                    .fill(selected ? Theme.phosphor : Color.clear)
-                    .frame(height: 2)
-                    .padding(.horizontal, 4)
-            }
-            .contentShape(Rectangle())
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityHint("Shows this tab")
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
@@ -4849,72 +2739,6 @@ enum CardTimeline {
             return open.label + " · " + notObserved
         }
         return open.label + " · " + elapsed(now - since)
-    }
-}
-
-/// Where a card's plan stands, decided from what the Mac already sends: the
-/// approved digest, the plan's current digest and the approval time. The
-/// digest rule is the panel's `approveControl` verbatim, and `.changed` is
-/// exactly the state the Mac's plan gate refuses a Start with. Pure — no view
-/// state, no clock — so a repaint cannot change the answer.
-private enum PlanApprovalStatus {
-    case notYet
-    case approved(Date?)
-    case changed
-
-    static let notYetWords = "not yet approved"
-    static let changedWords = "plan changed since approval"
-    static let approvedPrefix = "approved on "
-    /// The button's whole height, label plus `AlarmOutline`'s two paddings.
-    static let touchFloor: CGFloat = 44
-
-    static func decide(approved: String, digest: String,
-                       approvedAt: Double) -> PlanApprovalStatus {
-        if approved.isEmpty { return .notYet }
-        if approved == digest {
-            // `0` is "never stamped", not the first second of 1970.
-            return .approved(approvedAt > 0
-                             ? Date(timeIntervalSince1970: approvedAt) : nil)
-        }
-        return .changed
-    }
-
-    var sentence: String {
-        switch self {
-        case .notYet:
-            return PlanApprovalStatus.notYetWords
-        case .changed:
-            return PlanApprovalStatus.changedWords
-        case .approved(let date):
-            guard let date else { return "approved" }
-            return PlanApprovalStatus.approvedPrefix
-                + FormatterMemo.string(date, dateStyle: .medium, timeStyle: .short)
-        }
-    }
-
-    var ink: Color {
-        switch self {
-        case .notYet: return Theme.dim
-        case .approved: return Theme.phosphor
-        case .changed: return Theme.amber
-        }
-    }
-
-    var offersButton: Bool {
-        if case .approved = self { return false }
-        return true
-    }
-
-    var hint: String {
-        switch self {
-        case .notYet:
-            return "Records this wording of the plan as the one that may be started."
-        case .changed:
-            return "The plan was edited after it was approved. "
-                + "Approving records this wording as the one that may be started."
-        case .approved:
-            return ""
-        }
     }
 }
 
