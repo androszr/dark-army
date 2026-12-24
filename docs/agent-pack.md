@@ -234,8 +234,15 @@ after a confirmed press per project.
   (`simulator-own`), and `run` does
   not count a red run Apple's home screen crashed under, once per gate and
   dispatch (*The phone's simulator tests*).
-  Failing ids are read from pytest, XCTest, Jest/Vitest output or
-  `SHIP_FAIL_REGEX`. It lands 0755 like the other `.sh` files, is mirrored
+  Failing ids are read only from a red run, and only from a line where a
+  runner says a test failed (pytest, XCTest, Swift Testing, Xcode's `Failing
+  tests:` list, Node's spec and TAP output, Jest/Vitest, `SHIP_FAIL_REGEX`),
+  durations left out; a crash also names the test that was running. With no
+  test named the row holds the compile errors, else one careful error line,
+  else nothing, and an empty list never stops a run. That reader is a third
+  shared block, byte-equal in Dark Army's own helper and pinned by
+  `test_agent_pack_gate.py`; `test_gate_failing_names.py` runs both on real
+  red logs. It lands 0755 like the other `.sh` files, is mirrored
   under `.agents/skills/buildidea/`, and `settings.json` gains one owned allow row
   (`Bash(bash .claude/skills/buildidea/gate.sh:*)`). The generic implementer,
   verifier and `references/implement.md` route every gate, every ledger row
