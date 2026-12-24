@@ -17776,7 +17776,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         try:
             tracker = self.analytics()
             tracker.start()
-            tracker.track("daemon_started")
+            from dark_army_menubar import dev_build
+            tracker.track("daemon_started",
+                          {"security_scan": dev_build.security_scan()})
         except Exception:  # noqa: BLE001 - an instrument never blocks startup
             logger.warning("analytics not started", exc_info=True)
 
