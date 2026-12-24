@@ -1394,8 +1394,10 @@ with open(path, encoding="utf-8", errors="replace") as fh:
         if n >= 2 and not OWN.match(line):
             lines.append(line)
 
-PYTEST_FAILED = re.compile(r"^FAILED (\S+)")
-PYTEST_ERROR = re.compile(r"^ERROR (\S*(?:::|\.py)\S*)")
+# A parameter may hold spaces: `t.py::t[a b] - message` is read to its bracket.
+PYTEST_FAILED = re.compile(r"^FAILED (\S+?\[.*?\](?= - |\s*$)|\S+)")
+PYTEST_ERROR = re.compile(
+    r"^ERROR (\S*(?:::|\.py)\S*?\[.*?\](?= - |\s*$)|\S*(?:::|\.py)\S*)")
 CASE_RED = re.compile(r"Test [Cc]ase '(.+?)' (?:failed|errored)")
 CASE_STARTED = re.compile(r"Test [Cc]ase '(.+?)' started")
 CASE_ENDED = re.compile(r"Test [Cc]ase '(.+?)' (?:passed|failed|errored|skipped)")

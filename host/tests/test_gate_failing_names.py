@@ -308,3 +308,16 @@ def test_a_huge_line_is_cut_short(gate, helper):
     gate(helper, "swift", "/a.swift:1:2: error: " + "x" * 5000 + "\n")
     (ident,) = gate.rows()[0]["failing_ids"]
     assert len(ident) == 500 and ident.startswith("/a.swift:1:2: error: x")
+
+
+def test_a_pytest_parameter_with_spaces_is_named_whole(gate):
+    log = ("FAILED tests/t.py::t[a b] - assert [1] == [2]\n"
+           "FAILED tests/t.py::plain - KeyError: x[0]\n"
+           "ERROR tests/t.py::u[c d]\n"
+           "ERROR tests/broken.py - ImportError: no [x]\n")
+    assert gate(KIT_GATE, "test", log).returncode == 1
+    second = gate(KIT_GATE, "test", log.replace("[a b]", "[a c]"))
+    assert second.returncode == 1, second.stdout
+    rest = ["tests/t.py::plain", "tests/t.py::u[c d]", "tests/broken.py"]
+    assert [row["failing_ids"] for row in gate.rows()] == [
+        ["tests/t.py::t[a b]", *rest], ["tests/t.py::t[a c]", *rest]]
