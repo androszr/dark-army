@@ -78,30 +78,6 @@ enum AdhocSpawn {
     }
 }
 
-/// The press that opens the sheet: the top bar's "+", right after the usage
-/// rings (`BrandBar`), drawn like the bar's other icon buttons. Fixed size, so
-/// the rings give way and it never does.
-struct AdhocTerminalButton: View {
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            Image(systemName: "plus")
-                .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(Theme.phosphor)
-                .frame(width: SettingsButton.hit, height: SettingsButton.hit)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .quietHover()
-        .clickable()
-        .help("+ Terminal")
-        .accessibilityLabel("New terminal")
-        .reportsKeyboardFocus()
-        .fixedSize()
-    }
-}
-
 /// Pick a folder, pick an assistant, press Start.
 ///
 /// A sheet on the panel window (`DraftsSheet`'s pattern) rather than a

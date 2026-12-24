@@ -143,8 +143,7 @@ when its clock-free JSON changed. No menu-bar UI changes.
 
 ## The window
 
-A **Flags** button in the panel's top bar (`BrandBar.onFlags`, between the rail
-toggle and **?**) posts `.panelOpenFlags`; `AppDelegate` presents
+**Flags** in the toolbar's *More* and in the app menu (`WindowCommands`' `.flags`) posts `.panelOpenFlags`; `AppDelegate` presents
 `FlagsWindowController` (`KnowledgeWindowController`'s shape, ORed into
 `seenNow()`, force-closed on both hide paths, scaled, guarded in
 `KeyMonitor`). `FlagsView` lists every flag with the daemon's `summary`, edits

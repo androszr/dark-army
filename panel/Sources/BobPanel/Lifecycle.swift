@@ -187,6 +187,8 @@ enum PanelExit {
         TalkController.shared.closeWindows()
         TalkHotKey.shared.unregister()
         detachSheets()
+        // A press held for Undo is sent, not dropped with the process.
+        LookPresses.shared.flush()
         // `.common` rather than `.default`: the panel's own menus track outside
         // the default mode, and a fallback a popped menu can outlast is not a
         // fallback. (An open menu starves the main queue entirely; that is a
@@ -209,7 +211,9 @@ enum PanelExit {
         // The sender is nil; it is spelled out so this one polite request stays
         // greppably distinct from the four unguarded calls it replaced.
         let sender: Any? = nil
-        NSApp.terminate(sender)
+        // Now when nothing is on the wire; else once it has gone, inside the
+        // backstop above.
+        LastSends.settle { NSApp.terminate(sender) }
     }
 
     /// End every attached sheet, so the request above is not refused.

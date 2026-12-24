@@ -624,30 +624,27 @@ def test_the_sheet_hangs_from_the_scaffold_not_the_hideable_column():
     view = _panel_source("PanelView.swift")
     scaffold = _block(view, "private var scaffold: some View")
     assert ".sheet(isPresented: $adhocSheetShown)" in scaffold
-    hideable = _block(scaffold, "if !railHidden")
-    assert "adhocSheetShown" not in hideable
+    assert "adhocSheetShown" not in _panel_source("ChiefColumn.swift")
 
 
 def test_the_bar_is_given_the_press_only_when_one_may_be_offered():
     view = _panel_source("PanelView.swift")
-    scaffold = _block(view, "private var scaffold: some View")
-    call = scaffold[scaffold.index("BrandBar("):scaffold.index(".onChange(")]
-    assert "onNewTerminal: offersAdhocTerminal" in call
-    assert '"new_terminal_opened"' in call
-    assert '"place": "top_bar"' in call
+    bar = _block(view, "private func toolbar(needs: NeedsYou) -> some View")
+    assert "onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil" in bar
+    press = view[view.index("case .newTerminal:"):view.index("case .closeWindow:")]
+    assert "guard offersAdhocTerminal else { return }" in press
+    assert '"new_terminal_opened"' in press
+    assert '"place": "top_bar"' in press
 
 
 def test_the_bar_puts_it_right_after_the_rings():
-    bar = _block(_panel_source("SettingsSection.swift"), "struct BrandBar: View")
-    rings = bar.index("UsageTopBarRings(client: client)")
-    plus = bar.index("AdhocTerminalButton(open: onNewTerminal)")
-    assert rings < plus < bar.index("RebuildButton(client: client)")
+    bar = _panel_source("LookToolbar.swift")
+    assert bar.index("ForEach(rings)") < bar.index("if let newTerminal {")
 
 
 def test_the_button_says_plus_terminal_on_hover():
-    button = _block(_panel_source("AdhocTerminal.swift"),
-                    "struct AdhocTerminalButton: View")
-    assert '.help("+ Terminal")' in button
-    assert '.accessibilityLabel("New terminal")' in button
-    assert 'Image(systemName: "plus")' in button
+    bar = _panel_source("LookToolbar.swift")
+    button = bar[bar.index("if let newTerminal {"):]
+    button = button[:button.index('.help("+ Terminal")') + 30]
+    assert 'round("+", label: LookWords.newTerminal, action: newTerminal)' in button
     assert ".disabled" not in button

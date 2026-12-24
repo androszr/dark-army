@@ -84,40 +84,6 @@ struct FleetSignal: View {
     }
 }
 
-struct Tally: View {
-    let label: String
-    let value: Int
-    let tint: Color
-    var footnote: Int = 0
-    /// A muted word beside the label (`1 snoozed`), `""` for none.
-    var note: String = ""
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Text("\(value)")
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                .foregroundStyle(value == 0 ? AnyShapeStyle(Theme.subtle) : AnyShapeStyle(tint))
-            if footnote > 0 {
-                Text("+\(footnote)")
-                    .font(.system(size: 9, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Theme.subtle)
-                    .baselineOffset(5)
-            }
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(Theme.muted)
-            if !note.isEmpty {
-                Text("\u{00B7} \(note)")
-                    .font(.caption)
-                    .foregroundStyle(Theme.subtle)
-            }
-        }
-        // A tally is one unit: in a narrow column "16 working" broke into
-        // "1" over "6" and "wor-king" (21 Dec 2026). Its ideal size, always.
-        .lineLimit(1)
-        .fixedSize()
-    }
-}
 
 struct SectionHeader: View {
     let title: String
