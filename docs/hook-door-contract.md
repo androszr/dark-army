@@ -158,8 +158,9 @@ paragraph as `3171734ffe6d`).
 > list (no folder is ever listed, a leading dot must be typed and letter case
 > is ignored), behind `cd` / `pushd` (a subshell's ends at `)`), `sh -c`,
 > `eval`, `gate.sh … --`, `$(…)`, backticks, brace lists and the usual
-> prefixes, `timeout` included; an inline `python` / `node` / `awk` program
-> spelling one; and a recursive search that would read a key folder:
+> prefixes, `timeout` included, and a `sh -c` handed to `xargs` or
+> `find -exec`; an inline `python` / `node` / `awk` program (a versioned
+> `python3.11` too) spelling one; and a recursive search that would read a key folder:
 > `git grep --no-index` (or `--no-exclude-standard`); `rg` where the folder's
 > ignore file does not hold it back (`-u`, `--no-ignore`, `--no-ignore-vcs`,
 > a `.gitignore` that is not exactly `*`, or no `.git` at or above it) and,
@@ -169,7 +170,7 @@ paragraph as `3171734ffe6d`).
 > `Bash`, a Codex call told by its `turn_id`, `--no-ignore-files`, or a
 > `.gitignore` that is not exactly `*`). A search passes when `--exclude-dir`
 > (or an exclusion glob or pathspec) names the folder, or its `--include` /
-> `-g` globs cannot match `key`. The Codex rule follows its published hook
+> `-g` globs cannot match `key`, or `grep --exclude` names `key`. The Codex rule follows its published hook
 > fields and has not been tried live.
 > **Allowed:** commands that only name a file (`ls`, `stat`, `test`,
 > `rm`, `chmod`, `git status` and the like), a search pattern that spells a
