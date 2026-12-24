@@ -145,6 +145,13 @@ Ranked by how often they bite:
 11. **Board and dispatch.** A start verb skipping `dispatch.guard` under
     `_dispatch_lock`, the daemon moving a card to Done, `revision` stepped
     by a non-person write, a worktree removed with uncommitted work.
+12. **A press that does nothing**, or a control missing on some rows or on one
+    of the two apps (Mac panel, phone).
+13. **A new thread, subprocess or shell-out.** Work under a lock that grows with
+    the data, a missing timeout, a limit shorter than the work, parsing output
+    we do not own.
+14. **The workflow's own tools.** A gate or CI step that passes on nothing, an
+    event sent through a wrapper the analytics checker cannot see.
 
 ## Output
 

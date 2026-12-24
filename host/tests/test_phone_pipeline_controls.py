@@ -14,6 +14,7 @@ import pytest
 
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon.api_server import ApiServer
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -268,9 +269,12 @@ def test_the_card_screen_waits_on_cards_only_where_the_mac_says_so():
     assert 'case dependenciesSupported = "dependencies_supported"' in models
     assert "dependenciesSupported = c.value(.dependenciesSupported, false)" in models
     assert 'blockedBy = c.value(.blockedBy, "")' in models
-    card = _read(PHONE / "CardDetailView.swift")
-    assert card.count('"blocked_by":') == 1, "one writer on the card screen"
-    writer = card[card.index("private func setDependencies("):]
+    card = card_screen.source()
+    # The list's own remove, and the Edit page's save: both guarded.
+    assert card.count('"blocked_by":') == 1
+    assert 'fields["blocked_by"] = links.joined(separator: "\\n")' in card
+    assert 'fields["expected_revision"] = String(expecting ?? shownRevision)' in card
+    writer = card[card.index("func setDependencies("):]
     writer = writer[:writer.index("\n    }\n")]
     assert '"expected_revision": String(live.revision)' in writer
     assert "PhoneActions.boardUpdate" in writer

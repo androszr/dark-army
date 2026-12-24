@@ -312,6 +312,22 @@ def test_saved_selection_and_spawn_ignore_a_new_preferred_copy(panel_layout, mon
         panel.executable_path = str(panel_layout.nested)
 
 
+def test_the_panel_is_started_without_dark_armys_python_settings(
+        panel_layout, monkeypatch):
+    """The panel opens editors and files, which inherit its environment."""
+    _panel_file(panel_layout.bare)
+    monkeypatch.setenv("PYTHONHOME", "/bundle/Contents/Resources")
+    monkeypatch.setenv("BOB_PANEL_TRACE", "1")
+    captured = {}
+    proc = SimpleNamespace(pid=42, poll=lambda: None)
+    monkeypatch.setattr(panel_process.subprocess, "Popen",
+                        lambda argv, **kw: captured.update(kw) or proc)
+    monkeypatch.setattr(panel_process.threading.Thread, "start", lambda self: None)
+    assert PanelProcess()._spawn()
+    assert "PYTHONHOME" not in captured["env"]
+    assert captured["env"]["BOB_PANEL_TRACE"] == "1"
+
+
 def test_unavailable_selection_stays_unavailable(panel_layout):
     panel = PanelProcess()
     assert panel.executable_path is None

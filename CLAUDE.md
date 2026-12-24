@@ -83,7 +83,9 @@ wait ran out and nothing ran, so run it again. Exit 76: the queue ended a
 stuck run, neither pass nor failure; run it once more. A card folder without
 `host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
 `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
-Phone tests, for an `ios/` change only: `docs/machine-load.md`.
+Phone tests and look pictures, for an `ios/` change only, run through the same
+queue and need no approval: the person settled that on 23 Dec 2026. Commands:
+`docs/machine-load.md`; a direct `xcodebuild test` is turned away.
 
 `--allow-untagged` bypasses the version gate only; panel
 freshness stays strict, and `--dev` / `--install` are never a gate. Cast art

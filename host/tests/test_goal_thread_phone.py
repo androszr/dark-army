@@ -315,10 +315,9 @@ def test_the_phone_draws_the_face_and_the_name():
     text = squashed(read(PHONE_DETAIL))
     assert "GoalThreadRule.isPost(" in text
     assert "GoalThreadRule.name(" in text
-    assert "PixelMark(character: Cast.character(forNickname:" in text
+    assert "LookFace(slug: Cast.character(forNickname:" in text
     assert "onChange(of: card.threadCount)" in text
-    has = block(read(PHONE_DETAIL), "func hasContent(")
-    assert "!goalPosts.isEmpty" in squashed(has)
+    assert "if !goalPosts.isEmpty { goalThreadBlock }" in text
 
 
 def test_the_panel_draws_through_the_rule():

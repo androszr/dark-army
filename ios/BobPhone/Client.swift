@@ -1651,11 +1651,8 @@ final class PhoneClient: ObservableObject {
         }
         PhoneAnalytics.shared.notePress()
         let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
-        // Same subject, same verb, **same payload**: a double-tap. A
-        // different press on the same subject queues behind the first.
-        if ReceiptLedger.duplicate(action: action, scope: scopeKey,
-                                   fields: fields, in: receipts.receipts) {
-            return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
+        if let refused = refusedAsTwice(action: action, scope: scopeKey, fields: fields) {
+            return refused
         }
         // Read before Face ID: a check-in may land while its sheet is up.
         let atTap = snapshot
@@ -1669,6 +1666,15 @@ final class PhoneClient: ObservableObject {
               pairing: record.token, authorised: knowsItIsAway)
         kickSender()
         return PhoneActionResult(ok: true, detail: "")
+    }
+
+    /// Same subject, same verb, **same payload**: a double-tap. A different
+    /// press on the same subject queues behind the first.
+    private func refusedAsTwice(action: String, scope: String,
+                                fields: [String: String]) -> PhoneActionResult? {
+        guard ReceiptLedger.duplicate(action: action, scope: scope,
+                                      fields: fields, in: receipts.receipts) else { return nil }
+        return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
     }
 
     /// Writes the queued record, with the effect it will be judged by.
@@ -1719,6 +1725,7 @@ final class PhoneClient: ObservableObject {
     /// made under is still in force. It keeps every guard of `enqueue` and
     /// never prompts: away with no pass, the record is closed "not sent" on
     /// `faceNeededLine`, whose Retry asks for Face ID.
+    @discardableResult
     func enqueueHeld(action: String, fields: [String: String],
                      scope: String) -> PhoneActionResult {
         guard let record else {
@@ -1726,9 +1733,8 @@ final class PhoneClient: ObservableObject {
         }
         PhoneAnalytics.shared.notePress()
         let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
-        if ReceiptLedger.duplicate(action: action, scope: scopeKey,
-                                   fields: fields, in: receipts.receipts) {
-            return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
+        if let refused = refusedAsTwice(action: action, scope: scopeKey, fields: fields) {
+            return refused
         }
         let away = knowsItIsAway
         let pass = !away || RemoteAuth.shared.hasPass
@@ -3939,6 +3945,11 @@ final class PhoneClient: ObservableObject {
                 // one rule, `ReceiptLedger.staleStop`.
                 if let why = ReceiptLedger.staleStop(for: receipt,
                                                      now: Date().timeIntervalSince1970) {
+                    receipts.gaveUp(receipt.id, why: why)
+                    continue
+                }
+                if let why = ReceiptLedger.approvalStop(for: receipt,
+                                                        in: receipts.receipts) {
                     receipts.gaveUp(receipt.id, why: why)
                     continue
                 }
