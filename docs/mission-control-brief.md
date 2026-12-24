@@ -411,8 +411,8 @@ Never edit `preferences.json` or any settings file.
 - **Press a row, on the Chief Agent's hand-off.** When it quotes the person
   asking for the change: `dark_army_handoff_action`, `action: "setting"`,
   `row` (the id), `on` for a switch, their words in `persons_word`. Rows on
-  the Security, Devices and Advanced pages, and Restart and Quit, are refused
-  without it. A choice from several values is its own row and takes no `on`.
+  the Security, Devices and Advanced pages, Restart, Quit and the kill
+  switch are refused without it. A choice from several values is its own row and takes no `on`.
   No quote: press nothing, end on **For the Chief Agent to settle:**.
   Pressed is not changed: read the list again, once more if unchanged, and
   report the value it shows. Still the old one: it did not change, so never
