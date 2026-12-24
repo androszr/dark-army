@@ -105,6 +105,9 @@ KINDS = (
     "card_cleanup_filed",
     "card_cleanup_skipped",
     "card_cleanup_failed",
+    # A review's words for the merge commit had private text or an issue
+    # reference replaced (`merges.public_text`): a count and a kind only.
+    "merge_body_scrubbed",
     # A step Dark Army was in the middle of when it was restarted and will
     # not repeat (`docs/action-journal.md`). Words only.
     "action_interrupted",
@@ -529,6 +532,9 @@ def sentence(kind: str, **fields) -> str:
     if kind == "card_cleanup_failed":
         return (f"Dark Army could not file the cleanup card after "
                 f"{title or 'a card'} was merged{_in(project)}")
+    if kind == "merge_body_scrubbed":
+        return (f"Dark Army cleaned private text out of the review of "
+                f"{title or 'a card'}{_in(project)}")
     if kind == "card_review_verdict":
         verdict = str(merged.get("verdict") or "").upper()
         word = {"SHIP": "ship it", "STOP": "stop"}.get(verdict, "no verdict")
