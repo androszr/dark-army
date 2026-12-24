@@ -656,6 +656,35 @@ final class OfflineCacheTests: XCTestCase {
                        "start")
     }
 
+    /// Approve and start: a refused approval stops the Start written down
+    /// with it, and no other.
+    func testARefusedApprovalStopsOnlyTheStartThatCameWithIt() {
+        func press(_ action: String, scope: String = "a", state: Receipt.State = .queued,
+                   at: Double, error: String = "") -> Receipt {
+            var one = queued(action, scope: scope, state: state, at: at, error: error)
+            one.action = action
+            return one
+        }
+        let refused = press(PhoneActions.boardApprovePlan, state: .stuck, at: 10,
+                            error: "the plan has changed")
+        let together = press(PhoneActions.boardDispatch, at: 10.01)
+        let why = ReceiptLedger.approvalStop(for: together, in: [refused, together])
+        XCTAssertEqual(why?.hasSuffix("the plan has changed"), true)
+        // Read on the screen already: still not approved.
+        var read = refused
+        read.state = .refused
+        XCTAssertNotNil(ReceiptLedger.approvalStop(for: together, in: [read, together]))
+        var taken = refused
+        taken.state = .accepted
+        XCTAssertNil(ReceiptLedger.approvalStop(for: together, in: [taken, together]))
+        XCTAssertNil(ReceiptLedger.approvalStop(
+            for: press(PhoneActions.boardDispatch, at: 20), in: [refused]))
+        XCTAssertNil(ReceiptLedger.approvalStop(
+            for: press(PhoneActions.boardDispatch, scope: "b", at: 10.01), in: [refused]))
+        XCTAssertNil(ReceiptLedger.approvalStop(
+            for: press(PhoneActions.boardMerge, at: 10.01), in: [refused]))
+    }
+
     /// A transmit in flight is skipped, and it holds its scope.
     func testASendingPressHoldsItsScope() {
         let out = queued("out", scope: "a", state: .sending, at: 10)
