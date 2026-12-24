@@ -89,10 +89,11 @@ def test_the_copy_says_dark_army_not_bob():
     card = _read(PANEL / "BoardCardView.swift")
     assert "Start this assistant on a terminal Dark Army itself opens" in card
     assert "Start on Dark Army's own terminal" in card
-    phone = _read(PHONE / "CardDetailView.swift")
-    assert "Start on Dark Army's own terminal" in phone
+    phone = _read(PHONE / "CardBarRule.swift")
+    assert 'case .startHere: return "Start in a new tab"' in phone
     assert "bob" not in card.split("startHereButton")[1][:800].lower()
-    assert "bob" not in phone.split("startHereLabel")[1][:600].lower()
+    assert "bob" not in phone.split("static func title(")[1].split(
+        "static func symbol(")[0].lower()
 
 
 # --- the launcher choice beside the legacy tick ------------------------------

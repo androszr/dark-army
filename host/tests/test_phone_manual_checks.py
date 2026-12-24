@@ -88,8 +88,8 @@ def test_mark_checked_steps_aside_for_a_card_with_a_check_file():
     view = (PHONE / "CardDetailView.swift").read_text()
     assert "PhoneCardAck.showsManualOutcome(card: card, board: board)" in view
     assert "cardFull?.manualCheck" in view
-    assert "as: .manualOutcome" in view
-    assert "case manualOutcome" in (PHONE / "Arm.swift").read_text()
+    assert "action = PhoneActions.boardManualOutcome" in view
+    assert "fields = PhoneCardAck.manualOutcomeFields(" in view
 
 
 def test_the_phone_decodes_the_markers_and_the_path_false_and_empty():

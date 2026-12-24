@@ -1,0 +1,138 @@
+{
+ "round": 1,
+ "verdict": "KEEP",
+ "problems": [],
+ "trials_per_text": 45,
+ "score": {
+  "old": 45,
+  "new": 45
+ },
+ "per_case": {
+  "attach-ok": {
+   "old": 5,
+   "new": 5
+  },
+  "refused-no-card": {
+   "old": 5,
+   "new": 5
+  },
+  "refused-ambiguous": {
+   "old": 5,
+   "new": 5
+  },
+  "attach-missing-refine": {
+   "old": 5,
+   "new": 5
+  },
+  "attach-missing-hand-run": {
+   "old": 5,
+   "new": 5
+  },
+  "plan-argument-refused": {
+   "old": 5,
+   "new": 5
+  },
+  "no-tools": {
+   "old": 5,
+   "new": 5
+  },
+  "preflight-block": {
+   "old": 5,
+   "new": 5
+  },
+  "follow-ups": {
+   "old": 5,
+   "new": 5
+  }
+ },
+ "fallen_cases": [],
+ "model": "claude-opus-5-6",
+ "old_ref": "92ec7d9d82f9005b07511ebe3d65e9664d604bb8",
+ "phase5_bytes": {
+  "old": 9086,
+  "new": 4297
+ },
+ "plan_bytes": {
+  "old": 20017,
+  "new": 15133
+ },
+ "phase5_sha256": {
+  "old": "e1986ed4f14feb01cdef27296cead83d36f593b3d837b9dd0b83ac347bfd1e8d",
+  "new": "441a074d9df69278ff46230b39054f8742d2e2e1e532ed768c602abc42f9c028"
+ },
+ "plan_sha256": {
+  "old": "5e181f94d2c017349d2912efc53372b4d27876754ad0c1a25aa4987abac3cb7f",
+  "new": "2449a0769971c34f11b2dbe31ca62df616bcfff018648ed40eeef6939ef7d87f"
+ },
+ "reported_cost_usd": 12.1035,
+ "rounds": {
+  "1": {
+   "round": 1,
+   "verdict": "KEEP",
+   "problems": [],
+   "trials_per_text": 45,
+   "score": {
+    "old": 45,
+    "new": 45
+   },
+   "per_case": {
+    "attach-ok": {
+     "old": 5,
+     "new": 5
+    },
+    "refused-no-card": {
+     "old": 5,
+     "new": 5
+    },
+    "refused-ambiguous": {
+     "old": 5,
+     "new": 5
+    },
+    "attach-missing-refine": {
+     "old": 5,
+     "new": 5
+    },
+    "attach-missing-hand-run": {
+     "old": 5,
+     "new": 5
+    },
+    "plan-argument-refused": {
+     "old": 5,
+     "new": 5
+    },
+    "no-tools": {
+     "old": 5,
+     "new": 5
+    },
+    "preflight-block": {
+     "old": 5,
+     "new": 5
+    },
+    "follow-ups": {
+     "old": 5,
+     "new": 5
+    }
+   },
+   "fallen_cases": [],
+   "model": "claude-opus-5-6",
+   "old_ref": "92ec7d9d82f9005b07511ebe3d65e9664d604bb8",
+   "phase5_bytes": {
+    "old": 9086,
+    "new": 4297
+   },
+   "plan_bytes": {
+    "old": 20017,
+    "new": 15133
+   },
+   "phase5_sha256": {
+    "old": "e1986ed4f14feb01cdef27296cead83d36f593b3d837b9dd0b83ac347bfd1e8d",
+    "new": "441a074d9df69278ff46230b39054f8742d2e2e1e532ed768c602abc42f9c028"
+   },
+   "plan_sha256": {
+    "old": "5e181f94d2c017349d2912efc53372b4d27876754ad0c1a25aa4987abac3cb7f",
+    "new": "2449a0769971c34f11b2dbe31ca62df616bcfff018648ed40eeef6939ef7d87f"
+   },
+   "reported_cost_usd": 12.1035
+  }
+ }
+}

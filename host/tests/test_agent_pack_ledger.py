@@ -160,3 +160,26 @@ def test_settings_deny_owned_defaults_to_none_and_round_trips(tmp_path, ledger_p
     assert pack_ledger.entry(str(tmp_path / "old"))["settings_deny_owned"] == [
         "Read(**/.dark-army/key)"]
     assert "settings_deny_owned" not in pack_ledger.published()[0]
+
+
+def test_the_digest_stamp_and_kept_list_default_and_survive(tmp_path, ledger_path):
+    """A row an older build wrote has neither; a finished pass sets the stamp
+    to the very time it wrote, and an older writer moving the time alone
+    leaves both in place."""
+    root = str(tmp_path / "old")
+    ledger_path.write_text(
+        json.dumps({"version": 1, "projects": [
+            {"root": root, "profile": "web", "prefix": "xx"}]}),
+        encoding="utf-8")
+    row = pack_ledger.entry(root)
+    assert float(row.get("digests_sync_at") or 0.0) == 0.0
+    assert (row.get("pack_behind") or []) == []
+    row = pack_ledger.update(root, pack_behind=["a.py"], stamp_digests=True)
+    assert row["digests_sync_at"] == row["last_sync_at"] > 0
+    stamp = row["digests_sync_at"]
+    row = pack_ledger.update(root, last_sync_at=stamp + 5, last_result="ok")
+    assert row["digests_sync_at"] == stamp
+    assert row["pack_behind"] == ["a.py"]
+    row = pack_ledger.remember(str(tmp_path / "new"), profile="web",
+                               prefix="xx", project="new")
+    assert row["digests_sync_at"] == 0.0 and row["pack_behind"] == []

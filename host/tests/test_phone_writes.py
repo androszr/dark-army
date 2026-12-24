@@ -194,20 +194,19 @@ def test_action_url_is_built_with_host_address_check():
 
 
 def test_menu_in_progress_never_sends_skip_from_pending():
-    """Launcher-off Menu tap is not the confirm. skip_plan_gate rides
-    only pressStart after confirm(.start).
-
-    Matched on the argument rather than the whole call: the helper also
-    carries which control to relabel (`as:`), and that is not what this
-    pin is about."""
+    """The menu's column move is not the confirm: it never carries
+    `skip_plan_gate`, which rides only the answered question."""
     card = _read(PHONE / "CardDetailView.swift")
-    assert "updateInProgress(skipPlanGate: pendingSkip" not in card
-    assert "updateInProgress(skipPlanGate: false" in card
-    assert "updateInProgress(skipPlanGate: true" in card
-    arm = _read(PHONE / "Arm.swift")
-    assert "onDisarm" in arm
-    assert "pendingSkip = false" in card
-    assert "pendingPlainMove = false" in card
+    move = card.split("func move(to column: String) {", 1)[1].split("\n    }\n", 1)[0]
+    assert "updateInProgress(skipPlanGate: false" in move
+    assert "skipPlanGate: true" not in move
+    assert card.count("updateInProgress(skipPlanGate: true") == 1
+    assert card.count("dispatchStart(skipPlanGate: true") == 1
+    asked = card.split("private func performStart(", 1)[1].split("\n    }\n", 1)[0]
+    assert "updateInProgress(skipPlanGate: true" in asked
+    assert "dispatchStart(skipPlanGate: true" in asked
+    question = card.split("private func question(for verb", 1)[1].split("\n    }\n", 1)[0]
+    assert card.count("performStart(") == question.count("performStart(") + 1
 
 
 def test_phone_codex_hide_and_note_decode_tolerantly():

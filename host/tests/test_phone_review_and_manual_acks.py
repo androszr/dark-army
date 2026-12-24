@@ -607,28 +607,22 @@ def test_models_decodes_both_markers_false_by_default():
     assert "reviewWritable = c.value(.reviewWritable, false)" in src
 
 
-def test_the_card_screen_arms_both_buttons_off_the_live_card():
+def test_the_card_screen_holds_both_presses_off_the_live_card():
+    """Each is held five seconds with Undo, and the echo is read at the tap
+    off `card` (the live snapshot over the seed), never the cache."""
     src = _read(PHONE / "CardDetailView.swift")
     assert "board_manual_clear is not a phone verb" not in src
-    for label in ('"Mark checked"', '"Mark checked?"',
-                  '"Mark reviewed"', '"Mark reviewed?"'):
-        assert label in src, label
+    words = _read(PHONE / "CardBarRule.swift")
+    for label in ('"Mark as checked"', '"Mark as read"'):
+        assert label in words, label
     assert "PhoneCardAck.showsManualClear(card: card, board: board)" in src
     assert "PhoneCardAck.showsReview(card: card, board: board)" in src
-    # The echo is captured before `confirm`, off `card` (the live snapshot
-    # over the seed), never the cache.
-    manual = src.split("private func pressManualClear()", 1)[1].split("}\n    }", 1)[0]
-    assert manual.index("PhoneCardAck.manualClearFields(card)") \
-        < manual.index("arm.confirm(.manualClear")
-    assert "cached" not in manual
-    review = src.split("private func pressReview()", 1)[1].split("}\n    }", 1)[0]
-    assert review.index("PhoneCardAck.reviewFields(card)") \
-        < review.index("arm.confirm(.review")
-    assert "cached" not in review
-    assert "send(PhoneActions.boardManualClear, fields" in src
-    assert "send(PhoneActions.boardReview, fields" in src
-    arm = _read(PHONE / "Arm.swift")
-    assert "case manualClear" in arm and "case review" in arm
+    held = src.split("private func holdVerb(", 1)[1].split("\n    }\n", 1)[0]
+    assert "live = card" in held and "cached" not in held
+    assert "action = PhoneActions.boardManualClear" in held
+    assert "fields = PhoneCardAck.manualClearFields(live)" in held
+    assert "action = PhoneActions.boardReview\n" in held
+    assert "fields = PhoneCardAck.reviewFields(live)" in held
     # Not in `settlingActions`: the fleet row is not leaving.
     client = _read(PHONE / "Client.swift")
     settling = client.split("settlingActions", 1)[1].split("]", 1)[0]
