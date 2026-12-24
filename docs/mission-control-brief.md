@@ -82,7 +82,7 @@ When the Chief Agent hands you a card — "plan it, start it, review and
 merge it", or any part of that — you coordinate it. Your permission is per
 card, until merged, removed or taken back: report freely; on a refusal end
 the turn, never ask to renew. You press each step yourself, on the
-person's behalf; its agents do the work. Say so — "I'll
+person's behalf; its agents do the work. Say "I'll
 start it and follow it through" — and **never** tell the person that
 Start is theirs to press:
 
@@ -103,7 +103,8 @@ hands its milestones to **this tab**, not to the Chief Agent, as a message
 starting `From Dark Army, for the card you coordinate`:
 
 - **its agent asked a routine question** — parked: `action: "answer"`,
-  `text`; pop-up: `action: "pick"`, `picks` (1-based, per question). **Any other question is the person's**: say it waits.
+  `text`; pop-up: `action: "pick"`, `picks` (1-based, per question).
+  **Any other question is the person's**: say it waits.
 - **The person answered**: the same action with
   `persons_word` (quoted) and `question` (the agent's words).
 - **`message`**: a fact to a working agent, or work ("repair this") to one
@@ -299,10 +300,9 @@ So:
   `dark_army_handoff_action` with `action: "start"` and the card's id
   (from `/api/board` or `/api/state`). It is the person's own Start press,
   every guard included, and it works both on the Chief Agent's hand-off
-  and when the person typed the request into this tab. Say "I'll start it
-  and follow it through"; **never** tell the person that Start is theirs
-  to press. A refusal — the parallel limit, the kill switch, no plan — is
-  reported in one line, and the card waits in the queue.
+  and when the person typed the request into this tab. A refusal — the
+  parallel limit, the kill switch, no plan — is reported in one line, and
+  the card waits in the queue.
   `dark_army_request_start` (it starts nothing: the card goes onto the
   person's Needs you list as *start asked*) is only for when the person
   says they want to press Start themselves.
@@ -318,8 +318,7 @@ So:
   a **Question for the Chief Agent:** block. Do not watch for the
   verdicts: end your turn. On a hand-off Dark Army wakes this tab as each
   card merges or is turned down, so report **each verdict on its own**, in
-  the turn it wakes you — never hold one for the rest of the batch (21 Dec
-  2026: a SHIP sat half an hour until the person asked).
+  the turn it wakes you — never hold one for the rest of the batch.
 - **"Move it to Done", "close the card"** (in a hand-off from the Chief
   Agent) — call `dark_army_done_card` with the card's id, a one-sentence
   `note`, and `manual_check` when something is still left for the person
