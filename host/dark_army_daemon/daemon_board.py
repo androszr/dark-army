@@ -9042,6 +9042,9 @@ class BoardVerbsMixin:
                 canonical, argv, name, stamp=origin.stamp("adhoc"))
             if not spawned:
                 return False, spawn_detail
+            if in_terminal_app:
+                self.analytics().track("terminal_window_opened",
+                                       {"kind": "adhoc", "receipt": bool(pid)})
 
             now = time.time()
             self._adhoc_attempt = now
@@ -23807,6 +23810,8 @@ class BoardVerbsMixin:
             if not ok:
                 stamps.pop(account["id"], None)
                 return False, detail
+            self.analytics().track("terminal_window_opened",
+                                   {"kind": "sign_in", "receipt": bool(pid)})
             # A Terminal window has no pty handle; the receipt pid, when
             # there is one, lets the sweep release the entry the moment a
             # session reports it — the bind window otherwise.
