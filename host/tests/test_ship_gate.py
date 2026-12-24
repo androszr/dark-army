@@ -2995,6 +2995,17 @@ def test_the_lane_reads_a_hunk_line_that_looks_like_a_header(run):
     assert "UserDefaults" in words and "stop_session" in words, out
 
 
+def test_the_ledger_row_is_written_under_a_comma_decimal_locale(run):
+    """A Mac set to Polish prints `0,1`; the row was lost, and with it every
+    attempt, free run and stop. Where the locale is missing, C is used and the
+    case holds trivially."""
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "lint", "1", "--", "true",
+                 extra_env={"LC_ALL": "pl_PL.UTF-8"})
+    assert done.returncode == 0 and "Traceback" not in done.stderr, done.stderr
+    assert [row["gate"] for row in _ledger(scratch)] == ["lint"]
+
+
 # --- the fourth answer: FLAKY ---------------------------------------------
 
 _TEST_A = "tests/test_thing.py::test_a"
@@ -3125,13 +3136,18 @@ def test_flaky_checks_of_one_classify_share_one_time_budget(run, tmp_path):
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "two")
     (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
-    script = _with_tool(tmp_path, "import time\ntime.sleep(2)\n" + _SAYS_FLAKY)
-    text = script.read_text(encoding="utf-8")
-    assert text.count("FLAKY_BUDGET_S=300\n") == 1
-    script.write_text(text.replace("FLAKY_BUDGET_S=300\n", "FLAKY_BUDGET_S=1\n"),
-                      encoding="utf-8")
+    script = _with_tool(tmp_path, _SAYS_FLAKY)
+    # A stand-in clock: the first check takes 301 s of the 300, on any Mac.
+    clock = tmp_path / "bin" / "date"
+    clock.parent.mkdir()
+    clock.write_text(
+        "#!/bin/sh\n[ \"$1\" = +%s ] || exec /bin/date \"$@\"\n"
+        f"if [ -e '{tmp_path / 'asked.txt'}' ]; then echo 1301; else echo 1000; fi\n",
+        encoding="utf-8")
+    clock.chmod(0o755)
     ids = [f"tests/test_two.py::test_n[{n}]" for n in range(2)]
-    done = _gate(repo, scratch, "classify", *ids, script=script)
+    done = _gate(repo, scratch, "classify", *ids, script=script,
+                 extra_env={"PATH": f"{clock.parent}{os.pathsep}{os.environ['PATH']}"})
     first, second = done.stdout.splitlines()[:2]
     assert first.startswith(f"FLAKY {ids[0]} "), done.stdout
     assert second.startswith(f"YOURS {ids[1]} (green at baseline) — ") and "time" in second

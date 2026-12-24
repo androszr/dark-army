@@ -80,7 +80,9 @@ def _stop_time(monkeypatch):
 
 
 def test_the_stop_time_is_taken_for_each_test():
-    assert 115 <= time.time() - STOPPED_AT <= 125
+    # Under the 900 s staleness rule with room for a stalled Mac; an unset stamp
+    # is decades old.
+    assert 119 <= time.time() - STOPPED_AT <= 600
 
 
 # ── subagent_watch: reading one child's transcript ──────────────────────────
