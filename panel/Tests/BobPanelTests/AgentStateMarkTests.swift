@@ -13,10 +13,20 @@ final class AgentStateMarkTests: XCTestCase {
         }
     }
 
+    func testOnlyAWaitingFailureWearsTheFailedMark() {
+        XCTAssertEqual(AgentStateMark(bucket: "waiting", waitingReason: "failure"), .failed)
+        for reason in ["question", "turn", "", "nonsense"] {
+            XCTAssertEqual(AgentStateMark(bucket: "waiting", waitingReason: reason), .waiting, reason)
+        }
+        XCTAssertEqual(AgentStateMark(bucket: "running", waitingReason: "failure"), .working)
+        XCTAssertEqual(AgentStateMark(bucket: "sleeping", waitingReason: "failure"), .idle)
+        XCTAssertNil(AgentStateMark(bucket: "finished", waitingReason: "failure"))
+    }
+
     func testGlyphsAndWordsAreTheOneTable() {
-        XCTAssertEqual(AgentStateMark.allCases.map(\.glyph), ["!", "▸", "◦"])
-        XCTAssertEqual(AgentStateMark.allCases.map(\.word), ["needs you", "working", "idle"])
-        XCTAssertEqual(Set(AgentStateMark.allCases.map(\.glyph)).count, 3)
+        XCTAssertEqual(AgentStateMark.allCases.map(\.glyph), ["!", "▸", "◦", "✗"])
+        XCTAssertEqual(AgentStateMark.allCases.map(\.word), ["needs you", "working", "idle", "failed"])
+        XCTAssertEqual(Set(AgentStateMark.allCases.map(\.glyph)).count, 4)
         XCTAssertEqual(AgentStateMark.waiting.labelled("NEEDS YOU"), "! NEEDS YOU")
     }
 

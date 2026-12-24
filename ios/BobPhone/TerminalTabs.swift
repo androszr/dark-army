@@ -49,6 +49,12 @@ enum TerminalTabs {
         }
     }
 
+    /// The mark a tab draws: the bucket's, or the one the daemon's waiting
+    /// reason asks for. `State` stays three cases; the phone switches on it.
+    static func mark(bucket: String, waitingReason: String) -> AgentStateMark {
+        AgentStateMark(bucket: bucket, waitingReason: waitingReason) ?? State(bucket: bucket).mark
+    }
+
     /// One hosted terminal.
     struct Entry: Equatable, Identifiable {
         var id: String { sessionId }
@@ -59,6 +65,8 @@ enum TerminalTabs {
         let title: String
         let nickname: String
         let state: State
+        /// What the tab draws and says; `state` still sorts and colours it.
+        let mark: AgentStateMark
         let startedAt: Double
         /// The row's origin stamp (`mission` on a Lead Agents tab), so
         /// `entries` can tell a Lead tab from project work.
@@ -66,7 +74,7 @@ enum TerminalTabs {
 
         init(sessionId: String, project: String, cardTitle: String,
              nickname: String, bucket: String, startedAt: Double?,
-             originBy: String = "") {
+             originBy: String = "", waitingReason: String = "") {
             self.originBy = originBy
             self.sessionId = sessionId
             self.project = project
@@ -74,6 +82,7 @@ enum TerminalTabs {
             self.title = card.isEmpty ? (nickname.isEmpty ? "session" : nickname) : card
             self.nickname = nickname
             self.state = State(bucket: bucket)
+            self.mark = TerminalTabs.mark(bucket: bucket, waitingReason: waitingReason)
             self.startedAt = startedAt ?? 0
         }
     }
@@ -168,7 +177,7 @@ enum TerminalTabs {
         if !entry.nickname.isEmpty, entry.nickname != entry.title {
             words += ", \(entry.nickname)"
         }
-        words += ", \(entry.state.word)"
+        words += ", \(entry.mark.word)"
         if selected { words += ", showing" }
         return words
     }

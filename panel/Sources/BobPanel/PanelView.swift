@@ -1645,7 +1645,8 @@ struct PanelView: View {
                                    nickname: row.agent.nickname,
                                    bucket: row.category.rawValue,
                                    startedAt: row.agent.startedAt,
-                                   originBy: row.agent.originBy)
+                                   originBy: row.agent.originBy,
+                                   waitingReason: row.agent.waitingReason)
             },
             mission: snapshot.mission.sessionId,
             tabs: snapshot.mission.tabs.map(\.sessionId))

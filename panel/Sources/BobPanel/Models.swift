@@ -919,6 +919,10 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// when its editor window went away. An older daemon sends no key and
     /// this decodes empty, and the table then says "done" as it always did.
     var finishWord = ""
+    /// Why a `waiting` row waits (`failure` / `question` / `turn`), the
+    /// daemon's judgment: drawn, never derived. Empty on every other row and
+    /// from an older daemon, so the tab says *needs you*.
+    var waitingReason = ""
     var reviewReports: [CodexReviewReport] = []
     var reviewReportsOmitted = 0
     /// The answers this agent said it is waiting on, from the `bob-actions`
@@ -970,6 +974,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case workReport = "work_report"
         case messageQueue = "message_queue"
         case finishWord = "finish_word"
+        case waitingReason = "waiting_reason"
         case reviewReports = "review_reports"
         case reviewReportsOmitted = "review_reports_omitted"
         case replyOptions = "reply_options"
@@ -1067,6 +1072,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         workReport = c.maybe(.workReport)
         messageQueue = c.maybe(.messageQueue)
         finishWord = c.value(.finishWord, "")
+        waitingReason = c.value(.waitingReason, "")
         reviewReports = c.value(.reviewReports, [])
         reviewReportsOmitted = c.value(.reviewReportsOmitted, 0)
         replyOptions = c.value(.replyOptions, [])

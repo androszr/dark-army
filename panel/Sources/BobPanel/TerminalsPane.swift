@@ -239,7 +239,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
             session = entry.sessionId
         } label: {
             HStack(spacing: 6) {
-                Text(entry.state.glyph)
+                Text(entry.mark.glyph)
                     .font(Theme.mono(11, weight: .bold))
                     .foregroundStyle(Self.colour(entry.state))
                     .frame(width: 10)
@@ -251,8 +251,8 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(entry.nickname.isEmpty || entry.nickname == entry.title
-                         ? entry.state.word
-                         : "\(entry.nickname) · \(entry.state.word)")
+                         ? entry.mark.word
+                         : "\(entry.nickname) · \(entry.mark.word)")
                         .font(Theme.mono(9))
                         .foregroundStyle(Self.colour(entry.state))
                         .lineLimit(1)
@@ -285,8 +285,8 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     /// The hover tip: the whole title, then who and what state, untruncated.
     static func sessionTabTip(_ entry: TerminalTabs.Entry) -> String {
         let who = entry.nickname.isEmpty || entry.nickname == entry.title
-            ? entry.state.word
-            : "\(entry.nickname) · \(entry.state.word)"
+            ? entry.mark.word
+            : "\(entry.nickname) · \(entry.mark.word)"
         return "\(entry.title)\n\(who)"
     }
 
