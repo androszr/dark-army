@@ -471,6 +471,12 @@ enum ChatProse {
                     .replacingOccurrences(of: "\n", with: " ")
                 let body = inline(words, face: face, color: textColor)
                 let last = r == rows.count - 1 && c == width - 1
+                // A blank cell that ends the message keeps a character once the
+                // trailing newline goes, or it is not drawn (the rule's space).
+                if last, body.length == 0 {
+                    body.append(NSAttributedString(string: " ", attributes: [
+                        .font: face.font, .foregroundColor: textColor]))
+                }
                 append(out, body) { _, _ in
                     let s = NSMutableParagraphStyle()
                     s.textBlocks = [cell]
