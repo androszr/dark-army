@@ -37,7 +37,6 @@ ARM_SLOTS = (
     # Switch to local model (19 Dec 2026): its own slot, so a Low priority
     # arm can never confirm it.
     "switchLocal",
-    "clearDone",
     "manualClear",
     "merge",
     "mergeFix",
@@ -48,23 +47,12 @@ ARM_SLOTS = (
     # manual check folder plan): its own slot, so a Mark checked arm can
     # never confirm an outcome.
     "manualOutcome",
-    # An epic heading's START EPIC (6 Dec 2026): its own slot, so no other
-    # armed press can confirm it.
-    "startEpic",
     "review",
     # End on the Comm tab: closes Lead Agents' terminal, its own slot.
     "missionEnd",
-    # The Prep row's batch Refine (25 Sep 2026): its own slot, so a Refine
-    # armed on a card screen can never confirm a batch, nor the reverse.
-    "refineBatch",
-    # The Backlog row's batch Start (25 Sep 2026): its own slot, never a card screen's Start.
-    "startBatch",
     # Rebuild & restart (3 Oct 2026): its own slot, so nothing else armed can
     # confirm a restart of the Mac's Dark Army.
     "rebuild",
-    # The Done page's Review & merge all (28 Nov 2026): its own slot, armed
-    # on the joined id list, never a card screen's Review & merge.
-    "reviewMergeAll",
     # Hide from the list on the project screen (1 Dec 2026): its own slot,
     # armed on the project's root.
     "projectHide",
@@ -163,18 +151,18 @@ def test_a_confirm_in_a_list_must_name_the_row_it_confirms():
     arm = _read(PHONE / "Arm.swift")
     assert "func confirm(_ slot: Slot, id: String = \"\") -> Bool {" in arm
     assert "guard let armedId = armed, id.isEmpty || armedId == id else {" in arm
-    board = _read(PHONE / "BoardView.swift")
-    assert "arm.confirm(.deleteCard, id: entry.id)" in board
+    # The outbox's list asks a question naming its entry instead of arming.
+    sheet = _read(PHONE / "PhoneTopBar.swift")
+    assert "id: entry.id, title: \"Discard this idea?\"" in sheet
 
 
 def test_the_outbox_rows_controls_are_real_tap_targets():
-    """11pt ink is a ~13pt-tall target, and these two sit eight points
-    apart with one of them destroying a card. `BrandBar`'s 44pt hit area is
-    the app's own rule; these are the rows that were missing it."""
-    board = _read(PHONE / "BoardView.swift")
-    outbox_row = board[board.index("struct OutboxRow"):]
-    assert outbox_row.count(".frame(minWidth: 44, minHeight: 44)") == 2
-    assert outbox_row.count(".contentShape(Rectangle())") >= 2
+    """The two sit side by side with one of them destroying an idea; the new
+    look's button style carries the target size."""
+    sheet = _read(PHONE / "PhoneTopBar.swift")
+    row = sheet[sheet.index("struct UnsentIdeaRow"):]
+    row = row[:row.index(".lookAsk($ask)")]
+    assert row.count(".buttonStyle(.look(") == 2
     composer = _read(PHONE / "ComposerView.swift")
     assert composer.count(".frame(minWidth: 44, minHeight: 44)") == 2
 

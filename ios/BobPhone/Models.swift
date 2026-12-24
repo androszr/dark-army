@@ -4337,6 +4337,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var priority = ""
     /// When the card was added, epoch seconds; 0 where the Mac sent none.
     var createdAt: Double = 0
+    /// When the card landed in Done, 0 where the Mac did not say.
+    var doneAt: Double = 0
     var area = ""
     /// Who added the card: `owner`, `workflow` or `analytics`, composed once
     /// by the Mac (`BoardFacets`). An absent key — a Mac older than the
@@ -4481,6 +4483,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case withPartner = "with_partner"
         case priority, area, kind, source, author
         case createdAt = "created_at"
+        case doneAt = "done_at"
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
@@ -4584,6 +4587,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         withPartner = c.value(.withPartner, "") == "1"
         priority = c.value(.priority, "")
         createdAt = c.value(.createdAt, 0)
+        doneAt = c.value(.doneAt, 0)
         area = c.value(.area, "")
         source = c.value(.source, "")
         author = c.value(.author, "")

@@ -450,7 +450,7 @@ or drop; the person's own cards follow under `Your cards`, or under their
 epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb and a quiet "In progress"), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **The board draws one line per card** (`BoardRowDensity`; the
-phone's is `PhoneCardLine`, with no choice), in the tile rows: importance, title, the summary's start, marks
+phone's is `BoardTile`, with no choice), in the tile rows: importance, title, the summary's start, marks
 (DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
 (`change_risk`, a label only), NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
@@ -466,30 +466,21 @@ whole board**, Settings ▸ Board ▸ Compact cards: `board_compact` (on, never
 renamed, panel-only, off `PHONE_PREFERENCES`), carried to
 `BoardState.compactCards` by `PanelView`.
 
-**The phone's Prep row has a select mode too**: SELECT, a
-tick on every card whose own screen offers Refine (`PhoneRowSelection`),
-one armed-then-confirmed press sending
-`board_refine_batch` through the press queue, drawn only where the board
-says `refine_batch_supported`. In full, batch planning session too: `docs/phone-contract.md`.
-
-**The phone's Backlog row selects too**: the same ticks,
-judged by the Start rule, and one armed-then-confirmed press sending
-`board_start_batch` synchronously, never queued, behind
-`start_batch_supported`. In full in `docs/phone-contract.md`.
+**The phone chooses several cards on a page of its own** (Prep,
+Backlog, Done; `board_refine_batch`, `board_start_batch`,
+`board_review_merge`), and a refining member says its batch planning session: `docs/phone-contract.md`.
 
 **The agent sheet swipes to the next agent in Needs you** and **The card sheet swipes to the next In progress card** (28 Sep 2026): `docs/phone-contract.md`.
 
-**A Prep or Backlog card swipes on the phone too**, with the "2 of 5"
-mark: `docs/phone-contract.md`.
-
-**A held phone card opens the batch bar** (3 Oct 2026): a half-second hold on a Prep or Backlog card enters that row's select mode with the card ticked, and the verb, CANCEL and the assistant row sit in a bar above the tab bar; in full in `docs/phone-contract.md`.
+**The phone's Board shows one stage at a time**, a card swiping
+both ways: `docs/phone-contract.md`.
 
 **The Mac board's ticks outlive looking away too**: a
 search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
 
-**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips, on the Mac and the phone; `docs/card-sources.md`.
+**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
 
 **Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
 

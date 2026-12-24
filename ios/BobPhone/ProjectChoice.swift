@@ -27,7 +27,7 @@ final class PhoneProjectChoice: ObservableObject {
     @Published var open: [PhoneTab: String] = [:]
     /// Roots pressed on the + or Hide and not yet reported by the board,
     /// each with the state the press asked for (`true` is shown). Held the
-    /// way `PipelineView` holds a pressed preference.
+    /// way the Queue holds a pressed preference.
     @Published var settlingProjects: [String: Bool] = [:]
     /// The Mac's refusal of the last show or hide, in its own words, drawn
     /// under the strip and under Hide from the list. Cleared on the next press.

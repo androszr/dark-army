@@ -523,12 +523,13 @@ def test_the_outbox_sweep_is_observable():
     """`OutboxStore.sync` returns at its guard when a sweep is already
     running, so a view-local flag flickers off in the same frame."""
     assert _read(OUTBOX).count("@Published private(set) var syncing") == 1
-    board = _read(BOARD_VIEW)
-    assert board.count("sending: outbox.syncing") == 1
-    row = board[board.index("struct OutboxRow"):]
-    assert "SENDING…" in row
+    sheet = _read(BOARD_VIEW.parent / "PhoneTopBar.swift")
+    assert sheet.count("sending: outbox.syncing") == 1
+    row = sheet[sheet.index("struct UnsentIdeaRow"):]
+    row = row[:row.index(".lookAsk($ask)")]
+    assert "Sending…" in row
     assert row.count(".disabled(sending)") == 2, (
-        "RETRY and its conflicting sibling REMOVE must both dim")
+        "Retry and its conflicting sibling Discard must both dim")
 
 
 def test_the_receipt_retry_dims_on_the_id_it_pressed():
@@ -553,7 +554,8 @@ def test_the_receipt_retry_dims_on_the_id_it_pressed():
 #: added here without a sending word and a disable fails below.
 ACTING_VIEWS = [
     "NeedsYouView.swift", "AgentDetailView.swift", "AnswerBox.swift",
-    "CardDetailView.swift", "PipelineView.swift", "ComposerView.swift",
+    "CardDetailView.swift", "BoardQueueGroup.swift", "ShipView.swift",
+    "ComposerView.swift",
     "BoardView.swift", "ProfileView.swift", "CatchUpView.swift",
 ]
 #: Files that draw no acting control at all. A `Button(` appearing in one is
@@ -570,18 +572,18 @@ QUIET_VIEWS = [
 #: wears the queue's own mark — `QUEUED`, `SENDING…`, `SENT` — read through
 #: `client.queueMark(`; a view that draws that mark says it was pressed.
 SENDING_WORDS = ("SENDING…", "SAVING…", "HIDING…",
-                 "PhoneClient.catchUpMarkedLine", "client.queueMark(")
+                 "Sending…", "PhoneClient.catchUpMarkedLine", "client.queueMark(")
 
 
 #: Views whose acting controls say the press on the control and are never
-#: dimmed. `PipelineView`: START PROJECT wears the receipt's mark, and a second
+#: dimmed. `PhoneQueueGroup`: a queued line wears the receipt's mark, and a second
 #: press is refused by `post`'s own per-scope lock; dimming it for as long as
 #: an accepted receipt lasts would hold it shut. Its two dials are menus whose
 #: queued duplicates the queue refuses. (Its one `.disabled` was the queue's
 #: arrows, now `PhoneQueueGroup`.)
 #: `NeedsYouView`: a row's verbs are in its menu, the pressed row wears the
 #: queue's mark, and a second copy is refused as a duplicate.
-UNDIMMED_VIEWS = {"PipelineView.swift", "NeedsYouView.swift"}
+UNDIMMED_VIEWS = {"BoardQueueGroup.swift", "NeedsYouView.swift"}
 
 
 def _says_it_was_pressed(name: str, text: str) -> bool:

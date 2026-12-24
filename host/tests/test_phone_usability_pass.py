@@ -58,11 +58,12 @@ def test_haptics_come_from_the_central_places():
     client = _read("Client.swift")
     assert "NeedsYouHaptic.rises(previous: liveNeedsYouCount" in client
     assert "Haptics.warning()" in client
-    # One SwiftUI haptic on the Board, and only one (`test_phone_card_hold`).
+    # One SwiftUI haptic on the Board (the hold) and one on the page it opens.
     assert _read("BoardView.swift").count(".sensoryFeedback(") == 1
+    assert _read("BoardSelectView.swift").count(".sensoryFeedback(") == 1
     # No other screen draws a haptic of its own.
     for path in PHONE.glob("*.swift"):
-        if path.name in ("Haptics.swift", "BoardView.swift"):
+        if path.name in ("Haptics.swift", "BoardView.swift", "BoardSelectView.swift"):
             continue
         assert "UIImpactFeedbackGenerator" not in path.read_text(), path.name
         assert "UINotificationFeedbackGenerator" not in path.read_text(), path.name

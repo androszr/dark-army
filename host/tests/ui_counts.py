@@ -123,7 +123,7 @@ HELP_SITES = {
 #: becoming `CommChatView` (20 Dec 2026).
 #: phone 43 to 40 (23 Dec 2026, the redesign's step 3): the Dashboard's
 #: typed line, Needs you's and the usage sheet's left with the new pages.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 40}
+CHATTER_CALL_SITES = {"panel": 10, "phone": 34}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -155,7 +155,7 @@ PHONE_FIXED_SIZE_FLOOR = {
 #: Every `.navigationTitle` argument on the phone, as written
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
-    '"new card"', '"profile"', '"PIPELINE"', '"agents"', '"timing"',
+    '"new card"', '"profile"', '"agents"', '"timing"',
     '"knowledge"', '"access log"', '"usage"', '"project"',
     '"scouting"', '"manual checks"', '"scout reports"', '"report"',
     '"Design system"', '"plans"', '"history"', '"rebuild"',

@@ -27,7 +27,7 @@ def test_phone_reads_sealed_home_and_away_without_new_actions():
 
 def test_card_and_project_readers_and_build_membership():
     assert 'PhoneOutcomeCard' in (PHONE/'CardDetailView.swift').read_text()
-    assert 'PhoneOutcomeProjects' in (PHONE/'BoardView.swift').read_text()
+    assert 'PhoneOutcomeProjects' in (PHONE/'ProjectScreen.swift').read_text()
     text=(PHONE/'OutcomeScreens.swift').read_text()
     assert 'requests.apply(fresh, request: request, currentCardId: card.id, currentRevision: currentRevision)' in text
     assert 'requests.begin(cardId: wanted, revision: currentRevision, offset: offset)' in text

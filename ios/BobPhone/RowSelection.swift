@@ -78,6 +78,15 @@ enum PhoneRowSelection {
                 && !card.isRefining
                 && card.queueState.isEmpty
                 && card.batch == nil
+        case "done":
+            // Merge several: Review & merge as the Mac offers it, nothing
+            // already at work on the branch. No dispatch switch: a merge is
+            // not a start.
+            return card.column == "done"
+                && card.reviewMergeOffered
+                && !card.reviewMergeRunning
+                && !card.reviewRunning
+                && !card.worktreeBranch.isEmpty
         default:
             return false
         }
@@ -94,7 +103,9 @@ enum PhoneRowSelection {
         guard let first = selected.first(where: { $0.id != card.id }) else {
             return true
         }
-        return card.root == first.root
+        // A batch plan or start opens one tab in one folder; each merge is
+        // its own.
+        return column == "done" || card.root == first.root
     }
 
     /// The assistant every ticked card names, or `""` when they disagree
@@ -116,8 +127,9 @@ enum PhoneRowSelection {
     /// The batch button's resting words.
     static func verb(_ column: String, count: Int) -> String {
         switch column {
-        case "prep": return "Refine \(count) together"
+        case "prep": return "Plan \(count) together"
         case "backlog": return "Start \(count) together"
+        case "done": return "Merge \(count)"
         default: return ""
         }
     }
@@ -125,8 +137,9 @@ enum PhoneRowSelection {
     /// The batch button once armed — the second press sends.
     static func armedVerb(_ column: String, count: Int) -> String {
         switch column {
-        case "prep": return "Refine \(count) cards?"
+        case "prep": return "Plan \(count) cards?"
         case "backlog": return "Start \(count) cards?"
+        case "done": return "Merge \(count) cards?"
         default: return ""
         }
     }
@@ -150,6 +163,57 @@ enum PhoneRowSelection {
     static func orderedIds(selected: [String], in cards: [BoardCard]) -> [String] {
         let chosen = Set(selected)
         return cards.map(\.id).filter { chosen.contains($0) }
+    }
+
+    /// What the choosing page lists: every card of the stage that could be
+    /// ticked, or already is, the ticked ones first. Another project's card
+    /// is listed too and says why it cannot join.
+    static func listed(_ column: String, cards: [BoardCard], selected: [String],
+                       dispatchEnabled: Bool) -> [BoardCard] {
+        let chosen = Set(selected)
+        let can = cards.filter {
+            chosen.contains($0.id)
+                || tickable(column, card: $0, dispatchEnabled: dispatchEnabled)
+        }
+        return can.filter { chosen.contains($0.id) }
+            + can.filter { !chosen.contains($0.id) }
+    }
+
+    /// The ids a batch press acts on, in the board's order: the ticked cards
+    /// that are on the page (`cards`), still tickable, and of one folder.
+    /// A tick that is not on screen is never sent.
+    static func acting(_ column: String, selected: [String], cards: [BoardCard],
+                       dispatchEnabled: Bool) -> [String] {
+        var kept: [BoardCard] = []
+        for id in selected {
+            guard let card = cards.first(where: { $0.id == id }),
+                  admits(column, card: card, given: kept,
+                         dispatchEnabled: dispatchEnabled) else { continue }
+            kept.append(card)
+        }
+        return orderedIds(selected: kept.map(\.id), in: cards)
+    }
+
+    /// The ticks after a hold on `card`: it joins those it can run with, and
+    /// otherwise starts afresh.
+    static func holding(_ column: String, card: BoardCard, selected: [String],
+                        cards: [BoardCard], dispatchEnabled: Bool) -> [String] {
+        let kept = acting(column, selected: selected, cards: cards,
+                          dispatchEnabled: dispatchEnabled)
+        if kept.contains(card.id) { return kept }
+        let chosen = cards.filter { kept.contains($0.id) }
+        return admits(column, card: card, given: chosen,
+                      dispatchEnabled: dispatchEnabled) ? kept + [card.id] : [card.id]
+    }
+
+    /// Why a listed card cannot join the ticks, "" where it can.
+    static func barredReason(_ column: String, card: BoardCard, given selected: [BoardCard],
+                             dispatchEnabled: Bool) -> String {
+        if selected.contains(where: { $0.id == card.id })
+            || admits(column, card: card, given: selected,
+                      dispatchEnabled: dispatchEnabled) { return "" }
+        return tickable(column, card: card, dispatchEnabled: dispatchEnabled)
+            ? "Another project: one batch runs in one folder." : "Cannot be chosen now."
     }
 
     /// The selection after a new board: every id no longer listed in the

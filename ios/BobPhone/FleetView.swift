@@ -609,8 +609,9 @@ struct PhoneProjectStrip: View {
             press(ProjectChipFacts.press(name, active: active))
         } label: {
             HStack(spacing: 5) {
-                Text(title)
-                    .font(Theme.prose(14, weight: on ? .semibold : .regular))
+                Text(pinned && name.isEmpty ? "All" : title)
+                    .font(pinned ? Theme.prose(15, weight: .semibold)
+                          : Theme.prose(14, weight: on ? .semibold : .regular))
                     // The strip scrolls sideways; a cap here hides nothing.
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .fixedSize(horizontal: false, vertical: true)
@@ -633,16 +634,31 @@ struct PhoneProjectStrip: View {
                     }
                     .accessibilityHidden(true)
                 }
+                if pinned && on && !name.isEmpty {
+                    // The chosen project pressed again opens its screen.
+                    Image(systemName: "chevron.right")
+                        .lookFont(.fine, .semibold)
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, pinned ? 14 : 10)
             .padding(.vertical, 6)
             // A floor, never a cap: the chip's own text grows past it.
             // Pinned, the outline hugs the text and only the tap area below
             // keeps the floor.
             .frame(minHeight: pinned ? nil : 44)
-            .background(Rectangle().fill(on ? Theme.card : Color.clear))
-            .overlay(Rectangle().stroke(on ? Theme.accent : Theme.control))
-            .foregroundStyle(on ? Theme.phosphor : Theme.faint)
+            .background {
+                if pinned {
+                    Capsule().fill(on ? Look.accentSoft : Look.card)
+                } else {
+                    Rectangle().fill(on ? Theme.card : Color.clear)
+                }
+            }
+            .overlay {
+                if !pinned { Rectangle().stroke(on ? Theme.accent : Theme.control) }
+            }
+            .foregroundStyle(pinned ? AnyShapeStyle(on ? Look.accent : Look.text)
+                             : AnyShapeStyle(on ? Theme.phosphor : Theme.faint))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
