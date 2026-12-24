@@ -1014,15 +1014,14 @@ ATTACH_AUTHOR_WINDOW_SECONDS = 10 * 60.0
 # preference is allowed to say. The **floor is 1, not 0**: a 0 would park
 # every project's queue for ever, which is `board_autostart` off wearing a
 # number's clothes, and two spellings of one switch is not a switch. The
-# **ceiling is 4** because the accepted risk — two agents in one tree — grows
-# pairwise (one chance-pair at 2, six at 4), and a longer line
-# (`MAX_QUEUED_PER_PROJECT`) is the answer to more work, not more places; past
-# 4 the dial is asking for a different product. It sits deliberately *above*
-# `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
+# **ceiling is 8** (`board_queue.PARALLEL_CHOICES`): card worktrees contain
+# two agents in one tree, and places above `PARALLEL_FREE_PLACES` (4) wait on
+# the Mac's load and the usage limits, so 8 means "up to 8". It sits
+# deliberately *above* `dispatch.MAX_CONCURRENT_DISPATCH` (2), which bounds cards **starting**
 # rather than running: slots above that fill one at a time as each card binds,
 # which is the designed shape and not a stall.
 BOARD_PARALLEL_MIN = 1
-BOARD_PARALLEL_MAX = 4
+BOARD_PARALLEL_MAX = board_queue.PARALLEL_CHOICES[-1]
 
 
 def _queue_reason(count: int, autostart: bool) -> str:
@@ -3231,7 +3230,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # The readiness table, read off the cache and never measured here
         # (`docs/goal-readiness.md`); filtered to enrolled roots like the
         # checklist. Only a composed summary leaves: no address, no path
-        # beyond the root.
+        # beyond the root and the relative kit paths the pack row's
+        # kept-files note names.
         cached = getattr(self, "_readiness_by_root", None) or {}
         keyed = {dispatch.normalise_root(r) for r in enrolled_now}
         out["readiness"] = {
@@ -5318,6 +5318,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             self._channels.pop(port, None)
             return False
         try:
+            steering.mark_touched()
             writer.write(json.dumps(payload).encode("utf-8") + b"\n")
             await writer.drain()
             return True
@@ -5402,6 +5403,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 return False, ("That session is not attached to the Grok leader, "
                                "so it cannot be reached from here.")
             try:
+                steering.mark_touched()
                 ok, detail = await self._leader.prompt(session_id, text)
             except Exception:
                 logger.warning("Grok leader prompt failed", exc_info=True)
@@ -5515,6 +5517,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
 
         self._answering.add(session_id)
         try:
+            steering.mark_touched()
             return await codex_input.submit(expected, text, current, consume)
         finally:
             self._answering.discard(session_id)
@@ -11911,7 +11914,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # and this feature exists for a session that is *running*. The
             # cost argument still holds: the membership test comes first, so
             # `can_send_text` is asked only for card-bound rows — at most the
-            # sum of the projects' `parallel_limit`s, each capped at 4 — and
+            # sum of the projects' `parallel_limit`s, each capped at 8 — and
             # `_can_send_cache`'s 5s TTL absorbs the repeats.
             #
             # The prompt gate is the safety half, not tidiness: `send_text`
@@ -13869,6 +13872,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # phone is told ok (18 Oct 2026, a Comm message to Lead Agents;
         # `session_io._type_into_pty` fixed the same burst on 3 Oct).
         async with session_io._pty_lock(handle):
+            steering.mark_touched()
             # In pieces of TERMINAL_WRITE_CHUNK, each drained and spaced: one
             # burst past ~800 characters is read by Claude Code as a paste
             # and wrapped in `<pasted_content>` tags (measured 16 Dec 2026:

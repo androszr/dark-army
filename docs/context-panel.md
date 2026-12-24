@@ -290,7 +290,8 @@ swipe-to-delete are gone; snooze stays absent. **Every entry draws the
 agent's own face** (never a hashed stranger) and **how
 long it has waited** from an absolute `since` stamped once in
 `Inbox.items(now:)`; undated draws no clock. The phone's Needs you list (off its Dashboard tab) is
-the same list as **compact rows** (`InboxRow`; a card entry is undated),
+the same list as **ask cards and rows** (`AskCard`, `AskRow`; a card entry is
+undated; `docs/phone-contract.md`, *The answer comes first*),
 **Catch up across projects** sits on the Agents tab
 (`docs/phone-contract.md`), and its session entries come from the live
 buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
@@ -626,14 +627,13 @@ is never called. **A saved card's sections follow `CardSections`** (Foundation
 only; `stage` over `column`, `link_state`, `manual_check_due`, `run_active`
 (bound, not running: `ended`), never the tool): **five tabs** —
 Summary, Work, Plan, Messages, Edit (`CardSections.tabs(for:)`,
-`tab(for:)`; the timeline is part of Work) — in a bar **fixed under the
+`tab(for:)`; the timeline is part of Work; the phone groups them in three, `PhoneCardLayout`) — in a bar **fixed under the
 header, never in the scroll**; Summary opens with the name, the assistant
 row and `summaryHead` (status, the message box, queued) in a raised panel,
-and a tab change starts at the top (`.id(shownTab)`); no chevrons. A tab with nothing to show is
+and a tab change starts at the top (`.id(shownTab)`); no chevrons. An empty tab is
 not drawn; the picked tab is `@State` cleared on card swap and stage change;
 the header is the column chip, the one verb and `⋯`, each `fixedSize`; the lead's assistant row writes at once, like the
-tile's; `closeEditor()` disarms. Phone copy byte-equal
-(`test_card_sections.py`). **A scout's report is its own `REPORT` section**
+tile's; `closeEditor()` disarms. Phone copy byte-equal. **A scout's report is its own `REPORT` section**
 (`reportSection`; `docs/context-board.md`). A card flagged with a check file
 draws the file in its manual-check section with **Passed** / **Failed** and
 **Open in Checks** (the Checks window, `ManualChecksWindow.swift`, from

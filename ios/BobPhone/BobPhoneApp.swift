@@ -180,6 +180,7 @@ struct BobPhoneApp: App {
                         // Where nothing locks, nothing is flushed here.
                         RemoteAuth.whileLeaving {
                             VerdictHold.shared.flush()
+                            VerdictHold.answers.flush()
                             ChatAnswerHold.shared.flush()
                             LookPresses.shared.flush()
                         }
@@ -191,6 +192,7 @@ struct BobPhoneApp: App {
                     // here and leave the agent blocked until next open.
                     RemoteAuth.whileLeaving {
                         VerdictHold.shared.flush()
+                        VerdictHold.answers.flush()
                         ChatAnswerHold.shared.flush()
                         LookPresses.shared.flush()
                     }

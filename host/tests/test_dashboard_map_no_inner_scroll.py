@@ -1,5 +1,5 @@
-"""Source pins: the dashboard's Map has no scroll of its own, on the Mac and
-on the phone (`docs/fleet-map-contract.md`, *Layout*)."""
+"""Source pins: the Mac dashboard's Map has no scroll of its own, and the
+phone's Dashboard holds no map (`docs/fleet-map-contract.md`, *Layout*)."""
 import re
 from pathlib import Path
 
@@ -31,11 +31,9 @@ def test_the_dashboard_map_box_has_no_fixed_height():
     assert "DashMapWidth" in region
 
 
-def test_the_phone_dashboard_embeds_the_map_without_a_fixed_height():
-    code = _code(PHONE / "DashboardView.swift")
-    region = _region(code, "private var mapBox", 900)
-    assert "embedded: true" in region
-    assert ".frame(height:" not in region
+def test_the_phone_dashboard_holds_no_map():
+    """The redesign's step 3: the Menu's Map row is the way in."""
+    assert "FleetMapScreen" not in _code(PHONE / "DashboardView.swift")
 
 
 def test_the_phone_menu_map_keeps_its_scroll():
@@ -48,4 +46,5 @@ def test_the_phone_menu_map_keeps_its_scroll():
 
 def test_the_contract_states_it():
     text = (ROOT / "docs" / "fleet-map-contract.md").read_text()
-    assert text.count("no scroll of its own") >= 2
+    assert text.count("no scroll of its own") >= 1
+    assert "the phone's Dashboard holds no map" in text

@@ -195,7 +195,7 @@ def test_a_space_id_on_the_pre_existing_list_stays_out_of_the_row(run):
     repo, scratch = run
     base = "tests/test_vscode_extension.py::test_native_reply_rejects_non_plain_input_before_any_probe"
     (scratch / "pre-existing.txt").write_text(f"{base}[ /clear]\n{base}[# comment]\n", encoding="utf-8")
-    done = _gate(repo, scratch, "run", "pytest-full", "1", "--", *_say(
+    done = _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--", *_say(
         f"FAILED {base}[ /clear] - AssertionError: boom",
         f"FAILED {base}[# comment] - AssertionError: boom"))
     assert done.returncode == 1
@@ -229,24 +229,13 @@ def test_classify_takes_a_space_id_as_one_argument(run):
     assert (scratch / "baseline-0.log").read_text(encoding="utf-8").count(f"=== {ident}") == 1
 
 
-def test_the_full_suite_has_a_budget_of_two(run):
-    repo, scratch = run
-    green = ["sh", "-c", "echo ok"]
-    assert _gate(repo, scratch, "run", "pytest-full", "2", "--", *green).returncode == 0
-    assert _gate(repo, scratch, "run", "pytest-full", "2", "--", *green).returncode == 0
-    assert _gate(repo, scratch, "run", "pytest-full", "2", "--", *green).returncode == 3
-    assert _gate(repo, scratch, "run", "pytest-full", "3", "--", *green).returncode == 0, "a new dispatch starts at attempt 0"
-
-
 def test_the_fast_tier_gate_has_three_attempts(run):
     repo, scratch = run
     green = ["sh", "-c", "echo ok"]
     for _ in range(3):
         assert _gate(repo, scratch, "run", "pytest-fast", "1", "--", *green).returncode == 0
     assert _gate(repo, scratch, "run", "pytest-fast", "1", "--", *green).returncode == 3
-    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 0
-    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 0
-    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", *green).returncode == 3
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--", *green).returncode == 0
     assert "tools/suite_lock.py --label pytest-fast --" in (
         scratch / "gate-pytest-fast-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
 
@@ -254,7 +243,7 @@ def test_the_fast_tier_gate_has_three_attempts(run):
 def test_whole_suite_gates_queue_on_the_suite_lock_and_targeted_ones_do_not(run):
     repo, scratch = run
     green = ["sh", "-c", "echo ok"]
-    _gate(repo, scratch, "run", "pytest-full", "1", "--", *green)
+    _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--", *green)
     _gate(repo, scratch, "run", "swift", "1", "--", *green)
     _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *green)
     full = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8")
@@ -269,7 +258,7 @@ def test_whole_suite_gates_queue_on_the_suite_lock_and_targeted_ones_do_not(run)
 def test_an_argv_already_through_the_wrapper_is_not_wrapped_twice(run):
     repo, scratch = run
     lock = REPO / "tools/suite_lock.py"
-    done = _gate(repo, scratch, "run", "pytest-full", "1", "--",
+    done = _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--",
                  sys.executable, str(lock), "--", "sh", "-c", "echo ok")
     assert done.returncode == 0, done.stdout + done.stderr
     argv = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8").splitlines()[0]
@@ -281,14 +270,14 @@ def test_a_lock_timeout_is_not_an_attempt(run):
     held = open(scratch / "suite.lock", "a+")
     fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
     try:
-        done = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran",
+        done = _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--", "sh", "-c", "echo ran",
                      extra_env={"DARK_ARMY_SUITE_LOCK_TIMEOUT": "1"})
     finally:
         held.close()
     assert done.returncode == 75, done.stdout + done.stderr
     assert "LOCK TIMEOUT" in done.stdout and "not an attempt" in done.stdout
     assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
-    green = _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ran")
+    green = _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--", "sh", "-c", "echo ran")
     assert green.returncode == 0 and "attempt 0" in green.stdout
 
 
@@ -339,7 +328,7 @@ def test_a_classed_id_stays_out_of_the_ledger_row(run):
     repo, scratch = run
     (scratch / "pre-existing.txt").write_text("tests/test_thing.py::test_b\n", encoding="utf-8")
     red = ["sh", "-c", 'echo "FAILED tests/test_thing.py::test_b - boom"; echo "FAILED tests/test_thing.py::test_z - x"; exit 1']
-    _gate(repo, scratch, "run", "pytest-full", "1", "--", *red)
+    _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--", *red)
     (row,) = _ledger(scratch)
     assert row["failing_ids"] == ["tests/test_thing.py::test_z"]
 
@@ -780,8 +769,8 @@ def test_unbuildable_baseline_with_dirty_ios_is_in_flight(run):
     ("host/dark_army_daemon/other.py\n", 3, "fast", "lines: 3"),
     ("host/dark_army_daemon/other.py\n", 151, "full", "lines: 151"),
     ("host/setup.py\n", 3, "full", "integration: host/setup.py"),
-    ("panel/Sources/BobPanel/BoardModels.swift\n", 3, "full",
-     "integration: panel/Sources/BobPanel/BoardModels.swift"),
+    # Read by the fast lane's own list, not by the integration review.
+    ("panel/Sources/BobPanel/BoardModels.swift\n", 3, "full", "integration: no"),
     ("panel/Sources/BobPanel/Settings.swift\n", 3, "fast", "integration: no"),
     ("ios/BobPhone/Client.swift\n", 3, "full", "security: ios/BobPhone/Client.swift"),
     ("ios/BobPhone/CardDetailView.swift\n", 3, "fast", "security: no"),
@@ -1152,7 +1141,9 @@ def reuse_env(run, tmp_path):
 
 
 def _full(repo, scratch, env, cmd=PYTEST_CANON, gate="pytest-full", **more):
-    return _gate(repo, scratch, "run", gate, "1", "--", *cmd, extra_env={**env, **more})
+    closing = ["--closing"] if gate == "pytest-full" else []
+    return _gate(repo, scratch, "run", gate, "1", *closing, "--", *cmd,
+                 extra_env={**env, **more})
 
 
 def _reuse(repo, scratch, env, gate="pytest-full"):
@@ -1530,15 +1521,15 @@ def test_card_folder_venv_repo_gitignore_hides_the_link(tmp_path):
 
 # --- a run red only on PRE-EXISTING ids is not counted ---------------------------
 
-def _red_on(repo, scratch, *ids, gate="pytest-full", dispatch="1", code=1):
+def _red_on(repo, scratch, *ids, gate="pytest-fast", dispatch="1", code=1):
     """A gate run printing a pytest `FAILED` line per id and exiting `code`."""
     lines = " ".join(f'"FAILED {i} - boom"' for i in ids)
-    return _gate(repo, scratch, "run", gate, dispatch, "--", "sh", "-c",
+    return _gate(repo, scratch, "run", gate, dispatch, "--budget", "2", "--", "sh", "-c",
                  f'for l in {lines}; do echo "$l"; done; exit {code}')
 
 
-def _green(repo, scratch, gate="pytest-full", dispatch="1"):
-    return _gate(repo, scratch, "run", gate, dispatch, "--", "sh", "-c", "echo ok")
+def _green(repo, scratch, gate="pytest-fast", dispatch="1"):
+    return _gate(repo, scratch, "run", gate, dispatch, "--budget", "2", "--", "sh", "-c", "echo ok")
 
 
 B = "tests/test_thing.py::test_b"
@@ -1625,7 +1616,7 @@ def test_an_in_flight_only_red_still_counts(run):
 def test_a_ledger_row_from_an_older_helper_still_counts(run):
     repo, scratch = run
     (scratch / "pre-existing.txt").write_text(B + "\n", encoding="utf-8")
-    old = {"gate": "pytest-full", "attempt": 0, "failing_ids": [], "delta_digest": "x" * 16,
+    old = {"gate": "pytest-fast", "attempt": 0, "failing_ids": [], "delta_digest": "x" * 16,
            "exit": 1, "dispatch": 1}
     (scratch / "ship-attempts.json").write_text(json.dumps(old) + "\n" + json.dumps({**old, "attempt": 1}) + "\n",
                                                 encoding="utf-8")
@@ -1677,6 +1668,11 @@ def _touched(repo, scratch, env, gate="pytest-touched", dispatch="1", **more):
     return _gate(repo, scratch, "run", gate, dispatch, extra_env={**env, **more})
 
 
+def _break_picker(scratch: Path) -> None:
+    """No readable baseline: the one way a pick is still the whole suite."""
+    (scratch / "pre-ship-head.txt").write_text("0" * 40, encoding="utf-8")
+
+
 def _argv_line(scratch: Path, name: str) -> str:
     return (scratch / name).read_text(encoding="utf-8").splitlines()[0]
 
@@ -1720,7 +1716,7 @@ def test_the_guard_run_is_the_guard_entries_alone(touched_env):
 @pytest.mark.parametrize("gate", ["pytest-touched", "pytest-guard"])
 def test_a_full_pick_is_recorded_as_the_full_suite(touched_env, gate):
     repo, scratch, env = touched_env
-    (repo / "host/tests/conftest.py").write_text("x = 1\n", encoding="utf-8")
+    _break_picker(scratch)
     done = _touched(repo, scratch, env, gate=gate)
     if gate == "pytest-guard":
         # The guard run does not depend on the change.
@@ -1801,7 +1797,7 @@ def test_reuse_touched_refuses_when_the_pick_changed(touched_env):
 def test_reuse_touched_refuses_a_full_pick(touched_env):
     repo, scratch, env = touched_env
     assert _touched(repo, scratch, env).returncode == 0
-    (repo / "host/tests/conftest.py").write_text("x = 1\n", encoding="utf-8")
+    _break_picker(scratch)
     done = _reuse(repo, scratch, env, gate="pytest-touched")
     assert done.returncode == 1 and "reuse pytest-full" in _first(done)
 
@@ -1820,7 +1816,7 @@ def test_every_gate_row_carries_its_processor_and_wall_seconds(touched_env):
 def test_the_wait_for_the_suite_lock_is_not_wall_time(run):
     repo, scratch = run
     waited = ["sh", "-c", 'echo "suite lock: acquired (pytest-full) after 5m 3s"']
-    _gate(repo, scratch, "run", "pytest-full", "1", "--", *waited)
+    _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--", *waited)
     assert _ledger(scratch)[-1]["wall_s"] == 0
 
 
@@ -1838,7 +1834,7 @@ def test_one_full_run_on_the_final_code(touched_env):
         assert _touched(repo, scratch, env, dispatch=dispatch).returncode == 0
         assert _reuse(repo, scratch, env, gate="pytest-touched").returncode == 0
     assert _first(_reuse(repo, scratch, env)) == "RERUN no run recorded"
-    assert _gate(repo, scratch, "run", "pytest-full", "3", "--", *PYTEST_CANON,
+    assert _gate(repo, scratch, "run", "pytest-full", "3", "--closing", "--", *PYTEST_CANON,
                  extra_env=env).returncode == 0
     assert _reuse(repo, scratch, env).returncode == 0
     (full,) = [r for r in _ledger(scratch) if r["gate"] == "pytest-full"]
@@ -1855,6 +1851,12 @@ def _closing(repo, scratch, env, **more):
                  extra_env={**env, **more})
 
 
+def _builder_full(repo, scratch, env, **more):
+    """The builder's own full run: a picker failure makes `pytest-touched` one."""
+    _break_picker(scratch)
+    return _gate(repo, scratch, "run", "pytest-touched", "1", extra_env={**env, **more})
+
+
 def _red_stub(test: str) -> dict:
     return {"STUB_EXIT": "1", "STUB_SUMMARY": f"FAILED tests/test_thing.py::{test} - boom"}
 
@@ -1863,15 +1865,15 @@ def test_the_closing_run_still_runs_after_the_builder_spent_the_full_budget(reus
     """A full pick, red then green, spends both of the builder's attempts; a
     tree that moved afterwards must still be able to get its one full run."""
     repo, scratch, env = reuse_env
-    assert _full(repo, scratch, env, **_red_stub("test_a")).returncode == 1
-    assert _full(repo, scratch, env).returncode == 0
+    assert _builder_full(repo, scratch, env, **_red_stub("test_a")).returncode == 1
+    assert _builder_full(repo, scratch, env).returncode == 0
     (repo / "host/tests/test_thing.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
     assert _reuse(repo, scratch, env).returncode == 1
     done = _closing(repo, scratch, env)
     assert done.returncode == 0, done.stdout
     assert _reuse(repo, scratch, env).returncode == 0
     assert _ledger(scratch)[-1]["closing"] is True
-    spent = _full(repo, scratch, env)
+    spent = _builder_full(repo, scratch, env)
     assert spent.returncode == 3, "the builder's budget is unchanged"
 
 
@@ -1882,14 +1884,14 @@ def test_a_green_closing_run_costs_nothing_and_two_red_ones_stop(reuse_env):
     assert _closing(repo, scratch, env, **_red_stub("test_a")).returncode == 1
     assert _closing(repo, scratch, env, **_red_stub("test_b")).returncode == 1
     assert _closing(repo, scratch, env).returncode == 3
-    assert _full(repo, scratch, env).returncode == 0, "closing runs never spend the builder's"
+    assert _builder_full(repo, scratch, env).returncode == 0, "closing runs never spend the builder's"
     logs = sorted(scratch.glob("gate-pytest-full-d1-a*.log"))
     assert len(logs) == 7 - 1, "every run keeps its own log"
 
 
 def test_a_builders_red_is_not_the_closing_runs_first_red(reuse_env):
     repo, scratch, env = reuse_env
-    assert _full(repo, scratch, env, **_red_stub("test_a")).returncode == 1
+    assert _builder_full(repo, scratch, env, **_red_stub("test_a")).returncode == 1
     assert _closing(repo, scratch, env, **_red_stub("test_a")).returncode == 1
     assert _closing(repo, scratch, env, **_red_stub("test_a")).returncode == 4
 
@@ -2200,14 +2202,15 @@ ENDED = 'echo "error: something in a build setting"; echo "suite lock: ended a s
 @pytest.mark.parametrize("gate", ["swift", "pytest-full"])
 def test_an_ended_run_is_not_an_attempt_and_keeps_its_log_aside(run, gate):
     repo, scratch = run
-    done = _gate(repo, scratch, "run", gate, "1", "--", "sh", "-c", ENDED)
+    closing = ["--closing"] if gate == "pytest-full" else []
+    done = _gate(repo, scratch, "run", gate, "1", *closing, "--", "sh", "-c", ENDED)
     assert done.returncode == 76, done.stdout + done.stderr
     assert "STUCK: the run was ended by the test line" in done.stdout
     assert "not an attempt" in done.stdout
     assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
     assert (scratch / f"gate-{gate}-d1-a0.stuck1.log").exists()
     assert not (scratch / f"gate-{gate}-d1-a0.log").exists()
-    green = _gate(repo, scratch, "run", gate, "1", "--", "sh", "-c", "echo ok")
+    green = _gate(repo, scratch, "run", gate, "1", *closing, "--", "sh", "-c", "echo ok")
     assert green.returncode == 0 and "attempt 0" in green.stdout
 
 
@@ -2223,7 +2226,7 @@ def test_two_ended_runs_of_a_gate_stop_the_dispatch(run):
     assert third.returncode == 3 and "STUCK TWICE" in third.stdout and not marker.exists()
     # another dispatch, and another gate, start clean
     assert _gate(repo, scratch, "run", "swift", "2", "--", "sh", "-c", "echo ok").returncode == 0
-    assert _gate(repo, scratch, "run", "pytest-full", "1", "--", "sh", "-c", "echo ok").returncode == 0
+    assert _gate(repo, scratch, "run", "pytest-full", "1", "--closing", "--", "sh", "-c", "echo ok").returncode == 0
 
 
 def test_reuse_phone_accepts_a_frozen_then_green_log(phone_env):
@@ -2261,7 +2264,8 @@ def _relative_run(repo: Path, scratch: Path, gate: str) -> subprocess.CompletedP
     env = {k: v for k, v in os.environ.items() if k != "DARK_ARMY_SUITE_LOCK_HELD"}
     env.update(SCRATCH=str(scratch), SHIP_PYTEST=str(PYTEST),
                DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"))
-    return subprocess.run(["bash", ".claude/skills/buildidea/gate.sh", "run", gate, "1", "--",
+    closing = ["--closing"] if gate == "pytest-full" else []
+    return subprocess.run(["bash", ".claude/skills/buildidea/gate.sh", "run", gate, "1", *closing, "--",
                            "sh", "-c", "echo ok"], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -2303,7 +2307,8 @@ def _change(repo: Path) -> None:
 
 
 def _run_gate(repo: Path, scratch: Path, gate: str, cmd: list[str], dispatch: str = "1"):
-    return _gate(repo, scratch, "run", gate, dispatch, "--", *cmd)
+    closing = ["--closing"] if gate == "pytest-full" else []
+    return _gate(repo, scratch, "run", gate, dispatch, *closing, "--", *cmd)
 
 
 def _spend(repo: Path, scratch: Path, gate: str, dispatch: str = "1") -> None:
@@ -2448,13 +2453,15 @@ RED_PHONE = {"STUB_PHONE_EXIT": "65"}
 
 
 def _report(folder: Path, proc: str, bundle: str, udid: str = "", asi: str = "",
-            stem: str = "") -> None:
+            stem: str = "", path: str = "") -> None:
     body = {"procName": proc, "bundleInfo": {"CFBundleIdentifier": bundle},
             "coalitionName": (f"com.apple.CoreSimulator.SimDevice.{udid}"
                               if udid else "com.bob-companion.menubar"),
             "termination": {"indicator": "Abort trap: 6"}}
     if asi:
         body["asi"] = {"libsystem_c.dylib": [asi]}
+    if path:
+        body["procPath"] = path
     folder.mkdir(exist_ok=True)
     (folder / f"{stem or proc}-2026-12-22-083000.ips").write_text(
         json.dumps({"app_name": proc, "bundleID": bundle}) + "\n" + json.dumps(body, indent=2))
@@ -2522,6 +2529,49 @@ def test_a_red_run_is_counted_when_the_simulator_crash_is_not_the_whole_story(si
     done = _phone_run(repo, scratch, env, **RED_PHONE)
     assert done.returncode == 65, done.stdout + done.stderr
     assert "SIMULATOR CRASHED" not in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def _poster_twice(folder: Path, udid: str = SIM_18_PRO) -> None:
+    for stem in ("PosterBoard", "PosterBoard-again"):
+        _report(folder, "PosterBoard", "com.apple.PosterBoard", udid, stem=stem,
+                path="/x/PosterBoard.app/PosterBoard")
+
+
+def test_a_looping_run_is_not_an_attempt_and_the_second_is_counted(sim):
+    repo, scratch, env, reports = sim
+    _poster_twice(reports)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "SIMULATOR LOOPING: Apple's PosterBoard on iPhone 18 Pro" in done.stdout
+    assert ("SIMULATOR CRASHED: Apple's PosterBoard on iPhone 18 Pro crashed during "
+            "this run") in done.stdout
+    assert _rows_of(scratch) == []
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED AGAIN" in done.stdout
+    assert [r["exit"] for r in _rows_of(scratch)] == [70]
+    assert "exit: 70" in (scratch / "gate-phone-d1-a0.log").read_text()
+
+
+def test_a_looping_run_beside_our_own_crash_is_counted_at_once(sim):
+    repo, scratch, env, reports = sim
+    _poster_twice(reports)
+    _report(reports, "BobPhone", "com.robertandrosz.bobphone", SIM_18_PRO)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
+    assert "SIMULATOR CRASHED" not in done.stdout
+    assert len(_rows_of(scratch)) == 1
+
+
+def test_a_home_screen_crash_and_then_a_looping_run_share_one_free_repeat(sim):
+    repo, scratch, env, reports = sim
+    _home_screen(reports)
+    assert _phone_run(repo, scratch, env, **RED_PHONE).returncode == 75
+    (reports / "SpringBoard-2026-12-22-083000.ips").unlink()
+    _poster_twice(reports)
+    done = _phone_run(repo, scratch, env, **RED_PHONE)
+    assert done.returncode == 70, done.stdout + done.stderr
     assert len(_rows_of(scratch)) == 1
 
 
@@ -2593,3 +2643,309 @@ def test_a_simulator_crash_from_an_earlier_run_in_the_line_is_not_this_runs(sim)
     assert "SIMULATOR CRASHED" not in done.stdout
     assert "CRASH REPORT" not in done.stdout
     assert len(_rows_of(scratch)) == 1
+
+
+# --- one whole run a stage, the floors and the two fast doors -----------------
+
+
+def test_unsure_rounds_still_make_one_full_run(touched_env):
+    """A card that edits `conftest.py` in each of three rounds: the quick run
+    stays quick every time, and the closing run is the only whole one."""
+    repo, scratch, env = touched_env
+    conftest = repo / "host/tests/conftest.py"
+    for dispatch in ("1", "2", "3"):
+        conftest.write_text(f"x = {dispatch}\n", encoding="utf-8")
+        done = _touched(repo, scratch, env, dispatch=dispatch)
+        assert done.returncode == 0 and "unsure: host/tests/conftest.py" in done.stdout, done.stdout
+    assert _closing(repo, scratch, env).returncode == 0
+    (full,) = [r for r in _ledger(scratch) if r["gate"] == "pytest-full"]
+    assert full["closing"] is True
+    assert [r["gate"] for r in _ledger(scratch)].count("pytest-touched") == 3
+
+
+def test_a_full_run_without_closing_is_refused(touched_env):
+    repo, scratch, env = touched_env
+    done = _gate(repo, scratch, "run", "pytest-full", "1", "--", *PYTEST_CANON, extra_env=env)
+    assert done.returncode == 2, done.stdout + done.stderr
+    said = done.stdout + done.stderr
+    assert "once, after the reviews" in said and "gate.sh run pytest-touched" in said
+    assert not (scratch / "ship-attempts.json").exists()
+    assert not list(scratch.glob("gate-*.log"))
+    _break_picker(scratch)
+    failed = _touched(repo, scratch, env)
+    assert failed.returncode == 0, failed.stdout + failed.stderr
+    assert [r["gate"] for r in _ledger(scratch)] == ["pytest-full"]
+
+
+def _lane(repo, scratch, paths: list[str], patch: str) -> list[str]:
+    (scratch / "ship-delta-paths.txt").write_text("".join(p + "\n" for p in paths), encoding="utf-8")
+    (scratch / "ship-delta.patch").write_text(patch, encoding="utf-8")
+    done = _gate(repo, scratch, "lane")
+    assert done.returncode == 0, done.stderr
+    return done.stdout.splitlines()
+
+
+def _hunk(path: str, *lines: str) -> str:
+    return (f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n"
+            + "".join(line + "\n" for line in lines))
+
+
+def _field(out: list[str], name: str) -> str:
+    (line,) = [l for l in out if l.startswith(name + ": ")]
+    return line[len(name) + 2:].strip()
+
+
+_KINDS = [
+    # installed copy differs from the source
+    ("bd615eba", "host/dark_army_menubar/notifier.py", "+x = 1"),
+    ("a5036d5b", "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/gate.sh", "+echo"),
+    ("d092a693", "host/dark_army_menubar/agent_pack/template/.claude/skills/taste/taste_measure.py", "+x = 1"),
+    ("2a1c849d", "host/dark_army_menubar/hooks.py", "+x = 1"),
+    # saved data, and what comes back after a restart
+    ("c4dd3055", "host/dark_army_daemon/chief_waiting.py", "+    os.replace(tmp, path)"),
+    ("959e81eb", "host/dark_army_daemon/paths.py", "+x = 1"),
+    ("2aa6b4e4", "host/dark_army_daemon/board_run_steps_store.py", "+x = 1"),
+    ("7a0711af", "ios/BobPhone/Receipts.swift", "+let x = 1"),
+    ("37dedbed", "panel/Sources/BobPanel/ChiefQueue.swift", "+    UserDefaults.standard.set(x, forKey: k)"),
+    # a press that ends or deletes something
+    ("d32edbde", "host/dark_army_daemon/daemon_board.py", "+        await self.stop_session(sid)"),
+]
+
+
+@pytest.mark.parametrize("card, path, line", _KINDS, ids=[k[0] for k in _KINDS])
+def test_the_integration_floor_keeps_each_kind_it_found(run, card, path, line):
+    repo, scratch = run
+    out = _lane(repo, scratch, [path], _hunk(path, line))
+    assert _field(out, "integration") != "no", (card, out)
+    assert _field(out, "integration") != "", (card, out)
+    assert out[0] == "LANE: full"
+
+
+@pytest.mark.parametrize("path, line", [
+    ("panel/Sources/BobPanel/Settings.swift", '+    Text("Saved")'),
+    ("host/dark_army_daemon/api_server.py", "+    return body"),
+    ("host/dark_army_daemon/signals.py", "+    skill = 1"),
+    ("host/tests/test_store.py", "+    os.replace(a, b)"),
+    ("panel/Tests/BobPanelTests/FooTests.swift", "+    UserDefaults.standard.removeObject(forKey: k)"),
+    ("docs/note.md", "+It calls stop_session and save_all(."),
+    ("CLAUDE.md", "+`delete_card` then `kill(`"),
+], ids=["ordinary-screen", "api-server", "signals", "in-tests", "in-swift-tests", "in-docs", "in-md"])
+def test_the_integration_floor_keeps_quiet_about_the_rest(run, path, line):
+    repo, scratch = run
+    out = _lane(repo, scratch, [path], _hunk(path, line))
+    assert _field(out, "integration") == "no", out
+
+
+def test_the_integration_floor_keeps_reading_a_patch_with_no_headers(run):
+    repo, scratch = run
+    out = _lane(repo, scratch, ["panel/Sources/BobPanel/Foo.swift"], "+    try? FileManager.default.removeItem(at: url)\n")
+    assert _field(out, "integration") != "no" and "removeItem" in _field(out, "integration"), out
+
+
+@pytest.mark.parametrize("word", [
+    "atomic_write(", "os.replace(", "CREATE TABLE x", "ALTER TABLE x", "_PRIVATE_FILES",
+    "save_devices(", "_ledger_save(", ".save(", "restoreHeld", "UserDefaults", "@AppStorage",
+    "close_terminal", "stop_session", "delete_card", "board_delete", "clear_done", "pressDone",
+    "pressStop", "pressClose", "pressDelete", "rmtree", "unlink(", "removeItem", "SIGTERM",
+    "SIGKILL", "os.kill(pid, 0)", "    kill(pid, 0)",
+])
+def test_the_integration_floor_keeps_every_named_word(run, word):
+    repo, scratch = run
+    out = _lane(repo, scratch, ["host/dark_army_daemon/other.py"],
+                _hunk("host/dark_army_daemon/other.py", "+    " + word))
+    assert _field(out, "integration").startswith("content: "), out
+
+
+def test_the_integration_floor_keeps_whole_words_only_for_kill(run):
+    repo, scratch = run
+    out = _lane(repo, scratch, ["host/dark_army_daemon/other.py"],
+                _hunk("host/dark_army_daemon/other.py", "+    skill(1)", "+    overkill(2)"))
+    assert _field(out, "integration") == "no", out
+
+
+def _view(n: int, extra: str = "") -> str:
+    path = "panel/Sources/BobPanel/SettingsView.swift"
+    lines = [f"+line {i}" for i in range(n - (1 if extra else 0))]
+    if extra:
+        lines.append(extra)
+    return _hunk(path, *lines)
+
+
+_VIEW = ["panel/Sources/BobPanel/SettingsView.swift"]
+
+
+@pytest.mark.parametrize("paths, patch, lane, door", [
+    (_VIEW, _view(300), "fast", "looks"),
+    (_VIEW, _view(301), "full", "none"),
+    (_VIEW + ["host/tests/test_view.py"],
+     _view(200) + _hunk("host/tests/test_view.py", *[f"+t {i}" for i in range(400)]), "fast", "looks"),
+    (_VIEW + ["host/tests/test_view.py", "docs/x.md", "panel/Tests/BobPanelTests/T.swift",
+              "ios/BobPhoneTests/T.swift", "host/tests/ui_counts.py"],
+     _view(200), "fast", "looks"),
+    (_VIEW, _view(200, "+    client.send(.stop)"), "full", "none"),
+    (_VIEW, _view(200, "+    store.postAction(x)"), "full", "none"),
+    (_VIEW, _view(200, "+    UserDefaults.standard.set(1, forKey: k)"), "full", "none"),
+    (_VIEW, _view(200, "+    pressDelete(card)"), "full", "none"),
+    (_VIEW, _view(200, '+    r.setValue(t, forHTTPHeaderField: "X-Bob-Token")'), "full", "none"),
+    (["panel/Sources/BobPanel/CardModels.swift"],
+     _hunk("panel/Sources/BobPanel/CardModels.swift", *[f"+l {i}" for i in range(200)]), "full", "none"),
+    (["ios/BobPhone/RunStore.swift"],
+     _hunk("ios/BobPhone/RunStore.swift", *[f"+l {i}" for i in range(200)]), "full", "none"),
+    (["ios/BobPhone/CardDetailView.swift"],
+     _hunk("ios/BobPhone/CardDetailView.swift", *[f"+l {i}" for i in range(200)]), "fast", "looks"),
+    (_VIEW + [".claude/agents/x.md"], _view(200), "full", "none"),
+    (_VIEW + ["tools/x.py"], _view(200), "full", "none"),
+    (_VIEW + ["analytics/events.md"], _view(200), "full", "none"),
+    (_VIEW + ["CLAUDE.md"], _view(200), "full", "none"),
+    (["host/tests/test_view.py", "docs/x.md"],
+     _hunk("host/tests/test_view.py", *[f"+t {i}" for i in range(200)]), "full", "none"),
+], ids=["at-300", "at-301", "many-test-lines", "tests-and-docs-beside", "sending", "posting",
+        "saved-data", "destructive", "security", "models-file", "store-file", "phone-screen",
+        "agent-brief", "tools", "analytics", "root-md", "no-drawing-file"])
+def test_the_looks_door(run, paths, patch, lane, door):
+    repo, scratch = run
+    out = _lane(repo, scratch, paths, patch)
+    assert out[0] == f"LANE: {lane}", out
+    assert _field(out, "door").startswith(door), out
+
+
+def test_the_looks_door_reads_a_state_name_as_drawing(run):
+    repo, scratch = run
+    out = _lane(repo, scratch, _VIEW, _view(200, "+    if state != .unpaired { line(x) }"))
+    assert _field(out, "door").startswith("looks"), out
+
+
+@pytest.mark.parametrize("line", [
+    "TerminalPane(card: card, client: client)",
+    "static func deployRail(run: DeployRun) -> RunRail {",
+    "static func mergeHeading(_ count: Int) -> String {",
+    "private func startButton(_ live: BoardCard) -> some View {",
+    "rail.restart(0)",
+])
+def test_the_looks_door_leaves_ordinary_drawing_alone(run, line):
+    repo, scratch = run
+    out = _lane(repo, scratch, _VIEW, _view(200, "+    " + line))
+    assert _field(out, "door").startswith("looks"), out
+
+
+def test_the_looks_door_is_not_the_small_door(run):
+    repo, scratch = run
+    out = _lane(repo, scratch, _VIEW, _view(100))
+    assert _field(out, "door") == "small (product lines: 100)", out
+
+
+def test_the_looks_door_counts_product_lines_not_tests(run):
+    repo, scratch = run
+    patch = _view(200) + _hunk("docs/x.md", "+words", "+more")
+    out = _lane(repo, scratch, _VIEW + ["docs/x.md"], patch)
+    assert "product lines: 200" in _field(out, "door"), out
+
+
+_SENDS = [
+    "client.boardReviewMerge(card)", "client.boardDelete(card)", "client.boardUpdate(card, f)",
+    "client.boardReorder(f)", "client.boardReset(root)", "client.setAwayDays(3)",
+    "client.enrollProject(root)", "client.terminalInput(id, bytes)", "client.enqueue(body)",
+    "client.stop(id)", "self.client?.stop(id)", "client!.chiefOpen()", "home.request(path)",
+    "outbox.retryNow(id)", "transport.conversationPage(id)", "PhoneActions.enqueue(x)",
+    "enqueue(receipt)", "phoneClient.refresh()", "actions.sendToggle(action: a, wanted: w)",
+    "state.sendVerb(card)", "shared.sendAction(name)", "board.startCard(card)",
+    "post(\"/api/x\")", "answerQuestion(id, text)", "pressReviewMerge(card)",
+    "Button(\"x\", action: client.refresh)", "client\n+        .boardReviewMerge(card)",
+    "URLSession.shared.dataTask(with: request).resume()",
+    # the client handed to another object's method
+    "state.moveCard(card, to: .done, client: client)", "state.retry(card, client: client)",
+    "state.refineCard(card, client: client)",
+    "state.moveCardToEpic(card.id, epicId: e, client: client)",
+    "other.anything(card, client: self.client)",
+    "state.moveCardToEpic(\n+        card.id, epicId: e, client: client)",
+    # a view's own bare sending helpers
+    "deployAll()", "deploy(root)", "endHeld(project)", "merge(live)", "mergeAll(root)",
+    "mergeAllStop(root)", "reviewAndMerge()", "runReview()", "fixMerge(live)", "unqueue(id)",
+    "promote()", "start(skipPlanGate: true)", "delete()", "self.merge(live)",
+    "Button(\"Go\", action: reviewAndMerge)",
+]
+
+
+@pytest.mark.parametrize("call", _SENDS, ids=[c.split("\n")[0] for c in _SENDS])
+def test_the_looks_door_refuses_every_line_that_sends(run, call):
+    repo, scratch = run
+    out = _lane(repo, scratch, _VIEW, _view(200, "+    " + call))
+    assert out[0] == "LANE: full" and _field(out, "door").startswith("none"), out
+
+
+@pytest.mark.parametrize("path", [
+    "ios/BobPhone/SRP.swift", "ios/BobPhone/IntentWrite.swift", "ios/BobPhone/BigUInt.swift",
+    "ios/BobPhone/LockScreenActions.swift", "ios/BobPhone/VoiceIntents.swift",
+    "ios/BobPhone/RelayPass.swift", "ios/BobPhone/BotAccess.swift", "ios/BobPhone/Actions.swift",
+    "ios/BobPhone/Verbs.swift", "ios/BobPhone/ParityVerbs.swift",
+    "panel/Sources/BobPanel/StateDirectory.swift", "panel/Sources/BobPanel/SettingsActions.swift",
+    "panel/Sources/BobPanel/StdinCommands.swift", "panel/Sources/BobPanel/main.swift",
+    "panel/Sources/BobPanel/Verbs.swift",
+])
+def test_the_looks_door_counts_only_drawing_files(run, path):
+    repo, scratch = run
+    patch = _hunk(path, *[f"+l {i}" for i in range(200)])
+    out = _lane(repo, scratch, [path], patch)
+    assert out[0] == "LANE: full", out
+    beside = _lane(repo, scratch, _VIEW + [path], _view(100) + patch)
+    assert beside[0] == "LANE: full", beside
+
+
+@pytest.mark.parametrize("word", [
+    "client.boardDelete(c)", "client.boardClearDone()", "client.boardReset(r)",
+    "client.boardEpicDelete(c)", "client.scoutingDelete(id)", "deleteCard(card)",
+    "state.deleteEpic(e)", "client.flagDelete(id)", "closeTerminal(id)", "stopSession(id)",
+    "client.stop(id)", "client.unpairDevice(id)", "client.unenrollProject(r)", "unenrol(r)",
+    "forgetPairing()", "clearAllDone()", "boardManualClear(c)", "missionEnd(id)",
+    "closeTab(t)", "sendSwipeDelete(c)", "outbox.remove(id)", "dismissTerminal(id)",
+    "client.enqueue(action: PhoneActions.boardDelete, fields: f)",
+    "send(PhoneActions.boardClearDone)", "send(PhoneActions.scoutingDelete)",
+    "send(PhoneActions.reviewEnd)", "send(PhoneActions.boardSpeedUpStop)",
+    "send(PhoneActions.missionTabClose)", "send(PhoneActions.deleteAgent)",
+])
+def test_the_integration_floor_keeps_the_apps_end_and_delete_verbs(run, word):
+    repo, scratch = run
+    path = "panel/Sources/BobPanel/Settings.swift"
+    out = _lane(repo, scratch, [path], _hunk(path, "+    " + word))
+    assert _field(out, "integration").startswith("content: "), out
+
+
+@pytest.mark.parametrize("word", ["engine.stop()", "stops: [Gradient.Stop]", "isDeleted", "closeButton(x)"])
+def test_the_integration_floor_keeps_quiet_about_drawing_words(run, word):
+    repo, scratch = run
+    path = "panel/Sources/BobPanel/Settings.swift"
+    out = _lane(repo, scratch, [path], _hunk(path, "+    " + word))
+    assert _field(out, "integration") == "no", out
+
+
+def test_the_lane_reads_past_a_byte_that_is_not_utf8(run):
+    repo, scratch = run
+    (scratch / "ship-delta-paths.txt").write_text(_VIEW[0] + "\n", encoding="utf-8")
+    (scratch / "ship-delta.patch").write_bytes(
+        _view(200).encode() + b"+    // \xff\n+    client.boardDelete(card)\n+    X-Bob-Token \xff\n")
+    done = _gate(repo, scratch, "lane", extra_env={"LC_ALL": "en_US.UTF-8"})
+    out = done.stdout.splitlines()
+    assert out[0] == "LANE: full", done.stdout + done.stderr
+    assert "boardDelete" in _field(out, "integration"), out
+    assert "X-Bob-Token" in _field(out, "security"), out
+    assert "multibyte" not in done.stderr, done.stderr
+
+
+def test_the_lane_is_full_when_the_patch_cannot_be_read(run):
+    repo, scratch = run
+    patch = scratch / "ship-delta.patch"
+    patch.chmod(0)
+    try:
+        done = _gate(repo, scratch, "lane")
+    finally:
+        patch.chmod(0o644)
+    assert done.stdout.startswith("LANE: full"), done.stdout + done.stderr
+
+
+def test_the_lane_reads_a_hunk_line_that_looks_like_a_header(run):
+    """A removed `-- comment` line reads `--- comment` inside a hunk."""
+    repo, scratch = run
+    path = "host/dark_army_daemon/other.py"
+    out = _lane(repo, scratch, [path], _hunk(path, "--- UserDefaults", "+++ stop_session"))
+    words = _field(out, "integration")
+    assert "UserDefaults" in words and "stop_session" in words, out

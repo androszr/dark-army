@@ -14,6 +14,7 @@ import pytest
 
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon.api_server import ApiServer
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -134,7 +135,9 @@ def test_set_board_autostart_hands_a_bool_over(wire, want):
     {"limit": "1"},                       # no root
     {"root": " ", "limit": "1"},          # blank root
     {"root": "/x"},                       # no limit
-    {"root": "/x", "limit": "5"},         # out of range
+    {"root": "/x", "limit": "5"},         # not a published choice
+    {"root": "/x", "limit": "7"},
+    {"root": "/x", "limit": "9"},
     {"root": "/x", "limit": "-1"},
     {"root": "/x", "limit": "two"},
 ])
@@ -145,7 +148,7 @@ def test_set_board_parallel_root_400s_on_a_malformed_payload(payload):
     assert daemon.asked == []
 
 
-@pytest.mark.parametrize("wire", ["0", "1", "2", "3", "4"])
+@pytest.mark.parametrize("wire", ["0", "1", "2", "3", "4", "6", "8"])
 def test_set_board_parallel_root_hands_a_root_and_an_int_over(wire):
     daemon = _StubDaemon()
     status, _, _ = _run(_server(daemon), "set_board_parallel_root",
@@ -182,6 +185,7 @@ def test_the_board_decodes_each_new_key_with_the_stated_default():
         'case autostartEnabled = "autostart_enabled"',
         'case parallelLimit = "parallel_limit"',
         'case parallelOverrides = "parallel_overrides"',
+        'case parallelChoices = "parallel_choices"',
         'case queueWritable = "queue_writable"',
         'case preferencesWritable = "preferences_writable"',
         # Absent must read as "the control is not there", never as one that
@@ -193,6 +197,16 @@ def test_the_board_decodes_each_new_key_with_the_stated_default():
         "autostartEnabled = c.value(.autostartEnabled, true)",
     ):
         assert line in models, line
+
+
+def test_both_clients_read_the_published_choices_with_one_fallback():
+    """The two pickers are not byte-pinned; this keeps them together."""
+    mac = _read(PHONE.parent.parent / "panel/Sources/BobPanel/BoardModels.swift")
+    phone = _read(PHONE / "Models.swift")
+    for text in (mac, phone):
+        assert "static let fallbackParallelChoices = [1, 2, 3, 4]" in text
+        assert 'case parallelChoices = "parallel_choices"' in text
+        assert "c.value(.parallelChoices, [])" in text
 
 
 def test_the_card_decodes_the_new_fields_and_uses_maybe_for_the_two_clocks():
@@ -255,9 +269,12 @@ def test_the_card_screen_waits_on_cards_only_where_the_mac_says_so():
     assert 'case dependenciesSupported = "dependencies_supported"' in models
     assert "dependenciesSupported = c.value(.dependenciesSupported, false)" in models
     assert 'blockedBy = c.value(.blockedBy, "")' in models
-    card = _read(PHONE / "CardDetailView.swift")
-    assert card.count('"blocked_by":') == 1, "one writer on the card screen"
-    writer = card[card.index("private func setDependencies("):]
+    card = card_screen.source()
+    # The list's own remove, and the Edit page's save: both guarded.
+    assert card.count('"blocked_by":') == 1
+    assert 'fields["blocked_by"] = links.joined(separator: "\\n")' in card
+    assert 'fields["expected_revision"] = String(expecting ?? shownRevision)' in card
+    writer = card[card.index("func setDependencies("):]
     writer = writer[:writer.index("\n    }\n")]
     assert '"expected_revision": String(live.revision)' in writer
     assert "PhoneActions.boardUpdate" in writer

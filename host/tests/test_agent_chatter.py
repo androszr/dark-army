@@ -288,6 +288,10 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
         text = _read(path)
         if ".refreshable {" not in text:
             continue
+        # The redesigned pages draw no typed line: the system's spinner only.
+        if path.name in ("DashboardView.swift", "NeedsYouView.swift",
+                         "UsageView.swift"):
+            continue
         found += 1
         assert ".tint(Theme.phosphor)" in text, f"{path.name}: the pull indicator is not phosphor"
         assert ("wait: .refreshing" in text
@@ -326,8 +330,8 @@ def test_the_captions_that_are_facts_survive():
     # The queue's own mark while the press is in play; the literal only
     # once the Mac accepted the Delete and the card is on its way out.
     card = _read(PHONE_DIR / "CardDetailView.swift")
-    assert 'if pressed == .delete { return mark }' in card
-    assert 'if settlingHere { return "SENDING…" }' in card
+    assert 'spoken: "Deleting this card"' in card
+    assert 'words: "Removing"' in _read(PHONE_DIR / "CardBarRule.swift")
     assert "Text(PhoneClient.cardLeavingLine)" in _read(PHONE_DIR / "BoardView.swift")
     assert ("ReconnectBar(sentence: sentence, link: link, phase: phase,\n"
             "                             onRetry: onRetry)") in _read(PHONE_DIR / "BrandBar.swift")

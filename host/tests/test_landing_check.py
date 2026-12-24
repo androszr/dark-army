@@ -68,7 +68,7 @@ class Runner:
 
 
 def _run(root, monkeypatch, capsys, codes=(), env=None):
-    monkeypatch.setattr(lc, "iphone", lambda env: "iPhone 99")
+    monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
     runner = Runner(codes)
     code = lc.main(root, env or {"PATH": "/usr/bin:/bin"}, runner)
     keys = [r[0] for r in runner.ran]
@@ -221,3 +221,34 @@ def test_a_simulator_another_run_kept_proves_nothing(tmp_path, capfdbinary):
         assert lc.run(argv, tmp_path, env) == (75, True)
     assert lc.run(argv, tmp_path, env) == (0, False)
     assert b"already locked" in capfdbinary.readouterr().out
+
+
+@pytest.mark.parametrize("line, queue", [
+    ("SIMULATOR LOOPING: Apple's PosterBoard on iPhone 99 crashed", True),
+    ("Test run failed", False),
+], ids=["looping", "its-own-75"])
+def test_a_looping_phone_proves_nothing(tmp_path, capfdbinary, line, queue):
+    argv = ["/bin/sh", "-c", f'echo "{line}" >&2; exit 75']
+    assert lc.run(argv, tmp_path, {}) == (75, queue)
+
+
+@pytest.mark.parametrize("helper, expected", [
+    ("echo 'iPhone 16'", "iPhone 16"),
+    ("echo 'simulator-pick: no iPhone is available; 1 left out' >&2; exit 2", ""),
+    (None, "iPhone 17"),
+], ids=["the-helpers-pick", "every-phone-looping", "no-helper"])
+def test_the_phone_is_picked_by_the_gate_helper(tmp_path, helper, expected):
+    """A phone that keeps crashing is left out by `simulator-pick`, so a
+    listing of our own is only for a tree without the helper."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "xcrun").write_text(
+        "#!/bin/sh\n"
+        "echo '{\"devices\": {\"iOS-27\": [{\"name\": \"iPhone 17\"}]}}'\n")
+    (stubs / "xcrun").chmod(0o755)
+    if helper is not None:
+        gate = tmp_path / ".claude/skills/buildidea/gate.sh"
+        gate.parent.mkdir(parents=True)
+        gate.write_text('[ "$1" = simulator-pick ] || exit 9\n%s\n' % helper)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin"}
+    assert lc.iphone(env, tmp_path) == expected

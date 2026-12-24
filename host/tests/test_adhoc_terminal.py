@@ -1,7 +1,7 @@
 # host/tests/test_adhoc_terminal.py
 """An assistant started with **no card behind it**.
 
-`+ TERMINAL` on the Agents rail is `dispatch_card`'s sibling without the
+The top bar's `+` ("+ Terminal") is `dispatch_card`'s sibling without the
 paperwork: the same launcher preference, the same enrolment ledger, the same
 one-per-project launch bound and the same cooldown, but no card, no board row
 and no prompt on the argv at all. The three things worth proving here are that
@@ -12,6 +12,7 @@ found again by session with no card involved.
 
 import os
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -387,6 +388,33 @@ async def test_a_spawn_makes_no_board_write_and_moves_no_revision(
 # --- the door --------------------------------------------------------------
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("launcher,expected", [
+    ("terminal", [("terminal_window_opened",
+                   {"kind": "adhoc", "receipt": True})]),
+    ("own", []),
+])
+async def test_only_a_terminal_window_is_counted(
+        daemon, project, monkeypatch, launcher, expected):
+    d, _store = daemon
+    _enrol(monkeypatch, project)
+    _stub_spawn(monkeypatch, [])
+
+    async def window(root, argv, name, *, stamp="", **_kw):
+        return True, "opened", 4242
+
+    monkeypatch.setattr(dispatch, "spawn_terminal_app", window)
+    monkeypatch.setattr(d, "_machine_launcher", lambda: launcher)
+    tracked: list = []
+    monkeypatch.setattr(d, "analytics", lambda: SimpleNamespace(
+        track=lambda event, props=None, **_kw: tracked.append((event, props)),
+        track_diary=lambda *a, **k: None))
+
+    ok, detail = await d.open_adhoc_terminal(str(project), "claude")
+    assert ok, detail
+    assert [t for t in tracked if t[0] == "terminal_window_opened"] == expected
+
+
 def test_the_verb_is_on_both_phone_tuples_and_is_not_a_board_write():
     """Chosen for the phone on 3 Dec 2026 (`test_phone_parity_verbs.py`):
     on each phone tuple, still not a board write and not in `_LAN_BOARD`,
@@ -559,3 +587,67 @@ async def test_open_autopilot_fix_composes_the_prompt_from_the_goals_trouble(
         ok, detail = await d.open_autopilot_fix(bad)
         assert not ok and "no goal" in detail
     assert len(seen) == 1
+
+
+# --- where the button stands: the top bar, beside the usage rings ------------
+
+
+def _panel_source(name: str) -> str:
+    """One panel file with its `//` comments dropped."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel"
+    lines = (root / name).read_text(encoding="utf-8").splitlines()
+    return "\n".join(line.split("//")[0] for line in lines)
+
+
+def _block(source: str, start: str) -> str:
+    """The braces block that opens after ``start``."""
+    at = source.index("{", source.index(start))
+    depth = 0
+    for i in range(at, len(source)):
+        depth += {"{": 1, "}": -1}.get(source[i], 0)
+        if depth == 0:
+            return source[at:i + 1]
+    raise AssertionError(f"no closing brace after {start!r}")
+
+
+def test_the_chief_column_holds_neither_the_button_nor_the_sheet():
+    view = _panel_source("PanelView.swift")
+    column = _block(view, "private func chiefColumn()")
+    assert "AdhocTerminalButton" not in column
+    assert "AdhocTerminalSheet" not in column
+    assert "adhocSheetShown" not in column
+    assert "+ TERMINAL" not in view
+
+
+def test_the_sheet_hangs_from_the_scaffold_not_the_hideable_column():
+    view = _panel_source("PanelView.swift")
+    scaffold = _block(view, "private var scaffold: some View")
+    assert ".sheet(isPresented: $adhocSheetShown)" in scaffold
+    hideable = _block(scaffold, "if !railHidden")
+    assert "adhocSheetShown" not in hideable
+
+
+def test_the_bar_is_given_the_press_only_when_one_may_be_offered():
+    view = _panel_source("PanelView.swift")
+    scaffold = _block(view, "private var scaffold: some View")
+    call = scaffold[scaffold.index("BrandBar("):scaffold.index(".onChange(")]
+    assert "onNewTerminal: offersAdhocTerminal" in call
+    assert '"new_terminal_opened"' in call
+    assert '"place": "top_bar"' in call
+
+
+def test_the_bar_puts_it_right_after_the_rings():
+    bar = _block(_panel_source("SettingsSection.swift"), "struct BrandBar: View")
+    rings = bar.index("UsageTopBarRings(client: client)")
+    plus = bar.index("AdhocTerminalButton(open: onNewTerminal)")
+    assert rings < plus < bar.index("RebuildButton(client: client)")
+
+
+def test_the_button_says_plus_terminal_on_hover():
+    button = _block(_panel_source("AdhocTerminal.swift"),
+                    "struct AdhocTerminalButton: View")
+    assert '.help("+ Terminal")' in button
+    assert '.accessibilityLabel("New terminal")' in button
+    assert 'Image(systemName: "plus")' in button
+    assert ".disabled" not in button

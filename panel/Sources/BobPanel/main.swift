@@ -38,8 +38,6 @@ enum PanelMetrics {
     /// show the same number of rows. 7.5 peeks the next item; it was 3.5,
     /// which left the rail mostly empty under a fleet of nine.
     static let railVisibleItems: CGFloat = 7.5
-    /// One compact list row (the + TERMINAL sheet's folder rows).
-    static let compactRow: CGFloat = 20
     /// One caption line under the project tabs.
     static let projectFacts: CGFloat = 22
     /// The Comm tab's terminal column, overlaid on the wide pane's trailing

@@ -32,7 +32,8 @@ Both launchers need only an enrolled folder: `_known_project_roots()` is
 `enrollment.enrolled_roots()`. `dispatch.guard` still demands an exact, real member and `_enrollment_refusal`
 still runs first: the ledger is the list, not a bypass of the gate.
 
-`open_adhoc_terminal` (+ TERMINAL on the Agents rail) follows the Terminal app
+`open_adhoc_terminal` ("+ Terminal", the small "+" just right of the top
+bar's usage rings) follows the Terminal app
 launcher: with `terminal` chosen it opens a Terminal window in the enrolled
 project's folder, so an assistant can be started in any enrolled project; its launch entry records the receipt pid and is released when a
 session reports that pid (else by the bind window). Under `own` it
@@ -52,7 +53,9 @@ The design:
    `origin.ENV_VAR`, the "Dark Army started this" note.
 2. The only thing handed to Terminal is the constant
    `terminal_app.TERMINAL_APP_COMMAND` with the token in it:
-   `exec "$HOME/.dark-army/dark-army-launch" <token>`. `host/tests/test_terminal_app.py`
+   `exec /usr/bin/env -u PYTHONHOME … "$HOME/.dark-army/dark-army-launch" <token>`,
+   where the `-u` list is `subprocess_env.PY2APP_UNSET_PREFIX`, built from
+   `PY2APP_ENV_VARS`. `host/tests/test_terminal_app.py`
    builds a hostile prompt (quotes, `$(...)`, backticks, a newline) and asserts it
    appears in no `osascript` argument.
 3. The helper, `hooks.LAUNCH_SCRIPT` installed as `paths.LAUNCH_SCRIPT_PATH` at
@@ -75,11 +78,22 @@ The spool is a local-uid trust boundary, the same as everything in
 `~/.dark-army` (`docs/context-host.md`, *enrollment.py*): not authentication
 against a hostile local process. The helper validates shape anyway.
 
-A Terminal shell is the person's own login shell, started by Terminal and not
-by launchd, so it has their PATH and profile and inherits **no** session
-identity from Dark Army. The helper adds exactly one variable and strips
-nothing. A future launcher spawned from Dark Army's own process tree must go
-through `subprocess_env.clean_env`.
+**Dark Army's own Python settings never reach Terminal.** A Terminal shell is
+the person's own login shell, but a Terminal that was **not already running**
+is started by Dark Army's `osascript` and inherits that process's environment
+(the 21 Dec 2026 Sign in failure: the frozen app's `PYTHONHOME` reached the
+window and the helper died with "Failed to import encodings module"). So
+`terminal_app._osascript` runs under `subprocess_env.clean_env`, and the
+command clears `PY2APP_ENV_VARS` first with `PY2APP_UNSET_PREFIX`, which `env`
+does in the same pid, so the receipt is still the agent's. Only those names:
+`TERM_PROGRAM` stays, because a Terminal session is recognised by it. The
+helper adds exactly one variable. A Terminal already started with the settings
+keeps them in the person's own tabs until it is quit. Every `open` and
+`osascript` Dark Army runs, the panel's own start included, gets a
+`clean_env` environment, pinned by `host/tests/test_launch_env_scrub.py`; a
+future launcher spawned from Dark Army's own process tree must do the same.
+The one exception is the restart relaunch, which reopens Dark Army itself,
+and the bundle sets its names again.
 
 ## What each launcher can do
 

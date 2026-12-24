@@ -40,10 +40,12 @@ import pytest
 #: Whole files: every test in them is slow.
 SLOW_MODULES: frozenset[str] = frozenset({
     "test_agent_pack_commit.py",
+    "test_agent_pack_keeps_edits.py",
     "test_landing_check.py",
     "test_merge_lanes.py",
     "test_merge_overlap.py",
     "test_chief_agent.py",
+    "test_checks_report.py",
     "test_preflight_moving_main.py",
     "test_chief_rebuild_daemon.py",
     "test_scouting_ocr_vision.py",
@@ -166,6 +168,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_markdown_blocks.py", "outputs"),
     ("test_prepare_clock.py", "probe"),
     ("test_deploy_rules.py", "rules_bin"),
+    ("test_phone_ask_first.py", "rules"),
     ("test_phone_live_group.py", "live_bin"),
     ("test_ledger_week.py", "week"),
     ("test_limit_pressure.py", "pressure"),
