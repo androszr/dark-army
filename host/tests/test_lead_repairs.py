@@ -4,6 +4,7 @@ first*)."""
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from pathlib import Path
@@ -14,7 +15,7 @@ import pytest
 from dark_army_daemon import channel_server, chief
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import daemon_lead_route, dispatch, session_io, session_stats
-from dark_army_daemon import lead_route as lr
+from dark_army_daemon import lead_route as lr, steering
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.daemon_lead_route import PERSONS_ONLY_REFUSAL
 from tests.test_lead_route_daemon import ASK_WORDS, World
@@ -335,12 +336,68 @@ async def test_a4_a_reply_from_dark_armys_box_is_the_persons_turn(
     state.update(open_ask=True, asked_since=True)
     before = int(state.get("turn_no") or 0)
     d._lead_acts["s-card"] = time.time()
-    monkeypatch.setattr(d, "_steer", AsyncMock(return_value=(True, "")))
+    monkeypatch.setattr(d, "_reply_to_session_now",
+                        AsyncMock(return_value=(True, "")))
     status, _, _ = await ApiServer(d, port=0)._reply("s-card", "Blue")
     assert status == 200
     assert state["open_ask"] is False and state["asked_since"] is False
     assert state["turn_by"] == "person" and state["turn_no"] == before + 1
     assert world.route().stage == lr.STAGE_PERSON
+
+
+@pytest.mark.asyncio
+async def test_a4_a_reply_sent_again_is_the_persons_turn(world, monkeypatch):
+    d = world.d
+    world.stop()
+    state = d._session_states["s-card"]
+    state.update(open_ask=True, asked_since=True)
+    say = AsyncMock(return_value=(False, "not now"))
+    monkeypatch.setattr(d, "_reply_to_session_now", say)
+    status, _, _ = await ApiServer(d, port=0)._reply("s-card", "Blue")
+    assert status == 409 and state["open_ask"] is True
+    assert world.route().stage == lr.STAGE_LEAD
+    (record,) = d._steer_undelivered["s-card"]
+    say.return_value = (True, "")
+    d._lead_acts["s-card"] = time.time()
+    d._lead_own_typed("s-card")
+    ok, detail = await d.resend_waiting_message("s-card", record.handle)
+    assert ok, detail
+    assert state["open_ask"] is False and state["turn_by"] == "person"
+    assert world.route().stage == lr.STAGE_PERSON
+    _prompt(d)
+    assert state["turn_by"] == "person"
+
+
+@pytest.mark.asyncio
+async def test_a4_a_reply_cancelled_while_it_waited_answers_nothing(
+        world, monkeypatch):
+    d = world.d
+    world.stop()
+    state = d._session_states["s-card"]
+    state.update(open_ask=True, asked_since=True)
+    say = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "_reply_to_session_now", say)
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", 0.01)
+    gate = asyncio.Event()
+
+    async def hold():
+        await gate.wait()
+        return True, ""
+
+    first = asyncio.ensure_future(
+        d._steer("reply", "s-card", {"text": "x"}, work=hold))
+    await asyncio.sleep(0)
+    status, _, _ = await ApiServer(d, port=0)._reply("s-card", "Blue")
+    assert status == 200                       # still waiting its turn
+    lanes = d._steering_lanes()
+    key = d._steer_lane_key("s-card")
+    (handle,) = [v.handle for v in lanes.views(key) if v.can_cancel]
+    assert (await d.cancel_waiting_message("s-card", handle))[0]
+    gate.set()
+    await first
+    assert say.await_count == 0
+    assert state["open_ask"] is True and state["asked_since"] is True
+    assert world.route().stage == lr.STAGE_LEAD
 
 
 @pytest.mark.asyncio

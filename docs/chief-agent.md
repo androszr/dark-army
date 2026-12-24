@@ -731,7 +731,10 @@ lands only while the Lead rule above still allows it; once the question is the
 person's, only his own answer lands.
 
 **The person, and an error.** His own turn, or a reply from Dark Army's reply
-box (`note_person_reply`), moves every quiet question of the session to him. A
+box (`note_person_reply`), moves every quiet question of the session to him.
+The reply is noted in the steering lane once it arrived (`_steer_persons_words`):
+one sent again or typed after a restart counts, one cancelled while it waited
+does not. A
 line Dark Army types itself (limit resume, goal wake, hand-off ask, a Lead's
 message) is stamped where it is typed, so the turn it starts is `own` and
 clears nothing; the stamp lapses `OWN_AFTER_STOP_SECONDS` after the running
