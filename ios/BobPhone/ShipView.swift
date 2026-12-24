@@ -35,10 +35,11 @@ struct ShipView: View {
         return shown
     }
 
-    static func rowDetail(_ group: DeployGroup) -> String {
+    static func rowDetail(_ group: DeployGroup, live: Bool) -> String {
         ShipWords.rowDetail(
             merged: group.projects.reduce(0) { $0 + $1.cards.count },
-            other: group.projects.contains { DeployRules.otherLine($0) != nil })
+            other: group.projects.contains { DeployRules.otherLine($0) != nil },
+            live: live)
     }
 
     static func live(_ board: Board, project: String) -> [LiveCard] {
@@ -54,7 +55,7 @@ struct ShipView: View {
         let group = group
         let live = Self.live(board, project: activeProject)
         BoardPageFrame(title: ShipWords.title,
-                       detail: Self.rowDetail(group),
+                       detail: Self.rowDetail(group, live: !live.isEmpty),
                        screen: "ship") {
             if group.available {
                 ForEach(group.projects) { project in block(project, in: group) }

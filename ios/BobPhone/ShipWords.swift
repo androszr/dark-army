@@ -8,10 +8,12 @@ enum ShipWords {
 
     /// The line under Done's Ship row.
     /// Only merged cards are counted as merged; other commits and unsaved
-    /// files are said as what they are.
-    static func rowDetail(merged: Int, other: Bool) -> String {
+    /// files are said as what they are. `live` is a card that went out in the
+    /// last week; older releases alone are not.
+    static func rowDetail(merged: Int, other: Bool, live: Bool) -> String {
         if merged > 0 { return "\(merged) merged, not yet out" }
-        return other ? "Other changes, not yet out" : "Live this week"
+        if other { return "Other changes, not yet out" }
+        return live ? "Live this week" : "Nothing waiting to go out"
     }
 
     static func allReleases(_ count: Int) -> String { "Show all \(count) releases" }

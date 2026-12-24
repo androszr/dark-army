@@ -35,7 +35,7 @@ def test_a_batch_press_reads_only_ticks_on_the_page():
 
 def test_the_ship_row_counts_only_merged_cards():
     ship = _code("ShipView.swift")
-    detail = _block(ship, "static func rowDetail(_ group: DeployGroup)")
+    detail = _block(ship, "static func rowDetail(_ group: DeployGroup, live: Bool)")
     assert "$1.cards.count" in detail and "DeployRules.otherLine($0)" in detail
     for name in ("ShipView.swift", "BoardView.swift"):
         assert "rowDetail(merged: DeployRules.count" not in _code(name), name

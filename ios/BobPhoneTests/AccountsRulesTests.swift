@@ -54,6 +54,14 @@ final class AccountsRulesTests: XCTestCase {
         XCTAssertEqual(rows.last?.title, "Work")
     }
 
+    func testAnotherPagesRefusalIsNeverDrawnHere() {
+        XCTAssertNil(AccountsScreen.note(in: ["a1": "The queue is full",
+                                              "board:project": "Started 3"]))
+        XCTAssertEqual(AccountsScreen.note(in: ["a1": "The queue is full",
+                                                PhoneClient.accountsFiveKey: "Not now",
+                                                PhoneClient.accountsChoiceKey: ""]), "Not now")
+    }
+
     func testTheBarIsTenCellsAndNoReadingIsADash() {
         XCTAssertEqual(AccountsScreen.bar(82), "▰▰▰▰▰▰▰▰▱▱")
         XCTAssertEqual(AccountsScreen.bar(0), "▱▱▱▱▱▱▱▱▱▱")

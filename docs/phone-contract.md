@@ -379,7 +379,7 @@ sent as one. With nothing waiting, the projects at work keep their headings
 and counters under the empty words.
 
 **Done** words a finished card's next step on the card itself. It has the Ship
-row (merged, not yet out, or live this week) and, after a merge of several,
+row (merged, not yet out, live this week, or nothing waiting) and, after a merge of several,
 its result: "3 merged, 1 needs you", a Fix on the one that stopped and an
 unfilled Review & merge on one that can still be merged, kept until closed
 (`MergeRunRule`, the ids in `board.mergeRun`, dropped on un-pairing). The

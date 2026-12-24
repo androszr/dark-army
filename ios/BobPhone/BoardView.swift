@@ -647,7 +647,8 @@ struct BoardView: View {
         let doneAt = Dictionary(cards.map { ($0.id, $0.doneAt) },
                                 uniquingKeysWith: { a, _ in a })
         let order = BoardStageRule.newestFirst(members.map(\.id), doneAt: doneAt)
-        return order.compactMap { id in members.first { $0.id == id } }
+        let byId = Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return order.compactMap { byId[$0] }
     }
 
     private func stageSections(
@@ -861,10 +862,13 @@ struct BoardView: View {
         facts.leaving = client.cardLeaving(card.id)
         facts.primary = PhoneCardSwipe.primary(
             column: card.column,
-            canRefine: PhoneRowSelection.tickable("prep", card: card,
-                                                  dispatchEnabled: board.dispatchEnabled),
-            canStart: PhoneCardSwipe.canStart(card: card,
+            // A card with nothing left to do offers neither, as on its screen.
+            canRefine: !card.noWorkDue
+                && PhoneRowSelection.tickable("prep", card: card,
                                               dispatchEnabled: board.dispatchEnabled),
+            canStart: !card.noWorkDue
+                && PhoneCardSwipe.canStart(card: card,
+                                           dispatchEnabled: board.dispatchEnabled),
             reviewMerge: showsReviewMerge(card),
             fix: showsFix(card),
             finish: PhoneCardSwipe.finishOffered(column: card.column,
@@ -1113,7 +1117,7 @@ struct BoardView: View {
             || !live.isEmpty {
             LookCard {
                 LookRow(symbol: "paperplane.fill", title: ShipWords.title,
-                        detail: ShipView.rowDetail(group),
+                        detail: ShipView.rowDetail(group, live: !live.isEmpty),
                         opens: { page = .ship })
             }
             .modifier(BoardListRow())

@@ -313,12 +313,12 @@ final class PhoneAnalytics {
 
     // MARK: How the app was opened
 
-    /// A link carried a label (`FleetLinks.entry(of:)`), or a notification
-    /// was tapped. Read by the next `appOpened()` and by the arrival of the
-    /// screen it asked for.
     /// Whether the Board's stage was changed since the app opened.
     private var stageChanged = false
 
+    /// A link carried a label (`FleetLinks.entry(of:)`), or a notification
+    /// was tapped. Read by the next `appOpened()` and by the arrival of the
+    /// screen it asked for.
     func noteEntry(_ entry: FleetLinks.Entry) {
         notedEntry = entry
         routerArrival = entry == .notification ? .notification : .link

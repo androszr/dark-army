@@ -29,8 +29,11 @@ final class ShipWordsTests: XCTestCase {
         XCTAssertEqual(ShipWords.changes(p, since: "1.4"), "3 changes since version 1.4")
         XCTAssertEqual(ShipWords.button(p), "Ship version 1.5\u{2026}")
         XCTAssertEqual(ShipWords.question(p).title, "Ship version 1.5 of inkwell?")
-        XCTAssertEqual(ShipWords.rowDetail(merged: 4, other: true), "4 merged, not yet out")
-        XCTAssertEqual(ShipWords.rowDetail(merged: 0, other: false), "Live this week")
+        XCTAssertEqual(ShipWords.rowDetail(merged: 4, other: true, live: true), "4 merged, not yet out")
+        XCTAssertEqual(ShipWords.rowDetail(merged: 0, other: false, live: true),
+                       "Live this week")
+        XCTAssertEqual(ShipWords.rowDetail(merged: 0, other: false, live: false),
+                       "Nothing waiting to go out")
     }
 
     func testOnlyTheFirstShippableProjectIsFilled() {

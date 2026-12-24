@@ -25,7 +25,8 @@ extension PhoneClient {
             facts.checking = labels.contains("bc-verifier")
                 || labels.contains("bc-bug-auditor")
         }
-        facts.place = CardStateRule.place(of: card.id, in: board.cards)
+        // One lookup: the lists read this for every card, on every redraw.
+        facts.place = boardCard(id: card.id)?.queuePlace
         facts.isLive = CardStateRule.isLive(card, in: board.live)
         return facts
     }

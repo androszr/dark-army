@@ -282,9 +282,11 @@ enum Runner {
               && S.question(p).detail.hasSuffix("3 changes go out."))
         check("one filled button", S.filled("a", offered: ["a", "b"])
               && !S.filled("b", offered: ["a", "b"]) && !S.filled("a", offered: []))
-        check("row", S.rowDetail(merged: 4, other: true) == "4 merged, not yet out"
-              && S.rowDetail(merged: 0, other: true) == "Other changes, not yet out"
-              && S.rowDetail(merged: 0, other: false) == "Live this week")
+        check("row", S.rowDetail(merged: 4, other: true, live: true) == "4 merged, not yet out"
+              && S.rowDetail(merged: 0, other: true, live: true) == "Other changes, not yet out"
+              && S.rowDetail(merged: 0, other: false, live: true) == "Live this week"
+              && S.rowDetail(merged: 0, other: false, live: false)
+                  == "Nothing waiting to go out")
     }
 }
 '''

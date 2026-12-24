@@ -357,6 +357,14 @@ def test_the_swipe_actions_stay_hidden_while_the_line_is_at_rest():
     assert ".disabled(!shown)" in row
 
 
+def test_a_card_with_nothing_to_do_offers_no_plan_or_start():
+    # Its own screen offers Remove alone, so the swipe must not offer more.
+    facts = _code(_read(BOARD)).split("private func rowFacts(", 1)[1].split(
+        "private func showsFix(", 1)[0]
+    for offered in ("canRefine", "canStart"):
+        assert re.search(offered + r": !card\.noWorkDue\s*&&", facts), offered
+
+
 def test_the_doors_already_carry_the_three_verbs():
     for verb in ("board_dispatch", "board_refine", "board_delete"):
         assert ApiServer.LAN_ACTIONS.count(verb) == 1, verb
