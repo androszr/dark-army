@@ -1,5 +1,6 @@
-"""`tools/touched_tests.py`: the change goes in, the test files to run come out,
-or `full` with a reason. When the helper is unsure it must say `full`.
+"""`tools/touched_tests.py`: the change goes in, the test files to run come out.
+When the helper is unsure it picks what it can name beside the guard set and
+says so on an `unsure:` line; `full` is for a picker that failed.
 
 Every case runs on a throwaway repository laid out like this one.
 """
@@ -169,6 +170,14 @@ def _full(lines: list[str]) -> str:
     return lines[0]
 
 
+def _unsure(lines: list[str]) -> str:
+    """The `unsure:` lines of a small answer; the guard set is in it."""
+    assert set(GUARD) <= set(_small(lines)), lines
+    found = [l for l in lines if l.startswith("unsure: ")]
+    assert found, lines
+    return "\n".join(found)
+
+
 def _edit(repo: Path, rel: str, text: str = "x = 2\n") -> None:
     _write(repo, rel, text)
 
@@ -177,38 +186,70 @@ def test_no_change_is_the_guard_set_alone(tree):
     assert _small(_pick(*tree)) == GUARD
 
 
-@pytest.mark.parametrize("change", [
-    pytest.param(lambda r: (r / "host/dark_army_daemon/small.py").unlink(), id="deleted-file"),
-    pytest.param(lambda r: (r / "docs/note.md").rename(r / "docs/note2.md"), id="rename"),
-    pytest.param(lambda r: _edit(r, ".claude/skills/buildidea/gate.sh"), id="the-gate-helper"),
-    pytest.param(lambda r: _edit(r, "tools/touched_tests.py"), id="the-picker"),
-    pytest.param(lambda r: _edit(r, "host/tests/conftest.py"), id="conftest"),
-    pytest.param(lambda r: _edit(r, "host/tests/fixtures/data.json"), id="fixture"),
-    pytest.param(lambda r: _edit(r, "host/tests/helpers.py"), id="shared-helper"),
-    pytest.param(lambda r: _edit(r, "host/tests/new_helper.py"), id="new-shared-helper"),
-    pytest.param(lambda r: _edit(r, "host/pytest.ini"), id="pytest-ini"),
-    pytest.param(lambda r: _edit(r, "host/conftest.py"), id="root-conftest"),
-    pytest.param(lambda r: _edit(r, "host/requirements-dev.txt"), id="requirements"),
-    pytest.param(lambda r: _edit(r, "host/setup.py"), id="setup-py"),
-    pytest.param(lambda r: _edit(r, "host/build.sh"), id="build-sh"),
-    pytest.param(lambda r: _edit(r, "ruff.toml"), id="ruff-toml"),
-    pytest.param(lambda r: _edit(r, "tools/unnamed.py"), id="unmapped-path"),
-    pytest.param(lambda r: _edit(r, "other/new_thing.dat"), id="unknown-new-path"),
-    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/lonely.py"), id="module-no-test-names"),
-    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/__init__.py"), id="package-init"),
-    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/mixin.py"), id="wide-module-own-no-test"),
+@pytest.mark.parametrize("change, expected", [
+    pytest.param(lambda r: (r / "host/dark_army_daemon/small.py").unlink(), {"tests/test_small.py", "tests/test_uses_small.py", "tests/test_names_small.py"}, id="deleted-module"),
+    pytest.param(lambda r: (r / "docs/note.md").rename(r / "docs/note2.md"), {"tests/test_note.py"}, id="rename"),
+    pytest.param(lambda r: _edit(r, ".claude/skills/buildidea/gate.sh"), set(), id="the-gate-helper"),
+    pytest.param(lambda r: _edit(r, "tools/touched_tests.py"), set(), id="the-picker"),
+    pytest.param(lambda r: _edit(r, "host/tests/conftest.py"), set(), id="conftest"),
+    pytest.param(lambda r: _edit(r, "host/tests/fixtures/data.json"), set(), id="fixture"),
+    pytest.param(lambda r: _edit(r, "host/tests/helpers.py"), set(), id="shared-helper"),
+    pytest.param(lambda r: _edit(r, "host/tests/new_helper.py"), set(), id="new-shared-helper"),
+    pytest.param(lambda r: _edit(r, "host/pytest.ini"), set(), id="pytest-ini"),
+    pytest.param(lambda r: _edit(r, "host/conftest.py"), set(), id="root-conftest"),
+    pytest.param(lambda r: _edit(r, "host/requirements-dev.txt"), set(), id="requirements"),
+    pytest.param(lambda r: _edit(r, "host/setup.py"), set(), id="setup-py"),
+    pytest.param(lambda r: _edit(r, "host/build.sh"), set(), id="build-sh"),
+    pytest.param(lambda r: _edit(r, "ruff.toml"), set(), id="ruff-toml"),
+    pytest.param(lambda r: _edit(r, "tools/unnamed.py"), set(), id="unmapped-path"),
+    pytest.param(lambda r: _edit(r, "other/new_thing.dat"), set(), id="unknown-new-path"),
+    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/lonely.py"), set(), id="module-no-test-names"),
+    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/__init__.py"), set(), id="package-init"),
+    pytest.param(lambda r: _edit(r, "host/dark_army_daemon/mixin.py"), set(), id="wide-module-own-no-test"),
     pytest.param(lambda r: _edit(r, "host/tests/slow_tier.py",
-                                 'SLOW_MODULES = frozenset({\n    "test_slow_one.py",\n})\nLIMIT = 2\n'),
-                 id="registry-code-changed"),
-    pytest.param(lambda r: _edit(r, "host/tests/swift_pin_keep.py", "INVARIANT_PINS = {}\n"),
-                 id="new-registry"),
-    pytest.param(lambda r: _edit(r, "host/tests/guard_tier.py", "raise RuntimeError('broken')\n"),
-                 id="broken-registry-import"),
+                                 'SLOW_MODULES = frozenset({\n    "test_slow_one.py",\n})\nLIMIT = 2\n'), set(), id="registry-code-changed"),
+    pytest.param(lambda r: _edit(r, "host/tests/swift_pin_keep.py", "INVARIANT_PINS = {}\n"), set(), id="new-registry"),
 ])
-def test_an_unsure_change_answers_full(tree, change):
+def test_an_unsure_change_runs_what_it_can_name(tree, change, expected):
     repo, scratch = tree
     change(repo)
+    lines = _pick(repo, scratch)
+    _unsure(lines)
+    assert _picked(lines) == expected, lines
+
+
+def test_a_broken_guard_registry_answers_full(tree):
+    """With no guard set to fall back on, only the whole suite is left."""
+    repo, scratch = tree
+    _edit(repo, "host/tests/guard_tier.py", "raise RuntimeError('broken')\n")
     _full(_pick(repo, scratch))
+
+
+def test_a_git_error_answers_full(tree):
+    repo, scratch = tree
+    (repo / ".git/index").write_bytes(b"not an index")
+    assert "git " in _full(_pick(repo, scratch))
+
+
+def test_a_fixture_folder_picks_the_tests_that_name_it(tree):
+    repo, scratch = tree
+    _write(repo, "host/tests/fixtures/helper_x/baseline.json", "{}\n")
+    _write(repo, "host/tests/test_uses_folder.py", 'DATA = "fixtures/helper_x"\n')
+    _commit(repo, scratch)
+    _edit(repo, "host/tests/fixtures/helper_x/baseline.json", "[]\n")
+    lines = _pick(repo, scratch)
+    assert "baseline.json" in _unsure(lines)
+    assert _picked(lines) == {"tests/test_uses_folder.py"}
+
+
+def test_a_deleted_test_file_picks_the_files_that_import_it(tree):
+    repo, scratch = tree
+    _write(repo, "host/tests/test_slow_two.py", "from tests.test_slow_one import test_keep\n")
+    _commit(repo, scratch)
+    (repo / "host/tests/test_slow_one.py").unlink()
+    lines = _pick(repo, scratch)
+    _unsure(lines)
+    assert _picked(lines) == {"tests/test_slow_two.py"}
 
 
 @pytest.mark.parametrize("rel", [
@@ -217,16 +258,18 @@ def test_an_unsure_change_answers_full(tree, change):
     "NEW.md", "relay/new.js",
     "relay-ws/new.js", "analytics/new.md",
 ])
-def test_a_file_no_test_names_answers_full(tree, rel):
+def test_a_file_no_test_names_says_so(tree, rel):
     """A test may compose the name or glob the folder, so nobody naming a file
     is not evidence that nobody reads it."""
     repo, scratch = tree
     _edit(repo, rel, "changed\n")
-    assert "no test names" in _full(_pick(repo, scratch))
+    lines = _pick(repo, scratch)
+    assert "no test names" in _unsure(lines)
+    assert _picked(lines) == set()
 
 
 @pytest.mark.parametrize("rel", ["panel/Sources/New.swift", "ios/BobPhone/New.swift"])
-def test_an_app_tree_nothing_walks_answers_full(tree, rel):
+def test_an_app_tree_nothing_walks_says_so(tree, rel):
     repo, scratch = tree
     for name in ("globs_panel", "composes_panel", "helped_panel", "globs_ios"):
         (repo / f"host/tests/test_{name}.py").unlink()
@@ -234,7 +277,9 @@ def test_an_app_tree_nothing_walks_answers_full(tree, rel):
     _git(repo, "commit", "-qm", "no walkers")
     (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
     _edit(repo, rel, "// new\n")
-    assert "no test names" in _full(_pick(repo, scratch))
+    lines = _pick(repo, scratch)
+    assert "no test names" in _unsure(lines)
+    assert _picked(lines) == set()
 
 
 def test_a_name_moved_between_two_lists_picks_its_file(tree):
@@ -267,11 +312,32 @@ def test_a_picker_error_answers_full(tree):
     assert "no_such_module_anywhere" in _full(_pick(repo, scratch))
 
 
-def test_more_than_half_of_the_suite_picked_answers_full(tree):
+def test_more_than_half_still_over_is_cut_to_the_guard_set(tree):
     repo, scratch = tree
     for n in range(80):
         _edit(repo, f"host/tests/test_filler{n:02}.py", "def test_y():\n    pass\n")
-    assert "half" in _full(_pick(repo, scratch))
+    lines = _pick(repo, scratch)
+    assert "half" in _unsure(lines)
+    assert _picked(lines) == set()
+
+
+def test_more_than_half_is_cut_to_the_changes_own_tests(tree):
+    """Too many files name a changed document: the pick keeps the changed
+    test, the changed module's own tests, the red file and the guard set."""
+    repo, scratch = tree
+    for n in range(80):
+        _write(repo, f"host/tests/test_filler{n:02}.py", 'NAME = "README.md"\n')
+    _commit(repo, scratch)
+    _edit(repo, "README.md", "# more\n")
+    _edit(repo, "host/dark_army_daemon/small.py")
+    _edit(repo, "host/tests/test_view.py", 'NAME = "BoardView.swift"  # moved\n')
+    (scratch / "ship-attempts.json").write_text(json.dumps(
+        {"gate": "pytest-targeted", "exit": 1, "failing_ids": ["tests/test_broad.py::test_x"]}) + "\n",
+        encoding="utf-8")
+    lines = _pick(repo, scratch)
+    assert "half" in _unsure(lines)
+    assert _picked(lines) == {"tests/test_view.py", "tests/test_small.py",
+                              "tests/test_small_more.py", "tests/test_broad.py"}
 
 
 @pytest.mark.parametrize("rel, expected", [
@@ -303,7 +369,9 @@ def test_a_module_read_by_more_than_25_files_runs_its_own_test(tree):
     repo, scratch = tree
     _edit(repo, "host/dark_army_daemon/broad.py")
     # `test_broad.py` does not reach `broad` at all, so nothing proves it.
-    _full(_pick(repo, scratch))
+    lines = _pick(repo, scratch)
+    assert "broad.py" in _unsure(lines)
+    assert _picked(lines) == {"tests/test_broad.py"}
     _write(repo, "host/tests/test_broad.py", "from dark_army_daemon import broad\n")
     _git(repo, "add", "host/tests/test_broad.py")
     _git(repo, "commit", "-qm", "broad test")
@@ -505,14 +573,20 @@ def test_a_named_pick_is_only_made_up_to_eight_files(tree, count, added):
     assert any(f"tests/{n}" in picked for n in says) is added
 
 
-def test_a_name_never_narrows_a_full_answer_for_a_named_module(tree):
-    """`mixin` is wide and nothing of its own reaches it, whatever a test says."""
+def test_an_unreached_wide_module_still_picks_by_name(tree):
+    """`mixin` is wide and nothing of its own reaches it: the name of what
+    changed is what is left."""
     repo, scratch = _named_tree(tree, "mixin", _SAYS)
     _change_module(repo, "mixin", "    return 1\n", "    return 2\n")
-    _full(_pick(repo, scratch))
+    lines = _pick(repo, scratch)
+    assert "mixin.py" in _unsure(lines)
+    assert _picked(lines) == {"tests/test_says_quiet.py"}
 
 
-def test_a_named_module_that_does_not_parse_answers_full(tree):
+def test_a_named_module_that_does_not_parse_says_so(tree):
     repo, scratch = _named_tree(tree, "small", _SAYS)
     _change_module(repo, "small", "def quiet():", "def quiet(:")
-    assert "SyntaxError" in _full(_pick(repo, scratch))
+    lines = _pick(repo, scratch)
+    assert "does not parse" in _unsure(lines)
+    assert _picked(lines) == {"tests/test_small.py", "tests/test_small_more.py",
+                              "tests/test_uses_small.py", "tests/test_names_small.py"}
