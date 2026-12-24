@@ -45,6 +45,12 @@ PY2APP_ENV_VARS = (
     "_PY2APP_LAUNCHED_",
 )
 
+#: The shell form of the same list: the start of a command line that runs its
+#: program without the frozen-app names. `hooks.HOOK_COMMAND` spells the same
+#: line (`host/tests/test_launch_env_scrub.py` holds the two together).
+PY2APP_UNSET_PREFIX = "/usr/bin/env " + " ".join(
+    f"-u {name}" for name in PY2APP_ENV_VARS)
+
 #: Names that say *which session and which terminal program this process is*.
 #: A child Dark Army starts is a new session on Dark Army's own terminal, so every one of
 #: these is somebody else's if inherited. ``BOB_COMPANION_ORIGIN`` is here

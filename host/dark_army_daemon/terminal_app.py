@@ -15,6 +15,14 @@ the helper `execve`s the agent, so **the receipt pid is the agent's own pid**
 and `_pid_descends(pid, pid)` is true: the existing bind proof needs no new
 binder.
 
+**Dark Army's own Python settings never reach Terminal.** A Terminal that was
+not running is started with the environment of the `osascript` that first
+addressed it, and every shell in it inherits that: with the frozen app's
+`PYTHONHOME` in there, the helper dies before its first line ("Failed to
+import encodings module"). So `_osascript` runs under
+`subprocess_env.clean_env`, and `TERMINAL_APP_COMMAND` clears
+`PY2APP_ENV_VARS` first for a Terminal already started that way.
+
 No OS-platform branch: this module is macOS by construction. Everything that touches Terminal is `osascript`, async,
 under a timeout, never on the AppKit thread.
 
@@ -38,7 +46,7 @@ from typing import Optional
 
 import psutil
 
-from . import origin, paths
+from . import origin, paths, subprocess_env
 
 logger = logging.getLogger("dark-army.terminal_app")
 
@@ -55,7 +63,11 @@ SPOOL_MAX_AGE_SECONDS = 120
 
 #: The constant template: the shell `exec`s the helper, which `execve`s the
 #: agent. Nothing from a card is ever formatted into it but the token.
-TERMINAL_APP_COMMAND = 'exec "$HOME/.dark-army/dark-army-launch" {token}'
+#: `env` `exec`s the helper in the same pid, after clearing the frozen-app
+#: names only; `TERM_PROGRAM` must survive (`_session_in_terminal_app`).
+TERMINAL_APP_COMMAND = (
+    "exec " + subprocess_env.PY2APP_UNSET_PREFIX
+    + ' "$HOME/.dark-army/dark-army-launch" {token}')
 
 OSASCRIPT_TIMEOUT_SECONDS = 10.0
 
@@ -189,7 +201,9 @@ def discard_spool(token: str) -> None:
 
 
 def command_for(token: str) -> str:
-    """The one shell string Terminal is ever handed."""
+    """The one shell string Terminal is ever handed. Constant but for the
+    token; it clears Dark Army's own Python settings before the helper's
+    `python3` starts, so a Terminal already carrying them still launches."""
     if not TOKEN_RE.match(str(token or "")):
         raise ValueError("not a launch token")
     return TERMINAL_APP_COMMAND.format(token=token)
@@ -332,7 +346,8 @@ async def _osascript(argv: list,
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE)
+            stderr=asyncio.subprocess.PIPE,
+            env=subprocess_env.clean_env())
     except OSError as exc:
         return -1, "", str(exc)
     try:

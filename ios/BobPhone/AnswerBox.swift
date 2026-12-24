@@ -721,8 +721,8 @@ extension AnswerBox {
     static func sendHeld(index: Int, question: String, session: String,
                          client: PhoneClient) -> PhoneActionResult {
         client.enqueueHeld(action: PhoneActions.answerQuestion,
-                           fields: ["session_id": session, "question_id": question,
-                                    "option_index": String(index)],
+                           fields: pickFields(index: index, question: question,
+                                              session: session),
                            scope: session)
     }
 
@@ -734,10 +734,46 @@ extension AnswerBox {
                             client: PhoneClient) async -> String {
         let result = await queue(
             client: client, action: PhoneActions.answerQuestion,
-            fields: ["session_id": session, "question_id": question.id,
-                     "option_index": String(index)],
+            fields: pickFields(index: index, question: question.id, session: session),
             scope: session)
         return result.ok ? "" : result.detail
+    }
+
+    private static func pickFields(index: Int, question: String,
+                                   session: String) -> [String: String] {
+        ["session_id": session, "question_id": question,
+         "option_index": String(index)]
+    }
+
+    /// Whether a press on a session's scope is an answer to its question.
+    static func isAnswer(_ action: String?) -> Bool {
+        action == PhoneActions.answerQuestion
+    }
+
+    /// The same pick from a press held with Undo (the card's bar): sent with
+    /// no wait, and dropped where the session has moved on to another
+    /// question, because `option_index` belongs to `question_id`. An answer
+    /// to the same question held or written down elsewhere since this press
+    /// is the later one and wins: this one is dropped, said by nobody.
+    @MainActor
+    @discardableResult
+    static func pick(index: Int, question: AgentQuestion, session: String,
+                     client: PhoneClient) -> PhoneActionResult {
+        guard let (agent, _) = client.fleetRow(session: session),
+              agent.question.id == question.id,
+              agent.question.options == question.options else {
+            return PhoneActionResult(ok: false, detail: "This was already answered.")
+        }
+        let answered = client.receipts.receipts.contains {
+            $0.scope == session && isAnswer($0.action)
+                && $0.fields["question_id"] == question.id
+                && (Receipt.unresolved.contains($0.state) || $0.state == .accepted)
+        }
+        if answered || VerdictHold.answers.holds(prefix: PressID.answerPrefix(session: session)) {
+            return PhoneActionResult(ok: true, detail: "")
+        }
+        return sendHeld(index: index, question: question.id, session: session,
+                        client: client)
     }
 
     /// A line that matches none of his options, answered in the person's own
