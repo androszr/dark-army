@@ -75,8 +75,14 @@ struct CommandPaletteView: View {
     static let width: CGFloat = 560
     static let height: CGFloat = 440
 
+    /// What was lately chosen here, newest first; memory only.
+    private static var recent: [String] = []
+
     private var shown: [CommandPalette.Entry] {
-        CommandPalette.filter(entries, query: state.query)
+        if state.query.trimmingCharacters(in: .whitespaces).isEmpty {
+            return CommandPalette.opening(entries, recent: Self.recent)
+        }
+        return CommandPalette.filter(entries, query: state.query)
     }
 
     var body: some View {
@@ -98,9 +104,9 @@ struct CommandPaletteView: View {
             .padding(.vertical, 11)
             Rectangle().fill(Theme.line).frame(height: 1)
             if shown.isEmpty {
-                Blankslate(mark: .symbol("magnifyingglass"),
-                           heading: "Nothing matches",
-                           line: "Try a view, a project, an agent's name or a card's title.")
+                LookEmptyPage(symbol: "magnifyingglass",
+                              title: "Nothing called “\(state.query)”",
+                              detail: "Try a view, a project, an agent's name or a card's title.")
             } else {
                 list(shown)
             }
@@ -212,6 +218,13 @@ struct CommandPaletteView: View {
     }
 
     private func run(_ entry: CommandPalette.Entry) {
+        switch entry.action {
+        case .agent, .card:
+            Self.recent.removeAll { $0 == entry.id }
+            Self.recent.insert(entry.id, at: 0)
+            Self.recent = Array(Self.recent.prefix(5))
+        default: break
+        }
         choose(entry.action)
     }
 }
@@ -223,9 +236,11 @@ struct CommandPaletteView: View {
 /// It replaced the one-line legend under the bar.
 struct ShortcutSheet: View {
     let close: () -> Void
+    @State private var query = ""
 
     static let width: CGFloat = 600
     static let type: CGFloat = 12
+    static let listHeight: CGFloat = 420
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -240,29 +255,37 @@ struct ShortcutSheet: View {
                     .keyboardShortcut(.cancelAction)
                     .clickable()
             }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading),
-                                GridItem(.flexible(), alignment: .topLeading)],
-                      alignment: .leading, spacing: 18) {
-                ForEach(TriageLegend.groups, id: \.title) { group in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(group.title)
-                            .font(Theme.prose(Self.type, weight: .semibold))
-                            .foregroundStyle(Theme.muted)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(group.keys, id: \.glyph) { key in
-                            HStack(spacing: 10) {
-                                KeyCaps(shortcut: key.glyph, size: Self.type)
-                                    .frame(minWidth: 64, alignment: .leading)
-                                Text(key.word)
-                                    .font(Theme.prose(Self.type))
-                                    .foregroundStyle(Theme.text)
+            TextField("Search the keys", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Search the keys")
+            // Every row of the table is more than the smallest window is
+            // tall: the groups scroll, the title, Done and search stay.
+            ScrollView(.vertical) {
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading),
+                                    GridItem(.flexible(), alignment: .topLeading)],
+                          alignment: .leading, spacing: 18) {
+                    ForEach(TriageLegend.matching(query), id: \.title) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(group.title)
+                                .font(Theme.prose(Self.type, weight: .semibold))
+                                .foregroundStyle(Theme.muted)
+                                .accessibilityAddTraits(.isHeader)
+                            ForEach(group.keys, id: \.glyph) { key in
+                                HStack(spacing: 10) {
+                                    KeyCaps(shortcut: key.glyph, size: Self.type)
+                                        .frame(minWidth: 64, alignment: .leading)
+                                    Text(key.word)
+                                        .font(Theme.prose(Self.type))
+                                        .foregroundStyle(Theme.text)
+                                }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("\(key.glyph), \(key.word)")
                             }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(key.glyph), \(key.word)")
                         }
                     }
                 }
             }
+            .frame(height: Self.listHeight)
         }
         .padding(20)
         .frame(width: Self.width)

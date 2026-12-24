@@ -114,20 +114,13 @@ def test_lock_screen_wears_the_mask():
     assert "elliot" not in region
 
 
-def test_panel_top_bar_wears_the_mask():
-    region = _region(PANEL_BAR, "BrandBar")
-    assert "BrandMark(size: 20)" in region
-    assert "PixelMark" not in region
-    assert "elliot" not in region
-    assert "faceState" not in region
-
-
 def test_the_state_the_mark_no_longer_needs_is_gone():
     """Identity does not pose, so nothing computes a pose for it."""
     assert "workingCount" not in PHONE_BAR.read_text()
     assert "workingCount" not in PHONE_APP.read_text()
     assert "faceState" not in PHONE_BAR.read_text()
-    assert "faceState" not in PANEL_BAR.read_text()
+    for path in PANEL_BAR.parent.glob("*.swift"):
+        assert "faceState" not in path.read_text(), path.name
 
 
 def test_the_house_of_faces_still_exists():

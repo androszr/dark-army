@@ -37,7 +37,7 @@ symbols (`BobDaemon`, `BobCompanionApp`, …), which reach no person. The
 Chief Agent's persona name stands capitalised only in the closed list of
 files `CHIEF_PERSONA_FILES` names (`docs/chief-agent.md`).
 `host/tests/test_product_name.py` holds the list. The shell-style prompt
-line on the panel, the phone and the widget names the host `darkarmy` (one
+line on the phone and the widget names the host `darkarmy` (one
 word: a hostname holds no space), and the surface-string test catches a
 bare lowercase `bob` too.
 

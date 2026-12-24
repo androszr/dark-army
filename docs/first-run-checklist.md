@@ -8,14 +8,13 @@ page is what must hold. Evidence from a real clean-account walk goes in
 
 ## What a newcomer sees
 
-Two steps, in the rail **above** every tab's content — Inbox (the default),
-Agents, Backlog and History alike — so the first opening explains how to
-begin without a tab change. **While no folder of the person's own is
-enrolled** (`FirstRunChecklist.centred`: step 1 current, `candidates`
-empty) it is drawn centred in the wide pane instead, at most 520pt, steps at
-the `body` role under `Step n of 2`, **Enrol a folder…** `.primary`; the
-board behind it, and so its `+ New card` empty state, is held back until a
-folder is enrolled, when the checklist returns to the rail for step 2:
+One page of five rows (`FirstRunChecklist.welcomeSteps`): hooks installed,
+enrol a folder, start a session, write the first card, and pair an iPhone
+(optional). Completion is still two of them, a folder and a session. It is
+drawn above the Dashboard until setup completes, and centred on the Board
+**while no folder of the person's own is enrolled**
+(`FirstRunChecklist.centred`), at most 520pt; never in the Chief Agent's
+column. A failed hook install offers *Open the log*. The two completion steps:
 
 1. **Enrol a folder**
 2. **Start a session**

@@ -23,7 +23,7 @@ menu bar (`panel_process.py`), not respawned per click.
 Map / Chief tab strip) on every top view: his face and mood, the counts,
 his question queue (one scroll), then his chat; no Needs you list (the bar's waiting
 tally opens the top entry, `docs/panel-window-contract.md`). His question shows once, in the
-dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 400pt by default, dragged 360–640. No
+dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). No
 agents table: agents open from the Map, the waiting tally or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the board and the tucked pages (`Tab` stays, always `.agents`).
@@ -53,7 +53,8 @@ a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack
 project rail (`ProjectRail.swift`), a hairline, the wide pane taking every
 point that is left, a hairline, and the fleet rail on the right (360–640pt,
 ⌥⌘0 hides it). The wide pane is `BoardView` **or the selected agent's
-detail** (`AgentDetailPane`), decided by `RailLayout.leftPane(tab:selected:)`
+detail** (`AgentDetailPane`), decided by `RailLayout.pane(for:)` (beside the
+board where both fit: `docs/panel-window-contract.md`, *The window's frame*)
 — the detail whenever a row is selected (the rail's tab is always `.agents`);
 nothing selected shows the board. Three routes bring the board back, and all three
 unselect the row (`deselect()`): a second click on the selected row

@@ -126,7 +126,7 @@ def test_answer_bars_observe_no_client():
 
 def test_left_pane_is_decided_by_rail_layout():
     view = _read(PANEL_VIEW)
-    assert view.count("RailLayout.leftPane(") == 1
+    assert view.count("RailLayout.pane(for:") == 1
     assert "RailLayout.selectionAfterTap(" in view
     assert "RailLayout.reaimAfterListChange(" in view
 
@@ -142,15 +142,14 @@ def test_escape_ladder_reads_rail_layout_in_order():
     assert main.count("RailLayout.escapeRung(") == 1
     ladder = _block(main, "switch RailLayout.escapeRung(")
     ending = ladder.index("case .endEditing")
-    leave = ladder.index("case .leaveHistory")
-    deselect = ladder.index("case .deselect")
-    back = ladder.index("case .back")
-    hide = ladder.index("case .hide")
-    assert ending < leave < deselect < back < hide
-    # History holds no day or run to close first (20 Dec 2026).
-    assert "closeHistory" not in ladder
+    order = [ending] + [ladder.index("case .%s" % name) for name in
+                        ("closeList", "closeColumn", "closeReport",
+                         "deselect", "popDrill", "back")]
+    assert order == sorted(order)
+    # Escape never puts the window away: the last rung goes Back.
+    assert "case .hide" not in ladder
     assert "self.keys.send(.deselect)" in ladder
-    assert "self.keys.send(.leaveHistory)" in ladder
+    assert "self.keys.send(.leavePlace)" in ladder
 
 
 def test_deselect_intent_and_detail_flag_exist():
@@ -161,7 +160,7 @@ def test_deselect_intent_and_detail_flag_exist():
     assert "var detailOpen = false { willSet { announce(detailOpen, newValue) } }" in triage
     assert "if old != new { objectWillChange.send() }" in triage
     view = _read(PANEL_VIEW)
-    assert "keys.detailOpen = tab.showsFleet && selected != nil" in view
+    assert "keys.detailOpen = tab.showsFleet && !terminalsOpen && selected != nil" in view
     assert "case .deselect:" in view
 
 
@@ -271,14 +270,15 @@ def test_board_stays_mounted_under_the_detail():
     # card-focus mark above all) has to survive, or every deselect after a
     # reverse jump would re-run the last reveal and overwrite the search.
     view = _read(PANEL_VIEW)
-    body = _block(view, "ZStack {")
+    body = _block(view, "BoardBeside(beside:")
     assert body.count("BoardView(") == 1
     assert view.count("BoardView(") == 1
     # History covers the board the same way a detail does: opacity 0, no
     # hit testing, hidden from VoiceOver. Comm only narrows it.
     assert ".opacity(boardCovered ? 0 : 1)" in body
     assert ".allowsHitTesting(!boardCovered)" in body
-    assert "case .detail, .history: return true" in view
+    assert "case .detail: return !agentBesideBoard" in view
+    assert "case .history: return true" in view
     # Never `.disabled`: `isEnabled` propagates into the board's own
     # presentations (the plan-gate dialog, the rename alert, the folder and
     # drafts sheets), and one up when a detail opens from outside would stay
@@ -446,7 +446,7 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
         < receive.index("routeTerminals(to: row.agent.id)")
     route = _block(view, "private func routeTerminals(to now: String?)")
     assert "guard terminalsOpen else { return }" in route
-    assert "terminalsMission = false" in route
+    assert "if now != nil, terminalsMission { nav.go(.terminals)" in route
     assert ".onChange(of: selected) { _, now in routeTerminals(to: now) }" in view
     assert "if now != terminalRequest?.agentId { terminalRequest = nil }" in view
     pane = _read(DETAIL)
