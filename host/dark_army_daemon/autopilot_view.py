@@ -357,6 +357,7 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
                 merging_ids: Iterable[str] = (),
                 reviewing_ids: Iterable[str] = (),
                 permission_ids: Iterable[str] = (),
+                quiet_ids=frozenset(),
                 loop_readings: Optional[Iterable[Mapping]] = None) -> dict:
     """The whole detail of one goal. Every list is capped; a damaged or
     absent charter, progress file or rubric leaves its part empty and no
@@ -444,7 +445,8 @@ def goal_detail(goal: Mapping, children: Iterable[Mapping],
         "goal_for": scrub(charter.get("goal"), 240) if charter else "",
     }
 
-    needs = _needs_you(goal, kids, rows, chips, permission_ids, state)
+    needs = _needs_you(goal, kids, rows, chips, permission_ids, state,
+                       quiet_ids)
     if loop_block:
         _loop_needs(goal, charter, needs, now, loop_lapsed)
     trouble = _trouble(goal, kids, rows, chips, events or (), now)
@@ -717,7 +719,10 @@ def step_readings(kids: Iterable[Mapping], goal_on: bool,
     return out
 
 
-def _needs_you(goal, kids, rows, chips, permission_ids, state) -> list:
+def _needs_you(goal, kids, rows, chips, permission_ids, state,
+               quiet_ids=frozenset()) -> list:
+    """`quiet_ids`: cards whose parked question is with a Lead or the Chief
+    Agent (`lead_route.py`), so not the person's yet."""
     out = []
     by_id = {r["card_id"]: r for r in rows}
 
@@ -740,7 +745,7 @@ def _needs_you(goal, kids, rows, chips, permission_ids, state) -> list:
         if kid_id in permission_ids:
             item("permission", f"{label} is waiting for a permission answer",
                  kid_id)
-        elif chip == "decision":
+        elif chip == "decision" and kid_id not in quiet_ids:
             item("decision", f"{label} is waiting on your decision", kid_id)
         elif chip == "stopped":
             item("stop", f"{label}: the review said STOP — look before it "

@@ -1,0 +1,19 @@
+{
+  "about": "Closing messages as card agents write them, written for this fixture (no names, paths or anybody's words). `open` true means a Lead's work must be refused.",
+  "messages": [
+    {"open": false, "text": "## Work done\n**Asked:** fix the failing check.\n**Changed:** one file.\n**Tests:** 12 passed."},
+    {"open": false, "text": "## Work done\n**Asked:** tidy the list view.\n**Changed:** the row layout.\n**Unchecked:** nothing."},
+    {"open": false, "text": "The build finished and every check is green. I have nothing further to do on this."},
+    {"open": false, "text": "I have committed the change on the card branch and closed the card."},
+    {"open": false, "text": "The two tests that failed now pass. The rest of the run is unchanged."},
+    {"open": true, "text": "Shall I delete the old table?"},
+    {"open": true, "text": "Let me know which of the two layouts you want."},
+    {"open": true, "text": "I am holding here until the schema is agreed."},
+    {"open": true, "text": "This is blocked on the choice between the two formats."},
+    {"open": true, "text": "The next step would publish the release, so I stopped before it."},
+    {"open": true, "text": "I have written both versions. The decision is yours."},
+    {"open": true, "text": "Stopped after the plan.\n\n<!-- bob-tldr: pick the storage format -->"},
+    {"open": true, "text": "Nothing else to run.\n\n<!-- bob-actions: accept | change -->"},
+    {"open": true, "text": "Two options remain for the header."}
+  ]
+}

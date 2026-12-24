@@ -293,9 +293,10 @@ struct PhoneProcessRow: View {
 
     @ViewBuilder
     private var commandLine: some View {
-        if command != "—" {
+        let line = Self.workLine(command, withWho: agent.withWho)
+        if line != "—" {
             // The work in the board's prose, like a card's summary line.
-            Text(command)
+            Text(line)
                 .font(Theme.Text.body.prose())
                 .foregroundStyle(mark == nil ? Theme.dim : Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -335,6 +336,9 @@ struct PhoneProcessRow: View {
     /// `wait` / `slp` are scan-form, for a 42pt column. Said out loud they are
     /// not words, so VoiceOver gets the whole one.
     private var spokenState: String {
+        if category == .sleeping && !agent.withWho.isEmpty {
+            return Self.withWords(agent.withWho)
+        }
         switch category {
         case .waiting: return "waiting"
         case .running: return "running"
@@ -439,7 +443,20 @@ struct PhoneProcessRow: View {
         return spoken
     }
 
+    /// "with Bravo", or "" for a row whose question is nobody else's.
+    static func withWords(_ withWho: String) -> String {
+        withWho.isEmpty ? "" : "with \(withWho)"
+    }
+
+    /// The row's work line: the name of whoever has the question leads it.
+    static func workLine(_ command: String, withWho: String) -> String {
+        if withWho.isEmpty { return command }
+        return command == "—" ? withWho : "\(withWho) · \(command)"
+    }
+
     private var stateLabel: String {
+        // The 42pt column says "with"; the work line starts with the name.
+        if category == .sleeping && !agent.withWho.isEmpty { return "with" }
         switch category {
         case .waiting: return "wait"
         case .running: return "run"
