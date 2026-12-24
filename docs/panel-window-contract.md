@@ -843,7 +843,7 @@ order and the spoken sentence stay plain), the opened card and the card
 window, and the project rail's tile (`!` beside the waiting number, `▸` for
 work, on a `Theme.bar` notch in place of the red disc and the green dot).
 Phone: the Fleet row (`PhoneProcessRow`, both layouts), Needs you's
-`InboxRow`, the agent sheet's status line, the board card line and the
+rows and ask cards (the face's own ring, `LookFace`), the agent sheet's status line, the board card line and the
 project chip (`!` beside the waiting number, `▸` for work, in place of the red
 pill and the green dot).
 

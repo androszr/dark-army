@@ -64,11 +64,12 @@ class Runner:
         key = ("phone_tests" if "xcodebuild" in argv else
                "panel_tests" if cwd.name == "panel" else "host_tests")
         self.ran.append((key, argv, cwd, env))
-        return self.codes.get(key, (0, False))
+        code, queue_ended, *spent = self.codes.get(key, (0, False))
+        return (code, queue_ended, *(spent or (0.0, 0.0)))
 
 
 def _run(root, monkeypatch, capsys, codes=(), env=None):
-    monkeypatch.setattr(lc, "iphone", lambda env: "iPhone 99")
+    monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
     runner = Runner(codes)
     code = lc.main(root, env or {"PATH": "/usr/bin:/bin"}, runner)
     keys = [r[0] for r in runner.ran]
@@ -195,13 +196,13 @@ def test_the_checks_environment_is_the_tests_own(tree):
 
 def test_the_real_runner_hears_the_queue_and_passes_output_on(
         tmp_path, capfdbinary):
-    code, queue = lc.run(
+    code, queue, *_ = lc.run(
         ["/bin/sh", "-c",
          "echo 'suite lock: gave up after 1m waiting' >&2; exit 75"],
         tmp_path, {})
     assert (code, queue) == (75, True)
     assert b"gave up" in capfdbinary.readouterr().out
-    assert lc.run(["/bin/sh", "-c", "exit 75"], tmp_path, {}) == (75, False)
+    assert lc.run(["/bin/sh", "-c", "exit 75"], tmp_path, {})[:2] == (75, False)
 
 
 def test_a_simulator_another_run_kept_proves_nothing(tmp_path, capfdbinary):
@@ -218,6 +219,153 @@ def test_a_simulator_another_run_kept_proves_nothing(tmp_path, capfdbinary):
         "/bin/echo", "platform=iOS Simulator,name=iPhone 99"])
     with open(held, "w") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        assert lc.run(argv, tmp_path, env) == (75, True)
-    assert lc.run(argv, tmp_path, env) == (0, False)
+        assert lc.run(argv, tmp_path, env)[:2] == (75, True)
+    assert lc.run(argv, tmp_path, env)[:2] == (0, False)
     assert b"already locked" in capfdbinary.readouterr().out
+
+
+@pytest.mark.parametrize("line, queue", [
+    ("SIMULATOR LOOPING: Apple's PosterBoard on iPhone 99 crashed", True),
+    ("Test run failed", False),
+], ids=["looping", "its-own-75"])
+def test_a_looping_phone_proves_nothing(tmp_path, capfdbinary, line, queue):
+    argv = ["/bin/sh", "-c", f'echo "{line}" >&2; exit 75']
+    assert lc.run(argv, tmp_path, {})[:2] == (75, queue)
+
+
+@pytest.mark.parametrize("helper, expected", [
+    ("echo 'iPhone 16'", "iPhone 16"),
+    ("echo 'simulator-pick: no iPhone is available; 1 left out' >&2; exit 2", ""),
+    (None, "iPhone 17"),
+], ids=["the-helpers-pick", "every-phone-looping", "no-helper"])
+def test_the_phone_is_picked_by_the_gate_helper(tmp_path, helper, expected):
+    """A phone that keeps crashing is left out by `simulator-pick`, so a
+    listing of our own is only for a tree without the helper."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "xcrun").write_text(
+        "#!/bin/sh\n"
+        "echo '{\"devices\": {\"iOS-27\": [{\"name\": \"iPhone 17\"}]}}'\n")
+    (stubs / "xcrun").chmod(0o755)
+    if helper is not None:
+        gate = tmp_path / ".claude/skills/buildidea/gate.sh"
+        gate.parent.mkdir(parents=True)
+        gate.write_text('[ "$1" = simulator-pick ] || exit 9\n%s\n' % helper)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin"}
+    assert lc.iphone(env, tmp_path) == expected
+
+
+# -- waiting and testing are two budgets --
+
+def _flags(argv):
+    """The queue's own options, as the landing passed them."""
+    return {name: argv[argv.index(name) + 1]
+            for name in ("--timeout", "--run-limit")}
+
+
+_NEW_DAEMON = {"PATH": "/usr/bin:/bin", "DARK_ARMY_CHECK_SECONDS": "6000"}
+
+
+@pytest.mark.parametrize("told, wait", [
+    (None, "900"), ("5399", "900"), ("junk", "900"), ("5400", "3600"),
+    ("6000", "3600"),
+], ids=["old-app", "too-short-a-limit", "nonsense-limit", "just-enough-wait",
+        "this-app"])
+def test_the_wait_is_long_only_under_a_long_enough_daemon_limit(
+        tree, monkeypatch, capsys, told, wait):
+    _merge(tree, "x.txt")
+    env = {"PATH": "/usr/bin:/bin"}
+    if told is not None:
+        env["DARK_ARMY_CHECK_SECONDS"] = told
+    _code, _keys, _out, runner = _run(tree, monkeypatch, capsys, env=env)
+    argv = runner.ran[0][1]
+    assert "--front" in argv
+    assert _flags(argv) == {"--timeout": wait, "--run-limit": "1800"}
+    assert "DARK_ARMY_CHECK_SECONDS" not in runner.ran[0][3]
+
+
+def test_the_wait_and_testing_budgets_shrink_from_suite_to_suite(
+        tree, monkeypatch, capsys):
+    _code, _keys, _out, runner = _run(
+        tree, monkeypatch, capsys, env=_NEW_DAEMON,
+        codes={"host_tests": (0, False, 100.0, 1000.0),
+               "panel_tests": (0, False, 50.0, 790.0)})
+    assert [_flags(r[1]) for r in runner.ran] == [
+        {"--timeout": "3600", "--run-limit": "1800"},
+        {"--timeout": "3500", "--run-limit": "800"},
+        {"--timeout": "3450", "--run-limit": "10"}]
+
+
+def test_a_long_wait_and_then_passing_tests_is_a_pass(tree, monkeypatch, capsys):
+    _merge(tree, "x.txt")
+    code, _keys, _out, _runner = _run(
+        tree, monkeypatch, capsys, env=_NEW_DAEMON,
+        codes={"host_tests": (0, False, 1200.0, 300.0)})
+    assert code == 0
+
+
+def test_the_wait_ceiling_is_nothing_tested(tree, monkeypatch, capsys):
+    code, keys, _out, runner = _run(
+        tree, monkeypatch, capsys, env=_NEW_DAEMON,
+        codes={"host_tests": (75, True, 3600.0, 0.0),
+               "panel_tests": (75, True, 1.0, 0.0),
+               "phone_tests": (75, True, 1.0, 0.0)})
+    assert code == 75 and len(keys) == 3
+    assert [_flags(r[1])["--timeout"] for r in runner.ran] == ["3600", "1", "1"]
+
+
+@pytest.mark.parametrize("tested, expected", [(1800.0, 1), (300.0, 75)],
+                         ids=["over-long-tests", "stuck-early"])
+def test_tests_past_their_testing_timeout_are_red(
+        tree, monkeypatch, capsys, tested, expected):
+    _merge(tree, "x.txt")
+    code, _keys, out, _runner = _run(
+        tree, monkeypatch, capsys, env=_NEW_DAEMON,
+        codes={"host_tests": (76, True, 40.0, tested)})
+    assert code == expected
+    assert ("merge check: host_tests failed (exit 76)" in out) == (expected == 1)
+    assert ("the tests ran past 30 minutes" in out) == (expected == 1)
+
+
+def _split(tmp_path, script):
+    code, queue, waited, tested = lc.run(["/bin/sh", "-c", script], tmp_path, {})
+    return code, waited, tested
+
+
+def test_the_runner_splits_the_wait_from_the_testing(tmp_path, capfdbinary):
+    code, waited, tested = _split(
+        tmp_path, "sleep 0.6; echo 'suite lock: acquired (x) after 0m 0s' >&2; sleep 3")
+    # The margins leave a busy machine room to be late.
+    assert code == 0 and 0.5 <= waited < 2.9 and tested >= 1.0
+
+
+def test_a_run_that_gave_up_was_all_wait(tmp_path, capfdbinary):
+    code, waited, tested = _split(
+        tmp_path, "sleep 0.4; echo 'suite lock: gave up after 1s' >&2; exit 75")
+    assert code == 75 and waited >= 0.35 and tested == 0.0
+
+
+def test_a_run_with_no_turn_line_was_all_testing_and_no_wait(tmp_path, capfdbinary):
+    _code, waited, tested = _split(tmp_path, "sleep 0.4")
+    assert waited == 0.0 and tested >= 0.35
+
+
+def test_a_later_acquired_line_does_not_restart_the_wait(tmp_path, capfdbinary):
+    _code, waited, tested = _split(
+        tmp_path, "echo 'suite lock: acquired (x) after 0m 0s'; sleep 3; "
+        "echo 'suite lock: acquired (y) after 9m 0s'")
+    assert waited < 2.0 and tested >= 1.0
+
+
+def test_the_daemons_backstop_timeout_outlasts_both_budgets():
+    assert merges.LANDING_CHECK_TIMEOUT_SECONDS >= (
+        lc.WAIT_SECONDS + lc.TEST_SECONDS + 600)
+    assert merges.MERGE_CHECK_TIMEOUT_SECONDS == 1800.0
+
+
+def test_the_front_flag_is_the_landing_checks_alone():
+    found = subprocess.run(
+        ["git", "-C", str(REPO), "grep", "-l", "--untracked", "-e", "--front", "--",
+         ".", ":!docs", ":!host/tests", ":!plans"],
+        capture_output=True, text=True, env=merges.merge_env()).stdout.split()
+    assert found == ["tools/landing_check.py", "tools/suite_lock.py"]

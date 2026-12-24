@@ -68,12 +68,14 @@ def test_a_press_is_armed_then_sent_in_the_boards_slots():
     assert "arm.disarm()" in view
 
 
-def test_the_entry_is_on_the_needs_you_tab_and_is_one_44pt_line():
+def test_the_entry_is_on_needs_you_and_on_a_quiet_dashboard():
     needs = NEEDS.read_text()
     assert "QuickDecisionsView(client: client)" in needs
-    assert "QuickDecisions.entryLine" in needs
-    block = needs.split("private var quickDecisionsRow", 1)[1].split("private var dismissAllRow", 1)[0]
-    assert "minHeight: 44" in block
+    assert "AskRules.decideTitle(" in needs
+    assert 'LookVerb(id: "decide"' in needs
+    dashboard = NEEDS.with_name("DashboardView.swift").read_text()
+    assert "QuickDecisionsView(client: client)" in dashboard
+    assert "if waiting == 0 {" in dashboard
 
 
 def test_text_is_in_full_and_tap_targets_are_44pt():

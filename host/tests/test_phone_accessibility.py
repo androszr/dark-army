@@ -162,7 +162,14 @@ def test_theme_mono_is_the_only_fixed_point_size():
     assert needle in markdown, (
         "Markdown.swift's non-mono branch is the panel's copy; unreachable "
         "from the phone, where every call site passes mono: true")
-    assert "mono: true" in _read(PHONE / "CardDetailView.swift")
+    # The one caller of the system-face branch is `LookProse`, which scales
+    # the point size it hands in with the phone's text size.
+    plan = _read(PHONE / "CardPlanBody.swift")
+    assert "@ScaledMetric(relativeTo: .body) private var size" in plan
+    assert "MarkdownText(source: source, base: size, mono: false)" in plan
+    for path in SOURCES:
+        if path.name != "CardPlanBody.swift":
+            assert "mono: false" not in _read(path), path.name
     for name in sorted(PINNED):
         text = _read(PHONE / name)
         assert "Theme.mono" in text, f"{name} no longer rides the one seam"
@@ -429,18 +436,12 @@ IGNORE_SITES = {
         (1, "a run's own rail (Prep, Review & merge, Deploy) — drawn stops "
             "with no press anywhere in it, spoken as one sentence "
             "(`CardJourney.spoken(rail)`) rather than fifteen fragments"),
-    ("NeedsYouView.swift", "NeedsYouView"):
-        (1, "the orphan permission entry — a published prompt with no agent "
-            "row behind it, so nothing to open: a text-only row spoken as "
-            "one sentence, with no button or other press to preserve"),
     ("ProcessTable.swift", "PhoneProcessRow"):
         (1, "on the row, drawn as a DecryptButton's label; the button presses"),
     ("BoardView.swift", "PhoneBoardCard"):
         (1, "same — the card is a DecryptButton's label"),
     ("CatchUpView.swift", "CatchUpView"):
         (1, "same — the decision row is a DecryptButton's label"),
-    ("WorkRecordView.swift", "PhoneWorkRecordSection"):
-        (1, "same — the file row is a DecryptButton's label"),
     ("AgentDetailView.swift", "AgentDetailView"):
         (2, "the Details status box and the `runs in the editor` "
             "band; both readings about the session, neither a control — the "
@@ -461,6 +462,8 @@ IGNORE_SITES = {
         (1, "the spender line; a reading, not a control"),
     ("UsageView.swift", "UsageWindowRow"):
         (1, "the budget window row; a reading, not a control"),
+    ("UsageView.swift", "UsageBigFigure"):
+        (1, "one of the two big figures; a reading, not a control"),
     ("ComposerView.swift", "ComposerUsageLine"):
         (1, "the usage figures under the assistant tiles; a reading, not a control"),
     ("Specialists.swift", "CrewBand"):
@@ -468,7 +471,13 @@ IGNORE_SITES = {
             "readings about the card, not controls — the strip is drawn "
             "inside a card that is already a DecryptButton's label and is "
             "hidden there, and its whole sentence rides `CrewBand.caption`"),
-    ("CardDetailView.swift", "PhoneCardDetailView"):
+    ("CardStateViews.swift", "CardJourneyTrack"):
+        (1, "the journey's dots, a drawing with no control inside it, spoken "
+            "as `CardJourney.spoken`'s one sentence"),
+    ("WorkRecordView.swift", "CardFileRow"):
+        (1, "inside a DecryptButton's label where the row opens a file; its "
+            "name and count are one sentence"),
+    ("CardDetailsPage.swift", None):
         (1, "the CREW block on the card screen; a reading with no control "
             "inside it, spoken as `CrewBand.caption`'s one sentence rather "
             "than as one fragment per face"),
@@ -608,10 +617,17 @@ def test_the_column_headings_are_absent_and_silent_at_accessibility_sizes():
 
 def test_nothing_announces_itself():
     """Announcements were considered and rejected as noisy — nothing should be
-    spoken that the person did not swipe to. The rejection lives here."""
+    spoken that the person did not swipe to. The rejection lives here.
+
+    One exception (22 Dec 2026, the redesign's step 3): an ask card says when
+    its press is held or refused, because the buttons it was made on are
+    replaced under the finger."""
     for path in SOURCES:
         text = _read(path)
         assert "UIAccessibility.post(" not in text, path.name
+        if path.name == "AskCards.swift":
+            assert text.count("AccessibilityNotification") == 1
+            continue
         assert "AccessibilityNotification" not in text, path.name
 
 

@@ -126,10 +126,14 @@ PROJECT_FILLED_KEYS = frozenset({
 #: way (24 Sep 2026) and its gate went red on files nobody in it had touched.
 #: The cost: a later fix to a shipped script does not reach a project that
 #: edited its copy; deleting the file lets the next resync seed it again.
+#: Since 23 Dec 2026 every whole pack file is kept by that rule
+#: (`pack_install`, *The keep rule*). These prefixes still differ in one way:
+#: older builds already protected them by digest, so a file's time never
+#: decides whether one of them may be replaced (`pack_install._untouched_since`).
 #:
 #: The security-audit skill sits under upstream's own folder name, so a
 #: project may already hold Cloudflare's copy, or its own, at that path:
-#: the same rule keeps it. Dark Army's other skills stay pack-owned.
+#: the same rule keeps it.
 PROJECT_ADAPTED_PREFIXES = (
     "scripts/",
     ".github/workflows/",
@@ -1167,6 +1171,148 @@ def _managed_region(managed: bytes) -> bytes:
 def file_digest(text: bytes) -> str:
     """SHA-256 of a whole file, line endings normalised (see `managed_digest`)."""
     return hashlib.sha256(text.replace(b"\r\n", b"\n")).hexdigest()
+
+
+_BRIEF_KEY = re.compile(
+    r"^(?:\.claude/agents/[^/]+\.md|\.codex/agents/[^/]+\.toml"
+    r"|\.grok/agents/[^/]+\.md)$")
+
+
+def is_brief(key: str) -> bool:
+    """A role brief or shim: the files whose model and effort lines belong to
+    the Agent models setting."""
+    return bool(_BRIEF_KEY.match(key))
+
+
+def pack_digest(key: str, data: bytes) -> str:
+    """What "still the pack's" is compared by, for one file as it sits on
+    disk: the managed region of a spliced file (``""`` with no markers), a
+    brief or shim without its model and effort lines, the whole file
+    otherwise. Line endings are normalised throughout."""
+    if key in SPLICED_KEYS:
+        return managed_digest(data)
+    if is_brief(key):
+        try:
+            text = data.replace(b"\r\n", b"\n").decode("utf-8")
+        except UnicodeDecodeError:
+            return file_digest(data)
+        if key.endswith(".toml"):
+            text = pin_toml_effort(pin_toml_model(text, ""), "")
+        else:
+            text = pin_effort(pin_model(text, ""), "")
+        return file_digest(text.encode("utf-8"))
+    return file_digest(data)
+
+
+def _pin_in_place(lines: list[str], pattern: str, new: str | None) -> bool:
+    """Replace or drop the first line matching ``pattern``. False when there
+    is none, so the caller inserts it."""
+    for index, line in enumerate(lines):
+        if re.match(pattern, line):
+            if new is None:
+                del lines[index]
+            else:
+                lines[index] = new
+            return True
+    return False
+
+
+def carry_pins(key: str, kept: bytes, rendered: bytes) -> bytes:
+    """``kept`` with the model and effort lines of ``rendered`` and nothing
+    else changed; a line ``rendered`` has none of is removed. Read off the
+    render, not the settings table, so the Codex shipped level and the
+    launch-only roles stay right. Unchanged for anything that is not a brief,
+    cannot be decoded or has nowhere to hold the lines."""
+    if not is_brief(key):
+        return kept
+    try:
+        mine = kept.decode("utf-8")
+        theirs = rendered.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        return kept
+    crlf = "\r\n" in mine
+    text = mine.replace("\r\n", "\n")
+    if key.endswith(".toml"):
+        head = theirs.split('developer_instructions = """')[0]
+        for name, pin in (("model", pin_toml_model),
+                          ("model_reasoning_effort", pin_toml_effort)):
+            found = re.search(rf'^{name}\s*=\s*"(.*)"$', head, re.M)
+            value = found.group(1) if found else ""
+            lines = text.split("\n")
+            line = f'{name} = "{value}"' if value else None
+            if _pin_in_place(lines, rf"^{name}\s*=", line):
+                text = "\n".join(lines)
+            elif value:
+                text = pin(text, value)
+    else:
+        front = _FRONTMATTER.match(theirs)
+        here = _FRONTMATTER.match(text)
+        if not front or not here:
+            return kept
+        for name, pin in (("model", pin_model), ("effort", pin_effort)):
+            found = re.search(rf"^{name}:[ \t]*(.*)$", front.group(1), re.M)
+            value = found.group(1) if found else ""
+            here = _FRONTMATTER.match(text)
+            lines = here.group(1).split("\n")
+            line = f"{name}: {value}" if value else None
+            if _pin_in_place(lines, rf"^{name}:", line):
+                text = (text[:here.start(1)] + "\n".join(lines)
+                        + text[here.end(1):])
+            elif value:
+                text = pin(text, value)
+    if crlf:
+        text = text.replace("\n", "\r\n")
+    return text.encode("utf-8")
+
+
+def skill_twin(key: str) -> str:
+    """The same file in the other skill tree, or ``""``."""
+    for here, there in ((".claude/skills/", ".agents/skills/"),
+                        (".agents/skills/", ".claude/skills/")):
+        if key.startswith(here):
+            return there + key[len(here):]
+    return ""
+
+
+#: Files whose whole content is a Settings choice: always written.
+SETTINGS_OWNED_KEYS = frozenset({WORKERS_KEY, skill_twin(WORKERS_KEY)})
+
+#: What the pack had shipped before it recorded a digest for every file. A
+#: file outside it was never written by an older build, so its age says
+#: nothing. **These lists are never extended**: anything added to the pack
+#: later is covered by its digest.
+_PRE_DIGEST_SKILLS = frozenset({
+    "analytics", "autopilot", "buildidea", "goal", "probe", "review", "scout",
+    "shunt", "taste", "deploy-web", "security-pass", "app-audit",
+    "release-ios",
+})
+_PRE_DIGEST_ROLES = frozenset({
+    "app-reviewer", "bug-auditor", "card-preparer", "implementer",
+    "integration-reviewer", "planner", "security-reviewer", "verifier",
+})
+_PRE_DIGEST_FILES = frozenset({
+    "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".claude/review.md",
+    ".codex/config.toml", "plans/.gitkeep",
+    *(f"{LEADS_DIR}{name}.md" for name in (
+        "backbone", "conductor", "desk", "gate", "ledger", "play", "pocket",
+        "universal")),
+})
+
+
+def pre_digest_scope(key: str, prefix: str) -> bool:
+    """Whether an older build could have written ``key``, so its file time
+    can say it was not touched since."""
+    if key in _PRE_DIGEST_FILES:
+        return True
+    parts = key.split("/")
+    if (len(parts) > 3 and parts[0] in (".claude", ".agents")
+            and parts[1] == "skills"):
+        return parts[2] in _PRE_DIGEST_SKILLS
+    if is_brief(key) and prefix:
+        stem = Path(key).stem
+        return (stem.startswith(prefix + "-")
+                and stem[len(prefix) + 1:] in _PRE_DIGEST_ROLES)
+    return False
 
 
 def managed_digest(text: bytes) -> str:

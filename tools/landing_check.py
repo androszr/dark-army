@@ -15,6 +15,10 @@ It says which check is running in the words `merges.CheckProgress` reads.
 The phone's suite also takes its simulator's own lock, once it has its turn
 (`docs/machine-load.md`, *One simulator at a time*).
 
+Every suite stands at the front of the queue (`--front`), and waiting is
+timed apart from testing: `WAIT_SECONDS` of the one and `TEST_SECONDS` of the
+other for the whole check. Tests still running at the testing limit are red.
+
 No failing test is run again. Exit 0 is green; 75 means nothing was proved
 (the test queue gave up or ended a stuck run, or another run held the
 simulator) and only those locks can cause it; anything else is red, and red
@@ -33,18 +37,32 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+from math import ceil
 from pathlib import Path
+
+import suite_lock  # beside this file, so the merge commit's own copy
 
 EXIT_RED = 1
 #: `tools/suite_lock.py`'s two "nothing was proved" codes; both leave as 75.
 EXIT_TIMEOUT = 75
 EXIT_STUCK = 76
-#: Seconds the queue is waited on: less than the whole check's 1,800 s.
-LOCK_WAIT_SECONDS = 900
-#: The lines the queue prints when it, and not the tests, ended a run. An exit
+#: The whole check's two budgets, all suites together: time in the queue, and
+#: time on a turn.
+WAIT_SECONDS = 3600
+TEST_SECONDS = 1800
+#: The wait under an app that has not said it allows both (it kills the whole
+#: check at 1,800 s).
+OLD_DAEMON_WAIT_SECONDS = 900
+#: What the queue prints when a turn begins, and when a wait ended without one.
+_TURN_LINE = b"suite lock: acquired"
+_NO_TURN_LINES = (b"suite lock: gave up", b"suite lock: left the line")
+#: The lines the queue, or the simulator's watch, prints when it, and not the
+#: tests, ended a run. An exit
 #: code alone is not proof: `xcodebuild` has a 75 of its own.
 _QUEUE_LINES = {
-    EXIT_TIMEOUT: (b"suite lock: gave up", b"suite lock: left the line"),
+    EXIT_TIMEOUT: (b"suite lock: gave up", b"suite lock: left the line",
+                   b"SIMULATOR LOOPING"),
     EXIT_STUCK: (b"suite lock: this run proved nothing",),
 }
 #: What `lockf` says when another run kept the simulator the whole wait.
@@ -60,6 +78,7 @@ def environment(env) -> dict:
     out = {k: v for k, v in env.items()
            if k not in ("DARK_ARMY_ROOT", "DARK_ARMY_WORKTREE",
                         "DARK_ARMY_CARD_ID", "DARK_ARMY_BRANCH",
+                        "DARK_ARMY_CHECK_SECONDS",
                         "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT")}
     path = [p for p in out.get("PATH", "").split(os.pathsep) if p]
     out["PATH"] = os.pathsep.join(
@@ -102,10 +121,26 @@ def venv_of(root: Path, main_root: str) -> "Path | None":
     return None
 
 
-def queued(root: Path, label: str, command: list) -> list:
-    """`command` at low priority, in the test queue."""
-    argv = [sys.executable, str(root / "tools/suite_lock.py"),
-            "--timeout", str(LOCK_WAIT_SECONDS)]
+def wait_budget(env) -> int:
+    """How long the whole check may wait in the queue: the long wait only
+    where `DARK_ARMY_CHECK_SECONDS` says the app's own limit holds both."""
+    try:
+        told = float(env.get("DARK_ARMY_CHECK_SECONDS", ""))
+    except ValueError:
+        return OLD_DAEMON_WAIT_SECONDS
+    return WAIT_SECONDS if told >= WAIT_SECONDS + TEST_SECONDS \
+        else OLD_DAEMON_WAIT_SECONDS
+
+
+def queued(root: Path, label: str, command: list,
+           left: "tuple[float, float]") -> list:
+    """`command` at low priority, at the front of the test queue. `left` is
+    the check's `(waiting, testing)` seconds still to spend."""
+    waiting, testing = left
+    limit = min(suite_lock.run_limit_for(command), testing)
+    argv = [sys.executable, str(root / "tools/suite_lock.py"), "--front",
+            "--timeout", str(max(1, ceil(waiting))),
+            "--run-limit", str(max(1, ceil(limit)))]
     if label:
         argv += ["--label", label]
     argv += ["--", *command]
@@ -121,10 +156,14 @@ def on_simulator(root: Path, command: list) -> list:
         if gate.is_file() else command
 
 
-def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool]":
+def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool, float, float]":
     """Run one check, its output passed straight on. `(exit, the queue or the
-    simulator's lock said it was the one that ended it)`."""
+    simulator's lock said it was the one that ended it, seconds waited,
+    seconds tested)`. The turn begins at the first `acquired` line; a run
+    with none waited the whole time where the queue gave up or was left, and
+    tested the whole time otherwise."""
     sys.stdout.flush()
+    started = time.monotonic()
     try:
         proc = subprocess.Popen(argv, cwd=str(cwd), env=env,
                                 stdin=subprocess.DEVNULL,
@@ -132,12 +171,18 @@ def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool]":
                                 stderr=subprocess.STDOUT)
     except OSError as err:
         print("merge check: could not run %s: %s" % (argv[0], err.strerror))
-        return EXIT_RED, False
+        return EXIT_RED, False, 0.0, 0.0
     seen: set = set()
+    turn: list = []
+    no_turn: list = []
 
     def pass_on() -> None:
         out = sys.stdout.buffer
         for line in iter(proc.stdout.readline, b""):
+            if not turn and line.startswith(_TURN_LINE):
+                turn.append(time.monotonic())
+            if line.startswith(_NO_TURN_LINES):
+                no_turn.append(True)
             for code, words in _QUEUE_LINES.items():
                 if line.startswith(words):
                     seen.add(code)
@@ -149,13 +194,34 @@ def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool]":
     reader = threading.Thread(target=pass_on, daemon=True)
     reader.start()
     code = proc.wait()
+    ended = time.monotonic()
     # A program the check left behind may hold the pipe open.
     reader.join(timeout=5.0)
-    return code, code in seen
+    spent = ended - started
+    if turn:
+        waited = max(0.0, turn[0] - started)
+        return code, code in seen, waited, max(0.0, spent - waited)
+    if no_turn:
+        return code, code in seen, spent, 0.0
+    return code, code in seen, 0.0, spent
 
 
-def iphone(env: dict) -> str:
-    """An available iPhone's name, a booted one first; `""` with none."""
+def iphone(env: dict, root: "Path | None" = None) -> str:
+    """The iPhone to test on, `""` with none. The gate helper names it, since
+    it leaves out a phone that keeps crashing; its refusal is final. Without
+    the helper: an available one, a booted one first."""
+    gate = root / ".claude/skills/buildidea/gate.sh" if root else None
+    if gate is not None and gate.is_file():
+        try:
+            picked = subprocess.run(
+                ["/bin/bash", str(gate), "simulator-pick"], env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        if picked.returncode != 0:
+            print("merge check: %s" % picked.stderr.decode(errors="replace").strip())
+            return ""
+        return picked.stdout.decode(errors="replace").strip()
     try:
         done = subprocess.run(
             ["xcrun", "simctl", "list", "devices", "available", "--json"],
@@ -172,23 +238,23 @@ def iphone(env: dict) -> str:
 
 
 def check(key: str, root: Path, main_root: str, env: dict,
-          runner) -> "tuple[int, bool]":
+          runner, left: "tuple[float, float]") -> "tuple[int, bool, float, float]":
     if key == "host_tests":
         venv = venv_of(root, main_root)
         if venv is None:
             print("merge check: no host/.venv here or in the main checkout")
-            return EXIT_RED, False
+            return EXIT_RED, False, 0.0, 0.0
         return runner(queued(root, "", [
             str(venv / "bin/pytest"), "-q", "-n", "8", "-p",
-            "no:cacheprovider"]), root / "host", env)
+            "no:cacheprovider"], left), root / "host", env)
     if key == "panel_tests":
         return runner(queued(root, "", [
             "sh", "-c", "swift build --build-tests && swift test --skip-build"
-        ]), root / "panel", env)
-    name = iphone(env)
+        ], left), root / "panel", env)
+    name = iphone(env, root)
     if not name:
         print("merge check: no iPhone simulator is available")
-        return EXIT_RED, False
+        return EXIT_RED, False, 0.0, 0.0
     # The gate helper starts a phone that is off, inside its lock, and waits
     # for its home screen. A boot here would hide the cold start from it.
     build = tempfile.mkdtemp(prefix="dark-army-landing-phone-")
@@ -198,7 +264,7 @@ def check(key: str, root: Path, main_root: str, env: dict,
             "-scheme", "BobPhone", "-destination",
             "platform=iOS Simulator,name=" + name,
             "-skipPackagePluginValidation", "-derivedDataPath", build,
-        ])), root / "ios", env)
+        ]), left), root / "ios", env)
     finally:
         shutil.rmtree(build, ignore_errors=True)
 
@@ -211,18 +277,29 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     keys = gates(root)
     print("merge check: %d gate(s) to check" % len(keys))
     red = untested = False
+    wait_limit = wait_budget(env)
+    waited = tested = 0.0
     for key in keys:
         print("merge check: %s" % key, flush=True)
-        code, queue_ended = check(key, root, main_root, child, runner)
+        code, queue_ended, waiting, testing = check(
+            key, root, main_root, child, runner,
+            (wait_limit - waited, TEST_SECONDS - tested))
+        waited += waiting
+        tested += testing
         if code == 0:
             continue
-        if queue_ended and code in (EXIT_TIMEOUT, EXIT_STUCK):
+        # Ended with the testing budget spent: the tests ran too long.
+        too_long = queue_ended and code == EXIT_STUCK and tested >= TEST_SECONDS
+        if queue_ended and not too_long and code in (EXIT_TIMEOUT, EXIT_STUCK):
             untested = True
             print("merge check: %s not run: the test queue or the simulator's "
                   "lock did not let it finish" % key, flush=True)
         else:
             red = True
             print("merge check: %s failed (exit %d)" % (key, code), flush=True)
+            if too_long:
+                print("merge check: the tests ran past %d minutes"
+                      % (TEST_SECONDS // 60), flush=True)
     if red:
         return EXIT_RED
     if untested:

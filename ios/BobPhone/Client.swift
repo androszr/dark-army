@@ -313,7 +313,15 @@ final class PhoneClient: ObservableObject {
     /// wrong guess either way self-corrects on the very first poll, and no
     /// write can be pressed before that poll lands (PREPARE is held by
     /// `offline`, and the Needs-you list is empty until a snapshot decodes).
-    var knowsItIsAway: Bool { via == .relay && channel != nil }
+    var knowsItIsAway: Bool { awayForTests || (via == .relay && channel != nil) }
+    /// A test's stand-in for "away": no channel, so nothing can leave.
+    private var awayForTests = false
+
+    /// A test's pairing without `start`: no channel, no poller, no network.
+    func standForTests(record: PairingRecord, away: Bool = false) {
+        self.record = record
+        awayForTests = away
+    }
 
     /// Told when the sealed-frame counters move, so the pairing store can
     /// persist them. Throttled here: at most once a minute, plus a flush on
@@ -442,6 +450,20 @@ final class PhoneClient: ObservableObject {
             magpieStore.drop(sendId.isEmpty ? receipt.id : sendId, keepingMac: true)
         }
         receipts.remove(id)
+    }
+
+    /// The Discard sheet's yes, read again as it fires: a press that is
+    /// going out, or has gone since it was asked about, is kept and the
+    /// returned line says so.
+    func discardUnlessGone(_ id: String, asked: Receipt.State) -> String? {
+        guard let now = receipts.receipts.first(where: { $0.id == id })?.state
+        else { return "That press was already sent." }
+        let gone = now == .sent || now == .accepted || now == .done
+        if now == .sending || (gone && now != asked) {
+            return "That press was already sent, so it was kept."
+        }
+        discardPress(id)
+        return nil
     }
 
     /// Try again took over from this row: its record goes, so RETRY in the
@@ -1629,20 +1651,36 @@ final class PhoneClient: ObservableObject {
         }
         PhoneAnalytics.shared.notePress()
         let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
-        // Same subject, same verb, **same payload**: a double-tap. A
-        // different press on the same subject queues behind the first.
-        if ReceiptLedger.duplicate(action: action, scope: scopeKey,
-                                   fields: fields, in: receipts.receipts) {
-            return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
+        if let refused = refusedAsTwice(action: action, scope: scopeKey, fields: fields) {
+            return refused
         }
         // Read before Face ID: a check-in may land while its sheet is up.
         let atTap = snapshot
-        if knowsItIsAway {
+        if knowsItIsAway && !RemoteAuth.passedAtLeaving {
             guard await RemoteAuth.shared.authorize() else {
                 return PhoneActionResult(ok: false,
                                          detail: ReceiptLedger.faceNeededLine)
             }
         }
+        _ = write(action: action, scopeKey: scopeKey, fields: fields, atTap: atTap,
+              pairing: record.token, authorised: knowsItIsAway)
+        kickSender()
+        return PhoneActionResult(ok: true, detail: "")
+    }
+
+    /// Same subject, same verb, **same payload**: a double-tap. A different
+    /// press on the same subject queues behind the first.
+    private func refusedAsTwice(action: String, scope: String,
+                                fields: [String: String]) -> PhoneActionResult? {
+        guard ReceiptLedger.duplicate(action: action, scope: scope,
+                                      fields: fields, in: receipts.receipts) else { return nil }
+        return PhoneActionResult(ok: false, detail: Self.queuedTwiceRefusal)
+    }
+
+    /// Writes the queued record, with the effect it will be judged by.
+    private func write(action: String, scopeKey: String, fields: [String: String],
+                       atTap: Snapshot, pairing: String,
+                       authorised: Bool) -> Receipt {
         var effect = ReceiptLedger.effect(for: action, fields: fields,
                                           scope: scopeKey)
         // A reply on a waiting row takes the answer hold: judged by the row
@@ -1676,10 +1714,38 @@ final class PhoneClient: ObservableObject {
                 .contains { $0.sessionId == sid }
             if !live { effect = .rowGoneAnywhere(sessionId: sid) }
         }
-        receipts.enqueue(action: action, scope: scopeKey, fields: fields,
-                         effect: effect,
-                         pairingToken: record.token,
-                         authorised: knowsItIsAway)
+        return receipts.enqueue(action: action, scope: scopeKey, fields: fields,
+                                effect: effect,
+                                pairingToken: pairing,
+                                authorised: authorised)
+    }
+
+    /// `enqueue` for a press whose five seconds are over (`AskPress`):
+    /// synchronous, so the record is written while the unlock the press was
+    /// made under is still in force. It keeps every guard of `enqueue` and
+    /// never prompts: away with no pass, the record is closed "not sent" on
+    /// `faceNeededLine`, whose Retry asks for Face ID.
+    @discardableResult
+    func enqueueHeld(action: String, fields: [String: String],
+                     scope: String) -> PhoneActionResult {
+        guard let record else {
+            return PhoneActionResult(ok: false, detail: "no longer paired")
+        }
+        PhoneAnalytics.shared.notePress()
+        let scopeKey = Self.scopeKey(action: action, fields: fields, scope: scope)
+        if let refused = refusedAsTwice(action: action, scope: scopeKey, fields: fields) {
+            return refused
+        }
+        let away = knowsItIsAway
+        let pass = !away || RemoteAuth.shared.hasPass
+        let written = write(action: action, scopeKey: scopeKey, fields: fields,
+                            atTap: snapshot, pairing: record.token,
+                            authorised: away && pass)
+        guard pass else {
+            receipts.refuse(written.id, detail: ReceiptLedger.faceNeededLine,
+                            surfaced: false)
+            return PhoneActionResult(ok: false, detail: ReceiptLedger.faceNeededLine)
+        }
         kickSender()
         return PhoneActionResult(ok: true, detail: "")
     }
@@ -1745,7 +1811,11 @@ final class PhoneClient: ObservableObject {
     private func kickSender() {
         senderKicked = true
         guard !senderRunning else { return }
-        Task { await flushReceipts() }
+        // The sender never inherits a leaving flush's pass: only `enqueue`
+        // reads it, for the press it was handed.
+        RemoteAuth.$passedAtLeaving.withValue(false) {
+            _ = Task { await flushReceipts() }
+        }
     }
 
     /// The push registrar's wire: `post`'s exact walk — the LAN hosts
@@ -3875,6 +3945,11 @@ final class PhoneClient: ObservableObject {
                 // one rule, `ReceiptLedger.staleStop`.
                 if let why = ReceiptLedger.staleStop(for: receipt,
                                                      now: Date().timeIntervalSince1970) {
+                    receipts.gaveUp(receipt.id, why: why)
+                    continue
+                }
+                if let why = ReceiptLedger.approvalStop(for: receipt,
+                                                        in: receipts.receipts) {
                     receipts.gaveUp(receipt.id, why: why)
                     continue
                 }

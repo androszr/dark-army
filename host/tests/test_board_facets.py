@@ -129,7 +129,7 @@ def test_the_phone_keeps_the_pinned_search_call_and_adds_the_facets():
     assert "BoardSearch.idPrefix(query) != nil" in keeps
     assert "BoardFacets.chips(facets" in board
     assert ".lineLimit(" not in board
-    assert "BoardFacets.addedLine(card.source)" in _read("ios", "BobPhone", "CardDetailView.swift")
+    assert "BoardFacets.addedLine(card.source)" in _read("ios", "BobPhone", "CardDetailsPage.swift")
     assert 'track("phone_board_filter_changed"' in _read("ios", "BobPhone", "PhoneAnalytics.swift")
     models = _read("ios", "BobPhone", "Models.swift")
     assert 'source = c.value(.source, "")' in models
@@ -258,10 +258,9 @@ def test_both_card_screens_say_when_the_card_was_added():
     lead = sheet.split("private var identityLine: some View {", 1)[1]
     assert "Text(BoardFacets.addedWhen(live.createdAt))" in lead.split(
         'field("Assistant"', 1)[0]
-    phone = _read("ios", "BobPhone", "CardDetailView.swift")
-    lead = phone.split("var identityLead: some View {", 1)[1]
-    assert "Text(BoardFacets.addedWhen(card.createdAt))" in lead.split(
-        "var body: some View {", 1)[0]
+    phone = _read("ios", "BobPhone", "CardDetailsPage.swift")
+    origin = phone.split('group("Where it came from") {', 1)[1]
+    assert "line(BoardFacets.addedWhen(card.createdAt), ink: Look.muted)" in origin
     models = _read("ios", "BobPhone", "Models.swift")
     assert 'case createdAt = "created_at"' in models
     assert "createdAt = c.value(.createdAt, 0)" in models
@@ -277,9 +276,9 @@ def test_the_author_face_is_asked_on_both_clients():
     close = sheet.split("private var closeSignature: some View {", 1)[1][:600]
     assert "Cast.character(forNickname: name)" in close
     assert "BoardFacets.authorFace(author)" in (PANEL / "Cast.swift").read_text()
-    detail = _read("ios", "BobPhone", "CardDetailView.swift")
+    detail = _read("ios", "BobPhone", "CardDetailsPage.swift")
     assert "BoardFacets.authorFace(card.author)" in detail
-    assert "PixelMark(character: BoardFacets.authorFace(card.author)" in detail
+    assert "LookFace(slug: BoardFacets.authorFace(card.author)" in detail
     models = _read("ios", "BobPhone", "Models.swift")
     region = models.split("struct BoardCard: Decodable", 1)[1].split("\nstruct ", 1)[0]
     assert 'author = c.value(.author, "")' in region

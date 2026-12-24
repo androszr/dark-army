@@ -105,6 +105,10 @@ COMM_CARD_ACTIONS = ("option", "undo", "open_card", "open_name", "copy_hash",
                      "show_all", "raw", "answer", "open_board", "open_agent")
 COMM_TARGETS = ("mission", "agent", "unknown")
 COMM_COMPLETIONS = ("slash", "file")
+#: Which Mac document reader a copy came from, in the order of the panel's
+#: `DocumentProse.Reader` (plans/2026-12-21-doc-readers-select-across.md).
+DOCUMENT_READERS = ("plan", "card_report", "reports_pane", "card_check",
+                    "checks_window", "card_reference", "card_work")
 #: How a hold of the talk shortcut ended (never the words).
 TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
@@ -280,6 +284,9 @@ PANEL_EVENTS: dict = {
     "comm_selection_copied": {"surface": _set(("mac",)),
                               "messages": (1, 400),
                               "via": _set(("drag", "shift", "all"))},
+    # Text copied from a document: which reader and how many lines, no words.
+    "document_text_copied": {"reader": _set(DOCUMENT_READERS),
+                             "paragraphs": (1, 500)},
     # An agent banner's monitor opened from the chat, with what the chat knew
     # of its helper: running, done, or unknown where nobody said.
     "comm_banner_opened": {"surface": _set(COMM_SURFACES),

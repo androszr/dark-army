@@ -94,12 +94,16 @@ struct LookBarButton: Identifiable {
     var symbol: String
     var label: String
     let action: () -> Void
+    /// With entries the button opens a menu of them instead of acting.
+    var menu: [LookVerb]
 
-    init(id: String, symbol: String, label: String, action: @escaping () -> Void) {
+    init(id: String, symbol: String, label: String, menu: [LookVerb] = [],
+         action: @escaping () -> Void = {}) {
         self.id = id
         self.symbol = symbol
         self.label = label
         self.action = action
+        self.menu = menu
     }
 }
 
@@ -185,15 +189,18 @@ struct LookTopBar: View {
     private let detail: String?
     private let pill: LookPill?
     private let buttons: [LookBarButton]
+    private let menu: [LookVerb]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(lead: LookTopLead, title: String? = nil, detail: String? = nil,
-         pill: LookPill? = nil, buttons: [LookBarButton] = []) {
+         pill: LookPill? = nil, buttons: [LookBarButton] = [],
+         menu: [LookVerb] = []) {
         self.lead = lead
         self.title = title
         self.detail = detail
         self.pill = pill
         self.buttons = buttons
+        self.menu = menu
     }
 
     private var stacked: Bool { dynamicTypeSize.isAccessibilitySize }
@@ -207,15 +214,37 @@ struct LookTopBar: View {
                     Spacer(minLength: 0)
                     if !stacked, let pill { LookPillView(pill: pill) }
                     ForEach(buttons) { button in
-                        LookRoundButton(symbol: button.symbol, label: button.label,
-                                        action: button.action)
+                        if button.menu.isEmpty {
+                            LookRoundButton(symbol: button.symbol, label: button.label,
+                                            action: button.action)
+                        } else {
+                            menuButton(button)
+                        }
                     }
+                    if !menu.isEmpty { LookMoreMenu(more: menu, round: true) }
                 }
                 if stacked, let pill { LookPillView(pill: pill) }
             }
         }
         .padding(.horizontal, Look.Size.edge)
         .padding(.vertical, Self.verticalPadding)
+    }
+
+    /// The same round face, opening a menu.
+    private func menuButton(_ button: LookBarButton) -> some View {
+        Menu {
+            ForEach(button.menu) { verb in
+                DecryptButton(role: verb.role == .destructive ? .destructive : nil,
+                              action: verb.action) {
+                    Label(verb.title, systemImage: verb.symbol ?? "circle")
+                }
+                .accessibilityLabel(verb.spoken ?? verb.title)
+            }
+        } label: {
+            LookRoundFace(symbol: button.symbol)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(button.label)
     }
 
     private var leadButton: some View {
@@ -255,9 +284,13 @@ struct LookTopBar: View {
 enum LookBarState {
     case verbs(main: LookVerb?, second: LookVerb? = nil, more: [LookVerb] = [])
     case holding(words: String, since: Date, undo: () -> Void)
-    case waiting(words: String, symbol: String? = nil)
-    case refused(words: String, retry: LookVerb? = nil)
-    case answers([LookOption], chosen: String?, pick: (LookOption) -> Void)
+    case waiting(words: String, symbol: String? = nil, detail: String = "",
+                 verb: LookVerb? = nil, more: [LookVerb] = [])
+    case refused(words: String, retry: LookVerb? = nil, detail: String = "",
+                 verb: LookVerb? = nil, more: [LookVerb] = [])
+    case answers([LookOption], chosen: String?, pick: (LookOption) -> Void,
+                 writeOwn: (() -> Void)? = nil)
+    case write(LookWriteBar)
 
     /// Which state this is, for the fade between two of them.
     var kind: String {
@@ -267,6 +300,7 @@ enum LookBarState {
         case .waiting: return "waiting"
         case .refused: return "refused"
         case .answers: return "answers"
+        case .write: return "write"
         }
     }
 }
@@ -285,8 +319,26 @@ struct LookBarShell<Content: View>: View {
             .frame(maxWidth: .infinity)
             .padding(9)
             .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.bar, style: .continuous))
+            .lookProbe("bar")
             .padding(.horizontal, 14)
             .padding(.bottom, 4)
+    }
+}
+
+/// A bar's content at its own height, scrolling once it is taller than the
+/// bar may be.
+private struct LookBarScroll<Content: View>: View {
+    private static var tallest: CGFloat { 420 }
+    @ViewBuilder let content: Content
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: height > 0 ? min(height, Self.tallest) : nil)
     }
 }
 
@@ -315,16 +367,38 @@ struct LookActionBar: View {
             verbs(main: main, second: second, more: more)
         case .holding(let words, let since, let undo):
             LookUndoBar(words: words, since: since, undo: undo)
-        case .waiting(let words, let symbol):
-            line(words: words, symbol: symbol, ink: Look.text)
+        case .waiting(let words, let symbol, let detail, let verb, let more):
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    VStack(spacing: 2) {
+                        line(words: words, symbol: symbol, ink: Look.text)
+                        note(detail)
+                    }
+                    if !more.isEmpty { LookMoreMenu(more: more) }
+                }
                 .frame(minHeight: Look.Size.main)
-        case .refused(let words, let retry):
-            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize || retry == nil) {
-                line(words: words, symbol: "exclamationmark.triangle.fill", ink: Look.warning)
-                    .frame(minHeight: Look.Size.main)
-                if let retry { LookVerbButton(verb: retry) }
+                if let verb { LookVerbButton(verb: verb, wide: true) }
             }
-        case .answers(let options, let chosen, let pick):
+        case .refused(let words, let retry, let detail, let verb, let more):
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    VStack(spacing: 2) {
+                        line(words: words, symbol: "exclamationmark.triangle.fill",
+                             ink: Look.warning)
+                        note(detail)
+                    }
+                    if !more.isEmpty { LookMoreMenu(more: more) }
+                }
+                .frame(minHeight: Look.Size.main)
+                AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize) {
+                    if let retry { LookVerbButton(verb: retry, wide: true) }
+                    if let verb { LookVerbButton(verb: verb, wide: retry == nil) }
+                }
+            }
+        case .write(let field):
+            field
+        case .answers(let options, let chosen, let pick, let writeOwn):
+            LookBarScroll {
             VStack(spacing: 8) {
                 ForEach(options) { option in
                     LookOptionButton(option: option,
@@ -332,7 +406,27 @@ struct LookActionBar: View {
                                                                  chosen: chosen),
                                      checked: chosen == option.id) { pick(option) }
                 }
+                if let writeOwn {
+                    LookOptionButton(option: LookOption(id: "other",
+                                                        label: "Something else\u{2026}",
+                                                        detail: "", recommended: false),
+                                     look: .plain, action: writeOwn)
+                }
             }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func note(_ detail: String) -> some View {
+        if !detail.isEmpty {
+            Text(detail)
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .textSelection(.enabled)
         }
     }
 
@@ -363,11 +457,18 @@ struct LookActionBar: View {
                 if let second { LookVerbButton(verb: second, wide: main == nil) }
             }
             .frame(maxWidth: .infinity)
-            if !more.isEmpty { moreMenu(more) }
+            if !more.isEmpty { LookMoreMenu(more: more) }
         }
     }
+}
 
-    private func moreMenu(_ more: [LookVerb]) -> some View {
+/// The round "More" button and its menu, in a bar or in the top bar. One list
+/// for both.
+struct LookMoreMenu: View {
+    let more: [LookVerb]
+    var round = false
+
+    var body: some View {
         Menu {
             ForEach(more) { verb in
                 DecryptButton(role: verb.role == .destructive ? .destructive : nil,
@@ -377,15 +478,20 @@ struct LookActionBar: View {
                 .accessibilityLabel(verb.spoken ?? verb.title)
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .accessibilityHidden(true)
-                .lookFont(.strong)
-                .foregroundStyle(Look.text)
-                .frame(minWidth: Look.Size.main, minHeight: Look.Size.main)
-                .background(Circle().fill(Look.glassFill))
-                .lookContrastEdge(Circle())
-                .contentShape(Circle())
+            if round {
+                LookRoundFace(symbol: "ellipsis")
+            } else {
+                Image(systemName: "ellipsis")
+                    .accessibilityHidden(true)
+                    .lookFont(.strong)
+                    .foregroundStyle(Look.text)
+                    .frame(minWidth: Look.Size.main, minHeight: Look.Size.main)
+                    .background(Circle().fill(Look.glassFill))
+                    .lookContrastEdge(Circle())
+                    .contentShape(Circle())
+            }
         }
+        .lookProbe("button")
         .accessibilityLabel("More")
     }
 }

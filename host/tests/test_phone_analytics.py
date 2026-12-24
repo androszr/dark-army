@@ -379,6 +379,14 @@ def test_refusal_and_the_new_save_event_are_admitted_only_as_listed():
     assert "outcome" not in (clean("phone_save_merged", {"outcome": "a title"}) or {})
 
 
+def test_an_undone_press_says_which_kind_and_nothing_else():
+    clean = phone_analytics.clean_event
+    for action in ("allow", "deny", "answer", "dismiss", "reviewMerge", "other"):
+        assert clean("phone_undo_pressed", {"action": action}) == {"action": action}
+    forged = clean("phone_undo_pressed", {"action": "rm -rf", "title": "secret"})
+    assert not forged
+
+
 @pytest.mark.parametrize("action", ["answer", "open_board", "open_agent"])
 def test_the_phone_counts_the_work_cards_presses(action):
     rules = phone_analytics.PHONE_EVENTS["phone_comm_card_action"]

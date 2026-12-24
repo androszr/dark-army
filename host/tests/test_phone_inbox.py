@@ -699,10 +699,9 @@ def test_phone_duplicate_normalization_is_separate(binaries):
 
 def test_one_projected_list_and_shared_count_consumers():
     needs = NEEDS.read_text()
-    assert "ForEach(groups)" in needs
-    assert "ForEach(group.items)" in needs
+    assert "ForEach(items)" in needs
     assert "CARDS WITHOUT A SESSION" not in needs
-    assert "client.decisionItems.isEmpty" in needs
+    assert "let items = client.decisionItems.filter" in needs
     app = APP.read_text()
     assert ".badge(client.needsYouCount)" in app
     top_bar = APP.with_name("PhoneTopBar.swift").read_text()
@@ -801,7 +800,8 @@ def test_inbox_ack_is_a_chosen_phone_verb_and_swipe_exists():
     mod = needs.split("private struct InboxSwipeModifier", 1)[1]
     # The one swipe is gated on the reducer's own `dismissable`, which is
     # false for a permission ask alone.
-    assert "if PhoneInboxAck.showsDismiss(wire: item.wire, available: available) {" in mod
+    assert "PhoneInboxAck.showsDismiss(wire: item.wire," in needs
+    assert "if dismissable {" in mod
     actions_src = ACTIONS.read_text()
     assert "available && wire.dismissable" in actions_src
     assert mod.count("swipeActions") == 1
@@ -813,30 +813,31 @@ def test_inbox_ack_is_a_chosen_phone_verb_and_swipe_exists():
 
 
 def test_sheets_and_action_boundary():
-    """The tab routes and answers one thing, a permission ask: no answer box,
-    no board verb and no delete on the list. Those live on the screen a row
-    opens."""
+    """The list routes, and answers its asks through `AskPress`: no answer
+    box, no board verb and no delete on the list. Those live on the screen a
+    row opens."""
     needs = NEEDS.read_text()
+    press = (PHONE / "AskPress.swift").read_text()
+    cards = (PHONE / "AskCards.swift").read_text()
     assert "PhoneInboxRoute.open" in needs
     assert "sheets.show(.catchUp())" not in needs
     assert "sheets.show(.catchUp())" in (PHONE / "FleetView.swift").read_text()
-    assert "AnswerBox(" not in needs
-    assert "PhoneProcessRow" not in needs
-    assert "PhoneBoardCard" not in needs
-    assert "PhoneInboxVerdict.offered" in needs
-    assert "pressPermission" not in needs
-    for verb in ("boardUpdate", "boardReset", "boardDelete", "boardManualClear",
-                 "boardReview"):
-        assert verb not in needs, verb
-    # The acknowledge action, never; `dismissFinished` is the finished row's
-    # own verb and is filtered out of Needs you's list.
-    assert not re.search(r"PhoneActions\.dismiss\b", needs)
-    assert needs.count("PhoneActions.inboxAck") == 2
+    for text in (needs, press, cards):
+        assert "AnswerBox(" not in text
+        assert "PhoneProcessRow" not in text
+        assert "PhoneBoardCard" not in text
+        for verb in ("boardUpdate", "boardReset", "boardDelete",
+                     "boardManualClear", "boardReview"):
+            assert verb not in text, verb
+        # `dismissFinished` is the finished row's own verb and is filtered
+        # out of Needs you's list.
+        assert not re.search(r"PhoneActions\.dismiss\b", text)
+    assert press.count("PhoneActions.inboxAck") == 2
     inbox = PHONE_INBOX.read_text()
     assert 'linkState == "ended"' not in inbox
     assert "manualSteps.isEmpty" not in inbox
     assert "func spokenLabel(" in inbox
-    assert "PhoneInbox.spokenLabel(for: item" in needs
+    assert "PhoneInbox.spokenLabel(for: item" in cards
     actions = ACTIONS.read_text()
     lan = API.read_text().split("LAN_ACTIONS = (", 1)[1].split(")", 1)[0]
     for verb in ("board_manual_clear", "board_review"):
