@@ -177,6 +177,9 @@ enum ChatProse {
 
     private static var textColor: NSColor { NSColor(Theme.text) }
 
+    /// The padding round a table cell's words.
+    static let cellPadding: CGFloat = 6
+
     /// `MarkdownText.headingSize`, restated: the original is private.
     static func headingSize(_ level: Int, base: CGFloat) -> CGFloat {
         switch level {
@@ -279,7 +282,7 @@ enum ChatProse {
                 }
 
             case .quote:
-                let bar = NSTextBlock()
+                let bar = wideBlock()
                 bar.setWidth(2, type: .absoluteValueType, for: .border, edge: .minX)
                 bar.setBorderColor(NSColor(Theme.muted.opacity(0.45)), for: .minX)
                 bar.setWidth(7, type: .absoluteValueType, for: .padding, edge: .minX)
@@ -292,11 +295,13 @@ enum ChatProse {
                 }
 
             case .rule:
-                let line = NSTextBlock()
+                let line = wideBlock()
                 line.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
                 line.setBorderColor(NSColor(Theme.line), for: .maxY)
+                // A space, so a rule that ends the message has a character
+                // left once the trailing newline goes.
                 let body = NSMutableAttributedString(
-                    string: "", attributes: [.font: NSFont.systemFont(ofSize: 2),
+                    string: " ", attributes: [.font: NSFont.systemFont(ofSize: 2),
                                              .foregroundColor: textColor])
                 append(out, body) { _, last in
                     let s = NSMutableParagraphStyle()
@@ -334,6 +339,15 @@ enum ChatProse {
             }
         }
         return (out, codes)
+    }
+
+    /// A block as wide as the column. Without a width AppKit draws nothing:
+    /// no box, bar or rule, and no bounds to put the copy glyph on. The
+    /// padding and border come out of this width.
+    private static func wideBlock() -> NSTextBlock {
+        let block = NSTextBlock()
+        block.setContentWidth(100, type: .percentageValueType)
+        return block
     }
 
     /// `body` plus a newline, then a paragraph style per paragraph of it.
@@ -444,7 +458,12 @@ enum ChatProse {
                 let cell = NSTextTableBlock(table: table, startingRow: r, rowSpan: 1,
                                             startingColumn: c, columnSpan: 1)
                 cell.backgroundColor = NSColor(Theme.muted.opacity(0.10))
-                cell.setWidth(6, type: .absoluteValueType, for: .padding)
+                cell.setWidth(cellPadding, type: .absoluteValueType, for: .padding)
+                if r == 0 {
+                    // The line under the header row, as `MarkdownText` draws.
+                    cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
+                    cell.setBorderColor(NSColor(Theme.line), for: .maxY)
+                }
                 let align = c < alignments.count ? alignments[c] : .leading
                 let face = Face(size: base - 0.5, weight: r == 0 ? .semibold : .regular,
                                 digits: align == .trailing)
@@ -469,7 +488,7 @@ enum ChatProse {
 
     private static func appendCode(_ block: Markdown.Block, base: CGFloat,
                                    to out: NSMutableAttributedString, gap: CGFloat) -> Code? {
-        let box = NSTextBlock()
+        let box = wideBlock()
         box.backgroundColor = NSColor(Theme.well)
         box.setBorderColor(NSColor(Theme.line))
         box.setWidth(1, type: .absoluteValueType, for: .border)
@@ -520,9 +539,13 @@ struct ChatProseView: View, Equatable {
     var base: CGFloat = 13
     /// A person's words: verbatim, never parsed as markdown.
     var plain = false
-    let messageId: Int
-    let selection: CommTranscriptSelection
+    /// A chat message's place in the pane's cross-message selection. A
+    /// document has neither: its runs select on their own.
+    var messageId: Int = 0
+    var selection: CommTranscriptSelection? = nil
     var onCopyCode: (() -> Void)? = nil
+    /// Called with what a Copy took from a run (never part of equality).
+    var onCopied: ((String) -> Void)? = nil
     var onOpenBanner: ((AgentBanner.Live) -> Void)? = nil
     /// What the codes stand for, the app's own titles, and a name's press.
     var names: [CommChat.NameRef] = []
@@ -545,7 +568,8 @@ struct ChatProseView: View, Equatable {
                 case .text(let text, let codes):
                     ChatProseRun(key: "\(base)|\(plain)|\(index)|\(naming)|" + source, text: text,
                                  codes: codes, messageId: messageId, selection: selection,
-                                 onCopyCode: onCopyCode, onOpenCard: onOpenCard)
+                                 onCopyCode: onCopyCode, onCopied: onCopied,
+                                 onOpenCard: onOpenCard)
                 case .wall(_, let banners):
                     AgentBannerWall(banners: banners, base: base, mono: false,
                                     onCopy: onCopyCode, onOpen: onOpenBanner)
@@ -576,6 +600,7 @@ struct ChatProseRun: NSViewRepresentable {
     /// The chat's cross-message selection; nil for a run that stands alone.
     let selection: CommTranscriptSelection?
     var onCopyCode: (() -> Void)?
+    var onCopied: ((String) -> Void)? = nil
     /// Nil wraps in full.
     var lineLimit: Int? = nil
     /// Be as wide as the words, not as wide as proposed (`ColumnText`).
@@ -625,6 +650,7 @@ struct ChatProseRun: NSViewRepresentable {
             if view.frame.width != width {
                 view.setFrameSize(NSSize(width: width, height: max(view.frame.height, 1)))
             }
+            view.fitTables(width)
             container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
             layout.ensureLayout(for: container)
             let used = layout.usedRect(for: container)
@@ -666,6 +692,7 @@ struct ChatProseRun: NSViewRepresentable {
         view.messageId = messageId
         view.selection = selection
         view.onCopyCode = onCopyCode
+        view.onCopied = onCopied
         view.onPlainPress = onPlainPress
         view.onPressing = onPressing
         view.pressIsLocal = pressIsLocal
@@ -689,6 +716,7 @@ struct ChatProseRun: NSViewRepresentable {
         view.messageId = messageId
         view.selection = selection
         view.onCopyCode = onCopyCode
+        view.onCopied = onCopied
         view.onPlainPress = onPlainPress
         view.onPressing = onPressing
         view.pressIsLocal = pressIsLocal
@@ -696,7 +724,7 @@ struct ChatProseRun: NSViewRepresentable {
         selection?.register(messageId, view)
         view.textContainer?.maximumNumberOfLines = lineLimit ?? 0
         view.textContainer?.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
-        view.textStorage?.setAttributedString(text)
+        view.setProse(text)
         view.codes = codes
         view.needsLayout = true
     }
@@ -799,6 +827,8 @@ final class ChatProseTextView: NSTextView {
     var messageId = 0
     var selection: CommTranscriptSelection?
     var onCopyCode: (() -> Void)?
+    /// Set where a Copy is heard about: a document.
+    var onCopied: ((String) -> Void)?
     /// Set on words that sit on a control: a plain press on them, and only
     /// that, presses it.
     var onPlainPress: (() -> Void)?
@@ -815,8 +845,29 @@ final class ChatProseTextView: NSTextView {
     nonisolated(unsafe) static var open: (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
     /// How long a press waits for a second click (a test seam).
     nonisolated(unsafe) static var clickWait: () -> TimeInterval = { NSEvent.doubleClickInterval }
+    /// Where a heard Copy writes (a test seam).
+    nonisolated(unsafe) static var pasteboard: NSPasteboard = .general
     /// Tests turn the context menu off: it runs its own event loop.
     nonisolated(unsafe) static var showsContextMenu = true
+
+    private var tables: ChatTables?
+    private var tablesWidth: CGFloat = 0
+
+    /// The run's words, its table cells made this view's own.
+    func setProse(_ text: NSAttributedString) {
+        guard let storage = textStorage else { return }
+        storage.setAttributedString(text)
+        tables = ChatTables(owning: storage)
+        tablesWidth = 0
+        if frame.width > 1 { fitTables(frame.width) }
+    }
+
+    /// Table columns for the width the run is drawn at.
+    func fitTables(_ width: CGFloat) {
+        guard let tables, let storage = textStorage, width > 1, width != tablesWidth else { return }
+        tablesWidth = width
+        tables.fit(width, in: storage)
+    }
 
     var codes: [ChatProse.Code] = [] {
         didSet { rebuildButtons() }
@@ -900,6 +951,7 @@ final class ChatProseTextView: NSTextView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        fitTables(newSize.width)
         needsLayout = true
     }
 
@@ -1080,6 +1132,16 @@ final class ChatProseTextView: NSTextView {
     override func copy(_ sender: Any?) {
         if let selection, selection.range != nil {
             selection.copy()
+        } else if let onCopied, selectedRange().length > 0 {
+            // Rich text for apps that take it, plain for the rest.
+            // `writablePasteboardTypes` are the view's own names for the
+            // two; it writes nothing under `.rtf` and `.string`.
+            Self.pasteboard.clearContents()
+            guard writeSelection(to: Self.pasteboard, types: writablePasteboardTypes)
+            else { return }
+            let words = string as NSString
+            onCopied(selectedRanges.map { words.substring(with: $0.rangeValue) }
+                .joined(separator: "\n"))
         } else {
             super.copy(sender)
         }

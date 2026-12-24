@@ -743,6 +743,22 @@ def test_the_mac_chat_selects_a_message_as_one_run_and_messages_as_a_range():
     assert "CommChat.plainText(" in selection
 
 
+def test_mac_documents_select_as_one_run():
+    """The long-document readers draw through `DocumentProseView`, the chat's
+    one selectable run (`plans/2026-12-21-doc-readers-select-across.md`); a
+    card's short messages stay on `MarkdownText`."""
+    sheet = (PANEL / "BoardCardSheet.swift").read_text()
+    assert sheet.count("DocumentProseView(") == 6
+    assert sheet.count("MarkdownText(") == 1
+    for name in ("ScoutReportsPane.swift", "ManualChecksView.swift"):
+        source = (PANEL / name).read_text()
+        assert source.count("DocumentProseView(") == 1, name
+        assert "MarkdownText(" not in source, name
+    prose = (PANEL / "DocumentProse.swift").read_text()
+    assert "ChatProseView(" in prose
+    assert 'track("document_text_copied"' in prose
+
+
 def test_the_selection_range_never_outlives_its_session():
     """A pane outlives a session change (`AgentDetailPane`, `PanelView` mount
     it without `.id(session)`), so the change drops the range and rebinds
