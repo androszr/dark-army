@@ -38,6 +38,10 @@ FF_TIMEOUT_SECONDS = 60.0
 MERGE_CHECK_SCRIPT = ".dark-army/merge-check.sh"
 #: The checks' whole budget (a project's test suite).
 MERGE_CHECK_TIMEOUT_SECONDS = 1800.0
+#: The limit on Dark Army's own landing check: a backstop above the two budgets
+#: `tools/landing_check.py` keeps itself (3600 s waiting in the test queue,
+#: 1800 s testing), with 600 s for git, picking a phone and ending runs.
+LANDING_CHECK_TIMEOUT_SECONDS = 6000.0
 #: How much of the check script's output the log keeps.
 MAX_MERGE_LOG_BYTES = 256_000
 #: Paths named in one sentence before "and N more".
@@ -350,6 +354,10 @@ LANDING_BUSY_NOTE = ("Merge needs you: the test queue was busy three times, "
 LANDING_MOVED_NOTE = ("Merge needs you: the main line moved three times while "
                       "the tests ran, so nothing was merged. Press Review & "
                       "merge again.")
+#: The backstop above ran out: nothing is known, so never a red check.
+LANDING_TIMED_OUT_NOTE = ("Merge needs you: the merge check did not end in "
+                          "time, so nothing was merged. Press Review & merge "
+                          "again.")
 LANDING_ROUNDS_NOTE = ("Merge needs you: other cards kept landing first in "
                        "the same part of the code. Press Review & merge "
                        "again.")

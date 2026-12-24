@@ -400,7 +400,7 @@ or do (mirror the plan's `## What this does` register), then report:
 
 **A card that closes to Done commits its work, manual check or not.** After
 `dark_army_close_card` succeeds (Phase 7b), and after the GitNexus change check
-below, commit with a real message — what changed and why. On a `card/` or
+above, commit with a real message — what changed and why. On a `card/` or
 `batch/` branch inside a `.worktrees/` folder (Phase 0 step 1), `git add -A`.
 Anywhere else, `main` included, stage **by path** only this run's delta —
 `$SCRATCH/ship-delta-paths.txt`, never the plan or the check file (both are git-ignored and never committed), and never `-A`:

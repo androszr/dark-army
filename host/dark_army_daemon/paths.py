@@ -299,6 +299,11 @@ PILOT_LESSONS_PATH = STATE_DIR / PILOT_LESSONS_NAME
 # ensure_state_dir() and **not** in _PRIVATE_FILES (that tuple chmods to 0600,
 # which would make a directory unusable); every file inside is written 0600.
 BACKUPS_DIR = STATE_DIR / "backups"
+# The off-machine copy (offsite.py, docs/backups.md, *The off-machine copy*):
+# the remote database's connection string, and what the server last
+# acknowledged. Both 0600 and in _PRIVATE_FILES.
+OFFSITE_ENV_PATH = STATE_DIR / "offsite.env"
+OFFSITE_STATE_PATH = STATE_DIR / "offsite-state.json"
 # The account hand-off's briefs (account_handoff.py, `docs/launch-accounts.md`):
 # one Markdown file per hand-off, written 0600. A directory, so narrowed to
 # 0700 in ensure_state_dir() and **not** in _PRIVATE_FILES.
@@ -438,6 +443,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name,
+                  OFFSITE_ENV_PATH.name, OFFSITE_STATE_PATH.name,
                   SPEND_LAST_PATH.name,
                   LOCAL_USAGE_PATH.name,
                   ROUTER_SETTINGS_PATH.name,

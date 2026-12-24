@@ -222,8 +222,10 @@ they did not have:
   data) that the plan and the card do not settle. Same no-`card_id` shape and
   resolution as `dark_army_needs_manual_check` (message
   `board_decision_request`, `_board_request_session_fresh`, the batch
-  positional rule); the one argument is `question`, clamped to 1000
-  characters. `BoardStore.flag_decision` writes `decision_question`,
+  positional rule); the arguments are `question`, clamped to 1000
+  characters, and an optional `mark` whose one value `routine` lets a Lead or
+  the Chief Agent settle it (`docs/chief-agent.md`, *A card's question goes to
+  its Lead first*); omitted or anything else, it is the person's. `BoardStore.flag_decision` writes `decision_question`,
   `decision_session_id` and an **empty** `decision_answer` (a new question
   replaces a stale answer) and moves nothing; a card in Done is refused.
   **A card with a question and no answer cannot be started, queued or picked
@@ -367,7 +369,9 @@ they did not have:
   (`docs/chief-agent.md`, *The question queue*). An option holds 400
   characters, name and explanation together (`QUEUE_OPTION_CHARS`, pinned to
   `chief.OPTION_CHARS`); a longer one is refused by number, never cut by the
-  channel. `queue_ask` also takes
+  channel. Naming a routed card's `card_id` on `queue_ask` hands its
+  question to the person (`docs/chief-agent.md`, *A card's question goes to
+  its Lead first*). `queue_ask` also takes
   `ready` (`design`, `plan`, `merge`), `link` (https) and `card_id` for
   something finished that waits on the person's pick, accepted once. A ready
   `merge` also needs `persons_word` (at most 300): the person's words for

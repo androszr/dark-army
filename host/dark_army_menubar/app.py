@@ -855,6 +855,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # dev_build.py. It reaches the user through the panel's context now, not
         # through a menu row.
         self._repo_root = dev_build.find_repo_root()
+        # Read once, now: a rebuild replaces the bundle under this process.
+        dev_build.security_scan()
         self._pack_self_root = ""
         if self._repo_root is not None:
             try:
@@ -877,6 +879,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # daemon not yet connected there was nothing to read the choice back
             # from, so a picked timeout silently reverted to 5 minutes on relaunch.
             "session_timeout": int(prefs.get("session_timeout", 300)),
+            # Where the board is kept (offsite.py); the daemon reads the
+            # file itself, this keeps the value in the panel's context.
+            "board_source": str(prefs.get("board_source", "local")),
             # The ⋯ row is gone; still loaded so a stored false wins.
             "session_title": bool(prefs.get("session_title", True)),
             "notification_sound": bool(prefs.get("notification_sound", True)),
@@ -1196,6 +1201,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             lambda guard, dropped: self._daemon.analytics().track(
                 "preferences_guard_tripped",
                 {"guard": guard, "keys_dropped": dropped}))
+        # How many changed kit files a project keeps that have a newer
+        # version; called on the pack worker.
+        pack_install.set_kept_reporter(
+            lambda count: self._daemon.analytics().track(
+                "agent_pack_files_kept", {"count": count}))
         # Restore the persisted mute state — the daemon defaults to on.
         self._daemon.notification_sound_enabled = bool(
             self._settings["notification_sound"]

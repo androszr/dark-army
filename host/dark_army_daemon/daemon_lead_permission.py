@@ -52,6 +52,11 @@ class LeadPermissionMixin:
         if (not rec or rec.get("target", "mission") != "mission"
                 or rec.get("revoked")):
             return None
+        # A routed question's turn carries no card right of its own: it
+        # answers through `handoff_action`'s narrow scope (`_handoff_scope`).
+        if rec.get("route") and not self._coordinates_card(
+                session_id, str(rec["route"])):
+            return None
         return rec
 
     @staticmethod

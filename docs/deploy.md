@@ -198,7 +198,11 @@ tests, then **runs every suite the project's CI runs, whole**
 panel's `swift test` and the phone app's release build,
 `tools/phone_archive_check.py --since <remote>/<branch>` through
 `tools/suite_lock.py`, whose exit 1 or 2 is a BLOCK and whose `GAP:` line is
-repeated word for word in the `STEP push` line; *When GitHub goes red*). Covering tests never reach
+repeated word for word in the `STEP push` line; *When GitHub goes red*) and
+the security scan, `host/.venv/bin/python tools/semgrep_gate.py scan`, outside
+the suite queue: exit 4 is a BLOCK; exit 3 does not stop the push, and its
+`NOT SCANNED` line is repeated word for word in the `STEP push` line
+(`docs/security-scan.md`). Covering tests never reach
 the repository-wide guards — a role's context budget, the tooltip allowlist,
 a byte cap — which fail on files the change never touched; each failure is a
 BLOCK, fixed and the suite rerun whole, and a suite still red or not runnable

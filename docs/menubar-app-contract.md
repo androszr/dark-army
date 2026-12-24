@@ -30,7 +30,10 @@ Moved word for word from `docs/context-host.md`, *dark_army_menubar*.
     frozen), both reading `PanelProcess.executable_path`, the immutable choice
     saved at construction. Selection tries nested app, legacy bare
     executable, checkout release/debug and PATH; missing source or artifact
-    yields no build label.
+    yields no build label. The label also says *not security-scanned*, with
+    the reason, when the running bundle's `build-manifest.json` says its build
+    was not scanned (`security_scan()`, read once at start;
+    `docs/security-scan.md`).
     `build.sh` stamps the checkout path into
     `Contents/Resources/repo-root` (before signing) and `find_repo_root()`
     reads it back **verified, not trusted**: no `host/build.sh` there means no

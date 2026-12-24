@@ -352,7 +352,9 @@ class HandoffMixin:
             question_open=question,
             other_card=bool(card) and not limit_card,
             limit_card=limit_card,
-            idle=(category == "sleeping" and not card and not question),
+            idle=(category == "sleeping" and not card and not question
+                  and not (self._session_states.get(sid) or {}).get(
+                      "with_who")),
             submits=int(self._prompt_submits.get(sid, 0)),
             closing_words=closing)
 
@@ -487,9 +489,12 @@ class HandoffMixin:
         if not pid:
             return False, "no terminal to type into"
         intent = await self._handoff_journal(ep, "ask", {"session_id": sid})
+        self._lead_own_typed(sid)
         result = await session_io.send_text(
             pid, "", _KILL_LINE + account_handoff.ask_text())
         ok = bool(result and result.get("sent"))
+        if not ok:
+            self._lead_own_untyped(sid)
         await self._journal_result(intent, "sent" if ok else "not_landed")
         if ok:
             logger.info("Hand-off: asked %s for a brief", sid[:12])

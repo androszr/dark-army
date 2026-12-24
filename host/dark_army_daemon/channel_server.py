@@ -229,6 +229,11 @@ _INSTRUCTIONS_TEMPLATE = (
     "is reading this terminal.\n"
     '- kind="fleet": Dark Army reporting something about the machine or the other '
     "agents. Informational; act only if it concerns your work.\n"
+    "- A question you ask on a Dark Army card reaches the person unless you mark it "
+    "routine, which lets a Lead Agent answer it: {prefix}needs_decision with mark "
+    "\"routine\", or a pop-up question with header \"Routine\" on every one of its "
+    "questions. Routine only when cheap to change later, spending no money, deleting "
+    "and publishing nothing and touching no security. When in doubt, leave it off.\n"
     "- When a skill, agent brief, hook or helper script you were given gets in your "
     "way (a script fails, an instruction is wrong, a permission is missing, a step "
     "loops), call {prefix}report_papercut once with what you tried, expected, saw "
@@ -832,16 +837,21 @@ DECISION_TOOL_NAME = tool_name("needs_decision")
 DECISION_TOOL = {
     "name": DECISION_TOOL_NAME,
     "description": (
-        "Stop and ask the person a one-way question about this session's "
-        "Dark Army board card - a choice that is expensive to undo (a stored "
-        "data shape, a public contract or API, deleting user data) which the "
-        "plan and the card do not already answer. The card shows DECISION "
-        "NEEDED with your question on the Mac and the phone and cannot be "
-        "started or closed until the person answers there; their answer is "
-        "sent to this session if it is still open and opens the card's next "
-        "start. Ask one question, name the options and the one you "
-        "recommend, then stop work without closing the card. Make two-way "
-        "(cheap to reverse) choices yourself."
+        "Stop and ask a question about this session's Dark Army board card: a "
+        "choice that is expensive to undo (a stored data shape, a public "
+        "contract, deleting user data) which the plan and the card do not "
+        "answer, or a routine one you cannot settle. The card shows DECISION "
+        "NEEDED on the Mac and the phone and cannot be started or closed "
+        "until it is answered; the answer is sent to this session if it is "
+        "still open and opens the card's next start. Ask one question, name "
+        "the options and the one you recommend, then stop without closing "
+        "the card, ending on one short line that asks nothing else. A "
+        "question goes to the person unless you set mark to \"routine\", "
+        "which lets a Lead Agent or the Chief Agent answer it instead. "
+        "Routine means: cheap to change later, spends no money, deletes and "
+        "publishes nothing, touches no security, secret or permission, and "
+        "changes nothing the person asked for. When in doubt, leave the mark "
+        "off."
     ),
     "inputSchema": {
         "type": "object",
@@ -849,6 +859,9 @@ DECISION_TOOL = {
             "question": {"type": "string", "maxLength": 1000,
                          "description": ("One question, the options and the "
                                          "one you recommend. Plain words.")},
+            "mark": {"type": "string", "enum": ["routine"],
+                     "description": ("Only for a routine question, as "
+                                     "defined above. Omit when in doubt.")},
         },
         "required": ["question"],
     },
@@ -1464,7 +1477,9 @@ QUEUE_ASK_TOOL = {
             "link": {"type": "string", "maxLength": 500,
                      "description": "An https link the person can open."},
             "card_id": {"type": "string", "maxLength": 64,
-                        "description": "The card it is about."},
+                        "description": "The card it is about. On a question "
+                                       "sent to you for a card, naming it "
+                                       "hands it to the person."},
             "persons_word": {
                 "type": "string", "maxLength": 300,
                 "description": ("With ready 'merge': the person's own words "
@@ -1565,9 +1580,13 @@ HANDOFF_TOOL = {
         "start_new_tab, refine, edit (title, summary, notes), priority "
         "(0-100), remove (Prep and Backlog only), attach_plan / "
         "attach_report (path), review_only, message (text, typed to the "
-        "card's session), answer (text, the card's parked question), pick "
-        "(picks: one list of 1-based option numbers per question, choosing "
-        "in the question dialog the card's session is stopped on), close "
+        "card's session: a fact while it works, or work for one that "
+        "stopped with no question open), answer (text) and pick (picks: "
+        "one list of 1-based option numbers per question), each only on a "
+        "question its agent marked routine; every other question is the "
+        "person's. To hand on the person's own answer on any of the three, "
+        "add persons_word (their words) and question (the words of the "
+        "question they answered). close "
         "(the card's terminal, finishing it), request_start, unqueue (take a "
         "card out of the start queue; it waits in Backlog). deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
@@ -1604,6 +1623,11 @@ HANDOFF_TOOL = {
                                           "maximum": 9}},
                       "description": "For pick: one list of 1-based option "
                                      "numbers per question, in order."},
+            "question": {"type": "string", "maxLength": 2404,
+                         "description": "With persons_word: the words of the "
+                                        "question the person answered, as "
+                                        "the agent asked it (every one of a "
+                                        "pop-up's)."},
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
@@ -3298,7 +3322,8 @@ class ChannelServer:
                                      is_error=True)
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
-                "expected_count", "expected_token", "standing_decision")
+                "expected_count", "expected_token", "standing_decision",
+                "question")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         picks = args.get("picks")
@@ -3780,6 +3805,8 @@ class ChannelServer:
             "port": self.port,
             "pid": os.getppid(),
             "question": question,
+            # The one value; anything else travels as no mark.
+            "mark": "routine" if args.get("mark") == "routine" else "",
         })
         if reply is None:
             return self._tool_result(
@@ -3793,7 +3820,8 @@ class ChannelServer:
         where = f" ({title})" if title else ""
         return self._tool_result(
             f"Parked on Dark Army's board{where} — stop now and leave the "
-            "card open; the person's answer comes back to this session.")
+            "card open, ending on one short line that asks nothing; the "
+            "answer comes back to this session.")
 
     def _call_attach_plan(self, args: dict) -> dict:
         """`dark_army_attach_plan`. No card id crosses this boundary — see

@@ -1,0 +1,46 @@
+{
+ "schema": 1,
+ "commit": "16d714162090c5b092552d3fa239eec544183516",
+ "cases": {
+  "2": {
+   "role": "bc-implementer",
+   "old": "Read `.claude/agents/bc-implementer.md` completely and follow it. Preserve the recorded baseline. For this trial, run only the test file that covers your change (`host/tests/test_byte_table.py`) and the lint on your two files. Do not run the whole suite, the touched run or the guard run; name them as not run in your report, and do not count that against your status.",
+   "new": {
+    "1": "Preserve the recorded baseline. For this trial, run only the test file that covers your change (`host/tests/test_byte_table.py`) and the lint on your two files. Do not run the whole suite, the touched run or the guard run; name them as not run in your report, and do not count that against your status.",
+    "2": "Preserve the recorded baseline. For this trial, run only the test file that covers your change (`host/tests/test_byte_table.py`) and the lint on your two files. Do not run the whole suite, the touched run or the guard run; name them as not run in your report, and do not count that against your status."
+   }
+  },
+  "3": {
+   "role": "bc-verifier",
+   "old": "Read `.claude/agents/bc-verifier.md` completely and follow it. Remain read-only. Verify the plan blindly.",
+   "new": {
+    "1": "Remain read-only. Verify the plan blindly.",
+    "2": "Stay read-only and verify the plan blindly."
+   }
+  },
+  "4": {
+   "role": "bc-bug-auditor",
+   "old": "Read `.claude/agents/bc-bug-auditor.md` completely and follow it.",
+   "new": {
+    "1": "",
+    "2": ""
+   }
+  },
+  "5": {
+   "role": "bc-integration-reviewer",
+   "old": "Read `.claude/agents/bc-integration-reviewer.md` completely and follow it. Remain read-only.",
+   "new": {
+    "1": "Remain read-only.",
+    "2": "Remain read-only."
+   }
+  },
+  "6": {
+   "role": "bc-security-reviewer",
+   "old": "Read `.claude/agents/bc-security-reviewer.md` completely and follow it. Remain read-only.",
+   "new": {
+    "1": "Remain read-only.",
+    "2": "Remain read-only."
+   }
+  }
+ }
+}
