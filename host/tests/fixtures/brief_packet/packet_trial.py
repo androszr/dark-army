@@ -11,6 +11,12 @@ model and effort, in two arms that differ by one thing: the packet line in
 The rule that decides was fixed in the plan before the first run. `rehearse`
 launches no model. Stdlib only; the copy, the argv, the post-state and the
 scorer are `tools/ship_brief_eval.py`'s, imported unedited.
+
+The outcome (24 Dec 2026, `results/`): DROP in both rounds, so the orders stay.
+Without the order, runs that reread their brief fell from 19 of 20 to none, but
+a case that was mostly right with it stopped being so in each round. The three
+runs that decided it are recorded with no verdict (`null`): the scorer could not
+read one, so the trial does not show the helpers judged worse.
 """
 from __future__ import annotations
 

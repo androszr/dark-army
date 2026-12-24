@@ -1,8 +1,9 @@
-"""A helper is not told to open its own instructions, and the trial that says so.
+"""Whether a helper is told to open its own instructions, and the trial behind it.
 
 Two things are held here. The build instructions (`implement.md`,
-`common.md`) no longer order a Claude helper to read the brief it already has,
-while the Codex and Grok role files still say it themselves. And the runner
+`common.md`) say what the stored verdict says: on DROP, today's, they still
+order a Claude helper to read its brief; on KEEP they would not. The Codex and
+Grok role files say it themselves either way. And the runner
 that measured the change (`fixtures/brief_packet/packet_trial.py`) builds two
 arms that differ only by that order, stays off the board, stays out of the
 shared test queue, stays under its cost ceiling and decides by the rule fixed
@@ -46,10 +47,9 @@ def _decision() -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
-def _kept_only():
-    found = _decision()
-    if found is not None and found["verdict"] != "KEEP":
-        pytest.skip(f"the trial's verdict is {found['verdict']}; the orders stay")
+def _orders_removed() -> bool:
+    """Only a KEEP verdict may take the read orders out of the instructions."""
+    return (_decision() or {}).get("verdict") == "KEEP"
 
 
 # --- the text ----------------------------------------------------------------
@@ -57,26 +57,25 @@ def _kept_only():
 READ_ORDER = re.compile(r"read(?:ing)? (?:its authoritative )?.\.claude/agents/", re.I)
 
 
-def test_the_build_instructions_order_no_helper_to_read_its_brief():
-    _kept_only()
-    found = _decision() or {}
-    dropped = any(2 in r.get("dropped", []) for r in found.get("rounds", [])[-1:])
-    assert len(READ_ORDER.findall(_fold(REFS / "implement.md"))) == (1 if dropped else 0)
+def test_the_build_instructions_carry_the_read_orders_the_verdict_leaves():
+    expected = 4  # the implementer, the verifier, the auditor and the reviewers
+    if _orders_removed():
+        expected = 1 if 2 in _decision()["rounds"][-1]["dropped"] else 0
+    assert len(READ_ORDER.findall(_fold(REFS / "implement.md"))) == expected
 
 
 def test_every_other_duty_in_those_sentences_stays():
-    _kept_only()
     text = _fold(REFS / "implement.md")
-    assert "Require it to preserve the recorded baseline." in text
-    assert "Never pass it the implementer's report. It must remain read-only and verify the plan blindly." in text
-    assert "each reviewer remaining read-only." in text
+    assert "preserve the recorded baseline" in text
+    assert "Never pass it the implementer's report." in text
+    assert "remain read-only, and verify the plan blindly" in text or \
+        "remain read-only and verify the plan blindly" in text
+    assert "remaining read-only." in text
 
 
-def test_common_md_says_the_packet_never_orders_the_brief_read():
-    _kept_only()
-    text = (REFS / "common.md").read_text(encoding="utf-8")
-    section = text.split("## The handoff packet", 1)[1].split("\n## ", 1)[0]
-    assert "The packet never tells a helper to read its own brief" in " ".join(section.split())
+def test_common_md_says_what_the_verdict_leaves():
+    said = "The packet never tells a helper to read its own brief" in _fold(REFS / "common.md")
+    assert said == _orders_removed()
 
 
 def test_the_commit_step_points_at_the_check_above_it():
