@@ -206,9 +206,10 @@ def test_a_broken_symlink_is_the_recorded_gap(project):
     assert (root / SKILL).is_symlink()
 
 
-def test_the_shunt_skill_is_rewritten_not_seeded_once(project):
-    """The shunt files are ordinary owned pack output: unlike the knowledge
-    pair, an edited copy is put back on the next install."""
+def test_an_edited_shunt_skill_is_kept_and_its_workers_follow_settings(project):
+    """The shunt files are not seed-once: an untouched copy takes updates. An
+    edited one is the project's (23 Dec 2026), except `workers.json`, whose
+    whole content is a Settings choice."""
     root, folder = project
     _install(folder)
     skill = root / ".claude/skills/shunt/SKILL.md"
@@ -217,6 +218,6 @@ def test_the_shunt_skill_is_rewritten_not_seeded_once(project):
     skill.write_text("# ours\n", encoding="utf-8")
     workers.write_text("{}\n", encoding="utf-8")
     _install(folder)
-    assert skill.read_bytes() == original
+    assert skill.read_text(encoding="utf-8") == "# ours\n"
     assert workers.read_text(encoding="utf-8") != "{}\n"
     assert (root / ".agents/skills/shunt/SKILL.md").read_bytes() == original

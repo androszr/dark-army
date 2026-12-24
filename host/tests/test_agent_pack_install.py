@@ -81,7 +81,7 @@ def test_second_resync_writes_zero_bytes(tmp_path, monkeypatch):
     assert after == before
 
 
-def test_editing_managed_region_rewrites_only_that_file(tmp_path, monkeypatch):
+def test_editing_managed_region_is_kept(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     root.mkdir()
     monkeypatch.setattr(
@@ -109,8 +109,8 @@ def test_editing_managed_region_rewrites_only_that_file(tmp_path, monkeypatch):
         for p in root.rglob("*") if p.is_file()
     }
     changed = [key for key, stamp in after.items() if stamp != before[key]]
-    assert changed == ["AGENTS.md"]
-    assert "CHANGED" not in target.read_text(encoding="utf-8")
+    assert changed == []
+    assert "CHANGED" in target.read_text(encoding="utf-8")
 
 
 def test_handwritten_context_is_left_whole(tmp_path, monkeypatch):
@@ -650,6 +650,40 @@ def test_a_resync_adds_the_guard_rows_once_and_keeps_the_projects_deny(
     assert "Read(**/.dark-army/key)" in pack_ledger.entry(folder)["settings_deny_owned"]
 
 
+def test_a_resync_takes_out_the_dropped_reader_rows_and_keeps_the_projects_own(
+        tmp_path, monkeypatch):
+    """A project synced by an older build records the dropped rows as owned,
+    so the next sync removes them; a row the project added stays."""
+    import json
+    root = tmp_path / "proj"
+    root.mkdir()
+    monkeypatch.setattr("dark_army_daemon.paths.AGENT_PACK_PATH",
+                        tmp_path / "agent-pack.json")
+    folder = _admit(monkeypatch, root)
+    ok, detail, owned = pack_install.install_pack(
+        folder, "ios", "xx", "sample-app")
+    assert ok, detail
+
+    dropped = ["Bash(grep:*)", "Bash(awk:*)", "Bash(plutil:*)",
+               "Bash(bash .claude/skills/buildidea/gate.sh:*)"]
+    path = root / ".claude" / "settings.json"
+    settings = json.loads(path.read_text())
+    settings["permissions"]["allow"] += dropped + ["Bash(mine:*)"]
+    path.write_text(json.dumps(settings))
+    pack_ledger.update(folder, settings_allow_owned=owned + dropped)
+
+    ok, detail, _owned = pack_install.install_pack(
+        folder, "ios", "xx", "sample-app")
+    assert ok, detail
+    allow = json.loads(path.read_text())["permissions"]["allow"]
+    recorded = pack_ledger.entry(folder)["settings_allow_owned"]
+    for row in dropped:
+        assert row not in allow
+        assert row not in recorded
+    assert allow.count("Bash(mine:*)") == 1
+    assert allow.count("Bash(plutil -extract aps-environment raw -o - -)") == 1
+
+
 def test_detect_app_reads_the_xcodeproj_name(tmp_path):
     (tmp_path / "ios" / "Ledgerly.xcodeproj").mkdir(parents=True)
     assert pack_install.detect_app(str(tmp_path)) == "Ledgerly"
@@ -872,6 +906,11 @@ def test_a_resync_keeps_a_projects_own_launcher_and_the_check_names_it(
              ".agents/skills/taste/taste_measure.py")
     for key in owned:
         (root / key).write_bytes(b"an older pack\n")
+    # What an older pack wrote there is on record, so it is still the pack's.
+    digests = pack_ledger.digests_of(pack_ledger.entry(folder))
+    for key in owned:
+        digests[key] = pack_render.file_digest(b"an older pack\n")
+    pack_ledger.update(folder, pack_digests=digests)
     pack_install.resync_all()
     today = pack_render.render("web", "xx", "sample-app")
     for key in owned:

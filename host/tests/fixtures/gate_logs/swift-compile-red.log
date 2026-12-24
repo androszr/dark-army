@@ -1,0 +1,7 @@
+suite lock: waiting for another suite (pid 62113, capture, since 02:41:55, 0m 8s ago), 2 ahead of you — /work/home/.dark-army/heavy-suite.lock
+Building for debugging...
+warning: missing creator for mutated node: ('/work/repo/panel/.build/out/Products/Debug/SwiftTerm_SwiftTerm.bundle/Contents/MacOS')
+error: SwiftCompile normal arm64 /work/repo/panel/Tests/BobPanelTests/AccountsModelsTests.swift failed with a nonzero exit code. Command line:     cd /work/repo
+/work/repo/panel/Tests/BobPanelTests/AccountsModelsTests.swift:52:44: [1;31merror: [1;39mcannot convert value of type 'String' to specified type 'Int'[0;0m
+   [0;36m|[0;0m                                            `- [1;31merror: [1;39mcannot convert value of type 'String' to specified type 'Int'[0;0m
+error: Build failed

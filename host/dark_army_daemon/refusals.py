@@ -53,6 +53,9 @@ _TABLE: tuple[tuple[str, str], ...] = (
     # Gone.
     ("no such card", "gone"),
     ("no such epic", "gone"),
+    # A waiting message that can no longer be cancelled or sent again.
+    ("being typed now, so it cannot be cancelled", "gone"),
+    ("that message is no longer waiting", "gone"),
     # Waiting on the person.
     ("waiting on your decision", "waiting_on_you"),
     ("waiting on a permission prompt", "waiting_on_you"),

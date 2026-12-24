@@ -181,6 +181,25 @@ final class PhoneCardDraftState: ObservableObject {
     @Published var messageOpen = false
     @Published var messageText = ""
     @Published var sendNote = ""
+    /// The Edit page's choices not saved yet: nil is the card's own.
+    @Published var draftTool: String?
+    @Published var draftModel: String?
+    @Published var draftEffort: String?
+    @Published var draftColumn: String?
+    @Published var draftLinks: [String]?
+    /// Which parts of a two-version card take the Mac's words.
+    @Published var macPicked: Set<String> = []
+    @Published var lookAtBoth = false
+
+    func resetChoices() {
+        draftTool = nil
+        draftModel = nil
+        draftEffort = nil
+        draftColumn = nil
+        draftLinks = nil
+        macPicked = []
+        lookAtBoth = false
+    }
 }
 
 @MainActor
@@ -265,6 +284,20 @@ final class PhoneSheetEntryState {
     }
 }
 
+/// What a card's own top bar takes from the frame it stands in: Back where the
+/// sheet has a trail, Close, and the sideways swipe with its spoken names. Nil
+/// where a card is pushed without a frame; its bar then draws Back.
+struct PhoneSheetChrome {
+    var back: (() -> Void)?
+    var close: () -> Void
+    var labels: (next: String, previous: String)?
+    var move: (AgentSheetSwipe.Direction) -> Void
+}
+
+private struct PhoneSheetChromeKey: EnvironmentKey {
+    static let defaultValue: PhoneSheetChrome? = nil
+}
+
 private struct PhoneSheetEntryKey: EnvironmentKey {
     static let defaultValue: PhoneSheetEntryState? = nil
 }
@@ -278,6 +311,10 @@ private struct PhoneSheetDetentKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    var phoneSheetChrome: PhoneSheetChrome? {
+        get { self[PhoneSheetChromeKey.self] }
+        set { self[PhoneSheetChromeKey.self] = newValue }
+    }
     var phoneSheetEntry: PhoneSheetEntryState? {
         get { self[PhoneSheetEntryKey.self] }
         set { self[PhoneSheetEntryKey.self] = newValue }
@@ -433,7 +470,7 @@ struct PhoneSheetFrame: View {
     /// The session ids Needs you draws, in drawn order, keeping the ones that
     /// open an agent sheet. Read at the moment of use, never cached.
     private var waitingOrder: [String] {
-        AgentSheetSwipe.order(PhoneInbox.groups(client.decisionItems).map(\.items)) { item in
+        AgentSheetSwipe.order([client.decisionItems]) { item in
             guard case .session(let id) = item.target,
                   PhoneInbox.uniqueAgent(session: id, agents: client.snapshot.agents) != nil
             else { return nil }
@@ -558,6 +595,7 @@ struct PhoneSheetFrame: View {
         Group {
             if let entry = router.top {
                 content(entry)
+                    .environment(\.phoneSheetChrome, kind == .card ? chrome : nil)
                     .environment(\.phoneSheetEntry, router.topState)
                     .environment(\.phoneSheetDetent, detent)
                     .environment(\.decryptCaptionHost, captionHost)
@@ -566,10 +604,10 @@ struct PhoneSheetFrame: View {
         .id(router.topState?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
-        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .top, spacing: 0) { frameHeader }
         .presentationDetents(offeredDetents, selection: presentationBinding)
         .presentationDragIndicator(.visible)
-        .signalSheetBackground()
+        .modifier(CardSheetLook(card: kind == .card, full: detent == .large))
         .overlay(ScanlineOverlay())
         .environment(\.decryptActive, true)
         .interactiveDismissDisabled(kind == .notification && resolvedNotification != router.topState?.id)
@@ -588,6 +626,19 @@ struct PhoneSheetFrame: View {
             guard !router.terminalPresented else { return }
             detent = PhoneSheet.onKeyboard(detent)
         }
+    }
+
+    /// A card draws its own top bar.
+    @ViewBuilder private var frameHeader: some View {
+        if kind != .card { header }
+    }
+
+    private var chrome: PhoneSheetChrome {
+        PhoneSheetChrome(
+            back: router.stack.count > 1 ? { router.back() } : nil,
+            close: { router.close() },
+            labels: swipeLabels,
+            move: { move($0) })
     }
 
     private var header: some View {
@@ -687,6 +738,26 @@ struct PhoneSheetFrame: View {
         guard !router.terminalPresented else { return }
         detent = PhoneSheet.initialDetent(kind, column, dynamicTypeSize.isAccessibilitySize)
         offeredDetents = Set(PhoneSheet.detents(kind, column, dynamicTypeSize.isAccessibilitySize).map(\.presentation))
+    }
+}
+
+/// A card's sheet is the new look's (`lookSheet`'s backdrop and corner);
+/// every other sheet keeps the Signal one. The heights stay the frame's.
+private struct CardSheetLook: ViewModifier {
+    let card: Bool
+    let full: Bool
+
+    func body(content: Content) -> some View {
+        if card {
+            LookSurfaceReader { solid, _ in
+                content
+                    .environment(\.signalOnGlass, !full && !solid)
+                    .presentationCornerRadius(Look.Radius.sheet)
+                    .presentationBackground(Look.canvas)
+            }
+        } else {
+            content.signalSheetBackground()
+        }
     }
 }
 

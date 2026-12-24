@@ -207,7 +207,7 @@ def test_neither_read_rides_the_poll_or_the_background_refresh():
 
 def test_titles_are_literals_and_prose_is_never_clipped():
     assert '.navigationTitle("plans")' in _read(PHONE / "PlansView.swift")
-    assert '.navigationTitle("plan")' in _read(PHONE / "PlanReaderView.swift")
+    assert 'title: "Plan")' in _read(PHONE / "PlanReaderView.swift")
     for name in PHONE_FILES:
         assert ".lineLimit(" not in _read(PHONE / name), name
 
@@ -237,7 +237,7 @@ def test_the_list_fetches_once_and_never_a_body():
 def test_the_reader_fetches_on_open_and_jumps_to_a_card_on_the_board():
     reader = _read(PHONE / "PlanReaderView.swift")
     assert "client.planBody(path:" in reader
-    assert "MarkdownText(source: plan.body, base: 12, mono: true)" in reader
+    assert "LookProse(plan.body)" in reader
     assert ".textSelection(.enabled)" in reader
     assert "@EnvironmentObject private var sheets: PhoneSheetRouter" in reader
     # The card resolves against the board the phone holds, at the draw.
@@ -246,7 +246,7 @@ def test_the_reader_fetches_on_open_and_jumps_to_a_card_on_the_board():
     assert "if let card {" in reader
     assert "sheets.show(.card(card))" in reader
     assert 'accessibilityLabel("Open the card \\(card.title)")' in reader
-    assert reader.index("sheets.show(") < reader.index("MarkdownText(")
+    assert reader.index("sheets.show(") < reader.index("LookProse(plan.body)")
     assert ".scoutReportsIndex(" not in reader
     assert ".scoutReportBody(" not in reader
 

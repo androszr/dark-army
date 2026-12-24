@@ -17,6 +17,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests import card_screen
+
 from tests.swift_source import (
     block as _block, code as _code, read as _read, squashed as _squashed)
 
@@ -26,6 +28,10 @@ PHONE = ROOT / "ios" / "BobPhone"
 RULE = PANEL / "CardSections.swift"
 PANEL_VIEW = PANEL / "BoardCardSheet.swift"
 PHONE_VIEW = PHONE / "CardDetailView.swift"
+#: The phone draws three tabs of its own (`PhoneCardLayout`), the recorded
+#: exception; its bar and its state are these two Foundation rules.
+PHONE_BAR = PHONE / "CardBarRule.swift"
+PHONE_STATE = PHONE / "CardStateRule.swift"
 SWIFT_TESTS = ROOT / "panel" / "Tests" / "BobPanelTests" / "CardSectionsTests.swift"
 DAEMON = ROOT / "host" / "dark_army_daemon"
 
@@ -71,10 +77,13 @@ def test_the_six_stages_and_every_section_label_are_tabled():
 
 
 def test_both_card_screens_draw_the_decisions_section_from_the_on_open_read():
-    for path in (PANEL_VIEW, PHONE_VIEW):
-        code = " ".join(_code(_read(path)).split())
-        assert "case .decisions: return !decisionRows.isEmpty" in code, path
-        assert "case .decisions: decisionsSection" in code, path
+    code = " ".join(_code(_read(PANEL_VIEW)).split())
+    assert "case .decisions: return !decisionRows.isEmpty" in code
+    assert "case .decisions: decisionsSection" in code
+    phone = " ".join(_code(_read(PHONE_VIEW)).split())
+    assert "return full.decisions ?? []" in phone
+    assert ('if !decisionRows.isEmpty { fold("Decisions", open: $decisionsOpen) '
+            '{ decisionsSection } }') in phone
 
 
 def test_the_phone_copy_is_written_exactly_as_the_panels():
@@ -85,8 +94,8 @@ def test_the_phone_copy_is_written_exactly_as_the_panels():
 
 def test_a_waiting_decision_leads_with_answer_in_both_copies():
     """13 Dec 2026: `Reach.canAnswer` (declared last) and `NextAction.answer`
-    are in both copies, and `.answer` draws nothing in the header or the bar —
-    the DECISION section's own Answer is the one."""
+    are in both copies. On the Mac the DECISION section's own Answer is the
+    one; on the phone the bar holds the text box."""
     for path in (RULE, PHONE_VIEW):
         block = _squashed(_block(_read(path), ENUM))
         assert 'case answer = "Answer"' in block, path
@@ -95,10 +104,8 @@ def test_a_waiting_decision_leads_with_answer_in_both_copies():
     mac = _code(_read(PANEL_VIEW))
     assert "case .reply, .answer, .none: EmptyView()" in " ".join(mac.split())
     assert "case .answer:" in mac
-    phone = " ".join(_code(_read(PHONE_VIEW)).split())
-    assert ".fix, .answer, .none: EmptyView()" in phone
-    assert "case .reply, .answer, .none: EmptyView()" in phone
-    assert "nextAction != .reply && nextAction != .answer" in phone
+    assert "i.parkedAnswer = answerOffered" in _code(_read(PHONE_VIEW))
+    assert "if i.parkedAnswer { return .parked }" in _code(_read(PHONE_BAR))
 
 
 def test_a_waiting_decision_keeps_refine_and_start_reachable_as_dim_words():
@@ -113,9 +120,10 @@ def test_a_waiting_decision_keeps_refine_and_start_reachable_as_dim_words():
     assert sheet.count("primary ? .primary : .quiet") >= 3
     # A no-work Prep card keeps Delete as its one outline: Answer is not the next action.
     assert "canAnswer: live.decisionDue && !live.noWorkDue" in sheet
+    # On the phone both stay in the card's menu.
     phone = " ".join(_code(_read(PHONE_VIEW)).split())
-    assert "if canRefine && !card.noWorkDue && nextAction != .refine { refineButton" in phone
-    assert "(canRefine && !card.noWorkDue && nextAction != .refine)" in phone
+    assert "if canStart && !card.noWorkDue { add(.start) }" in phone
+    assert "if canRefine && !card.noWorkDue { add(.refine) }" in phone
 
 
 def test_a_doctored_copy_is_noticed():
@@ -150,7 +158,7 @@ def test_both_views_hold_the_open_set_as_screen_state_only():
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
     assert panel.count("@State private var pickedTab: CardSections.Tab?") == 1
-    assert phone.count("@State private var pickedTab: CardSections.Tab?") == 1
+    assert phone.count("@State var tab: PhoneCardLayout.Tab") == 1
     for text in (panel, phone):
         assert "openedSections" not in text
     for path in (PHONE / "PhoneSheetHost.swift", PHONE / "CardCache.swift",
@@ -158,6 +166,7 @@ def test_both_views_hold_the_open_set_as_screen_state_only():
         text = _read(path)
         assert "pickedTab" not in text, path.name
         assert "CardSections" not in text, path.name
+        assert "PhoneCardLayout.Tab" not in text, path.name
 
 
 def test_both_views_reset_the_open_set_on_card_swap_and_stage_change():
@@ -166,8 +175,10 @@ def test_both_views_reset_the_open_set_on_card_swap_and_stage_change():
     swap = _block(panel, '.onChange(of: live?.id ?? "")')
     assert "pickedTab = nil" in swap
     assert "pickedTab = nil" in _block(panel, ".onChange(of: stage)")
-    assert "pickedTab = nil" in _block(phone, ".onChange(of: seed.id)")
-    assert ".onChange(of: stage) { _, _ in pickedTab = nil }" in phone
+    assert "returnToSummary()" in _block(phone, ".onChange(of: seed.id)")
+    assert ".onChange(of: stage) { _, _ in returnToSummary() }" in phone
+    back = _block(phone, "private func returnToSummary() {")
+    assert "tab = .summary" in back and "page = .card" in back
 
 
 def test_neither_view_re_derives_a_stage():
@@ -179,36 +190,38 @@ def test_neither_view_re_derives_a_stage():
     phone_view = phone[: phone.index(ENUM)]
     assert 'linkState == "ended"' not in _block(phone_view, "var body: some View {")
     assert 'linkState == "ended"' not in _block(panel, "var body: some View {")
-    for text in (panel, phone_view):
-        stage = _block(text, "private var stage: CardSections.Stage {")
+    for text, head in ((panel, "private var stage: CardSections.Stage {"),
+                       (phone_view, "var stage: CardSections.Stage {")):
+        stage = _block(text, head)
         assert "CardSections.stage(" in stage
         assert "column" in stage and "linkState" in stage and "manualCheckDue" in stage
 
 
 def test_a_tab_says_whether_it_is_the_one_on_screen():
     panel = _code(_block(_read(PANEL_VIEW), "private struct CardTabButton: View {"))
-    phone = _code(_block(_read(PHONE_VIEW), "struct PhoneCardTab: View {"))
-    for tab in (panel, phone):
-        assert ".accessibilityLabel(label)" in tab
-        assert ".isSelected" in tab
-        assert ".buttonStyle(.plain)" in tab
-        assert "chevron" not in tab
-    # The phone's is at touch measure, with a hint; the Mac's takes the cursor.
-    assert ".frame(minHeight: 44)" in phone
-    assert ".accessibilityHint(" in phone
+    assert ".accessibilityLabel(label)" in panel
+    assert ".isSelected" in panel
+    assert ".buttonStyle(.plain)" in panel
     assert ".clickable()" in panel
+    assert "chevron" not in panel
+    # The phone's three tabs are the shared segmented row, at touch measure.
+    segments = _code(_block(_read(PHONE / "LookControls.swift"),
+                            "struct LookSegments: View {"))
+    assert ".isSelected" in segments
+    assert "minHeight: Look.Size.target" in segments
+    assert "LookSegments(items: PhoneCardLayout.Tab.allCases" in _read(PHONE_VIEW)
     # No fold row survives on either screen.
     assert "CardFoldRow" not in _read(PANEL_VIEW)
     assert "PhoneCardFoldRow" not in _read(PHONE_VIEW)
 
 
 def test_the_phone_keeps_its_text_rules():
-    phone = _read(PHONE_VIEW)
+    phone = card_screen.source()
     assert ".lineLimit(" not in phone
     assert "ProgressView" not in phone
     assert ".system(size:" not in phone
     assert ".dynamicTypeSize(" not in phone
-    assert phone.count("frame(minHeight: 44") >= 3
+    assert phone.count("minHeight: Look.Size.target") >= 3
 
 
 def test_every_section_lives_in_one_tab():
@@ -301,48 +314,32 @@ def test_the_stage_reads_run_active_from_both_views():
     assert '"An assistant is working on it"' in words
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
-    for text, card in ((panel, "live"), (phone, "card")):
-        stage = _block(text, "private var stage: CardSections.Stage {")
+    for text, card, head in (
+            (panel, "live", "private var stage: CardSections.Stage {"),
+            (phone, "card", "var stage: CardSections.Stage {")):
+        stage = _block(text, head)
         assert (f"runActive: {card}.runActive || {card}.beingWorked == true"
                 in " ".join(stage.split())), card
-        status = _block(text, "private var statusSection: some View {")
-        assert f"linked: !{card}.linkState.isEmpty" in status, card
-        assert f"working: {card}.beingWorked != false" in status, card
+    status = _block(panel, "private var statusSection: some View {")
+    assert "linked: !live.linkState.isEmpty" in status
+    assert "working: live.beingWorked != false" in status
+    # The phone's sentence says "stopped" off the Mac's own bit too.
+    assert "if card.beingWorked ?? card.runActive {" in _code(_read(PHONE_STATE))
     for text in (panel, phone[: phone.index(ENUM)]):
         assert '"nobody working on it"' not in text
 
 
-def test_the_phone_band_confirms_an_arm_raised_off_screen():
-    """The column mover under EDIT CARD arms Done / Start and a plan-gate
-    refusal after a move arms Start; their confirming button lives in
-    OTHER ACTIONS, a closed row under MORE, and `Arm.timeoutSeconds` would
-    disarm it before a person found it. The band draws the armed button
-    while that row is not on screen."""
+def test_the_phone_asks_about_a_press_wherever_it_was_raised():
+    """Nothing on the phone's card screen arms a button that may be off
+    screen: a press that cannot be taken back raises one question sheet over
+    the screen, from the bar, the menu or a column move alike."""
     phone = _code(_read(PHONE_VIEW))
-    # UI audit B1: the one next action is the bottom bar (`actionBar`),
-    # and the armed buttons sit above its verb there.
-    bar = _block(phone, "private var actionBar: some View {")
-    assert "armedElsewhere" in bar
-    assert bar.index("armedElsewhere") < bar.index("barVerb")
-    assert ".safeAreaInset(edge: .bottom, spacing: 0) { actionBar }" in phone
-    shown = _block(phone, "private var barShown: Bool {")
-    assert "|| armedOffScreen" in shown
-    armed = _block(phone, "private var armedElsewhere: some View {")
-    assert "if armedOffScreen {" in armed
-    for button in ("startButton", "startHereButton", "doneArmedButton"):
-        assert button in armed, button
-    gate = _block(phone, "private var armedOffScreen: Bool {")
-    assert "!otherVerbsOnScreen" in gate
-    for slot in ("arm.start != nil", "arm.startHere != nil", "arm.done != nil"):
-        assert slot in gate, slot
-    on_screen = _block(phone, "private var otherVerbsOnScreen: Bool {")
-    assert "shownTab == CardSections.tab(for: .otherVerbs)" in on_screen
-    has = _block(phone, "private func hasContent(_ s: CardSections.Section) -> Bool {")
-    assert "case .verbs: return nextAction == .reply" in has
-    # The same three buttons, once each, in OTHER ACTIONS.
-    other = _block(phone, "private var otherVerbs: some View {")
-    for button in ("startHereButton", "doneArmedButton"):
-        assert other.count(button) == 1, button
+    assert ".lookAsk($ask)" in phone
+    assert "case .ask: ask = question(for: verb, afterMove: afterMove, ownTerminal: ownTerminal)" in phone
+    move = _block(phone, "func move(to column: String) {")
+    assert "ask = question(for: .done)" in move
+    assert "ask = question(for: .startUnplanned)" in move
+    assert "arm." not in phone and "armedElsewhere" not in phone
 
 
 def test_the_mac_lead_assistant_row_is_the_tiles_and_writes_at_once():

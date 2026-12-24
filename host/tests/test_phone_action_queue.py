@@ -367,6 +367,14 @@ def _block(text: str, header: str, span: int = 2400) -> str:
     return text[start:start + span]
 
 
+def _enqueue(client: str) -> str:
+    """`enqueue` with the record it writes (`write`), which the held
+    press shares."""
+    return (_block(client, "    func enqueue(action: String", 2400)
+            .split("\n    /// Same subject, same verb")[0]
+            + _block(client, "    private func write(action: String", 3200))
+
+
 @pytest.fixture(scope="module")
 def queue_bin(tmp_path_factory):
     folder = tmp_path_factory.mktemp("phone-queue")
@@ -672,15 +680,24 @@ def test_status_words_tell_a_refusal_from_a_phone_side_stop(queue_bin):
 
 def test_enqueue_takes_no_lock_and_awaits_no_transport():
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _enqueue(client)
     assert "writesInFlight" not in body
     assert "refreshAfterWrite" not in body
     assert "channel.request" not in body and "home.request" not in body
-    assert "ReceiptLedger.duplicate(" in body
-    assert "Self.queuedTwiceRefusal" in body
+    assert "refusedAsTwice(action: action" in body
+    twice = _block(client, "    private func refusedAsTwice(", 500)
+    assert "ReceiptLedger.duplicate(" in twice
+    assert "Self.queuedTwiceRefusal" in twice
     # Face ID before the record exists, and remembered on it.
-    assert body.index("RemoteAuth.shared.authorize()") < body.index("receipts.enqueue(")
+    assert body.index("RemoteAuth.shared.authorize()") < body.index("write(action: action")
     assert "authorised: knowsItIsAway" in body
+    assert "receipts.enqueue(" in body
+    # The held press: no wait, no prompt, and never sent without a pass.
+    held = _block(client, "    func enqueueHeld(action: String", 2000).split(
+        "\n    }\n")[0]
+    assert "await" not in held and "authorize(" not in held
+    assert "RemoteAuth.shared.hasPass" in held
+    assert held.index("guard pass else") < held.index("kickSender()")
     assert "kickSender()" in body
 
 
@@ -824,12 +841,12 @@ def test_the_card_message_line_is_read_off_the_receipt():
     sent, then "Sent." — rather than a stored "queued" that never moved."""
     card = _text("CardDetailView.swift")
     assert "sendNote = ReceiptLedger.queuedLine" not in card
-    line = _block(card, "    private var sendLine: String", 700)
+    line = _block(card, "    var sendLine: String", 700)
     assert "client.queuedState(action: PhoneActions.boardMessage," in line
     assert "case .queued: return ReceiptLedger.queuedLine" in line
     assert "case .sending: return ReceiptLedger.sendingLine" in line
     assert 'case .done, nil: return "Sent."' in line
-    assert "Text(sendLine)" in card and "Text(sendNote)" not in card
+    assert "prose(sendLine" in card and "prose(sendNote" not in card
 
 
 
@@ -861,7 +878,7 @@ def test_a_reply_on_a_waiting_row_takes_the_answer_hold(queue_bin):
     the row left `waiting` before the sender took it, because the old
     `.questionGone` read as goal-achieved in `evidenceBeforeSending`."""
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _enqueue(client)
     assert "action == PhoneActions.reply, effect == .none" in body
     assert "snapshot.agents.waiting.first(" in body
     assert "effect = .replyHold(sessionId: scopeKey," in body
@@ -939,8 +956,8 @@ def test_approve_is_judged_by_the_digest_it_carried(queue_bin):
                            "probe": {"effect": "planApproved", "id": "c1"}})
     assert out["LANDED"] == "true"
     card = _text("CardDetailView.swift")
-    approve = _block(card, "    private func approvePlan(_ plan: CardPlan)", 400)
-    assert '"plan_digest": plan.digest' in approve
+    approve = _block(card, "        case .approve:\n            guard let plan", 400)
+    assert 'fields["plan_digest"] = plan.digest' in approve
 
 
 def test_delete_on_an_abandoned_row_is_judged_against_every_list(queue_bin):
@@ -968,7 +985,7 @@ def test_delete_on_an_abandoned_row_is_judged_against_every_list(queue_bin):
                            "probe": {"effect": "rowGoneAnywhere", "id": "s1"}})
     assert out["LANDED"] == "true"
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _enqueue(client)
     assert "if case .rowGone(let sid) = effect {" in body
     assert "effect = .rowGoneAnywhere(sessionId: sid)" in body
 
@@ -1009,7 +1026,7 @@ def test_duplicate_reads_the_payload_so_a_different_press_queues(queue_bin):
                                "receipts": rows})
         assert out["DUP"] == "false", (action, "another dialog")
     client = _text("Client.swift")
-    body = _block(client, "    func enqueue(action: String", 3600)
+    body = _block(client, "    func enqueue(action: String", 4200)
     assert "fields: fields, in: receipts.receipts" in body
     # The queue controls surface the queue's answer rather than dropping it.
     view = _text("PipelineView.swift")
@@ -1077,16 +1094,19 @@ def test_a_successful_poll_releases_the_transport_backoff(queue_bin):
 
 
 def test_the_card_delete_label_wears_the_mark_while_queued():
+    """The bar wears the queue's own word while a press is out, and
+    "Removing" once the Mac took a Remove and the card is leaving."""
     card = _text("CardDetailView.swift")
-    body = _block(card, "    private var deleteLabel: String", 400)
-    assert "if pressed == .delete { return mark }" in body
-    assert 'if settlingHere { return "SENDING…" }' in body
+    assert 'i.mark = client.queueMark(for: card.id).map { Receipt.spoken(mark: $0) } ?? ""' in card
+    assert "i.removing = settlingHere" in card
+    rule = _text("CardBarRule.swift")
+    assert rule.index("if !i.mark.isEmpty") < rule.index('words: "Removing"')
 
 
 def test_the_scope_is_resolved_in_one_place_for_both_routes():
     client = _text("Client.swift")
     assert len(re.findall(r"\bfunc scopeKey\(", client)) == 1
-    assert "Self.scopeKey(" in _block(client, "    func enqueue(action: String", 3600)
+    assert "Self.scopeKey(" in _block(client, "    func enqueue(action: String", 4200)
     assert "Self.scopeKey(" in client[client.index("func post(action: String"):client.index("func quietPost(")]
 
 
@@ -1106,9 +1126,7 @@ def test_the_answer_box_no_longer_disables_on_a_press():
 
 def test_the_macs_words_are_read_on_arrival_not_only_on_change():
     """A refusal landing while the screen is not up never fires `.onChange`;
-    every screen that draws a queue note also reads it in `.onAppear`, and
-    the card screen arms the plan gate off it there too — `Arm`'s window
-    would otherwise run out unseen."""
+    every screen that draws a queue note also reads it in `.onAppear`."""
     box = _text("AnswerBox.swift")
     appear = box[box.index(".onAppear {"):]
     assert "client.queueNote(for: agent.sessionId)" in appear[:appear.index("}\n        }")]
@@ -1116,8 +1134,7 @@ def test_the_macs_words_are_read_on_arrival_not_only_on_change():
     appear = detail[detail.index("        .onAppear {\n            syncWatch()"):]
     assert "client.queueNote(for: agent.sessionId)" in appear[:appear.index("        }")]
     card = _text("CardDetailView.swift")
-    appear = card[card.index("        .onAppear {\n            arm.onDisarm"):]
-    assert "noteArrived(client.queueNote(for: card.id))" in appear[:appear.index("        .onDisappear")]
+    assert ".onAppear { noteArrived(client.queueNote(for: card.id)) }" in card
 
 
 def test_a_delete_pops_its_screen_when_the_row_goes_not_when_the_press_is_written():
@@ -1170,7 +1187,7 @@ def test_the_agent_and_card_screens_send_through_the_queue():
     assert detail.count("client.post(action: PhoneActions.rebuildApp)") == 1
     assert "private var busy: Bool { settlingHere || hideAccepted }" in detail
     card = _text("CardDetailView.swift")
-    seam = _block(card, "    private func send(_ action: String", 1400)
+    seam = _block(card, "    func send(_ action: String", 1400)
     # Save (the guarded revision) stays synchronous, and so does Move up /
     # Move down (`synchronous`, 13 Dec 2026: a banked reorder would land
     # against an order that has changed); the rest queue.
@@ -1178,20 +1195,22 @@ def test_the_agent_and_card_screens_send_through_the_queue():
     assert "as: .reorder, synchronous: true" in card
     assert card.count("synchronous: true") == 1
     assert "client.post(" in seam and "client.enqueue(" in seam
-    assert card.count("client.post(") == 1
-    assert "private var sending: Bool { settlingHere }" in card
-    # The plan gate arms off the receipt, once per press.
+    # The one other: Not quite on the outcome, whose reply the screen reads.
+    assert card.count("client.post(") == 2
+    assert "var sending: Bool { settlingHere }" in card
+    # The plan gate is read off the receipt, once per press.
     assert "private func noteArrived(_ queued: QueueNote?)" in card
-    assert "armedForNote" in card
+    assert "queued.id != readNote" in card
 
 
 def test_needs_you_queues_each_dismiss_under_its_own_subject():
-    view = _text("NeedsYouView.swift")
-    clear = _block(view, "    private func dismissAll(_ rows: [PhoneInboxItem])", 700)
-    assert "client.enqueue(" in clear
-    assert "refreshAfterWrite" not in clear
-    assert "scope: scope(row)" in clear
-    assert "client.post(" not in view
+    press = _text("AskPress.swift")
+    send = _block(press, "    private func send(_ batch: [Dismissal]", 700)
+    assert "client.enqueueHeld(action: PhoneActions.inboxAck" in send
+    assert "scope: row.scope" in send
+    assert "refreshAfterWrite" not in press
+    for name in ("AskPress.swift", "NeedsYouView.swift"):
+        assert "client.post(" not in _text(name)
 
 
 def test_the_pipeline_screen_queues_its_presses_and_reads_the_queue_note():
@@ -1551,7 +1570,7 @@ def test_both_surfaces_answer_under_the_questions_own_scope():
     assert "ReceiptLedger.queueScope(" in key
     assert "ReceiptLedger.queueScope(" in _text("ChatCardPhoneView.swift")
     assert "ReceiptLedger.queueBaseline(" in _block(
-        client, "func enqueue(action: String", 4200)
+        client, "private func write(action: String", 4200)
 
 
 # --- a group press: partly refused, grown, or overtaken ------------------------
@@ -1636,11 +1655,15 @@ def test_the_sender_and_the_direct_press_hold_those_rules():
 
 
 def test_a_group_names_its_questions_before_face_id_is_asked():
-    body = _block(_text("Client.swift"), "    func enqueue(action: String", 3600)
+    client = _text("Client.swift")
+    body = _block(client, "    func enqueue(action: String", 3600)
     assert body.index("let atTap = snapshot") \
         < body.index("RemoteAuth.shared.authorize()") \
-        < body.index("ReceiptLedger.queueBaseline(")
-    assert "fields: fields, in: atTap)" in body
+        < body.index("write(action: action")
+    assert "atTap: atTap" in body
+    written = _block(client, "private func write(action: String", 4200)
+    assert "ReceiptLedger.queueBaseline(" in written
+    assert "fields: fields, in: atTap)" in written
 
 
 def test_a_discarded_group_press_is_not_sent_after_the_read():

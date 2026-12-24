@@ -52,6 +52,7 @@ from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.protocol import hook_payload_to_daemon_message
 
 from pathlib import Path
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -164,9 +165,13 @@ def test_each_view_posts_through_one_scoped_helper(path):
     # the synchronous `post` so a rebuild is never banked in the queue and
     # fired later on the phone's clock (`PhoneActions.rebuildApp`).
     rebuild = "client.post(action: PhoneActions.rebuildApp)"
+    # The answer held on the Dashboard or in Needs you has its own
+    # synchronous seam in the box, so the box stays the only answer sender.
+    held = "client.enqueueHeld(action: PhoneActions.answerQuestion,"
+    assert text.count("client.enqueueHeld(") == (path == ANSWER_BOX)
     posts = [line for line in text.splitlines()
              if ("client.post" in line or "client.enqueue" in line)
-             and rebuild not in line]
+             and rebuild not in line and held not in line]
     assert len(posts) == 1, f"{path.name} posts from {len(posts)} places"
     assert "client.post(" not in text.replace(rebuild, ""), (
         f"{path.name} still awaits a press")
@@ -449,15 +454,15 @@ def test_codex_hide_acceptance_recovers_if_refresh_outlasted_settling_timeout():
 
 
 def test_needs_you_routes_and_its_one_verb_says_it_was_pressed():
-    """Mark done / Send back left the list (20 Sep 2026): the tab routes
-    and does not answer, and the card screen is where those two arm. The
-    one verb left — Dismiss all — dims and says it is hiding."""
+    """Mark done / Send back left the list (20 Sep 2026): the tab routes,
+    and the card screen is where those two arm. Dismiss all hides its rows
+    at once and says so beside its Undo."""
     text = _read(NEEDS_YOU)
     assert "writeInFlight(for: card.id)" not in text
     assert "PhoneActions.boardUpdate" not in text
     assert "PhoneActions.boardReset" not in text
-    assert text.count("HIDING…") == 1
-    assert ".disabled(dismissingAll)" in text
+    assert "press.dismiss(rows, client: client)" in text
+    assert "LookUndoBar(words: held.words" in text
 
 
 def test_needs_you_never_takes_a_card_settling_hold():
@@ -484,8 +489,8 @@ def test_the_needs_you_note_is_a_refusal_in_the_macs_words():
     own words and in refusal colour; a landed dismiss removes the row and
     says nothing. Nothing rides `PhoneBoardCard.notice`."""
     text = _read(NEEDS_YOU)
-    assert "notes[item.id] = result.ok ? \"\" : result.detail" in text
-    assert ".foregroundStyle(Theme.attention)" in text
+    assert "notes[key] = result.ok ? \"\" : result.detail" in text
+    assert "line(note, ink: Look.warning)" in text
     assert "PhoneClient.cardMarkedDoneLine" not in text
     assert "PhoneClient.cardSentBackLine" not in text
     assert "notice:" not in text
@@ -574,7 +579,9 @@ SENDING_WORDS = ("SENDING…", "SAVING…", "HIDING…",
 #: an accepted receipt lasts would hold it shut. Its two dials are menus whose
 #: queued duplicates the queue refuses. (Its one `.disabled` was the queue's
 #: arrows, now `PhoneQueueGroup`.)
-UNDIMMED_VIEWS = {"PipelineView.swift"}
+#: `NeedsYouView`: a row's verbs are in its menu, the pressed row wears the
+#: queue's mark, and a second copy is refused as a duplicate.
+UNDIMMED_VIEWS = {"PipelineView.swift", "NeedsYouView.swift"}
 
 
 def _says_it_was_pressed(name: str, text: str) -> bool:
@@ -587,6 +594,14 @@ def _says_it_was_pressed(name: str, text: str) -> bool:
 def test_every_acting_button_says_it_was_pressed(name):
     """The standing floor: the next button somebody adds cannot quietly go
     back to saying nothing."""
+    if name == "CardDetailView.swift":
+        # The card's one bar says it: the queue's own word, or Undo while a
+        # press is held; the Edit page says SENDING… by its Save.
+        source = card_screen.source()
+        assert "i.mark = client.queueMark(for: card.id)" in source
+        assert "return .holding(words:" in source
+        assert "SENDING…" in source and ".disabled(sending)" in source
+        return
     assert _says_it_was_pressed(name, _read(PHONE / name)), (
         f"{name} draws an acting control with no sending word or no dim")
 
@@ -617,6 +632,10 @@ def test_the_quiet_views_still_draw_no_button(name):
         routed += source.count(control)
         source = source.replace(control, "Sheet route")
     assert routed == {"RecentlyView.swift": 2, "FleetView.swift": 3}.get(name, 0)
+    # The usage sheet's Try again re-reads; it writes nothing.
+    again = 'LookVerbButton(verb: LookVerb(\n                    id: "try-again"'
+    assert source.count(again) == (name == "UsageView.swift")
+    source = source.replace(again, "Read again")
     assert "Button(" not in source, (
         f"{name} grew a button — wire it to the in-flight record and move "
         "it into ACTING_VIEWS")

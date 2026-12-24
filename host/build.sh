@@ -282,6 +282,53 @@ if [ "$CHECK_ONLY" = 0 ] && ! "$SCRIPT_DIR/.venv/bin/python" -c "import py2app" 
     exit 1
 fi
 
+# The security scan (tools/semgrep_gate.py, docs/security-scan.md), before
+# anything is written into the tree and before the long build. A serious new
+# finding refuses in every mode, so no flag is offered. A scan that could not
+# run refuses a release and is said aloud, never "clean", on any other build.
+# stdout is a token and a headline; stderr stays off the parsed value.
+SCAN_TOOL="$SCRIPT_DIR/../tools/semgrep_gate.py"
+SCAN_RC=3
+SCAN_OUTPUT=$'failed\nthe scan tool is missing'
+if [ -f "$SCAN_TOOL" ]; then
+    SCAN_RC=0
+    SCAN_OUTPUT="$("$SCRIPT_DIR/.venv/bin/python" "$SCAN_TOOL" scan)" || SCAN_RC=$?
+fi
+SCAN_TOKEN=""
+SCAN_HEADLINE=""
+{ IFS= read -r SCAN_TOKEN || true; IFS= read -r SCAN_HEADLINE || true; } <<<"$SCAN_OUTPUT"
+NOT_SCANNED=""
+if [ "$SCAN_RC" = 0 ] && [ "$SCAN_TOKEN" = clean ]; then
+    SCAN_STATE="clean"
+    echo "==> Security scan: $SCAN_HEADLINE"
+elif [ "$SCAN_RC" = 4 ]; then
+    # Last line on stderr: the app keeps only the tail of a failed build.
+    DIE_HINT="none" die "security scan: ${SCAN_HEADLINE:-a serious new finding (tools/semgrep_gate.py scan)}"
+else
+    case "$SCAN_TOKEN" in
+        not_installed|wrong_version|timed_out|failed|incomplete) SCAN_STATE="$SCAN_TOKEN" ;;
+        *) SCAN_STATE="failed" ;;
+    esac
+    SCAN_HEADLINE="${SCAN_HEADLINE:-the scan gave no answer}"
+    # Installing only helps a missing or another engine.
+    case "$SCAN_STATE" in
+        not_installed|wrong_version)
+            SCAN_ADVICE="Install: host/.venv/bin/python tools/semgrep_gate.py install" ;;
+        *) SCAN_ADVICE="Details: host/.venv/bin/python tools/semgrep_gate.py scan" ;;
+    esac
+    if [ "$DEV" = 0 ] && [ "$ALLOW_UNTAGGED" = 0 ]; then
+        echo "==> Security scan: $SCAN_HEADLINE" >&2
+        DIE_HINT="none" die "security scan: not scanned ($SCAN_STATE). A release needs a full scan. $SCAN_ADVICE"
+    fi
+    NOT_SCANNED="NOT SCANNED for security: $SCAN_STATE ($SCAN_HEADLINE)"
+    echo "==> $NOT_SCANNED"
+    echo "    This build goes on unscanned; a release would refuse. $SCAN_ADVICE"
+fi
+# Repeated as the build's last line, so it is not lost above a long log.
+not_scanned_again() {
+    if [ -n "$NOT_SCANNED" ]; then echo "==> $NOT_SCANNED"; fi
+}
+
 # The panel bundles its own copy of the photo portraits (SwiftPM resources must
 # live inside the target), so re-sync it from the source of truth before
 # building — two copies of an asset set drift, and the one nobody regenerates is
@@ -367,7 +414,7 @@ if [ "$DEV" = 1 ]; then BUILD_MODE="dev"; else BUILD_MODE="strict"; fi
 cd "$SCRIPT_DIR"
 
 if [ "$CHECK_ONLY" = 1 ]; then
-    echo "==> Checks passed (panel fresh)"
+    echo "==> Checks passed (panel fresh)${NOT_SCANNED:+ — $NOT_SCANNED}"
     exit 0
 fi
 
@@ -542,6 +589,7 @@ fi
     --repo-root "$SCRIPT_DIR/.." \
     --out "$APP/Contents/Resources/build-manifest.json" \
     --mode "$BUILD_MODE" \
+    --scan "$SCAN_STATE" \
     >/dev/null || echo "==> WARNING: build manifest not written" >&2
 
 # The scan behind the checkout test above: every file in the finished bundle,
@@ -641,3 +689,5 @@ echo "==> Built: $APP"
 if [ "$INSTALL" = 1 ] && [ "$HOLD_INSTALL" = 0 ]; then
     install_app
 fi
+
+not_scanned_again

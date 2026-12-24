@@ -874,7 +874,7 @@ def test_starts_unplanned_excludes_a_scout():
 
 def test_phone_can_refine_excludes_a_scout():
     phone = (ROOT / "ios/BobPhone/CardDetailView.swift").read_text()
-    start = phone.index("private var canRefine: Bool {")
+    start = phone.index("var canRefine: Bool {")
     body = phone[start:phone.index("\n    }", start)]
     # The phone's Refine terms live in `PhoneRowSelection` since the Board
     # tab's batch refine (the tick and the button share one rule), so the
@@ -885,7 +885,7 @@ def test_phone_can_refine_excludes_a_scout():
     tick = rule[start:rule.index("\n    }", start)]
     assert "&& !card.isScout" in tick
     panel = (ROOT / "panel/Sources/BobPanel/BoardCardView.swift").read_text()
-    start = panel.index("private var canRefine: Bool {")
+    start = panel.index("var canRefine: Bool {")
     body = panel[start:panel.index("\n    }", start)]
     # The Mac's Refine terms live in `RowSelection` since the Prep row's
     # batch refine (the tick and the button share one rule), so the pin

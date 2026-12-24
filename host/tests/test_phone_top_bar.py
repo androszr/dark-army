@@ -233,9 +233,11 @@ def test_no_manual_poll_button_appeared():
     # Twenty-five since the top bar replaced the identity bar: its one retry
     # (the refresh button while the Mac is silent and the link panel's
     # `Check again`), drawn beside the tab root's connecting `retryNow`.
+    # Twenty-seven since the redesign's step 3: the Dashboard's `Try now` on
+    # its not-answering card, and Needs you's empty page pulls like its list.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 25, f"refreshNow appears {count} times; the frozen count is 25"
+    assert count == 27, f"refreshNow appears {count} times; the frozen count is 27"

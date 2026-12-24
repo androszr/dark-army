@@ -120,9 +120,10 @@ def test_usage_lives_in_the_menu_once():
     bar = _read(PHONE / "BrandBar.swift")
     sheet = bar[bar.index("struct UsageSheet"):]
     assert "UsageView(usage: client.usage," in sheet
-    assert ".presentationDetents([.medium, .large])" in sheet
+    assert ".lookSheet()" in sheet
+    assert "[.medium, .large]" in _read(PHONE / "Look.swift")
     assert "UsageSheet(client: client)" in app
-    # The top bar holds no ring: the Dashboard's limits box opens the sheet.
+    # The top bar holds no ring: the Dashboard's limits row opens the sheet.
     assert "openUsage(on:" in _read(PHONE / "DashboardView.swift")
     assert "UsageRing" not in _read(PHONE / "PhoneTopBar.swift")
     # Pull to refresh only: Claude's refresh button is the one part not copied.
@@ -131,18 +132,23 @@ def test_usage_lives_in_the_menu_once():
 
 def test_the_sheet_reads_like_claudes():
     view = _read(USAGE_VIEW)
-    for words in ('"Current session"', '"All models"', '"Weekly limits"',
-                  '"On track. You should reach', '"Resets at "'):
+    for words in ('"Current session"', '"All models"', '"5 hours"', '"week"',
+                  '"On track. You should reach', '"Resets at "',
+                  '"Your limits did not load"', '"Try again"'):
         assert words in view, words
     assert "UsageWords.pace(usage)" in view
-    assert "UsageCard(bars: split.weekly)" in view
+    assert "UsageWords.paceTitle(usage)" in view
+    assert "UsageBigFigure(bar: bar)" in view
+    assert "UsageWindowRow(bar: bar)" in view
 
 
-def test_the_dashboard_rings_skip_a_stale_window():
+def test_the_dashboards_limit_row_skips_a_stale_window():
     view = _read(USAGE_VIEW)
     words = view[view.index("enum UsageWords"):]
     assert "filter { $0.percent != nil && !$0.stale }" in words
-    assert "UsageRing(percent: bar.percent)" in _read(PHONE / "DashboardView.swift")
+    dashboard = _read(PHONE / "DashboardView.swift")
+    assert "UsageWords.headline(bars)?.percent" in dashboard
+    assert "UsageWords.paceTitle(client.usage)" in dashboard
 
 
 def test_a_usage_link_opens_the_sheet_not_a_pushed_screen():
@@ -254,21 +260,15 @@ def test_lan_docstring_is_no_longer_two_routes():
     assert "/api/usage" in chunk
 
 
-def test_usage_bars_are_grouped_under_named_provider_headers():
-    """The rows sit under one heading per provider, and the per-row mark that
-    heading replaced is gone for good."""
+def test_every_usage_row_names_its_provider():
+    """No heading per provider any more: each window says whose it is."""
     view = _read(USAGE_VIEW)
-    assert "opensRun" not in view, "the per-run mark logic came back"
-    row = _struct_chunk(view, "UsageWindowRow")
-    assert "PhoneProviderMark" not in row, "a row is drawing its own mark again"
-    assert "Color.clear" not in row, "the row's mark spacer came back"
+    facts = _struct_chunk(view, "UsageWindowFacts")
+    assert "PhoneProviderMark.label(for: bar.provider)" in facts
+    assert '"\\(provider), \\(window)"' in facts
     assert "provider.uppercased()" in view, "no name for an unknown provider"
-    assert "displayName" in view
-    assert view.count("PhoneSectionHeader(") >= 2, (
-        "the groups and the spenders list must both be headed")
     assert "ForEach(attribution.spenderGroups)" in view
-    assert "title: group.heading, provider: group.provider" in view
-    assert 'title: "CLAUDE · SPENDERS"' not in view
+    assert "Text(group.heading)" in view
 
 
 def test_section_header_can_carry_a_provider_mark():

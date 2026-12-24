@@ -216,12 +216,39 @@ def parse_answer(provider, stdout):
     return answer.strip(), (float(cost) if cost is not None else None)
 
 
+# --- protected key files ------------------------------------------------------
+# The same block in bulk_read.py and code_write.py (pinned equal). The rule is
+# the shell guard's: `key` in a project's key folder, or a secret in Dark
+# Army's own. A file is refused by name, never opened.
+KEY_DIR_NAMES = (".dark-army", ".bob-companion")
+STATE_SECRETS = ("api-token", "relay.json", "devices.json", "grok-bot.json",
+                 "grok-bot.secrets", "grok-bot-mcp-token")
+
+
+def _protected_file(path):
+    home = os.path.realpath(os.path.expanduser("~"))
+    for candidate in (os.path.abspath(path), os.path.realpath(path)):
+        parent, name = os.path.split(candidate)
+        above, folder = os.path.split(parent)
+        name = name.lower()     # the disk ignores letter case
+        if folder.lower() not in KEY_DIR_NAMES:
+            continue
+        at_home = os.path.realpath(above).lower() == home.lower()
+        if (name == "key" and not at_home) or (name in STATE_SECRETS and at_home):
+            return True
+    return False
+# --- end protected key files --------------------------------------------------
+
+
 def read_files(paths):
     """`(blocks, lines, error)`. Every file is read whole here, once, and
     counted; a missing or unreadable one refuses the whole call so the
     helper never answers from half the evidence."""
     blocks = []
     lines = 0
+    for path in paths:
+        if _protected_file(path):
+            return [], 0, "refused: %s is a protected key file" % path
     for path in paths:
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as fh:
