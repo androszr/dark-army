@@ -396,6 +396,31 @@ def read_ps() -> "Optional[Table]":
     return table if done.returncode == 0 and table else None
 
 
+#: The two halves of the path of an app installed on a simulator.
+SIMULATOR_APP = ("/CoreSimulator/Devices/", "/data/Containers/Bundle/Application/")
+
+
+def read_simulator_apps() -> "Dict[Tuple[int, str], float]":
+    """(pid, start time) -> processor seconds of every app installed on a
+    simulator. Empty when `ps` is refused."""
+    try:
+        done = subprocess.run(["/bin/ps", "-axo", "pid=,lstart=,time=,comm="],
+                              capture_output=True, text=True, errors="replace",
+                              timeout=10, env=dict(os.environ, LC_ALL="C"))
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    apps: Dict[Tuple[int, str], float] = {}
+    for line in done.stdout.splitlines():
+        words = line.split(None, 7)
+        if len(words) != 8 or not all(mark in words[7] for mark in SIMULATOR_APP):
+            continue
+        try:
+            apps[(int(words[0]), " ".join(words[1:6]))] = _cpu_seconds(words[6])
+        except ValueError:
+            continue
+    return apps
+
+
 def footprint(pid: int) -> "Optional[int]":
     """A program's physical footprint in bytes. `ps` says far less than a
     program really holds, so this asks `proc_pid_rusage` (RUSAGE_INFO_V2)."""
@@ -414,7 +439,13 @@ class Watch:
     parent, plus any program seen there before, known by pid and start time."""
 
     def __init__(self, root_pid: int, idle_limit: float, run_limit: float,
-                 memory_limit: float, started: float, born: "Optional[float]" = None) -> None:
+                 memory_limit: float, started: float, born: "Optional[float]" = None,
+                 simulator_apps: bool = False) -> None:
+        #: An `xcodebuild` run: its tests run in an app the simulator starts,
+        #: which is nobody's child here. Its time is counted as this run's
+        #: work, and it is never a member, so never signalled or measured.
+        self.simulator_apps = simulator_apps
+        self._app_seconds: Dict[Tuple[int, str], float] = {}
         self.root_pid = root_pid
         self.idle_limit = idle_limit
         self.run_limit = run_limit
@@ -470,6 +501,11 @@ class Watch:
                 over.add((pid, start))
                 if (pid, start) in self._over:
                     self.held_gb = gb
+        if self.simulator_apps:
+            for app, seconds in read_simulator_apps().items():
+                # Only what it gains while watched: the first look is no work.
+                self._work += max(0.0, seconds - self._app_seconds.get(app, seconds))
+                self._app_seconds[app] = seconds
         runaway = bool(over & self._over)
         self._over = over
         self._samples.append((now, self._work))
@@ -684,7 +720,8 @@ def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
         if limits is None:
             code = proc.wait()
         else:
-            watch = Watch(proc.pid, *limits, started=started, born=time.monotonic())
+            watch = Watch(proc.pid, *limits, started=started, born=time.monotonic(),
+                          simulator_apps=any("xcodebuild" in word for word in argv))
             code, reason = watch_run(proc, watch, label)
     finally:
         for signum, handler in previous.items():

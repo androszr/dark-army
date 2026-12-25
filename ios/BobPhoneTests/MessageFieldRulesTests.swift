@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import BobPhone
 
@@ -37,6 +38,13 @@ final class MessageFieldRulesTests: XCTestCase {
         XCTAssertEqual(p(true, "ready", question: true, silent: true), "Will send when your Mac is back")
     }
 
+    func testASilentMacIsSaidAsLastHeard() {
+        XCTAssertEqual(ChatPageRules.lastHeard(PillRule.ageWords(asOf: 1000, now: 1720)),
+                       "Last heard 12 min ago")
+        XCTAssertEqual(ChatPageRules.lastHeard(PillRule.ageWords(asOf: 0, now: 1720)),
+                       "Not answering")
+    }
+
     func testTheMenuAndThePhrases() {
         let empty = R.menu(chief: true, draftEmpty: true)
         let full = R.menu(chief: true, draftEmpty: false)
@@ -68,5 +76,60 @@ final class MessageFieldRulesTests: XCTestCase {
         XCTAssertEqual(R.count(length: 30, lines: 3, shown: 8), "")
         XCTAssertEqual(R.count(length: 500, lines: 12, shown: 8), "500")
         XCTAssertEqual(R.count(length: 1600, lines: 3, shown: 8), "1,600 / 2,000")
+    }
+}
+
+/// Words the Mac refused keep a page, and a several-part pick starts unfilled.
+@MainActor
+final class RefusedWordsPageTests: XCTestCase {
+    private func shows(sentTo: String, session: String, holds: Bool, home: String?,
+                       page: String) -> Bool {
+        ChatPageRules.showsMessage(sentTo: sentTo, session: session, holdsWords: holds,
+                                   home: home, page: page,
+                                   pages: page == "chief" ? ["chief"] : ["lead:", "lead:b"])
+    }
+
+    func testRefusedWordsFollowTheirPageAcrossSessions() {
+        XCTAssertTrue(shows(sentTo: "old", session: "new", holds: true, home: "chief", page: "chief"))
+        XCTAssertFalse(shows(sentTo: "old", session: "new", holds: false, home: "chief", page: "chief"))
+        XCTAssertTrue(shows(sentTo: "old", session: "new", holds: true, home: "lead:b", page: "lead:b"))
+        XCTAssertFalse(shows(sentTo: "old", session: "new", holds: true, home: "lead:b", page: "lead:"))
+        // A closed lead tab's words go to the main lead's page.
+        XCTAssertTrue(shows(sentTo: "old", session: "new", holds: true, home: "lead:gone", page: "lead:"))
+        XCTAssertFalse(shows(sentTo: "old", session: "new", holds: true, home: nil, page: "lead:"))
+    }
+
+    func testAnOldRefusedMessageStaysOnTheListAndOffThePill() {
+        var old = Receipt(id: "typed", action: PhoneActions.terminalInput, scope: "s",
+                          fields: ["session_id": "s", "text": "keep me"],
+                          effect: .rowGone(sessionId: "s"), pairingToken: "p")
+        old.state = .refused
+        old.createdAt = 0
+        XCTAssertEqual(ReceiptLedger.listRows(in: [old], now: 100_000).map(\.id), ["typed"])
+        XCTAssertTrue(ReceiptLedger.queueRows(in: [old], now: 100_000).isEmpty)
+    }
+
+    func testAPickThenSendOptionIsNotFilledBeforeAPick() {
+        let options = [LookOption(id: "0", label: "A", detail: "", recommended: true)]
+        XCTAssertEqual(LookOptionButton.look(of: options[0], in: options, chosen: nil,
+                                             pickFirst: true), .plain)
+        XCTAssertEqual(LookOptionButton.look(of: options[0], in: options, chosen: nil), .filled)
+    }
+
+    func testTheChiefsLabelSharesHisRowOnAWidePhone() {
+        func height(_ width: CGFloat) -> CGFloat {
+            let bar = LookTopBar(
+                lead: .menu({}), title: "Chief Agent", detail: "Waiting for you",
+                pill: LookPill(kind: .needsYou(1)) {},
+                face: LookTopFace(slug: "chief", state: .needsYou))
+            return UIHostingController(rootView: bar)
+                .sizeThatFits(in: CGSize(width: width, height: 800)).height
+        }
+        XCTAssertEqual(height(402), height(1000), accuracy: 0.5)
+        XCTAssertEqual(height(440), height(1000), accuracy: 0.5)
+        XCTAssertEqual(height(393), height(1000), accuracy: 0.5)
+        // Too narrow for one row: the label goes under and the name stays
+        // on its one line (54 for the row, 8, and the label).
+        XCTAssertLessThan(height(375), 115)
     }
 }

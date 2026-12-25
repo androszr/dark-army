@@ -139,7 +139,7 @@ struct PhoneTopBar: ViewModifier {
                     ChatHeader(lead: .menu(onMask), name: ChiefAgent.role, face: face,
                                status: now.status, waiting: now.waiting,
                                session: now.sessionId,
-                               pill: LookPill(kind: kind(picked.state, at: context.date),
+                               pill: LookPill(kind: chiefKind(picked.state, at: context.date),
                                               spoken: picked.questions
                                                   ? spoken(questions: now.questions) : nil) {
                                    press(picked.state, questions: picked.questions)
@@ -149,6 +149,13 @@ struct PhoneTopBar: ViewModifier {
                 }
             }
         }
+    }
+
+    /// His state line already says when the Mac was last heard, so the
+    /// label says only that it is not answering.
+    private func chiefKind(_ state: PillRule.State, at now: Date) -> LookPill.Kind {
+        if case .notAnswering = state { return .notAnswering("Not answering") }
+        return kind(state, at: now)
     }
 
     private func spoken(questions: Int) -> String {
@@ -181,7 +188,7 @@ struct PhoneTopBar: ViewModifier {
     private var isAway: Bool { away.via == .relay }
 
     private func unsentCount(at now: Date) -> Int {
-        PillRule.unsentCount(Self.unsent(receipts: client.receipts.queueRows,
+        PillRule.unsentCount(Self.unsent(receipts: client.receipts.pillRows,
                                          entries: outbox.entries),
                              now: now.timeIntervalSince1970)
     }
@@ -295,10 +302,10 @@ struct PhoneTopBar: ViewModifier {
             sentence = isAway ? "Your Mac answers through the private relay."
                               : "You are on the same network as your Mac."
         }
-        let waiting = client.receipts.queueRows
+        let waiting = client.receipts.pillRows
             .filter { Receipt.unresolved.contains($0.state) }.count
             + outbox.entries.count
-        let stopped = client.receipts.queueRows.filter { $0.state == .stuck }.count
+        let stopped = client.receipts.pillRows.filter { $0.state == .stuck }.count
         let window = AwaySpan.line(leaseExpiresAt: away.leaseExpiresAt, via: away.via,
                                    now: now.timeIntervalSince1970)
         return VStack(alignment: .leading, spacing: Look.Size.gap) {
@@ -364,7 +371,7 @@ struct UnsentSheet: View {
     @State private var kept = ""
 
     var body: some View {
-        let rows = PhoneTopBar.unsent(receipts: client.receipts.queueRows,
+        let rows = PhoneTopBar.unsent(receipts: client.receipts.pillRows,
                                       entries: outbox.entries)
         let stopped = rows.filter(\.refused).count
         let waiting = rows.count - stopped

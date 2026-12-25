@@ -1183,10 +1183,12 @@ it behind the face check.
 | `fleet` | the Agents tab |
 | `usage` | the Dashboard, its usage sheet open |
 | `menu` | the Menu over the Dashboard |
-| `comm` or a Menu section | that page of the Menu, over the tab in front |
+| `comm` | the Agents tab with the leads' chat pushed |
+| a Menu section | that page of the Menu, over the tab in front |
 
 A saved place with `tab: "menu"` opens the Menu over its `menuHost`; a section
-`fleet` there opens the Agents tab, and `push: "profile"` opens Settings. A
+`fleet` there opens the Agents tab, a section `comm` the Agents tab with the
+leads' chat pushed, and `push: "profile"` opens Settings. A
 draft stamped with a tab that has no root (`menu`, `comm`, `search`) reopens on
 the Dashboard (`composerTab`). Any link closes an open Menu.
 
@@ -1486,8 +1488,18 @@ journal is one bubble (`ChatOutgoing`): *sending…*, *Waits for your Mac*,
 refusal is never read as landed in the chat, and with no answer only the same
 words count), **Edit**
 (words and pictures back in the field) and **Try again**. Never "delivered".
-A refused typed message, read or not, is never aged out of the ledger
-(`Receipt.holdsUnsentWords`): its record is the only copy of the words.
+A typed message that did not go (refused, read or not, or given up on by the
+phone) is never aged out of the ledger (`Receipt.holdsUnsentWords`): its
+record is the only copy of the words. One the Mac accepted is not counted.
+Its bubble stays with the page, not the session (`ChatPageRules.showsMessage`):
+after the Chief Agent restarts it is still in his chat, a closed lead tab's
+words are on the main lead's page, and **Try again** sends to the session the
+page talks to now, once however often it is pressed (`resendElsewhere`). Words
+from an earlier session that may have landed there (`Receipt.mayHaveArrived`:
+any send but a single one the Mac refused) are not drawn where that session's
+cached turns hold them, and otherwise read *May have arrived*, never *Not
+sent*. The queue list keeps it at any age (`listRows`); the pill
+and the note keep their window (`pillRows`).
 *Waits for your Mac* means the Mac is not answering (`LinkStanding`), by
 either route. Send puts the keyboard away once the press is written down.
 A lead's bar is back, the face and name (a button) and **…**: Rename…, then

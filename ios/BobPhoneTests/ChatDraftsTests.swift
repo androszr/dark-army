@@ -36,6 +36,14 @@ final class ChatDraftsTests: XCTestCase {
         XCTAssertEqual(again.draft(ChatDrafts.chiefKey).paths, ["s/p.jpg"])
     }
 
+    func testASentMessageIsOffTheDiskAtOnce() {
+        let first = store()
+        first.setText("queued words", for: "chief")
+        first.flushNow()
+        first.sent("chief", text: "queued words", paths: [])
+        XCTAssertEqual(store().text("chief"), "", "a kill now must not bring them back")
+    }
+
     func testAnotherPairingDropsThem() {
         let drafts = store()
         drafts.setText("mine", for: ChatDrafts.chiefKey)

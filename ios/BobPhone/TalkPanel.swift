@@ -17,48 +17,68 @@ struct TalkPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    private var large: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    /// The heard words scroll; how to finish stands under the scroll, where a
+    /// held finger (which cannot scroll) always sees it.
     var body: some View {
-        ScrollView {
-            VStack(spacing: Look.Size.gap) {
-                Text(words.isEmpty ? "Listening\u{2026}" : words)
-                    .lookFont(.body)
-                    .foregroundStyle(Look.text)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                bars
-                Image(systemName: "mic.fill")
-                    .lookFont(.headline)
-                    .foregroundStyle(Look.accentInk)
-                    .frame(width: 72, height: 72)
-                    .background(Circle().fill(cancelling ? Look.raised : Look.accent))
-                    .accessibilityHidden(true)
-                if held {
-                    Text(cancelling ? "Let go to cancel" : "Let go to send")
-                        .lookFont(.strong)
-                        .foregroundStyle(cancelling ? Look.warning : Look.text)
-                    Text("Slide away to cancel")
-                        .lookFont(.detail)
-                        .foregroundStyle(Look.muted)
-                } else {
-                    AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
-                        DecryptButton("Press to send", action: send)
-                            .buttonStyle(.look(.main, wide: true))
-                        DecryptButton("Cancel", action: cancel)
-                            .buttonStyle(.look(.plain, wide: true))
+        VStack(spacing: Look.Size.gap) {
+            ScrollView {
+                VStack(spacing: Look.Size.gap) {
+                    Text(words.isEmpty ? "Listening\u{2026}" : words)
+                        .lookFont(.body)
+                        .foregroundStyle(Look.text)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // At the largest sizes the words need the room.
+                    if !large {
+                        bars
+                        Image(systemName: "mic.fill")
+                            .lookFont(.headline)
+                            .foregroundStyle(Look.accentInk)
+                            .frame(width: 72, height: 72)
+                            .background(Circle().fill(cancelling ? Look.raised : Look.accent))
+                            .accessibilityHidden(true)
                     }
                 }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
-            .padding(Look.Size.edge)
+            .scrollBounceBehavior(.basedOnSize)
+            // The newest words stay in view.
+            .defaultScrollAnchor(large ? .bottom : .top)
+            foot
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: 340)
+        .padding(Look.Size.edge)
+        .frame(maxHeight: large ? 440 : 340)
         .background(RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
             .fill(Look.card))
         .lookContrastEdge(RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous))
         .padding(.horizontal, 14)
         .padding(.bottom, 4)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var foot: some View {
+        if held {
+            VStack(spacing: 2) {
+                Text(cancelling ? "Let go to cancel" : "Let go to send")
+                    .lookFont(.strong)
+                    .foregroundStyle(cancelling ? Look.warning : Look.text)
+                Text("Slide away to cancel")
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            AdaptiveStack(stacked: large, spacing: 8) {
+                DecryptButton("Press to send", action: send)
+                    .buttonStyle(.look(.main, wide: true))
+                DecryptButton("Cancel", action: cancel)
+                    .buttonStyle(.look(.plain, wide: true))
+            }
+        }
     }
 
     /// The level: nine bars, a still ring under Reduce Motion.

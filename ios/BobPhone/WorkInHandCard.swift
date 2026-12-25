@@ -96,9 +96,9 @@ struct WorkInHandCard: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
-            .fill(newest ? Theme.raised : Theme.surface))
+            .fill(newest ? ChatInk.raised : ChatInk.surface))
         .overlay(RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
-            .stroke(urgent ? Theme.needsYou.opacity(0.7) : Theme.line,
+            .stroke(urgent ? ChatInk.needsYou.opacity(0.7) : ChatInk.line,
                     style: StrokeStyle(lineWidth: 1, dash: newest ? [] : [4, 3])))
         .animation(Motion.animation(.easeInOut(duration: 0.15), reduced: reduceMotion), value: shown?.rev ?? "")
     }
@@ -111,12 +111,12 @@ struct WorkInHandCard: View {
             Text(WorkInHand.title)
                 .font(Theme.Text.body.prose())
                 .fontWeight(.semibold)
-                .foregroundStyle(newest ? Theme.text : Theme.dim)
+                .foregroundStyle(newest ? ChatInk.text : ChatInk.dim)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Text(WorkInHand.stamp(live: isLive, at: at))
                 .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.dim)
+                .foregroundStyle(ChatInk.dim)
         }
         .accessibilityElement(children: .combine)
     }
@@ -124,7 +124,7 @@ struct WorkInHandCard: View {
     private func note(_ words: String) -> some View {
         Text(words)
             .font(Theme.Text.meta.mono(.semibold))
-            .foregroundStyle(Theme.text)
+            .foregroundStyle(ChatInk.text)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -142,11 +142,11 @@ struct WorkInHandCard: View {
                         Text(chip.value).fontWeight(.bold)
                     }
                     .font(Theme.Text.micro.mono())
-                    .foregroundStyle(urgent ? Theme.needsYou : Theme.dim)
+                    .foregroundStyle(urgent ? ChatInk.needsYou : ChatInk.dim)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .overlay(RoundedRectangle(cornerRadius: 6)
-                        .stroke(urgent ? Theme.needsYou : Theme.line, lineWidth: 1))
+                        .stroke(urgent ? ChatInk.needsYou : ChatInk.line, lineWidth: 1))
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -161,7 +161,7 @@ struct WorkInHandCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(body.unreadable)
                     .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(ChatInk.text)
                     .fixedSize(horizontal: false, vertical: true)
                 boardButton(WorkInHand.openBoardWord, wide: false)
             }
@@ -170,11 +170,11 @@ struct WorkInHandCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(WorkInHand.emptyTitle)
                     .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(ChatInk.text)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(WorkInHand.emptyLine(empty))
                     .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
+                    .foregroundStyle(ChatInk.dim)
                     .fixedSize(horizontal: false, vertical: true)
                 boardButton(WorkInHand.openBoardWord, wide: false)
             }
@@ -237,10 +237,10 @@ struct WorkInHandCard: View {
     private func section<Content: View>(_ heading: String,
                                         @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Rectangle().fill(Theme.line).frame(height: 1)
+            Rectangle().fill(ChatInk.line).frame(height: 1)
             Text(heading.uppercased())
                 .font(Theme.Text.micro.mono(.semibold))
-                .foregroundStyle(Theme.dim)
+                .foregroundStyle(ChatInk.dim)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
@@ -259,18 +259,18 @@ struct WorkInHandCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(WorkInHand.groupHeading(group))
                     .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
+                    .foregroundStyle(ChatInk.dim)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 let unblocks = WorkInHand.unblocks(group.unblocks)
                 if !unblocks.isEmpty {
                     Text(unblocks)
                         .font(Theme.Text.micro.mono(.semibold))
-                        .foregroundStyle(Theme.attention)
+                        .foregroundStyle(ChatInk.attention)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .overlay(RoundedRectangle(cornerRadius: 6)
-                            .stroke(Theme.attention.opacity(0.6), lineWidth: 1))
+                            .stroke(ChatInk.attention.opacity(0.6), lineWidth: 1))
                 }
             }
             if !group.rows.isEmpty {
@@ -280,7 +280,7 @@ struct WorkInHandCard: View {
                 // The tree line: what these rows wait for, drawn, not coloured.
                 .padding(.leading, 16)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(Theme.control).frame(width: 1).padding(.leading, 4)
+                    Rectangle().fill(ChatInk.control).frame(width: 1).padding(.leading, 4)
                 }
             }
         }
@@ -323,22 +323,22 @@ struct WorkInHandCard: View {
             if number > 0 {
                 Text("\(number)")
                     .font(Theme.Text.micro.mono(.semibold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(ChatInk.text)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.control, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(ChatInk.control, lineWidth: 1))
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: row.title)
                     .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(ChatInk.text)
                     .fixedSize(horizontal: false, vertical: true)
                 statePill(row.state, section: section)
                 let meta = WorkInHand.meta(row, section: section, now: now)
                 if !meta.isEmpty {
                     Text(verbatim: meta)
                         .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.dim)
+                        .foregroundStyle(ChatInk.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -352,9 +352,9 @@ struct WorkInHandCard: View {
     private func statePill(_ state: String, section: String) -> some View {
         let word = WorkInHand.stateWord(state)
         if !word.isEmpty, section != "needs" {
-            let tint: Color = state == "needs" ? Theme.needsYou
-                : state == "fixing" ? Theme.attention
-                : state == "building" ? Theme.accent : Theme.dim
+            let tint: Color = state == "needs" ? ChatInk.needsYou
+                : state == "fixing" ? ChatInk.attention
+                : state == "building" ? ChatInk.accent : ChatInk.dim
             HStack(spacing: 4) {
                 Image(systemName: WorkInHand.symbol(state))
                     .accessibilityHidden(true)
@@ -390,13 +390,13 @@ struct WorkInHandCard: View {
             Text(word)
                 .font(Theme.Text.meta.prose())
                 .fontWeight(.semibold)
-                .foregroundStyle(answers ? Theme.accentInk : Theme.text)
+                .foregroundStyle(answers ? ChatInk.accentInk : ChatInk.text)
                 .padding(.horizontal, 14)
                 .frame(minWidth: Self.minTarget, minHeight: Self.minTarget)
                 .background(RoundedRectangle(cornerRadius: 8)
-                    .fill(answers ? Theme.accent : Color.clear))
+                    .fill(answers ? ChatInk.accent : Color.clear))
                 .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(answers ? Theme.accent : Theme.control, lineWidth: 1))
+                    .stroke(answers ? ChatInk.accent : ChatInk.control, lineWidth: 1))
         }
         .accessibilityLabel("\(word) \(row.title)")
     }
@@ -424,14 +424,14 @@ struct WorkInHandCard: View {
             Text(words)
                 .font(Theme.Text.meta.prose())
                 .fontWeight(.semibold)
-                .foregroundStyle(wide ? Theme.dim : Theme.text)
+                .foregroundStyle(wide ? ChatInk.dim : ChatInk.text)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: wide ? .infinity : nil, minHeight: Self.minTarget,
                        alignment: .leading)
                 .overlay(RoundedRectangle(cornerRadius: 8)
-                    .stroke(Theme.control,
+                    .stroke(ChatInk.control,
                             style: StrokeStyle(lineWidth: 1, dash: wide ? [4, 3] : [])))
         }
     }
@@ -446,7 +446,7 @@ private struct WorkPhoneLiveDot: View {
 
     var body: some View {
         Circle()
-            .fill(Theme.accent)
+            .fill(ChatInk.accent)
             .frame(width: 8, height: 8)
             .opacity(pulsing && dim ? 0.35 : 1)
             .animation(Motion.animation(Self.pulse, reduced: reduceMotion || !pulsing), value: dim)

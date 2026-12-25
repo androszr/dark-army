@@ -53,12 +53,17 @@ struct MessageField: View {
     /// Data, extension and the page it was picked on.
     let attach: (Data, String, String) -> Void
     let retry: (ChatDrafts.Picture) -> Void
+    /// The caret left and nothing is written.
+    var leftEmpty: () -> Void = {}
 
     @ObservedObject private var voice = DictationEngine.shared
     @State private var width: CGFloat = 0
     @State private var picking = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var shooting = false
+    /// The camera was asked for and iOS has not answered: the prompt takes
+    /// the keyboard, and the field is still wanted.
+    @State private var askingCamera = false
     @State private var cameraNote = ""
     @State private var holding = false
     @State private var cancelling = false
@@ -78,6 +83,16 @@ struct MessageField: View {
     static let roundSide: CGFloat = 46
     /// Both buttons at the largest text sizes.
     static let largeSide: CGFloat = 52
+    /// A drawing inside a round target, as large as that target allows: it
+    /// grows with the target, so none reaches past it onto its neighbour.
+    private func glyph(_ symbol: String, in side: CGFloat) -> some View {
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.semibold)
+            .frame(width: side * 0.4, height: side * 0.4)
+            .accessibilityHidden(true)
+    }
     static let shellInset: CGFloat = 9
     static let shellOuter: CGFloat = 6
     /// How far down the pull reaches: the padding above the shell's contents.
@@ -170,7 +185,15 @@ struct MessageField: View {
             if voice.isListening(Self.dictationField) { voice.stop(.system) }
         }
         .onChange(of: draft.text) { _, _ in if voice.noteField == Self.dictationField { voice.clearNote() } }
-        .onChange(of: focused) { _, isFocused in if !isFocused { full = false } }
+        .onChange(of: focused) { _, isFocused in
+            guard !isFocused else { return }
+            full = false
+            // A picker or the microphone still has this field to come back to.
+            if !picking, !shooting, !askingCamera, !drafts.draft(key).holdsAnything,
+               !voice.isListening(Self.dictationField) {
+                leftEmpty()
+            }
+        }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
@@ -238,12 +261,13 @@ struct MessageField: View {
     private var words: some View {
         CyberTextField(text: text, placeholder: placeholder, focused: $focused,
                        busy: false, sentAt: nil, font: font,
-                       textColor: UIColor(Theme.text),
-                       placeholderColor: UIColor(Theme.dim),
+                       textColor: Look.text.uiColor,
+                       placeholderColor: Look.muted.uiColor,
                        fill: .clear, maxLines: shownLines,
                        accessibilityLabel: "Message for \(name)",
                        plain: true, fillHeight: full)
-            .hidesKeyboard(when: focused)
+            // No hide button in here: nothing shares a row with the words,
+            // and the strip's chevron puts the keyboard away.
             // 14 outside the shell, 9 inside it and 1 here: 24 from the edge.
             .padding(.horizontal, 1)
             .padding(.vertical, 12)
@@ -275,36 +299,33 @@ struct MessageField: View {
     // MARK: the round button
 
     private var trailing: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             let count = MessageFieldRules.count(length: length, lines: allLines, shown: shownLines)
             if under {
                 if !count.isEmpty {
                     Text(count)
                         .lookFont(.fine)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(length >= CommRules.maxChars ? Look.warning : Look.muted)
                         .accessibilityLabel("\(length) of \(CommRules.maxChars) characters")
                 }
-                if full || allLines > shownLines {
-                    DecryptButton(action: { full ? (full = false) : grow() }) {
-                        Image(systemName: full ? "arrow.down.right.and.arrow.up.left"
-                                               : "arrow.up.left.and.arrow.down.right")
-                            .accessibilityHidden(true)
-                            .foregroundStyle(Look.muted)
-                            .frame(width: Look.Size.target, height: Look.Size.target)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(full ? "Smaller field" : "Full height")
+                DecryptButton(action: { full ? (full = false) : grow() }) {
+                    glyph(full ? "arrow.down.right.and.arrow.up.left"
+                               : "arrow.up.left.and.arrow.down.right",
+                          in: Look.Size.target)
+                        .foregroundStyle(Look.muted)
+                        .frame(width: Look.Size.target, height: Look.Size.target)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(full ? "Smaller field" : "Full height")
             }
             round
         }
     }
 
     private func face(_ symbol: String, lit: Bool) -> some View {
-        Image(systemName: symbol)
-            .accessibilityHidden(true)
-            .lookFont(.strong)
+        glyph(symbol, in: roundWidth)
             .foregroundStyle(lit ? Look.accentInk : Look.muted)
             .frame(width: roundWidth, height: roundWidth)
             .background(Circle().fill(lit ? Look.accent : Look.raised))
@@ -435,9 +456,7 @@ struct MessageField: View {
                 menuRow(row)
             }
         } label: {
-            Image(systemName: "plus")
-                .accessibilityHidden(true)
-                .lookFont(.strong)
+            glyph("plus", in: plusWidth)
                 .foregroundStyle(Look.text)
                 .frame(width: plusWidth, height: plusWidth)
                 .background(Circle().fill(Look.raised))
@@ -593,7 +612,9 @@ struct MessageField: View {
     }
 
     private func openCamera() {
+        askingCamera = true
         Task { @MainActor in
+            defer { askingCamera = false }
             if await CameraAsk.shared.allowed() {
                 shooting = true
             } else {

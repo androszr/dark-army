@@ -12,8 +12,8 @@ import Foundation
 /// default, dropped on un-pair and after seven days.
 @MainActor
 final class ChatDrafts: ObservableObject {
-    static let chiefKey = "chief"
-    static func leadKey(_ tab: String) -> String { "lead:\(tab)" }
+    nonisolated static let chiefKey = "chief"
+    nonisolated static func leadKey(_ tab: String) -> String { "lead:\(tab)" }
 
     /// A terminal opened with + becomes the showing page once the Mac lists
     /// it, never before; until then the kept one stands.
@@ -193,6 +193,9 @@ final class ChatDrafts: ObservableObject {
     /// *Not sent*.
     func sent(_ key: String, text: String, paths: [String]) {
         guard var draft = drafts[key] else { return }
+        // Written at once: a kill inside the pause would bring back words
+        // already queued, and they could be sent twice.
+        defer { flushNow() }
         draft.text = Self.remaining(now: draft.text, sent: text)
         draft.pictures.removeAll { $0.arrived && paths.contains($0.path) }
         draft.reason = ""

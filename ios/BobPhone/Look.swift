@@ -69,6 +69,42 @@ struct LookColor: ShapeStyle {
     }
 }
 
+extension LookColor {
+    /// The same colour as a `UIColor` that follows the light or dark, and the
+    /// contrast, it is drawn in, for a part that takes no `ShapeStyle`.
+    var uiColor: UIColor {
+        UIColor { traits in
+            UIColor(color(traits.userInterfaceStyle == .light ? .light : .dark,
+                          moreContrast: traits.accessibilityContrast == .high))
+        }
+    }
+
+    var adaptive: Color { Color(uiColor: uiColor) }
+}
+
+/// The look's colours as plain `Color`s, by the names the chat's parts were
+/// drawn with: the Chief Agent's and the leads' screens follow the phone's
+/// light or dark. `Theme` is the old dark set and never turns light.
+enum ChatInk {
+    static let bg = Look.canvas.adaptive
+    static let text = Look.text.adaptive
+    static let dim = Look.muted.adaptive
+    static let faint = Look.subtle.adaptive
+    static let subtle = Look.subtle.adaptive
+    static let accent = Look.accent.adaptive
+    static let accentInk = Look.accentInk.adaptive
+    static let phosphor = accent
+    static let phosphorBright = text
+    static let hair = Look.line.adaptive
+    static let line = hair
+    static let control = Look.subtle.adaptive
+    static let raised = Look.raised.adaptive
+    static let surface = Look.card.adaptive
+    static let well = Look.raised.adaptive
+    static let attention = Look.warning.adaptive
+    static let needsYou = Look.needsYou.adaptive
+}
+
 /// The six type roles. No ceiling; identifiers and code keep `Theme.mono`.
 enum LookType: CaseIterable {
     case headline, lead, strong, body, detail, fine

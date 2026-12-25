@@ -194,7 +194,7 @@ struct LookRoundButton: View {
 /// bar's own. Under the top bar it is opaque to the bar's bottom edge and
 /// fades outside it; under the bottom bar it is a soft fade, for the glass to
 /// lie over.
-private struct LookFade: View {
+struct LookFade: View {
     let fromTop: Bool
     @Environment(\.self) private var environment
 
@@ -255,13 +255,48 @@ struct LookTopBar: View {
 
     var body: some View {
         LookGlassGroup(spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    leadButton
-                    if let face { faceHeading(face) } else { heading }
-                    Spacer(minLength: 0)
-                    if !stacked, let pill { LookPillView(pill: pill) }
-                    ForEach(buttons) { button in
+            if face == nil || stacked {
+                rows(pillUnder: stacked)
+            } else {
+                // A face's name never breaks inside a word: where name, state
+                // and label do not fit one row, the label goes under.
+                ViewThatFits(in: .horizontal) {
+                    rows(pillUnder: false, oneLine: true)
+                    rows(pillUnder: true)
+                }
+            }
+        }
+        .padding(.horizontal, Look.Size.edge)
+        .padding(.vertical, Self.verticalPadding)
+    }
+
+    /// A face's row puts its own gaps in; the plain bar's stack does.
+    private var gap: CGFloat { face == nil ? 0 : 6 }
+
+    private func rows(pillUnder: Bool, oneLine: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // A face's row spaces itself: the empty spacer would add the
+            // row's gap a second time, and padding the spacer instead would
+            // cost it its place behind the name.
+            HStack(spacing: face == nil ? 10 : 0) {
+                leadButton
+                    .padding(.trailing, gap)
+                if let face {
+                    faceHeading(face)
+                        .fixedSize(horizontal: oneLine, vertical: false)
+                } else {
+                    heading
+                }
+                Spacer(minLength: 0)
+                if !pillUnder, let pill {
+                    // Whole on the one row: a squeezed label wraps into a
+                    // tall column instead.
+                    LookPillView(pill: pill)
+                        .fixedSize(horizontal: oneLine, vertical: false)
+                        .padding(.leading, gap)
+                }
+                ForEach(buttons) { button in
+                    Group {
                         if let words = button.words {
                             wordsButton(words, button)
                         } else if button.menu.isEmpty {
@@ -271,13 +306,12 @@ struct LookTopBar: View {
                             menuButton(button)
                         }
                     }
-                    if !menu.isEmpty { LookMoreMenu(more: menu, round: true) }
+                    .padding(.leading, gap)
                 }
-                if stacked, let pill { LookPillView(pill: pill) }
+                if !menu.isEmpty { LookMoreMenu(more: menu, round: true).padding(.leading, gap) }
             }
+            if pillUnder, let pill { LookPillView(pill: pill) }
         }
-        .padding(.horizontal, Look.Size.edge)
-        .padding(.vertical, Self.verticalPadding)
     }
 
     /// The same round face, opening a menu.

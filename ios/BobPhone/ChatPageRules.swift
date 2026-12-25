@@ -5,6 +5,24 @@ import Foundation
 /// when a report offers Merge. Foundation only, so the host suite runs it
 /// under `swiftc` (`host/tests/test_phone_message_field.py`).
 enum ChatPageRules {
+    /// Whether a typed message's record is drawn on this page: the session
+    /// it went to, or, for unsent words, the page that session served (the
+    /// Chief restarts and a lead's tab closes under them). A closed lead
+    /// tab's words go to the main lead's page.
+    static func showsMessage(sentTo: String, session: String, holdsWords: Bool,
+                             home: String?, page: String, pages: [String]) -> Bool {
+        if !session.isEmpty, sentTo == session { return true }
+        guard holdsWords, let home else { return false }
+        if pages.contains(home) { return home == page }
+        return home != ChatDrafts.chiefKey && page == ChatDrafts.leadKey("")
+    }
+
+    /// A chat's state line while the Mac is silent: "Last heard 12 min ago".
+    /// `age` is `PillRule.ageWords`, the pages' own wording of the same time.
+    static func lastHeard(_ age: String) -> String {
+        age.hasPrefix("As of ") ? "Last heard " + age.dropFirst("As of ".count) : age
+    }
+
     /// The bar's second line. `silent` is the Mac's silence in words, `""`
     /// while it answers; `working` is how long he has worked, nil where
     /// nothing says.

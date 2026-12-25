@@ -135,7 +135,8 @@ def test_the_phone_end_asks_one_question_before_it_ends():
     ask = comm.split("private func askEnd() {", 1)[1].split("\n    }\n", 1)[0]
     assert ask.index("arm.arm(.missionEnd)") < ask.index("endAsk = LookAsk(")
     assert "title: CommRules.endQuestion" in ask
-    assert 'keep: "Cancel"' in ask and "perform: { end() }" in ask
+    # Armed again at the press: the sheet may outlast the arm's 30 seconds.
+    assert 'keep: "Cancel"' in ask and "perform: { arm.arm(.missionEnd); end() }" in ask
     assert ".lookAsk($endAsk)" in comm
     end = comm.split("private func end() {", 1)[1].split("\n    }\n", 1)[0]
     assert "guard arm.confirm(.missionEnd) else { return }" in end

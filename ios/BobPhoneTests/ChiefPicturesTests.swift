@@ -41,6 +41,8 @@ final class ChiefPicturesTests: XCTestCase {
         var parts = false
         var sending = false
         var scrolledUp = false
+        /// Two messages on their way out: one going, one refused.
+        var outgoing = false
     }
 
     private static let long = String(
@@ -74,13 +76,14 @@ final class ChiefPicturesTests: XCTestCase {
         Scene(name: "ask-question", talk: ["reply"], ask: "question"),
         Scene(name: "ask-permission", talk: ["reply"], ask: "permission"),
         Scene(name: "card-question", talk: ["question"], items: 1),
-        Scene(name: "card-briefing", talk: ["briefing"]),
+        Scene(name: "card-briefing", talk: ["briefing"], items: 1),
         Scene(name: "card-report", talk: ["report"]),
         Scene(name: "folded-lines", talk: ["folded", "reply"]),
         Scene(name: "reply", talk: ["sent", "reply"]),
-        Scene(name: "sent-message", talk: ["sent"]),
+        Scene(name: "sent-message", talk: ["sent"], outgoing: true),
         Scene(name: "working", talk: ["sent"], working: true),
-        Scene(name: "what-he-is-doing", screen: .working, talk: ["sent"], working: true),
+        Scene(name: "what-he-is-doing", screen: .working, talk: ["sent", "steps"],
+              working: true),
         Scene(name: "history", talk: ["many"]),
         Scene(name: "loading", loading: true),
         Scene(name: "failed", failed: true),
@@ -109,13 +112,8 @@ final class ChiefPicturesTests: XCTestCase {
         for light in [false, true] {
             for scene in scenes {
                 let file = "\(scene.name)--\(light ? "light" : "dark")--\(variant).png"
-                if scene.full {
-                    try renderFull(scene, light: light,
-                                   to: out.appendingPathComponent(file))
-                } else {
-                    try render(scene, light: light, solid: variant == "solid",
-                               to: out.appendingPathComponent(file))
-                }
+                try render(scene, light: light, solid: variant == "solid",
+                           to: out.appendingPathComponent(file))
             }
         }
     }
@@ -159,6 +157,15 @@ final class ChiefPicturesTests: XCTestCase {
                 out["questions"] = [["id": "ask-1", "text": "Keep the old trail search?",
                                      "options": ["Keep it (Recommended)", "Remove it"]]]
             }
+            if scene.screen == .working {
+                out["subagents"] = 2
+                out["subagent_rows"] = [
+                    ["agent_id": "h1", "subagent_type": "verifier",
+                     "description": "Check the empty result", "activity": "Running the tests"],
+                    ["agent_id": "h2", "subagent_type": "auditor",
+                     "description": "Read the map pin change", "activity": "Reading 3 files"],
+                ]
+            }
             return out
         }
         if scene.chiefAlive { rows.append(row(chief, "Chief")) }
@@ -180,7 +187,15 @@ final class ChiefPicturesTests: XCTestCase {
                          "sleeping": scene.ask.isEmpty && !scene.working ? rows : []]
         if scene.ask == "permission" {
             raw["permissions"] = [["request_id": "r1", "session_id": chief,
-                                   "tool_name": "Bash", "detail": "swift build"]]
+                                   "tool_name": "Bash", "description": "swift build"]]
+        }
+        if scene.talk.contains("report") {
+            // The one card the report names, offered for Review & merge.
+            raw["board"] = ["enabled": true, "merge_writable": true,
+                            "cards": [["id": "c1", "title": "Trail search",
+                                       "column_name": "done",
+                                       "worktree_branch": "card/c1-trail-search",
+                                       "review_merge_offered": true]]]
         }
         return try decode(Snapshot.self, raw)
     }
@@ -198,20 +213,37 @@ final class ChiefPicturesTests: XCTestCase {
             case "sent": add("user", "What is left on the trail search?")
             case "reply": add("agent", "Two things are left: the empty result and the map pin. Cipher has both.")
             case "question":
-                add("agent", "Vex asks which search to keep.",
-                    shape: ["kind": "question", "who": "Vex",
+                // The asker and words of the queue's first item, so the card
+                // is that question and carries its buttons.
+                add("agent", "Cipher asks which search to keep.",
+                    shape: ["kind": "question", "who": "Cipher",
                             "question": "Which trail search should inkwell keep?",
-                            "options": [["label": "The new one", "detail": "Faster"]]])
+                            "options": [["label": "The new one", "detail": "Faster"],
+                                        ["label": "The old one", "detail": "Known"]]])
             case "briefing":
-                add("user", "Morning briefing",
-                    shape: ["kind": "briefing", "rows": [], "more": 2])
+                add("user", "BRIEFING from Dark Army: two changes.",
+                    shape: ["kind": "briefing", "more": 2,
+                            "rows": [["mark": "\u{2753}", "needs": true, "who": "Cipher",
+                                      "text": "Cipher asks which search to keep.",
+                                      "ask": "Which trail search should inkwell keep?"],
+                                     ["mark": "\u{2705}", "who": "Cipher",
+                                      "text": "The map pin is fixed."]]])
             case "report":
                 add("agent", "The trail search is merged.",
                     shape: ["kind": "report", "verdicts": ["SHIP"],
                             "cards": [["id": "c1", "title": "Trail search"]],
                             "checks": ["Tests pass"]])
             case "folded":
-                add("user", "Dark Army woke you: two cards finished.")
+                add("user", "Goal thread: two cards finished on inkwell.")
+            case "steps":
+                for (tool, brief) in [("Read", "the trail search"), ("Grep", "empty result"),
+                                      ("Bash", "run the search tests")] {
+                    var turn = ConversationTurn(seq: out.count, kind: "tool",
+                                                ts: now - 30, text: "")
+                    turn.tool = tool
+                    turn.brief = brief
+                    out.append(turn)
+                }
             default:
                 for n in 0..<20 {
                     add(n % 2 == 0 ? "user" : "agent", "M\(n). The trail search is read again here.")
@@ -247,6 +279,18 @@ final class ChiefPicturesTests: XCTestCase {
         if !scene.reason.isEmpty {
             client.chatDrafts.restore(text: "", paths: [], reason: scene.reason, to: key)
         }
+        if scene.outgoing {
+            for (text, refused) in [("Check the map pin too", true),
+                                    ("And the empty result", false)] {
+                let id = client.receipts.open(
+                    action: PhoneActions.terminalInput, scope: session,
+                    fields: ["session_id": session, "text": text],
+                    effect: .rowGone(sessionId: "sample"), pairingToken: "sample").id
+                if refused {
+                    client.receipts.refuse(id, detail: "The agent\u{2019}s terminal is closed.")
+                }
+            }
+        }
         if scene.sending {
             _ = client.receipts.open(action: PhoneActions.chiefQueueAnswer,
                                      scope: ReceiptLedger.queueScope("q0"),
@@ -279,18 +323,18 @@ final class ChiefPicturesTests: XCTestCase {
             })
         case .working:
             return AnyView(WorkingSheet(client: client, session: chief, openHelper: { _ in })
-                .background(Theme.bg))
+                .background(Look.canvas))
         case .talk:
             return AnyView(VStack {
                 Spacer()
                 TalkPanel(words: "Check the trail search before Friday", held: true,
                           cancelling: false, send: {}, cancel: {})
-            }.background(Theme.bg))
+            }.background(Look.canvas))
         case .micOff:
             return AnyView(VStack {
                 Spacer()
                 MicNotice(kind: .consent, sentence: MicNotice.consentLine, close: {})
-            }.background(Theme.bg))
+            }.background(Look.canvas))
         case .picker:
             let leads = [
                 LeadPicker.Lead(id: "", name: "Mira", slug: "mira", waiting: false,
@@ -301,7 +345,7 @@ final class ChiefPicturesTests: XCTestCase {
                                 line: "Resting"),
             ]
             return AnyView(LeadPicker(leads: leads, shown: "", choose: { _ in }, open: {})
-                .background(Theme.bg))
+                .background(Look.canvas))
         }
     }
 
@@ -316,7 +360,10 @@ final class ChiefPicturesTests: XCTestCase {
         let connected = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: connected)
-        window.frame = CGRect(x: 0, y: 0, width: scene.width, height: 852)
+        // The phone's own height: a shorter window puts the keyboard's block
+        // over the field's buttons.
+        window.frame = CGRect(x: 0, y: 0, width: scene.width,
+                              height: connected.screen.bounds.height)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = light ? .light : .dark
         window.rootViewController = UIHostingController(rootView: AnyView(content))
@@ -345,6 +392,10 @@ final class ChiefPicturesTests: XCTestCase {
             field.becomeFirstResponder()
             wait(0.8)
         }
+        if scene.full {
+            ChatChrome.shared.standIn = "full"
+            wait(0.8)
+        }
         wait(0.8)
         let format = UIGraphicsImageRendererFormat()
         format.scale = window.screen.scale
@@ -355,27 +406,6 @@ final class ChiefPicturesTests: XCTestCase {
             UIColor.systemGray3.setFill()
             context.fill(CGRect(x: 0, y: window.bounds.height - Self.keyboard,
                                 width: window.bounds.width, height: Self.keyboard))
-        }
-        try XCTUnwrap(image.pngData()).write(to: url)
-    }
-
-    /// Full height is the field's own state: drawn from the field itself.
-    private func renderFull(_ scene: Scene, light: Bool, to url: URL) throws {
-        let harness = try MessageFieldHarness(width: scene.width, height: 852)
-        defer { harness.close() }
-        harness.window.overrideUserInterfaceStyle = light ? .light : .dark
-        harness.drafts.setText(scene.draft, for: ChatDrafts.chiefKey)
-        harness.box.room = 420
-        harness.box.focused = true
-        harness.settle(0.6)
-        harness.box.full = true
-        harness.settle(1.0)
-        let window = harness.window
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = window.screen.scale
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         try XCTUnwrap(image.pngData()).write(to: url)
     }

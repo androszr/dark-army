@@ -161,6 +161,93 @@ final class ChatOutgoingTests: XCTestCase {
         XCTAssertEqual(words(relaunched.receipts, id), "keep me", "a relaunch")
     }
 
+    /// The sender's refusal (`surfaced: false`) closes the record `.stuck`.
+    func testAQueuedMessageTheMacRefusedStaysInTheChatAfterTheSessionChanges() throws {
+        let client = stand()
+        defer { finish(client) }
+        XCTAssertTrue(send("keep me", client).ok)
+        let id = try XCTUnwrap(client.receipts.receipts.first?.id)
+        client.receipts.refuse(id, detail: "a question is open")
+        let refused = try XCTUnwrap(client.receipts.receipts.first)
+        XCTAssertEqual(refused.state, .stuck)
+        XCTAssertTrue(refused.holdsUnsentWords)
+        XCTAssertTrue(ChatPageRules.showsMessage(
+            sentTo: "s", session: "new", holdsWords: refused.holdsUnsentWords,
+            home: ChatDrafts.chiefKey, page: ChatDrafts.chiefKey,
+            pages: [ChatDrafts.chiefKey]))
+        // Never sent again by itself, so Try again to the new session is the
+        // only send of these words.
+        XCTAssertNil(ReceiptLedger.nextSendable(
+            in: client.receipts.receipts, pairingToken: refused.pairingToken,
+            now: Date().timeIntervalSince1970 + 3600))
+
+        // One the phone gave up on is still the only copy of the words.
+        client.receipts.gaveUp(id)
+        XCTAssertEqual(client.receipts.receipts.first?.holdsUnsentWords, true)
+
+        // One the Mac accepted reached it, whatever never showed afterwards.
+        var accepted = refused
+        accepted.acceptedAt = 1
+        XCTAssertFalse(accepted.holdsUnsentWords)
+    }
+
+    /// Words that reached the Chief with the reply lost, then he restarted.
+    func testADeliveredMessageFromTheEarlierSessionIsNotOfferedAgain() {
+        var r = record("a", "stuck", "keep me", error: ReceiptLedger.tooOldLine)
+        r.attempts = 1
+        r.earlierSession = "old"
+        r.mayHaveArrived = true
+        let heard = ["old": [said(1, "keep me", 1002)]]
+        func drawn(_ elsewhere: [String: [CommChat.Turn]]) -> [O.Bubble] {
+            O.bubbles(records: [r], turns: [], elsewhere: elsewhere, macSilent: false, now: 9000)
+        }
+        XCTAssertEqual(drawn(heard), [])
+        // The old turns are gone, or do not show it: never a plain Not sent.
+        XCTAssertEqual(drawn([:]).map(\.shape), [.mayHaveArrived])
+        XCTAssertEqual(drawn(["old": [said(1, "other", 1002)]]).map(\.shape), [.mayHaveArrived])
+        // A RETRY moves the record's time; the first send's time still counts.
+        r.createdAt = 8000
+        r.since = 1000
+        XCTAssertEqual(drawn(heard), [])
+        // Refused on its only send: it never arrived, whatever reads alike.
+        r.mayHaveArrived = false
+        r.lastError = "no terminal"
+        XCTAssertEqual(drawn(heard).map(\.shape), [.notSent(reason: "no terminal")])
+    }
+
+    func testWhichRecordsMayHaveArrived() {
+        let ledger = ReceiptLedger()
+        ledger.receipts.forEach { ledger.remove($0.id) }
+        defer { ledger.receipts.forEach { ledger.remove($0.id) } }
+        let id = ledger.open(action: PhoneActions.terminalInput, scope: "s",
+                             fields: ["session_id": "s", "text": "x"],
+                             effect: .none, pairingToken: "p").id
+        ledger.refuse(id, detail: "no terminal")
+        XCTAssertEqual(ledger.receipts.first?.mayHaveArrived, false, "refused on its only send")
+        ledger.noteAttempt(id)
+        XCTAssertEqual(ledger.receipts.first?.mayHaveArrived, true, "a resend was refused")
+        // A RETRY starts the count again and keeps what it knew.
+        ledger.retry(id, now: 4_000_000_000)
+        let again = ledger.receipts[0]
+        XCTAssertEqual(again.attempts, 0)
+        XCTAssertTrue(again.mayHaveArrived)
+        XCTAssertGreaterThan(again.lostSince, 0)
+        XCTAssertLessThan(again.lostSince, 4_000_000_000)
+    }
+
+    func testTryAgainTwiceForAChangedSessionSendsOneCopy() async throws {
+        let client = stand()
+        defer { finish(client) }
+        XCTAssertTrue(send("once", client).ok)
+        let id = try XCTUnwrap(client.receipts.receipts.first?.id)
+        client.receipts.refuse(id, detail: "that session is gone")
+        let fields = ["session_id": "new", "text": "once"]
+        async let first = client.resendElsewhere(id, fields: fields, to: "new")
+        async let second = client.resendElsewhere(id, fields: fields, to: "new")
+        _ = await (first, second)
+        XCTAssertEqual(client.receipts.receipts.map { $0.fields["session_id"] }, ["new"])
+    }
+
     func testASilentDoorThatThenAnswersGetsTheMessageExactlyOnce() async throws {
         let client = stand()
         defer { finish(client) }

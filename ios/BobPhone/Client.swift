@@ -1681,6 +1681,23 @@ final class PhoneClient: ObservableObject {
         return PhoneActionResult(ok: true, detail: "")
     }
 
+    /// Try again on words sent to a session the page no longer talks to: one
+    /// copy to the new one, however often it is pressed. `enqueue` looks for
+    /// a duplicate before Face ID only, so the old record is held here.
+    func resendElsewhere(_ id: String, fields: [String: String],
+                         to session: String) async -> PhoneActionResult {
+        guard !resending.contains(id), receipts.receipts.contains(where: { $0.id == id })
+        else { return PhoneActionResult(ok: true, detail: "") }
+        resending.insert(id)
+        defer { resending.remove(id) }
+        let result = await enqueue(action: PhoneActions.terminalInput,
+                                   fields: fields, scope: session)
+        // The old record goes only once the new one is written down.
+        if result.ok { discardPress(id) }
+        return result
+    }
+    private var resending: Set<String> = []
+
     /// Same subject, same verb, **same payload**: a double-tap. A different
     /// press on the same subject queues behind the first.
     private func refusedAsTwice(action: String, scope: String,

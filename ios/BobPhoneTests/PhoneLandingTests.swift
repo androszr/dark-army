@@ -37,7 +37,10 @@ final class PhoneLandingTests: XCTestCase {
         for section in MenuSection.allCases {
             let spot = link(section.rawValue)
             XCTAssertNotNil(spot, section.rawValue)
-            if section != .fleet && section != .usage {
+            if section == .comm {
+                // The leads left the Menu for Agents.
+                XCTAssertEqual(spot, Spot(tab: "fleet", leads: true))
+            } else if section != .fleet && section != .usage {
                 XCTAssertEqual(spot, Spot(tab: nil, menu: true, section: section.rawValue))
             }
         }

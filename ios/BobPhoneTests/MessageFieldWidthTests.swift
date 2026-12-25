@@ -62,6 +62,17 @@ final class MessageFieldWidthTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(MessageField.roundSide, 44)
     }
 
+    func testAtTheLargestSizeThePlaceholderIsNotCut() throws {
+        let field = try MessageFieldHarness(width: 393, size: .accessibilityExtraExtraExtraLarge)
+        defer { field.close() }
+        field.settle(1.0)
+        let view = try XCTUnwrap(field.textView?.superview as? CyberFieldView)
+        let wanted = view.placeholder.sizeThatFits(
+            CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude)).height
+        XCTAssertGreaterThanOrEqual(view.bounds.height + 1,
+                                    min(wanted, 4 * view.placeholder.font.lineHeight))
+    }
+
     /// The pull's strip is padding only, so no button under it loses height.
     func testThePullEdgeStaysInThePaddingAboveTheButtons() {
         XCTAssertLessThanOrEqual(MessageField.pullEdge,

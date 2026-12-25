@@ -190,13 +190,22 @@ struct CommView: View {
 
     /// One page's messages the journal has not recorded yet: one receipt
     /// record, one bubble (`ChatOutgoing`).
-    private func outgoing(for session: String) -> [ChatOutgoing.Bubble] {
-        guard !session.isEmpty else { return [] }
+    private func outgoing(for id: String) -> [ChatOutgoing.Bubble] {
+        let session = pageSession(id)
+        let page = pageKey(id)
+        let pages = chief ? [ChatDrafts.chiefKey]
+            : MissionPages.ids(extra: extraIds).map { ChatDrafts.leadKey($0) }
+        let homes = Self.pageHomes
         let records = client.receipts.receipts
             // His question answered in the person's own words is kept the
             // same way until the Mac took it.
             .filter { receipt in
-                guard receipt.fields["session_id"] == session else { return false }
+                guard let sentTo = receipt.fields["session_id"],
+                      ChatPageRules.showsMessage(
+                        sentTo: sentTo, session: session,
+                        holdsWords: receipt.holdsUnsentWords, home: homes[sentTo],
+                        page: page, pages: pages)
+                else { return false }
                 if receipt.action == PhoneActions.terminalInput {
                     return receipt.fields["text"] != nil
                 }
@@ -205,7 +214,8 @@ struct CommView: View {
                     && receipt.state != .accepted && receipt.state != .done
             }
             .map { receipt in
-                ChatOutgoing.Record(
+                let sentTo = receipt.fields["session_id"] ?? ""
+                return ChatOutgoing.Record(
                     id: receipt.id,
                     text: receipt.fields["text"] ?? receipt.fields["other_text"] ?? "",
                     paths: (receipt.fields["attachments"] ?? "")
@@ -214,15 +224,56 @@ struct CommView: View {
                     createdAt: receipt.createdAt, attempts: receipt.attempts,
                     replyLost: receipt.attempts > 0
                         && (receipt.lastError == ReceiptLedger.gaveUpLine
-                            || receipt.lastError == ReceiptLedger.tooOldLine))
+                            || receipt.lastError == ReceiptLedger.tooOldLine),
+                    earlierSession: sentTo == session ? "" : sentTo,
+                    mayHaveArrived: receipt.mayHaveArrived,
+                    since: receipt.lostSince > 0 ? receipt.lostSince : nil)
             }
         guard !records.isEmpty else { return [] }
-        let turns = client.conversationCache.turns(session).map {
-            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+        func said(_ sid: String) -> [CommChat.Turn] {
+            client.conversationCache.turns(sid).map {
+                CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+            }
         }
-        return ChatOutgoing.bubbles(records: records, turns: turns,
+        let elsewhere = Dictionary(uniqueKeysWithValues:
+            Set(records.map(\.earlierSession)).subtracting([""]).map { ($0, said($0)) })
+        return ChatOutgoing.bubbles(records: records, turns: said(session), elsewhere: elsewhere,
                                     macSilent: client.macIsSilent,
                                     now: Date().timeIntervalSince1970)
+    }
+
+    private func pageKey(_ id: String) -> String {
+        chief ? ChatDrafts.chiefKey : ChatDrafts.leadKey(id)
+    }
+
+    /// Which page each session has served, kept across a relaunch so words
+    /// the Mac refused are still in that page's chat.
+    private static let pageHomesKey = "chat_page_homes"
+    private static var pageHomes: [String: String] {
+        UserDefaults.standard.dictionary(forKey: pageHomesKey) as? [String: String] ?? [:]
+    }
+
+    private var servedPages: [String] {
+        pageIds.compactMap { id in
+            let session = pageSession(id)
+            return session.isEmpty ? nil : "\(session)\n\(pageKey(id))"
+        }
+    }
+
+    private func notePages(_ served: [String]) {
+        var homes = Self.pageHomes
+        // Only the sessions still holding words are worth keeping.
+        if homes.count > 100 {
+            let held = Set(client.receipts.receipts.compactMap { $0.fields["session_id"] })
+            homes = homes.filter { held.contains($0.key) }
+        }
+        for pair in served {
+            let parts = pair.components(separatedBy: "\n")
+            homes[parts[0]] = parts[1]
+        }
+        if homes != Self.pageHomes {
+            UserDefaults.standard.set(homes, forKey: Self.pageHomesKey)
+        }
     }
 
     /// Why a message did not go, as the event's closed word.
@@ -237,7 +288,26 @@ struct CommView: View {
     /// Try again on a bubble that did not go.
     private func retryMessage(_ id: String) {
         PhoneAnalytics.shared.messageRescued(action: "retry", reason: rescueReason(id))
-        Task { await client.retryReceipt(id) }
+        let session = activeSessionId
+        // Sent to a session that has since gone from this page: the same
+        // words go to the one the page talks to now.
+        guard let receipt = client.receipts.receipts.first(where: { $0.id == id }),
+              receipt.holdsUnsentWords, receipt.fields["session_id"] != session else {
+            Task { await client.retryReceipt(id) }
+            return
+        }
+        guard !session.isEmpty, CommRules.canAsk(status: status) else {
+            say("Open this chat again first", for: terminalTab)
+            return
+        }
+        var fields = ["session_id": session,
+                      "text": receipt.fields["text"] ?? receipt.fields["other_text"] ?? ""]
+        if let paths = receipt.fields["attachments"] { fields["attachments"] = paths }
+        let page = terminalTab
+        Task { @MainActor in
+            let result = await client.resendElsewhere(id, fields: fields, to: session)
+            if !result.ok { say(result.detail, for: page) }
+        }
     }
 
     /// Edit on a bubble that did not go: its words and pictures come back
@@ -249,13 +319,23 @@ struct CommView: View {
         PhoneAnalytics.shared.messageRescued(action: "edit", reason: rescueReason(id))
         drafts.restore(text: receipt.fields["text"] ?? receipt.fields["other_text"] ?? "",
                        paths: paths,
-                       reason: ChatOutgoing.returnedReason(receipt.lastError, pictures: paths.count),
+                       reason: ChatOutgoing.returnedReason(
+                           receipt.lastError, pictures: paths.count,
+                           mayHaveArrived: receipt.fields["session_id"] != activeSessionId
+                               && receipt.mayHaveArrived),
                        to: draftKey)
+        // On disk before the record goes, or a crash between loses the words.
+        drafts.flushNow()
         client.discardPress(id)
         composerFocused = true
     }
 
     var body: some View {
+        pageBody
+            .onChange(of: servedPages, initial: true) { _, served in notePages(served) }
+    }
+
+    private var pageBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The Chief Agent's bar is the tab root's (`PhoneTopBar`); a
             // lead's page draws its own.
@@ -267,6 +347,7 @@ struct CommView: View {
                 tabStrip(tabs)
             }
             if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
+                // The helper's own pane is the old dark one, whole.
                 HelperConversationPane(
                     client: client,
                     session: activeSessionId,
@@ -274,6 +355,7 @@ struct CommView: View {
                     label: CommHelperTabs.label(helperLabel, id: helper),
                     row: selectedHelper,
                     selected: selected)
+                    .environment(\.colorScheme, .dark)
                     .id(helper)
             } else {
                 // One page per terminal, tagged by tab id so a tab closing in
@@ -301,7 +383,7 @@ struct CommView: View {
                 }
             }
         }
-        .background(Theme.bg)
+        .background(ChatInk.bg)
         .background(GeometryReader { proxy in
             Color.clear
                 .onAppear { area = proxy.size.height }
@@ -429,6 +511,7 @@ struct CommView: View {
             // for not listening, said on arrival, stays.
             if !(chief && old.isEmpty) {
                 note = ""
+                dismissedAsk = ""
             }
             if !pendingTab.isEmpty, pendingTab != new { pendingTab = "" }
             // Dictation writes into the field's words from a base frozen when
@@ -484,9 +567,9 @@ struct CommView: View {
                                 Text(tab.id.isEmpty ? mainTabName
                                      : tab.live ? tab.label : "\(tab.label) · done")
                                     .font(Theme.Text.meta.mono(on ? .semibold : .regular))
-                                    .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                                    .foregroundStyle(on ? ChatInk.phosphorBright : ChatInk.dim)
                                 Rectangle()
-                                    .fill(on ? Theme.phosphorBright : Color.clear)
+                                    .fill(on ? ChatInk.phosphorBright : Color.clear)
                                     .frame(height: 2)
                             }
                             .padding(.horizontal, 8)
@@ -501,7 +584,7 @@ struct CommView: View {
                 }
                 .padding(.horizontal, 10)
             }
-            Rectangle().fill(Theme.hair).frame(height: 1)
+            Rectangle().fill(ChatInk.hair).frame(height: 1)
         }
     }
 
@@ -569,7 +652,9 @@ struct CommView: View {
     /// field has the caret it folds into the strip.
     @ViewBuilder
     private var leadBar: some View {
-        let open = mission.available && (mission.alive || !mission.tabs.isEmpty)
+        // The Chief Agent's own tab is not a lead: with no main and no other
+        // tab there is nobody to name.
+        let open = mission.available && (mission.alive || !extraIds.isEmpty)
         let slug = leadSlug(terminalTab)
         let face = LookTopFace(slug: slug,
                                state: waits(activeSessionId) ? .needsYou
@@ -673,7 +758,8 @@ struct CommView: View {
         arm.arm(.missionEnd)
         endAsk = LookAsk(id: "mission.end", title: CommRules.endQuestion,
                          detail: "", act: CommRules.endVerb, keep: "Cancel",
-                         perform: { end() })
+                         // The sheet may stand longer than the arm lasts.
+                         perform: { arm.arm(.missionEnd); end() })
     }
 
     /// The name a person gave this tab, `""` for the numbered default.
@@ -776,7 +862,7 @@ struct CommView: View {
                 CommChatView(client: client, session: pageSession(id),
                              selected: selected && id == terminalTab, status: status(for: id),
                              echoes: [],
-                             outgoing: outgoing(for: pageSession(id)),
+                             outgoing: outgoing(for: id),
                              retry: retryMessage, edit: editMessage,
                              // The Chief Agent's own conversation speaks as him.
                              name: chief ? ChiefAgent.title : CommChat.title,
@@ -851,7 +937,15 @@ struct CommView: View {
             }
             if ask != .none {
                 MessageAsk(kind: ask, session: activeSessionId, client: client,
-                           limit: max(0, area - 60), dismiss: { dismissedAsk = $0 })
+                           limit: max(0, area - 60), dismiss: { id in
+                               dismissedAsk = id
+                               // The field takes the caret once it is in the
+                               // window, so leaving it brings the answers back.
+                               Task { @MainActor in
+                                   try? await Task.sleep(for: .milliseconds(150))
+                                   composerFocused = true
+                               }
+                           })
                     .background(ChatFrameMark(kind: "ask"))
             } else {
                 field
@@ -872,7 +966,7 @@ struct CommView: View {
     private var field: some View {
             MessageField(
                 drafts: drafts, key: draftKey,
-                name: who, chief: chief, status: status,
+                name: chief ? who : leadName, chief: chief, status: status,
                 questionOpen: ownWordsQuestion != nil,
                 macSilent: client.macIsSilent,
                 room: max(0, area - 130),
@@ -897,7 +991,12 @@ struct CommView: View {
                     }
                 },
                 attach: { data, ext, page in attach(data, ext: ext, on: page) },
-                retry: { picture in upload(picture.id, on: draftKey) })
+                retry: { picture in upload(picture.id, on: draftKey) },
+                // "Say something else…" left unused: the answers come back,
+                // unless a press for this session is still on its way.
+                leftEmpty: {
+                    if client.queueMark(for: activeSessionId) == nil { dismissedAsk = "" }
+                })
     }
 
     /// Messages that waited for the Mac and then went by themselves.
@@ -987,7 +1086,7 @@ struct CommView: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
-        .background(Theme.bg)
+        .background(ChatInk.bg)
         .decryptSurface("CommView")
     }
 
@@ -1001,7 +1100,7 @@ struct CommView: View {
         if !note.isEmpty {
             Text(note)
                 .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.attention)
+                .foregroundStyle(ChatInk.attention)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Dark Army says: \(note)")
         }
@@ -1077,7 +1176,7 @@ struct CommView: View {
         }
         .refreshable { await client.refreshNow() }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        .background(ChatInk.bg)
     }
 
     /// A phrase: Stop is the Escape key, sent as a keystroke with no bubble;

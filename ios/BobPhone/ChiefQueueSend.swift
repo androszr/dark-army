@@ -39,6 +39,13 @@ enum ChiefQueueSend {
     /// A picture made before the one that showed the question gone.
     static let answeredLine = "answered"
 
+    /// What a chat card says once its held press has sent `label`: the tick
+    /// only when the Mac has confirmed, else the record's own word.
+    static func heldAnswerWords(_ label: String, state: State) -> String {
+        if case .sending(let word, _) = state { return "\(label) \u{00B7} \(word)" }
+        return "\u{2713} \(label)"
+    }
+
     /// One item: its own presses, and a group press that covers it, in play
     /// or failed (what is still listed after a failure was not answered).
     /// `pictureStamp` is the Mac's time on the picture being drawn: an answer

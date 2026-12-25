@@ -62,6 +62,9 @@ ALLOWED = {
         "the focus strip is a reserved-height chrome line, spoken in full",
     ("CommView.swift", ".lineLimit(1)"):
         "the last words said, one reserved line over a full-height field",
+    ("ChiefAgent.swift", ".lineLimit(2)"):
+        "the answers bar only names which question it sends; the card above "
+        "says it in full, and a long one must not push Send off the screen",
     ("FleetView.swift", ".lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)"):
         "the project chip strip scrolls sideways, same shape",
     ("ProcessTable.swift", ".lineLimit(1)"):

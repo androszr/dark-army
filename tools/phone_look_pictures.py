@@ -20,6 +20,7 @@ import argparse
 import html
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -65,8 +66,8 @@ CHIEF_DRAWINGS = {
     "chief-tab": ("chat-chief-tab",),
     "draft-keyboard-down": ("fz-a-rest",),
     "field-short": ("fz-a-short",),
-    "field-long": ("fz-a-long",),
-    "field-past-eight": ("fz-a-typing",),
+    "field-long": ("fz-a-typing", "fz-a-ax"),
+    "field-past-eight": ("fz-a-long",),
     "field-full": ("fz-a-full",),
     "refused": ("fz-a-photo",),
     "field-long-375": ("fz-a-375",),
@@ -82,7 +83,7 @@ CHIEF_DRAWINGS = {
     "questions-parts": ("chat-queue-parts",),
     "questions-sending": ("chat-queue-sending",),
     "questions-empty": ("chat-queue-empty",),
-    "ask-question": ("chat-question-dock", "fz-a-ax"),
+    "ask-question": ("chat-question-dock",),
     "ask-permission": ("chat-permission-card",),
     "card-question": ("chat-question-card",),
     "card-briefing": ("chat-briefing-card",),
@@ -212,6 +213,15 @@ def take(udid: str, derived: Path, out: Path, variant: str,
                 size if size and size != "unknown" else "large")
 
 
+def keep_drawing(source: Path, out: Path) -> str:
+    """A copy of one drawing beside the pictures, and its link: the folder
+    the drawings came from may be a scratch one that is cleared later."""
+    kept = out / "drawn" / source.name
+    kept.parent.mkdir(exist_ok=True)
+    shutil.copyfile(source, kept)
+    return f"drawn/{source.name}"
+
+
 def write_index(out: Path, drawings: Path,
                 test: str = "LookPicturesTests") -> None:
     shots, title = TESTS[test]
@@ -245,7 +255,7 @@ def write_index(out: Path, drawings: Path,
                 for drawing in (*names, *((extra,) if extra else ())):
                     source = drawings / f"{drawing}{suffix}"
                     if source.is_file():
-                        body.append(figure(os.path.relpath(source, out), f"drawn: {drawing}"))
+                        body.append(figure(keep_drawing(source, out), f"drawn: {drawing}"))
                 if not any((drawings / f"{d}{suffix}").is_file() for d in names):
                     body.append("<p>No exact drawing.</p>")
                 body.append("</div>")

@@ -560,6 +560,48 @@ def test_stuck_arithmetic_counts_new_programs_and_gains(monkeypatch):
     assert watch.look(_table((100, 1, "a", 5.2), (101, 100, "b", 2.5)), 500.0) == "stuck"
 
 
+def _phone_watch(monkeypatch, looks, **kwargs):
+    """A watch over a quiet `xcodebuild`, the simulator's app at `looks`."""
+    tool = _load()
+    monkeypatch.setattr(tool, "footprint", lambda pid: None)
+    seconds = iter(looks)
+    monkeypatch.setattr(tool, "read_simulator_apps", lambda: {(900, "a"): next(seconds)})
+    watch = tool.Watch(100, idle_limit=300, run_limit=0, memory_limit=0, started=0.0,
+                       **kwargs)
+    table = _table((100, 1, "x", 1.0))
+    return watch, [watch.look(table, now) for now in (10.0, 200.0, 400.0, 600.0)]
+
+
+def test_a_phone_run_working_in_the_simulators_app_is_not_stuck(monkeypatch):
+    watch, reasons = _phone_watch(monkeypatch, [50.0, 80.0, 110.0, 140.0],
+                                  simulator_apps=True)
+    assert reasons == [None] * 4
+    # Counted, never a member: nothing there is signalled or measured.
+    assert set(watch.known) == {100}
+
+
+def test_a_phone_run_whose_app_stands_still_is_still_stuck(monkeypatch):
+    # Its time so far is no work done now.
+    _, reasons = _phone_watch(monkeypatch, [50.0] * 4, simulator_apps=True)
+    assert reasons[-1] == "stuck"
+
+
+def test_another_run_is_not_fed_by_a_simulators_app(monkeypatch):
+    _, reasons = _phone_watch(monkeypatch, [50.0, 80.0, 110.0, 140.0])
+    assert reasons[-1] == "stuck"
+
+
+def test_only_apps_installed_on_a_simulator_are_read(monkeypatch):
+    tool = _load()
+    home = "/Users/a/Library/Developer/CoreSimulator/Devices/AB/data/Containers/Bundle/Application/CD"
+    out = ("  7 Thu Dec 24 17:00:00 2026   1:02.50 " + home + "/BobPhone.app/BobPhone\n"
+           "  8 Thu Dec 24 17:00:00 2026   9:00.00 /Applications/Xcode.app/x/SpringBoard\n"
+           "garbage\n")
+    monkeypatch.setattr(tool.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=out))
+    assert tool.read_simulator_apps() == {(7, "Thu Dec 24 17:00:00 2026"): 62.5}
+
+
 def test_memory_over_the_limit_on_two_looks_ends_on_one_does_not(monkeypatch):
     tool = _load()
     sizes = {100: 13 * 1024 ** 3}

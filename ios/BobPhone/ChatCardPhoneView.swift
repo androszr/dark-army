@@ -156,10 +156,10 @@ struct ChatPhoneFrame<Content: View>: View {
 
 private struct ChatPhoneTag: View {
     let word: String
-    var tint = Theme.needsYou
+    var tint = ChatInk.needsYou
 
     var body: some View {
-        LookTag(words: word, tone: tint == Theme.accent ? .good : .needsYou)
+        LookTag(words: word, tone: tint == ChatInk.accent ? .good : .needsYou)
     }
 }
 
@@ -181,7 +181,7 @@ private struct ChatPhoneFace: View {
             }
             Text(lead)
                 .font(Theme.Text.meta.prose())
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(ChatInk.text)
         }
     }
 }
@@ -332,7 +332,7 @@ struct ChatCardPhoneView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func words(_ text: String, _ color: Color = Theme.text) -> some View {
+    private func words(_ text: String, _ color: Color = ChatInk.text) -> some View {
         Text(linked(text))
             .font(Theme.Text.meta.prose())
             .foregroundStyle(color)
@@ -343,7 +343,7 @@ struct ChatCardPhoneView: View {
     private var rawText: some View {
         Text(bubble.text)
             .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.dim)
+            .foregroundStyle(ChatInk.dim)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -356,7 +356,7 @@ struct ChatCardPhoneView: View {
         } label: {
             Text(CommChat.rawWord)
                 .font(Theme.Text.micro.mono())
-                .foregroundStyle(raw ? Theme.accent : Theme.faint)
+                .foregroundStyle(raw ? ChatInk.accent : ChatInk.faint)
                 .frame(minWidth: 44)
         }
         .accessibilityLabel(raw ? "Hide the raw words" : "Show the raw words")
@@ -375,16 +375,16 @@ struct ChatCardPhoneView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(shown)
                         .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.dim)
+                        .foregroundStyle(ChatInk.dim)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     if !state.isEmpty {
-                        Text(state).font(Theme.Text.micro.mono()).foregroundStyle(Theme.faint)
+                        Text(state).font(Theme.Text.micro.mono()).foregroundStyle(ChatInk.faint)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(ChatInk.line, lineWidth: 1))
             }
             .accessibilityLabel("Open card \(shown)\(state.isEmpty ? "" : ", " + state)")
         }
@@ -415,17 +415,17 @@ struct ChatCardPhoneView: View {
                         .font(Theme.Text.micro.mono(.semibold))
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(commit.hash).font(Theme.Text.micro.mono()).foregroundStyle(Theme.faint)
+                    Text(commit.hash).font(Theme.Text.micro.mono()).foregroundStyle(ChatInk.faint)
                 }
                 if !state.isEmpty {
-                    Text(state).font(Theme.Text.micro.mono()).foregroundStyle(Theme.dim)
+                    Text(state).font(Theme.Text.micro.mono()).foregroundStyle(ChatInk.dim)
                 }
             }
-            .foregroundStyle(commit.state == "merged" ? Theme.accent : Theme.text)
+            .foregroundStyle(commit.state == "merged" ? ChatInk.accent : ChatInk.text)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .overlay(RoundedRectangle(cornerRadius: 6)
-                .stroke(commit.state == "merged" ? Theme.accent : Theme.control,
+                .stroke(commit.state == "merged" ? ChatInk.accent : ChatInk.control,
                         style: StrokeStyle(lineWidth: 1, dash: local ? [3, 2] : [])))
         }
         .accessibilityLabel("Copy commit \(name.isEmpty ? "" : name + ", ")\(commit.hash)\(state.isEmpty ? "" : ", \(state)")")
@@ -507,7 +507,7 @@ struct ChatCardPhoneView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(Theme.subtle)
+                    .foregroundStyle(ChatInk.subtle)
                 }
                 .accessibilityLabel("\(text), \(updatesOpen ? "open" : "folded")")
                 rawButton("briefing")
@@ -529,17 +529,17 @@ struct ChatCardPhoneView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(CommChat.briefingTitle)
                     .font(Theme.Text.meta.prose())
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(ChatInk.text)
                 Text(CommChat.clock(bubble.ts))
                     .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
+                    .foregroundStyle(ChatInk.faint)
                 Spacer(minLength: 0)
                 rawButton("briefing")
             }
             HStack(spacing: 8) {
                 if !header.needs.isEmpty { ChatPhoneTag(word: header.needs) }
                 if !header.updates.isEmpty {
-                    Text(header.updates).font(Theme.Text.micro.mono()).foregroundStyle(Theme.dim)
+                    Text(header.updates).font(Theme.Text.micro.mono()).foregroundStyle(ChatInk.dim)
                 }
             }
             if raw {
@@ -559,7 +559,7 @@ struct ChatCardPhoneView: View {
                                 .multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
                         }
-                        .foregroundStyle(Theme.subtle)
+                        .foregroundStyle(ChatInk.subtle)
                     }
                     .accessibilityLabel("\(line), \(updatesOpen ? "open" : "folded")")
                     if updatesOpen {
@@ -578,8 +578,8 @@ struct ChatCardPhoneView: View {
                 Image(systemName: CommChat.markSymbol(row.mark))
                     .accessibilityHidden(true)
                     .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-                words(row.text, Theme.dim)
+                    .foregroundStyle(ChatInk.faint)
+                words(row.text, ChatInk.dim)
             }
             cardList(CommChat.cardButtons(row.cards, cardId: row.cardId,
                                           cardTitle: row.cardTitle), kind: "briefing")
@@ -594,7 +594,7 @@ struct ChatCardPhoneView: View {
                 Image(systemName: CommChat.markSymbol(row.mark))
                     .accessibilityHidden(true)
                     .font(Theme.Text.meta.mono(.semibold))
-                    .foregroundStyle(Theme.needsYou)
+                    .foregroundStyle(ChatInk.needsYou)
                 if !row.lead.isEmpty { ChatPhoneFace(lead: row.lead) }
                 Spacer(minLength: 0)
                 let tag = CommChat.markTag(row.mark)
@@ -603,7 +603,7 @@ struct ChatCardPhoneView: View {
             cardList(CommChat.cardButtons(row.cards, cardId: row.cardId,
                                           cardTitle: row.cardTitle), kind: kind)
             if row.mark == "\u{2753}" && !row.who.isEmpty {
-                if !row.about.isEmpty { words(row.about, Theme.dim) }
+                if !row.about.isEmpty { words(row.about, ChatInk.dim) }
                 questionBox(
                     key: "\(session)|\(bubble.id)|\(index)", question: row.ask,
                     written: row.options, cut: row.optionsCut,
@@ -636,7 +636,7 @@ struct ChatCardPhoneView: View {
             } label: {
                 Text(all ? CommChat.showLessWord : CommChat.showAllWord)
                     .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(ChatInk.accent)
             }
         }
         if !row.commits.isEmpty { chips(row.commits, kind: "answer") }
@@ -652,14 +652,14 @@ struct ChatCardPhoneView: View {
                     Image(systemName: "questionmark.circle")
                         .accessibilityHidden(true)
                         .font(Theme.Text.meta.mono(.semibold))
-                        .foregroundStyle(Theme.needsYou)
+                        .foregroundStyle(ChatInk.needsYou)
                     words("\(speaker) asks")
                     rawButton("question")
                 }
                 if raw {
                     rawText
                 } else {
-                    if !shape.about.isEmpty { words(shape.about, Theme.dim) }
+                    if !shape.about.isEmpty { words(shape.about, ChatInk.dim) }
                     questionBox(
                         key: "\(session)|\(bubble.id)", question: shape.question,
                         written: shape.options,
@@ -710,8 +710,8 @@ struct ChatCardPhoneView: View {
                             Image(systemName: "checkmark")
                                 .accessibilityHidden(true)
                                 .font(Theme.Text.micro.mono())
-                                .foregroundStyle(Theme.accent)
-                            words(check, Theme.dim)
+                                .foregroundStyle(ChatInk.accent)
+                            words(check, ChatInk.dim)
                         }
                     }
                 }
@@ -728,7 +728,7 @@ struct ChatCardPhoneView: View {
     }
 
     private func tint(_ verdict: String) -> Color {
-        verdict == "SHIP" || verdict == "merged" ? Theme.accent : Theme.needsYou
+        verdict == "SHIP" || verdict == "merged" ? ChatInk.accent : ChatInk.needsYou
     }
 
     // MARK: hand-off and milestone
@@ -752,7 +752,7 @@ struct ChatCardPhoneView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(Theme.subtle)
+                    .foregroundStyle(ChatInk.subtle)
                 }
                 .accessibilityLabel("\(line), from Dark Army, \(open ? "open" : "folded")")
                 rawButton(kind)
@@ -769,7 +769,7 @@ struct ChatCardPhoneView: View {
 
     @ViewBuilder
     private var handoffBody: some View {
-        words("Chief Agent to \(speaker), on your behalf", Theme.dim)
+        words("Chief Agent to \(speaker), on your behalf", ChatInk.dim)
         if shape.tasks.isEmpty {
             formatted(shape.body)
         } else {
@@ -777,16 +777,16 @@ struct ChatCardPhoneView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(index + 1).")
                         .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.dim)
+                        .foregroundStyle(ChatInk.dim)
                     formatted(task)
                 }
             }
         }
         if !shape.rules.isEmpty {
             ChatPhoneButton { rulesOpen.toggle() } label: {
-                ChatPhoneTag(word: CommChat.rulesWord, tint: Theme.dim)
+                ChatPhoneTag(word: CommChat.rulesWord, tint: ChatInk.dim)
             }
-            if rulesOpen { words(shape.rules, Theme.dim) }
+            if rulesOpen { words(shape.rules, ChatInk.dim) }
         }
     }
 
@@ -848,26 +848,27 @@ struct ChatPhoneQuestionBox: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(linked(entry?.question ?? question))
                 .font(Theme.Text.body.prose())
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(ChatInk.text)
                 .fixedSize(horizontal: false, vertical: true)
             switch holds.state(key) {
             case .held(let pick):
-                words("Answering: \(pick.label)", Theme.accent)
+                words("Answering: \(pick.label)", ChatInk.accent)
                 ChatPhoneButton {
                     holds.undo(key)
                     PhoneAnalytics.shared.chatCardAction(kind: kind, action: "undo")
                 } label: {
                     Text("Undo")
                         .font(Theme.Text.meta.mono(.semibold))
-                        .foregroundStyle(Theme.attention)
+                        .foregroundStyle(ChatInk.attention)
                         .frame(minWidth: 44)
                 }
             case .sending(let pick), .sent(let pick):
                 if let reason = unlanded(key, entry) {
                     options
-                    words(reason, Theme.attention)
+                    words(reason, ChatInk.attention)
                 } else {
-                    words("\u{2713} \(pick.label)", Theme.faint)
+                    words(ChiefQueueSend.heldAnswerWords(pick.label, state: queueState(entry)),
+                          ChatInk.faint)
                 }
             case .refused(let refusal):
                 options
@@ -875,7 +876,7 @@ struct ChatPhoneQuestionBox: View {
                 if ChiefQueueSend.showsHeldRefusal(
                     itemId: entry?.id, receipts: records.receipts,
                     pictureStamp: records.pictureStamp) {
-                    words(refusal, Theme.attention)
+                    words(refusal, ChatInk.attention)
                 }
             case nil:
                 options
@@ -924,20 +925,20 @@ struct ChatPhoneQuestionBox: View {
                     .disabled(record.isSending)
                     .opacity(record.isSending ? 0.6 : 1)
             }
-            if case .sending(let word, _) = record { words(word, Theme.faint) }
-            words(CommChat.otherAnswersLine, Theme.faint)
+            if case .sending(let word, _) = record { words(word, ChatInk.faint) }
+            words(CommChat.otherAnswersLine, ChatInk.faint)
         } else {
             ForEach(Array(written.enumerated()), id: \.offset) { index, option in
                 VStack(alignment: .leading, spacing: 1) {
-                    words("\(index + 1). \(option.label)", Theme.dim)
+                    words("\(index + 1). \(option.label)", ChatInk.dim)
                         .fontWeight(.semibold)
                     if !option.detail.isEmpty {
-                        words(option.detail, Theme.dim)
+                        words(option.detail, ChatInk.dim)
                     }
                 }
             }
-            if cut { words(CommChat.optionsCutLine, Theme.faint) }
-            words(note, Theme.faint)
+            if cut { words(CommChat.optionsCutLine, ChatInk.faint) }
+            words(note, ChatInk.faint)
         }
     }
 
@@ -984,13 +985,13 @@ struct ChatPhoneQuestionBox: View {
                     Text(CommChat.recommendedMark).font(Theme.Text.micro.mono(.semibold))
                 }
             }
-            .foregroundStyle(first ? Theme.accentInk : Theme.text)
+            .foregroundStyle(first ? ChatInk.accentInk : ChatInk.text)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(first ? Theme.accent : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 10).fill(first ? ChatInk.accent : Color.clear))
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(first ? Theme.accent : Theme.control, lineWidth: 1))
+                .stroke(first ? ChatInk.accent : ChatInk.control, lineWidth: 1))
         }
         .accessibilityLabel("Answer \(index + 1): \(label)\(first ? ", recommended" : "")\(detail.isEmpty ? "" : ". \(detail)")")
     }

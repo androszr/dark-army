@@ -222,7 +222,7 @@ def test_the_pager_keeps_one_typing_field_outside_the_pages():
     assert _code((PHONE / "MessageField.swift").read_text()).count("CyberTextField(") == 1
     page = _between(code, "private func missionPage(", "private var dock")
     assert "MessageField(" not in page and "refusal" not in page
-    body = _between(code, "var body: some View", ".background(Theme.bg)")
+    body = _between(code, "var body: some View", ".background(ChatInk.bg)")
     assert body.index("TabView(selection: $terminalTab)") < body.index("dock")
 
 

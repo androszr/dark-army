@@ -45,16 +45,19 @@ struct MessageAsk: View {
     /// "Say something else…": bring the field back.
     let dismiss: (String) -> Void
     @ObservedObject private var press = AskPress.shared
+    @State private var height: CGFloat?
 
     private var row: (Agent, String)? { client.snapshot.agents.row(session: session) }
     private var question: AgentQuestion? { row?.0.questionList.first }
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            content
-            ScrollView { content }
+        // The content's own height, up to the limit: a `maxHeight` frame
+        // takes all of its allowance and leaves the chat a sliver.
+        ScrollView {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
-        .frame(maxHeight: max(160, limit))
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: height.map { min($0, max(160, limit)) })
         .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous))
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
@@ -72,6 +75,12 @@ struct MessageAsk: View {
                 if let row {
                     AnswerBox(agent: row.0, stopped: row.1 != "running", client: client,
                               part: .choices)
+                        // The box is drawn for the old dark screens: it
+                        // brings its own dark ground.
+                        .padding(10)
+                        .background(Theme.bg, in: RoundedRectangle(
+                            cornerRadius: Look.Radius.option, style: .continuous))
+                        .environment(\.colorScheme, .dark)
                 }
             case .single:
                 if let question { single(question) }

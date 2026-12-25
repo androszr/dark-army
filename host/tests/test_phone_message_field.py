@@ -510,3 +510,162 @@ def test_the_not_listening_line_leaves_with_the_ask():
     changed = comm.split(".onChange(of: ask) {", 1)[1].split(".lookAsk(", 1)[0]
     gone = changed.split("guard kind != .none else {", 1)[1].split("return", 1)[0]
     assert "note.hasPrefix(ChatPageRules.notListening)" in gone and 'note = ""' in gone
+
+
+def test_a_chat_card_ticks_only_a_confirmed_answer():
+    card = (PHONE / "ChatCardPhoneView.swift").read_text()
+    sent = card.split("case .sending(let pick), .sent(let pick):", 1)[1].split("case .refused", 1)[0]
+    assert "ChiefQueueSend.heldAnswerWords(pick.label, state: queueState(entry))" in sent
+    assert "u{2713}" not in sent
+    rule = (PHONE / "ChiefQueueSend.swift").read_text().split(
+        "static func heldAnswerWords(", 1)[1].split("\n    }\n", 1)[0]
+    assert rule.index("case .sending(let word, _) = state") < rule.index("u{2713}")
+
+
+def test_the_answers_come_back_after_say_something_else():
+    field = (PHONE / "MessageField.swift").read_text()
+    blur = field.split(".onChange(of: focused)", 1)[1].split(".onChange(of: picked)", 1)[0]
+    for held in ("!picking", "!shooting", "holdsAnything", "isListening(Self.dictationField)",
+                 "leftEmpty()"):
+        assert held in blur, held
+    comm = (PHONE / "CommView.swift").read_text()
+    left = comm.split("leftEmpty: {", 1)[1].split("})", 1)[0]
+    assert "queueMark(for: activeSessionId) == nil" in left and 'dismissedAsk = ""' in left
+    page = comm.split(".onChange(of: terminalTab)", 1)[1].split(".alert(", 1)[0]
+    assert 'dismissedAsk = ""' in page.split("if !(chief && old.isEmpty) {", 1)[1].split("}", 1)[0]
+
+
+def test_the_words_are_on_disk_before_the_record_goes_and_after_a_send():
+    comm = (PHONE / "CommView.swift").read_text()
+    edit = comm.split("private func editMessage(", 1)[1].split("\n    }\n", 1)[0]
+    assert (edit.index("drafts.restore(") < edit.index("drafts.flushNow()")
+            < edit.index("client.discardPress(id)"))
+    drafts = (PHONE / "ChatDrafts.swift").read_text()
+    sent = drafts.split("func sent(_ key: String", 1)[1].split("\n    }\n", 1)[0]
+    assert "defer { flushNow() }" in sent
+
+
+def test_ending_lead_agents_arms_again_at_the_press():
+    comm = (PHONE / "CommView.swift").read_text()
+    ask = comm.split("private func askEnd() {", 1)[1].split("\n    }\n", 1)[0]
+    assert "perform: { arm.arm(.missionEnd); end() }" in ask
+
+
+def _code(name):
+    return "\n".join(line.split("//", 1)[0]
+                     for line in (PHONE / name).read_text().splitlines())
+
+
+def test_nothing_shares_the_words_row():
+    """The strip's chevron is the field's way down: no hide button inside it."""
+    assert "hidesKeyboard" not in _code("MessageField.swift")
+    assert "KeyboardHideButton" not in _code("MessageField.swift")
+    strip = (PHONE / "ChatHeader.swift").read_text().split("struct FocusStrip", 1)[1]
+    assert "chrome.closeSignal += 1" in strip
+
+
+def test_a_silent_mac_is_said_once_and_no_name_breaks():
+    header = _code("ChatHeader.swift")
+    assert "ChatPageRules.lastHeard(" in header.split("func silentWords(", 1)[1]
+    top = _code("PhoneTopBar.swift")
+    chief = top.split("private var chiefBar", 1)[1].split("private func spoken(", 1)[0]
+    assert "chiefKind(picked.state" in chief
+    assert '.notAnswering("Not answering")' in top.split("func chiefKind(", 1)[1]
+    bar = _code("LookBars.swift").split("struct LookTopBar", 1)[1]
+    assert "ViewThatFits(in: .horizontal)" in bar
+    assert ".fixedSize(horizontal: oneLine, vertical: false)" in bar
+
+
+def test_a_lead_is_named_and_the_chief_is_not_a_lead():
+    comm = _code("CommView.swift")
+    assert "name: chief ? who : leadName," in comm
+    lead = comm.split("private var leadBar", 1)[1].split("LookTopFace(", 1)[0]
+    assert "mission.alive || !extraIds.isEmpty" in lead
+    assert "mission.tabs" not in lead
+
+
+def test_send_answers_stands_in_the_bottom_bar():
+    chief = _code("ChiefAgent.swift")
+    body = chief.split("private func partsBody(", 1)[1].split("private func partOptions(", 1)[0]
+    assert "sendAnswersLabel" not in body and "LookOptionButton(" in body
+    assert "Theme." not in body
+    bar = chief.split("private func answersBar(", 1)[1].split("private func sendAnswers(", 1)[0]
+    assert bar.index("answer is missing") < bar.index("sendAnswersLabel")
+    assert "ChiefQueuePane.canSend(" in bar
+    assert "answersBar(ask.item" in chief.split(".safeAreaInset(edge: .bottom", 1)[1][:200]
+
+
+def test_the_largest_text_is_drawn_whole():
+    chat = _code("CommChatView.swift")
+    assert "@ScaledMetric(relativeTo: .body) private var replyBase" in chat
+    assert "base: asksInField ? replyBase : 15" in chat
+    field = _code("MessageField.swift")
+    # The plus, the round button and the full-height button: each drawn to
+    # its target, never to the text size.
+    assert field.count("glyph(") == 4
+    plain = _code("CyberComposer.swift").split("private func plainHeight(", 1)[1]
+    assert "placeholder.sizeThatFits(" in plain.split("\n    }\n", 1)[0]
+    panel = _code("TalkPanel.swift").split("struct MicNotice", 1)[0]
+    scroll = panel.split("ScrollView {", 1)[1].split(".scrollBounceBehavior", 1)[0]
+    assert "Let go to send" not in scroll
+    assert "Let go to send" in panel.split("private var foot", 1)[1]
+
+
+def test_the_starting_ring_and_portrait_are_one_shape():
+    intro = _code("ChiefAgent.swift").split("struct ChiefAgentIntro", 1)[1].split(
+        "struct ChiefQuestionsPage", 1)[0]
+    assert "LookFace(slug: \"chief\"" in intro
+    assert "ChiefAgentFace(" not in intro and "Circle()" not in intro
+
+
+def test_the_chat_follows_light_and_dark():
+    """`Theme` is the old dark set: on a light phone its pale words lay
+    invisible on the look's light glass, and its ground stayed dark."""
+    import re
+    old = re.compile(r"\bTheme\.(bg|text|dim|faint|subtle|accent)\b")
+    for name in ("MessageField.swift", "ChatCardPhoneView.swift", "WorkInHandCard.swift"):
+        assert not old.findall(_code(name)), name
+    chief = _code("ChiefAgent.swift").split("struct ChiefQueueView", 1)[1]
+    assert not old.findall(chief)
+    comm = _code("CommView.swift").split("struct HelperConversationPane: View", 1)[0]
+    assert not old.findall(comm)
+    assert "textColor: Look.text.uiColor" in _code("MessageField.swift")
+    # The agent sheet around the shared chat stays dark, as it was.
+    assert ".environment(\\.colorScheme, asksInField ? scheme : .dark)" in _code("CommChatView.swift")
+
+
+def test_refused_words_are_never_out_of_reach():
+    comm = _code("CommView.swift")
+    assert "ChatPageRules.showsMessage(" in comm
+    assert "holdsWords: receipt.holdsUnsentWords" in comm
+    assert "notePages(served)" in comm
+    retry = comm.split("func retryMessage", 1)[1].split("func editMessage", 1)[0]
+    assert 'receipt.fields["session_id"] != session' in retry
+    assert "client.resendElsewhere(id" in retry
+    client = (PHONE / "Client.swift").read_text()
+    resend = client.split("func resendElsewhere(", 1)[1].split("private var resending", 1)[0]
+    assert resend.index("await enqueue(") < resend.index("discardPress(id)")
+    ledger = _code("Receipts.swift")
+    assert "Self.listRows(in: receipts" in ledger
+    assert "client.receipts.queueRows" not in _code("PhoneTopBar.swift")
+
+
+def test_say_something_else_gives_the_field_the_caret():
+    comm = _code("CommView.swift")
+    assert "dismissedAsk = id" in comm.split("dismiss: { id in", 1)[1][:200]
+    assert "composerFocused = true" in comm.split("dismiss: { id in", 1)[1][:500]
+
+
+def test_the_answers_bar_is_bounded_and_holds_its_own_undo():
+    chief = _code("ChiefAgent.swift")
+    assert ".truncationMode(.tail)" in chief.split("func answersBar", 1)[1]
+    assert "LookBarShell { undoBar(held) }" in chief
+    assert "if item.questions.isEmpty { undoBar(held) }" in chief
+    assert "pickFirst: true" in chief
+
+
+def test_the_camera_is_wanted_before_ios_answers():
+    field = _code("MessageField.swift")
+    body = field.split("private func openCamera", 1)[1]
+    assert body.index("askingCamera = true") < body.index("await CameraAsk")
+    assert "!askingCamera" in field

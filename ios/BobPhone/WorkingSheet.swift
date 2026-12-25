@@ -6,15 +6,22 @@ struct WorkingNow {
     var seconds: Double?
     var helpers: [SubagentRow] = []
     var steps = ""
-    var line = ""
+    /// Each step since the person last wrote, oldest first.
+    var done: [String] = []
 
     init(client: PhoneClient, session: String, now: Date = Date()) {
         seconds = client.workingSeconds(session, now: now)
         let turns = client.conversationCache.turns(session).map {
-            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text,
+                          tool: $0.tool, brief: $0.brief, names: $0.names)
         }
         let step = CommChat.liveStep(turns)
-        line = step.line
+        let asked = turns.filter {
+            $0.kind == "user" && CommChat.drawsBubble(kind: $0.kind, text: $0.text)
+        }.map(\.seq).max() ?? -1
+        done = turns.filter { $0.kind == "tool" && $0.seq > asked }
+            .sorted { $0.seq < $1.seq }
+            .map { CommChat.liveStep([$0]).line }
         steps = step.count > 0 ? CommChat.stepCount(step.count) : ""
         helpers = client.snapshot.agents.row(session: session)?.0.subagentRows ?? []
     }
@@ -66,16 +73,16 @@ struct WorkingSheet: View {
                 Text(ChatPageRules.working(now.seconds, helpers: now.helpers.count))
                     .lookFont(.detail)
                     .foregroundStyle(Look.muted)
-                if !now.line.isEmpty {
-                    Text(now.line)
-                        .lookFont(.body)
-                        .foregroundStyle(Look.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if !now.steps.isEmpty {
                     Text(now.steps)
                         .lookFont(.detail)
                         .foregroundStyle(Look.muted)
+                }
+                ForEach(Array(now.done.enumerated()), id: \.offset) { _, step in
+                    Text(step)
+                        .lookFont(.body)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(now.helpers) { helper in
                     LookRow(symbol: "person.2", title: helper.label,

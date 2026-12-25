@@ -122,12 +122,11 @@ struct ChiefAgentIntro: View {
 
     var body: some View {
         VStack(spacing: Look.Size.gap) {
-            ChiefAgentFace(size: 96)
-                .overlay {
-                    if page == .starting {
-                        Circle().stroke(Look.accent, lineWidth: 3).padding(-6)
-                    }
-                }
+            // The round face the bar wears, its ring the same circle.
+            LookFace(slug: "chief",
+                     state: page == .off || page == .older ? .quiet : .working,
+                     size: 96)
+                .accessibilityHidden(true)
             Text(title)
                 .lookFont(.lead)
                 .foregroundStyle(Look.text)
@@ -365,7 +364,6 @@ struct ChiefQueueView: View {
     @ObservedObject private var presses = LookPresses.shared
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @Environment(\.openURL) private var openURL
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Other's open state and typed text, by item id, so typing on one
     /// question is never cleared by another.
@@ -375,6 +373,8 @@ struct ChiefQueueView: View {
     @FocusState private var editing: String?
     /// Each several-part item's picks, by item id.
     @State private var picks: [String: [ChiefQueuePane.PartPick]] = [:]
+    /// The several-part item last picked in: the one the bottom bar sends.
+    @State private var lastPicked: String?
     /// A press between the tap and its record (Face ID, from away), by scope.
     @State private var pressing: [String: ChiefQueueSend.Pick] = [:]
     /// The phone's own refusal of a press that left no record, by scope.
@@ -413,12 +413,24 @@ struct ChiefQueueView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        .background(ChatInk.bg)
         .lookBars(top: {
             LookTopBar(lead: .back(back), title: "Questions",
                        detail: "\(ChiefQueuePane.awakeCount(items)) waiting",
                        buttons: barButtons)
         }, bottom: { EmptyView() })
+        // Its own inset: there only while a several-part question is open,
+        // and coming or going never rebuilds the page under it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if heldParts == nil, let ask = barAsk {
+                answersBar(ask.item, group: ask.group)
+                    .background(LookFade(fromTop: false))
+            } else if let held = heldParts {
+                // A several-part press is undone where it was made.
+                LookBarShell { undoBar(held) }
+                    .background(LookFade(fromTop: false))
+            }
+        }
         .onChange(of: items.map(\.id)) { _, ids in
             picks = picks.filter { ids.contains($0.key) }
             otherText = otherText.filter { ids.contains($0.key) }
@@ -588,7 +600,7 @@ struct ChiefQueueView: View {
                 }
                 // Only this card is dimmed while its answer is held.
                 .opacity(isHeld ? 0.55 : 1)
-                undoBar(held)
+                if item.questions.isEmpty { undoBar(held) }
                 openButton(item)
                 statusLine(state, scope: ReceiptLedger.queueScope(item.id))
                 if case .failed(_, let pick) = state, pick.option > 0 || !pick.text.isEmpty {
@@ -627,13 +639,13 @@ struct ChiefQueueView: View {
         if let url = ChiefLink.url(item.link) {
             DecryptButton(ChiefLink.label(url)) { openURL(url) }
                 .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(ChatInk.accent)
                 .frame(minHeight: 44, alignment: .leading)
         } else if !item.cardId.isEmpty,
                   let card = cards.first(where: { $0.id == item.cardId }) {
             DecryptButton(ChiefLink.cardLabel) { sheets.show(.card(card)) }
                 .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(ChatInk.accent)
                 .frame(minHeight: 44, alignment: .leading)
         }
     }
@@ -648,7 +660,7 @@ struct ChiefQueueView: View {
                       scope: ReceiptLedger.queueScope(item.id))
             }
             .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(ChatInk.accent)
             .frame(minHeight: 44, alignment: .leading)
             .disabled(busy)
             .opacity(busy ? 0.5 : 1)
@@ -663,36 +675,51 @@ struct ChiefQueueView: View {
                 }
             }
             .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.dim)
+            .foregroundStyle(ChatInk.dim)
             .frame(minHeight: 44, alignment: .leading)
             .disabled(busy)
             .opacity(busy ? 0.5 : 1)
         }
     }
 
-    /// One part per heading, one pick or one typed line each, one Send. The
-    /// press posts `option_N` / `text_N` (the sealed door's strings only).
+    /// One part per heading, one pick or one typed line each. Send answers is
+    /// the bottom bar's (`answersBar`).
     @ViewBuilder
     private func partsBody(_ item: ChiefQueueItem, group: ChiefQueuePane.Group,
                            state: ChiefQueueSend.State, busy: Bool) -> some View {
         let current = partPicks(item, state: state)
         ForEach(Array(item.questions.enumerated()), id: \.offset) { index, part in
-            VStack(alignment: .leading, spacing: 6) {
+            let options = partOptions(part)
+            let chosen: String? = current[index].option > 0
+                ? String(current[index].option - 1)
+                : current[index].text.isEmpty ? nil : "other"
+            VStack(alignment: .leading, spacing: 8) {
                 Text("\(index + 1) of \(item.questions.count)")
                     .lookFont(.fine)
                     .foregroundStyle(Look.muted)
                 if !part.header.isEmpty {
-                    Text(part.header.uppercased())
-                        .font(Theme.Text.micro.mono(.semibold))
-                        .foregroundStyle(Theme.muted)
+                    Text(part.header)
+                        .lookFont(.fine, .semibold)
+                        .foregroundStyle(Look.muted)
                 }
                 Text(part.question)
-                    .font(Theme.Text.meta.mono(.medium))
-                    .foregroundStyle(Theme.text)
+                    .lookFont(.lead)
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach(Array(part.options.enumerated()), id: \.offset) { optIndex, option in
-                    partOption(item, part: index, index: optIndex, option: option,
-                               current: current, busy: busy)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(options) { option in
+                    LookOptionButton(option: option,
+                                     look: LookOptionButton.look(of: option, in: options,
+                                                                 chosen: chosen,
+                                                                 pickFirst: true),
+                                     checked: chosen == option.id) {
+                        var next = current
+                        next[index] = ChiefQueuePane.PartPick(
+                            option: (Int(option.id) ?? 0) + 1, text: "")
+                        picks[item.id] = next
+                        lastPicked = item.id
+                    }
+                    .disabled(busy)
                 }
                 TextField(ChiefQueuePane.otherLabel, text: Binding(
                     get: { current[index].text },
@@ -700,40 +727,101 @@ struct ChiefQueueView: View {
                         var next = current
                         next[index] = ChiefQueuePane.PartPick(option: 0, text: words)
                         picks[item.id] = next
+                        lastPicked = item.id
                     }))
-                    .textFieldStyle(.roundedBorder)
-                    .font(Theme.Text.meta.mono())
+                    .textFieldStyle(.plain)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.text)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: Look.Size.main)
+                    .background(RoundedRectangle(cornerRadius: Look.Radius.option,
+                                                 style: .continuous).fill(Look.raised))
                     .hidesKeyboard()
                     .disabled(busy)
-                    .opacity(busy ? 0.5 : 1)
             }
         }
+    }
+
+    private func partOptions(_ part: ChiefQueuePart) -> [LookOption] {
+        part.options.enumerated().map { index, option in
+            let detail = index == 0 ? CommChat.optionLabel(option.detail) : option.detail
+            let mark = index == 0 ? ChiefQueuePane.recommendedMark.capitalized : ""
+            return LookOption(
+                id: String(index),
+                label: index == 0 ? CommChat.optionLabel(option.label) : option.label,
+                detail: [detail, mark].filter { !$0.isEmpty }.joined(separator: ". "),
+                recommended: index == 0)
+        }
+    }
+
+    /// The several-part question the bottom bar speaks for: the one last
+    /// picked in while it is still open, else the first open one.
+    private var barAsk: (item: ChiefQueueItem, group: ChiefQueuePane.Group)? {
+        let open = partsOpen
+        return open.first { $0.item.id == lastPicked } ?? open.first
+    }
+
+    private var heldParts: String? {
+        items.filter { !$0.questions.isEmpty }
+            .map { ChiefQueueSend.heldId($0.id) }
+            .first { $0 == presses.current?.id }
+    }
+
+    private var partsOpen: [(item: ChiefQueueItem, group: ChiefQueuePane.Group)] {
+        ChiefQueuePane.sections(items).flatMap(\.groups).flatMap { group in
+            group.items
+                .filter { !$0.questions.isEmpty && !taken($0, group: group)
+                    && !state($0, in: group).isSending }
+                .map { (item: $0, group: group) }
+        }
+    }
+
+    /// What is missing, then Send answers.
+    private func answersBar(_ item: ChiefQueueItem,
+                            group: ChiefQueuePane.Group) -> some View {
+        let current = partPicks(item, state: state(item, in: group))
         let missing = current.filter { !$0.isAnswered }.count
-        if missing > 0, !busy {
-            Text(missing == 1 ? "1 answer is missing" : "\(missing) answers are missing")
-                .lookFont(.detail)
-                .foregroundStyle(Look.muted)
-        }
-        DecryptButton(ChiefQueuePane.sendAnswersLabel) {
-            var fields = ["id": item.id]
-            for (index, pick) in current.enumerated() {
-                if pick.option > 0 {
-                    fields["option_\(index + 1)"] = String(pick.option)
-                } else {
-                    let words = pick.text.trimmingCharacters(in: .whitespaces)
-                    if !words.isEmpty { fields["text_\(index + 1)"] = words }
+        return LookBarShell {
+            VStack(spacing: 8) {
+                // With more than one open, which this bar is for.
+                if partsOpen.count > 1, let first = item.questions.first {
+                    Text("For: \(first.question)")
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
                 }
-            }
-            picks[item.id] = current
-            hold(fields, id: ChiefQueueSend.heldId(item.id), words: "Sending answers",
-                 scope: ReceiptLedger.queueScope(item.id), expiresAt: item.expiresAt) {
-                stillAsked(item.id)
+                if missing > 0 {
+                    Text(missing == 1 ? "1 answer is missing" : "\(missing) answers are missing")
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                }
+                DecryptButton(ChiefQueuePane.sendAnswersLabel) {
+                    sendAnswers(item, picks: current)
+                }
+                .buttonStyle(.look(.main, wide: true))
+                .disabled(!ChiefQueuePane.canSend(parts: item.questions, picks: current))
             }
         }
-        .buttonStyle(.look(.main, wide: true))
-        .disabled(busy
-                  || !ChiefQueuePane.canSend(parts: item.questions, picks: current))
-        .opacity(busy ? 0.5 : 1)
+    }
+
+    /// The press posts `option_N` / `text_N` (the sealed door's strings only).
+    private func sendAnswers(_ item: ChiefQueueItem, picks current: [ChiefQueuePane.PartPick]) {
+        var fields = ["id": item.id]
+        for (index, pick) in current.enumerated() {
+            if pick.option > 0 {
+                fields["option_\(index + 1)"] = String(pick.option)
+            } else {
+                let words = pick.text.trimmingCharacters(in: .whitespaces)
+                if !words.isEmpty { fields["text_\(index + 1)"] = words }
+            }
+        }
+        picks[item.id] = current
+        hold(fields, id: ChiefQueueSend.heldId(item.id), words: "Sending answers",
+             scope: ReceiptLedger.queueScope(item.id), expiresAt: item.expiresAt) {
+            stillAsked(item.id)
+        }
     }
 
     /// What the person has picked here, else what the last press carried.
@@ -743,47 +831,6 @@ struct ChiefQueueView: View {
         return (0..<item.questions.count).map {
             $0 < held.count ? held[$0] : ChiefQueuePane.PartPick()
         }
-    }
-
-    private func partOption(_ item: ChiefQueueItem, part: Int, index: Int,
-                            option: ChiefQueueItem.Option,
-                            current: [ChiefQueuePane.PartPick],
-                            busy: Bool) -> some View {
-        let recommended = index == 0
-        let selected = current[part].option == index + 1
-        return DecryptButton(action: {
-            var next = current
-            next[part] = ChiefQueuePane.PartPick(option: index + 1, text: "")
-            picks[item.id] = next
-        }) {
-            let detail = recommended ? CommChat.optionLabel(option.detail) : option.detail
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                        .accessibilityHidden(true)
-                    optionName(option, recommended: recommended)
-                }
-                if recommended && typeSize.isAccessibilitySize { recommendedTag }
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(Theme.Text.micro.mono())
-                        .opacity(0.8)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .foregroundStyle(selected ? Theme.accentInk : Theme.accent)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(selected ? Theme.accent : Theme.accent.opacity(0.08))
-            .overlay(Rectangle().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .opacity(busy ? 0.5 : 1)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -848,24 +895,6 @@ struct ChiefQueueView: View {
                     .disabled(busy)
             }
         }
-    }
-
-    /// An option's name, with the tag beside it where there is room. At the
-    /// largest text sizes the caller draws the tag under it instead.
-    @ViewBuilder
-    private func optionName(_ option: ChiefQueueItem.Option,
-                            recommended: Bool) -> some View {
-        Text(recommended ? CommChat.optionLabel(option.label) : option.label)
-            .font(Theme.Text.meta.mono(.semibold))
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-        if recommended && !typeSize.isAccessibilitySize { recommendedTag }
-    }
-
-    private var recommendedTag: some View {
-        Text(ChiefQueuePane.recommendedMark)
-            .font(Theme.Text.micro.mono())
-            .opacity(0.75)
     }
 
     private func sendOther(_ item: ChiefQueueItem, words typed: String) {

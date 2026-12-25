@@ -95,7 +95,7 @@ def test_the_phone_draws_only_the_chat():
     # Replies are prose (system sans 15, 4 pt between lines), never mono;
     # code blocks inside still draw mono (`MarkdownText`'s own rule).
     # The Chief's and a lead's chat draw them at body size.
-    assert "MarkdownText(source: bubble.text, base: asksInField ? 17 : 15).equatable()" in chat
+    assert "MarkdownText(source: bubble.text, base: asksInField ? replyBase : 15).equatable()" in chat
     assert ".lineSpacing(4)" in chat
     assert "mono: true" not in chat.split("private func agentText", 1)[1].split("private func echoView", 1)[0]
 

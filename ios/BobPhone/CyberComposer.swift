@@ -184,7 +184,7 @@ struct CyberTextField: UIViewRepresentable {
             view.placeholder.font = font
         }
         tv.textColor = textColor
-        tv.tintColor = plain ? UIColor(Theme.accent) : CyberInk.cursor
+        tv.tintColor = plain ? Look.accent.uiColor : CyberInk.cursor
         tv.accessibilityLabel = accessibilityLabel
         view.placeholder.text = placeholder
         view.placeholder.textColor = placeholderColor
@@ -380,6 +380,13 @@ final class CyberFieldView: UIView, NSLayoutManagerDelegate {
         let limit = max(1, maxLines)
         textView.isScrollEnabled = lines.count > limit
         if fill { return (CGFloat(limit) * Self.plainPitch).rounded(.up) }
+        // An empty field is as high as its placeholder, so none of it is cut.
+        if (textView.text ?? "").isEmpty {
+            let line = max(Self.plainPitch, placeholder.font.lineHeight)
+            let wanted = placeholder.sizeThatFits(
+                CGSize(width: width, height: .greatestFiniteMagnitude)).height
+            return max(line, min(wanted, 4 * line)).rounded(.up)
+        }
         let at = lines.count > limit ? lines.count - limit : 0
         let window = FieldLines.window(lines: lines, limit: limit,
                                        caret: min(lines.count - 1, at + limit - 1),

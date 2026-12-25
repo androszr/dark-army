@@ -63,7 +63,8 @@ extension PhoneClient {
                                        away: knowsItIsAway)
         guard standing != .fine, snapshot.generatedAt != 0 else { return "" }
         let asOf = (lastHeard ?? pictureAsOf)?.timeIntervalSince1970 ?? 0
-        return PillRule.ageWords(asOf: asOf, now: now.timeIntervalSince1970)
+        return ChatPageRules.lastHeard(
+            PillRule.ageWords(asOf: asOf, now: now.timeIntervalSince1970))
     }
 
     /// The Mac is not answering (`LinkStanding`), whichever way it is

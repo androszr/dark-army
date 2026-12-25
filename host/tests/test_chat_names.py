@@ -521,7 +521,7 @@ def test_every_phone_message_opens_a_pressed_name():
     for row in ("ChatFoldRow(pill: asksInField, fold: bubble.fold!",
                 "ChatPersonMessage(client: client, sessionId: session, "
                 "text: bubble.text",
-                "MarkdownText(source: bubble.text, base: asksInField ? 17 : 15)"):
+                "MarkdownText(source: bubble.text, base: asksInField ? replyBase : 15)"):
         assert view.count(row) == 1
         after = view[view.index(row):]
         assert "OpenURLAction { openName($0) }" in after[:900], row

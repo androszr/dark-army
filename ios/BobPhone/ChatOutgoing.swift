@@ -16,6 +16,12 @@ enum ChatOutgoing {
         var attempts = 0
         /// The phone stopped trying with no answer: it may have landed.
         var replyLost = false
+        /// The session it was sent to, where the page now talks to another.
+        var earlierSession = ""
+        /// A send of it may have reached the Mac (`Receipt.mayHaveArrived`).
+        var mayHaveArrived = false
+        /// The first such send, where a RETRY has since moved `createdAt`.
+        var since: Double?
     }
 
     enum Shape: Equatable {
@@ -23,6 +29,8 @@ enum ChatOutgoing {
         case waitsForMac
         case sent
         case notSent(reason: String)
+        /// From an earlier session, and a send of it may have landed there.
+        case mayHaveArrived
         case unseen
     }
 
@@ -37,6 +45,7 @@ enum ChatOutgoing {
     static let sendingMark = CommChat.sendingMark
     static let waitsMark = "Waits for your Mac"
     static let unseenMark = "Sent, not seen in the chat yet"
+    static let mayHaveArrivedMark = "May have arrived \u{2014} check before trying again"
     /// A sent record the journal never showed is dropped after this.
     static let forgotten: Double = 3600
 
@@ -75,12 +84,27 @@ enum ChatOutgoing {
         }
     }
 
-    /// The bubbles still to draw, oldest first.
-    static func bubbles(records: [Record], turns: [CommChat.Turn], macSilent: Bool,
+    /// The bubbles still to draw, oldest first. `elsewhere` holds the turns
+    /// of the earlier sessions some records were sent to.
+    static func bubbles(records: [Record], turns: [CommChat.Turn],
+                        elsewhere: [String: [CommChat.Turn]] = [:], macSilent: Bool,
                         now: Double) -> [Bubble] {
         var used: Set<Int> = []
+        var usedElsewhere: [String: Set<Int>] = [:]
         var out: [Bubble] = []
         for record in records.sorted(by: { $0.createdAt < $1.createdAt }) {
+            // Words that may have landed in a session since replaced are
+            // looked for there, and never offered as plainly unsent.
+            if !record.earlierSession.isEmpty, record.mayHaveArrived {
+                var sent = record
+                sent.replyLost = true
+                sent.createdAt = record.since ?? record.createdAt
+                if landing(sent, turns: elsewhere[record.earlierSession] ?? [],
+                           used: &usedElsewhere[record.earlierSession, default: []]) { continue }
+                out.append(Bubble(id: record.id, text: record.text, paths: record.paths,
+                                  shape: .mayHaveArrived, at: record.createdAt))
+                continue
+            }
             let taken = record.state == "accepted" || record.state == "done"
             // A transmit whose answer was lost may still have landed.
             if record.state != "queued", landing(record, turns: turns, used: &used) { continue }
@@ -93,13 +117,15 @@ enum ChatOutgoing {
     }
 
     /// The reason over a field Edit filled again.
-    static func returnedReason(_ reason: String, pictures: Int) -> String {
+    static func returnedReason(_ reason: String, pictures: Int,
+                               mayHaveArrived: Bool = false) -> String {
         let what: String
         switch pictures {
         case 0: what = "Your words are back in the field."
         case 1: what = "Your words and the picture are back in the field."
         default: what = "Your words and both pictures are back in the field."
         }
+        if mayHaveArrived { return "\(mayHaveArrivedMark). \(what)" }
         let why = reason.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
         return "Not sent \u{2014} \(why.isEmpty ? "it did not reach your Mac" : why). \(what)"
     }

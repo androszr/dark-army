@@ -129,6 +129,7 @@ CHATTER_CALL_SITES = {"panel": 10, "phone": 40}
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
 #: absent from this table must carry none.
 PHONE_LINE_LIMIT_CEILING = {
+    "ChiefAgent.swift": 1,
     "FleetView.swift": 1,
     "ProcessTable.swift": 1,
     "Theme.swift": 1,
