@@ -179,8 +179,8 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   every start verb re-runs `dispatch.guard` under `_dispatch_lock`; a card is
   never moved to Done by the daemon on its own (`docs/context-board.md`,
   *dispatch.py*) — only by a person's Done press, a session's own close, or
-  that press lent to Lead Agents on a Chief Agent hand-off (below).
-  Or a switched-on fast track.
+  that press lent to Lead Agents on a Chief Agent hand-off (below),
+  or a fast track.
   An account hand-off continues a session a person started, under its switch,
   and re-runs its guard under `_dispatch_lock`. The one exception:
   the daily analytics review types one line into an already-open, idle Lead
