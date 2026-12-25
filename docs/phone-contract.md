@@ -1739,7 +1739,11 @@ against (`draftTouched` stops the reseed and `editRevision` is what Save
 quotes, so a card changed since is refused with the Mac's copy, never
 overwritten; touched text with no revision is not restored, and an editor
 reopens only with its own text), its message
-box. The card's status note is the Mac's words, not the person's, and is
+box and its *What should change?* box. That box's words also outlive a closed,
+backed-out or swapped sheet (memory only, this pairing only). Words typed for
+a Reopen are dropped once the card is seen to have left that finished round
+(`done_at`), and a box left open over an edit that landed meanwhile closes. The
+card's status note is the Mac's words, not the person's, and is
 not kept; nor is an open conflict, which the next Save raises again.
 `PhonePlaceStore`
 (`ios/BobPhone/PhonePlace.swift`, Foundation only) holds it under

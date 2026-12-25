@@ -66,10 +66,16 @@ struct PhoneCardDetailView: View {
 
     init(seed: BoardCard, client: PhoneClient, retained: PhoneCardDraftState? = nil,
          page: PhoneCardLayout.Page = .card, tab: PhoneCardLayout.Tab = .summary,
-         opened: CardWriteKind? = nil) {
+         opened: CardWriteKind? = nil, asking: AnotherPass.Draft? = nil) {
         self.seed = seed
         self.client = client
         _retained = StateObject(wrappedValue: retained ?? PhoneCardDraftState())
+        // The change box already open, for the card pictures, which always
+        // hand their own state in.
+        if let asking {
+            retained?.changeColumn = "backlog"
+            retained?.changeDraft = asking
+        }
         _page = State(initialValue: page)
         _tab = State(initialValue: tab)
         _opened = State(initialValue: opened)
@@ -228,13 +234,24 @@ struct PhoneCardDetailView: View {
     @State var openChangeFile: Int?
     @State var changeDiff: CardChangeDiff?
 
-    /// The column a Reopen (or a move out of Done) is headed for while the
-    /// box asks what should change; nil while the box is closed. On a card
-    /// already out of Done it is that card's own column: Edit.
-    @State private var changeColumn: String?
-    /// What has been typed into that box, nil when nothing is kept.
-    @State private var changeDraft: AnotherPass.Draft?
+    /// The *What should change?* box, held on the rung with the other typed
+    /// words (`PhoneCardDraftState`).
+    private var changeColumn: String? {
+        get { retained.changeColumn }
+        nonmutating set { retained.changeColumn = newValue }
+    }
+    private var changeDraft: AnotherPass.Draft? {
+        get { retained.changeDraft }
+        nonmutating set { retained.changeDraft = newValue }
+    }
+    private var changeDoneAt: Double? {
+        get { retained.changeDoneAt }
+        nonmutating set { retained.changeDoneAt = newValue }
+    }
     @FocusState private var changeFocused: Bool
+    /// Set by the press that opens the box and spent by its first
+    /// appearance: a remount (another tab, a return) raises no keyboard.
+    @State private var focusChangeOnArrival = false
 
     /// The controls on this screen that wear the queue's mark themselves.
     enum Pressed {
@@ -1159,11 +1176,14 @@ struct PhoneCardDetailView: View {
     private func askChange(to column: String) {
         ask = nil
         clearRefusal()
+        settleChange()
+        changeDoneAt = card.column == "done" ? card.doneAt : nil
         // A cancelled box keeps what was typed, until the card's words move.
         changeDraft = AnotherPass.Draft(
             text: AnotherPass.prefill(draft: changeDraft,
                                       stored: card.changeRequest),
             over: card.changeRequest)
+        focusChangeOnArrival = changeColumn == nil
         changeColumn = column
         changeFocused = true
     }
@@ -1212,7 +1232,11 @@ struct PhoneCardDetailView: View {
                             || AnotherPass.over(changeText.wrappedValue))
                 }
             }
-            .onAppear { changeFocused = true }
+            .onAppear {
+                guard focusChangeOnArrival else { return }
+                focusChangeOnArrival = false
+                changeFocused = true
+            }
         }
     }
 
@@ -1242,12 +1266,23 @@ struct PhoneCardDetailView: View {
         }
     }
 
+    /// Only a live card can say the box has been overtaken; a seed may be
+    /// older than the words.
+    private func settleChange() {
+        guard cardIsLive else { return }
+        retained.settleChange(column: card.column, stored: card.changeRequest,
+                              doneAt: card.doneAt)
+    }
+
     /// From Done the words ride the move in one `board_reset`; out of Done
     /// they are a `board_update`, and nothing when they did not change.
     private func sendChange(removing: Bool = false) {
         let live = card
         let done = live.column == "done"
-        let target = removing ? live.column : (changeColumn ?? "backlog")
+        // Out of Done the box's column is the card's own (Edit); if the card
+        // has since finished, the words reopen it, never put it back there.
+        let reopenTo = changeColumn == "prep" ? "prep" : "backlog"
+        let target = done ? reopenTo : live.column
         let text = removing ? "" : changeText.wrappedValue
         var fields = done
             ? AnotherPass.moveFields(to: target, text: text,
@@ -1260,6 +1295,8 @@ struct PhoneCardDetailView: View {
         }
         fields["card_id"] = live.id
         changeFocused = false
+        // An edit box whose card finished under it is a Reopen once sent.
+        if done { changeDoneAt = live.doneAt }
         // The move drops a press still held, made for the old column.
         if done { CardPress.undo(card: live.id) }
         Task {
@@ -1660,6 +1697,8 @@ struct PhoneCardDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .decryptSurface("CardDetailView")
         .onAppear { noteArrived(client.queueNote(for: card.id)) }
+        .onAppear { settleChange() }
+        .onChange(of: card.doneAt) { _, _ in settleChange() }
         .onChange(of: client.queueMark(for: card.id)) { _, mark in
             if mark == nil && pressed != .save { pressed = nil }
             if mark == nil { leaveDeletedCard() }

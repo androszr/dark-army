@@ -719,3 +719,38 @@ def test_the_phone_reads_the_marker_before_it_asks():
     assert "board.changeRequestSupported" in view
     assert "change_request_supported" in (
         REPO / "ios/BobPhone/Models.swift").read_text()
+
+
+def test_the_phone_keeps_the_typed_words_on_the_sheet_s_own_state():
+    view = (REPO / "ios/BobPhone/CardDetailView.swift").read_text()
+    host = (REPO / "ios/BobPhone/PhoneSheetHost.swift").read_text()
+    assert "@State private var changeDraft" not in view
+    assert "@State private var changeColumn" not in view
+    assert "@Published var changeDraft: AnotherPass.Draft?" in host
+    assert "retained.settleChange(" in view
+
+
+def test_the_phone_never_sends_a_finished_card_to_an_edit_s_column():
+    view = (REPO / "ios/BobPhone/CardDetailView.swift").read_text()
+    assert 'let reopenTo = changeColumn == "prep" ? "prep" : "backlog"' in view
+    assert "let target = done ? reopenTo : live.column" in view
+
+
+def test_the_phone_raises_the_keyboard_only_for_the_press_that_opened_the_box():
+    view = (REPO / "ios/BobPhone/CardDetailView.swift").read_text()
+    assert ".onAppear { changeFocused = true }" not in view
+    assert "guard focusChangeOnArrival else { return }" in view
+
+
+def test_the_phone_parks_words_from_every_rung_and_only_for_its_own_pairing():
+    host = (REPO / "ios/BobPhone/PhoneSheetHost.swift").read_text()
+    place = (REPO / "ios/BobPhone/PhonePlace.swift").read_text()
+    route = host.split("func route(_ receipt: PendingReceipt) {", 1)[1]
+    assert route.split("\n    }\n", 1)[0].index("keepChangeWords(") >= 0
+    assert "sheet.kind == .card || sheet.kind == .decision" not in host
+    assert "guard pairing == identity else { return }" in place
+
+
+def test_the_phone_drops_a_reopen_box_once_the_card_left_that_done_round():
+    host = (REPO / "ios/BobPhone/PhoneSheetHost.swift").read_text()
+    assert 'column != "done" || doneAt != asked' in host
