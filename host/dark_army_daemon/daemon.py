@@ -4257,6 +4257,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._prompt_submits[session_id] = (
                 self._prompt_submits.get(session_id, 0) + 1)
             try:
+                self._decision_turn_started(session_id)
+            except Exception:
+                logger.debug("could not note an answered card's turn",
+                             exc_info=True)
+            try:
                 self._permission_typed(session_id)
             except Exception:
                 logger.debug("could not note a typed prompt", exc_info=True)
@@ -17851,6 +17856,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         for name in self._BACKGROUND_TASKS:
             await self._cancel_and_wait(getattr(self, name, None))
+        for task in list(self.__dict__.get("_decision_watches") or ()):
+            await self._cancel_and_wait(task)
         try:
             await self._magpie_stop()
         except Exception:
@@ -18147,6 +18154,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 await self.recover_steering()
             except Exception:
                 logger.warning("steering recovery failed; continuing",
+                               exc_info=True)
+            # An answer a restart cut off mid-send is not known to have
+            # arrived (`docs/steering-queue.md`, *An answer on a card*).
+            try:
+                await self._board_call("settle_interrupted_deliveries")
+            except Exception:
+                logger.warning("answer delivery marks not settled",
                                exc_info=True)
             filled = await loop.run_in_executor(
                 None, self._backfill_board_workflows)

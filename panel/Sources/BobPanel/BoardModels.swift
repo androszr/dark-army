@@ -940,6 +940,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// two strings folded in so a question with nothing behind it cannot
     /// exist and an older daemon (no key) still draws a pending question.
     var decisionDue = false
+    /// The daemon's sentence saying the answer did not reach the agent (its
+    /// `decision_undelivered`), drawn verbatim beside Send again. Empty when
+    /// there is nothing to say, and from an older daemon, which sends no key.
+    var decisionUndelivered = ""
     /// Why a refinement found nothing to plan on this Prep card (the
     /// daemon's `no_work_note`), and whether the card waits on the person to
     /// delete it (`no_work_due`: the note on a Prep card, which the daemon
@@ -1359,6 +1363,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
+        case decisionUndelivered = "decision_undelivered"
         case noWorkNote = "no_work_note"
         case noWorkDue = "no_work_due"
         case manualCheckPath = "manual_check_path"
@@ -1513,6 +1518,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         decisionAnswer = c.value(.decisionAnswer, "")
         decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
             && (c.maybe(.decisionDue) ?? true)
+        decisionUndelivered = c.value(.decisionUndelivered, "")
         noWorkNote = c.value(.noWorkNote, "")
         noWorkDue = !noWorkNote.isEmpty && column == "prep"
             && (c.maybe(.noWorkDue) ?? true)

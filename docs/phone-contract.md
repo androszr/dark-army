@@ -3135,6 +3135,15 @@ unless the board says `decision_answer_writable`; once answered the card
 reads "You answered: …". Answering starts nothing;
 the bot paired on the phone link is refused the verb.
 
+**An answer that did not arrive says so.** Under "You answered" the card
+screen draws `decision_undelivered`, the Mac's sentence, verbatim, with **Send
+again**; absent key, no line and no button. It stays drawn beside an open
+session question. The press is `board_decision_answer` again with the stored
+`answer`, `expected_decision_question` and `resend: "1"`, and a refusal is
+read at the press. Without the mark a kept or replayed first press is refused,
+so it never acts as Send again (`docs/steering-queue.md`, *An answer on a
+card*).
+
 (13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked
 card is also a **Needs you entry** on both clients (`decision`, an Answer
 beside the question, detail the question, press opens the card), the phone

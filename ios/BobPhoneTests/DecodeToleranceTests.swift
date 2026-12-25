@@ -579,6 +579,40 @@ extension DecodeToleranceTests {
         XCTAssertFalse(held.decisionDue)
     }
 
+    func testTheUndeliveredSentenceDecodesTolerantly() throws {
+        let absent = try decode(BoardCard.self, #"{"id": "a", "title": "t"}"#)
+        XCTAssertEqual(absent.decisionUndelivered, "")
+        let empty = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_undelivered": ""}"#)
+        XCTAssertEqual(empty.decisionUndelivered, "")
+        let present = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_undelivered": "This answer did not reach the agent."}"#)
+        XCTAssertEqual(present.decisionUndelivered,
+                       "This answer did not reach the agent.")
+    }
+
+    /// Send again shows only with the Mac's sentence, on a Mac that takes the
+    /// answer verb, and repeats the stored answer under the `resend` mark.
+    func testSendAgainShowsOnlyWithASentenceAndEchoesTheStoredAnswer() throws {
+        let takes = try decode(Board.self, #"{"decision_answer_writable": true}"#)
+        let older = try decode(Board.self, #"{}"#)
+        let quiet = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_answer": "Yes"}"#)
+        let lost = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_answer": "Yes", "decision_undelivered": "This answer did not reach the agent."}"#)
+        XCTAssertFalse(PhoneCardAck.showsDecisionResend(card: quiet, board: takes))
+        XCTAssertFalse(PhoneCardAck.showsDecisionResend(card: lost, board: older))
+        XCTAssertTrue(PhoneCardAck.showsDecisionResend(card: lost, board: takes))
+        XCTAssertEqual(PhoneCardAck.decisionResendFields(lost),
+                       ["card_id": "a", "answer": "Yes",
+                        "expected_decision_question": "Drop it?",
+                        "resend": "1"])
+    }
+
     func testANoWorkNoteDecodesTolerantlyAndIsDueOnPrepOnly() throws {
         let absent = try decode(BoardCard.self, #"{"id": "a", "title": "t"}"#)
         XCTAssertEqual(absent.noWorkNote, "")
