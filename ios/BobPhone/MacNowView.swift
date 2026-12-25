@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the Mac is doing: its machine line, who is using it and the local
-/// model, pushed from the Dashboard's Mac row.
+/// model, behind Your Mac's first card.
 struct MacNowView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @Environment(\.dismiss) private var dismiss
@@ -25,7 +25,7 @@ struct MacNowView: View {
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .background(Look.canvas)
         .lookBars(top: {
-            LookTopBar(lead: .back { dismiss() }, title: "Your Mac")
+            LookTopBar(lead: .back { dismiss() }, title: "What your Mac is doing")
         }, bottom: { EmptyView() })
         .toolbar(.hidden, for: .navigationBar)
         .background(SwipeBackKeeper())

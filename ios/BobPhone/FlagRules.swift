@@ -2,7 +2,7 @@ import Foundation
 
 // Feature flags as the Mac publishes them (`feature_flags.section`,
 // `docs/feature-flags.md`), read-only: the phone decodes the section and draws
-// it on Menu -> Flags (`FlagsView.swift`; `FlagsScreen` below holds its pure
+// it under Your Mac, Advanced (`FlagsView.swift`; `FlagsScreen` below holds its pure
 // rules), and no flag verb is on either phone tuple. The one rule is
 // `FlagRules.enabled`, byte-equal to the panel's `FlagsModels.swift` from
 // `enum FlagRules {` down and table-equal to `feature_flags.enabled`
@@ -129,7 +129,7 @@ struct FlagsSection: Decodable, Equatable {
     func flag(key: String) -> FeatureFlag? { flags.first { $0.key == key } }
 }
 
-/// The pure rules of Menu -> Flags (`FlagsView.swift`). Foundation-only: the
+/// The pure rules of the phone's flag rows (`FlagsView.swift`). Foundation-only: the
 /// phone draws the daemon's own `summary`, `on` and `why` as sent and computes
 /// no flag state.
 enum FlagsScreen {
@@ -176,6 +176,14 @@ enum FlagsScreen {
         let n = flag.on.filter { $0 >= 0 && $0 < total }.count
         if n == 0 { return "on in no project" }
         return "on in \(n) of \(total) projects"
+    }
+
+    /// The row's tag: on everywhere, nowhere, or in some projects.
+    static func tag(_ flag: FeatureFlag, in section: FlagsSection) -> String {
+        let total = section.projects.count
+        let n = flag.on.filter { $0 >= 0 && $0 < total }.count
+        if n == 0 { return "Off" }
+        return n == total ? "On" : "On in \(n) of \(total)"
     }
 
     static let readOnlyLine = "Read-only here: switches are changed in Dark Army's Flags window on the Mac."

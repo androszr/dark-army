@@ -38,15 +38,17 @@ def test_no_folder_config_or_email_word_reaches_the_phones_account_files():
             assert banned not in text, f"{name}: {banned}"
 
 
-def test_the_menu_tile_is_lit_by_the_published_rule_and_sits_last():
+def test_the_accounts_are_lit_by_the_published_rule_on_your_mac():
     menu = _read("MenuView.swift")
-    assert "AccountsScreen.published(client.snapshot.accounts)" in menu
+    page = _read("YourMacView.swift")
+    assert "AccountsScreen.listed(client.snapshot.accounts)" in page
+    assert "AccountsScreen.published(section)" in _read("AccountsView.swift")
     assert "accounts: Bool = false" in menu
     assert re.search(r"case usage, [^\n]*autopilot, accounts\n", menu)
     assert 'case .accounts: return "Accounts"' in menu
     assert 'symbol' in menu and '"person.2.circle"' in menu
-    assert "AccountsView(client: client)" in menu
-    assert 'MenuNotYet(path: "~/accounts"' in menu
+    assert "AccountsCard(client: client)" in page
+    assert "AccountDials(client: client)" in page
 
 
 def test_the_page_posts_the_three_verbs_and_holds_the_value_until_a_snapshot():
@@ -94,9 +96,9 @@ def test_the_hand_off_sentence_is_drawn_verbatim_under_the_origin_line():
 def test_the_page_never_clips_prose_or_hides_a_press_target():
     view = _read("AccountsView.swift")
     assert "lineLimit" not in view and "truncationMode" not in view
-    assert "minHeight: 44" in view
-    assert "RoundedRectangle(cornerRadius: Theme.cardRadius)" in view
-    assert "Theme.card" in view
+    assert "minHeight: Look.Size.row" in view
+    assert "minHeight: Look.Size.target" in view
+    assert "LookCard {" in view
 
 
 def test_every_new_verb_has_a_receipt_label():

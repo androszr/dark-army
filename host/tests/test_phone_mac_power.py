@@ -1,5 +1,5 @@
 # host/tests/test_phone_mac_power.py
-"""The phone half of the host Mac's battery line on the Fleet tab.
+"""The phone half of the host Mac's battery line, on the Mac's own page.
 
 `MacPower.line` (in `ios/BobPhone/FleetView.swift`, for `FleetProjects`'
 reason) is run under `swiftc` rather than read — `test_comm_rules.py`'s and
@@ -160,37 +160,20 @@ def test_the_section_carries_no_clock():
 # --- the Fleet row -------------------------------------------------------------
 
 
-def _body() -> str:
-    view = _block(_read(FLEET), "struct FleetView: View")
-    return _code(_block(view, "var body: some View"))
+def _page() -> str:
+    return _code(_read(PHONE / "MacNowView.swift"))
 
 
-def test_the_rule_is_called_once_inside_the_body():
-    text = _code(_read(FLEET))
-    assert text.count("MacPower.line(") == 1
-    assert _body().count("MacPower.line(") == 1
+def test_the_rule_is_called_once_and_off_the_list_of_agents():
+    assert _page().count("MacPower.line(") == 1
+    assert "MacPower.line(" not in _code(_read(FLEET))
 
 
-def test_the_row_sits_under_the_refresh_notice_and_above_catch_up():
-    body = _body()
-    refresh = body.index('.id("refresh")')
-    rule = body.index("MacPower.line(")
-    row = body.index("CommentLine(text: line)")
-    catch_up = body.index("Catch up across projects")
-    assert refresh < rule < row < catch_up
-
-
-def test_the_row_is_a_label_not_a_button():
-    body = _body()
-    row = _block(body, "if let line = MacPower.line(")
-    assert "Button(" not in row
-    assert "onTapGesture" not in row
-    assert "sheets.show" not in row
-    assert ".accessibilityLabel(line)" in row
-    assert '.id("power")' in row
-    for modifier in (".listRowInsets(EdgeInsets())", ".listRowSeparator(.hidden)",
-                     ".listRowBackground(Theme.bg)"):
-        assert modifier in row, modifier
+def test_the_line_is_a_label_not_a_button():
+    machine = _block(_page(), "private var machine: some View")
+    assert "Button(" not in machine
+    assert "onTapGesture" not in machine
+    assert "sheets.show" not in machine
 
 
 def test_the_fleet_file_grew_no_control():
