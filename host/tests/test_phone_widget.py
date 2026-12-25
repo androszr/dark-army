@@ -75,21 +75,25 @@ def test_two_entries_now_and_a_dim_future():
     assert "summary?.dimAfter ?? 600" in text
 
 
-def test_the_large_tile_is_the_dashboard_and_no_other_family_joins():
-    """The large tile is the phone's dashboard on the home screen: the hero,
-    the top waiter's buttons, the live fleet, the pipeline and the meters,
-    every block drawn from the app's note. The accessory families stay out."""
+def test_the_large_tile_is_four_rows_and_the_wide_lock_tile_joins():
+    """The large tile is the number, the note's time and four full rows, each
+    a link to its agent; the Lock Screen gained the wide tile, and no other
+    family."""
     text = _read(WIDGET)
     assert (
         ".supportedFamilies([.systemSmall, .systemMedium, .systemLarge,"
-        " .accessoryCircular])" in text
+        " .accessoryCircular, .accessoryRectangular])" in text
     )
     views = _read(VIEWS)
-    large = views.split("struct LargeFleetView")[1].split("struct WidgetSectionTitle")[0]
-    for block in ("summary.buttonRow(stale: stale)", "WidgetFleetList(",
-                  "WidgetPipeline(", "ProviderMeter(", "AgeLine("):
+    large = views.split("struct LargeFleetView")[1].split("struct WidgetFleetRow")[0]
+    for block in ("static let rows = 4", "WidgetFleetRow(", "AgeLine(", "summary.fleet"):
         assert block in large, block
-    assert "accessoryRectangular" not in text
+    height = int(re.search(r"static let rowHeight: CGFloat = (\d+)", large).group(1))
+    assert height >= 44
+    row = views.split("struct WidgetFleetRow")[1].split("struct WidgetWho")[0]
+    assert "Link(destination: link)" in row and "FleetLinks.agent(face.sessionId)" in row
+    wide = views.split("struct WideFleetView")[1].split("struct WidgetBrandMark")[0]
+    assert ".privacySensitive()" in wide
     assert "accessoryInline" not in text
 
 
@@ -178,16 +182,13 @@ def test_a_warm_return_does_not_sit_behind_a_dimmed_tile():
 
 def test_the_counts_speak_in_sentences_not_bare_digits():
     """VoiceOver read the big number and its header as two unrelated
-    utterances (or, `.privacySensitive`, nothing useful at all): every
-    count line carries one label saying what the number is."""
+    utterances (or, `.privacySensitive`, nothing useful at all): the one bare
+    number on a Home Screen tile carries a label saying what it is."""
     views = _read(VIEWS)
-    # The small, medium (UI audit B3) and large tiles' heroes all say it.
-    # With nobody waiting the hero counts the workers (`heroLine`).
-    assert views.count("accessibilityLabel(summary.heroLine)") == 3
-    assert 'accessibilityLabel("\\(summary.working) working")' in views
-    # The medium hero's waiter speaks as one element.
-    assert ".accessibilityElement(children: .ignore)" in views
-    assert 'accessibilityLabel("\\(name), \\(words)")' in views
+    # The small tile's bare number; the others write their counts in words.
+    assert views.count("accessibilityLabel(summary.heroLine)") == 1
+    # A row's label names its agent once, whether or not the title does.
+    assert 'title.hasPrefix(face.name) ? title : "\\(face.name), \\(title)"' in views
 
 
 def test_the_tile_publishes_each_providers_headline_window():
@@ -237,16 +238,22 @@ def test_an_all_stale_provider_keeps_an_admitted_stale_meter():
 # --- honest staleness and the lock screen ---------------------------------------
 
 
-def test_the_age_line_counts_itself_up():
-    assert "style: .relative" in _read(VIEWS)
+def test_the_note_is_timed_and_old_numbers_count_themselves_up():
+    views = _read(VIEWS)
+    age = views.split("struct AgeLine")[1].split("struct WidgetFacePortrait")[0]
+    assert "style: .time" in age
+    heard = views.split("static func line(_ heard: Date)")[1].split("var body")[0]
+    assert ".currentDate" in heard and "style: .relative" in heard
 
 
 def test_counts_hide_on_the_lock_screen():
     assert _read(VIEWS).count(".privacySensitive()") >= 3
 
 
-def test_the_empty_cache_says_open_bob():
-    assert '"open Dark Army"' in _read(VIEWS)
+def test_the_empty_cache_says_how_to_start():
+    views = _read(VIEWS)
+    assert 'static let title = "Connect your Mac"' in views
+    assert 'static let detail = "Open Dark Army once to start"' in views
 
 
 def test_the_deep_links_route_through_the_scheme():
@@ -329,18 +336,13 @@ def test_the_mark_loads_through_the_appex_bundle():
             / "fsociety-mark-widget.png").is_file()
 
 
-def test_the_prompt_line_matches_the_brand_bars():
-    """The prompt line survives only on the never-heard placeholder (UI audit
-    B3 / Q3): the medium tile and the Lock Screen card dropped theirs."""
+def test_no_tile_draws_a_prompt_line():
+    """The last prompt line went with the never-heard placeholder, which now
+    says what to do in plain words."""
     views = _read(VIEWS)
-    assert '"root@darkarmy:"' in views
-    assert '"root@bob:"' not in views
-    assert views.count("WidgetPromptLine(") == 1
-    assert 'command: "open Dark Army"' in views
-    for gone in ('"~/board"', '"Companion"', '"stale"'):
+    for gone in ('"root@darkarmy:"', '"root@bob:"', "WidgetPromptLine",
+                 '"~/board"', '"Companion"', '"stale"'):
         assert gone not in views, gone
-    medium = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
-    assert "WidgetPromptLine" not in medium
     activity = _read(WIDGET_DIR / "NeedsYouActivityViews.swift")
     assert "WidgetPromptLine" not in activity and '"~/fleet"' not in activity
 
@@ -354,11 +356,10 @@ def test_the_header_adds_no_second_voice():
     assert ".accessibilityElement(children: .combine)" in views
 
 
-def test_the_prompt_count_redacts_on_the_lock_screen():
+def test_the_counts_redact_on_the_lock_screen():
     views = _read(VIEWS)
-    assert "sensitive: Bool = false" in views
-    hero = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
-    count = hero.split("Text(summary.heroLine)")[1].split(".accessibilityLabel")[0]
+    small = views.split("struct SmallFleetView")[1].split("struct MediumFleetView")[0]
+    count = small.split('Text("\\(summary.leadingNumber)")')[1].split(".accessibilityLabel")[0]
     assert ".privacySensitive()" in count
     assert views.count(".privacySensitive()") >= 5
 
@@ -379,30 +380,33 @@ def test_the_widget_compiles_the_apps_generated_signal_tokens():
     assert not (WIDGET_DIR / "SignalTokens.generated.swift").exists()
 
 
-def test_widget_signal_roles_keep_attention_and_failures_distinct():
+def test_widget_look_roles_keep_attention_and_failures_distinct():
     views = _read(VIEWS)
     theme = views.split("enum WidgetTheme {")[1].split("struct FleetWidgetView")[0]
     assert "Color(red:" not in theme
-    for role in ("surface", "text", "muted", "accent", "attention", "danger",
-                 "needsYou", "onNeedsYou", "line"):
-        assert f"SignalTokens.{role}" in theme
+    for role in ("card", "raised", "text", "muted", "accent", "accentInk",
+                 "warning", "danger", "needsYou", "needsFillInk", "line"):
+        assert f"Look.{role}.dark.color" in theme, role
     assert "if percent >= critPercent { return danger }" in theme
     assert "if percent >= warnPercent { return attention }" in theme
     assert "return text" in theme
     # "Needs you" is the one alarm colour (UI audit F1, 6 Dec 2026); amber
-    # is left for warnings and a stale tile.
-    assert "case \"alert\": return WidgetTheme.needsYou" in views
-    assert "? WidgetTheme.needsYou : WidgetTheme.text" in views
-    assert 'rule == "alert" ? WidgetTheme.needsYou' in views
+    # is left for warnings and old numbers.
+    assert 'case "alert": return WidgetTheme.needsYou' in views
+    assert "WidgetTheme.attention" in views.split("struct LastHeardLines")[1].split("struct")[0]
     assert "stale ? WidgetTheme.attention : WidgetTheme.muted" in views
 
     activity = _read(WIDGET_DIR / "NeedsYouActivityViews.swift")
     assert ".activityBackgroundTint(WidgetTheme.bg)" in activity
     assert ".activitySystemActionForegroundColor(WidgetTheme.accent)" in activity
     assert ".keylineTint(WidgetTheme.needsYou)" in activity
-    assert "stale ? WidgetTheme.muted : WidgetTheme.text" in activity
-    assert "stale ? WidgetTheme.muted : WidgetTheme.needsYou" in activity
-    assert "WidgetTheme.attention" not in activity
+    row = _read(WIDGET_DIR / "WriteButtonViews.swift")
+    assert "static let minHeight: CGFloat = 44" in row
+    assert "static let spacing: CGFloat = 12" in row
+    assert "HStack(spacing: Self.spacing)" in row
+    assert ".frame(maxWidth: .infinity, minHeight: Self.minHeight)" in row
+    assert "buttons.filter { $0 == .deny } + buttons.filter { $0 != .deny }" in row
+    assert "ForEach(ordered," in row
 
 
 def test_the_widget_never_asks_for_the_diary():
@@ -494,7 +498,8 @@ def test_the_roster_is_not_in_the_reload_throttle():
     reload on every bucket flip and burn the budget that keeps the numbers
     fresh."""
     text = _read(SUMMARY)
-    assert "var figures: (Int, Int, Int, [Bar]) { (needsYou, working, todo, bars) }" in text
+    assert ("var figures: (Int, Int, Int, [Bar], Int) "
+            "{ (needsYou, working, todo, bars, chiefWaiting) }") in text
     assert "faces" not in text.split("var figures")[1].split("\n")[0]
     assert "$0.figures != summary.figures" in _read(CLIENT)
 
@@ -541,65 +546,42 @@ def test_the_idle_rotation_is_the_whole_cast_including_the_art_only_face():
     assert '"overwatch"' not in body
 
 
-def test_the_face_column_arithmetic_fits():
-    """UI audit B3: the medium tile is one hero and one secondary block
-    (usage), decided by numbers rather than by a `GeometryReader`. The hero
-    holds a ≥ 28pt `N need you` and two 44pt buttons."""
-    content = _widget_constant("mediumContentWidth")
-    usage = _widget_constant("usageColumnWidth")
-    spacing = _widget_constant("columnSpacing")
-    floor = _widget_constant("minHeroColumnWidth")
-    assert content - usage - spacing >= floor
-    assert floor >= 2 * 44 + 12
+def test_the_medium_tile_holds_two_fingertip_buttons_and_four_small_faces():
+    """One hero with Deny and Allow, or a quiet row: never two columns, and no
+    width decided by a `GeometryReader`."""
     views = _read(VIEWS)
     assert "faceColumnWidth" not in views and "minCountColumnWidth" not in views
-    medium = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
-    assert "spacing: WidgetTheme.columnSpacing" in medium
-    assert "width: WidgetTheme.usageColumnWidth" in medium
-    assert ".frame(width: 120)" not in medium
-    assert "static let heroSize: CGFloat = 28" in medium
-    assert "size: Self.heroSize" in medium
+    medium = views.split("struct MediumFleetView")[1].split("struct LargeFleetView")[0]
+    assert "summary.buttonRow(stale: stale)" in medium
+    assert ".prefix(4)" in medium and "size: 32" in medium
+    assert "GeometryReader" not in medium
     assert "CountLine" not in views
 
 
-def test_the_face_column_is_absent_rather_than_empty():
-    """An older app's note carries no roster; the column must leave the
-    layout entirely, and the tile must never fall through to the
-    "open Dark Army" placeholder, which means "never heard from the Mac"."""
+def test_an_older_note_never_falls_through_to_the_placeholder():
+    """An older app's note carries no roster; the quiet tile draws its counts,
+    never "Connect your Mac", which means "never heard from the Mac"."""
     views = _read(VIEWS)
     assert "let face: FleetSummary.Face?" in views
-    # Absent, and wrapped in the face's own link where it has a session; the
-    # top waiter, when the note names one, comes first (UI audit B3).
-    who = views.split("@ViewBuilder private var who: some View {")[1].split("\n    }\n")[0]
-    assert "if let top = summary.top, !top.name.isEmpty {" in who
-    assert "} else if let face {" in who
-    assert "link: FleetLinks.agent(face.sessionId)" in who
+    medium = views.split("struct MediumFleetView")[1].split("struct LargeFleetView")[0]
+    assert "NotConnectedView" not in medium
+    assert "link: FleetLinks.agent(top.sessionId)" in medium
     assert "let face: FleetSummary.Face?" in _read(WIDGET)
 
 
-def test_the_face_column_speaks_as_one_element():
-    views = _read(VIEWS)
-    column = views.split("struct WidgetWho")[1]
-    column = column.split("struct ProviderMeter")[0]
-    assert ".accessibilityElement(children: .ignore)" in column
-    assert ".accessibilityLabel(" in column
-    # `children: .ignore` already silences the portrait and both lines.
-    assert views.count("accessibilityHidden(true)") == 1
-
-
-def test_the_face_line_redacts_on_the_lock_screen():
-    column = _read(VIEWS).split("struct WidgetWho")[1]
-    column = column.split("struct ProviderMeter")[0]
-    assert ".privacySensitive()" in column
-    assert "Text(name)" in column and "Text(words)" in column
+def test_the_top_waiter_speaks_as_one_element_and_redacts():
+    who = _read(VIEWS).split("struct WidgetWho")[1].split("struct WideFleetView")[0]
+    assert ".accessibilityElement(children: .combine)" in who
+    assert ".privacySensitive()" in who
     # The two prose lines wrap; they are not clipped.
-    assert "lineLimit" not in column
-    # Two caps in the whole tile: the prompt line, and the fleet list's
-    # one-line row, a fixed-height row in a fixed-size tile.
+    assert "lineLimit" not in who
+    # One cap in the whole tile: the large tile's fixed-height row.
     views = _read(VIEWS)
-    assert views.count("lineLimit") == 2
-    row = views.split("struct WidgetFleetRow")[1].split("struct WidgetPipeline")[0]
+    assert views.count("lineLimit") == 1
+    row = views.split("struct WidgetFleetRow")[1].split("struct WidgetWho")[0]
     assert ".lineLimit(1)" in row and ".privacySensitive()" in row
+    # The mark is the one hidden element.
+    assert views.count("accessibilityHidden(true)") == 1
 
 
 def test_the_rotation_is_hourly_and_the_policy_is_still_never():
@@ -699,7 +681,8 @@ def test_the_activity_views_render_only_and_clip_nothing():
     assert "NeedsYouActivityWidget()" in _read(WIDGET)
     assert _read(WIDGET).count("NeedsYouActivityWidget()") == 1
     assert '"cost unknown"' in _read(ACTIVITY_SHARED)
-    assert text.count(".privacySensitive()") >= 1
+    # Money was the card's one redacted figure, and it is not drawn.
+    assert "costWord" not in text and "costRateWord" not in text
 
 
 def test_the_shared_attributes_are_foundation_and_activitykit_only():
@@ -753,20 +736,21 @@ def test_the_token_is_posted_only_where_the_mac_says_so():
 
 def test_the_lock_screen_card_fits_inside_the_system_height():
     """iOS caps the Lock Screen Live Activity near 160pt and crops anything
-    taller flush to the card's edge — the prompt line and the figures line
-    were drawn touching the rim. The pane keeps a 36pt face, one-line
-    counts, 4pt row gaps and a real inset on all four sides."""
+    taller flush to the card's edge. The card is offered three layouts under
+    that ceiling and drops the queue line first, then the title; it keeps a
+    50pt face and a real inset on all four sides."""
     text = _read(ACTIVITY_VIEWS)
-    lock = text.split("struct NeedsYouLockScreenView")[1].split("struct FleetRule")[0]
-    assert "VStack(alignment: .leading, spacing: 4)" in lock
-    assert "WidgetFacePortrait(slug: state.slug, size: 36)" in lock
-    assert "FleetCountsRow(state: state, stale: stale, inline: true)" in lock
-    assert ".padding(.horizontal, 18)" in lock
-    assert ".padding(.vertical, 13)" in lock
-    assert lock.count("FleetRule()") == 1, "one hairline, above the figures"
-    # The island keeps its stacked cells: only the Lock Screen goes inline.
-    island = text.split("struct NeedsYouLockScreenView")[0]
-    assert "inline: true" not in island
+    lock = text.split("struct NeedsYouLockScreenView")[1].split("struct HeightCeiling")[0]
+    assert "static let ceiling: CGFloat = 160" in lock
+    assert "static let faceSize: CGFloat = 50" in lock
+    order = [lock.index(f"card(queue: {q}, title: {t})")
+             for q, t in (("true", "true"), ("false", "true"), ("false", "false"))]
+    assert order == sorted(order)
+    assert ".padding(.horizontal, 16)" in lock
+    assert ".padding(.vertical, 12)" in lock
+    # Money and tokens are decoded and not drawn.
+    for gone in ("costUsd", "tokensK", "FleetFiguresLine"):
+        assert gone not in text, gone
 
 
 def test_the_live_card_names_a_review_run_waiting_on_picks():

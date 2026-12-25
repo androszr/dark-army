@@ -101,16 +101,16 @@ def test_phone_top_bar_wears_the_mask():
     assert "faceState" not in region
 
 
-def test_connecting_screen_wears_the_mask():
+def test_connecting_screen_says_it_is_looking_for_the_mac():
     region = _region(PHONE_BAR, "ConnectingView")
-    assert "BrandMark(size: 40)" in region
+    assert 'symbol: "desktopcomputer"' in region
     assert "PixelMark" not in region
     assert "elliot" not in region
 
 
 def test_lock_screen_wears_the_mask():
     region = _region(PHONE_APP, "LockedView")
-    assert "BrandMark(size: 48)" in region
+    assert "BrandMark(size: 92)" in region
     assert "PixelMark" not in region
     assert "elliot" not in region
 

@@ -88,6 +88,7 @@ final class PhoneRouter: ObservableObject {
         pendingTab = tab
         // A later destination retires a section an earlier link named.
         pendingSection = nil
+        pendingWord = nil
         boardStage = nil
         discardSavedDestination = !restored
         destination.pending = nil
@@ -307,6 +308,40 @@ final class PhoneRouter: ObservableObject {
     func takeUsage(for tab: PhoneTab) -> Bool {
         guard pendingUsage, tab == usageTab else { return false }
         pendingUsage = false
+        return true
+    }
+
+    /// Bumped when the Dashboard's root should open its connection panel.
+    @Published private(set) var connectionSignal = 0
+    private var pendingConnection = false
+
+    /// The away reminder's tap: `PhoneLanding`'s `connection` word, applied by
+    /// `ContentView` behind the face check like every other landing.
+    func openConnection() {
+        go(.dashboard)
+        pendingWord = "connection"
+    }
+
+    /// The `PhoneLanding` word that stands for more than its tab. Memory only,
+    /// consumed with the tab.
+    private var pendingWord: String?
+
+    func takeWord() -> String? {
+        defer { pendingWord = nil }
+        return pendingWord
+    }
+
+    /// Asked by `ContentView` once the Dashboard is in front.
+    func showConnection() {
+        pendingConnection = true
+        connectionSignal += 1
+    }
+
+    /// Whether `tab`'s root should open its connection panel now; consumed on
+    /// read, and only by the Dashboard's.
+    func takeConnection(for tab: PhoneTab) -> Bool {
+        guard pendingConnection, tab == .dashboard else { return false }
+        pendingConnection = false
         return true
     }
 

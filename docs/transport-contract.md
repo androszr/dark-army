@@ -89,7 +89,7 @@ only phone file that builds a home URL) over `RelayTransport`'s
 `SealNamespace.home`; `devices_snapshot` states `home_sealed: True` and
 `home` per device, so the Devices menu can say "paired before sealed home
 access — pair it again" of a keyless phone, and the phone's own
-`.unpaired` bar says `PhoneActions.pairAgain`.
+`.unpaired` sheet offers **Connect again**.
 
 **Three bounds on the door, each answered before the request is read.** The
 listener stays `0.0.0.0` and `_handle_lan_client` judges the address the

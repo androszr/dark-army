@@ -34,17 +34,29 @@ enum IntentWrite {
         (result as? Bool) ?? true
     }
 
-    /// Returns whether the write landed; false sends nothing or failed.
+    /// Where a press that did or did not land is said; a seam for the tests.
+    @MainActor static var notify: (_ landed: Bool, _ press: LockScreenActions.Press,
+                                   _ userInfo: [AnyHashable: Any]) async -> Void = {
+        await AnswerNotice.after(landed: $0, press: $1, userInfo: $2)
+    }
+
+    /// Returns whether the write landed. False is a send that failed or a
+    /// locked phone, and either is said (`AnswerNotice`); ids out of shape
+    /// send and say nothing.
     @MainActor @discardableResult
     static func send(_ button: NeedsYouButtons.Button, sessionId: String,
                      requestId: String) async -> Bool {
-        guard mayWrite(protectedDataAvailable: protectedDataAvailable()),
-              let press = press(button, sessionId: sessionId, requestId: requestId)
+        guard let press = press(button, sessionId: sessionId, requestId: requestId)
         else { return false }
-        let result: Any = await LockScreenActions.perform(press)
-        guard landed(result) else { return false }
-        settleTile(sessionId: sessionId, requestId: requestId)
-        return true
+        var sent = false
+        if mayWrite(protectedDataAvailable: protectedDataAvailable()) {
+            let result: Any = await LockScreenActions.perform(press)
+            sent = landed(result)
+        }
+        // Awaited: the intent's process may be suspended straight after.
+        await notify(sent, press, ["session_id": sessionId])
+        if sent { settleTile(sessionId: sessionId, requestId: requestId) }
+        return sent
     }
 
     /// The press a button means, or nil when the ids are out of shape. Pure.

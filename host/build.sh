@@ -650,9 +650,9 @@ fi
 if [ -x "$APP/Contents/Resources/BobPanel" ]; then
     codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/BobPanel"
 fi
-# The bundled `python` runs the pty broker, the parent of every hosted
-# terminal — so it is the process macOS asks App Management about when a
-# terminal's `--install` replaces this bundle. Signing the app does not re-sign
+# The bundled `python` runs the pty broker and each hosted terminal's carrier,
+# the parent of its agent — so it is the program macOS asks App Management about
+# when a terminal's `--install` replaces this bundle. Signing the app does not re-sign
 # it: left as py2app made it, it stays ad hoc (its requirement a cdhash, its
 # identifier a hash) and every check from it misses the stored answer and turns
 # the switch off. A fixed identifier plus the stable certificate keeps it.

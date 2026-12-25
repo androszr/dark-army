@@ -116,7 +116,8 @@ final class WriteButtonsTests: XCTestCase {
 
     @available(iOS 18.0, *)
     func testTheControlSaysTheCount() {
-        XCTAssertEqual(NeedsYouControl.title(0), "0 need you")
+        // With nobody waiting the control carries its name and no number.
+        XCTAssertEqual(NeedsYouControl.title(0), "Needs you")
         XCTAssertEqual(NeedsYouControl.title(1), "1 needs you")
         XCTAssertEqual(NeedsYouControl.title(12), "12 need you")
     }

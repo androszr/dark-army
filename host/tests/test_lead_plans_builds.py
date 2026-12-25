@@ -114,6 +114,16 @@ def test_buildidea_skill_says_lead_agents_presses_start():
     assert "Lead Agents presses Start itself, on the person's behalf" in skill
 
 
+def test_the_fast_track_is_the_one_exception_in_both_briefs():
+    lead = _flat(_read("docs/mission-control-brief.md"))
+    assert "**Fast track** (`docs/fast-track.md`), which Dark Army itself lands" in lead
+    assert "Never commit on main by hand." in lead
+    chief = _flat(_read("docs/chief-agent-brief.md"))
+    assert "fast track, which Dark Army itself lands" in chief
+    contract = _flat(_read("docs/chief-agent.md"))
+    assert "fast track**, which Dark Army itself lands" in contract
+
+
 # --- the direct Start --------------------------------------------------
 
 

@@ -88,3 +88,28 @@ def test_who_started_the_turn(kwargs, who):
 ])
 def test_only_a_turn_the_person_did_not_start_routes(who, ok):
     assert lr.routable(who) is ok
+
+
+@pytest.mark.parametrize("card,expected", [
+    ({"column_name": "prep", "refine_state": "live",
+      "refine_session_id": "s-plan"}, ("s-plan", lr.RUN_PLAN)),
+    ({"column_name": "prep", "refine_state": "live",
+      "refine_session_id": "s-plan", "kind": "goal"}, ("", "")),
+    ({"column_name": "prep", "refine_state": "dispatching",
+      "refine_session_id": "s-plan"}, ("", "")),
+    ({"column_name": "prep", "refine_state": "ended",
+      "refine_session_id": "s-plan"}, ("", "")),
+    ({"column_name": "prep", "refine_state": "",
+      "refine_session_id": "s-plan"}, ("", "")),
+    ({"column_name": "prep", "refine_state": "live",
+      "refine_session_id": ""}, ("", "")),
+    ({"column_name": "backlog", "refine_state": "live",
+      "refine_session_id": "s-plan"}, ("", "")),
+    ({"column_name": "in_progress", "session_id": "s-build",
+      "refine_session_id": "s-plan"}, ("s-build", lr.RUN_BUILD)),
+    ({"column_name": "done", "session_id": "s-build"},
+     ("s-build", lr.RUN_BUILD)),
+    ({}, ("", "")),
+])
+def test_card_session(card, expected):
+    assert lr.card_session(card) == expected

@@ -141,6 +141,15 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertFalse(off.chiefRebuilds)
     }
 
+    func testFastTrackIsOffUnlessTheDaemonSaysOn() {
+        XCTAssertFalse(DaemonClient.Settings().fastTrack)
+        let absent = DaemonClient.Settings([:], base: DaemonClient.Settings())
+        XCTAssertFalse(absent.fastTrack)
+        let on = DaemonClient.Settings(["fast_track": true],
+                                       base: DaemonClient.Settings())
+        XCTAssertTrue(on.fastTrack)
+    }
+
     func testDefaultTopLevelInventory() {
         // A menu bar that sends the Agent models table: the full inventory.
         let labels = SettingsMenuModel.topLevelLabels(rows(settings: modelSettings()))
@@ -159,6 +168,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "—",
             "Dark Army may start sessions",
             "The Chief Agent may rebuild and restart Dark Army",
+            "Fast track: a Lead makes small changes on main",
             "Pipeline",
             "Model router",
             "Local model",
