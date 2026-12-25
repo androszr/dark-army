@@ -89,6 +89,14 @@ def test_the_two_new_keys_are_rows_of_the_one_table():
     assert "closeReport" not in _code(PANEL / "RailLayout.swift")
 
 
+def test_the_page_button_waits_under_everything_drawn_over_the_page():
+    panel = _code(PANEL / "PanelView.swift")
+    covered = panel.split("private var pageCovered: Bool {", 1)[1].split("}", 1)[0]
+    for over in ("needsShown", "paletteShown", "bands.overlayColumn"):
+        assert over in covered, over
+    assert ".onChange(of: pageCovered)" in panel
+
+
 def test_the_new_widths_and_source_keys_are_the_named_ones():
     placement = _code(PANEL / "Placement.swift")
     assert '"page_column_widths"' in placement

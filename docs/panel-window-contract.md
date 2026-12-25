@@ -1178,8 +1178,8 @@ reader) over `LibraryState`, which `PanelView` holds unobserved; the page and th
 - **Never blank.** A project with no plans or reports draws the page's empty page; narrowing chooses the
   first row again. A report that failed its shape check says *unchecked* on its row and reader head.
 - **Keys.** ↑ ↓ choose in the list, Space scrolls the reader, ⌘↩ presses the filled button, ⌥⌘C copies the
-  path, Escape ends typing, then clears the search, then goes back. ⌘↩ waits while the Needs you list or the
-  floating column is drawn over the page. ⇧⌘R, ⌘↩ and ⌥⌘C stay with a text field and a hosted
+  path, Escape ends typing, then clears the search, then goes back. ⌘↩ waits while the Needs you list, Find
+  anything or the floating column is drawn over the page. ⇧⌘R, ⌘↩ and ⌥⌘C stay with a text field and a hosted
   terminal (`WindowCommands.pageKeys`).
 
 ## A fetched page loads and fails one way

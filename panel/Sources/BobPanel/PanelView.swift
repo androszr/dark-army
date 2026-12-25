@@ -872,10 +872,10 @@ struct PanelView: View {
         place == .library && !pageCovered ? LibraryActions(state: library, client: client).mainPress : nil
     }
 
-    /// The Needs you list or the floating Chief column is drawn over the
-    /// page: its button is not pressed from the keyboard.
+    /// The Needs you list, Find anything or the floating Chief column is drawn
+    /// over the page: its button is not pressed from the keyboard.
     private var pageCovered: Bool {
-        needsShown || (columnShown && bands.overlayColumn)
+        needsShown || paletteShown || (columnShown && bands.overlayColumn)
     }
 
     /// The path of what the Library has chosen.
