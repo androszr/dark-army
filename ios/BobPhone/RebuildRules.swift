@@ -96,4 +96,105 @@ enum RebuildRules {
         if let pressed = pressedAt { return (section.lastFinishedAt ?? 0) >= pressed }
         return true
     }
+
+    // MARK: - Your Mac's row, its question and its steps
+
+    static let rowIdle = "Builds the Mac's copy again and reopens it"
+    static let askTitle = "Rebuild and restart Dark Army?"
+
+    /// The row's line: the state words above while something is happening or
+    /// went wrong, else when it was last rebuilt.
+    static func rowLine(section: RebuildSection, connected: Bool, away: Bool = false,
+                        awayAllowed: Bool = false, pressedAt: Double? = nil,
+                        now: Double, timeZone: TimeZone = .current) -> String {
+        let said = line(section: section, connected: connected, away: away,
+                        awayAllowed: awayAllowed, pressedAt: pressedAt,
+                        timeZone: timeZone)
+        guard pressedAt == nil, !section.rebuilding, !section.restarting,
+              section.lastOutcome != "failed",
+              offered(section: section, away: away, awayAllowed: awayAllowed)
+        else { return said }
+        guard section.lastOutcome == "ok", let at = section.lastFinishedAt else {
+            return rowIdle
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let finished = Date(timeIntervalSince1970: at)
+        if calendar.isDate(finished, inSameDayAs: Date(timeIntervalSince1970: now)) {
+            return "Last rebuilt at \(clock(at, timeZone: timeZone))"
+        }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = timeZone
+        format.dateFormat = "d MMM"
+        return "Last rebuilt on \(format.string(from: finished))"
+    }
+
+    /// What the one question says under its title.
+    static func ask(working: Int, away: Bool) -> String {
+        var words = away ? awayArmedWarning
+            : "It builds the Mac's copy as it stands. The phone loses the Mac for about a minute."
+        if working == 1 {
+            words += " 1 agent is working, and it keeps going."
+        } else if working > 1 {
+            words += " \(working) agents are working, and they keep going."
+        }
+        return words
+    }
+
+    /// Said when the question was confirmed but the press could no longer go.
+    static let notSentLine = "Nothing was sent. Try again when Rebuild can be pressed."
+
+    /// What the steps measure a finish against: this phone's press, else the
+    /// start of the run the Mac is showing when the steps are opened (one
+    /// begun at the desk, or a press this screen no longer remembers).
+    static func since(section: RebuildSection, pressedAt: Double?) -> Double? {
+        if let pressedAt { return pressedAt }
+        guard section.rebuilding || section.restarting else { return nil }
+        // Restarting with no start stamp: the build, if there was one, has
+        // already finished, and the Mac that comes back dates it no later
+        // than the stamp held now. So the restart itself is what Back waits
+        // for, and any finish counts.
+        if section.restarting && section.startedAt == nil { return 0 }
+        // No start stamp: anything finished after the last one already held.
+        return section.startedAt ?? (section.lastFinishedAt ?? 0).nextUp
+    }
+
+    struct Step: Equatable, Identifiable {
+        enum State: Equatable { case done, current, waiting, failed }
+        let title: String
+        let state: State
+        var id: String { title }
+    }
+
+    /// Asked your Mac, Building, Restarting, Back. A step is ticked only on
+    /// what the Mac sent, and Back only on a finish at or after this press.
+    static func steps(section: RebuildSection, connected: Bool,
+                      pressedAt: Double?) -> [Step] {
+        let fresh = pressedAt.map { (section.lastFinishedAt ?? 0) >= $0 } ?? false
+        // A restarting Mac is past its build: a failure held then is an older one.
+        let failed = fresh && section.lastOutcome == "failed"
+            && !section.rebuilding && !section.restarting
+        let back = fresh && !failed && connected
+            && !section.rebuilding && !section.restarting
+        let built = back || section.restarting
+        let asked = pressedAt != nil || section.rebuilding || section.restarting
+
+        let building: Step.State
+        if built { building = .done }
+        else if failed { building = .failed }
+        else if section.rebuilding && connected { building = .current }
+        else { building = .waiting }
+
+        let restarting: Step.State
+        if back { restarting = .done }
+        else if failed { restarting = .waiting }
+        else if section.restarting || (!connected && asked) { restarting = .current }
+        else { restarting = .waiting }
+
+        return [Step(title: "Asked your Mac", state: asked ? .done : .current),
+                Step(title: "Building", state: building),
+                Step(title: "Restarting", state: restarting),
+                Step(title: "Back", state: back ? .done : .waiting)]
+    }
 }

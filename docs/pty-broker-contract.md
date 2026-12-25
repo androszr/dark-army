@@ -37,6 +37,67 @@ the upgrade keeps children that ignore it until the broker is replaced, which
 only its own exit or the kill switch may do. Pinned by `test_ptyhost.py` and
 `test_pty_persist.py`.
 
+## Each terminal is its own app group
+
+On 25 Dec 2026 at 00:24 a Force Quit of a Chrome that an agent's browser test
+had started closed the keeper and ten agents. macOS's Force Quit window ends
+a whole **coalition**, a coalition is inherited from the parent, and Dark
+Army, the keeper, every agent and everything an agent started were in one.
+Only launchd can make a new one: `coalition_create` and a spawn that names a
+coalition both answer `EPERM` for an ordinary process.
+
+So a keeper started with `--own-groups` (the daemon's `PtyHost(own_groups=
+True)`; off for every other caller) starts each terminal through
+`terminal_carrier`: a one-terminal launchd job (`com.dark-army.terminal.<token>`,
+`RunAtLoad`, `LaunchOnlyOnce`, `ProcessType=Interactive`) running the keeper's
+own interpreter. The keeper listens on `carrier-<token>.sock` beside its own
+socket (0600, folder 0700), checks that the peer is this user's process running
+that module with that socket, unlinks the socket and plist, and sends
+`{argv, cwd, env}` with the pty's slave side as `SCM_RIGHTS`. The carrier
+checks the keeper's uid, forks, and the child takes the terminal (`setsid`,
+default signals, controlling tty) and execs. The agent's environment and argv
+cross that socket only, never the plist, the job's argv or the log; the plist
+names only `PYTHONHOME`, `PYTHONPATH`, `RESOURCEPATH` and
+`PYTHONDONTWRITEBYTECODE`, which launchd would not pass on.
+
+- **The keeper-carrier exchange only ever gains keys**: a live older keeper
+  runs the carrier from whatever bundle is on disk, so no key is renamed,
+  removed or newly required.
+- **The peer check filters a wrong peer; it is not authentication** against
+  another process of the same user.
+- **The agent is unchanged to everything else**: the reported pid is its own,
+  it leads its session, and typing, resize, Ctrl-C, Close and exit statuses
+  are as before. Only its parent is the carrier rather than the keeper
+  (`cpu_watch.group_machine`, the process list and the kill switch know it).
+  The status comes back over the carrier's socket, so a carried terminal is
+  marked exited by that, not by the pty's end of output. A carrier that dies
+  alone leaves its agent running; the keeper then watches the agent's pid and
+  never calls a live one exited.
+- **The keeper still holds the terminal**, so a restart of Dark Army keeps it,
+  and a keeper that goes hangs the agent up by closing the master.
+- **The fallback**: a refused, silent (`START_BUDGET_SECONDS`) or impostor job
+  is booted out, its files removed, and the terminal starts the old way, once.
+  Dark Army's log gets a WARNING naming the reason, written by the daemon from
+  the keeper's reply: the keeper's own output is discarded. After the hand-over there is no second attempt: two agents
+  must never start for one press. `start` is a slow op, so other terminals'
+  keystrokes do not wait on launchd.
+- **The agent that started the app still shares its group** and ends with it,
+  helpers included: a program cannot put what it starts outside its own group.
+- **A keeper from before this** sends no `own_groups` in its hello. The daemon
+  attaches as ever, warns once per keeper pid and **never replaces it**. The
+  protection starts only when the person replaces the keeper (a Mac restart,
+  or the kill switch then opening Dark Army); no build, install or agent does.
+  An older Dark Army ignores the new keys a newer keeper sends.
+- **Permissions** (read on 25 Dec, no prompt raised): macOS attributes a
+  carried agent to the same identity as before, so what was allowed for
+  folders stays allowed and the microphone answer is unchanged. Notifications
+  are posted by the app process, which does not move; that was not tested with
+  a new notification.
+
+Each job's outcome is counted as `terminal_group_set`. `tools/force_quit_test_app.py`
+is the harmless window for the one check by hand. Pinned by
+`test_terminal_carrier.py`.
+
 ## Connecting, and never doubling up
 
 `_broker_connect()` answers `connected` / `refused` / `unreadable`, and
@@ -44,7 +105,8 @@ only its own exit or the kill switch may do. Pinned by `test_ptyhost.py` and
 unlinks its path and strands its terminals. The broker itself probes before
 unlinking and exits 3 when somebody answers.
 
-A link that drops mid-run is a WARNING and `_reconnect_loop`
+A link that drops mid-run is a WARNING (`pty broker link dropped (pid N, M
+terminal(s)); reconnecting`) and `_reconnect_loop`
 (`RECONNECT_FIRST_SECONDS` doubling to `RECONNECT_MAX_SECONDS`), which
 `disconnect()` alone ends (`_closing`); a reattach carries each terminal's
 subscribers over and feeds the gap, so the panel's open socket keeps drawing.
@@ -122,6 +184,64 @@ by `_pty_name_is_stale`. That happens only when a bindable snapshot row
 whose pid **is** the terminal's own child asks for it, so a descendant or
 background agent can never take the pane. Pinned by
 `test_pty_clear_successor.py`.
+
+## When it stops, it is written down
+
+On 25 Dec 2026 the broker ended with ten agents and nothing said why: the
+Force Quit told under *Each terminal is its own app group*. A keeper from
+before that section, or a terminal that fell back to the old way, still shares
+its group with what its agents open, and the app can be in it too. A keeper
+can also crash, be signalled or close itself, so every stop is recorded.
+
+**The file.** `pty-stops.json` beside the pid file (`broker_stop.py`,
+`paths.PTY_STOPS_PATH`, private), the last 20 stops: `pid`, `at`, `via`,
+`cause`, `signal`, `exit_code`, `terminals`, `app`, `noted`. An entry whose
+`noted` is false and has the same pid **is the same stop** and is merged;
+the keeper's or the kill switch's cause, count and time win over what the
+daemon read off a status. A noted one with that pid was an earlier process.
+A missing or damaged file reads as empty.
+
+**Three writers.** The broker leaves a last word before its idle, stranded
+and `shutdown` exits, and records `crashed` for an exception after it bound
+(nothing before binding). The kill switch notes the press before it signals.
+The daemon records the rest: `PtyHost` watches the hello's pid with
+`kqueue` (`NOTE_EXITSTATUS`, which reads a reparented non-child's wait
+status) and, on a dropped link that neither `disconnect()` nor
+`stop_broker()` asked for, takes the pid and count before the reconnect and
+waits up to `EXIT_WAIT_SECONDS` in its own task. A broker still alive means
+only the link dropped, and nothing is recorded.
+
+**Seen at the next start.** Before the first attach (a new broker overwrites
+the pid file) the daemon looks for un-noted entries and for a gone pid-file
+broker nobody recorded. A pid file older than the boot is `mac_restart`. The
+count is then the `hosted` rows last saved, so it counts agents, and can be
+low.
+
+**Causes.** `idle`, `stranded`, `shutdown`, `kill_switch`, `crashed`,
+`force_quit`, `signal`, `exited`, `mac_restart`, `unknown`. For a SIGKILL or
+`unknown` one bounded `log show --info` of loginwindow's lines names a Force
+Quit, only after `Forcequit confirmed`: either `NAME [pid] calling back to
+client to terminate`, or `_LSForceQuitApplication(asn=… "NAME" (pid)
+options={…PresentFirstForceQuitDialogKey = 1…})`. The same call with that key
+at 0 is a process taken along, and is ignored. At most three names, each once.
+It is best effort, the wording is Apple's private text. At startup it is read
+only when the daemon's own pid file was left behind (it was cut off too).
+
+**Its own exits** (idle, stranded, `shutdown`) end with status 0. A broker
+from before this change ends them with 1 and leaves no word, so `exited`
+states the status and calls nothing an error.
+
+**Who is told.** Each stop is one diary line (`terminal_host_stopped`) and
+one log line. The line and the notice give the clock time, and the day too
+when the stop was not today. A notice goes only when live terminals were lost and the cause
+is not `idle`, `shutdown`, `kill_switch` or `mac_restart`.
+
+**What cannot be told apart.** A SIGKILL with no Force Quit line is
+"something outside Dark Army"; a Force Quit from the Dock may not go through
+loginwindow. An older broker found at startup is `unknown`, `mac_restart` or
+`force_quit`. A keeper older than this change that idle-exits while Dark Army
+is closed leaves no word, so it can be reported as `unknown`. A stop in the last seconds of a quit can be lost. Pinned by
+`test_broker_stop.py`.
 
 ## The daemon's backstop sweep
 

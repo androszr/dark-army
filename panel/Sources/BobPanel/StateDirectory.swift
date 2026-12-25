@@ -37,9 +37,14 @@ enum PanelStateDirectory {
         .appendingPathComponent(".dark-army", isDirectory: true)
 
     /// One folder per test process, created eagerly so a store that only
-    /// writes (and never reads back) still lands somewhere real.
+    /// writes (and never reads back) still lands somewhere real. Under
+    /// `TMPDIR` where it is set: a test run has its own and clears it, and
+    /// `temporaryDirectory` ignores the variable inside XCTest.
     private static let sandbox: URL = {
-        let dir = FileManager.default.temporaryDirectory
+        let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+        let base = tmp.isEmpty ? FileManager.default.temporaryDirectory
+            : URL(fileURLWithPath: tmp, isDirectory: true)
+        let dir = base
             .appendingPathComponent(
                 "bob-panel-tests-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)",
                 isDirectory: true)

@@ -22,8 +22,20 @@ enum PhoneLanding {
         var composer = false
         /// The top bar's connection panel.
         var connection = false
-        /// The Library part a link named, `""` for its own.
+        /// The page of a section a link named: the Library's part, or a page
+        /// under Your Mac; `""` for the section's own.
         var part = ""
+    }
+
+    /// The Menu section that took over another's job, and its page, `nil` for
+    /// a section that still has its own. Links and saved places both ask it.
+    static func moved(_ section: String) -> (section: String, part: String)? {
+        switch section {
+        case "accounts", "rebuild": return ("yourMac", "")
+        case "maintenance": return ("yourMac", "maintenance")
+        case "flags": return ("yourMac", "advanced")
+        default: return nil
+        }
     }
 
     /// The tabs a composer or the Menu can stand on: the four with the
@@ -47,6 +59,9 @@ enum PhoneLanding {
             guard sections.contains("plans") else { return nil }
             return Spot(tab: nil, menu: true, section: "plans", part: "reports")
         default:
+            if let home = moved(word) {
+                return Spot(tab: nil, menu: true, section: home.section, part: home.part)
+            }
             return sections.contains(word) ? Spot(tab: nil, menu: true, section: word) : nil
         }
     }
@@ -68,6 +83,9 @@ enum PhoneLanding {
             guard tab == "menu" || sections.contains(tab) else { return Spot(tab: launch) }
             // Agents left the Menu for a tab of its own.
             if section == "fleet" { return Spot(tab: "fleet") }
+            if let home = moved(section) {
+                return Spot(tab: host, menu: true, section: home.section, part: home.part)
+            }
             // Usage is a sheet, never a page of the Menu.
             let open = sections.contains(section) && section != "usage" ? section : ""
             return Spot(tab: host, menu: true, section: open)

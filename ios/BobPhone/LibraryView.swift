@@ -83,7 +83,9 @@ struct LibraryView: View {
         .onAppear { takeAsked(); count(overlayWord) }
         .onDisappear { drop(overlayWord) }
         .onChange(of: overlayWord) { old, new in drop(old); count(new) }
-        .onChange(of: router.libraryAsk) { _, _ in takeAsked() }
+        // A turn later: a link to a page under Your Mac names its part in the
+        // same slot, and `takeLanding` has to read it first.
+        .onChange(of: router.libraryAsk) { _, _ in Task { @MainActor in takeAsked() } }
     }
 
     /// A link that named a part. It means the Menu's Library, never one

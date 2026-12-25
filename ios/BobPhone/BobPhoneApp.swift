@@ -587,6 +587,8 @@ struct ContentView: View {
     @State private var menuSettings = false
     /// The section a landing is about to open, one turn after the Menu.
     @State private var menuPending: MenuSection?
+    /// The page under Your Mac a landing asked for, taken by that page.
+    @State private var macPart: String?
     @Environment(\.phoneClassicTabs) private var forcedOldBar
     @StateObject private var sheets = PhoneSheetRouter()
     /// The lost pairing's sheet (`UnpairedSheet`).
@@ -819,7 +821,7 @@ struct ContentView: View {
     private func menuPage(on tab: PhoneTab) -> MenuView {
         MenuView(client: client, pairing: pairing, outbox: outbox, onForget: forget,
                  open: $menuOpen, settings: $menuSettings, front: $selectedTab,
-                 host: tab, close: { closeMenu() })
+                 host: tab, close: { closeMenu() }, part: $macPart)
     }
 
     // MARK: - the Menu
@@ -841,14 +843,18 @@ struct ContentView: View {
         menuOpen = nil
         menuSettings = false
         menuPending = nil
+        macPart = nil
         projectChoice.open[.menu] = nil
     }
 
     /// The Menu over `tab`, with a section or Settings open on it.
-    private func openMenu(section: MenuSection?, settings: Bool, over tab: PhoneTab) {
+    private func openMenu(section: MenuSection?, part: String = "", settings: Bool,
+                          over tab: PhoneTab) {
+        let wanted = section == .yourMac ? part : nil
         let host = PhoneLanding.hosts.contains(tab.rawValue) ? tab : .dashboard
         selectedTab = host
         if menuHost == host {
+            macPart = wanted
             menuOpen = section
             menuSettings = settings
             return
@@ -860,6 +866,7 @@ struct ContentView: View {
         Task { @MainActor in
             guard menuHost == host else { return }
             menuPending = nil
+            macPart = wanted
             menuOpen = section
             menuSettings = settings
         }
@@ -869,7 +876,8 @@ struct ContentView: View {
     private func apply(_ spot: PhoneLanding.Spot) {
         let tab = spot.tab.flatMap(PhoneTab.init(rawValue:))
         if spot.menu {
-            openMenu(section: MenuSection(rawValue: spot.section), settings: spot.settings,
+            openMenu(section: MenuSection(rawValue: spot.section), part: spot.part,
+                     settings: spot.settings,
                      over: tab ?? selectedTab)
         } else {
             closeMenu()
@@ -996,11 +1004,7 @@ struct ContentView: View {
             // has no label and reads as a tap.
             PhoneAnalytics.shared.arrive(PhoneAnalytics.shared.takeRouterArrival() ?? .tap)
             sheets.close()
-            let word = router.takeWord() ?? router.takeSection()?.rawValue ?? tab.rawValue
-            if let spot = PhoneLanding.link(
-                word, sections: Set(MenuSection.allCases.map(\.rawValue))) {
-                apply(spot)
-            }
+            if let spot = router.takeLanding(for: tab) { apply(spot) }
         }
         if let route = router.pendingReceipt {
             PhoneAnalytics.shared.arrive(.notification)
@@ -1173,4 +1177,19 @@ struct ClockReader<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View { content() }
+}
+
+extension PhoneRouter {
+    /// Where the link just consumed lands. `open` keeps only the section a
+    /// moved word names (Your Mac) and holds its page beside the Library's
+    /// part, so that page is put back onto the spot here. An open Library
+    /// takes its own part a turn later, so it never takes this one first.
+    func takeLanding(for tab: PhoneTab) -> PhoneLanding.Spot? {
+        let word = takeWord()
+        let section = takeSection()
+        var spot = PhoneLanding.link(word ?? section?.rawValue ?? tab.rawValue,
+                                     sections: Set(MenuSection.allCases.map(\.rawValue)))
+        if section == .yourMac, let part = takeLibraryPart() { spot?.part = part }
+        return spot
+    }
 }

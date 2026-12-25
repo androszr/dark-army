@@ -64,9 +64,12 @@ def test_one_sheet_and_one_full_screen_terminal():
     # not sent yet, and the new idea's sheet. One in
     # `LookPress.swift`: the new look's one question before something final
     # (`lookAsk`, 22 Dec 2026), a half-height sheet that is not a route.
+    # Two more since 25 Dec 2026, both half sheets that are not routes: one
+    # flag's facts under Advanced, and a rebuild's steps.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
-                              "LookPress.swift", "PhoneTopBar.swift",
-                              "PhoneTopBar.swift"]
+                              "FlagsView.swift", "LookPress.swift",
+                              "PhoneTopBar.swift", "PhoneTopBar.swift",
+                              "RebuildView.swift"]
     # Two covers. The terminal: the agent sheet's, opened with the Terminal
     # button. And Profile's *New look* sample page (22 Dec 2026): its own
     # presentation, so its Light switch stays inside it. The Comm tab has

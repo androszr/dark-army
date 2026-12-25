@@ -104,6 +104,10 @@ LOCK_PATH = STATE_DIR / "daemon.lock"
 # broker's memory.
 PTY_SOCK_PATH = STATE_DIR / "pty.sock"
 PTY_PID_PATH = STATE_DIR / "pty.pid"
+# Why the terminal keeper stopped (broker_stop.py), beside its pid file: times,
+# pids, causes, terminal counts and a force-quit app's name. In
+# `_PRIVATE_FILES`; a missing or damaged file reads as empty.
+PTY_STOPS_PATH = STATE_DIR / "pty-stops.json"
 # The hook door (`socket_server.SocketServer`): where the notify script, the
 # status-line collector and the channel hand the daemon every hook message.
 # A Unix socket rather than a loopback port, so only this account can open it
@@ -447,6 +451,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
+                  PTY_STOPS_PATH.name,
                   OFFSITE_ENV_PATH.name, OFFSITE_STATE_PATH.name,
                   SPEND_LAST_PATH.name,
                   LOCAL_USAGE_PATH.name,

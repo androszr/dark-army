@@ -57,6 +57,7 @@ SOURCES = ("daemon", "panel", "phone_home", "phone_away", "menubar")
 #: Diary kind (`event_log.KINDS`) → analytics event. A kind not listed is
 #: not sent.
 DIARY_EVENTS = {
+    "terminal_host_stopped": "terminal_host_stopped",
     "session_start": "session_started",
     "session_end": "session_ended",
     "session_error": "session_errored",
@@ -279,6 +280,12 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         # Two words (`merge_cleanup.already_waiting`); anything else dropped.
         if props.get("reason") not in ("run_filed", "same_title"):
             props.pop("reason", None)
+    elif kind == "terminal_host_stopped":
+        # The stop record's closed set (`broker_stop.CAUSES`).
+        from . import broker_stop
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in broker_stop.CAUSES
+                           else "unknown")
     elif kind != "card_dispatch_failed":
         # `reason` is a refusal's or a hand-off's alone; another kind's
         # `reason` may be a sentence, never sent.
