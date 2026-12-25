@@ -13,6 +13,9 @@ struct SettingsEntry: Equatable, Identifiable {
     /// (the heading itself carries nil: it is what you press). Read by
     /// `visible`, never by `items`.
     var foldedUnder: String?
+    /// Words of the headings above this row that are no longer drawn, so a
+    /// search still finds it by them (`SettingsHomes.undrawn`).
+    var words: [String] = []
 
     var id: String { row.id }
 
@@ -160,7 +163,7 @@ enum SettingsSearch {
     /// Everything a query is matched against: the title, the hover text, the
     /// block label and the group heading, one per line.
     static func haystack(_ entry: SettingsEntry, groupTitle: String) -> String {
-        [entry.row.title, entry.row.tooltip, entry.block, groupTitle]
+        ([entry.row.title, entry.row.tooltip, entry.block, groupTitle] + entry.words)
             .joined(separator: "\n")
     }
 
@@ -212,7 +215,10 @@ enum SettingsSearch {
     static func runKey(_ entry: SettingsEntry) -> String? {
         guard case .pick(let action, let value, _) = entry.row.kind else { return nil }
         if case .map(let record) = value {
-            let facets = record.filter { $0.key != "model" && $0.key != "effort" }
+            // A switch threshold is its window's key with the number as
+            // the choice, so the number never splits the run either.
+            let chosen = ["model", "effort", "five_hour", "seven_day"]
+            let facets = record.filter { !chosen.contains($0.key) }
             return action + "|" + facets.keys.sorted()
                 .map { "\($0)=\(facets[$0] ?? "")" }.joined(separator: ";")
         }
@@ -242,9 +248,9 @@ enum SettingsSearch {
     // MARK: - Hits across every section
 
     /// One search result: the entry, where it lives, and the trail drawn over
-    /// it. `section` nil is the sidebar's foot.
+    /// it.
     struct Hit: Identifiable, Equatable {
-        var section: SettingsSectionID?
+        var section: SettingsSectionID
         var crumb: String
         var entry: SettingsEntry
         /// The enrolled project the entry sits under, off the tree's
@@ -255,21 +261,14 @@ enum SettingsSearch {
         var id: String { entry.id }
     }
 
-    /// The crumb for the sidebar's foot.
-    static let footerCrumb = "Sidebar"
-
-    /// The trail over a hit: the section's title; then the group's, unless it
-    /// says the same or the section holds only that group; then the entry's
-    /// `block` where it has one. Joined with ` › `. `section` nil is the foot.
-    static func crumb(section: SettingsPage?, group: SettingsGroup,
+    /// The trail over a hit: the section, the heading where it has one, then
+    /// the entry's `block` where it has one. Joined with ▸.
+    static func crumb(section: SettingsPage, group: SettingsGroup,
                       entry: SettingsEntry) -> String {
-        guard let section else { return footerCrumb }
         var parts = [section.title]
-        if group.title != section.title && section.groups.count > 1 {
-            parts.append(group.title)
-        }
+        if !group.title.isEmpty, group.title != section.title { parts.append(group.title) }
         if !entry.block.isEmpty { parts.append(entry.block) }
-        return parts.joined(separator: " › ")
+        return parts.joined(separator: " ▸ ")
     }
 
     /// Entry id → the enrolled root it sits under, walked in inventory order:
@@ -290,36 +289,39 @@ enum SettingsSearch {
         return out
     }
 
-    /// Every section searched with the unchanged `filter`, page by page in
-    /// page order, the foot last. An empty or whitespace query finds nothing:
-    /// the window shows the selected page instead.
-    static func hits(pages: [SettingsPage], footer: [SettingsEntry],
-                     query: String) -> [Hit] {
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return []
-        }
+    /// Every entry of every page as a hit, in page order. A heading row that
+    /// is no longer drawn is not one.
+    static func all(_ pages: [SettingsPage]) -> [Hit] {
         var out: [Hit] = []
         for page in pages {
             for group in page.groups {
                 let roots = projectRoots(group.entries)
-                for survivor in filter([group], query: query) {
-                    for entry in survivor.entries {
-                        out.append(Hit(
-                            section: page.id,
-                            crumb: crumb(section: page, group: group, entry: entry),
-                            entry: entry,
-                            projectRoot: roots[entry.id]))
-                    }
+                for entry in group.entries where !SettingsHomes.undrawn.contains(entry.id) {
+                    out.append(Hit(section: page.id,
+                                   crumb: crumb(section: page, group: group, entry: entry),
+                                   entry: entry, projectRoot: roots[entry.id]))
                 }
             }
         }
-        let foot = SettingsGroup(id: "footer", title: footerCrumb, entries: footer)
-        for survivor in filter([foot], query: query) {
-            for entry in survivor.entries {
-                out.append(Hit(section: nil, crumb: footerCrumb, entry: entry,
-                               projectRoot: nil))
-            }
-        }
         return out
+    }
+
+    /// Every section searched with the unchanged `filter`'s rule, page by page
+    /// in page order. An empty or whitespace query finds nothing: the window
+    /// shows the selected page instead.
+    static func hits(pages: [SettingsPage], query: String) -> [Hit] {
+        let tokens = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !tokens.isEmpty else { return [] }
+        let titles = Dictionary(
+            pages.flatMap { page in
+                page.groups.flatMap { group in
+                    group.entries.map { ($0.id, group.title.isEmpty ? page.title : group.title) }
+                }
+            }, uniquingKeysWith: { first, _ in first })
+        return all(pages).filter { hit in
+            let hay = haystack(hit.entry, groupTitle: titles[hit.entry.id] ?? "")
+                + "\n" + hit.crumb
+            return tokens.allSatisfy { hay.localizedStandardContains($0) }
+        }
     }
 }

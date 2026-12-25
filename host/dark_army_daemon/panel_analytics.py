@@ -77,9 +77,17 @@ BANNERS = ("not_answering", "cannot_start", "speed_up", "build", "phone_link",
            "not_enrolled")
 BANNER_VERBS = ("fix", "open_log")
 SETTINGS_SECTIONS = (
-    "general", "sessions", "board", "models", "projects", "devices",
-    "security", "pilotLessons", "advanced", "search",
+    "general", "board", "accounts", "models", "projects", "devices",
+    "security", "thisMac", "advanced", "search",
 )
+#: The Settings questions (`SettingsAsk.question`); `delete_flag` is the Flags
+#: window's, sent from a later stage.
+SETTINGS_QUESTIONS = (
+    "unpair", "end_away", "unenrol", "install_pack", "stop_pack",
+    "remove_account", "hand_off", "free_folders", "restore_settings",
+    "copy_desk_key", "stop_everything", "delete_flag",
+)
+SETTINGS_ANSWERS = ("act", "keep")
 SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")
 READ_KINDS = ("state", "events", "card", "reports", "autopilot", "history",
@@ -211,6 +219,8 @@ PANEL_EVENTS: dict = {
                                 "duration_seconds": (0, 3600)},
     "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
                         "on": bool},
+    "settings_question_answered": {"question": _set(SETTINGS_QUESTIONS),
+                                   "answer": _set(SETTINGS_ANSWERS)},
     "panel_request_failed": {"kind": IDENTIFIER, "write": bool,
                              "reason": _set(REASONS),
                              "refusal": _set(REFUSAL_CODES)},

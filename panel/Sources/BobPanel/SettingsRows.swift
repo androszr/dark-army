@@ -32,23 +32,25 @@ enum SettingsControls {
     /// Facts that are sentences rather than values: drawn in the prose face,
     /// every other fact in the fixed-width one.
     static func isProseFact(_ rowId: String) -> Bool {
-        switch rowId {
-        case "info:enrollment", "info:devices", "info:lan-exposure",
-             "info:away-needs-lan", "info:macwhisper":
-            return true
-        default:
-            return rowId.hasPrefix("info:pack-self:")
-        }
+        !machineFacts.contains { SettingsHomes.matches($0, rowId) }
     }
 
-    /// Destructive verbs drawn in the alarm ink on this window. Additive: the
-    /// title already says what the press does, and the tree's own `danger`
-    /// flag (the kill switch alone) is honoured too.
-    static func drawsDanger(_ row: SettingsRow) -> Bool {
-        row.danger
-            || row.id.hasPrefix("custom:unpair:")
-            || row.id.hasPrefix("custom:unenrol:")
-    }
+    /// The facts that are a value somebody may copy — a path, an id, a
+    /// version — rather than a sentence.
+    static let machineFacts = [
+        "info:project-root:", "info:device-id:", "info:account-folder:",
+        "info:account:", "info:build", "info:deploy-remote:", "info:launch",
+        "info:remote-activity:",
+    ]
+
+    /// Verbs drawn as red words: the rows that ask first (`danger`).
+    static func drawsDanger(_ row: SettingsRow) -> Bool { row.danger }
+
+    /// Restart, Quit, Rebuild and Stop everything go by stdout, so they stay
+    /// bright while Dark Army is silent.
+    static let goesByStdout: Set<String> = [
+        "send:restart", "send:quit_app", "send:rebuild", SettingsMenuModel.killRowId,
+    ]
 
     static func isOnePickRun(_ rows: [SettingsRow]) -> Bool {
         guard let first = rows.first, case .pick(let action, _, _) = first.kind else {
@@ -205,6 +207,7 @@ struct SettingsRowShell<Control: View>: View {
     let control: Control
 
     static var textMinWidth: CGFloat { 150 }
+    @Environment(\.settingsStacked) private var stacked
 
     init(title: String = "", description: String = "", tooltip: String = "",
          indent: Bool = false, dimmed: Bool = false, highlighted: Bool = false,
@@ -221,7 +224,11 @@ struct SettingsRowShell<Control: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        // In a narrow pane (a project's detail) the control sits under its
+        // words, so neither is squeezed out of the window.
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                             : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
+        layout {
             if title.isEmpty && description.isEmpty {
                 // A verb with nothing to explain: the button alone, leading.
                 control
@@ -230,20 +237,21 @@ struct SettingsRowShell<Control: View>: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if !title.isEmpty {
                         Text(title)
-                            .font(Theme.prose(14))
-                            .foregroundStyle(Theme.text)
+                            .lookFont(.body, .semibold)
+                            .foregroundStyle(Look.text)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !description.isEmpty {
                         Text(description)
-                            .font(Theme.prose(12.5))
-                            .foregroundStyle(Theme.muted)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 // The explanation keeps a readable column whatever the
                 // control beside it asks for.
-                .frame(minWidth: Self.textMinWidth, maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: stacked ? nil : Self.textMinWidth, maxWidth: .infinity,
+                       alignment: .leading)
                 control
             }
         }
@@ -271,10 +279,10 @@ struct SettingsFlash: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(Theme.accent.opacity(wash))
+            .background(Rectangle().fill(Look.accent).opacity(wash))
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.controlRadius)
-                    .stroke(Theme.accent, lineWidth: outlined ? 1 : 0))
+                RoundedRectangle(cornerRadius: Look.Radius.field, style: .continuous)
+                    .stroke(Look.accent, lineWidth: outlined ? 1 : 0))
             .task(id: active) {
                 guard active else {
                     wash = 0
@@ -328,8 +336,7 @@ extension View {
     }
 }
 
-/// A group's card: `Theme.surface`, a 1pt `Theme.line` edge, hairlines
-/// between the lines it is handed.
+/// A group's solid card, hairlines between the lines it is handed.
 struct SettingsCard<Content: View>: View {
     let content: Content
 
@@ -338,32 +345,33 @@ struct SettingsCard<Content: View>: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
-            .stroke(Theme.line, lineWidth: 1))
+        .background(shape.fill(Look.card))
+        .clipShape(shape)
+        .lookContrastEdge(shape)
     }
 }
 
 /// The hairline between two lines of a card.
 struct SettingsHairline: View {
     var body: some View {
-        Rectangle().fill(Theme.line).frame(height: 1)
+        Rectangle().fill(Look.line).frame(height: 1)
     }
 }
 
-/// A group's uppercase label over its card.
+/// A group's label over its card.
 struct SettingsGroupHeading: View {
     let title: String
 
     var body: some View {
-        Text(title.uppercased())
-            .font(Theme.prose(11, weight: .semibold))
-            .foregroundStyle(Theme.muted)
+        Text(title)
+            .lookFont(.strong)
+            .foregroundStyle(Look.muted)
+            .padding(.horizontal, 6)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -389,11 +397,11 @@ struct SettingsToggleRow: View {
                          highlighted: highlighted, onFlashEnd: onFlashEnd) {
             Toggle("", isOn: Binding(
                 get: { actions.toggleIsOn(action: action, model: modelOn) },
-                set: { actions.sendToggle(action: action, wanted: $0) }))
+                set: { actions.change(row: row, to: .bool($0)) }))
                 .clickable(!row.disabled)
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .tint(Theme.accent)
+                .tint(Look.accent.color(.dark, moreContrast: false))
                 .disabled(row.disabled)
                 .accessibilityLabel(row.title)
         }
@@ -412,20 +420,14 @@ struct SettingsSegmented: View {
         // choice a line, so long choices (the GitHub-issue pair) never run
         // past the pane's edge.
         ViewThatFits(in: .horizontal) {
-            strip(HStack(spacing: 0) {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    if index > 0 {
-                        Rectangle().fill(Theme.control).frame(width: 1)
-                    }
+            strip(HStack(spacing: 2) {
+                ForEach(entries) { entry in
                     segment(entry, on: entry.id == selectedId)
                 }
             }
             .fixedSize())
-            strip(VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    if index > 0 {
-                        Rectangle().fill(Theme.control).frame(height: 1)
-                    }
+            strip(VStack(alignment: .leading, spacing: 2) {
+                ForEach(entries) { entry in
                     segment(entry, on: entry.id == selectedId, wraps: true)
                 }
             }
@@ -434,29 +436,29 @@ struct SettingsSegmented: View {
     }
 
     private func strip(_ content: some View) -> some View {
-        content
-        .background(Theme.field)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius))
-        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
-            .stroke(Theme.control, lineWidth: 1))
+        let shape = RoundedRectangle(cornerRadius: Look.Size.control / 2, style: .continuous)
+        return content
+            .padding(2)
+            .background(shape.fill(Look.track))
+            .lookContrastEdge(shape)
     }
 
     private func segment(_ entry: SettingsEntry, on: Bool, wraps: Bool = false) -> some View {
-        Button {
+        let shape = RoundedRectangle(cornerRadius: Look.Size.small / 2, style: .continuous)
+        return Button {
             press(entry)
         } label: {
             Text(entry.row.title)
-                .font(Theme.prose(12.5, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Theme.accent : Theme.text)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(on ? Look.text : Look.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .frame(maxWidth: wraps ? .infinity : nil, alignment: .leading)
-                .background(on ? Theme.raised : Color.clear)
-                .contentShape(Rectangle())
+                .padding(.vertical, 4)
+                .frame(maxWidth: wraps ? .infinity : nil, minHeight: Look.Size.small,
+                       alignment: .leading)
+                .background { if on { shape.fill(Look.selected) } }
         }
-        .buttonStyle(.plain)
-        .clickable(!entry.row.disabled)
+        .buttonStyle(LookBareStyle(shape: shape))
         .disabled(entry.row.disabled)
         .help(entry.row.tooltip)
         .accessibilityLabel(SettingsControls.spokenName(entry.row))
@@ -480,14 +482,14 @@ struct SettingsPopUp: View {
                 guard chosen != cell.selected?.id,
                       let choice = cell.choices.first(where: { $0.id == chosen }),
                       case .pick(_, let value, _) = choice.row.kind else { return }
-                actions.sendPick(action: cell.action, value: value)
+                actions.change(row: choice.row, to: value)
             })) {
             if cell.selected == nil {
                 Text("—").tag("")
             }
             ForEach(cell.choices) { choice in
                 if choice.row.title == SettingsMenuModel.inheritLabel {
-                    Text(choice.row.title).italic().foregroundStyle(Theme.muted)
+                    Text(choice.row.title).italic().foregroundStyle(Look.muted)
                         .tag(choice.id)
                 } else {
                     Text(choice.row.title).tag(choice.id)
@@ -504,67 +506,79 @@ struct SettingsPopUp: View {
     }
 }
 
-/// A verb. `Theme.raised` on a `Theme.control` edge, so it never looks like an
-/// unchosen option; `danger` is alarm ink on a clear fill; `armed` fills the
-/// alarm (the title already says what the second press does); `checked`
-/// takes the accent edge.
+/// A verb, one button in words. A row that asks first is red words; `checked`
+/// takes the accent outline.
 struct SettingsBorderedButton: View {
     let title: String
     var danger = false
-    var armed = false
     var checked = false
     var disabled = false
     var fullWidth = false
+    var alignment: Alignment = .trailing
     let press: () -> Void
+    /// Under its words (a narrow pane) the button lines up with them.
+    @Environment(\.settingsStacked) private var stacked
 
     /// The widest a row's button draws before its title wraps.
     static let maxWidth: CGFloat = 240
 
-    private var fill: Color {
-        if armed { return Theme.danger }
-        return danger ? Color.clear : Theme.raised
-    }
-
-    private var ink: Color {
-        if armed { return Theme.canvas }
-        return danger ? Theme.danger : Theme.text
-    }
-
-    private var edge: Color {
-        if armed || danger { return Theme.danger }
-        return checked ? Theme.accent : Theme.control
-    }
-
     var body: some View {
         Button(action: press) {
             Text(title)
-                .font(Theme.prose(13, weight: .medium))
-                .foregroundStyle(ink)
-                .multilineTextAlignment(.center)
                 // Never fixed horizontally: a long title (the Hard rules
                 // line) would claim the whole row and squeeze the
-                // explanation beside it to one letter a line. It wraps
-                // past `maxWidth` instead, and keeps its one line when
-                // the row has room.
+                // explanation beside it to one letter a line.
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .frame(maxWidth: fullWidth ? .infinity : Self.maxWidth)
-                .background(RoundedRectangle(cornerRadius: Theme.controlRadius).fill(fill))
-                .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
-                    .stroke(edge, lineWidth: 1))
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .clickable(!disabled)
+        .buttonStyle(.look(danger ? .destructive : (checked ? .outlined : .plain),
+                           wide: fullWidth))
+        .frame(maxWidth: fullWidth ? .infinity : Self.maxWidth,
+               alignment: stacked ? .leading : alignment)
+        .fixedSize(horizontal: false, vertical: true)
         .disabled(disabled)
-        .opacity(disabled ? 0.45 : 1)
         .accessibilityAddTraits(checked ? .isSelected : [])
     }
 }
 
-/// A fact: a path, an id, the build line — fixed-width and selectable so it
-/// can be copied. A sentence (`SettingsControls.isProseFact`) is prose.
+/// Empties the search box, beside the field while it holds text.
+struct SettingsClearSearch: View {
+    let press: () -> Void
+
+    var body: some View {
+        Button(action: press) {
+            Image(systemName: "xmark.circle.fill")
+                .foregroundStyle(Look.muted)
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel("Clear the search")
+    }
+}
+
+/// The question, at the button that asked it (`SettingsAsks`).
+struct SettingsAskAnchor: ViewModifier {
+    let rowId: String
+    let actions: SettingsActions
+    @ObservedObject var state: SettingsWindowState
+
+    func body(content: Content) -> some View {
+        content.lookAsk(Binding(
+            get: {
+                guard let ask = state.ask, ask.rowId == rowId else { return nil }
+                return LookAsk(id: ask.id, title: ask.title, detail: ask.detail,
+                               act: ask.act, keep: ask.keep,
+                               perform: { actions.answerAsk(ask) })
+            },
+            set: { new in
+                if new == nil, let ask = state.ask, ask.rowId == rowId {
+                    actions.dismissedAsk(ask)
+                }
+            }))
+    }
+}
+
+/// A fact. A value somebody may copy (`SettingsControls.machineFacts`) is
+/// fixed-width; a sentence is in the window's own type.
 struct SettingsFactRow: View {
     let row: SettingsRow
     var indent = false
@@ -574,8 +588,9 @@ struct SettingsFactRow: View {
 
     var body: some View {
         Text(row.title)
-            .font(SettingsControls.isProseFact(row.id) ? Theme.prose(12.5) : Theme.mono(12.5))
-            .foregroundStyle(Theme.muted)
+            .font(SettingsControls.isProseFact(row.id)
+                  ? LookType.detail.font() : Theme.mono(12))
+            .foregroundStyle(Look.muted)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -585,46 +600,6 @@ struct SettingsFactRow: View {
             .help(row.tooltip)
             .opacity(dimmed ? 0.45 : 1)
             .modifier(SettingsFlash(active: highlighted, onEnd: onFlashEnd))
-    }
-}
-
-/// The search box. Takes the caret on appear and whenever `focusRequest`
-/// steps, because the window is reused across presents.
-struct SettingsSearchField: View {
-    @ObservedObject var state: SettingsWindowState
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.muted)
-                .accessibilityHidden(true)
-            TextField("Search settings", text: $state.query)
-                .textFieldStyle(.plain)
-                .font(Theme.prose(13))
-                .foregroundStyle(Theme.text)
-                .focused($focused)
-            if !state.query.isEmpty {
-                Button {
-                    state.query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.muted)
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .accessibilityLabel("Clear the search")
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Theme.well)
-        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius)
-            .stroke(focused ? Theme.accent : Theme.control, lineWidth: 1))
-        .onAppear { focused = true }
-        .onChange(of: state.focusRequest) { _, _ in focused = true }
     }
 }
 
@@ -670,7 +645,7 @@ struct SettingsEntryView: View {
             SettingsRowShell(indent: indent, dimmed: dimmed, highlighted: highlighted,
                              onFlashEnd: onFlashEnd) {
                 SettingsSegmented(entries: [entry], selectedId: selected ? entry.id : nil) { _ in
-                    actions.sendPick(action: action, value: value)
+                    actions.change(row: row, to: value)
                 }
             }
         }
@@ -683,11 +658,11 @@ struct SettingsEntryView: View {
             SettingsBorderedButton(
                 title: row.title,
                 danger: SettingsControls.drawsDanger(row),
-                armed: (row.id == SettingsMenuModel.killRowId && state.killArmed)
-                    || (row.id == SettingsMenuModel.deskTokenRowId && state.deskTokenArmed),
                 checked: row.checked,
                 disabled: row.disabled,
+                alignment: row.tooltip.isEmpty ? .leading : .trailing,
                 press: press)
+                .modifier(SettingsAskAnchor(rowId: row.id, actions: actions, state: state))
         }
     }
 }
@@ -701,6 +676,7 @@ struct SettingsLineView: View {
     @ObservedObject var state: SettingsWindowState
     var indent = false
     var dimmed = false
+    @Environment(\.settingsLink) private var link
 
     private var highlighted: Bool {
         guard let mark = state.highlightedRowId else { return false }
@@ -714,7 +690,10 @@ struct SettingsLineView: View {
     }
 
     var body: some View {
-        content.settingsAnchors(line.entryIds)
+        content
+            .stalePicture(line.entryIds.contains(where: SettingsControls.goesByStdout.contains)
+                          ? .live : link)
+            .settingsAnchors(line.entryIds)
     }
 
     @ViewBuilder
@@ -784,6 +763,7 @@ struct SettingsLineView: View {
                 actions.handleCustom(custom)
             }
         }
+        .modifier(SettingsAskAnchor(rowId: entry.row.id, actions: actions, state: state))
     }
 
     @ViewBuilder
@@ -795,7 +775,7 @@ struct SettingsLineView: View {
         if run.count <= SettingsControls.segmentedLimit {
             SettingsSegmented(entries: run, selectedId: selected?.id) { entry in
                 if case .pick(_, let value, _) = entry.row.kind {
-                    actions.sendPick(action: action, value: value)
+                    actions.change(row: entry.row, to: value)
                 }
             }
         } else {
@@ -824,5 +804,30 @@ struct SettingsLinesCard: View {
                                  dimmed: dimIds.contains(line.id))
             }
         }
+    }
+}
+
+/// Whether the picture behind this window is live: rows that go through Dark
+/// Army grey while it is silent.
+private struct SettingsLinkKey: EnvironmentKey {
+    static let defaultValue = WindowLink.live
+}
+
+extension EnvironmentValues {
+    var settingsLink: WindowLink {
+        get { self[SettingsLinkKey.self] }
+        set { self[SettingsLinkKey.self] = newValue }
+    }
+}
+
+/// Rows in a narrow pane put their control under their words.
+private struct SettingsStackedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var settingsStacked: Bool {
+        get { self[SettingsStackedKey.self] }
+        set { self[SettingsStackedKey.self] = newValue }
     }
 }

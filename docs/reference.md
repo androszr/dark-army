@@ -291,20 +291,21 @@ Any of the three can be the assistant a card starts. Codex's rules in full are
 
 Every setting is in the settings window (⌘, or the button at the top of the
 window): a sidebar of nine sections, each a page of cards where every row
-shows its explanation under its name, and a search box at the top of the
-sidebar that looks across every section — each result carries a trail such as
-*Board › Pipeline*, and pressing it opens that section on the row. ⌘1 to ⌘9
+shows its explanation under its name, and a search box at the top right
+(⌘F) that looks across every section — each result carries a trail such as
+*Board ▸ Starting*, and pressing it opens that section on the row. ⌘1 to ⌘9
 switch sections.
 
 | Section | What is in it |
 |---|---|
-| **General** | **Notifications** (Sound, Banners, *Open System Settings…*), **Panel size**, **Dictation** (the shortcut that starts dictation). |
-| **Sessions** | *Session channel (new sessions)*, *Compact full sessions*. |
-| **Board** | *Dark Army may start sessions* (off makes Start absent everywhere) with the **Pipeline** under it — *Agents per project*, *Start queued cards automatically*, *Dark Army's own terminal*, dimmed while it is off — then **Accounts** (the Claude accounts sessions sign in as: *Automatic* starts on Main, or on the first other account under 90% of its five-hour window; see [docs/launch-accounts.md](launch-accounts.md)), *Close the terminal when a card is done*, and *Group cards into epics automatically* with *Regroup now*, and **Model router** (a switch, off until you turn it on, Dark Army's own status line for it, *Model names…* and *Client key…*; see [docs/local-model.md](local-model.md), *The model router*). |
-| **Models** | A table of which model each assistant runs on for Start, Refine and the helpers, machine-wide; each project has its own under **Projects**. |
+| **General** | The look and window size, **Notifications** (Sound, Banners, *Open System Settings…*), **Chats and terminals**, **Voice** (talking and dictation), **Privacy** (usage analytics). |
+| **Board** | Starting (*Dark Army may start sessions*, off makes Start absent everywhere, with *Agents per project*, *Start queued cards automatically* and *Dark Army's own terminal* dimmed while it is off), what happens while agents work (*Session channel*, *Compact full sessions*), finishing, how the board looks and where it is kept. |
+| **Accounts** | The Claude accounts sessions sign in as: *Automatic* starts on Main, or on the first other account under 90% of its five-hour window; see [docs/launch-accounts.md](launch-accounts.md). |
+| **Models** | A table of which model each assistant runs on for Start, Refine and the helpers, machine-wide (each project has its own under **Projects**), the local models and the **Model router** (off until you turn it on; see [docs/local-model.md](local-model.md), *The model router*). |
 | **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Checks*, its own model table and un-enrol. |
-| **Devices** | *Phone access* with *Away access*, *Relay address…* and *Socket link* under it, *Pair a device…*, and per phone its away window, *Answer from the lock screen* and Un-pair, and for the bot its Read and Write access (Off / 1 hour / 6 hours / 24 hours / No timer). |
-| **Security** | Refused knocks on the phone doors and the *Access log…*. |
-| **Pilot lessons** | The one page of lessons goal pilots keep about running a goal, with its character count, *Save* and the last 30 versions each with *Restore* ([docs/pilot-lessons.md](pilot-lessons.md)). |
-| **Advanced** | *Reinstall hooks*, *Open log*, the launch line, the build line, *Rebuild* when the app was installed from a checkout, and the **Design system** workshop. |
-| The sidebar's foot | *Restart*, *Quit* and *Kill switch — stop everything*: every Dark Army process on this Mac, at once, with no clean shutdown ([docs/kill-switch.md](kill-switch.md)). On every section. |
+| **Devices** | *Pair a device…* and per phone its away window, *Answer from the lock screen* and Un-pair (for the bot its Read and Write access: Off / 1 hour / 6 hours / 24 hours / No timer), then what works on this Wi-Fi and away from home. |
+| **Security** | Refused tries on the phone doors and the *Access log…*. |
+| **This Mac** | The build line and *Rebuild*, *Restart*, *Quit*, **Night maintenance**, and *Stop everything…*, which asks first ([docs/kill-switch.md](kill-switch.md)). |
+| **Advanced** | *Reinstall hooks*, *Open log*, restoring settings, **Temporary folders**, the **Pilot lessons** page ([docs/pilot-lessons.md](pilot-lessons.md)) and Developer tools (the desk key and the design system). |
+
+A press that cannot be taken back asks one question first. A changed switch or choice offers **Undo** for five seconds.

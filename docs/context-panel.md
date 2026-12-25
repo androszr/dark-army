@@ -106,7 +106,7 @@ branch`, state, the `card ⌗` / `jump ↗` chips), which stays put on both
 tabs. Under the header, on both tabs, `MessageQueueBand` draws the row's `message_queue` verbatim (`docs/steering-queue.md`). **A session Dark Army started says so on its own row.** `origin.py` stamps
 `BOB_COMPANION_ORIGIN` into the terminal at the spawn, the hook carries it
 beside the enrolment key, and the row publishes `origin_by` / `origin_card` /
-The Accounts tiles under Settings ▸ Board ▸ Accounts and a row's
+The Accounts tiles under Settings ▸ Accounts and a row's
 `handoff_line` are the daemon's words drawn verbatim
 (`docs/launch-accounts.md`). `origin_line` — composed once by `origin.sentence()`, drawn **verbatim**,
 **all three absent** where nobody stamped one. Four kinds (Start, Refine, a
@@ -208,7 +208,7 @@ previous range, a trend of waiting-for-you against agent-working
 with release lines and shaded rule spans, cards finished per day, **What to do
 next** (each line's one button: Review & merge all arms the Done heading's bulk
 button for the person's confirm, Lead Agents opens the chat, the model router
-opens Settings → Board, *Show the cards* unfolds the line's cards), an average card's time and tokens
+opens Settings → Models, *Show the cards* unfolds the line's cards), an average card's time and tokens
 per finished card (`HistoryInsightsViews.swift`; words verbatim, `Theme`
 colours only). Then the lower panels (By project, By model,
 Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
@@ -336,8 +336,8 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
 show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
-placed into nine sidebar sections by `SettingsSections` (Pilot lessons before **Advanced**; diagnostics under
-**Advanced**; Restart, Quit and the kill switch in the sidebar footer) and a
+placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
+*Stop everything* under **This Mac**; `panel-window-contract.md`) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor
 (`installKeyMonitor`) asking `KeyRouter.editing`, with Escape climbing
 `RailLayout.escapeRung` and arm-then-confirm in `RowActions` — **a focused
@@ -741,7 +741,7 @@ a second `TerminalPane` for the mission session drawn **only** there —
 `AgentDetailPane` only on Agents — so one pane states `panel_terminal` for
 that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
-phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
+phone's, `test_comm_chat.py`): Settings ▸ General ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
 shape), for Lead Agents and every agent's Terminal tab. The window's
 chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
@@ -785,8 +785,8 @@ reads. The launch push usually beats the token's minting, so the daemon
 calls `on_desk_token_ready` the moment `ApiServer.start()` returns and the
 app pushes again (never respawning). A 403 sends `context_refresh`, at most
 once a second, and the app pushes the context again (`docs/transport-contract.md`, *The loopback door
-has two tokens*). Settings → Advanced → **Copy desk key** (armed, then
-confirmed, drawn only while a key is held) puts it on the clipboard for the
+has two tokens*). Settings → Advanced → **Copy desk key** (it asks
+first, drawn only while a key is held) puts it on the clipboard for the
 person's own tools.
 
 ### The chat composer's Stop, counter and cap (13 Dec 2026)

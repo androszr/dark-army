@@ -189,31 +189,46 @@ A **key is never renamed** — `preferences.json` is written in keys, so a
 rename reads as *absent* and silently resets that switch. `session_timeout`
 lives in `preferences.DEFAULTS`.
 
-**`SettingsSections.placement` is the second heading table**, beside
-`looseSection` (`SettingsSections.swift`, Foundation only): it places every
-*group* on one of nine sidebar sections — **General** (Notifications, Panel
-size, Hosted terminal, Dictation), **Sessions**, **Board** (the loose board switches, then
-Pipeline), **Models**, **Projects**, **Devices**, **Security**, **Pilot lessons** (the shared lessons
-pilots keep about running a goal, `docs/pilot-lessons.md`), **Advanced**
-(Advanced, then Design system) — or in the sidebar's **foot** (the kill
-switch, Restart, Quit, on every section). It names groups, never rows, and a
-group it does not know has no placement at all: there is no fallback section,
-and `SettingsSectionsTests` fails on it. The tree is not reordered to match —
-the kill switch is still the inventory's first row
-(`testKillSwitchLeadsTheInventory`), *drawn* in the foot.
+**Where a row is drawn is `SettingsHomes.table`** (Foundation only): nine
+sections, each with its headings and the row ids under them: **General**,
+**Board**, **Accounts**, **Models**, **Projects**, **Devices**, **Security**,
+**This Mac** (rebuild, the Chief Agent's rebuild switch, Restart, Quit, night
+maintenance, *Stop everything…*) and **Advanced** (repairs, temporary folders,
+Pilot lessons, Developer tools). It names places, never rows, has no fallback,
+and `SettingsHomesTests` fails on an id of the old window (kept in
+`SettingsRowsFixture`) with no home. A heading that is no longer drawn stays a
+search word for the rows under it. **What the daemon is told is not what is
+drawn**: `SettingsSections.wireMembers` sends the old section words
+(`sessions`, `pilotLessons`, `footer` included), because
+`GUARDED_SETTING_SECTIONS` guards rows by them; an old word still lands
+(`SettingsHomes.landing`).
 
 **Every row shows its explanation.** One row shape (`SettingsRows.swift`):
-the label, the tooltip drawn as a second line under it (the hover stays),
-the control on the right — a switch, a segmented control for a pick run of
-up to four, a pop-up above that, a bordered button for a verb (never the
-unchosen-option look), facts in a fixed-width selectable face.
-**`SettingsSections.dependents`** names the rows that only matter while a
-master switch is on (*Dark Army may start sessions* → Pipeline; *Phone
-access* → the away rows): drawn indented and dimmed on the master's *drawn*
-(optimistic) state, and **never `.disabled`** — the phone's two switches are
-independent by design. A phone's away lengths stay `.custom` rows ticked from
-`SettingsRow.checked`, never `.pick`, whose channel knows nothing of
-`relay.json`.
+the label, the tooltip drawn under it (the hover stays), the control on the
+right (a switch, segments for a pick run of up to four, a pop-up above that,
+one button in words), facts as words; a copyable value (a path, an id, a
+version) is fixed-width. **`SettingsSections.dependents`** names the rows that
+only matter while a master switch is on (*Dark Army may start sessions*, the
+accounts switch, *Phone access*): drawn indented and dimmed on the master's
+*drawn* (optimistic) state, and **never `.disabled`**, because the phone's two
+switches are independent by design. A phone's away lengths stay `.custom` rows
+ticked from `SettingsRow.checked`, never `.pick`, whose channel knows nothing
+of `relay.json`.
+
+**A press that cannot be taken back asks one question** (`SettingsAsk.swift`):
+un-pair, end away access, un-enrol, install or stop updating an agent pack,
+remove an account, hand off now, free temporary folders, restore settings,
+copy the desk key, stop everything. Those rows are the red ones. There is one
+open question (`SettingsWindowState.ask`); it closes unanswered on Escape, a
+click outside, a change of section, page or search, the window closing, or a
+change in what it names. A hand-off's `pressRow` opens it and only a second
+press of the same row acts.
+
+**A changed switch or choice is sent at once, then offers Undo** for five
+seconds in this window (`SettingsUndo`, its own `LookPresses`; ⌘Z). Undo is a
+second send of the old value; letting it run out, a second change or closing
+the window keeps the new one. No offer for Devices and Security rows, a
+proposal's Apply, a hand-off's press or a choice with nothing chosen before.
 
 **Models is a table**: `SettingsModelsTable` regroups the Agent models pick
 runs into roles down and assistants across, one pop-up per cell, sending
@@ -221,28 +236,36 @@ only a changed choice. **Projects is a list and a detail**
 (`SettingsProjectsPage`): the enrolled folders keyed by the root off
 `submenu:project:<root>`, never the label; the chosen one's agent pack,
 Knowledge and Checks beside the list, then its own model table (Inherit
-first) and Un-enrol under both panes at full width — beside the list three
-columns do not fit. `SettingsModelsGridMetrics.minimumWidth` fits the page
-at 720 and at 860, and cells anchor and flash, never a `GridRow`.
+first) and Un-enrol under both panes at full width, since beside the list
+three columns do not fit. `SettingsModelsGridMetrics.minimumWidth` fits the
+page at 820 and at 960, and cells anchor and flash, never a `GridRow`.
 
 **Search spans every section.** `SettingsSearch.hits` runs the unchanged
-`filter` page by page, the foot last, and each hit carries a **crumb**: the
-section's title, then the group's unless it repeats the section or the
-section holds one group, then the entry's block (*Board › Pipeline*,
-*Projects › proj*; the foot is *Sidebar*). Pressing a hit opens its section
-(and project), scrolls to the row and flashes it — an outline instead under
-Reduce Motion — and the row clears the mark when the flash ends;
-`jump(to:)` clears it itself after `markSeconds`, so a target that draws no
-flash never strands it.
+`filter` page by page, and each hit carries a **crumb**: section, heading and
+block joined with ▸ (*Board ▸ Starting*, *Projects ▸ proj*). The count line,
+↑ ↓ and ⏎ work; nothing found offers **Clear search**. Pressing a hit opens
+its section (and project, and the Developer tools fold where the row is in
+it), scrolls to the row and flashes it, an outline instead under Reduce
+Motion; `jump(to:)` clears the mark after `markSeconds`.
 
-**Keys.** ⌘1…⌘9 pick a section through zero-size buttons on this window only
-(never the main menu, which would make them app-wide); ↑ / ↓ move the
-sidebar's selection, wrapping, once it holds the keyboard; Escape clears the
-query first and closes the window second. The section, the project and the
-frame are remembered for the life of the process and never persisted.
-`SettingsWindowMetrics`: opens at **860 × 620**, floors at **720 × 520**, a
-210pt sidebar; the frame is clamped back on screen on every present. The
-window is **unscaled**.
+**Proposals.** A card above the page says *Lead Agents propose* with the
+daemon's sentence, **Dismiss** and **Apply** (⌘⏎), one at a time. A sidebar
+row counts its section's proposals, and Security also its open alerts.
+
+**Keys and the window.** ⌘1…⌘9 pick a section and ⌘F holds the search field,
+through controls on this window only (never the main menu, which would make
+them app-wide); ↑ / ↓ move the sidebar's selection once it holds the
+keyboard; Escape closes the question, then a page inside a section (Pilot
+lessons, the design system), then the search, then the window. The pop-up
+counts as this window for the key monitor. The window is a
+`LookWindowStyle` named `settings`: opens at **960 × 680**, floors at
+**820 × 560**, a 236pt glass sidebar with the version at its foot; its frame
+is kept by name under `window_frames` in `panel-position.json` and clamped on
+screen on every show. The window is **unscaled**. While Dark Army is silent
+the rows grey, except Restart, Quit, Rebuild and *Stop everything*, which go
+by stdout. *Stop Everything…* in the app menu and More is a plain item, never
+a `WindowCommand`: it opens Settings ▸ This Mac with the question showing and
+never fires by itself.
 
 ## The keyboard is one reader, and the verbs are one object
 

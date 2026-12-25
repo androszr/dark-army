@@ -2,14 +2,34 @@ import AppKit
 import SwiftUI
 
 /// The settings window's scratch: the search query, the optimistic switch
-/// overlay, the armed confirmations and whether a dictation shortcut capture is
-/// in flight. One slot per armed verb, for `BoardState`'s stated reason: a
-/// shared slot would let arming one row silently re-aim another's confirmation.
+/// overlay, the one open question and whether a dictation shortcut capture is
+/// in flight. **One slot for the question**, which carries the row and the
+/// action together: opening one closes the one before, so an answer can never
+/// reach another row's action.
 @MainActor
 final class SettingsWindowState: ObservableObject {
     @Published var query = "" {
-        didSet { reportSection() }
+        didSet {
+            if query != oldValue {
+                ask = nil
+                searchSelection = 0
+            }
+            reportSection()
+        }
     }
+    /// The question on screen (`SettingsAsks`). Closed by a change of section,
+    /// page or search, by the window closing, and when what it names changed
+    /// (`SettingsActions.reconcileAsk`).
+    @Published var ask: SettingsAsk?
+    /// A page shown inside a section, by row id (Pilot lessons, the design
+    /// system); nil is the section itself.
+    @Published var page: String? {
+        didSet { if page != oldValue { ask = nil } }
+    }
+    /// The search result ↑ ↓ stand on.
+    @Published var searchSelection = 0
+    /// The five seconds after a changed setting.
+    let undo = SettingsUndo()
     /// What a switch *wants*, drawn ahead of the model's `isOn` until the
     /// menu-bar app echoes a new context. Cleared on every `$context` publish
     /// and on nothing else — an agents snapshot arriving between the press and
@@ -20,29 +40,13 @@ final class SettingsWindowState: ObservableObject {
     /// answered about the microphone and speech recognition.
     @Published var recordingTalkShortcut = false
     @Published var talkConsent = TalkEngine.consent()
-    @Published var unenrolArmed: String?
     /// What the last "Make a private GitHub repository" press said, by root.
     @Published var githubNotes: [String: String] = [:]
-    @Published var unpairArmed: String?
-    @Published var awayOffArmed: String?
-    @Published var packArmed: String?
-    @Published var stopSyncArmed: String?
-    /// The kill switch's arming slot. Its own, for the reason every other
-    /// armed verb has one: a shared slot would let arming one row aim
-    /// another's confirmation — and this is the row where that matters most.
-    @Published var killArmed = false
-    /// Copy desk key's arming slot — its own, `killArmed`'s reason.
-    @Published var deskTokenArmed = false
     /// Temporary folders: the last readout, whether a measure or a press is
-    /// in flight, the Free button's own arming slot (`killArmed`'s reason)
-    /// and what the last press did, in words.
+    /// in flight and what the last press did, in words.
     @Published var scratchSpace: ScratchSpaceReport?
     @Published var scratchMeasuring = false
     @Published var scratchFreeing = false
-    @Published var scratchFreeArmed = false
-    /// Restore settings from the last-good copy: the stamp of the copy the
-    /// first press armed. Its own slot, `killArmed`'s reason.
-    @Published var restoreSettingsArmed: String?
     @Published var scratchFreeNote = ""
     /// Pilot lessons: the last report, the editor's draft (the text a person is
     /// typing), whether a read or a press is in flight, the daemon's words after
@@ -52,11 +56,6 @@ final class SettingsWindowState: ObservableObject {
     @Published var pilotLessonsBusy = false
     @Published var pilotLessonsLine = ""
     @Published var pilotLessonsShown: Int?
-    /// The account whose Remove is armed — its own slot, `killArmed`'s reason.
-    @Published var removeAccountArmed: String?
-    /// "Hand off running sessions now", armed then confirmed.
-    @Published var handoffNowArmed = false
-    @Published var designSystemOpen = false
     /// Foldable headings (`SettingsSearch.foldable`) a person has opened.
     /// Closed by default and not persisted: the window is reused for the
     /// life of the process and a fold is a reading position, not a setting.
@@ -67,7 +66,13 @@ final class SettingsWindowState: ObservableObject {
     /// The sidebar's selected section. Scratch like the query: remembered for
     /// the life of the process (the window is reused), never persisted.
     @Published var section: SettingsSectionID = .general {
-        didSet { reportSection() }
+        didSet {
+            if section != oldValue {
+                ask = nil
+                page = nil
+            }
+            reportSection()
+        }
     }
     /// The project the Projects page shows; nil means the first enrolled one.
     @Published var selectedProjectRoot: String?
@@ -99,6 +104,7 @@ final class SettingsWindowState: ObservableObject {
         // The section first: with the query still set the page reads as
         // search, so the section being left is the search, once.
         self.section = section
+        page = nil
         query = ""
     }
 
@@ -109,14 +115,20 @@ final class SettingsWindowState: ObservableObject {
     }
 
     /// Open the section a search hit lives in, on its project where it names
-    /// one, and mark the row so the page scrolls to it and flashes it. A hit
-    /// in the sidebar's foot keeps the current section.
+    /// one, and mark the row so the page scrolls to it and flashes it. A row
+    /// inside a closed fold opens the fold first; the scroll lands one turn
+    /// later.
     func jump(to hit: SettingsSearch.Hit) {
         PanelUsage.shared.stampSettings(.search)
-        if let target = hit.section { section = target }
+        ask = nil
+        section = hit.section
+        page = nil
         if let root = hit.projectRoot { selectedProjectRoot = root }
         query = ""
         let mark = hit.entry.id
+        if mark == SettingsMenuModel.deskTokenRowId || mark == SettingsHomes.designSystemRowId {
+            openBlocks.insert(SettingsHomes.developerFold)
+        }
         highlightedRowId = mark
         jumpSerial += 1
         let serial = jumpSerial
@@ -140,14 +152,28 @@ final class SettingsWindowState: ObservableObject {
     var onCloseRequest: (() -> Void)?
 
     enum EscapeOutcome: Equatable {
+        case closedAsk
+        case leftPage
         case clearedQuery
         case close
     }
 
-    /// The Escape ladder: a non-empty query is emptied first; an empty one asks
-    /// the window to close.
+    /// Answers the open question with *keep*. The actions set it, so the
+    /// Escape ladder's first rung is counted like the button.
+    var onKeepAsk: (() -> Void)?
+
+    /// The Escape ladder: the question, then the page, then the search, then
+    /// the window.
     @discardableResult
     func escape() -> EscapeOutcome {
+        if ask != nil {
+            if let onKeepAsk { onKeepAsk() } else { ask = nil }
+            return .closedAsk
+        }
+        if page != nil, !isSearching {
+            page = nil
+            return .leftPage
+        }
         if !query.isEmpty {
             query = ""
             return .clearedQuery
@@ -167,7 +193,7 @@ final class SettingsWindowState: ObservableObject {
 
 /// The custom-action half lifted out of the old `NSMenu` coordinator: the
 /// folder chooser, the shortcut recorder and its one-shot monitor, the pairing
-/// and relay window controllers, and the arm-then-confirm verbs. Everything
+/// and relay window controllers, and the verbs that ask first. Everything
 /// crossing to the menu-bar app is `Panel.send` on stdout; everything crossing
 /// to the daemon is `client`'s own loopback verbs. Nothing here writes a
 /// preference itself.
@@ -183,6 +209,7 @@ final class SettingsActions {
     init(client: DaemonClient, state: SettingsWindowState) {
         self.client = client
         self.state = state
+        state.onKeepAsk = { [weak self] in self?.keepAsk() }
     }
 
     /// Whether a dictation shortcut capture is in flight — the test seam for
@@ -219,15 +246,6 @@ final class SettingsActions {
             enrollment: client.snapshot.enrollment,
             devices: client.snapshot.devices,
             recordingShortcut: state.recordingShortcut,
-            unenrolArmed: state.unenrolArmed,
-            unpairArmed: state.unpairArmed,
-            awayOffArmed: state.awayOffArmed,
-            packArmed: state.packArmed,
-            stopSyncArmed: state.stopSyncArmed,
-            killArmed: state.killArmed,
-            deskTokenArmed: state.deskTokenArmed,
-            removeAccountArmed: state.removeAccountArmed,
-            handoffNowArmed: state.handoffNowArmed,
             agentModels: client.context.settings.agentModels,
             security: client.snapshot.security,
             maintenance: client.snapshot.maintenance,
@@ -235,9 +253,7 @@ final class SettingsActions {
             scratchSpace: state.scratchSpace,
             scratchMeasuring: state.scratchMeasuring,
             scratchFreeing: state.scratchFreeing,
-            scratchFreeArmed: state.scratchFreeArmed,
             scratchFreeNote: state.scratchFreeNote,
-            restoreSettingsArmed: state.restoreSettingsArmed,
             recordingTalkShortcut: state.recordingTalkShortcut,
             talkConsent: state.talkConsent,
             talkClash: client.context.settings.talkEnabled
@@ -313,22 +329,18 @@ final class SettingsActions {
 
     /// Read the scratch-space report off the daemon. Only on request — the
     /// Advanced page being shown, or Measure again — never on a timer, and not
-    /// while a measure or a press is already in flight. A new figure that moves
-    /// `freeableBytes` disarms Free, so the armed label never names a stale amount.
+    /// while a measure or a press is already in flight. A new figure closes
+    /// an open Free question, so it never names a stale amount.
     func measureScratchSpace(fresh: Bool) {
         guard !state.scratchMeasuring, !state.scratchFreeing else { return }
         state.scratchMeasuring = true
         Task { @MainActor in
             let report = await client.scratchSpaceReport(fresh: fresh)
-            if let report {
-                if ScratchSpaceRules.disarmsOnNewReport(old: state.scratchSpace, new: report) {
-                    state.scratchFreeArmed = false
-                }
-                state.scratchSpace = report
-            }
+            if let report { state.scratchSpace = report }
             state.scratchFreeNote = ScratchSpaceRules.noteAfterMeasure(
                 state.scratchFreeNote, succeeded: report != nil)
             state.scratchMeasuring = false
+            reconcileAsk()
         }
     }
 
@@ -387,11 +399,85 @@ final class SettingsActions {
         state.pendingToggles[action] ?? model
     }
 
+    // MARK: - A changed setting, and its Undo
+
+    /// Send a switch or a choice at once, then offer the old value back for
+    /// five seconds. No offer for Devices and Security (taking access away
+    /// must never look unfinished), nor for a choice that had nothing chosen.
+    func change(row: SettingsRow, to value: SettingsRow.SendValue) {
+        switch row.kind {
+        case .toggle(let action, let isOn):
+            guard case .bool(let wanted) = value else { return }
+            let old = toggleIsOn(action: action, model: isOn)
+            sendToggle(action: action, wanted: wanted)
+            guard old != wanted else { return }
+            offerUndo(row, words: "\(row.title) turned \(wanted ? "on" : "off")") { [weak self] in
+                self?.sendToggle(action: action, wanted: old)
+            }
+        case .pick(let action, _, _):
+            let previous = chosenValue(action: action, like: value)
+            let words = pickWords(row)
+            sendPick(action: action, value: value)
+            guard let previous, previous != value else { return }
+            offerUndo(row, words: words) { [weak self] in
+                self?.sendPick(action: action, value: previous)
+            }
+        default:
+            return
+        }
+    }
+
+    private func offerUndo(_ row: SettingsRow, words: String,
+                           revert: @escaping @MainActor () -> Void) {
+        guard let section = SettingsLocator.hit(rowId: row.id, rows: rows())?.section,
+              section != .devices, section != .security else { return }
+        state.undo.offer(id: row.id + "|change", words: words, revert: revert)
+    }
+
+    /// Which choice a value belongs to: the action, and for a record the
+    /// parts that name the thing chosen for rather than the choice.
+    static func choiceKey(action: String, value: SettingsRow.SendValue) -> String {
+        guard case .map(let record) = value else { return action }
+        let naming = record.filter { ["provider", "slot", "root"].contains($0.key) }
+        return ([action] + record.keys.sorted()
+            + naming.keys.sorted().map { naming[$0] ?? "" }).joined(separator: "|")
+    }
+
+    private func chosenValue(action: String,
+                             like value: SettingsRow.SendValue) -> SettingsRow.SendValue? {
+        let key = Self.choiceKey(action: action, value: value)
+        for row in SettingsMenuModel.flattened(rows()) {
+            if case .pick(let other, let chosen, true) = row.kind,
+               other == action, Self.choiceKey(action: other, value: chosen) == key {
+                return chosen
+            }
+        }
+        return nil
+    }
+
+    private func pickWords(_ row: SettingsRow) -> String {
+        if case .pick(_, .map(let record), _) = row.kind, record["slot"] != nil {
+            return "\(row.tooltip) is \(row.title)"
+        }
+        let parent = SettingsMenuModel.flattened(rows()).first { candidate in
+            if case .submenu(_, let nested) = candidate.kind {
+                return nested.contains { $0.id == row.id }
+            }
+            return false
+        }
+        guard let parent else { return row.title }
+        // A heading that carries the value in force ("… window  90%") is
+        // said without it, or the words would name both numbers.
+        let heading = parent.title.replacingOccurrences(
+            of: #"\s+\d+%$"#, with: "", options: .regularExpression)
+        return "\(heading) is \(row.title)"
+    }
+
     /// Press one row by its id, as the person's click on it would: the
     /// Chief Agent hand-off's Settings press (`SettingsPressWatcher`). A
-    /// switch goes to `wanted` when given, else flips; a row that arms
-    /// first arms, and a second press fires it. False when no row has that
-    /// id or the row has nothing to press.
+    /// switch goes to `wanted` when given, else flips; a row that asks opens
+    /// its question, and a second press of the same row answers it. False
+    /// when no row has that id or the row has nothing to press.
     @discardableResult
     func pressRow(id: String, wanted: Bool?) -> Bool {
         guard let hit = SettingsLocator.hit(rowId: id, rows: rows()) else {
@@ -416,53 +502,135 @@ final class SettingsActions {
         case .send(let action, let value):
             sendAction(action: action, value: value)
         case .custom(let custom):
-            handleCustom(custom)
+            guard SettingsAsks.asks(custom) else {
+                handleCustom(custom)
+                return true
+            }
+            reconcileAsk()
+            if let open = state.ask, open.rowId == id, open.action == custom {
+                state.ask = nil
+                perform(custom)
+            } else {
+                guard let ask = SettingsAsks.ask(for: custom, rowId: id, facts: facts())
+                else { return false }
+                state.ask = ask
+            }
         case .submenu, .info, .divider:
             return false
         }
         return true
     }
 
+    // MARK: - One question
+
+    /// What a question may name, off the same picture the rows are drawn from.
+    func facts() -> SettingsAsks.Facts {
+        var facts = SettingsAsks.Facts()
+        for device in client.snapshot.devices.devices {
+            facts.devices[device.id] = device.name.isEmpty ? device.id : device.name
+            if device.leaseDays > 0 { facts.awayDevices.insert(device.id) }
+        }
+        for project in client.snapshot.enrollment.enrolled {
+            facts.projects[project.root] = project.label
+        }
+        let settings = client.context.settings
+        facts.installedPacks = Set(settings.agentPack.projects.map(\.root))
+        for account in settings.launchAccounts {
+            facts.accounts[account.id] = account.label
+        }
+        facts.scratch = state.scratchSpace
+        facts.scratchBusy = state.scratchMeasuring || state.scratchFreeing
+        facts.restore = settings.settingsRestore
+        facts.deskKeyHeld = !client.context.deskToken.isEmpty
+        return facts
+    }
+
+    /// The row that stands for `action`, if it is still drawn.
+    private func row(for action: SettingsRow.CustomAction) -> SettingsRow? {
+        SettingsMenuModel.flattened(rows()).first {
+            if case .custom(let other) = $0.kind { return other == action }
+            return false
+        }
+    }
+
+    /// The question as the facts stand now, or nil where its row has gone or
+    /// greyed, or what it names has changed.
+    private func current(_ ask: SettingsAsk) -> SettingsAsk? {
+        guard let row = row(for: ask.action), !row.disabled, row.id == ask.rowId,
+              SettingsAsks.ask(for: ask.action, rowId: row.id, facts: facts()) == ask
+        else { return nil }
+        return ask
+    }
+
+    /// Close a question whose facts moved under it.
+    func reconcileAsk() {
+        if let ask = state.ask, current(ask) == nil { state.ask = nil }
+    }
+
+    private var answered: String?
+
+    /// Where the desk key is copied. Tests give their own board, so no run
+    /// writes the person's clipboard.
+    var clipboard: NSPasteboard = .general
+
+    /// The question's act button.
+    func answerAsk(_ asked: SettingsAsk) {
+        answered = asked.id
+        guard current(asked) != nil else {
+            state.ask = nil
+            return
+        }
+        state.ask = nil
+        PanelAnalytics.track("settings_question_answered",
+                             ["question": asked.question, "answer": "act"])
+        perform(asked.action)
+    }
+
+    /// The question's keep answer: nothing is sent.
+    func keepAsk() {
+        guard let ask = state.ask else { return }
+        state.ask = nil
+        PanelAnalytics.track("settings_question_answered",
+                             ["question": ask.question, "answer": "keep"])
+    }
+
+    /// The pop-up went. It goes before its act runs, so the keep answer is
+    /// counted a turn later, and only when no act followed.
+    func dismissedAsk(_ ask: SettingsAsk) {
+        state.ask = nil
+        answered = nil
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.answered != ask.id else { return }
+            PanelAnalytics.track("settings_question_answered",
+                                 ["question": ask.question, "answer": "keep"])
+        }
+    }
+
     func handleCustom(_ action: SettingsRow.CustomAction) {
-        // One slot per armed verb: any press but Free's own disarms Free.
-        if action != .freeScratch { state.scratchFreeArmed = false }
-        if case .restoreSettings = action {} else { state.restoreSettingsArmed = nil }
+        if SettingsAsks.asks(action) {
+            guard let row = row(for: action), !row.disabled else { return }
+            state.ask = SettingsAsks.ask(for: action, rowId: row.id, facts: facts())
+            return
+        }
+        state.ask = nil
+        perform(action)
+    }
+
+    /// What a press does. An action that asks reaches here only from its
+    /// question's act and from a hand-off's second press.
+    private func perform(_ action: SettingsRow.CustomAction) {
         switch action {
         case .killSwitch:
-            state.deskTokenArmed = false
-            state.removeAccountArmed = nil
-            state.unenrolArmed = nil
-            state.unpairArmed = nil
-            state.awayOffArmed = nil
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            if state.killArmed {
-                state.killArmed = false
-                // The menu-bar app owns every process here, this one included,
-                // so the verb crosses on stdout like Quit does. Nothing is
-                // sent back: the surface this reply would land on is one of
-                // the things being stopped.
-                Panel.send(action: "kill_all")
-            } else {
-                state.killArmed = true
-            }
+            // The menu-bar app owns every process here, this one included,
+            // so the verb crosses on stdout like Quit does. Nothing is sent
+            // back: the surface this reply would land on is one of the
+            // things being stopped.
+            Panel.send(action: "kill_all")
         case .enrolFolder:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             chooseFolderToEnrol()
         case .recordShortcut:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             beginRecordingShortcut()
         case .recordTalkShortcut:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             beginRecordingTalkShortcut()
         case .openPrivacySettings:
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
@@ -478,67 +646,20 @@ final class SettingsActions {
                     : (result.detail.isEmpty ? "GitHub refused." : result.detail)
             }
         case .unenrol(let root):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            if state.unenrolArmed == root {
-                state.unenrolArmed = nil
-                Task { _ = await client.unenrollProject(root) }
-            } else {
-                state.unenrolArmed = root
-            }
+            Task { _ = await client.unenrollProject(root) }
         case .pairDevice:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             presentPairing()
         case .relayAddress:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             presentRelaySheet()
         case .unpair(let deviceId):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            if state.unpairArmed == deviceId {
-                state.unpairArmed = nil
-                Task { _ = await client.unpairDevice(deviceId) }
-            } else {
-                state.unpairArmed = deviceId
-            }
+            Task { _ = await client.unpairDevice(deviceId) }
         case .awayDays(let deviceId, let days):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            // Granting is not destructive, so it fires on the first press —
-            // and it disarms any half-pressed End, which the person has
-            // plainly changed their mind about.
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            state.awayOffArmed = nil
             Task { _ = await client.setAwayDays(deviceId, days: days) }
         case .lockScreenActions(let deviceId, let enabled):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            state.awayOffArmed = nil
-            // A consent switch, not a destruction: it fires on the first
-            // press, and the info line above the row says where it stands.
             Task { _ = await client.setLockScreenActions(deviceId, enabled: enabled) }
         case .botAccess(let deviceId, let side, let mode):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            state.awayOffArmed = nil
-            // First press, Off included: the person asked for Off to bite
-            // at once, and on again is one press away. The info line above
-            // the run says which position is in force.
+            // First press, Off included: the person asked for Off to bite at
+            // once, and on again is one press away.
             Task {
                 let result = await client.setBotAccess(deviceId, side: side, mode: mode)
                 if let words = SettingsMenuModel.botAccessRefusal(result) {
@@ -550,67 +671,19 @@ final class SettingsActions {
                 }
             }
         case .awayOff(let deviceId):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            if state.awayOffArmed == deviceId {
-                state.awayOffArmed = nil
-                Task { _ = await client.setAwayDays(deviceId, days: 0) }
-            } else {
-                state.awayOffArmed = deviceId
-            }
+            Task { _ = await client.setAwayDays(deviceId, days: 0) }
         case .installPack(let root, let profile):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.unenrolArmed = nil
-            state.unpairArmed = nil
-            state.awayOffArmed = nil
-            state.stopSyncArmed = nil
-            let key = "\(root)|\(profile)"
-            if state.packArmed == key {
-                state.packArmed = nil
-                Panel.send(action: "install_agent_pack",
-                           value: ["root": root, "profile": profile])
-            } else {
-                state.packArmed = key
-            }
+            Panel.send(action: "install_agent_pack",
+                       value: ["root": root, "profile": profile])
         case .stopPackSync(let root):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.unenrolArmed = nil
-            state.unpairArmed = nil
-            state.awayOffArmed = nil
-            state.packArmed = nil
-            if state.stopSyncArmed == root {
-                state.stopSyncArmed = nil
-                Panel.send(action: "stop_agent_pack_sync", value: root)
-            } else {
-                state.stopSyncArmed = root
-            }
+            Panel.send(action: "stop_agent_pack_sync", value: root)
         case .knowledge(let root):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             onKnowledge?(root)
         case .hardRules(let root, let via):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             onHardRules?(root, via)
         case .manualChecks(let root):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             onManualChecks?(root)
         case .deployRemote(let root, let current):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             let alert = NSAlert()
             alert.messageText = "Deploy remote"
             alert.informativeText = "A git remote name such as origin, or its URL. "
@@ -638,8 +711,6 @@ final class SettingsActions {
                            value: ["root": root, "remote": typed])
             }
         case .routerModels(let current):
-            state.killArmed = false
-            state.deskTokenArmed = false
             let alert = NSAlert()
             alert.messageText = "Model names"
             alert.informativeText = "Model names to offer when the router "
@@ -657,8 +728,6 @@ final class SettingsActions {
                            value: field.stringValue)
             }
         case .routerKey:
-            state.killArmed = false
-            state.deskTokenArmed = false
             let alert = NSAlert()
             alert.messageText = "Model router client key"
             alert.informativeText = "Only if the router asks for one. It is "
@@ -679,91 +748,37 @@ final class SettingsActions {
                 }
             }
         case .accessLog:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             onAccessLog?()
         case .newLook:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             PanelUsage.shared.settingChanged("open_new_look", control: .action)
             onNewLook?()
         case .designSystem:
-            state.designSystemOpen = true
+            state.page = SettingsHomes.designSystemRowId
         case .addAccount:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.removeAccountArmed = nil
             if let request = Self.accountRequest() {
                 Panel.send(action: "add_launch_account", value: request)
             }
         case .removeAccount(let id):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            if state.removeAccountArmed == id {
-                state.removeAccountArmed = nil
-                Panel.send(action: "remove_launch_account", value: id)
-            } else {
-                state.removeAccountArmed = id
-            }
+            Panel.send(action: "remove_launch_account", value: id)
         case .repairAccount(let id):
-            state.removeAccountArmed = nil
             Panel.send(action: "repair_launch_account", value: id)
         case .accountLogin(let id):
-            state.removeAccountArmed = nil
             Panel.send(action: "open_account_login", value: id)
         case .accountHandoffNow:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.removeAccountArmed = nil
-            if state.handoffNowArmed {
-                state.handoffNowArmed = false
-                Panel.send(action: "account_handoff_now")
-            } else {
-                state.handoffNowArmed = true
-            }
+            Panel.send(action: "account_handoff_now")
         case .measureScratch:
             measureScratchSpace(fresh: true)
         case .freeScratch:
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
             guard !state.scratchFreeing, !state.scratchMeasuring else { return }
-            if state.scratchFreeArmed {
-                state.scratchFreeArmed = false
-                freeScratchSpace()
-            } else {
-                state.scratchFreeArmed = true
-            }
+            freeScratchSpace()
         case .restoreSettings(let stamp):
-            state.killArmed = false
-            state.deskTokenArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            if state.restoreSettingsArmed == stamp {
-                state.restoreSettingsArmed = nil
-                Panel.send(action: "restore_preferences", value: ["stamp": stamp])
-            } else {
-                state.restoreSettingsArmed = stamp
-            }
+            Panel.send(action: "restore_preferences", value: ["stamp": stamp])
         case .copyDeskToken:
-            state.killArmed = false
-            state.packArmed = nil
-            state.stopSyncArmed = nil
-            if state.deskTokenArmed {
-                state.deskTokenArmed = false
-                let token = client.context.deskToken
-                // Never an empty clipboard: the row is drawn only while the
-                // panel holds a key, and a push could not have emptied it.
-                guard !token.isEmpty else { return }
-                DeskTokenClipboard.copy(token)
-            } else {
-                state.deskTokenArmed = true
-            }
+            let token = client.context.deskToken
+            // Never an empty clipboard: the row is drawn only while the panel
+            // holds a key, and a push could not have emptied it.
+            guard !token.isEmpty else { return }
+            DeskTokenClipboard.copy(token, to: clipboard)
         }
     }
 

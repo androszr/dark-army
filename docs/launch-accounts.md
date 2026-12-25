@@ -46,7 +46,7 @@ as a row's `account` label and a card's `account_line`, which the phone's card s
 
 ## The three choices
 
-`launch_account_choice`, "Sessions start on" in Settings ▸ Board ▸ Accounts
+`launch_account_choice`, "Sessions start on" in Settings ▸ Accounts
 (the plan's "New sessions use"; the panel may not carry the string "New
 session", which is the daemon's own unnamed-row word):
 
@@ -439,7 +439,7 @@ sessions now" is a Mac button (`account_handoff_now`).
 
 ## Helpers on another account
 
-Settings ▸ Board ▸ Accounts ▸ **Helpers use** (`helper_account_choice` in
+Settings ▸ Accounts ▸ **Helpers use** (`helper_account_choice` in
 `preferences.json`: `main`, the default, or a registered account's id; there
 is no Automatic) sends the agents' cheap shunt helper to another account, so
 a long card's reading and boilerplate bill that account and Main's five-hour

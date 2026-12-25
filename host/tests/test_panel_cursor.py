@@ -94,8 +94,7 @@ ALLOWED = {
     ("BoardCardView.swift", 'Button("Answer") { openDetail() }'),
     # The settings window's zero-size keyboard-shortcut buttons: nothing is
     # drawn, so there is nothing to point at.
-    ("SettingsView.swift", 'Button("") { state.escape() }'),
-    ("SettingsView.swift", 'Button("") { state.select(section: section) }'),
+    ("SettingsView.swift", 'Button("", action: press)'),
 }
 
 

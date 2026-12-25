@@ -39,6 +39,32 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     func addAppItems(to menu: NSMenu) {
         add(.shortcuts, to: menu)
         add(.flags, to: menu)
+        menu.addItem(stopItem())
+    }
+
+    static let stopTitle = "Stop Everything\u{2026}"
+
+    /// **A plain item, never a `WindowCommand`**: the commands grey while
+    /// another Dark Army window is key, and stopping must not. Tag -1, since
+    /// tag 0 is the first command's. It only opens Settings at the row with
+    /// its question showing; it never stops anything itself.
+    private func stopItem() -> NSMenuItem {
+        let item = NSMenuItem(title: Self.stopTitle,
+                              action: #selector(askToStop(_:)), keyEquivalent: "")
+        item.target = self
+        item.tag = -1
+        return item
+    }
+
+    @objc private func askToStop(_ sender: NSMenuItem) {
+        Self.postStopAsk()
+    }
+
+    /// The menus' and More's press.
+    static func postStopAsk() {
+        NotificationCenter.default.post(name: .panelOpenSettingsRow,
+                                        object: SettingsMenuModel.killRowId,
+                                        userInfo: ["ask": true])
     }
 
     func fileMenu() -> NSMenu {

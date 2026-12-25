@@ -125,6 +125,8 @@ final class LookPresses: ObservableObject {
 /// ⌘Z) by answering false.
 struct LookChord: NSViewRepresentable {
     let character: String
+    /// False where a field with nothing in it does not count as typing.
+    var emptyFieldIsTyping = true
     /// True when the key was taken. `typing` is whether a field holds it.
     let press: (_ typing: Bool) -> Bool
 
@@ -132,11 +134,19 @@ struct LookChord: NSViewRepresentable {
         var character = ""
         var press: (Bool) -> Bool = { _ in false }
 
+        var emptyFieldIsTyping = true
+
+        /// Whether a field holds the key.
+        private var typing: Bool {
+            guard let field = window?.firstResponder as? NSText else { return false }
+            return emptyFieldIsTyping || !field.string.isEmpty
+        }
+
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             let chord = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if chord == .command,
                event.charactersIgnoringModifiers?.lowercased() == character,
-               press(window?.firstResponder is NSText) {
+               press(typing) {
                 return true
             }
             return super.performKeyEquivalent(with: event)
@@ -148,6 +158,7 @@ struct LookChord: NSViewRepresentable {
     func updateNSView(_ view: KeyView, context: Context) {
         view.character = character
         view.press = press
+        view.emptyFieldIsTyping = emptyFieldIsTyping
     }
 }
 
@@ -156,9 +167,13 @@ struct LookUndoToast: View {
     private let press: LookPresses.Press
     private let seconds: Double
     private let undo: () -> Void
+    private let emptyFieldUndoes: Bool
 
+    /// `emptyFieldUndoes`: ⌘Z presses Undo from a field with nothing typed,
+    /// for a window whose caret rests in its search box.
     init(press: LookPresses.Press, seconds: Double = BoardUndoOffer.seconds,
-         undo: @escaping () -> Void) {
+         emptyFieldUndoes: Bool = false, undo: @escaping () -> Void) {
+        self.emptyFieldUndoes = emptyFieldUndoes
         self.press = press
         self.seconds = seconds
         self.undo = undo
@@ -182,7 +197,7 @@ struct LookUndoToast: View {
         .lookGlass(in: shape)
         .fixedSize()
         .background {
-            LookChord(character: "z") { typing in
+            LookChord(character: "z", emptyFieldIsTyping: !emptyFieldUndoes) { typing in
                 guard LookDesk.undoTakesCommandZ(typing: typing) else { return false }
                 undo()
                 return true

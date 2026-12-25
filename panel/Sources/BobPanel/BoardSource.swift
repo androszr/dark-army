@@ -95,6 +95,8 @@ extension DaemonClient {
 struct BoardSourceChooser: View {
     @ObservedObject var client: DaemonClient
     var centred = false
+    /// Settings draws it in the new look; the first-run checklist as before.
+    var look = false
 
     @State private var status: BoardSourceStatus?
     @State private var wanted = "local"
@@ -103,12 +105,15 @@ struct BoardSourceChooser: View {
     @State private var message = ""
 
     private var font: Theme.Role { centred ? Theme.Text.body : Theme.Text.meta }
+    private func ink(_ old: Color, _ new: LookColor) -> Color {
+        look ? new.color(.dark, moreContrast: false) : old
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Where should your board and plans be kept?")
-                .font(font.prose(.semibold))
-                .foregroundStyle(Theme.phosphorBright)
+                .font(look ? LookType.body.font(.semibold) : font.prose(.semibold))
+                .foregroundStyle(ink(Theme.phosphorBright, Look.text))
             Picker("Board source", selection: $wanted) {
                 Text("Local — this Mac").tag("local")
                 Text("Remote — a Postgres database").tag("remote")
@@ -125,7 +130,8 @@ struct BoardSourceChooser: View {
             HStack(spacing: 8) {
                 if let status {
                     Text(status.line())
-                        .font(.caption2).foregroundStyle(Theme.muted)
+                        .font(look ? LookType.detail.font() : .caption2)
+                        .foregroundStyle(ink(Theme.muted, Look.muted))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -140,7 +146,8 @@ struct BoardSourceChooser: View {
             }
             if !message.isEmpty {
                 Text(message)
-                    .font(.caption2).foregroundStyle(Theme.amber)
+                    .font(look ? LookType.detail.font() : .caption2)
+                    .foregroundStyle(ink(Theme.amber, Look.warning))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

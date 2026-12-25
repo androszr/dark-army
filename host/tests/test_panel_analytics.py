@@ -43,6 +43,7 @@ USAGE_EVENTS = (
     "page_link_shown", "page_copy_opened", "page_emails_copied",
     "panel_undo_pressed",
     "document_text_copied",
+    "settings_question_answered",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
@@ -79,6 +80,7 @@ VALID = {
     "panel_composer_closed": {
         "outcome": "kept_draft", "prepared": True, "resumed": False,
         "failed_saves": 1, "duration_seconds": 40},
+    "settings_question_answered": {"question": "unpair", "answer": "keep"},
     "settings_section_viewed": {"section": "models", "via": "sidebar",
                                 "duration_seconds": 9},
     "setting_changed": {"setting": "set_board_compact", "control": "toggle",
