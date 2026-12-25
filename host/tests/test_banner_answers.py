@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from dark_army_daemon import alerts as alerting
+from dark_army_daemon import session_io, steering
 from dark_army_daemon.live_activity import TOOL_CLASSES
 from dark_army_menubar import app as A
 from dark_army_menubar import banner_answers as B
@@ -762,6 +763,28 @@ def test_an_offer_is_answered_by_number_and_by_sentence(rig):
     rig.press("answer", rig.ask(), "neither")
     rig.wait(5)
     rig.daemon.reply_to_session.assert_called_once_with("s1", "neither")
+
+
+@pytest.mark.parametrize("result, noted", [
+    ((True, ""), True),
+    ((False, session_io.PTY_TYPED_NOT_SENT_REFUSAL), True),
+    ((False, "That session is no longer listening."), False),
+])
+def test_a_reply_is_the_persons_own_words(rig, result, noted):
+    """As from the panel's reply box: never booked as Dark Army's own line."""
+    marks = []
+
+    async def reply(_sid, _text):
+        marks.append(steering.CALLER.get().from_door)
+        return result
+
+    rig.daemon.reply_to_session = reply
+    rig.app._agents_snapshot = {"waiting": [_offer_row()]}
+    rig.press("answer", rig.ask(), "neither")
+    rig.wait(5)
+    assert marks == [True]
+    assert rig.daemon.note_person_typed.call_args_list == (
+        [(("s1", "neither\r"),)] if noted else [])
 
 
 def test_undo_sends_nothing(rig):

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from dark_army_daemon import alerts as alerting
+from dark_army_daemon import session_io, steering
 from dark_army_daemon.daemon import PROMPT_NOT_HOSTED_NOTE
 from dark_army_daemon.live_activity import tool_class
 from dark_army_daemon.relay_client import PUSH_CHOICES_MAX
@@ -453,6 +454,11 @@ def still_current(answer: Answer, row: Optional[dict]) -> bool:
     return alerting.offer_stamp(row) == answer.offer
 
 
+#: Refusals after which the words may sit unsent on the input line.
+_LEFT_ON_THE_LINE = (session_io.PTY_BUSY_REFUSAL,
+                     session_io.PTY_TYPED_NOT_SENT_REFUSAL)
+
+
 async def send(daemon, answer: Answer) -> tuple:
     """The one daemon call for this answer, on the daemon's loop."""
     if answer.kind == KIND_TOOL_ASK:
@@ -477,7 +483,13 @@ async def send(daemon, answer: Answer) -> tuple:
             answer.session_id, answer.index, answer.choices, answer.offer)
         if not text:
             return False, refusal
-    return await daemon.reply_to_session(answer.session_id, text)
+    # A person's own door, as the panel's reply box is (`api_server._reply`):
+    # unmarked, the words would be booked as a line Dark Army wrote itself.
+    with steering.from_door():
+        ok, detail = await daemon.reply_to_session(answer.session_id, text)
+    if ok or detail in _LEFT_ON_THE_LINE:
+        daemon.note_person_typed(answer.session_id, f"{text}\r")
+    return ok, detail
 
 
 def ending(ok, detail) -> tuple:
