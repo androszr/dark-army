@@ -70,10 +70,12 @@ DIARY_EVENTS = {
     "card_decision_answered": "card_decision_answered",
     "card_decisions": "card_decisions_recorded",
     "card_decision_reopened": "card_decision_reopened",
+    "card_reopened": "card_reopened",
     "card_dispatch_failed": "card_start_failed",
     "card_plan_attached": "card_plan_attached",
     "card_plan_approved": "card_plan_approved",
     "card_no_work": "card_nothing_to_plan",
+    "card_split": "card_split",
     "card_work_recorded": "card_work_recorded",
     "access_burst": "access_alert_raised",
     "card_merged": "card_merged",
@@ -83,9 +85,12 @@ DIARY_EVENTS = {
     "card_cleanup_filed": "cleanup_card_filed",
     "card_cleanup_skipped": "cleanup_card_skipped",
     "card_cleanup_failed": "cleanup_card_failed",
+    "merge_body_scrubbed": "merge_text_scrubbed",
     "action_interrupted": "action_interrupted",
     "steer_not_delivered": "steer_dropped",
     "steer_replayed": "steer_replayed",
+    "steer_cancelled": "waiting_message_cancelled",
+    "steer_resent": "waiting_message_resent",
     "autopilot_pilot_swapped": "autopilot_pilot_swapped",
     "autopilot_merge_refused": "autopilot_merge_refused",
     "autopilot_merge_started": "autopilot_merge_started",
@@ -161,7 +166,8 @@ DIARY_DETAIL_KEYS = frozenset({
     "woken", "told", "unmatched", "capped", "poster", "running",
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
     "backend", "models", "source", "mirror", "assumed", "restart",
-    "beside", "rounds", "ready_seconds", "review_seconds",
+    "beside", "rounds", "ready_seconds", "review_seconds", "own_project",
+    "with_words", "another_pass",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
@@ -217,6 +223,10 @@ SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled",
                             "chief_waits_changed", "app_rebuilt"})
 
 
+#: Diary kinds sent with no properties at all.
+BARE_EVENTS = frozenset({"steer_cancelled", "steer_resent"})
+
+
 def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
     """``(event, props)`` for one diary line, or None when it is not sent."""
     event = DIARY_EVENTS.get(kind)
@@ -224,6 +234,8 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         return None
     detail = fields.get("detail") if isinstance(fields, dict) else None
     detail = detail if isinstance(detail, dict) else {}
+    if kind in BARE_EVENTS:
+        return event, {}
     props = {k: v for k, v in detail.items() if k in DIARY_DETAIL_KEYS}
     if kind == "card_dispatch_failed":
         props["reason"] = refusal_reason(detail.get("error") or fields.get("error"))

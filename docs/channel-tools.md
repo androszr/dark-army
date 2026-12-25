@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The twenty-five tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The thirty-six tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -24,9 +24,9 @@ socket under the developer's session id.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-twenty-five; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
-`dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` + `dark_army_report_step` — the fourteen that write a board row or Dark Army's own lessons file and type nothing, all
+thirty-six; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+`dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_split_card` + `dark_army_attach_report` + `dark_army_needs_manual_check`
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` + `dark_army_report_step` — the fifteen that write a board row or Dark Army's own lessons file and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -81,6 +81,13 @@ they did not have:
   `BoardStore.flag_no_work` writes `no_work_note`, moving nothing. Liveness is
   not consulted. Rides `board_no_work_request`; sends `card_nothing_to_plan`.
   What the note does: `docs/context-board.md`.
+- `dark_army_split_card` — a planning run splitting a card Dark Army called
+  too big (`docs/card-size.md`). One property, `stages` (at most 6 of
+  `{title, summary, plan}`), no `card_id` or `session_id`: the stage plans
+  name the whole plan in `Split from:`, and the card acted on is the one
+  Backlog card holding it that the caller refined or may press as a Lead
+  (`split_card_by_session`). All or nothing (`BoardStore.split_card`). Rides
+  `board_split_request`; the diary kind `card_split` sends `card_split`.
 - `dark_army_report_step` — a build run saying a check finished, so the card's
   journey shows which way the run went (`card_run_steps.py`). Properties are
   enums and small integers only (`step`, `verdict`, `round`, `cause`, `reason`,
@@ -222,8 +229,10 @@ they did not have:
   data) that the plan and the card do not settle. Same no-`card_id` shape and
   resolution as `dark_army_needs_manual_check` (message
   `board_decision_request`, `_board_request_session_fresh`, the batch
-  positional rule); the one argument is `question`, clamped to 1000
-  characters. `BoardStore.flag_decision` writes `decision_question`,
+  positional rule); the arguments are `question`, clamped to 1000
+  characters, and an optional `mark` whose one value `routine` lets a Lead or
+  the Chief Agent settle it (`docs/chief-agent.md`, *A card's question goes to
+  its Lead first*); omitted or anything else, it is the person's. `BoardStore.flag_decision` writes `decision_question`,
   `decision_session_id` and an **empty** `decision_answer` (a new question
   replaces a stale answer) and moves nothing; a card in Done is refused.
   **A card with a question and no answer cannot be started, queued or picked
@@ -367,7 +376,9 @@ they did not have:
   (`docs/chief-agent.md`, *The question queue*). An option holds 400
   characters, name and explanation together (`QUEUE_OPTION_CHARS`, pinned to
   `chief.OPTION_CHARS`); a longer one is refused by number, never cut by the
-  channel. `queue_ask` also takes
+  channel. Naming a routed card's `card_id` on `queue_ask` hands its
+  question to the person (`docs/chief-agent.md`, *A card's question goes to
+  its Lead first*). `queue_ask` also takes
   `ready` (`design`, `plan`, `merge`), `link` (https) and `card_id` for
   something finished that waits on the person's pick, accepted once. A ready
   `merge` also needs `persons_word` (at most 300): the person's words for
@@ -391,15 +402,20 @@ they did not have:
   least 1) and `expected_token` (64 characters), both forwarded by the
   channel. Without the true pair the refusal states them. `rebuild` takes
   `persons_word`, or `standing_decision` (boolean) for the Chief Agent's own
-  decision (*He decides on Rebuild & restart*).
-- `dark_army_propose_setting` — **Lead Agents proposes one Settings
-  switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`). Claude
+  decision (*He decides on Rebuild & restart*). `setting` presses a Settings
+  row the person asked to have changed (`docs/chief-agent.md`, *A setting the
+  person asked for*).
+- `dark_army_propose_setting` — **the Chief Agent or Lead Agents proposes
+  one Settings switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`).
+  A change the person asked for is not proposed: it is pressed on a hand-off
+  (`docs/chief-agent.md`, *A setting the person asked for*). Claude
   only. The schema is `{setting: string ≤ 64, on: boolean}`, both required,
   with **no enum** on `setting`, so the refusal in words is the daemon's and
   reachable. `SettingAsksMixin.propose_setting` refuses, in this order: any
-  caller but Lead Agents (`not_mission`), a setting not among the six on
+  caller but the Chief Agent's and Lead Agents' tabs (`not_mission`), a setting not among the six on
   `setting_asks.PROPOSABLE` (`outside_list`, naming the kill switch and the
-  other safety switches as the person's own), a non-bool `on` (`bad_value`),
+  other safety switches as never proposed, and pointing a change the person
+  asked for, quoted on a Chief Agent hand-off, at the hand-off press), a non-bool `on` (`bad_value`),
   a row the published list already shows at that value (`already_set`). It
   writes **no preference**: one proposal per switch is held in memory for an
   hour (a newer one replaces it), published as `setting_asks` on the loopback
@@ -411,10 +427,10 @@ they did not have:
   `CHANNEL_MESSAGE_TYPES`, `_route_channel` and the reply-on-refusal tuple as
   `setting_propose_request`. Pinned by `host/tests/test_setting_asks.py`.
 
-- `dark_army_open_setting` — **Lead Agents opens Settings at one row**
-  when the person asks where a setting lives. Claude only; `{row: string ≤
+- `dark_army_open_setting` — **the Chief Agent or Lead Agents opens
+  Settings at one row** when the person asks where a setting lives. Claude only; `{row: string ≤
   160}`, the row id from `GET /api/settings-list`. `open_setting_row` refuses
-  a stranger, no list yet and an unknown row; when Lead Agents' session
+  a stranger, no list yet and an unknown row; when the calling session
   is not in `_panel_focused_sessions()` it answers ok with `opened: false` and
   says where the row is, in words, and opens nothing; otherwise, at most once
   per two seconds, it steps `setting_asks.open.serial`, which the panel's
@@ -543,9 +559,9 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same twenty-five verbs, spelled for a session born before the rename:
+The same thirty-six verbs, spelled for a session born before the rename:
 
-- legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_attach_report`;
+- legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_split_card`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`, `bob_goal_post`, `bob_goal_read`;
 - legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`, `bob_tidy_cards`;
 - legacy `bob_pilot_lessons_read`, `bob_pilot_lessons_write`,

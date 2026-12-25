@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 PHONE = ROOT / "ios" / "BobPhone"
 TRANSPORT = PHONE / "RelayTransport.swift"
+MAILBOX = TRANSPORT.with_name("MailboxLine.swift")
 REMOTE_AUTH = PHONE / "RemoteAuth.swift"
 PAIRING = PHONE / "Pairing.swift"
 HOME_TRANSPORT = PHONE / "HomeTransport.swift"
@@ -221,34 +222,33 @@ def test_stale_counters_cannot_poison_a_new_pairing():
 
 
 def test_channel_requests_are_serialised():
-    """`RelayChannel.request` chains through one in-flight task at a time.
-    Two concurrent waiters both RPOP the same `to-phone` list, and a pop is
-    a removal — the waiter that takes the wrong reply has destroyed it.
+    """One reader per mailbox. Two concurrent GETs both pop the same
+    `to-phone` list, and a pop is a removal — the waiter that takes the wrong
+    reply has destroyed it. `MailboxLine` sends one POST at a time and keeps
+    one GET out, handing each answer to the question its `re` names.
 
-    The queue is **keyed by mailbox and static**, because the invariant is
-    one waiter per process: `BackgroundRefresh` builds a second
-    `PhoneClient`, and so a second `RelayChannel` over the same mailbox, and
-    an instance-scoped queue lets those two pop against each other."""
-    text = _read(TRANSPORT)
-    assert "private static var inFlight: [String: Task<Answer, Never>] = [:]" in text
-    assert "let mailbox = RelayTransport.channelId(key: key)" in text
-    assert "let previous = Self.inFlight[mailbox]" in text
-    assert "_ = await previous?.value" in text
+    The table is **keyed by mailbox and static**, because the invariant is
+    one reader per process: `BackgroundRefresh` builds a second
+    `PhoneClient`, and so a second `RelayChannel` over the same mailbox."""
+    line = _read(MAILBOX)
+    assert "private static var table: [String: MailboxLine] = [:]" in line
+    assert "guard !reading else { return }" in line
+    assert "guard !sending else { return }" in line
+    assert "MailboxLine.line(for: RelayTransport.channelId(key: key))" in _read(TRANSPORT)
+    assert "private static var inFlight" not in _read(TRANSPORT)
 
 
 def test_an_abandoned_request_stops_popping_the_mailbox():
-    """The queued task is unstructured, so cancellation is forwarded by hand.
-    Without it the background refresh's cut-off leg keeps a poller alive that
-    iOS freezes with the process and wakes on the next launch — popping the
-    foreground poll's answers out of the mailbox."""
-    text = _read(TRANSPORT)
-    assert "withTaskCancellationHandler" in text
-    assert "onCancel: {\n            task.cancel()\n        }" in text
-    # Both legs: before the envelope is sealed and posted, and again at the
-    # top of every poll of the mailbox.
-    assert text.count("if Task.isCancelled { return Answer(failure: "
-                      "Trouble.cutShort) }") == 2
-    assert 'static let cutShort = "The check-in was cut short."' in text
+    """A cancelled asker ends at once (the background refresh's cut-off leg),
+    and its GET is **left to finish**: the mailbox goes on popping for a
+    caller that has gone, so cancelling it would throw the next answer away.
+    Only a network change and the background run's end cancel one."""
+    line = _read(MAILBOX)
+    assert "withTaskCancellationHandler" in line
+    assert "self?.finish(question, RelayChannel.Answer(failure: RelayChannel.Trouble.cutShort))" in line
+    assert line.count("get?.cancel()") == 2  # the network change and a test's reset
+    assert "if Task.isCancelled { return Answer(failure: Trouble.cutShort) }" in _read(TRANSPORT)
+    assert 'static let cutShort = "The check-in was cut short."' in _read(TRANSPORT)
 
 
 # --- the refusal words --------------------------------------------------------
@@ -264,12 +264,13 @@ def test_the_four_away_failures_are_told_apart():
     """One sentence for four failures is what made the last outage
     undiagnosable from the phone. Each of these names a different thing to
     do about it: check your signal, wait out a rate limit, wait out the
-    mailbox's storage, or wait for the Mac to wake."""
+    mailbox's storage, or wake the Mac."""
     text = _read(TRANSPORT)
-    assert '"No connection to the relay — check your internet."' in text
+    assert '"Could not reach away access. Check this phone\'s internet."' in text
     assert '"The relay refused the request (rate-limited)."' in text
     assert '"The relay\'s storage is unavailable."' in text
-    assert '"The relay is reachable but the Mac has not answered — "' in text
+    assert '"Your Mac did not answer through away access. "' in text
+    assert '"It may be asleep, shut or offline."' in text
     assert '"The relay answered unexpectedly (code \\(code))."' in text
     # The old catch-all is gone from every path.
     assert "Could not reach the relay." not in text
@@ -293,7 +294,7 @@ def test_the_macs_own_refusals_are_never_reworded():
     text = _read(TRANSPORT)
     assert 'failure: payload["error"] as? String' in text
     assert '?? "The Mac refused the request.")' in text
-    assert '"An envelope failed verification."' in text
+    assert '"An envelope failed verification."' in _read(MAILBOX)
 
 
 def test_photos_stay_on_home_wifi():
@@ -460,13 +461,12 @@ def test_the_channel_tries_the_socket_first_and_falls_through_to_the_mailbox():
     assert "var onSocketState: ((RelaySocket.State) -> Void)?" in text
     assert "static let socketDeadline: TimeInterval = 10" in text
     assert "func tookSocketFrame(_ text: String)" in text
-    body = text.split("func request(")[1].split("\n    private func send(")[0]
+    body = text.split("func request(")[1].split("\n    private func hedged(")[0]
     assert "socket.isOpen" in body
     assert "sendViaSocket(kind: kind, body: body" in body
-    assert body.index("sendViaSocket") < body.index("self.send(kind: kind")
-    # The mailbox loop is untouched: its own lines still hold.
-    assert "_ = await previous?.value" in body
-    assert "private static var inFlight: [String: Task<Answer, Never>] = [:]" in text
+    assert body.index("sendViaSocket(") < body.rindex("await mailbox(kind: kind")
+    # The mailbox road is the one line per mailbox.
+    assert "await mailboxLine.ask(" in body
     assert 'route: LinkTimingRoute.socket' in text
 
 

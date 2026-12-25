@@ -20,6 +20,7 @@ BANNED = ("import SwiftUI", "import UIKit")
 
 # file -> what it must never contain beyond `BANNED`
 RULE_FILES = {
+    "AskRules.swift": (),
     "CardSheetSwipe.swift": (),
     "AgentSheetSwipe.swift": (),
     "MissionPages.swift": (),

@@ -2,8 +2,9 @@ import SwiftUI
 
 /// The one place that decides how a waiting agent is answered.
 ///
-/// Two screens draw it — the agent detail and the "Needs you" tab — so the
-/// shapes cannot drift apart. Exactly one of five is drawn, in this order:
+/// The agent's screens draw this box; the Dashboard and Needs you draw
+/// `AskCard` and send a held answer through `sendHeld`, so this stays the one
+/// file that posts an answer. Exactly one of five is drawn, in this order:
 ///
 /// 1. A one-question `AskUserQuestion` dialog **and** a terminal the Mac can
 ///    type into (`can_type`): the offered answers as numbered buttons,
@@ -706,7 +707,23 @@ extension AnswerBox {
     @MainActor
     static func queue(client: PhoneClient, action: String, fields: [String: String],
                       scope: String) async -> PhoneActionResult {
-        await client.enqueue(action: action, fields: fields, scope: scope)
+        // The later press wins: an answer still held on the Dashboard or in
+        // Needs you is dropped unsent, so two answers never leave.
+        if action == PhoneActions.answerQuestion || action == PhoneActions.answerQuestions {
+            VerdictHold.answers.drop(prefix: PressID.answerPrefix(session: scope))
+        }
+        return await client.enqueue(action: action, fields: fields, scope: scope)
+    }
+
+    /// A held list answer whose five seconds are over (`AskPress`):
+    /// synchronous, so it is written while the unlock is in force.
+    @MainActor
+    static func sendHeld(index: Int, question: String, session: String,
+                         client: PhoneClient) -> PhoneActionResult {
+        client.enqueueHeld(action: PhoneActions.answerQuestion,
+                           fields: pickFields(index: index, question: question,
+                                              session: session),
+                           scope: session)
     }
 
     /// A spoken pick in the Chief Agent's chat (`ChiefTalkRules`): the very
@@ -717,10 +734,46 @@ extension AnswerBox {
                             client: PhoneClient) async -> String {
         let result = await queue(
             client: client, action: PhoneActions.answerQuestion,
-            fields: ["session_id": session, "question_id": question.id,
-                     "option_index": String(index)],
+            fields: pickFields(index: index, question: question.id, session: session),
             scope: session)
         return result.ok ? "" : result.detail
+    }
+
+    private static func pickFields(index: Int, question: String,
+                                   session: String) -> [String: String] {
+        ["session_id": session, "question_id": question,
+         "option_index": String(index)]
+    }
+
+    /// Whether a press on a session's scope is an answer to its question.
+    static func isAnswer(_ action: String?) -> Bool {
+        action == PhoneActions.answerQuestion
+    }
+
+    /// The same pick from a press held with Undo (the card's bar): sent with
+    /// no wait, and dropped where the session has moved on to another
+    /// question, because `option_index` belongs to `question_id`. An answer
+    /// to the same question held or written down elsewhere since this press
+    /// is the later one and wins: this one is dropped, said by nobody.
+    @MainActor
+    @discardableResult
+    static func pick(index: Int, question: AgentQuestion, session: String,
+                     client: PhoneClient) -> PhoneActionResult {
+        guard let (agent, _) = client.fleetRow(session: session),
+              agent.question.id == question.id,
+              agent.question.options == question.options else {
+            return PhoneActionResult(ok: false, detail: "This was already answered.")
+        }
+        let answered = client.receipts.receipts.contains {
+            $0.scope == session && isAnswer($0.action)
+                && $0.fields["question_id"] == question.id
+                && (Receipt.unresolved.contains($0.state) || $0.state == .accepted)
+        }
+        if answered || VerdictHold.answers.holds(prefix: PressID.answerPrefix(session: session)) {
+            return PhoneActionResult(ok: true, detail: "")
+        }
+        return sendHeld(index: index, question: question.id, session: session,
+                        client: client)
     }
 
     /// A line that matches none of his options, answered in the person's own

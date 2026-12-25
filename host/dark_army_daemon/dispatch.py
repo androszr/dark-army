@@ -149,6 +149,7 @@ import shutil
 import time
 from typing import Iterable, Optional
 
+from . import card_change_request
 from . import (board_queue, goals, local_models, merges, router_models,
                split_proxy, taste_canvas)
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
@@ -1501,6 +1502,9 @@ def batch_blocks(cards: list) -> str:
         reopened = reopened_block(card.get("reopened_decisions")).strip()
         if reopened:
             lines.append(reopened)
+        asked = card_change_request.block(card).strip()
+        if asked:
+            lines.append(asked)
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -1657,12 +1661,13 @@ def reopened_block(records) -> str:
 
 
 #: The head of `decision_block`, so a test and a reader can find it.
-DECISION_BLOCK_HEAD = ("\n\nThe person answered the question this card's "
-                       "last run asked:\n")
+DECISION_BLOCK_HEAD = ("\n\nThe question this card's last run asked has "
+                       "an answer:\n")
 
 
 def decision_block(card: dict) -> str:
-    """The question this card's last run parked and the person's answer, as a
+    """The question this card's last run parked and its answer (the person's,
+    or a Lead's, which says so itself), as a
     block for the end of a Start prompt, or `""` unless both are non-blank
     (an undecided card's argv is byte-identical to before).
 
@@ -1709,7 +1714,8 @@ def door_block(rubric: dict) -> str:
             "from what you actually built: `Door: one-way|two-way — why` and "
             "`Cleanup: none|done|needed — what to delete`. If you reach a "
             "one-way choice the plan does not settle, call "
-            "dark_army_needs_decision and stop. When Cleanup is needed, file "
+            "dark_army_needs_decision (no mark: it is the person's) and stop. "
+            "When Cleanup is needed, file "
             "one card with dark_army_add_card titled `Cleanup: <what to "
             "delete>` whose notes start with `Ready when: <a date YYYY-MM-DD, "
             "or a command in backticks and what it should print>`.")
@@ -2124,7 +2130,8 @@ RUBRIC_ORDERS = (
     "`Cleanup: none`, `needed` or `done`; `What to delete:` when cleanup is "
     "needed; `System recap:` the parts of the system it touches; `Risk:`. "
     "Restate them from the change as it is now, with the main line merged "
-    "in; never copy a folder path from this Mac.")
+    "in; never write a folder path from this Mac, "
+    "an email address, a network address or host name, or an issue reference such as #12.")
 #: Said after the orders when the card's plan proposed a one-way door.
 RUBRIC_PLAN_ONE_WAY = ("The plan says Door: one-way; a one-way plan stays "
                        "one-way.")

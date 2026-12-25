@@ -110,6 +110,31 @@ enum Runner {
             print("ENTERS \(index) \(enters)")
             print("RULE \(index) \(rule)")
         }
+        if let last = cards.last, let first = cards.first {
+            print("LISTED " + PhoneRowSelection.listed(
+                "backlog", cards: cards, selected: [last.id],
+                dispatchEnabled: true).map(\.id).joined(separator: ","))
+            print("BARRED [\(PhoneRowSelection.barredReason("backlog", card: last, given: [first], dispatchEnabled: true))]")
+            print("FREE [\(PhoneRowSelection.barredReason("backlog", card: first, given: [first], dispatchEnabled: true))]")
+            func ids(_ list: [String]) -> String { list.joined(separator: ",") }
+            // `last` is another project's; `first` is on screen.
+            let shown = cards.filter { $0.root == first.root }
+            print("ACTING " + ids(PhoneRowSelection.acting(
+                "backlog", selected: [last.id, first.id], cards: shown,
+                dispatchEnabled: true)))
+            print("MIXED " + ids(PhoneRowSelection.acting(
+                "backlog", selected: [last.id, first.id], cards: cards,
+                dispatchEnabled: true)))
+            print("HOLDSAME " + ids(PhoneRowSelection.holding(
+                "backlog", card: cards[2], selected: [first.id], cards: cards,
+                dispatchEnabled: true)))
+            print("HOLDOTHER " + ids(PhoneRowSelection.holding(
+                "backlog", card: last, selected: [first.id], cards: cards,
+                dispatchEnabled: true)))
+            print("TOOFEW \(PhoneCardHold.tooFew(column: "backlog", cards: [first], supported: true, dispatchEnabled: true))")
+            print("ENOUGH \(PhoneCardHold.tooFew(column: "backlog", cards: cards, supported: true, dispatchEnabled: true))")
+            print("UNSUPPORTED \(PhoneCardHold.tooFew(column: "backlog", cards: [first], supported: false, dispatchEnabled: true))")
+        }
         let t0 = Date(timeIntervalSince1970: 1000)
         let soon = t0.addingTimeInterval(0.3)
         let late = t0.addingTimeInterval(PhoneCardHold.releaseWindow + 0.1)
@@ -187,6 +212,29 @@ def _enters(binary, cards, cases) -> tuple[list[bool], list[bool]]:
 
 # --- the rule, run -------------------------------------------------------------
 
+def test_the_select_page_lists_ticked_first_and_says_why_a_card_is_barred(rule_bin):
+    cards = [_backlog(id="a"), _backlog(id="s", session_id="s1"),
+             _backlog(id="b"), _backlog(id="z", root="/r/z")]
+    lines = _lines(rule_bin, {"snapshot": _snapshot(cards), "cases": []})
+    # Only what could be ticked, the ticked one first, another project kept.
+    assert "LISTED z,a,b" in lines
+    assert "BARRED [Another project: one batch runs in one folder.]" in lines
+    assert "FREE []" in lines
+    assert "TOOFEW true" in lines and "ENOUGH false" in lines
+    assert "UNSUPPORTED false" in lines
+
+
+def test_a_batch_only_acts_on_listed_cards_of_one_folder(rule_bin):
+    cards = [_backlog(id="a"), _backlog(id="s", session_id="s1"),
+             _backlog(id="b"), _backlog(id="z", root="/r/z")]
+    lines = _lines(rule_bin, {"snapshot": _snapshot(cards), "cases": []})
+    # A tick that is not on screen is never sent.
+    assert "ACTING a" in lines
+    # Ticks across folders: only the first ticked card's folder.
+    assert "MIXED z" in lines
+    assert "HOLDSAME a,b" in lines
+    assert "HOLDOTHER z" in lines
+
 def test_enters_select_needs_every_term(rule_bin):
     backlog = [_backlog(id="a"), _backlog(id="b"),
                _backlog(id="s", session_id="s1")]
@@ -263,12 +311,12 @@ def test_the_words(rule_bin):
     lines = _lines(rule_bin, {})
     assert "COUNT 1 1 selected" in lines
     assert "COUNT 3 3 selected" in lines
-    assert "BAR prep Batch refine, 2 selected" in lines
+    assert "BAR prep Batch plan, 2 selected" in lines
     assert "BAR backlog Batch start, 2 selected" in lines
     assert "BAR nil []" in lines
     assert "DURATION 0.5" in lines
     assert "DISTANCE 10.0" in lines
-    assert "ROWS prep,backlog" in lines
+    assert "ROWS prep,backlog,done" in lines
 
 
 # --- source pins ---------------------------------------------------------------
@@ -287,78 +335,26 @@ def test_the_rule_is_foundation_only_and_names_every_static():
 
 def test_the_hold_is_wired_beside_the_tap():
     board = _read(BOARD)
-    gesture = ("simultaneousGesture(LongPressGesture("
-               "minimumDuration: PhoneCardHold.minimumDuration, "
-               "maximumDistance: PhoneCardHold.maximumDistance)")
-    assert board.count("." + gesture) == 1
-    assert board.count(".highPriorityGesture(") == 0
-    # The one `.gesture(` is the swipe's own UIKit pan (`CardSwipePan`),
-    # which landed before the hold; the hold adds none.
-    assert board.count(".gesture(") == 1
-    assert "tile.gesture(CardSwipePan(" in board
-    assert board.count("hold(card") >= 2
-    assert "hold(card, fromTouch: true)" in board
-    assert 'DecryptButton("Select") { hold(card) }' in board
-    assert board.count(".sensoryFeedback(.selection, trigger: selection)") == 1
-    hold = _slice(board, "private func hold(_ card: BoardCard, fromTouch: Bool = false)")
-    for term in ("PhoneCardHold.entersSelect(", "selection = [card.id]",
-                 "selectingRow = card.column", "heldCard = card.id",
-                 "heldAt = Date()", "client.cardLeaving(card.id)"):
+    assert re.search(r"\.simultaneousGesture\(LongPressGesture\(\s*"
+                     r"minimumDuration: PhoneCardHold\.minimumDuration,\s*"
+                     r"maximumDistance: PhoneCardHold\.maximumDistance\)", board)
+    assert board.count("LongPressGesture(") == 1
+    assert ".highPriorityGesture(" not in board
+    hold = _slice(board, "private func hold(_ card: BoardCard, stage: BoardStage)")
+    for term in ("PhoneCardHold.entersSelect(", "held = (card.id, Date())",
+                 "ticks[stage] = PhoneRowSelection.holding(", "page = .select(stage)", "client.cardLeaving(card.id)"):
         assert term in hold, term
-    # Only the finger path records a release to swallow.
-    assert "if fromTouch {" in hold
-    assert hold.index("if fromTouch {") < hold.index("heldCard = card.id")
-    tickable = _slice(board, "private func tickableCard(_ card: BoardCard)")
-    assert "PhoneCardHold.consumesTap(held: heldCard, tapped: card.id," in tickable
-    assert "heldAt: heldAt, now: Date()" in tickable
-    assert "heldCard = nil" in tickable
-    assert board.count('DecryptButton("Select")') == 1
-    assert board.count(".accessibilityActions {") == 1
-    leave = _slice(board, "private func leaveSelectMode()")
-    assert "heldCard = nil" in leave
+    tap = _slice(board, "private func tap(_ card: BoardCard)")
+    assert "PhoneCardHold.consumesTap(held: held.id, tapped: card.id," in tap
+    assert "heldAt: held.at, now: Date()" in tap
+    assert board.count(".sensoryFeedback(trigger: held?.id)") == 1
 
 
-def test_the_bar_is_a_bottom_inset_and_holds_the_verb():
-    board = _read(BOARD)
-    assert board.count(".safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }") == 1
-    bar = board.split("private var selectionBar: some View", 1)[1].split(
-        "\n    /// In select mode, once a card is ticked", 1)[0].split(
-        "private var batchAssistantRow", 1)[0]
-    for term in ("PhoneCardHold.countLine(count: selection.count)", "batchButton",
-                 "startBatchButton", 'DecryptButton("Cancel")', "batchAssistantRow",
-                 "batchRefusal", ".accessibilityElement(children: .contain)",
-                 "PhoneCardHold.barLabel("):
-        assert term in bar, term
-    # The row's heading draws the assistant row nowhere: it is in the bar once.
-    assert board.count("batchAssistantRow") == 2
-    assert "} else if selectingRow == item.id {" not in board
-    # Clear done, batch Start and Review & merge all,
-    # Move up / Move down, and the Done line's Clear closing the terminal.
-    assert board.count("client.post(") == 6
-    assert board.count(".refreshable {") == 2
-    assert "withAnimation(" not in board
-    # Cancel: the two headings and the bar, plus the inline pairs of
-    # Review & merge all, Clear done and the bar's armed batch verb (UI
-    # audit B2). Select… is one item in the heading's `⋯` for both rows (B6).
-    assert board.count('DecryptButton("Cancel")') == 6
-    assert board.count('DecryptButton("Select…")') == 1
-
-
-def test_the_headings_keep_cancel_alone_in_select_mode():
-    board = _read(BOARD)
-    prep = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
-        "private var batchButton", 1)[0]
-    backlog = board.split("private func backlogBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
-        "private var startBatchButton", 1)[0]
-    for control in (prep, backlog):
-        assert "batchAssistantRow" not in control
-        assert 'enterSelect' not in control  # Select… is the heading's `⋯`
-        assert "Text(batchRefusal)" not in control
-        assert "{ leaveSelectMode() }" in control
-    assert "batchButton" not in prep.split('DecryptButton("Cancel")', 1)[1]
-    assert "startBatchButton" not in backlog.split('DecryptButton("Cancel")', 1)[1]
-    enter = board.split("private func enterSelect(_ id: String)", 1)[1].split("\n    }\n", 1)[0]
-    assert 'batchRefusal = ""' in enter
+def test_the_chosen_page_holds_the_verb_in_its_bar():
+    page = _read(PHONE / "BoardSelectView.swift")
+    assert "LookActionBar(state: .verbs(main: main, more: tools))" in page
+    assert '"\\(ids.count) chosen"' in page
+    assert ".sensoryFeedback(.selection, trigger: selection)" in page
 
 
 def test_the_three_writes_are_already_on_both_phone_tuples():
@@ -391,10 +387,9 @@ def test_xctest_names_the_same_cases():
 
 def test_the_contract_says_so():
     contract = _read(CONTRACT)
-    heading = "## A held card opens the batch bar"
+    heading = "## Several cards are chosen on a page of their own"
     assert contract.count("\n" + heading + "\n") == 1
     section = contract.split(heading, 1)[1].split("\n## ", 1)[0]
-    for word in ("entersSelect", "consumesTap", "safeAreaInset", "Select",
-                 "test_phone_card_hold.py"):
+    for word in ("PhoneCardHold", "Select cards", "test_phone_card_hold.py"):
         assert word in section, word
-    assert "A held phone card opens the batch bar" in _read(PANEL_DOC)
+    assert "chooses several cards on a page of its own" in _read(PANEL_DOC)

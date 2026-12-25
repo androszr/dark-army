@@ -33,6 +33,13 @@ enum AccountsScreen {
         section.sevenDayChoices
     }
 
+    /// The Mac's refusal of one of this page's own presses. The notes are
+    /// shared with the Board and the Queue, whose words are not about accounts.
+    static func note(in notices: [String: String]) -> String? {
+        notices.filter { $0.key.hasPrefix("accounts:") && !$0.value.isEmpty }
+            .min { $0.key < $1.key }?.value
+    }
+
     /// Ten cells, filled in proportion; no reading is an em dash.
     static func bar(_ pct: Double?) -> String {
         guard let pct else { return "—" }

@@ -11,6 +11,7 @@ are left out of the list and the count. A low score **warns and never
 gates**: nothing in `dispatch.py` reads this module.
 """
 
+import re
 from typing import Optional
 
 #: The states an item can be in.
@@ -200,13 +201,24 @@ def tests_item(command: str, merge_check_present: bool, outcome: str,
     return PASS, "%s; not yet seen run" % where
 
 
+#: `pack_install._kept_note`'s shape, at the head of the tail: relative kit
+#: paths and fixed words.
+_KEPT_NOTE = re.compile(
+    r"kept \d+ changed file\(s\), the kit has another version: "
+    r"[^;()]*\(delete and re-sync [^()]*\)")
+
+
 def pack_item(row) -> tuple:
     """`(state, detail)` from the agent-pack ledger row (or `None`)."""
     if not isinstance(row, dict):
         return MISSING, "The agent kit is not installed"
     result = str(row.get("last_result") or "")
     if result.startswith("ok"):
-        return PASS, "Synced"
+        # Only the composed kept-files note goes further: the rest of the
+        # tail can be git's own words, absolute paths and all, and this row
+        # reaches the phone.
+        note = _KEPT_NOTE.match(result.partition("ok; ")[2])
+        return PASS, "Synced; " + note.group(0) if note else "Synced"
     if not result:
         return MISSING, "Never synced"
     return FAIL, "Last sync: " + result[:80]

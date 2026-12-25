@@ -17,20 +17,26 @@
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
 #   gate.sh run <gate> <dispatch> -- <cmd…> run a gate, log it, count it, stop it
 #   gate.sh touched                        the tests this change touches, and why (tools/touched_tests.py); runs nothing
-#   gate.sh run pytest-touched|pytest-guard <dispatch>   no command: the pick (or the guard set) is computed; `full` becomes pytest-full
+#   gate.sh run pytest-touched|pytest-guard <dispatch>   no command: the pick (or the guard set) is computed; `full` (a failed picker) becomes pytest-full
 #   gate.sh run pytest-full <dispatch> --closing -- <cmd…>   the coordinator's one full run: its own budget, spent by red runs only
+#                                          (without --closing it is refused: exit 2, nothing runs)
+#   gate.sh run phone-targeted <dispatch> [--on <iPhone>] -- <Class | Class/testName | Target/Class>…   just those phone tests
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
-#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
-#   gate.sh lane                           fast or full, from the delta alone
+#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT / FLAKY per id
+#   gate.sh lane                           fast (door: small | looks) or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift | phone); `ios` is ios/ alone; writes nothing
+#                                          (a commit of the same tracked files leaves those unchanged; `reuse` wants the run's commit in HEAD's history)
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may the last green pytest-full | pytest-touched | swift | phone run stand?
 #   gate.sh phone [--final]                run or skip the phone's simulator tests, from the delta; without --final also `later`
 #                                          (ios/ unchanged since the newest phone run, which was green: wait for the final run)
+#   gate.sh phone --ran                    has this run's newest phone run passed? exit 0 `PHONE: skip` (no ios/ path) or `PHONE: ran`
+#                                          (green, or red only on excluded ids), else exit 1 `PHONE: not run` or `PHONE: red`
 #   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
 #   gate.sh simulator -- <cmd…>            run once the simulator the command names is free; needs no SCRATCH (`run` does this itself)
 #   gate.sh simulator-boot <device> -- <cmd…>   start that phone if off, wait for it, run; needs no SCRATCH
 #   gate.sh simulator-pick [--not <name>] [--booted]   the iPhone to test on (exit 2: none); needs no SCRATCH
+#   gate.sh simulator-own [--like <iPhone>] -- <cmd…>   run on a phone made for it, removed after; needs no SCRATCH
 #   gate.sh gitnexus <cmd> [args…]         the GitNexus CLI, needs no SCRATCH; in a card worktree, main's runner and index (reads only)
 #
 # A linked worktree with no host/.venv of its own borrows the main checkout's,
@@ -39,15 +45,23 @@
 # `venv:` line, and nothing is copied, linked or installed.
 #
 # Each gate row carries `cpu_s` and `wall_s` (the lock wait left out).
+# A red row's `failing_ids` are pytest's ids for a pytest gate; for any other
+# gate the failed test names, else compile errors or one error line, else
+# nothing (the shared failure reader below). Empty lists never stop a run.
 #
 # Exit codes of `run`: the gate's own; 3 when the budget is spent and nothing ran,
 # or a confirming run was red; 4 when the same ids failed twice running — stop,
 # report `STATUS: partial`. A stopped gate whose tree changed since its red run
 # gets one confirming run (never pytest-full). Green pytest-targeted/-touched runs
-# and runs red only on PRE-EXISTING ids (two a gate) are not counted. `pytest-full`,
-# `pytest-fast`, `swift` and `phone` queue on the machine-wide suite lock
+# and runs red only on PRE-EXISTING or FLAKY ids (two a gate) are not counted. `pytest-full`,
+# `pytest-fast`, `swift`, `phone` and `phone-targeted` queue on the machine-wide suite lock
 # (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
 # a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
+# Exit 77 is tools/suite_lock.py turning a command away, never an attempt, told
+# apart by what it prints: `suite lock: not queued: …` (it cannot start) is
+# reported as NOT QUEUED and stays 77; `CARD RUNS USED` or `STUCK TWICE ON THIS
+# CARD` (the card's run allowance) ends the dispatch: `run` repeats that line
+# and exits 3.
 set -u
 
 # --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
@@ -136,13 +150,22 @@ if simulator:
 PY
 }
 
-# simulator_devices <mode> <args…>: the one reader of the device list.
-#   boot <device>                  start it if it is off, wait for its home screen
-#   udid <device>                  its id
-#   pick [--not <name>] [--booted] the iPhone to test on
-simulator_devices() {
-    python3 -I - "$@" <<'PY'
-import fcntl, json, os, re, subprocess, sys, time
+# The one Python program of this block, and the one reader of the device list
+# and of the crash reports. `docs/machine-load.md`, *A phone that keeps
+# crashing* and *A phone of your own*.
+#   boot <since> <device> -- <cmd…>   start it if off, wait for its home screen, run, watch
+#   udid <device>                     its id
+#   pick [--not <name>] [--booted]    the iPhone to test on
+#   own <gate.sh> [--like <iPhone>] -- <cmd…>   a phone made for this run, then removed
+#   sweep <gate.sh>                   remove the phones a cut-off `own` left
+#   notes <since> / crashed <since> <udid>      the crash reports
+IFS= read -r -d '' SIMULATOR_PY <<'PY' || true
+import fcntl, json, os, re, select, signal, subprocess, sys, time
+
+STANDARD_IPHONE = "iPhone Air"  # what every full phone run tests on
+LOOP_SPAN = 60              # two crashes this close are a loop
+LOOPED_FOR = 12 * 3600      # how long `pick` leaves a looping phone out
+STOPS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 
 def simctl(*args, limit=20):
@@ -161,19 +184,25 @@ def seconds(name, default):
         return default
 
 
-def runtimes(limit):
-    """Each runtime's devices: newest iOS first, a plain runtime before a
-    variant of it, any other system last."""
+def keyed_runtimes(limit, available=True):
+    """(runtime, devices): newest iOS first, a plain runtime before a variant
+    of it, any other system last."""
     def age(key):
         found = re.match(r"([A-Za-z]*)((?:-\d+)*)(.*)", key.split("SimRuntime.")[-1])
         return (found.group(1) == "iOS",
                 [int(n) for n in re.findall(r"\d+", found.group(2))], not found.group(3))
+    words = ["list", "devices"] + (["available"] if available else []) + ["-j"]
     try:
-        listing = json.loads(simctl("list", "devices", "available", "-j", limit=limit))["devices"]
-        return [[d for d in listing[key] if isinstance(d, dict)]
+        listing = json.loads(simctl(*words, limit=limit))["devices"]
+        return [(key, [d for d in listing[key] if isinstance(d, dict)])
                 for key in sorted(listing, key=age, reverse=True)]
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def runtimes(limit):
+    keyed = keyed_runtimes(limit)
+    return None if keyed is None else [devices for _, devices in keyed]
 
 
 def resolve(listing, device):
@@ -186,172 +215,97 @@ def resolve(listing, device):
     return None
 
 
-def free(device):
-    folder = os.environ.get("DARK_ARMY_SIMULATOR_LOCK_DIR") \
+def lock_folder():
+    return os.environ.get("DARK_ARMY_SIMULATOR_LOCK_DIR") \
         or os.path.join(os.path.expanduser("~"), ".dark-army")
-    for key in (device.get("name"), device.get("udid")):
-        slug = re.sub(r"[^a-z0-9]+", "-", str(key or "").lower()).strip("-")[:64]
-        if not slug:
-            continue
-        try:
-            fd = os.open(os.path.join(folder, "simulator-%s.lock" % slug), os.O_RDONLY)
-        except OSError:
-            continue
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except OSError:
-            return False
-        finally:
-            os.close(fd)
+
+
+def slugged(key):
+    return re.sub(r"[^a-z0-9]+", "-", str(key or "").lower()).strip("-")[:64]
+
+
+def unheld(slug):
+    """Nobody holds that key's lock."""
+    try:
+        fd = os.open(os.path.join(lock_folder(), "simulator-%s.lock" % slug), os.O_RDONLY)
+    except OSError:
+        return True
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
     return True
 
 
+def free(device):
+    return all(unheld(slug) for slug in
+               (slugged(device.get("name")), slugged(device.get("udid"))) if slug)
+
+
+def looped_marker(udid):
+    return os.path.join(lock_folder(), "simulator-looped-%s" % udid)
+
+
+def looped_lately(udid):
+    try:
+        return time.time() - os.stat(looped_marker(udid)).st_mtime < LOOPED_FOR
+    except OSError:
+        return False
+
+
 def say(line):
-    print("simulator: " + line, flush=True)
+    print("simulator: " + line, file=sys.stderr, flush=True)
 
 
-def springboard(udid, limit):
-    out = simctl("spawn", udid, "launchctl", "list", limit=limit) or ""
-    for line in out.splitlines():
-        words = line.split()
-        if len(words) == 3 and words[2] == "com.apple.SpringBoard" and words[0].isdigit():
-            return words[0]
-    return None
+# --- the crash reports: the top level of the Mac's report folder only --------
+
+PARSED = {}
 
 
-def boot(wanted):
-    """Start the phone if it is off and wait until its home screen has kept
-    one process. Never switches anything off; every failure is one line."""
-    # One deadline for the start and the settle together: behind a 120 s wait
-    # for the iPhone, more would pass the test line's 300 s idle limit.
-    end = time.monotonic() + seconds("BOOT_BUDGET", 150)
-    listing = runtimes(20)
-    if listing is None:
-        return say("could not read the device list; running anyway")
-    device = resolve(listing, wanted)
-    if device is None or not device.get("udid"):
-        return say("%s is not in the device list; running anyway" % wanted)
-    name, udid = device.get("name", wanted), device["udid"]
-    if device.get("state") == "Booted":
-        return say("%s already up" % name)
-    started = time.monotonic()
-    if simctl("bootstatus", udid, "-b", limit=max(1, end - time.monotonic())) is None:
-        return say("could not start %s; running anyway" % name)
-    settle = seconds("SETTLE", 20)
-    most = seconds("SETTLE_MAX", 90)
-    poll = seconds("SETTLE_POLL", 2)
-    waited = time.monotonic()
-    deadline = min(waited + most, end)
-    pid, since = None, 0.0
-    while True:
-        seen = springboard(udid, max(1, min(10, deadline - time.monotonic())))
-        now = time.monotonic()
-        if seen is None or seen != pid:
-            pid, since = seen, now
-        elif now - since >= settle:
-            return say("started %s, settled after %d s" % (name, round(now - started)))
-        if now >= deadline:
-            return say("started %s, home screen not settled after %d s; running anyway"
-                       % (name, round(now - waited)))
-        time.sleep(poll)
+def crash_folder():
+    return os.environ.get("DARK_ARMY_CRASH_DIR") or os.path.join(
+        os.path.expanduser("~"), "Library", "Logs", "DiagnosticReports")
 
 
-def pick(args):
-    left_out = args[args.index("--not") + 1] if "--not" in args else None
-    listing = runtimes(15) or []
-    if left_out is not None:
-        listing = [d for d in listing if any(x.get("name") == left_out for x in d)][:1]
-    # One entry a name: the newest, which is the one a `name=` destination gets.
-    found = {}
-    for devices in listing:
-        for device in devices:
-            name = str(device.get("name", ""))
-            if name.startswith("iPhone") and name != left_out:
-                found.setdefault(name, device)
-    on = [d for d in found.values() if d.get("state") == "Booted"]
-    order = [d for d in on if free(d)] + on
-    if "--booted" not in args:
-        order += list(found.values())
-    if not order:
-        print("simulator-pick: no %siPhone is %s" % (
-            "other " if left_out else "", "already on" if "--booted" in args else "available"),
-            file=sys.stderr)
-        sys.exit(2)
-    print(order[0]["name"])
-
-
-mode, rest = sys.argv[1], sys.argv[2:]
-if mode == "pick":
-    pick(rest)
-elif mode == "udid":
-    device = resolve(runtimes(30) or [], rest[0])
-    print((device or {}).get("udid", ""))
-else:
+def new_reports(since):
     try:
-        boot(rest[0])
-    except Exception:
-        say("could not check the phone; running anyway")
-PY
-}
-
-# simulator-boot <device> -- <cmd…>: the command, on a phone that is on and
-# settled. `simulator_prefix` puts it inside the device's lock.
-simulator_boot() {
-    local device="${1:-}"
-    [ $# -eq 0 ] || shift
-    [ "${1:-}" != "--" ] || shift
-    if [ -z "$device" ] || [ $# -eq 0 ]; then
-        echo "gate.sh simulator-boot: needs <device> -- <command>" >&2
-        return 2
-    fi
-    # This run's turn starts here, inside both locks: a report older than
-    # this belongs to whoever held them.
-    echo "simulator-since: $(date +%s)" >&2
-    simulator_devices boot "$device" >&2
-    exec "$@"
-}
-
-simulator_pick() { simulator_devices pick "$@"; }
-
-# simulator_reports <notes|crashed> <since> [udid]: the crash reports written
-# since `since`, top level of the Mac's report folder only.
-simulator_reports() {
-    python3 -I - "$@" <<'PY'
-import json, os, re, sys
-
-mode, since = sys.argv[1], float(sys.argv[2])
-udid = sys.argv[3].lower() if len(sys.argv) > 3 else ""
-folder = os.environ.get("DARK_ARMY_CRASH_DIR") or os.path.join(
-    os.path.expanduser("~"), "Library", "Logs", "DiagnosticReports")
-
-
-def new_reports():
-    try:
-        entries = sorted(os.scandir(folder), key=lambda e: e.name)
+        entries = sorted(os.scandir(crash_folder()), key=lambda e: e.name)
     except OSError:
         return
     for entry in entries:
         try:
-            if entry.name.endswith(".ips") and entry.stat().st_mtime >= since:
-                yield entry.path
+            if not entry.name.endswith(".ips"):
+                continue
+            stat = entry.stat()
         except OSError:
             continue
+        if stat.st_mtime >= since:
+            yield entry.path, stat
 
 
-def read(path):
-    """(header, body), or None for a report that cannot be read."""
+def read(path, stat):
+    """(header, body), or None for a report that cannot be read (yet)."""
+    key = (stat.st_mtime_ns, stat.st_size)
+    if path in PARSED and PARSED[path][0] == key:
+        return PARSED[path][1]
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             head, _, body = handle.read().partition("\n")
         head, body = json.loads(head), json.loads(body)
     except (OSError, ValueError):
         return None
-    return (head, body) if isinstance(head, dict) and isinstance(body, dict) else None
+    if not (isinstance(head, dict) and isinstance(body, dict)):
+        return None
+    PARSED[path] = (key, (head, body))
+    return head, body
 
 
 def facts(head, body):
     proc = str(body.get("procName") or head.get("app_name") or "unknown")
-    ident = str((body.get("bundleInfo") or {}).get("CFBundleIdentifier")
+    bundle = body.get("bundleInfo")
+    ident = str((bundle if isinstance(bundle, dict) else {}).get("CFBundleIdentifier")
                 or head.get("bundleID") or body.get("codeSigningID") or "")
     # Ours: not Apple's, or the test runner, which is Apple's by name alone.
     ours = (proc == "xctest" or proc.endswith("-Runner")
@@ -363,55 +317,657 @@ def one_line(text):
     return " ".join(str(text).split())[:80]
 
 
-if mode == "crashed":
-    home = False
-    for path in new_reports():
-        data = read(path)
+def crash_times(since):
+    """{(udid, app): file times} of Apple's own apps that crashed in a
+    simulator. A service outside an app, and one that only did not stop in
+    time at a switch-off, are not counted."""
+    found = {}
+    for path, stat in new_reports(since):
+        data = read(path, stat)
         if data is None:
-            sys.exit(1)     # it may be ours
+            continue
         proc, ours, coalition = facts(*data)
-        if not coalition.endswith("simdevice." + udid):
+        body = data[1]
+        _, marker, udid = coalition.rpartition("simdevice.")
+        if (ours or not marker or ".app/" not in str(body.get("procPath") or "")
+                or "SIGTERM_TIMEOUT" in json.dumps(body.get("termination") or {})):
+            continue
+        found.setdefault((udid, proc), []).append(stat.st_mtime)
+    return found
+
+
+def loops(since):
+    """{(udid, app): (count, span)} for two or more crashes within a minute."""
+    out = {}
+    for key, times in crash_times(since).items():
+        times.sort()
+        if any(b - a <= LOOP_SPAN for a, b in zip(times, times[1:])):
+            out[key] = (len(times), round(times[-1] - times[0]))
+    return out
+
+
+def looping(since, udid):
+    for (device, app), (count, span) in sorted(loops(since).items()):
+        if device == udid.lower():
+            return app, count, span
+    return None
+
+
+def recent(since, udid):
+    now = time.time()
+    return any(device == udid.lower() and now - max(times) < LOOP_SPAN
+               for (device, _), times in crash_times(since).items())
+
+
+def unfinished(since):
+    """A report still being written: worth another look in a moment."""
+    now = time.time()
+    return any(now - stat.st_mtime < 10 and read(path, stat) is None
+               for path, stat in new_reports(since))
+
+
+# --- the watched run ----------------------------------------------------------
+
+def processes():
+    try:
+        done = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat=,lstart="],
+                              capture_output=True, text=True, errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    table = {}
+    for line in done.stdout.splitlines():
+        words = line.split(None, 3)
+        if len(words) == 4 and words[0].isdigit() and words[1].isdigit():
+            table[int(words[0])] = (int(words[1]), words[2], words[3])
+    return table
+
+
+def end_tree(child):
+    """The command and what descends from it, by parent id, never by name."""
+    seen = {}
+
+    def gather(table):
+        frontier = {child.pid} | set(seen)
+        while frontier:
+            fresh = {pid for pid, row in table.items()
+                     if pid in frontier or row[0] in frontier} - set(seen)
+            for pid in fresh:
+                seen[pid] = table[pid][2]
+            frontier = fresh
+
+    def alive(table):
+        return [pid for pid, born in seen.items() if pid in table
+                and table[pid][2] == born and not table[pid][1].startswith("Z")]
+
+    def signal_all(pids, number):
+        for pid in pids:
+            try:
+                os.kill(pid, number)
+            except OSError:
+                pass
+
+    table = processes()
+    gather(table)
+    if child.poll() is None:
+        child.terminate()
+    signal_all(alive(table), signal.SIGTERM)
+    deadline = time.monotonic() + seconds("KILL_AFTER", 10)
+    left = []
+    while time.monotonic() < deadline:
+        child.poll()
+        table = processes()
+        left = alive(table)
+        if not left and child.poll() is not None:
+            return
+        gather(table)
+        time.sleep(0.2)
+    signal_all(alive(processes()), signal.SIGKILL)
+    if child.poll() is None:
+        child.kill()
+    child.wait()
+
+
+def watch(child, since, udid):
+    """The loop found while the command runs, else None. It sleeps in one wait
+    on the report folder and the command's exit; if the watch itself fails the
+    caller only waits for the command."""
+    queue = folder = None
+    try:
+        queue = select.kqueue()
+        folder = os.open(crash_folder(), os.O_RDONLY)
+        queue.control([
+            select.kevent(folder, filter=select.KQ_FILTER_VNODE,
+                          flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                          fflags=select.KQ_NOTE_WRITE),
+            select.kevent(child.pid, filter=select.KQ_FILTER_PROC,
+                          flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT)], 0)
+        while True:
+            # Ended first: a loop seen with the exit is the end check's,
+            # which keeps a green run green.
+            if child.poll() is not None:
+                return None
+            found = looping(since, udid)
+            if found:
+                return found
+            events = queue.control(None, 4, 2.0 if unfinished(since) else None)
+            # The exit is heard once, and macOS can tell it before the command
+            # can be reaped: wait for it here, or `poll` still says running.
+            if any(e.filter == select.KQ_FILTER_PROC for e in events):
+                child.wait()
+    except Exception:
+        return None
+    finally:
+        if folder is not None:
+            os.close(folder)
+        if queue is not None:
+            queue.close()
+
+
+def switch_off(udid, name, own):
+    """What became of a looping phone. Only one this run holds or made is
+    switched off."""
+    if not own:
+        held = os.environ.get("DARK_ARMY_SIMULATOR_LOCK_HELD")
+        keys = [slugged(name), slugged(udid)]
+        if held not in keys or not all(unheld(k) for k in keys if k != held):
+            return "left on, not this run's"
+    device = resolve(runtimes(20) or [], udid)
+    if device is None:
+        return "left as it is, the device list could not be read"
+    if device.get("state") != "Booted":
+        return "already off"
+    if simctl("shutdown", udid, limit=30) is None:
+        return "left on, it would not switch off"
+    return "switched off"
+
+
+def ours_crashed(since, udid):
+    """Our own app or test runner crashed on that phone during this run."""
+    for path, stat in new_reports(since):
+        data = read(path, stat)
+        if data is None:
+            continue
+        _, ours, coalition = facts(*data)
+        if ours and coalition.endswith("simdevice." + udid.lower()):
+            return True
+    return False
+
+
+def looped(found, since, udid, name, own, green=False):
+    """Deal with a looping phone and say so. True when a crash of our own is
+    there too: that run counts, so it must not read as one that proved
+    nothing."""
+    app, count, span = found
+    state = switch_off(udid, name, own)
+    try:
+        os.makedirs(lock_folder(), exist_ok=True)
+        with open(looped_marker(udid), "a"):
+            pass
+        os.utime(looped_marker(udid))
+    except OSError:
+        pass
+    ours = ours_crashed(since, udid)
+    # Its own opening words: the merge check reads "SIMULATOR LOOPING" beside
+    # a 75 as "not run".
+    opening = "SIMULATOR LOOP, COUNTED" if ours else "SIMULATOR LOOPING"
+    if ours:
+        after = "a crash of our own is there too, and it counts"
+    elif green:
+        after = "the run itself ended green"
+    else:
+        after = ("nothing was proved, not a test failure; "
+                 "run it once more on the iPhone simulator-pick names")
+    print("simulator-looped: %s" % udid, file=sys.stderr)
+    print("%s: Apple's %s on %s crashed %d times in %d s; %s; %s"
+          % (opening, app, name, count, span, state, after), file=sys.stderr, flush=True)
+    return ours
+
+
+class Stopped(BaseException):
+    """Told to stop while the phone was still being started."""
+
+
+class Run:
+    def __init__(self):
+        self.child, self.stop, self.interrupt, self.spoiled = None, 0, False, False
+
+    def told(self, number, frame):
+        self.stop = number
+        if self.child is not None:
+            self.child.send_signal(number)
+        elif self.interrupt:
+            self.interrupt = False
+            raise Stopped()
+
+    def catch(self):
+        for number in STOPS:
+            if signal.getsignal(number) != signal.SIG_IGN:
+                signal.signal(number, self.told)
+
+    def watched(self, command, since, udid, name, own, env=None):
+        """The command as a child in this process group: its stdin, its exit
+        code and a forwarded stop pass through."""
+        self.catch()
+        try:
+            self.child = subprocess.Popen(command, env=env, close_fds=False)
+        except OSError as err:
+            print("simulator: %s: %s" % (command[0], err.strerror), file=sys.stderr)
+            return 127 if isinstance(err, FileNotFoundError) else 126
+        if self.stop:
+            self.child.send_signal(self.stop)
+        found = watch(self.child, since, udid) if udid else None
+        if found:
+            self.spoiled = True
+            end_tree(self.child)
+            return 70 if looped(found, since, udid, name, own) else 75
+        code = self.child.wait()
+        code = 128 - code if code < 0 else code
+        if udid and not self.stop:
+            found = looping(since, udid)
+            if not found and recent(since, udid):
+                time.sleep(seconds("LATE_WAIT", 3))
+                found = looping(since, udid)
+            if found:
+                self.spoiled = True
+                ours = looped(found, since, udid, name, own, green=code == 0)
+                if code:
+                    code = 70 if ours else 75
+        return code
+
+
+def springboard(udid, limit):
+    out = simctl("spawn", udid, "launchctl", "list", limit=limit) or ""
+    for line in out.splitlines():
+        words = line.split()
+        if len(words) == 3 and words[2] == "com.apple.SpringBoard" and words[0].isdigit():
+            return words[0]
+    return None
+
+
+def boot(wanted, since):
+    """Start the phone if it is off and wait until its home screen has kept
+    one process: (id, name, the loop seen meanwhile). It never switches
+    anything off; every failure is one line."""
+    # One deadline for the start and the settle together: behind a 120 s wait
+    # for the iPhone, more would pass the test line's 300 s idle limit.
+    end = time.monotonic() + seconds("BOOT_BUDGET", 150)
+    listing = runtimes(20)
+    if listing is None:
+        say("could not read the device list; running anyway")
+        return None, wanted, None
+    device = resolve(listing, wanted)
+    if device is None or not device.get("udid"):
+        say("%s is not in the device list; running anyway" % wanted)
+        return None, wanted, None
+    name, udid = device.get("name", wanted), device["udid"]
+    if device.get("state") == "Booted":
+        say("%s already up" % name)
+        return udid, name, looping(since, udid)
+    started = time.monotonic()
+    if simctl("bootstatus", udid, "-b", limit=max(1, end - time.monotonic())) is None:
+        say("could not start %s; running anyway" % name)
+        return udid, name, looping(since, udid)
+    settle = seconds("SETTLE", 20)
+    most = seconds("SETTLE_MAX", 90)
+    poll = seconds("SETTLE_POLL", 2)
+    waited = time.monotonic()
+    deadline = min(waited + most, end)
+    pid, kept = None, 0.0
+    while True:
+        found = looping(since, udid)
+        if found:
+            return udid, name, found
+        seen = springboard(udid, max(1, min(10, deadline - time.monotonic())))
+        now = time.monotonic()
+        if seen is None or seen != pid:
+            pid, kept = seen, now
+        elif now - kept >= settle:
+            say("started %s, settled after %d s" % (name, round(now - started)))
+            break
+        if now >= deadline:
+            say("started %s, home screen not settled after %d s; running anyway"
+                % (name, round(now - waited)))
+            break
+        time.sleep(poll)
+    return udid, name, looping(since, udid)
+
+
+def boot_and_run(args):
+    since, wanted, command = float(args[0]), args[1], args[3:]
+    udid, name, found = None, wanted, None
+    try:
+        udid, name, found = boot(wanted, since)
+    except Exception:
+        say("could not check the phone; running anyway")
+    own = bool(udid) and os.environ.get("DARK_ARMY_SIMULATOR_OWN") == udid
+    if found:
+        return 70 if looped(found, since, udid, name, own) else 75
+    return Run().watched(command, since, udid, name, own)
+
+
+# --- a phone of one's own -----------------------------------------------------
+
+def checkout(script):
+    path = os.path.realpath(script)
+    for _ in range(4):
+        path = os.path.dirname(path)
+    return path
+
+
+def model(like):
+    """(device type, runtime) to copy: a device's by name or id, else a device
+    type's name on the newest iOS."""
+    keyed = keyed_runtimes(20) or []
+    for field in ("udid", "name"):
+        for runtime, devices in keyed:
+            for device in devices:
+                if device.get(field) == like:
+                    return device.get("deviceTypeIdentifier") or device.get("name"), runtime
+    try:
+        types = json.loads(simctl("list", "devicetypes", "-j"))["devicetypes"]
+        kind = next(t["identifier"] for t in types if t.get("name") == like)
+        return kind, next(r for r, _ in keyed if "SimRuntime.iOS" in r)
+    except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+        return None
+
+
+def discard(name, udid=None):
+    """Switch off and delete every phone of exactly this name: (all gone, how
+    many were removed)."""
+    keyed = keyed_runtimes(10, available=False)
+    mine = [d for _, devices in keyed or [] for d in devices
+            if d.get("name") == name and d.get("udid")]
+    if keyed is None and udid:
+        mine = [{"udid": udid, "state": "Booted"}]
+    gone, removed = keyed is not None or bool(mine), 0
+    for device in mine:
+        if device.get("state") != "Shutdown":
+            simctl("shutdown", device["udid"], limit=10)
+        if simctl("delete", device["udid"], limit=30) is None:
+            gone = False
+        else:
+            removed += 1
+    return gone, removed
+
+
+def sweep(folder):
+    """Phones whose maker is dead (the kernel dropped its lock), recorded by
+    this checkout. Anything else is left alone."""
+    removed = 0
+    try:
+        names = sorted(os.listdir(lock_folder()))
+    except OSError:
+        return
+    for entry in names:
+        if not (entry.startswith("simulator-own-") and entry.endswith(".json")):
+            continue
+        path = os.path.join(lock_folder(), entry)
+        try:
+            fd = os.open(path, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            record = json.loads(os.read(fd, 65536).decode("utf-8"))
+            name = record["name"]
+            if record["folder"] != folder or not name.startswith("own-") \
+                    or not os.path.exists(path):
+                continue
+            gone, count = discard(name)
+            removed += count
+            if gone:
+                os.unlink(path)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        finally:
+            os.close(fd)
+    if removed:
+        print("simulator-own: removed %d phone%s an earlier run left behind"
+              % (removed, "" if removed == 1 else "s"), file=sys.stderr, flush=True)
+
+
+def own(args):
+    script, rest, like = args[0], args[1:], "iPhone 17"
+    if len(rest) > 1 and rest[0] == "--like":
+        like, rest = rest[1], rest[2:]
+    if len(rest) < 2 or rest[0] != "--":
+        print("gate.sh simulator-own: needs [--like <iPhone>] -- <command>", file=sys.stderr)
+        return 2
+    command, folder = rest[1:], checkout(script)
+    sweep(folder)
+
+    def refused(why):
+        print("simulator-own: could not make a phone (%s); nothing ran" % why,
+              file=sys.stderr, flush=True)
+        return 2
+
+    copied = model(like)
+    if copied is None:
+        return refused("no iPhone or device type called %s" % like)
+    name = "own-%s-%s" % (slugged(os.path.basename(folder))[:40] or "card",
+                          os.urandom(4).hex())
+    run = Run()
+    run.catch()
+    path = os.path.join(lock_folder(), "simulator-own-%s.json" % name)
+    # The record, and its lock, before the device: no moment is unrecorded.
+    try:
+        os.makedirs(lock_folder(), exist_ok=True)
+        record = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fcntl.flock(record, fcntl.LOCK_EX)
+        os.write(record, json.dumps(
+            {"name": name, "folder": folder, "at": time.time()}).encode("utf-8"))
+    except OSError:
+        return refused("cannot record it in %s" % lock_folder())
+    udid, ended = None, False
+    try:
+        udid = (simctl("create", name, copied[0], copied[1], limit=60) or "").strip()
+        if not udid:
+            return refused("simctl create failed")
+        if run.stop:
+            return 128 + run.stop
+        since, found = int(time.time()), None
+        run.interrupt = True
+        try:
+            # Only the loop: the id and the name are ours already, and a
+            # list that cannot be read must not lose them.
+            found = boot(udid, since)[2]
+        except Exception:
+            say("could not check the phone; running anyway")
+        run.interrupt = False
+        if found:
+            return 70 if looped(found, since, udid, name, True) else 75
+        env = dict(os.environ, DARK_ARMY_SIMULATOR_OWN=udid,
+                   DARK_ARMY_SIMULATOR_LOCK_HELD=slugged(udid))
+        code = run.watched(command, since, udid, name, True, env=env)
+        ended = not run.spoiled
+        return code
+    except Stopped:
+        return 128 + run.stop
+    finally:
+        # After a normal end, so a redraw is not cut off. Never when told to
+        # stop: the test line kills what is left after 15 s.
+        until = time.monotonic() + (seconds("OWN_DRAIN", 10) if ended else 0)
+        while time.monotonic() < until and not run.stop:
+            time.sleep(0.2)
+        for number in STOPS:
+            signal.signal(number, signal.SIG_IGN)
+        if discard(name, udid or None)[0]:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        os.close(record)
+
+
+def standard(keyed, booted):
+    """(True, "") when the standard iPhone is the one: in the newest plain iOS
+    runtime with an iPhone, not crashing lately, and on when `booted`. Off is
+    fine (`simulator-boot` starts it) and so is busy (phone runs take turns)."""
+    for key, devices in keyed:
+        if not re.search(r"SimRuntime\.iOS(-\d+)+$", key):
+            continue
+        phones = {}
+        for device in devices:
+            if str(device.get("name", "")).startswith("iPhone"):
+                phones.setdefault(device["name"], device)
+        if not phones:
+            continue
+        found = phones.get(STANDARD_IPHONE)
+        if found is None:
+            return False, "the newest iOS has none"
+        if looped_lately(found.get("udid")):
+            return False, "it kept crashing in the last 12 hours"
+        if booted and found.get("state") != "Booted":
+            return False, "it is off"
+        return True, ""
+    return False, "no iOS with an iPhone was found"
+
+
+def pick(args):
+    left_out = args[args.index("--not") + 1] if "--not" in args else None
+    keyed = keyed_runtimes(15) or []
+    listing = [devices for _, devices in keyed]
+    if left_out is None and listing:
+        chosen, why = standard(keyed, "--booted" in args)
+        if chosen:
+            print(STANDARD_IPHONE)
+            return
+        print("simulator-pick: not %s: %s" % (STANDARD_IPHONE, why), file=sys.stderr)
+    if left_out is not None:
+        listing = [d for d in listing if any(x.get("name") == left_out for x in d)][:1]
+    # One entry a name: the newest, which is the one a `name=` destination gets.
+    found = {}
+    for devices in listing:
+        for device in devices:
+            name = str(device.get("name", ""))
+            if name.startswith("iPhone") and name != left_out:
+                found.setdefault(name, device)
+    looping_lately = [n for n, d in found.items() if looped_lately(d.get("udid"))]
+    for name in looping_lately:
+        del found[name]
+    on = [d for d in found.values() if d.get("state") == "Booted"]
+    order = [d for d in on if free(d)] + on
+    if "--booted" not in args:
+        order += list(found.values())
+    if not order:
+        print("simulator-pick: no %siPhone is %s%s" % (
+            "other " if left_out else "", "already on" if "--booted" in args else "available",
+            "; %d left out for crashing over and over in the last 12 hours"
+            % len(looping_lately) if looping_lately else ""), file=sys.stderr)
+        sys.exit(2)
+    print(order[0]["name"])
+
+
+# --- the report readers --------------------------------------------------------
+
+def crashed(since, udid):
+    """0, naming what crashed, when Apple's home screen or a looping app of
+    that phone did and nothing of ours did."""
+    home = False
+    for path, stat in new_reports(since):
+        data = read(path, stat)
+        if data is None:
+            return 1            # it may be ours
+        proc, ours, coalition = facts(*data)
+        if not coalition.endswith("simdevice." + udid.lower()):
             continue
         if ours:
-            sys.exit(1)
+            return 1
         home = home or proc == "SpringBoard"
-    sys.exit(0 if home else 1)
+    found = looping(since, udid)
+    if not found and not home:
+        return 1
+    app = found[0] if found else "SpringBoard"
+    print("home screen" if app == "SpringBoard" else one_line(app))
+    return 0
 
-found = {}
-for path in new_reports():
-    data = read(path)
-    if data is None:
-        proc, reason, forked = os.path.basename(path).split("-2")[0], "unreadable report", False
-    else:
-        head, body = data
-        proc, ours, coalition = facts(head, body)
-        if "simdevice." in coalition and not ours and proc != "SpringBoard":
-            continue
-        ended = body.get("termination") or {}
-        raised = body.get("exception") or {}
-        reason = (ended.get("indicator") or raised.get("signal")
-                  or raised.get("type") or "unknown reason")
-        forked = "crashed on child side of fork pre-exec" in json.dumps(body.get("asi") or {})
-    entry = found.setdefault(one_line(proc), [0, one_line(reason), False])
-    entry[0] += 1
-    entry[2] = entry[2] or forked
-for proc, (count, reason, forked) in found.items():
-    print("CRASH REPORT: %s \u00d7%d \u2014 %s%s (may belong to another run on this Mac)" % (
-        proc, count, reason,
-        "; a forked child; start a fresh interpreter instead" if forked else ""))
+
+def notes(since):
+    found, looped_apps = {}, loops(since)
+    for path, stat in new_reports(since):
+        data = read(path, stat)
+        if data is None:
+            proc, reason, forked = os.path.basename(path).split("-2")[0], "unreadable report", False
+        else:
+            head, body = data
+            proc, ours, coalition = facts(head, body)
+            if ("simdevice." in coalition and not ours and proc != "SpringBoard"
+                    and (coalition.rpartition("simdevice.")[2], proc) not in looped_apps):
+                continue
+            ended = body.get("termination") or {}
+            raised = body.get("exception") or {}
+            reason = (ended.get("indicator") or raised.get("signal")
+                      or raised.get("type") or "unknown reason")
+            forked = "crashed on child side of fork pre-exec" in json.dumps(body.get("asi") or {})
+        entry = found.setdefault(one_line(proc), [0, one_line(reason), False])
+        entry[0] += 1
+        entry[2] = entry[2] or forked
+    for proc, (count, reason, forked) in found.items():
+        print("CRASH REPORT: %s \u00d7%d \u2014 %s%s (may belong to another run on this Mac)" % (
+            proc, count, reason,
+            "; a forked child; start a fresh interpreter instead" if forked else ""))
+
+
+mode, rest = sys.argv[1], sys.argv[2:]
+if mode == "pick":
+    pick(rest)
+elif mode == "udid":
+    device = resolve(runtimes(30) or [], rest[0])
+    print((device or {}).get("udid", ""))
+elif mode == "boot":
+    sys.exit(boot_and_run(rest))
+elif mode == "own":
+    sys.exit(own(rest))
+elif mode == "sweep":
+    try:
+        sweep(checkout(rest[0]))
+    except Exception:
+        pass                    # never the reason the caller fails
+elif mode == "crashed":
+    sys.exit(crashed(float(rest[0]), rest[1]))
+else:
+    notes(float(rest[0]))
 PY
+
+simulator_devices() { python3 -I -c "$SIMULATOR_PY" "$@"; }
+
+# simulator-boot <device> -- <cmd…>: the command, on a phone that is on and
+# settled, watched for a phone that keeps crashing. `simulator_prefix` puts it
+# inside the device's lock.
+simulator_boot() {
+    local device="${1:-}" since
+    [ $# -eq 0 ] || shift
+    [ "${1:-}" != "--" ] || shift
+    if [ -z "$device" ] || [ $# -eq 0 ]; then
+        echo "gate.sh simulator-boot: needs <device> -- <command>" >&2
+        return 2
+    fi
+    # This run's turn starts here, inside both locks: a report older than
+    # this belongs to whoever held them.
+    since="$(date +%s)"
+    echo "simulator-since: $since" >&2
+    command -v python3 >/dev/null 2>&1 || exec "$@"
+    exec python3 -I -c "$SIMULATOR_PY" boot "$since" "$device" -- "$@"
 }
+
+simulator_pick() { simulator_devices pick "$@"; }
+
+# simulator-own [--like <iPhone>] -- <cmd…>: the command on a phone made for it
+# and removed after it. `simulator_sweep` removes what a cut-off run left.
+simulator_own() { exec python3 -I -c "$SIMULATOR_PY" own "$SIMULATOR_SELF" "$@"; }
+simulator_sweep() { simulator_devices sweep "$SIMULATOR_SELF" || true; }
 
 # crash_notes <since-epoch>: one line a process that left a crash report. It
 # never changes an exit code.
 crash_notes() {
-    simulator_reports notes "$1" || true
+    simulator_devices notes "$1" || true
 }
 
-# simulator_crashed <since-epoch> <udid>: the home screen of that phone crashed
-# and nothing of ours did.
+# simulator_crashed <since-epoch> <udid>: Apple's home screen on that phone
+# crashed, or an app of Apple's kept crashing, and nothing of ours did; prints
+# which.
 simulator_crashed() {
-    simulator_reports crashed "$1" "$2"
+    simulator_devices crashed "$1" "$2"
 }
 
 # simulator_since <log> <fallback>: when the run in this log got its iPhone,
@@ -423,25 +979,26 @@ simulator_since() {
 }
 
 # simulator_spoiled <since> <code> <device> <log> <gate> <dispatch>: 0 when a
-# red run is not to be counted because Apple's home screen crashed under it,
-# once per gate and dispatch.
+# red run is not to be counted because Apple's home screen crashed under it, or
+# an app of Apple's kept crashing there, once per gate and dispatch.
 simulator_spoiled() {
     local since="$1" code="$2" device="$3" log="$4" gate="$5" dispatch="$6"
     [ "$code" != 0 ] && [ "$code" != 75 ] && [ -n "$device" ] || return 1
-    local other udid marker
+    local other udid marker what
     # The test line's repeat: the result came from the other iPhone.
     other="$(sed -n 's/^suite lock: trying once more on \(.*\) instead of .*$/\1/p' "$log" | tail -n 1)"
     [ -z "$other" ] || device="$other"
     udid="$(simulator_devices udid "$device" 2>/dev/null)"
-    [ -n "$udid" ] && simulator_crashed "$since" "$udid" || return 1
+    [ -n "$udid" ] || return 1
+    what="$(simulator_crashed "$since" "$udid")" || return 1
     marker="$SCRATCH/.simulator-crash-$gate-d$dispatch"
     if [ -e "$marker" ]; then
-        echo "SIMULATOR CRASHED AGAIN: Apple's home screen on $device crashed a second time for $gate in dispatch $dispatch — this run is counted; it is worth a person's look"
+        echo "SIMULATOR CRASHED AGAIN: Apple's $what on $device crashed a second time for $gate in dispatch $dispatch — this run is counted; it is worth a person's look"
         return 1
     fi
     : > "$marker"
     mv "$log" "${log%.log}.simcrash.log"
-    echo "SIMULATOR CRASHED: Apple's home screen on $device crashed during this run — not an attempt; run it again"
+    echo "SIMULATOR CRASHED: Apple's $what on $device crashed during this run — not an attempt; run it again"
     return 0
 }
 
@@ -508,6 +1065,7 @@ simulator_timed_out() {
 if [ "${1:-}" = simulator ]; then shift; simulator_exec "$@"; exit $?; fi
 if [ "${1:-}" = simulator-boot ]; then shift; simulator_boot "$@"; exit $?; fi
 if [ "${1:-}" = simulator-pick ]; then shift; simulator_pick "$@"; exit $?; fi
+if [ "${1:-}" = simulator-own ]; then shift; simulator_own "$@"; exit $?; fi
 
 SCRATCH="${SCRATCH:-}"
 if [ -z "$SCRATCH" ]; then
@@ -550,9 +1108,20 @@ TOOLS_ROOT="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd)"
 LOW_PRIORITY="$SCRIPT_DIR/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
-# A pytest run red only on PRE-EXISTING ids is not counted, this many per gate per dispatch.
+# `<tree key><TAB><id>`: an id is excused only for the tree it was judged on. The
+# key is `fingerprint flaky`: HEAD and every tracked or untracked path with its
+# mode and bytes, so a commit, a merge or a rename ends the excuse.
+FLAKY="$SCRATCH/flaky.txt"
+# More unowned reds at once than this are not chance: none is called FLAKY.
+FLAKY_MOST=20
+# Seconds all the flaky checks of one classify share, after the baseline
+# replays: under the 600 s an agent's own call may last.
+FLAKY_BUDGET_S=300
+# A pytest run red only on PRE-EXISTING or FLAKY ids is not counted, this many per gate per dispatch.
 FREE_RUNS=2
 FAST_LINES="${SHIP_FAST_LINES:-150}"
+# The fast lane's second door: a change that only redraws a screen.
+LOOKS_LINES=300
 # Binary artifacts a `git diff` cannot replay with `git apply` (no full
 # index line); a dirty packaged binary must not poison the baseline patch.
 SNAPSHOT_EXCLUDES=(
@@ -569,7 +1138,36 @@ SNAPSHOT_EXCLUDES=(
 # The path and content floors the review phases grep for. Kept here so the
 # lane and `references/implement.md` cannot drift apart: the reference names
 # this script, this script holds the patterns.
-INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
+# Who is refused the fast lane, and nothing else: wider than the integration
+# review's floor, so a short change to these still meets the bug auditor.
+FULL_LANE_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
+# The integration review: installing and packaging (hooks and the pack),
+# saved data and what comes back after a restart, and a press that ends or
+# deletes something.
+INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process|pack_[A-Za-z0-9_]*)\.py|dark_army_menubar/agent_pack/|dark_army_daemon/(paths|board|[A-Za-z0-9_]*_store)\.py|panel/(Package\.swift|Sources/BobPanel/Lifecycle\.swift)|ios/BobPhone/(Receipts|Outbox)\.swift'
+# Read on product lines only (`product_lines`). A whole word is spelled with
+# bracket classes, which macOS grep -E reads.
+INTEGRATION_CONTENT='atomic_write|os\.replace|(CREATE|ALTER) TABLE|_PRIVATE_FILES|save_[A-Za-z0-9_]*\(|_[A-Za-z0-9_]*save\(|\.save\(|restoreHeld|UserDefaults|@AppStorage|close_terminal|stop_session|delete_[A-Za-z0-9_]*|board_delete|clear_done|press(Done|Stop|Close|Delete)|rmtree|unlink\(|removeItem|SIGTERM|SIGKILL|(^|[^A-Za-z0-9_])kill\('
+# The same kind in the apps' camel case.
+INTEGRATION_CONTENT="$INTEGRATION_CONTENT"'|(^|[^A-Za-z0-9_])delete[A-Z][A-Za-z0-9_]*\(|[A-Za-z0-9_]*[a-z0-9]Delete[A-Za-z0-9_]*\(|\.delete\(|[A-Za-z0-9_]*[cC]lear[A-Za-z]*Done[A-Za-z0-9_]*\(|boardReset|boardManualClear|(close|forceClose|dismiss)Terminal|closeTab|missionEnd|missionTabClose|stopSession|unpair[A-Za-z]*\(|unenrol[A-Za-z]*\(|forget(Pairing|PairedState)|revoke[A-Za-z]*\(|dismissAll\(|discard(Edits|StagedAttachments)|abandon\(|([Cc]lient|actions)[?!]?\.(stop|end)[A-Za-z]*\(|[Oo]utbox[?!]?\.(remove|clearDraft)\('
+# The phone passes the verb as a value.
+INTEGRATION_CONTENT="$INTEGRATION_CONTENT"'|PhoneActions\.([A-Za-z]*(Delete|ClearDone|ManualClear|End|Stop|Close)|delete|stop|close|end)[A-Za-z]*'
+# The looks door: drawing files, told by how they are named (anything else is
+# not one), the tests and docs beside them, and no line holding a listed
+# sending spelling (SENDING_CALLS; a view helper outside the list still passes).
+DRAWING_PATHS='^(panel/Sources/BobPanel|ios/BobPhone)/[^/]*(View|Views|Screen|Sheet|Pane|Rail|Bar|Bars|Card|Cards|Row|Rows|Banner|Tile|Tiles|Page|Pages|Tabs|Ring|Pill|Glass|Theme|Look|LookControls|Motion|Column|Header|Heading|Stack|Dense|Layout|Window)\.swift$'
+BESIDE_PATHS='^(host/tests/(test_[^/]*|ui_counts|slow_tier|swift_pin_keep)\.py|panel/Tests/.*|ios/BobPhoneTests/.*|docs/.*\.md)$'
+# Fails closed on the receiver: any method on something that talks to the Mac,
+# then the write verbs and bare calls the apps spell without one.
+SENDING_CALLS='(^|[^A-Za-z0-9_])[A-Za-z0-9_]*([Cc]lient|[Hh]ome|[Oo]utbox|[Tt]ransport|[Aa]ctions)(\(\))?[?!]?\.[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[({]'
+SENDING_CALLS="$SENDING_CALLS"'|(action|perform|on[A-Z][A-Za-z]*):[[:space:]]*[A-Za-z0-9_.?!]*([Cc]lient|[Aa]ctions)[?!]?\.|PhoneActions\.|enqueue\('
+SENDING_CALLS="$SENDING_CALLS"'|\.(act|post|send|perform|dispatch|press[A-Z]|start[A-Z]|stop|answer|approve|save|delete|unpairDevice|enroll|unenroll|setAway|terminalInput|outcomeWrite|scoutingDelete|upload|mergeAll|reviewMerge|reviewAndMerge|flagDelete|clearDone|closeTerminal|moveCard|refine|retry|createEpic|renameEpic|enrol|dismiss|lowPriority|switchLocal|wrapUp|reply|board(Delete|Update|Reorder|Reset|Review|Merge|Start|Create|Promote|Unqueue|Manual|SetProjectShown|ClearDone|EpicDelete|Dispatch))[A-Za-z0-9_]*[[:space:]]*[({]'
+SENDING_CALLS="$SENDING_CALLS"'|(^|[^A-Za-z0-9_.])(send|post|approve|answer[A-Z]|press[A-Z]|delete[A-Z]|dispatch[A-Z]|startCard)[A-Za-z0-9_]*\(|URLSession|URLRequest|httpMethod|\.resume\(\)'
+# The client handed to another object's method (the leading dot leaves a view's
+# constructor alone), and the listed sending helpers of a view.
+SENDING_CALLS="$SENDING_CALLS"'|\.[a-z][A-Za-z0-9_]*\(.*client:[[:space:]]*[A-Za-z0-9_.]*[Cc]lient'
+SENDING_HELPERS='(deploy|deployAll|endHeld|merge|mergeAll|mergeAllStop|reviewAndMerge|runReview|fixMerge|unqueue|promote|start|delete)'
+SENDING_CALLS="$SENDING_CALLS"'|(^|[^A-Za-z0-9_.])'"$SENDING_HELPERS"'\(|self\??\.'"$SENDING_HELPERS"'\(|(action|perform):[[:space:]]*(self\.)?'"$SENDING_HELPERS"'([^A-Za-z0-9_(:.]|$)'
 SECURITY_PATHS='ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth|HomeTransport|HostAddress|Outbox|LeaseReminder|BobPhoneApp)\.swift|ios/BobPhoneWidget/|dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py|panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift'
 SECURITY_CONTENT='LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token'
 # The phone's simulator tests run on this Mac only for a phone change. CI's
@@ -593,10 +1191,12 @@ delta_digest() {
         | shasum -a 256 | cut -c1-16)
 }
 
-# fingerprint <gate>: 16 hex over HEAD, every tracked-or-untracked-not-ignored
-# path with its mode and content bytes (or its absence, or its link target), and
-# the gate's toolchain. Stronger than delta_digest, which omits HEAD, untracked
-# names, modes and the toolchain. It writes nothing (no git add, no
+# fingerprint <gate>: 16 hex over every tracked-or-untracked-not-ignored
+# path with its mode and content bytes (or its absence, or its link target) and
+# whether git tracks it, and the gate's toolchain. No HEAD for the four reusable
+# gates, so a commit of the same tracked files keeps it (`reuse` checks the
+# commit itself); `flaky` and any other name keep HEAD. Stronger than
+# delta_digest, which omits untracked names, modes and the toolchain. It writes nothing (no git add, no
 # write-tree), so a read-only sandbox can run it. A SCRATCH inside the repo that
 # is not git-ignored changes the fingerprint on every log write: always RERUN,
 # which is safe.
@@ -624,8 +1224,14 @@ def put(*parts):
         h.update(part if isinstance(part, bytes) else str(part).encode("utf-8", "surrogateescape"))
         h.update(b"\0")
 
-if gate != "ios":
+reusable = gate in ("pytest-full", "pytest-touched", "swift", "phone")
+if gate != "ios" and not reusable:
     put("head", out(["git", "rev-parse", "HEAD"]))
+tracked = set()
+if reusable:
+    cached = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "--cached"],
+                            cwd=repo, env=env, capture_output=True)
+    tracked = set(cached.stdout.split(b"\0"))
 done = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "-co", "--exclude-standard"]
                       + (["--", "ios"] if gate == "ios" else []), cwd=repo, env=env, capture_output=True)
 if gate == "ios" and done.returncode != 0:
@@ -633,6 +1239,8 @@ if gate == "ios" and done.returncode != 0:
 listing = done.stdout
 for raw in sorted(set(p for p in listing.split(b"\0") if p)):
     path = os.path.join(repo.encode(), raw)
+    if reusable:
+        put("tracked" if raw in tracked else "untracked")
     if os.path.islink(path):
         put("path", raw, "L", os.readlink(path))
     elif os.path.isfile(path):
@@ -669,7 +1277,7 @@ PY
 
 # ledger_field <gate> <dispatch> <what> [closing] [digest] [over]: `attempts`
 # (rows so far, names the log), `spent` (rows that count against the budget: a
-# green pytest-targeted or pytest-touched row is free, and so is a pytest row red
+# green pytest-targeted, pytest-touched or phone-targeted row is free, and so is a pytest row red
 # only on ids on pre-existing.txt as read now, the first FREE_RUNS per gate),
 # `confirm` (`ended` when a confirming run was red on more than those ids, `offer` when this gate is
 # stopped — `over` budget, or the same ids red twice — its last row is red and
@@ -679,9 +1287,9 @@ PY
 # of run, the closing ones (`closing` non-empty) or the others, never both;
 # `spent` counts a closing run only when it was red.
 ledger_field() {
-    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" <<'PY'
+    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" "$FLAKY" <<'PY'
 import json, sys
-path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over = sys.argv[1:]
+path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over, flaky_path = sys.argv[1:]
 def read_ids(p):
     try:
         with open(p, encoding="utf-8") as fh:
@@ -708,25 +1316,30 @@ if what == "attempts":
     sys.exit(0)
 rows = [r for r in rows if bool(r.get("closing")) == bool(closing)]
 pre = read_ids(pre_path)
+flaky_lines = read_ids(flaky_path)
+def flaky(row, ident):
+    return bool(row.get("tree")) and "%s\t%s" % (row.get("tree"), ident) in flaky_lines
 def pre_only(row):
     ids = row.get("all_failing_ids")
     return (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
-            and isinstance(ids, list) and bool(ids) and all(i in pre for i in ids))
+            and isinstance(ids, list) and bool(ids)
+            and all(i in pre or flaky(row, i) for i in ids))
+def still_red(row, skip):
+    return [i for i in (row.get("failing_ids") or []) if i not in skip and not flaky(row, i)]
 if what == "confirm":
     if any(r.get("confirm") and r.get("exit") != 0 and not pre_only(r) for r in rows):
         print("ended")
         sys.exit(0)
-    if (gate not in ("pytest-targeted", "pytest-touched", "swift", "phone")
+    if (gate not in ("pytest-targeted", "pytest-touched", "swift", "phone", "phone-targeted")
             or not rows or any(r.get("confirm") for r in rows)
             or rows[-1].get("exit") == 0 or rows[-1].get("delta_digest") == digest):
         sys.exit(0)
     skip = pre | read_ids(fly_path)
-    red = [sorted(i for i in (r.get("failing_ids") or []) if i not in skip)
-           for r in rows[-2:] if r.get("exit") != 0]
+    red = [sorted(still_red(r, skip)) for r in rows[-2:] if r.get("exit") != 0]
     if over or (len(red) == 2 and red[0] and red[0] == red[1]):
         print("offer")
 elif what == "spent":
-    if closing or gate in ("pytest-targeted", "pytest-touched"):
+    if closing or gate in ("pytest-targeted", "pytest-touched", "phone-targeted"):
         rows = [r for r in rows if r.get("exit") != 0]
     free = 0
     for row in rows:
@@ -735,7 +1348,7 @@ elif what == "spent":
     print(len(rows) - free)
 elif rows:
     skip = pre | read_ids(fly_path)
-    print("\n".join(i for i in (rows[-1].get("failing_ids") or []) if i not in skip))
+    print("\n".join(still_red(rows[-1], skip)))
 PY
 }
 
@@ -763,6 +1376,8 @@ if os.environ.get("ROW_CLOSING"):
     row["closing"] = True
 if os.environ.get("ROW_CONFIRM"):
     row["confirm"] = True
+if os.environ.get("ROW_TREE"):
+    row["tree"] = os.environ["ROW_TREE"]
 if os.environ.get("ROW_IOS_DIGEST"):
     row["ios_digest"] = os.environ["ROW_IOS_DIGEST"]
 with open(path, "a", encoding="utf-8") as fh:
@@ -819,11 +1434,184 @@ if ids:
 PY
 }
 
-# excluded <id>: an id already classed PRE-EXISTING or IN-FLIGHT never lands
-# in `failing_ids`, so it cannot trip the same-failure stop.
+# --- failure reader (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
+# What a red gate's ledger row names, read only from lines where a runner says
+# "this test failed". A guessed id makes two unrelated failures look the same
+# and stops a run for nothing; an empty list never does.
+#   failed_tests <log>  the failed test names, distinct, in the order printed:
+#                       pytest, XCTest, Swift Testing, Xcode's `Failing
+#                       tests:` list, Node (spec and TAP), Jest, Vitest, plain
+#                       scripts and SHIP_FAIL_REGEX (a pattern with no group
+#                       names the whole line). A trailing duration is no part
+#                       of a name. No name or error line passes 500 characters.
+#   error_lines <log>   only when no test was named: the compile errors, else
+#                       one careful error line, else nothing.
+read_failures() {
+    python3 - "$1" "$2" "${SHIP_FAIL_REGEX:-}" <<'PY'
+import re, sys
+
+what, path, extra = sys.argv[1:4]
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# The helper's own lines, after the two header lines (argv, cwd).
+OWN = re.compile(r"(?:venv|fingerprint-[a-z]+|suite lock|priority|exit):")
+lines = []
+with open(path, encoding="utf-8", errors="replace") as fh:
+    for n, line in enumerate(fh):
+        line = ANSI.sub("", line.rstrip("\r\n"))
+        if n >= 2 and not OWN.match(line):
+            lines.append(line)
+
+# A parameter may hold spaces: `t.py::t[a b] - message` is read to its bracket.
+PYTEST_FAILED = re.compile(r"^FAILED (\S+?\[.*?\](?= - |\s*$)|\S+)")
+PYTEST_ERROR = re.compile(
+    r"^ERROR (\S*(?:::|\.py)\S*?\[.*?\](?= - |\s*$)|\S*(?:::|\.py)\S*)")
+CASE_RED = re.compile(r"Test [Cc]ase '(.+?)' (?:failed|errored)")
+CASE_STARTED = re.compile(r"Test [Cc]ase '(.+?)' started")
+CASE_ENDED = re.compile(r"Test [Cc]ase '(.+?)' (?:passed|failed|errored|skipped)")
+CRASHED = re.compile(r"unexpected signal code|Restarting after unexpected exit")
+SWIFT_TOTAL = re.compile(r"^\s*✘ (?:Suite |Test run with \d)")
+SWIFT_TESTING = re.compile(
+    r"^\s*✘ Test (.+?) (?:recorded an issue|failed after|with \d+ test cases? failed after)")
+NODE = re.compile(r"^\s*✖ (.+) \(\d+(?:\.\d+)?ms\)$")
+TAP = re.compile(r"^\s*not ok \d+ - (.+)$")
+TAP_NOT_RED = re.compile(r"(?<!\\)#\s*(?:TODO|SKIP)\b", re.I)
+DURATION = r"(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]])?\s*$"
+# Vitest and Jest may print the time bare: `× adds numbers 5ms`. One time is
+# cut, bracketed or else bare `ms`: `retries after 1s (3 ms)` keeps its `1s`.
+MARKED = re.compile(
+    r"^\s*[✘✕×] (.+?)(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]]|\s+\d+(?:\.\d+)?ms)?\s*$")
+# A whole line named by the project's own pattern (Go prints `0.123s` bare).
+LINE_TIME = re.compile(
+    r"(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]]|\s+\d+(?:\.\d+)?m?s)?\s*$")
+FAIL_FILE = re.compile(r"^ ?FAIL {1,2}(.+?)" + DURATION)
+LISTED = re.compile(r"^[ \t]+([^\s/][^()]*\([^()]*\))\s*$")
+
+
+def named_tests():
+    found = []      # (line number, name)
+    listed = []     # (line number, entry) from Xcode's `Failing tests:`
+    started, ended = [], {}
+    crashed = listing = False
+    for n, line in enumerate(lines):
+        if CRASHED.search(line):
+            crashed = True
+        m = CASE_STARTED.search(line)
+        if m:
+            started.append((n, m.group(1)))
+        m = CASE_ENDED.search(line)
+        if m:
+            ended[m.group(1)] = True
+        if line.strip() == "Failing tests:":
+            listing = True
+            continue
+        if listing:
+            m = LISTED.match(line)
+            if m:
+                listed.append((n, m.group(1).strip()))
+                continue
+            # Xcode interleaves its result-bundle lines into the list.
+            if line.strip() and not line[0].isspace() and not line.startswith("Test session results"):
+                listing = False
+        name = None
+        taken = False
+        m = PYTEST_FAILED.match(line) or PYTEST_ERROR.match(line) or CASE_RED.search(line)
+        if m:
+            name, taken = m.group(1), True
+        elif SWIFT_TOTAL.match(line):
+            taken = True
+        else:
+            m = SWIFT_TESTING.match(line) or NODE.match(line)
+            if m:
+                name, taken = m.group(1), True
+            else:
+                m = TAP.match(line)
+                if m:
+                    taken = True
+                    if not TAP_NOT_RED.search(m.group(1)):
+                        name = re.sub(r"\\([#\\])", r"\1", m.group(1))
+                else:
+                    m = MARKED.match(line) or FAIL_FILE.match(line)
+                    if m:
+                        name, taken = m.group(1), True
+        if not taken and extra:
+            m = re.search(extra, line)
+            if m:
+                # With no group the match is often a constant (`^--- FAIL`).
+                name = m.group(1) if m.re.groups else LINE_TIME.sub("", line, count=1)
+        if name and name.strip():
+            found.append((n, name.strip()))
+    if crashed:
+        found += [(n, name) for n, name in started if name not in ended]
+    words = [set(re.findall(r"\w+", name)) for _, name in found]
+    for n, entry in listed:
+        parts = re.findall(r"\w+", entry.split("(", 1)[0])[-2:]
+        if parts and not any(set(parts) <= have for have in words):
+            found.append((n, entry))
+    out = []
+    for _, name in sorted(found, key=lambda pair: pair[0]):
+        if name not in out:
+            out.append(name)
+    return out
+
+
+COMPILE = [re.compile(p) for p in (
+    r"^(?!\s)[^:]+:\d+(?::\d+)?: (?:fatal )?error: ",
+    r"^(?:[\w.+-]+: )?(?:fatal )?error: ",
+    r"\berror TS\d+:",
+    r"^\s*\d+:\d+\s+error\s",
+)]
+# Says that something failed, not what.
+ONLY_FAILED = re.compile(
+    r"Build failed|Testing failed|[Tt]he following (?:build )?commands? failed"
+    r"|failed with a nonzero exit code|[Cc]ommand failed with exit code"
+    r"|^npm (?:error|ERR!) "
+    r"|^g?make(?:\[\d+\])?: \*\*\* .*\bError \d+"
+    r"|Process '.*' exited with|^error: fatalError$")
+OWN_TOOLS = ("Command line invocation:", "Test Suite '", "Building for ")
+ERROR_WORD = re.compile(r"\b[Ee][Rr][Rr][Oo][Rr]\b|\b\w+Error\b")
+NOT_AN_ERROR = re.compile(
+    r"^\s*(?:✔|✓|ok\b|PASS\b)|^\s*(?:export \w+|[A-Za-z_]\w*\s+=(?:\s|$))"
+    r"|^\s*[$>+] |warning:|\b(?:[Nn]o|0) errors?\b")
+
+
+def error_lines():
+    said = [line for line in lines if not ONLY_FAILED.search(line)]
+    compiled = sorted({line.strip() for line in said
+                       if any(p.search(line) for p in COMPILE)})
+    if compiled:
+        return compiled[:50]
+    # Xcode and SwiftPM print their real errors as `error:`; the rest is noise.
+    if any(line.startswith(OWN_TOOLS) for line in lines):
+        return []
+    for line in said:
+        if ERROR_WORD.search(line) and not NOT_AN_ERROR.search(line):
+            return [line.strip()]
+    return []
+
+
+out = named_tests() if what == "tests" else error_lines()
+if out:
+    print("\n".join(dict.fromkeys(name[:500] for name in out)))
+PY
+}
+
+failed_tests() { read_failures tests "$1"; }
+
+error_lines() { read_failures errors "$1"; }
+# --- end failure reader ---
+
+# flaky_now <id> <tree key>: classed FLAKY on exactly this tree.
+flaky_now() {
+    [ -n "$2" ] && [ -f "$FLAKY" ] && grep -qxF -- "$2"$'\t'"$1" "$FLAKY"
+}
+
+# excluded <id> [tree key]: an id already classed PRE-EXISTING or IN-FLIGHT, or
+# FLAKY for this tree, never lands in `failing_ids`, so it cannot trip the
+# same-failure stop.
 excluded() {
     { [ -f "$PRE_EXISTING" ] && grep -qxF -- "$1" "$PRE_EXISTING"; } ||
-    { [ -f "$IN_FLIGHT" ] && grep -qxF -- "$1" "$IN_FLIGHT"; }
+    { [ -f "$IN_FLIGHT" ] && grep -qxF -- "$1" "$IN_FLIGHT"; } ||
+    flaky_now "$1" "${2:-}"
 }
 
 # prune_stale_worktrees: forget git's registrations whose folders are gone
@@ -1021,9 +1809,10 @@ pick_tests() {
 }
 
 # cpu_seconds <times-file>: the children's user + system seconds off the
-# shell's own `times` (its second line).
+# shell's own `times` (its second line). In the C locale: under one that writes
+# `0,1` the ledger row could not be read back, and no attempt was ever recorded.
 cpu_seconds() {
-    awk 'NR == 2 { gsub(",", "."); n = 0
+    LC_ALL=C awk 'NR == 2 { gsub(",", "."); n = 0
                    for (i = 1; i <= NF; i++) { split($i, p, /[ms]/); n += p[1] * 60 + p[2] }
                    printf "%.3f", n }' "$1"
 }
@@ -1043,6 +1832,21 @@ stuck_logs() {
     echo "$n"
 }
 
+# targeted_command <iPhone, or ''> <name…>: the phone's canonical command with
+# one -only-testing word a name, into TARGETED. Exit 2: nothing was built.
+targeted_command() {
+    local on="$1" lines line only=""
+    local iphone='^iPhone[A-Za-z0-9 ().-]*$'
+    local nothing="gate.sh run phone-targeted: nothing was built, not an attempt"
+    shift
+    lines="$(python3 "$TOOLS_ROOT/tools/phone_run_check.py" classes --ios "$REPO/ios" -- "$@")" \
+        || { echo "$nothing" >&2; exit 2; }
+    [ -n "$on" ] || on="$(simulator_pick)" || { echo "$nothing" >&2; exit 2; }
+    [[ "$on" =~ $iphone ]] || { echo "gate.sh run phone-targeted: not an iPhone's name: $on" >&2; echo "$nothing" >&2; exit 2; }
+    while IFS= read -r line; do only="$only '$line'"; done <<< "$lines"
+    TARGETED=(bash -c "cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination \"platform=iOS Simulator,name=$on\" -skipPackagePluginValidation -derivedDataPath \"\$SCRATCH/build/phone\"$only")
+}
+
 cmd_run() {
     local gate="${1:?gate}" dispatch="${2:?dispatch}" budget=""
     shift 2
@@ -1053,7 +1857,23 @@ cmd_run() {
         closing=1
         shift
     fi
+    # A whole suite runs once a stage: after the reviews, with --closing. A
+    # failed picker sets the gate further down, so it still gets its run.
+    if [ "$gate" = pytest-full ] && [ -z "$closing" ]; then
+        echo "gate.sh run: the whole suite runs once, after the reviews (--closing); use \`gate.sh run pytest-touched <dispatch>\` now. Nothing ran, not an attempt." >&2
+        exit 2
+    fi
+    local on=""
+    if [ "$gate" = phone-targeted ] && [ "${1:-}" = "--on" ]; then
+        on="${2:-}"
+        shift 2
+    fi
     [ "${1:-}" = "--" ] && shift
+    if [ "$gate" = phone-targeted ]; then
+        local -a TARGETED=()
+        targeted_command "$on" "$@"
+        set -- "${TARGETED[@]}"
+    fi
     case "$gate" in
         pytest-touched|pytest-guard)
             if [ $# -gt 0 ]; then
@@ -1115,6 +1935,10 @@ cmd_run() {
     if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
     fi
+    # Its composed command says `cd ios`, from the checkout's root.
+    if [ "$gate" = phone-targeted ]; then
+        cd "$REPO" || exit 2
+    fi
     if [ "$gate" = swift ] && [ -d "$REPO/panel" ]; then
         cd "$REPO/panel" || exit 2
     fi
@@ -1123,7 +1947,7 @@ cmd_run() {
     # in the tests has no tools/), and skipped when it is not there or the
     # argv already goes through it.
     case "$gate" in
-        pytest-full|pytest-fast|swift|phone)
+        pytest-full|pytest-fast|swift|phone|phone-targeted)
             local suite_lock w named=""
             suite_lock="$TOOLS_ROOT/tools/suite_lock.py"
             for w in "$@"; do case "$w" in *suite_lock.py*) named=1 ;; esac; done
@@ -1193,6 +2017,7 @@ cmd_run() {
     echo "argv: $logged_argv" > "$log"
     echo "cwd: $(pwd)" >> "$log"
     [ -n "$venv_line" ] && echo "$venv_line" >> "$log"
+    [ -n "$fp0" ] && echo "head: $(git -C "$REPO" rev-parse HEAD 2>/dev/null)" >> "$log"
     [ -n "$fp0" ] && echo "fingerprint-start: $fp0" >> "$log"
     # `times` in this shell, never in a substitution: a subshell has no
     # children of its own yet.
@@ -1202,6 +2027,22 @@ cmd_run() {
     started="$(date +%s)"
     "$LOW_PRIORITY" "$@" 2>&1 | tee -a "$log"
     local code="${PIPESTATUS[0]}"
+    # A run the helper ended on a looping phone: its 75 is no lock wait's.
+    [ "$code" != 75 ] || ! grep -q '^simulator-looped: ' "$log" || code=70
+    # The card's run allowance turned the run away: no row, not an attempt, and
+    # nothing more to run in this dispatch.
+    local allowance=""
+    [ "$code" != 77 ] || allowance="$(grep -E -m1 '^(suite lock: )?(CARD RUNS USED|STUCK TWICE ON THIS CARD)' "$log")"
+    if [ -n "$allowance" ]; then
+        echo "$allowance"
+        echo "nothing ran — not an attempt; stop and report STATUS: partial"
+        exit 3
+    fi
+    # Turned away before the line: nothing was tested, so no row.
+    if [ "$code" = 77 ] && grep -q '^suite lock: not queued: ' "$log"; then
+        echo "NOT QUEUED: $(sed -n 's/^suite lock: not queued: \(.*\); nothing ran — not a test failure$/\1/p' "$log" | tail -n 1); not an attempt"
+        exit 77
+    fi
     local wall=$(( $(date +%s) - started ))
     # A red phone run waits for its reports to land before anything reads them.
     [ "$code" = 0 ] || [ -z "$sim_device" ] || sleep "${DARK_ARMY_CRASH_WAIT:-3}"
@@ -1213,7 +2054,7 @@ cmd_run() {
     wall=$(( wall - $(lock_wait "$log") ))
     [ "$wall" -ge 0 ] || wall=0
     local cpu
-    cpu="$(awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
+    cpu="$(LC_ALL=C awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
     echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
     if [ -n "$fp0" ]; then
         fp1="$(fingerprint "$gate")"
@@ -1224,7 +2065,7 @@ cmd_run() {
     if [ -n "$ios0" ] && [ "$ios0" = "$(fingerprint ios)" ]; then ios_digest="$ios0"; fi
     # Exit 76: the test line ended the run, so it proved nothing. Asked before
     # any failing id or error line is read, since a phone log always holds one.
-    if [ "$code" = "76" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [ "$gate" = "phone" ]; }; then
+    if [ "$code" = "76" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [[ "$gate" == phone* ]]; }; then
         local ended
         ended=$(( $(stuck_logs "$gate" "$dispatch") + 1 ))
         mv "$log" "${log%.log}.stuck$ended.log"
@@ -1238,28 +2079,35 @@ cmd_run() {
     if [ -n "$sim_wrapped" ] && simulator_timed_out "$log" "$code"; then
         local held
         held="$(sed -n 's/^simulator-lock: \([^/]*\) \/.*\.lock$/\1/p' "$log" | tail -n 1)"
-        echo "LOCK TIMEOUT: another run held the ${held:-$sim_device} simulator; nothing ran — not an attempt"
+        echo "LOCK TIMEOUT: another run held the ${held:-$sim_device} simulator; nothing ran — not an attempt; run it once more, never in a loop"
         exit 75
     fi
     # After exit 76 above: an ended run is never also a home screen crash.
     if simulator_spoiled "$started" "$code" "$sim_device" "$log" "$gate" "$dispatch"; then
         exit 75
     fi
-    local ids="" id raw=""
+    local ids="" id raw="" digest tree=""
+    digest="$(delta_digest)"
+    [[ "$gate" != pytest* ]] || tree="$(fingerprint flaky)"
     case "$gate" in
         pytest*)
             while IFS= read -r id; do
                 [ -n "$id" ] || continue
                 raw="${raw}${id}"$'\n'
-                excluded "$id" && continue
+                excluded "$id" "$tree" && continue
                 ids="${ids}${id}"$'\n'
             done < <(failing_ids "$log")
             ;;
         *)
             if [ "$code" != "0" ]; then
-                # Past the header lines (argv, cwd, fingerprint-start), which
-                # name the command and never an error.
-                ids="$(tail -n +3 "$log" | grep -v '^fingerprint-start: ' | grep -m1 -iE 'error' || true)"
+                while IFS= read -r id; do
+                    [ -n "$id" ] || continue
+                    raw="${raw}${id}"$'\n'
+                    excluded "$id" && continue
+                    ids="${ids}${id}"$'\n'
+                done < <(failed_tests "$log")
+                # Only excluded tests is not this case: no error line replaces them.
+                [ -n "$raw" ] || ids="$(error_lines "$log")"
             fi
             ;;
     esac
@@ -1272,30 +2120,37 @@ cmd_run() {
         echo "OPERATOR: no failing ids parsed (exit $code) — cwd/argv, not a test failure; this run is not an attempt"
         exit "$code"
     fi
-    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [ "$gate" = "phone" ]; }; then
-        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt"
+    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [[ "$gate" == phone* ]]; }; then
+        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt; run it once more, never in a loop"
         exit 75
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last "$closing")"
-    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" ROW_TREE="$tree" append_row "$gate" "$attempt" "$digest" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
-    local all_pre=""
-    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
+    local all_pre="" any_flaky=""
+    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ]; then
         all_pre=1
         while IFS= read -r id; do
             [ -n "$id" ] || continue
-            grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
+            if [ -f "$PRE_EXISTING" ] && grep -qxF -- "$id" "$PRE_EXISTING"; then continue; fi
+            if flaky_now "$id" "$tree"; then any_flaky=1; else all_pre=""; fi
         done <<< "$raw"
         if [ -n "$all_pre" ]; then
-            if [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -le "$spent" ]; then
+            local free=""
+            [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -gt "$spent" ] || free=1
+            if [ -z "$any_flaky" ] && [ -n "$free" ]; then
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); list them under PRE-EXISTING: and carry on"
-            else
+            elif [ -z "$any_flaky" ]; then
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
+            elif [ -n "$free" ]; then
+                echo "KNOWN REDS ONLY: every red id is PRE-EXISTING or FLAKY — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); name them in the report and carry on"
+            else
+                echo "KNOWN REDS ONLY: every red id is PRE-EXISTING or FLAKY, but the $FREE_RUNS free runs are used — this run is counted"
             fi
         fi
     fi
-    # A confirming run red only on PRE-EXISTING ids proved the fix.
+    # A confirming run red only on PRE-EXISTING or FLAKY ids proved the fix.
     if [ -n "$confirm" ] && [ "$code" != "0" ] && [ -z "$all_pre" ]; then
         echo "CONFIRMING RUN RED: $gate is still red after the fix — stop and report STATUS: partial"
         exit 3
@@ -1346,7 +2201,7 @@ cmd_reuse() {
         return 1
     fi
     python3 - "$LEDGER" "$SCRATCH" "$REPO" "$gate" "$now" "$canon" "$CANON_SWIFT" "$CANON_PHONE" <<'PY'
-import json, os, re, sys
+import json, os, re, subprocess, sys
 ledger, scratch, repo, gate, now, canon_pytest, canon_swift, canon_phone = sys.argv[1:9]
 
 def rerun(reason):
@@ -1388,9 +2243,9 @@ def final(prefix):
             return line[len(prefix):].strip()
     return None
 
-argv, cwd = first("argv: "), first("cwd: ")
+argv, cwd, head = first("argv: "), first("cwd: "), first("head: ")
 start, end, code = first("fingerprint-start: "), final("fingerprint-end: "), final("exit: ")
-if None in (argv, cwd, start, end, code):
+if None in (argv, cwd, head, start, end, code) or not re.fullmatch(r"[0-9a-f]{40,64}", head):
     rerun("log incomplete")
 if "unreadable" in (start, end):
     rerun("toolchain unreadable")
@@ -1420,6 +2275,10 @@ if start != end:
     rerun("files moved during the run")
 if now != end:
     rerun("files changed since the run")
+# The fingerprint holds no HEAD: the run's commit must still be in this history.
+if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", head, "HEAD"],
+                  capture_output=True).returncode != 0:
+    rerun("the run's commit is not in HEAD's history")
 passed = 0
 if pytest_gate:
     summary = None
@@ -1509,6 +2368,8 @@ baseline_prepare() {
 # toward fixing.
 cmd_baseline() {
     if [ "${1:-}" = "--remove" ]; then
+        # The phones a cut-off `simulator-own` of this checkout left.
+        simulator_sweep
         # Only a registered path is named to `remove --force` (own tree,
         # patched dirty by design); a registration whose folder is gone is
         # forgotten by the prune, which also tidies what other runs left.
@@ -1632,6 +2493,33 @@ sys.exit(0 if needle in lines else 1)
 PY
 }
 
+# flaky_verdict <id>: the one line for an unowned id that is green at the
+# baseline. tools/flaky_tests.py may answer FLAKY, with proof; a missing tool,
+# a non-zero exit or a line that is not about this id is the YOURS it always
+# was.
+flaky_verdict() {
+    local id="$1" tool="$TOOLS_ROOT/tools/flaky_tests.py" tree answer="" left
+    [ -n "$FLAKY_DEADLINE" ] || FLAKY_DEADLINE=$(( $(date +%s) + FLAKY_BUDGET_S ))
+    left=$(( FLAKY_DEADLINE - $(date +%s) ))
+    if [ "$left" -le 0 ]; then
+        echo "YOURS $id (green at baseline) — the time for flaky checks in this classify is spent"
+        return 0
+    fi
+    tree="$(fingerprint flaky)"
+    if [ -n "$tree" ] && [ -f "$tool" ]; then
+        answer="$(python3 "$tool" check --root "$REPO" --scratch "$SCRATCH" --pytest "$PYTEST" \
+            --digest "$(delta_digest)" --within "$left" "$id" 2>/dev/null)" || answer=""
+    fi
+    case "$answer" in
+        *$'\n'*) echo "YOURS $id (green at baseline)" ;;
+        "FLAKY $id "*)
+            flaky_now "$id" "$tree" || printf '%s\t%s\n' "$tree" "$id" >> "$FLAKY"
+            printf '%s\n' "$answer" ;;
+        "YOURS $id "*) printf '%s\n' "$answer" ;;
+        *) echo "YOURS $id (green at baseline)" ;;
+    esac
+}
+
 # first_flight: a candidate dirty now, clean at baseline, absent from delta.
 # Candidates arrive on stdin; the Python program is a -c string so stdin
 # stays the pipe (a heredoc would swallow it).
@@ -1675,7 +2563,9 @@ sys.exit(1)
 # baseline is YOURS too (the rule fails toward fixing). The note goes after
 # the closing parenthesis. Before any of that, a candidate dirty now, clean
 # at baseline and absent from the delta is IN-FLIGHT (another run's work),
-# and an id with no owner at all is replayed and then checked the same way.
+# and an id with no owner at all is replayed and then checked the same way;
+# green at the baseline and not in flight, it may still be FLAKY
+# (`flaky_verdict`, at most $FLAKY_MOST such ids in a call).
 # A file dirty at baseline and changed again stays YOURS.
 cmd_classify() {
     [ $# -gt 0 ] || { echo "gate.sh classify: no test ids" >&2; exit 2; }
@@ -1729,6 +2619,7 @@ cmd_classify() {
     [ ${#pending[@]} -eq 0 ] || all+=("${pending[@]}")
     [ ${#replay[@]} -eq 0 ] || all+=("${replay[@]}")
     local verdicts line i
+    FLAKY_DEADLINE=""
     verdicts="$(cmd_baseline "${all[@]}")"
     if [ ${#replay[@]} -gt 0 ]; then
         for i in "${!replay[@]}"; do
@@ -1752,9 +2643,33 @@ cmd_classify() {
             echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
             grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || printf '%s\n' "$id" >> "$IN_FLIGHT"
         else
-            echo "YOURS $id ${line#* $id }"
+            if [[ "$line" == "YOURS $id (green at baseline)"* ]] && [ "${#pending[@]}" -le "$FLAKY_MOST" ]; then
+                flaky_verdict "$id"
+            else
+                echo "YOURS $id ${line#*"$id" }"
+            fi
         fi
     done
+}
+
+# product_lines <patch>: the changed lines outside test folders, docs/ and
+# .md files, told by the `diff --git` header above them. A line under no
+# header counts.
+product_lines() {
+    LC_ALL=C awk '
+        /^diff --git / {
+            path = $0
+            sub(/^.* "?b\//, "", path)
+            sub(/"$/, "", path)
+            skip = (path ~ /(^|\/)(tests|Tests|BobPhoneTests)\// || path ~ /^docs\// || path ~ /\.md$/)
+            headed = 1
+            body = 0
+            next
+        }
+        /^@@/ { body = 1; next }
+        headed && !body { next }
+        !skip && /^[+-]/ && (body || !/^(\+\+\+|---) /) { print }
+    ' "$1"
 }
 
 cmd_lane() {
@@ -1763,18 +2678,38 @@ cmd_lane() {
         echo "LANE: full (no delta identity under $SCRATCH — refresh it first)"
         return 0
     fi
-    local lines integration security content
+    # Bytes, not characters: a patch holding a byte that is not UTF-8 must be
+    # read whole, and one that cannot be read is the full lane.
+    local LC_ALL=C
+    export LC_ALL
+    local lines product count integration words security content refused
+    if ! product="$(product_lines "$patch")"; then
+        echo "LANE: full (the delta patch cannot be read)"
+        return 0
+    fi
     lines="$(grep -cE '^[+-][^+-]' "$patch" || true)"
+    count="$(printf '%s' "$product" | grep -c '' || true)"
     integration="$(grep -E "$INTEGRATION_PATHS" "$paths" | tr '\n' ' ')"
+    words="$(printf '%s\n' "$product" | sed 's/^[+-]//' | grep -oE "$INTEGRATION_CONTENT" | sed 's/^[^A-Za-z0-9_@.]*//' | sort -u | tr '\n' ' ')"
     security="$(grep -E "$SECURITY_PATHS" "$paths" | tr '\n' ' ')"
-    content="$(grep -oE "$SECURITY_CONTENT" "$patch" | sort -u | tr '\n' ' ')"
-    local lane="fast"
-    [ "$lines" -le "$FAST_LINES" ] || lane="full"
-    [ -z "$integration" ] || lane="full"
-    [ -z "$security$content" ] || lane="full"
+    content="$(grep -aoE "$SECURITY_CONTENT" "$patch" | sort -u | tr '\n' ' ')"
+    refused="$integration$words$security$content$(grep -E "$FULL_LANE_PATHS" "$paths" | tr '\n' ' ' || true)"
+    local lane="full" door="none"
+    if [ -z "$refused" ]; then
+        if [ "$lines" -le "$FAST_LINES" ]; then
+            door="small"
+        elif [ "$count" -le "$LOOKS_LINES" ] \
+            && grep -qE "$DRAWING_PATHS" "$paths" \
+            && ! grep -vE "$BESIDE_PATHS" "$paths" | grep . | grep -E -v "$DRAWING_PATHS" | grep -q . \
+            && ! printf '%s\n' "$product" | grep -qE "$SENDING_CALLS"; then
+            door="looks"
+        fi
+    fi
+    [ "$door" = none ] || lane="fast"
     echo "LANE: $lane"
     echo "lines: $lines (fast at or under $FAST_LINES)"
-    echo "integration: ${integration:-no}"
+    echo "door: $door (product lines: $count)"
+    echo "integration: ${integration:-$([ -n "$words" ] || echo no)}${words:+content: $words}"
     echo "security: ${security:-no}${content:+ content: $content}"
 }
 
@@ -1800,6 +2735,40 @@ print(int(last["dispatch"]))
 PY
 }
 
+# phone_newest: `ran` when this run's newest `phone` row is green, or red only
+# on ids now on pre-existing.txt or in-flight.txt; else `red`, or `not run` when
+# there is no row (an unreadable ledger included).
+phone_newest() {
+    python3 - "$LEDGER" "$PRE_EXISTING" "$IN_FLIGHT" <<'PY'
+import json, sys
+last = None
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("gate") == "phone" and row.get("attempt") is not None:
+                last = row
+except (OSError, ValueError):
+    last = None
+excluded = set()
+for path in sys.argv[2:]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            excluded.update(line.rstrip("\n") for line in fh if line.strip())
+    except (OSError, ValueError):
+        pass
+if last is None:
+    print("not run")
+    sys.exit(0)
+ids = last.get("all_failing_ids")
+only_excluded = isinstance(ids, list) and bool(ids) and all(i in excluded for i in ids)
+print("ran" if last.get("exit") == 0 or only_excluded else "red")
+PY
+}
+
 # cmd_phone: PHONE: run (exit 0) when the delta has an ios/ path, else
 # PHONE: skip (exit 1) — use it as `gate.sh phone && gate.sh run phone …`, never
 # inside `gate.sh run`, so a skip is not ledgered as a failure. The delta is
@@ -1810,10 +2779,11 @@ PY
 # unchanged reads as the person's and answers skip in the fallback; CI's phone
 # job and the always-on swiftc parse floor still cover it.
 cmd_phone() {
-    local final=""
+    local final="" ran=""
     case "${1:-}" in
         "") ;;
         --final) final=1 ;;
+        --ran) ran=1 ;;
         *) echo "gate.sh phone: unknown argument $1" >&2; exit 2 ;;
     esac
     local paths="$SCRATCH/ship-delta-paths.txt" snap="$SCRATCH/pre-ship-status.txt" lines matched
@@ -1827,6 +2797,17 @@ cmd_phone() {
         lines="$(printf '%s\n' "$lines" | sed -e 's/^...//' -e 's/^.* -> //')"
     fi
     matched="$(printf '%s\n' "$lines" | grep -E "$PHONE_PATHS" | tr '\n' ' ' | sed 's/ $//' || true)"
+    if [ -n "$ran" ]; then
+        if [ -z "$matched" ]; then
+            echo "PHONE: skip — no ios/ path in this delta"
+            return 0
+        fi
+        local newest
+        newest="$(phone_newest)"
+        echo "PHONE: ${newest:-not run}"
+        [ "$newest" = ran ]
+        return
+    fi
     if [ -n "$matched" ]; then
         local since
         if [ -z "$final" ] && since="$(phone_deferred)"; then
@@ -1877,5 +2858,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) shift; cmd_phone "$@" ;;
     venv) cmd_venv ;;
-    *) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,64p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

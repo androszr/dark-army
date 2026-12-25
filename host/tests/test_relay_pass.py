@@ -515,3 +515,91 @@ async def test_no_snapshot_carries_the_pass_and_the_devices_one_says_a_secret_is
     assert relay.save(data)
     relay.invalidate()
     assert daemon.devices_snapshot()["push_secret_set"] is False
+
+
+# -- the socket relay's address, collected at home -------------------------
+
+WS = "wss://sock.example"
+
+
+def _set_socket(daemon, *, remote=True, ws=True, url=WS):
+    daemon.remote_access_enabled = remote
+    daemon.relay_ws_enabled = ws
+    data = relay.load()
+    data["ws_url"] = url
+    assert relay.save(data)
+    relay.invalidate()
+
+
+@pytest.mark.asyncio
+async def test_home_state_delivers_the_socket_address_to_a_phone_paired_before(server):
+    """Success criterion: a phone paired while Socket link was off collects
+    the live line's address on its next home check-in, with no re-pair."""
+    _srv, daemon, lan_port = server
+    _set_socket(daemon, ws=False)
+    paired = await pair_typed(fetch, lan_port)
+    key = paired["key"]
+    before = await _home(lan_port, key, "state", {}, 5)
+    assert "relay_ws_url" not in before
+    _set_socket(daemon)
+    envelope = await _home(lan_port, key, "state", {}, 6)
+    assert envelope["relay_ws_url"] == WS
+    # On the envelope, never added to the state body (whose `devices`
+    # section publishes the address to the Mac's own sheet already).
+    body = json.loads(envelope["body"])
+    assert "relay_ws_url" not in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remote,ws", [(False, True), (True, False)])
+async def test_socket_address_needs_both_switches(server, remote, ws):
+    _srv, daemon, lan_port = server
+    _set_socket(daemon)
+    paired = await pair_typed(fetch, lan_port)
+    _set_socket(daemon, remote=remote, ws=ws)
+    envelope = await _home(lan_port, paired["key"], "state", {}, 5)
+    assert "relay_ws_url" not in envelope
+
+
+@pytest.mark.asyncio
+async def test_socket_address_is_not_handed_to_a_phone_with_no_relay_channel(server):
+    _srv, daemon, lan_port = server
+    _set_socket(daemon, remote=False)
+    paired = await pair_typed(fetch, lan_port)
+    assert relay.channel_key(paired["device_id"]) is None
+    _set_socket(daemon)
+    envelope = await _home(lan_port, paired["key"], "state", {}, 5)
+    assert "relay_ws_url" not in envelope
+
+
+@pytest.mark.asyncio
+async def test_socket_address_rides_no_other_kind_and_never_a_bad_url(
+        server, monkeypatch):
+    _srv, daemon, lan_port = server
+    _set_socket(daemon)
+    paired = await pair_typed(fetch, lan_port)
+    usage = await _home(lan_port, paired["key"], "usage", {}, 5)
+    assert "relay_ws_url" not in usage
+    monkeypatch.setattr(relay, "get_ws_url", lambda: "ws://plain.example")
+    envelope = await _home(lan_port, paired["key"], "state", {}, 6)
+    assert "relay_ws_url" not in envelope
+
+
+def test_socket_address_is_refused_by_the_access_log_fence():
+    assert "relay_ws_url" in access_log.FORBIDDEN_KEYS
+
+
+def test_socket_address_is_in_neither_relay_door():
+    daemon = Path(__file__).resolve().parents[1] / "dark_army_daemon"
+    for name in ("relay_client.py", "relay_ws.py"):
+        assert "relay_ws_url" not in (daemon / name).read_text()
+
+
+@pytest.mark.asyncio
+async def test_socket_address_is_never_handed_to_the_bot(server, monkeypatch):
+    _srv, daemon, lan_port = server
+    _set_socket(daemon)
+    paired = await pair_typed(fetch, lan_port)
+    monkeypatch.setattr(devices, "is_bot", lambda _device: True)
+    envelope = await _home(lan_port, paired["key"], "state", {}, 5)
+    assert "relay_ws_url" not in envelope

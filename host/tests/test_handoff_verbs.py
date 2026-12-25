@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
@@ -72,6 +72,8 @@ async def test_card_actions_are_the_persons_own_verbs(daemon, monkeypatch):
     }
     for name, mock in verbs.items():
         monkeypatch.setattr(d, name, mock)
+    # Whose question it is has its own tests (`test_lead_route_persons.py`).
+    monkeypatch.setattr(d, "_lead_may_deliver", lambda act, card=None: "")
     base = {"card_id": "c1"}
     assert (await d.handoff_action("lead-main", "start", base))[0]
     verbs["dispatch_card"].assert_awaited_with("c1")
@@ -89,9 +91,10 @@ async def test_card_actions_are_the_persons_own_verbs(daemon, monkeypatch):
     assert (await d.handoff_action("lead-main", "remove", base))[0]
     assert (await d.handoff_action("lead-main", "review_only", base))[0]
     assert (await d.handoff_action("lead-main", "message", {**base, "text": "hi"}))[0]
-    verbs["message_card"].assert_awaited_with("c1", "hi")
+    verbs["message_card"].assert_awaited_with("c1", "hi", lead=ANY)
     assert (await d.handoff_action("lead-main", "answer", {**base, "text": "A"}))[0]
-    verbs["answer_card_decision"].assert_awaited_with("c1", "A", "Which one?")
+    verbs["answer_card_decision"].assert_awaited_with(
+        "c1", "A", "Which one?", lead=ANY)
     assert (await d.handoff_action("lead-main", "close", base))[0]
     verbs["close_session_terminal"].assert_awaited_with("s-card", by_person=True)
     assert (await d.handoff_action("lead-main", "request_start", base))[0]
@@ -176,7 +179,7 @@ async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
         {"id": "toggle:set_board_compact", "title": "Compact cards",
          "crumb": "Board", "section": "board", "kind": "toggle"},
         {"id": "custom:killSwitch", "title": "Kill switch", "crumb": "",
-         "section": "security", "kind": "custom"},
+         "section": "footer", "kind": "custom"},
         {"id": "submenu:x", "title": "More", "crumb": "", "section": "board",
          "kind": "submenu"}])
     ok, _, _ = await d.handoff_action("lead-main", "setting",
@@ -196,6 +199,24 @@ async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
     assert not ok and detail == hv.SETTING_KIND_REFUSAL
     ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": "nope"})
     assert not ok
+
+
+@pytest.mark.asyncio
+async def test_a_choice_row_is_pressed_with_no_on(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_wake_surfaces", AsyncMock())
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [
+        {"id": "pick:set_board_parallel:2", "title": "2",
+         "crumb": "Board › Agents per project", "section": "board",
+         "kind": "pick"}])
+    ok, _, _ = await d.handoff_action("lead-main", "setting", {
+        "row": "pick:set_board_parallel:2",
+        "persons_word": "set agents per project to 2"})
+    assert ok
+    press = d.setting_asks_snapshot()["press"]
+    assert press["row_id"] == "pick:set_board_parallel:2"
+    assert press["wanted"] == ""
 
 
 def test_the_tool_is_on_the_channel_and_names_its_limits():
@@ -510,12 +531,12 @@ async def test_the_rebuild_switch_is_the_persons_alone(daemon, monkeypatch,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("row", sorted(hv.WORD_ROWS))
-async def test_restart_and_quit_rows_need_the_persons_word(daemon, monkeypatch,
-                                                           row):
+async def test_the_footers_rows_need_the_persons_word(daemon, monkeypatch,
+                                                      row):
     d, _store = daemon
     _lead_on_handoff(d, monkeypatch)
     monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [{
-        "id": row, "section": "", "title": "Restart", "kind": "button",
+        "id": row, "section": "footer", "title": "Restart", "kind": "send",
         "crumb": ""}])
     ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": row})
     assert not ok and detail == hv.WORD_REFUSAL
@@ -525,3 +546,88 @@ def test_the_tool_offers_the_standing_decision():
     schema = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
     assert schema["standing_decision"]["type"] == "boolean"
     assert "standing_decision" in channel_server.HANDOFF_TOOL["description"]
+
+
+# --- a question handed over by the route (`docs/chief-agent.md`) ------------
+
+
+def _routed_lead(d, monkeypatch, card=None):
+    events, diary = _lead_on_handoff(d, monkeypatch, card=card)
+    monkeypatch.setattr(d, "mission_snapshot", lambda: {
+        "session_id": "lead-main", "alive": True, "tabs": []})
+    d._chief_state()["delegations"]["lead-main"] = {
+        "target": "mission", "route": "c1", "kind": "milestone", "card": "c1"}
+    return events, diary
+
+
+@pytest.mark.asyncio
+async def test_a_route_hand_over_admits_only_pick_answer_and_message(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _routed_lead(d, monkeypatch)
+    answer = AsyncMock(return_value=(True, "answered"))
+    message = AsyncMock(return_value=(True, "sent"))
+    monkeypatch.setattr(d, "answer_card_decision", answer)
+    monkeypatch.setattr(d, "message_card", message)
+    monkeypatch.setattr(d, "_board_state", {"cards": []}, raising=False)
+    monkeypatch.setattr(d, "_lead_may_deliver", lambda act, card=None: "")
+    monkeypatch.setattr(d, "_handoff_pick",
+                        AsyncMock(return_value=(True, "")))
+    for action, args in (("pick", {"card_id": "c1", "picks": [1]}),
+                         ("answer", {"card_id": "c1", "text": "red"}),
+                         ("message", {"card_id": "c1", "text": "go on"})):
+        ok, detail, _ = await d.handoff_action("lead-main", action, args)
+        assert ok, detail
+    for action in hv.ACTIONS:
+        if action in ("pick", "answer", "message"):
+            continue
+        ok, detail, _ = await d.handoff_action(
+            "lead-main", action, {"card_id": "c1", "persons_word": "do it"})
+        assert not ok and detail == hv.ROUTE_ONLY_REFUSAL, action
+
+
+@pytest.mark.asyncio
+async def test_a_route_hand_over_is_refused_on_another_card(daemon, monkeypatch):
+    d, _store = daemon
+    _routed_lead(d, monkeypatch)
+    for action in ("pick", "answer", "message"):
+        ok, detail, _ = await d.handoff_action(
+            "lead-main", action, {"card_id": "other", "text": "x"})
+        assert not ok and detail == hv.ROUTE_ONLY_REFUSAL
+    assert not d._carries_chief_handoff("lead-main")
+    card, _ = await d.chief_done_card("lead-main", "c1", "done")
+    assert card is None
+
+
+@pytest.mark.asyncio
+async def test_a_route_to_the_coordinator_keeps_its_rights(daemon, monkeypatch):
+    d, _store = daemon
+    _routed_lead(d, monkeypatch)
+    monkeypatch.setattr(d, "_coordinates_card", lambda sid, cid: True)
+    assert d._handoff_scope("lead-main") == "all"
+    assert d._carries_chief_handoff("lead-main")
+    d._chief_state()["delegations"]["lead-main"].pop("route")
+    monkeypatch.setattr(d, "_coordinates_card", lambda sid, cid: False)
+    assert d._handoff_scope("lead-main") == "all"
+    d._chief_state()["delegations"].pop("lead-main")
+    assert d._handoff_scope("lead-main") == ""
+
+
+@pytest.mark.asyncio
+async def test_a_leads_attach_of_a_big_plan_carries_the_split_orders(
+        daemon, monkeypatch, tmp_path):
+    d, _store = daemon
+    root = tmp_path / "sized"
+    root.mkdir()
+    plan = root / "p.md"
+    plan.write_text("## How I'll build it\n\n"
+                    + "".join(f"{n}. Thing.\n" for n in range(1, 10)))
+    card = {"id": "c1", "root": str(root), "plan_path": str(plan.resolve())}
+    monkeypatch.setattr(d, "_board_call",
+                        AsyncMock(return_value=(card, "attached")))
+    monkeypatch.setattr(d, "_seed_from_plan", AsyncMock(return_value=card))
+    monkeypatch.setattr(d, "_publish_board", AsyncMock())
+    monkeypatch.setattr(d, "_log_card_event", MagicMock())
+    ok, detail = await d._handoff_attach(
+        card, {"path": str(plan)}, report=False, still=lambda: "")
+    assert ok and detail.startswith("plan attached. This plan is too big")

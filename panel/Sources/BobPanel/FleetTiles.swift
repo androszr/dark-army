@@ -259,8 +259,12 @@ enum FleetTiles {
     private static func state(_ row: Row) -> (AgentStateMark?, String) {
         let category: Category = row.category == .finished && row.agent.alive == true
             ? .sleeping : row.category
+        let with = category == .sleeping
+            ? ProcessRow.withWords(row.agent.withWho) : ""
         return (AgentStateMark(bucket: category.rawValue),
-                ProcessRow.stateWord(category: category, finishWord: row.agent.finishWord))
+                with.isEmpty
+                    ? ProcessRow.stateWord(category: category, finishWord: row.agent.finishWord)
+                    : with)
     }
 
     /// The fields every tile with a row shares.

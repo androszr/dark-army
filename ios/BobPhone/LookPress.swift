@@ -65,15 +65,72 @@ struct LookUndoBar: View {
     private let words: String
     private let since: Date
     private let undo: () -> Void
+    private let face: String?
+    private let wide: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(words: String, since: Date, undo: @escaping () -> Void) {
+    /// `wide` is the held card's shape: the face, the words, a draining line
+    /// and Undo across the card.
+    init(words: String, since: Date, face: String? = nil, wide: Bool = false,
+         undo: @escaping () -> Void) {
         self.words = words
         self.since = since
+        self.face = face
+        self.wide = wide
         self.undo = undo
     }
 
     var body: some View {
+        if wide { card } else { row }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: Look.Size.gap) {
+            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 10) {
+                if let face { LookFace(slug: face, state: .quiet) }
+                TimelineView(.periodic(from: since, by: 1)) { context in
+                    let left = LookRules.undoLeft(since: since, now: context.date,
+                                                  seconds: PhoneUndo.seconds)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(words)
+                            .lookFont(.strong)
+                            .foregroundStyle(Look.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(left == 1 ? "Sending in 1 second" : "Sending in \(left) seconds")
+                            .lookFont(.detail)
+                            .monospacedDigit()
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            TimelineView(.periodic(from: since, by: 0.25)) { context in
+                let gone = min(1, max(0, context.date.timeIntervalSince(since) / PhoneUndo.seconds))
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Look.raised)
+                        Capsule().fill(Look.accent)
+                            .frame(width: geo.size.width * (1 - gone))
+                    }
+                }
+                .frame(height: 6)
+            }
+            .accessibilityHidden(true)
+            DecryptButton(action: undo) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .accessibilityHidden(true)
+                    Text("Undo")
+                }
+            }
+            .buttonStyle(.look(.plain, wide: true))
+            .accessibilityHint("Takes the press back before it is sent")
+        }
+    }
+
+    private var row: some View {
         AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: Look.Size.gap) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(words)

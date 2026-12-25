@@ -125,8 +125,8 @@ AT_MOST = ("Theme.swift", "FleetView.swift", "BrandBar.swift")
 
 #: Sheet subjects still appear in full in their content, with no bar title.
 SHEET_HEADERS = (
-    ("CardDetailView.swift", 'Text(card.title.isEmpty ? "untitled" : card.title)'),
-    ("WorkRecordView.swift", "Text(file.path)"),
+    ("CardStateViews.swift", 'Text(title.isEmpty ? "untitled" : title)'),
+    ("WorkRecordView.swift", "Text(current.path)"),
     ("AgentDetailView.swift", "Text(nickname)"),
     ("CatchUpView.swift", "Text(item.title)"),
 )
@@ -219,9 +219,9 @@ def test_the_sweep_would_notice_a_new_cap():
     """Doctored-source self-check: without it a broken regex passes by
     matching nothing at all."""
     doctored = _read(PHONE / "BoardView.swift").replace(
-        "                .foregroundStyle(Theme.phosphorBright)\n",
-        "                .foregroundStyle(Theme.phosphorBright)\n"
-        "                .lineLimit(3)\n", 1)
+        "                    .foregroundStyle(Look.muted)\n",
+        "                    .foregroundStyle(Look.muted)\n"
+        "                    .lineLimit(3)\n", 1)
     caps = _caps(doctored)
     assert ".lineLimit(3)" in caps
     assert ("BoardView.swift", ".lineLimit(3)") not in ALLOWED

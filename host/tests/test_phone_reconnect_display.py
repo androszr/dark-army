@@ -62,20 +62,23 @@ STOP_SIG = "func stop() {"
 
 
 def test_the_poll_cadence_is_unchanged():
+    """Live, 4 s at home and 8 s away, from `RetryPause`; only the pause
+    after a failed attempt is shorter."""
     text = _read(CLIENT)
-    assert text.count("8_000_000_000") == 1
-    # The pause itself, plus `start()`'s weak-self fallback.
-    assert text.count("4_000_000_000") == 2
     body = _body(text, NOTE_SIG)
-    assert "8_000_000_000" in body
-    assert re.search(r"\(via == \.relay\)\s*\n?\s*\?\s*8_000_000_000\s*:\s*"
-                     r"4_000_000_000", body), body
+    assert "RetryPause.pause(" in body
+    assert "live: status == .live, away: via == .relay" in body
+    rules = _read(CLIENT.with_name("AwayRules.swift"))
+    assert "let ordinary: TimeInterval = away ? 8 : 4" in rules
+    assert "if live { return ordinary }" in rules
+    # `start()`'s weak-self fallback is the only raw figure left here.
+    assert text.count("8_000_000_000") == 0
+    assert text.count("4_000_000_000") == 1
 
 
 def test_the_loop_sleeps_what_noteAttempt_returned():
     body = _body(_read(CLIENT), START_SIG)
-    assert body.count("Task.sleep(nanoseconds:") == 1
-    assert "Task.sleep(nanoseconds: pause)" in body
+    assert body.count("world.sleep(Double(pause) / 1_000_000_000)") == 1
     assert re.search(r"let pause = await self\?\.noteAttempt\(\)", body), body
 
 
@@ -244,7 +247,7 @@ def test_the_phase_is_written_in_one_place():
     # The declaration and `notePhase`'s one guarded write. Every rung goes
     # through `notePhase`, `stop()`'s reset too; nothing else assigns it.
     assert text.count("phase = ") == 2
-    assert 'if clock.phase != text { clock.phase = text }' in text
+    assert 'if clock.phase != shown { clock.phase = shown }' in text
     for path in (BRAND, APP, BACKGROUND, RELAY):
         assert "notePhase(" not in _read(path), path.name
 
@@ -267,7 +270,7 @@ def test_the_phase_is_stamped_at_every_rung():
     assert "channel?.onSent = {" in start
     sent = start[start.index("channel?.onSent = {"):]
     sent = sent[:sent.index("\n        }") + 1]
-    assert "notePhase(Phase.relayWaiting)" in sent
+    assert "notePhase(Phase.relayWaiting(rested:" in sent
     poll = _body(text, POLL_SIG)
     assert 'notePhase("")' in poll
     assert poll.index("await work.value") < poll.index('notePhase("")')
@@ -280,11 +283,11 @@ def test_the_relay_says_when_the_mailbox_took_the_request():
     relay = _read(RELAY)
     assert "var onSent: (() -> Void)?" in relay
     assert relay.count("onSent?()") == 1
-    send = _body(relay, "private func send(kind: String,")
-    assert "onSent?()" in send
-    assert send.index("guard code == 200") < send.index("onSent?()")
-    assert send.index("onSent?()") < send.index(
-        "let deadline = Date().addingTimeInterval(timeout)")
+    line = _read(RELAY.with_name("MailboxLine.swift"))
+    post = _body(line, "private func post(")
+    # Only for the check-in's own frame, and only once the mailbox took it.
+    assert "if question.turn == .checkIn { channel.tookFrame() }" in post
+    assert post.index("guard code == 200") < post.index("channel.tookFrame()")
     # The background path words nothing and therefore hooks nothing.
     assert "onSent" not in _read(BACKGROUND)
     background = _body(_read(CLIENT), "func backgroundRefresh(")

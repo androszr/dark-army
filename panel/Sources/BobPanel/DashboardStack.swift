@@ -192,8 +192,23 @@ struct DashNeedsRow: View {
     let item: InboxItem
     let face: (String, Cast.State)?
     let onOpen: (InboxItem) -> Void
+    var dismiss: NeedsDismissControls? = nil
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let dismiss, item.wire.dismissable {
+                row.accessibilityAction(named: "Dismiss") { dismiss.dismiss(item) }
+            } else {
+                row
+            }
+            if let refusal = dismiss?.refusal(for: item) {
+                Text(refusal).font(Theme.mono(9)).foregroundStyle(Theme.attention)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 8) {
             DashFace(face: face)
             Text(item.title).font(Theme.mono(11)).foregroundStyle(Theme.phosphorBright)
@@ -203,6 +218,9 @@ struct DashNeedsRow: View {
                 symbol: DashboardDense.needsIcon(for: item.wire),
                 spoken: dashSpoken(DashboardDense.needsWord(for: item.wire), item.title),
                 needsPerson: true) { onOpen(item) }
+            if let dismiss, item.wire.dismissable {
+                NeedsDismissButton(title: item.title, ink: AnyShapeStyle(Theme.dim)) { dismiss.dismiss(item) }
+            }
         }
     }
 }
@@ -348,6 +366,8 @@ struct DashboardStack: View {
     var limits: AnyView? = nil
     /// "all projects" after the limits' title while the page is narrowed.
     var limitsTag: String? = nil
+    /// Dismiss and Dismiss all, as closures; nil draws neither.
+    var dismiss: NeedsDismissControls? = nil
 
     static let needsCap = 4
     static let underWayCap = 3
@@ -364,9 +384,15 @@ struct DashboardStack: View {
         VStack(spacing: 8) {
             section("needs you", count: needs.count, empty: "nothing waiting") {
                 ForEach(needs.prefix(waiting.rows)) { item in
-                    DashNeedsRow(item: item, face: face(item.sessionId), onOpen: onOpenItem)
+                    DashNeedsRow(item: item, face: face(item.sessionId), onOpen: onOpenItem,
+                                 dismiss: dismiss)
                 }
             } trailing: {
+                if let dismiss, !Inbox.dismissable(needs).isEmpty {
+                    NeedsDismissAllButton(items: needs, controls: dismiss,
+                                          ink: AnyShapeStyle(Theme.dim),
+                                          armedInk: AnyShapeStyle(Theme.attention))
+                }
                 DashShowAll(total: needs.count, cap: Self.needsCap, expanded: $needsExpanded)
             }
             section("under way", count: underWay.count, empty: "nothing in progress") {
@@ -394,6 +420,8 @@ struct DashboardStack: View {
                 }
             }
         }
+        .onChange(of: needs.map { [$0.id, $0.fp] }) { _, _ in dismiss?.listChanged(needs) }
+        .onDisappear { dismiss?.close() }
     }
 
     private func section<Rows: View>(_ title: String, count: Int, empty: String,

@@ -31,6 +31,7 @@ from dark_army_daemon import rebuild_state
 from dark_army_daemon import buzz_ledger
 from dark_army_daemon import chief_rebuild
 from dark_army_daemon.daemon import BobDaemon, DaemonObserver
+from dark_army_daemon.subprocess_env import clean_env
 from . import (
     channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
     launch_report, menu_format, notifier, pack_install,
@@ -854,6 +855,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # dev_build.py. It reaches the user through the panel's context now, not
         # through a menu row.
         self._repo_root = dev_build.find_repo_root()
+        # Read once, now: a rebuild replaces the bundle under this process.
+        dev_build.security_scan()
         self._pack_self_root = ""
         if self._repo_root is not None:
             try:
@@ -876,6 +879,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # daemon not yet connected there was nothing to read the choice back
             # from, so a picked timeout silently reverted to 5 minutes on relaunch.
             "session_timeout": int(prefs.get("session_timeout", 300)),
+            # Where the board is kept (offsite.py); the daemon reads the
+            # file itself, this keeps the value in the panel's context.
+            "board_source": str(prefs.get("board_source", "local")),
             # The ⋯ row is gone; still loaded so a stored false wins.
             "session_title": bool(prefs.get("session_title", True)),
             "notification_sound": bool(prefs.get("notification_sound", True)),
@@ -1195,6 +1201,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             lambda guard, dropped: self._daemon.analytics().track(
                 "preferences_guard_tripped",
                 {"guard": guard, "keys_dropped": dropped}))
+        # How many changed kit files a project keeps that have a newer
+        # version; called on the pack worker.
+        pack_install.set_kept_reporter(
+            lambda count: self._daemon.analytics().track(
+                "agent_pack_files_kept", {"count": count}))
         # Restore the persisted mute state — the daemon defaults to on.
         self._daemon.notification_sound_enabled = bool(
             self._settings["notification_sound"]
@@ -3655,7 +3666,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "open",
             "x-apple.systempreferences:com.apple.preference.security"
             "?Privacy_Accessibility",
-        ])
+        ], env=clean_env())
 
     def _set_banners(self, enabled: bool) -> None:
         """Turn the macOS banners on or off.
@@ -3793,7 +3804,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
         bundle_id = notifier.bundle_identity()
         url = f"{pane}?id={bundle_id}" if bundle_id else pane
-        subprocess.Popen(["open", url])
+        subprocess.Popen(["open", url], env=clean_env())
 
 
     def _on_install_hooks(self) -> None:
@@ -5666,7 +5677,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if not path.exists():
             rumps.alert("No log yet", str(path))
             return
-        subprocess.Popen(["open", str(path)])
+        subprocess.Popen(["open", str(path)], env=clean_env())
 
     def _on_restart(self, _):
         """Mark the app as going down, then do the teardown off the main thread.

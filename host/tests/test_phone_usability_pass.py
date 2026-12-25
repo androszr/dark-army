@@ -27,8 +27,7 @@ def test_no_declared_minimum_under_44_on_a_control():
     for name, needle in (("FleetView.swift", ".frame(minHeight: 44)"),
                          ("AgentDetailView.swift", ".frame(minHeight: 44)"),
                          ("TerminalsView.swift", ".frame(minHeight: 44)"),
-                         ("PlansView.swift", "minHeight: 44, alignment: .leading"),
-                         ("ScoutReportsView.swift", "minHeight: 44, alignment: .leading"),
+                         ("PlansView.swift", "minHeight: Look.Size.row, alignment: .leading"),
                          ("ProjectChoice.swift", "minWidth: 44, minHeight: 44")):
         assert needle in _code(_read(name)), name
     board = _code(_read("BoardView.swift"))
@@ -58,11 +57,12 @@ def test_haptics_come_from_the_central_places():
     client = _read("Client.swift")
     assert "NeedsYouHaptic.rises(previous: liveNeedsYouCount" in client
     assert "Haptics.warning()" in client
-    # One SwiftUI haptic on the Board, and only one (`test_phone_card_hold`).
+    # One SwiftUI haptic on the Board (the hold) and one on the page it opens.
     assert _read("BoardView.swift").count(".sensoryFeedback(") == 1
+    assert _read("BoardSelectView.swift").count(".sensoryFeedback(") == 1
     # No other screen draws a haptic of its own.
     for path in PHONE.glob("*.swift"):
-        if path.name in ("Haptics.swift", "BoardView.swift"):
+        if path.name in ("Haptics.swift", "BoardView.swift", "BoardSelectView.swift"):
             continue
         assert "UIImpactFeedbackGenerator" not in path.read_text(), path.name
         assert "UINotificationFeedbackGenerator" not in path.read_text(), path.name
@@ -74,13 +74,15 @@ def test_every_read_screen_pulls_and_every_failure_sentence_retries():
                  "RebuildView", "FlagsView", "CardDetailView", "AgentDetailView", "ProjectScreen",
                  "DashboardView"):
         assert ".refreshable {" in _read(name + ".swift"), name
-    for name in ("PlansView", "ScoutReportsView", "KnowledgeView",
-                 "ManualChecksView", "ProjectScreen"):
-        assert "RetryButton" in _read(name + ".swift"), name
+    assert "RetryButton" in _read("ManualChecksView.swift")
+    # The redesigned pages draw their failure through the one `FetchedPage`.
+    for name in ("PlansView", "ScoutReportsView", "KnowledgeView"):
+        assert "FetchedPage(" in _read(name + ".swift"), name
+    assert "Try again" in _read("FetchedPage.swift")
     # The project screen's pull reloads the whole screen, not the worktrees alone.
     project = _read("ProjectScreen.swift")
     pull = project.split(".refreshable {")[1].split("}")[0]
-    assert "client.refreshNow()" in pull and "loadWorktrees()" in pull
+    assert "client.refreshNow()" in pull and "await load()" in pull
 
 
 def test_row_actions_reuse_needs_yous_verbs_and_stay_two_press():
@@ -95,14 +97,15 @@ def test_row_actions_reuse_needs_yous_verbs_and_stay_two_press():
     assert fleet.count(".agentRowActions(") == 2
     needs = _read("NeedsYouView.swift")
     assert ".contextMenu {" in needs
-    assert "closing = item" in needs.split(".contextMenu {")[1]
+    # A menu item only asks; the sheet's button is the send.
+    assert "choose(verb, on: item)" in needs.split(".contextMenu {")[1]
+    assert ".lookAsk($ask)" in needs
     assert ".contextMenu" not in _read("BoardView.swift")
     assert "TerminalRowMenu" in _read("TerminalsView.swift")
 
 
-def test_search_is_on_the_three_lists_and_says_when_nothing_matches():
+def test_search_is_on_the_two_lists_and_says_when_nothing_matches():
     for name, token in (("FleetView.swift", "Search the fleet"),
-                        ("NeedsYouView.swift", "Search Needs you"),
                         ("TerminalsView.swift", "Search the terminals")):
         text = _read(name)
         assert "ListSearchLine(" in text and token in text, name
@@ -121,19 +124,8 @@ def test_the_type_floor_is_a_floor_on_the_base_size_and_no_ceiling():
 
 def test_a_failed_forced_card_read_keeps_the_full_read():
     card = _read("CardDetailView.swift")
-    body = card.split("private func loadFull(")[1].split("// MARK: - Correcting")[0]
+    body = card.split("func loadFull(")[1].split("func sendMessage()")[0]
     assert "if answer != nil || !force { cardFull = answer }" in body
-
-
-def test_needs_you_search_never_widens_dismiss_all_and_clears_on_leaving():
-    needs = _read("NeedsYouView.swift")
-    row = needs.split("private var dismissAllRow")[1].split("private func dismissAll")[0]
-    assert "!ListSearch.isSearching(query)" in row
-    assert "more hidden by the search" in needs
-    assert ".onDisappear { query = \"\" }" in needs
-    # One tap for the whole Dismiss all, not one per row.
-    batch = needs.split("private func dismissAll")[1].split("private func ")[0]
-    assert batch.count("Haptics.success()") == 1
 
 
 def test_receipt_taps_only_on_a_real_first_press():

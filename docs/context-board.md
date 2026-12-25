@@ -16,6 +16,8 @@ phone's board — and always on the conservative fallback
 
 **The board's two write paths**, both from a person:
 
+- **Size:** a Backlog card whose plan is over the limit says so and is split
+  into ordered stages by the session that wrote it: `docs/card-size.md`.
 - **Refine** (a Prep card) → `refine_card` → `dispatch.spawn_local` or
   `dispatch.spawn_terminal_app`, chosen by `_launcher_for` alone (no per-press HERE) (the card's named assistant, `/buildidea <idea>`). The card *stays in Prep* under `refine_state` /
   `refine_session_id`, never `session_id` / `link_state`, until that session's
@@ -332,10 +334,12 @@ Long form: `docs/channel-tools.md`.
 **How many agents may work at once in one project is a number you set, per
 project.** The machine-wide `board_parallel` (default **1**) is the default;
 `board_parallel_by_root` — `{canonical root: int}` — is the override map, set
-from the pipeline heading's picker. Both are clamped to 1..4 by
+from the pipeline heading's picker. Both are clamped to 1..8 by
 `BobDaemon._clamp_parallel`, called by `set_board_parallel`,
 `set_board_parallel_override` (0 / `None` / non-int **removes** the entry) and
 the startup bulk feed `set_board_parallel_overrides`.
+Places five and up wait on the Mac's load and the usage limits
+(`docs/speed-up.md`, *The same hold on a lasting limit above four*).
 **`_parallel_limit_for(root)` is the one resolution seam** — override, else the
 machine dial, floored at 1 — and nothing outside the setters, `__init__` and
 the snapshot's scalar reads `board_parallel_limit`. The overrides dict is
@@ -364,8 +368,8 @@ person's Resume (`_auto_start_hold`, asked by every automatic start):
 **One press gets a whole project moving.** `board_start_project` →
 `BobDaemon.start_project(root)` takes `_dispatch_lock` once and calls
 `_dispatch_card_locked` on that project's Backlog cards — matched by **root**,
-in the board's own order, at most `START_PROJECT_MAX_CARDS` (24: the full
-queue plus four places). It is N
+in the board's own order, at most `START_PROJECT_MAX_CARDS` (28: the full
+queue plus eight places). It is N
 presses and **not a new capability**: every gate, `dispatch.guard` included,
 runs per card, there is no `skip_plan_gate`, and `board_dispatch` off refuses
 it. It spawns **at most one process** — `PROJECT_BUSY_REFUSAL` is transient, so
@@ -410,6 +414,8 @@ The slot count (`slot_head` over `_parallel_limit_for`) is the only rule,
 and its cost stands: **at a limit above 1, two agents may edit one tree, the
 same file included.**
 
+**Routine questions go to a Lead first** (`docs/chief-agent.md`).
+
 **A card a Lead Agents tab follows carries `lead_label`**, absent otherwise:
 `docs/chief-agent.md`, *The Lead Agents tab coordinates the card it was
 handed*.
@@ -418,7 +424,8 @@ handed*.
 autostart)` composes the sentence; it rides the snapshot as `queue_reason`,
 per card, composed at decoration time so flipping `board_autostart` rewords
 every queued card on the next frame, and it is the string `_enqueue_card`
-refuses a press with. The panel shows it verbatim
+refuses a press with. The panel shows it verbatim on the first row of the
+Queue column, on a board tile and in the card window's QUEUED section
 (`BoardCard.queuedLine(autostart:)`), with two plain fallback lines for an
 older daemon. **The limit is published resolved, per card**: `parallel_limit`
 — `_parallel_limit_for` of its own root, written at decoration beside
@@ -491,7 +498,7 @@ would otherwise build `/buildidea implement <missing path>`. A person's press,
 `start_project` and `_auto_start_after_refine` all still ask. **The board is
 the one place a card is drawn on the Mac**: the rail's pipeline band and
 Backlog tab are gone;
-the phone's `PipelineView` stays. `work_active` is the queue gate's published
+the phone has a Queue stage. `work_active` is the queue gate's published
 per-card answer (`board_queue.holds`, released on `manual_steps`; `being_worked`, on In
 progress cards alone, is the separate reading that decides whether Done is
 the primary, `docs/panel-window-contract.md`);
@@ -625,7 +632,7 @@ real columns and to what the prompt builders send.
 
   | Field | Written by | Why not wider |
   |---|---|---|
-  | `title`, `summary`, `prompt`, `workflow`, `tool`, `root`, `column_name`, `priority`, `area`, `kind` | any surface (`_WRITABLE` ∩ `ApiServer._BOARD_FIELDS`) | things a person states |
+  | `title`, `summary`, `prompt`, `workflow`, `tool`, `root`, `column_name`, `priority`, `area`, `kind`, `change_request` | any surface (`_WRITABLE` ∩ `ApiServer._BOARD_FIELDS`) | things a person states |
   | `session_id`, `link_state`, `refine_session_id`, `refine_state` | the daemon, through `update` (`_WRITABLE` only; the refine pair is `REFINE_STATES`-validated) | Dark Army's own bookkeeping; a surface may clear a dead link via `board_reset`, never set one |
   | `plan_path` | `attach_plan` (set) · `reopen_card_decision` (clear only) | a surface that could set it could stamp a card "planned" and walk it past the plan gate with no plan behind it |
   | `report_path` | `attach_report` alone | a surface that could set it could show a scout as reported against a file nobody wrote |
@@ -634,7 +641,7 @@ real columns and to what the prompt builders send.
   | `closed_by`, `close_note` | `declare_done` alone | it could otherwise paint a hand-dragged card with a verifier's signature |
   | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
-  | `decision_question`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person |
+  | `decision_question`, `decision_mark`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, or a Lead under `docs/chief-agent.md`, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person |
   | `route_step` | `file_route` alone (a goal's route step: a place, or `replaced`) | a surface that could set it could number a card into a goal's route, or close a waiting step as replaced |
   | `no_work_note` | `flag_no_work` alone (a refinement, on its own Prep card); the store clears it on a Refine or a column write | a surface that could set it could put a card on Needs you with Delete as its primary, and make its delete skip the live-run refusal |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
@@ -1154,6 +1161,7 @@ real columns and to what the prompt builders send.
   *Review and merge*, whose review rubric (v37) the merge commit carries, and a landed `Cleanup: needed` files one Prep card unless one waits (*Review and merge*); several at once from the phone, one after another
   through the same engine, in *Several finished cards merge one after another*.
   Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
+  A reopened card's asked-for change rides the next Start: *Reopening with what to change*, same file.
 
   Deliberately **not** passed: `--no-session-persistence`,
   `--setting-sources ""`, `--strict-mcp-config`, and

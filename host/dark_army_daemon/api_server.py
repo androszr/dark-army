@@ -42,6 +42,7 @@ pid and read the clipboard while the desk key sits on it.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import base64
 import collections
@@ -62,7 +63,7 @@ from urllib.parse import unquote, parse_qs
 from . import cpu_watch
 from . import github_remote
 from . import (access_log, agent_report, attachments, bearings, board,
-               board_workflow, card_timeline, claude_usage, codex_spenders,
+               board_queue, board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, comm_complete, conversation, daemon_board,
                devices, enrollment, event_log, fleet_figures, grok_billing,
                goals, image_preview, insights,
@@ -767,6 +768,8 @@ class _Request:
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
 BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
+BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
+                              "— those words are a person's")
 
 
 class _PayloadOnly:
@@ -1847,6 +1850,19 @@ class ApiServer:
                 status, ctype, body = self._access_log_report_for(request.query)
                 await self._respond(writer, status, ctype, body)
                 return
+            if request.path == "/api/board-source" and request.method == "GET":
+                # Where the board is kept (offsite.py): this Mac's panel's
+                # business only. Desk token only; never the URL.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                report = {}
+                if hasattr(self._daemon, "board_source_status"):
+                    report = self._daemon.board_source_status()
+                await self._respond(writer, 200, "application/json",
+                                    json.dumps(report).encode())
+                return
             if request.path == "/api/scratch-space" and request.method == "GET":
                 # Token-gated although a read, as `/api/access-log`: how much
                 # room the agents' temporary folders take is this Mac's own
@@ -2079,9 +2095,22 @@ class ApiServer:
                 return
             # Free temporary-folder space is awaited because the amount freed
             # is the news the presser needs.
+            source = self._board_source_request(request)
+            if source is not None:
+                status, ctype, body = await self._board_source_action(source)
+                await self._respond(writer, status, ctype, body)
+                return
             scratch_action = self._scratch_request(request)
             if scratch_action is not None:
                 status, ctype, body = await self._scratch_action(scratch_action)
+                await self._respond(writer, status, ctype, body)
+                return
+            # Cancel and Send again on a waiting message are awaited: "it is
+            # being typed now" is news the presser needs.
+            waiting = self._waiting_message_request(request)
+            if waiting is not None:
+                status, ctype, body = await self._waiting_message_action(
+                    *waiting)
                 await self._respond(writer, status, ctype, body)
                 return
             # The pilot lessons' Save and Restore are awaited: a refusal in
@@ -3331,6 +3360,31 @@ class ApiServer:
         body = json.dumps({"ok": ok, "detail": detail or ""}).encode()
         return (200 if ok else 409), "application/json", body
 
+    #: Where the board is kept: the first-run checklist's and Settings'
+    #: Local/Remote choice (offsite.py). Desk token only; on neither
+    #: `LAN_ACTIONS` nor `REMOTE_ACTIONS`, so no phone and no agent.
+    BOARD_SOURCE_ACTIONS = ("board_source_set",)
+
+    def _board_source_request(self, request: _Request):
+        """``(source, database_url)`` for an authorised `board_source_set`
+        POST, else None."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") not in self.BOARD_SOURCE_ACTIONS:
+            return None
+        return (str(payload.get("source") or ""),
+                str(payload.get("database_url") or "")[:2048])
+
+    async def _board_source_action(self, choice):
+        if not hasattr(self._daemon, "set_board_source"):
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, words = await self._daemon.set_board_source(*choice)
+        body = {"ok": bool(ok), "detail": words or ""}
+        return (200 if ok else 409), "application/json", json.dumps(body).encode()
+
     #: The one temporary-folder verb: Settings' Free. Desk token only; on
     #: neither `LAN_ACTIONS` nor `REMOTE_ACTIONS`, so no phone and no agent.
     SCRATCH_ACTIONS = ("scratch_free",)
@@ -3360,6 +3414,47 @@ class ApiServer:
         body = {"ok": bool(ok), "detail": detail or ""}
         body.update(extra or {})
         return (200 if ok else 409), "application/json", json.dumps(body).encode()
+
+    #: Take back a waiting message, or send an undelivered one again
+    #: (`docs/steering-queue.md`). Desk token only; on none of `LAN_ACTIONS`,
+    #: `REMOTE_ACTIONS` or `SESSION_ACTIONS`, so no phone, bot or agent.
+    WAITING_MESSAGE_ACTIONS = ("waiting_message_cancel",
+                               "waiting_message_resend")
+    _MESSAGE_MARK = re.compile(r"[0-9a-f]{16}")
+
+    def _waiting_message_request(self, request: _Request):
+        """`(action, session_id, message_id)` if this is an authorised,
+        well-formed Cancel or Send again, else None. `_scratch_request`'s
+        shape: behind `_authorised` (desk token **and** Origin). Anything
+        else falls through to `_route`'s own answer."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.WAITING_MESSAGE_ACTIONS:
+            return None
+        session_id = payload.get("session_id")
+        message_id = payload.get("message_id")
+        if not (isinstance(session_id, str) and session_id
+                and isinstance(message_id, str)
+                and self._MESSAGE_MARK.fullmatch(message_id)):
+            return None
+        return str(action), session_id, message_id
+
+    async def _waiting_message_action(self, action: str, session_id: str,
+                                      message_id: str):
+        """200 or 409 with `ok` and the daemon's words."""
+        verb = getattr(self._daemon,
+                       "cancel_waiting_message"
+                       if action == "waiting_message_cancel"
+                       else "resend_waiting_message", None)
+        if action not in self.WAITING_MESSAGE_ACTIONS or verb is None:
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, detail = await verb(session_id, message_id)
+        return (200 if ok else 409), "application/json", json.dumps(
+            {"ok": bool(ok), "detail": detail or ""}).encode()
 
     async def _scratch_space_for(self, query):
         """`GET /api/scratch-space[?fresh=1]`: the readout, figures only."""
@@ -4283,6 +4378,12 @@ class ApiServer:
             relay_pass = relay.pass_for_device(device_id)
             if relay_pass:
                 envelope["relay_pass"] = relay_pass
+            # The socket relay's address, beside the pass and by the same
+            # rules: it is how a phone paired while Socket link was off
+            # learns where the live line is, with no re-pair.
+            socket_url = self._home_socket_url(device_id)
+            if socket_url:
+                envelope["relay_ws_url"] = socket_url
         body = self._home_answer(device_id, key, envelope, kind="reply")
         seal_seconds = time.monotonic() - seal_at
         self.note_link_timing("lan", device_id, kind, {
@@ -4630,12 +4731,33 @@ class ApiServer:
         }, kind="reply")
         return 200, "text/plain", body
 
+    def _away_switches(self) -> tuple:
+        """``(away access on, Socket link on as well)``; a daemon lacking
+        either attribute has it off."""
+        remote_on = bool(getattr(self._daemon, "remote_access_enabled", False))
+        return remote_on, remote_on and bool(
+            getattr(self._daemon, "relay_ws_enabled", False))
+
+    def _home_socket_url(self, device_id: str) -> str:
+        """The live line's address for a home `state` envelope, or ``""``.
+
+        Only with both switches on, for a phone that already has a relay
+        channel (the address alone grants nothing, and a phone paired while
+        away access was off gains none), never for the bot, and only an
+        address `relay.address_ok` would take.
+        """
+        _remote_on, socket_on = self._away_switches()
+        if not socket_on or devices.is_bot(device_id) \
+                or not relay.channel_key(device_id):
+            return ""
+        url = relay.get_ws_url()
+        return url if relay.address_ok(url, "wss") else ""
+
     def _mint_relay(self, device_id: str) -> tuple:
         """``(relay_key, relay_url, relay_ws_url)`` for a freshly paired
         device. The socket relay's address rides the pair reply beside the
-        mailbox's, never the QR and never a snapshot: a phone paired before
-        the address was set re-pairs at home to gain it, the relay
-        address's own rule.
+        mailbox's and never the QR: a phone paired before the address was
+        set collects it sealed on a home `state` reply.
 
         The away channel's shared secret, minted here because pairing *is*
         the at-home proof. It crosses the LAN once, inside the pair response
@@ -4652,12 +4774,11 @@ class ApiServer:
         documented upgrade path for a keyless record and it is the one
         used here; the panel says so on a device with no away key.
         """
-        remote_on = bool(getattr(self._daemon, "remote_access_enabled", False))
         # The socket address rides only while Socket link is on as well: a
         # phone paired while the trial lane is off carries no socket
-        # address, and gains one by pairing again once it is on.
-        socket_on = remote_on and bool(
-            getattr(self._daemon, "relay_ws_enabled", False))
+        # address, and collects one at a home check-in once it is on
+        # (`_home_socket_url`).
+        remote_on, socket_on = self._away_switches()
         relay_key = relay.create_channel(device_id) if remote_on else ""
         return (relay_key, (relay.get_url() if remote_on else ""),
                 (relay.get_ws_url() if socket_on else ""))
@@ -5510,6 +5631,10 @@ class ApiServer:
             elif (action in self.BOT_NEVER_INTO_CHIEF
                     and self._daemon.chief_input_target(payload)):
                 refused = BOT_CHIEF_REFUSAL
+            elif "change_request" in payload:
+                # The next run is told these are the person's words and that
+                # they outrank the plan. Refused, never dropped.
+                refused = BOT_CHANGE_REQUEST_REFUSAL
         if refused:
             # Judged by the verified sender, never a payload name, the way
             # `set_bot_access` refuses the bot itself: a Write grant lets the
@@ -5594,11 +5719,13 @@ class ApiServer:
             else:
                 root = str(payload.get("root") or "").strip()
                 limit = str(payload.get("limit") or "").strip()
-                # 0..4, as digits. The daemon clamps anyway, but a garbage
-                # value is a malformed request rather than a silent 1 — and
-                # 0 is the wire's "back to the shared default", exactly as
-                # the panel's own verb defines it.
-                if not root or limit not in ("0", "1", "2", "3", "4"):
+                # One of the published choices, as digits. The daemon clamps
+                # anyway, but a garbage value is a malformed request rather
+                # than a silent 1 — and 0 is the wire's "back to the shared
+                # default", exactly as the panel's own verb defines it.
+                allowed = ["0"] + [str(n) for n in
+                                   board_queue.PARALLEL_CHOICES]
+                if not root or limit not in allowed:
                     return 400, "application/json", json.dumps(
                         {"error": "unknown action", "action": action}
                     ).encode()
@@ -6444,7 +6571,8 @@ class ApiServer:
             # a digest (`docs/steering-queue.md`). The Mac door sets nothing.
             with steering.calling(steering.Caller(
                     source="phone",
-                    dedupe=steering.dedupe_digest(device_id, token))):
+                    dedupe=steering.dedupe_digest(device_id, token),
+                    bot=headless)):
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
                     device_id=device_id)
@@ -7723,7 +7851,13 @@ class ApiServer:
                      "beneficiary", "intended_benefit", "success_criterion", "outcome_check_on",
                      # The cards this one waits on, as one string of
                      # newline-joined ids (comment above).
-                     "blocked_by")
+                     "blocked_by",
+                     # What the person wants changed on a reopened card: a
+                     # thing a person states, carried by `board_reset`'s one
+                     # write. The next run is told these words outrank the
+                     # plan, so `_lan_run` refuses them to the paired bot
+                     # (`BOT_CHANGE_REQUEST_REFUSAL`).
+                     "change_request")
 
     #: Keys in a board payload that are the envelope rather than the card, and
     #: so do not count as "the caller named a field". `skip_plan_gate` is the
@@ -8267,7 +8401,8 @@ class ApiServer:
             return (200 if ok else 409), "application/json", body
         if action == "board_ask":
             text = str(payload.get("text") or "")
-            ok, detail = await self._daemon.ask_card(card_id, text)
+            with steering.from_door():
+                ok, detail = await self._daemon.ask_card(card_id, text)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_message":
@@ -8278,15 +8413,17 @@ class ApiServer:
             # permission prompt — is the daemon's, so this branch adds none
             # of its own and hands the text over unfiltered.
             text = str(payload.get("text") or "")
-            ok, detail = await self._daemon.message_card(card_id, text)
+            with steering.from_door():
+                ok, detail = await self._daemon.message_card(card_id, text)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_line_notes":
             # Notes left on a card's changed lines. `tip` and `notes` ride
             # through unfiltered: every bound (count, length, path shape, the
             # one-line size of a typed message) is `send_line_notes`'s own.
-            ok, detail = await self._daemon.send_line_notes(
-                card_id, payload.get("tip"), payload.get("notes"))
+            with steering.from_door():
+                ok, detail = await self._daemon.send_line_notes(
+                    card_id, payload.get("tip"), payload.get("notes"))
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_review":
@@ -8883,8 +9020,13 @@ class ApiServer:
         decided by the door, never by the payload: the sealed doors
         always say True, the loopback intercept always False. Raw bytes
         are the panel's native terminal; the phone stays line-oriented."""
-        ok, detail = await self._daemon.terminal_input(
-            session_id, text, from_phone=from_phone, raw=raw, data=data)
+        # A line is a person's own words; raw keys never take a lane entry
+        # that could be cancelled.
+        mark = (contextlib.nullcontext() if raw or data is not None
+                else steering.from_door())
+        with mark:
+            ok, detail = await self._daemon.terminal_input(
+                session_id, text, from_phone=from_phone, raw=raw, data=data)
         if ok or detail in self._LEFT_ON_THE_LINE:
             self._person_typed(session_id, data if data is not None
                                else text if raw else f"{text}\r")
@@ -9385,7 +9527,8 @@ class ApiServer:
         return (200 if ok else 409), "application/json", body
 
     async def _reply(self, session_id: str, text: str):
-        ok, detail = await self._daemon.reply_to_session(session_id, text)
+        with steering.from_door():
+            ok, detail = await self._daemon.reply_to_session(session_id, text)
         if ok or detail in self._LEFT_ON_THE_LINE:
             self._person_typed(session_id, f"{text}\r")
         body = json.dumps({"ok": ok, "detail": detail}).encode()

@@ -31,7 +31,7 @@ PHONE_WORK_REPORT = ROOT / "ios" / "BobPhone" / "WorkReport.swift"
 PANEL_CARD_SHEET = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 PHONE_COMPOSER = ROOT / "ios" / "BobPhone" / "ComposerView.swift"
 PANEL_BOARD = ROOT / "panel" / "Sources" / "BobPanel" / "BoardLanes.swift"
-PHONE_BOARD = ROOT / "ios" / "BobPhone" / "BoardView.swift"
+PHONE_BOARD = ROOT / "ios" / "BobPhone" / "BoardStage.swift"
 PANEL_DETAIL = ROOT / "panel" / "Sources" / "BobPanel" / "AgentDetailPane.swift"
 PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
 
@@ -126,18 +126,19 @@ def test_the_cast_is_the_same_cast():
 
 
 def test_the_column_captions_are_the_panel_s_own_words():
+    """The phone draws one stage at a time and, empty, one sentence with one
+    thing to do (the Board redesign's signed-off drawings): a recorded
+    exception to the Mac's five captions, each of which still has one."""
     board = _read(PANEL_BOARD)
     caption_block = board.split("var caption: String")[1].split("}")[0]
     captions = [text for _, text in _CAPTIONS.findall(caption_block)]
     assert len(captions) == 5, f"expected 5 captions, parsed {captions}"
 
     phone = _read(PHONE_BOARD)
-    # UI audit B6: the In progress caption names the Mac's press and drop,
-    # so the phone says what the row is instead — the one exception.
-    exceptions = {"Press Start, or drop a card here": "Being worked on now"}
-    for caption in captions:
-        expected = exceptions.get(caption, caption)
-        assert expected in phone, f"caption missing from the phone: {expected!r}"
+    for sentence in ("No ideas waiting", "Nothing planned yet",
+                     "Nothing is waiting", "Nobody is working",
+                     "Nothing finished yet"):
+        assert phone.count(f'title: "{sentence}"') == 1, sentence
 
 
 MARKDOWN_MARKER = "enum Markdown {"
@@ -352,6 +353,7 @@ def test_the_phone_draws_a_table_as_a_grid_and_a_card_prompt_as_markdown():
     # `fullPrompt` is the card's real instructions when the on-demand read has
     # landed and the frame's preview until then — the source moved, the
     # renderer did not.
-    assert "MarkdownText(source: fullPrompt, base: 12, mono: true)" in card
+    assert "document(fullPrompt)" in card
+    assert "MarkdownText(source: source, base: size, mono: false)" in _read(ROOT / "ios" / "BobPhone" / "CardPlanBody.swift")
     assert "Text(card.prompt)" not in card
     assert "Text(fullPrompt)" not in card

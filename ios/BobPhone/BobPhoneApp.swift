@@ -178,14 +178,27 @@ struct BobPhoneApp: App {
                         || PushRegistrar.shared.requestingConsent
                         || RemoteAuth.shared.prompting
                     if !lock.busy && !scannerUp && !consenting {
+                        // Held presses that go through `enqueue` or
+                        // `enqueueHeld` are written down on the unlock still
+                        // in force, then the lock and its reset follow.
+                        // Where nothing locks, nothing is flushed here.
+                        RemoteAuth.whileLeaving {
+                            VerdictHold.shared.flush()
+                            VerdictHold.answers.flush()
+                            ChatAnswerHold.shared.flush()
+                            LookPresses.shared.flush()
+                        }
                         lock.lock()
                     }
                 case .background:
-                    // A held Allow / Deny goes now: the hold's timer would
-                    // pause here and leave the agent blocked until next open.
-                    VerdictHold.shared.flush()
-                    ChatAnswerHold.shared.flush()
-                    LookPresses.shared.flush()
+                    // A held press goes now: the hold's timer would pause
+                    // here and leave the agent blocked until next open.
+                    RemoteAuth.whileLeaving {
+                        VerdictHold.shared.flush()
+                        VerdictHold.answers.flush()
+                        ChatAnswerHold.shared.flush()
+                        LookPresses.shared.flush()
+                    }
                     // Strictly before the lock below, which tears the whole
                     // hierarchy down and takes the composer's `@State` with
                     // it. This ordering is the fix; the debounce is comfort.
@@ -272,6 +285,11 @@ struct BobPhoneApp: App {
                     pairing.persistRelayPass(token: token, pass: pass)
                 }
                 client.storedRelayPass = { pairing.storedRelayPass() }
+                // The live line's address, collected the same way.
+                client.onSocketAddress = { token, address in
+                    pairing.persistSocketAddress(token: token, address: address)
+                }
+                client.storedSocketAddress = { pairing.storedSocketAddress() }
             }
             .onChange(of: lock.unlocked) { _, unlocked in
                 decryptFeedback.cancel()
@@ -388,8 +406,7 @@ extension PairingRecord {
         BackgroundGrace.PairingIdentity(
             token: token, host: host, hosts: hosts, port: port,
             deviceId: deviceId, relayKey: relayKey, relayURL: relayURL,
-            homeKey: homeKey, homeKeyCrossedInClear: homeKeyCrossedInClear,
-            relayWSURL: relayWSURL)
+            homeKey: homeKey, homeKeyCrossedInClear: homeKeyCrossedInClear)
     }
 }
 

@@ -147,10 +147,9 @@ def test_no_phone_file_draws_a_poll_echo_field():
 def test_the_check_in_cadence_is_untouched():
     text = _read(CLIENT)
     assert "stateRequestBody" not in _block(text, "func noteAttempt(")
-    # The two pause constants `noteAttempt` returns: 4s at home, 8s through
-    # the mailbox. This is a payload rule, never a timing one.
-    assert "8_000_000_000 : 4_000_000_000" in _block(
-        text, "func noteAttempt(")
+    # The pause is `RetryPause`'s: live, 4s at home and 8s through the
+    # mailbox. This is a payload rule, never a timing one.
+    assert "RetryPause.pause(" in _block(text, "func noteAttempt(")
 
 
 def test_a_quiet_poll_writes_only_what_moved():

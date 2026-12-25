@@ -226,25 +226,65 @@ def hold_reason(record: Optional[Mapping], *, load: Optional[Mapping],
     wind-down ends it) and the person's own usage limits hold."""
     if not live(record, now):
         return ""
-    load = load or {}
-    known = any(load.get(k) is not None for k in ("cpu_pct", "ram_pct"))
-    why = ""
-    if not known:
-        why = "Dark Army has no reading of the Mac's load yet"
-    elif fleet_load.over_ceiling(load, int(ceiling)):
-        why = f"the Mac is over its {int(ceiling)}% load limit"
-    elif pct is None:
-        why = "Dark Army has no five-hour usage reading yet"
-    elif budget_spent(share_for(record), pct, resets_at, now):
-        why = (f"the five-hour window is at {pct:.0f}% of the "
-               f"{share_for(record)}% budget")
-    elif usage_near:
-        why = "your usage limits are near"
+    spent = ""
+    if pct is not None and budget_spent(share_for(record), pct, resets_at,
+                                        now):
+        spent = (f"the five-hour window is at {pct:.0f}% of the "
+                 f"{share_for(record)}% budget")
+    why = _why_held(load, ceiling, usage_known=pct is not None,
+                    usage_near=usage_near, spent=spent)
     if not why:
         return ""
-    tail = ("Dark Army will start it when there is room" if autostart
+    return (f"{_QUEUED}the speed-up adds no more agents while {why}; "
+            f"{_tail(autostart)}")
+
+
+def lasting_hold_reason(places: int, *, load: Optional[Mapping], ceiling: int,
+                        usage_known: bool, usage_near: bool,
+                        autostart: bool = True) -> str:
+    """`""` when a place past `places` of a lasting limit may start, else the
+    sentence a waiting card wears: `hold_reason`'s tests without a budget."""
+    why = _why_held(load, ceiling, usage_known=usage_known,
+                    usage_near=usage_near)
+    if not why:
+        return ""
+    return (f"{_QUEUED}past {int(places)} agents at once Dark Army adds no "
+            f"more while {why}; {_tail(autostart)}")
+
+
+def batch_hold_sentence(held: str) -> str:
+    """A queued card's hold sentence reworded for a batch, which is never
+    queued and nothing starts later: the same reason, without that opening
+    and ending."""
+    reason = held.removeprefix(_QUEUED).rsplit("; ", 1)[0]
+    return f"{reason} — try again when there is room"
+
+
+#: How every queued card's hold sentence opens.
+_QUEUED = "Queued — "
+
+
+def _why_held(load: Optional[Mapping], ceiling: int, *, usage_known: bool,
+              usage_near: bool, spent: str = "") -> str:
+    """The first test that holds, in order: load unknown, load over, usage
+    unknown, budget spent, usage near."""
+    load = load or {}
+    if not any(load.get(k) is not None for k in ("cpu_pct", "ram_pct")):
+        return "Dark Army has no reading of the Mac's load yet"
+    if fleet_load.over_ceiling(load, int(ceiling)):
+        return f"the Mac is over its {int(ceiling)}% load limit"
+    if not usage_known:
+        return "Dark Army has no five-hour usage reading yet"
+    if spent:
+        return spent
+    if usage_near:
+        return "your usage limits are near"
+    return ""
+
+
+def _tail(autostart: bool) -> str:
+    return ("Dark Army will start it when there is room" if autostart
             else "press Start when there is room")
-    return f"Queued — the speed-up adds no more agents while {why}; {tail}"
 
 
 def end_reason(record: Optional[Mapping], now: float, *,

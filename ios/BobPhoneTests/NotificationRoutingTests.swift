@@ -139,7 +139,7 @@ final class NotificationRoutingTests: XCTestCase {
             ("fleet", .init(tab: "fleet")),
             ("needs", .init(tab: "dashboard")),
             ("usage", .init(tab: "dashboard")),
-            ("scouting", .init(menu: true, section: "scouting")),
+            ("scouting", .init(menu: true, section: "plans")),
             ("comm", .init(menu: true, section: "comm")),
             ("board", .init(tab: "board")),
         ]

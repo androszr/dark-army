@@ -82,12 +82,18 @@ KINDS = (
     "card_decisions",
     # A person reopened one recorded decision — the card only.
     "card_decision_reopened",
+    # A finished card sent back out of Done — whether words came with it,
+    # never the words.
+    "card_reopened",
     "card_dispatch_failed",
     "card_plan_attached",
     "card_plan_approved",
     # A refinement found nothing to plan and left its reason on the card
     # (`flag_no_work`) — the card only, never the reason.
     "card_no_work",
+    # A too-big card split into stages, or a split refused
+    # (`docs/card-size.md`): a status, a count and a bool, never a path.
+    "card_split",
     "card_work_recorded",
     # A burst of refused knocks at the phone doors (`access_log.py`). The
     # access log holds the whole record; this is the diary's one line so
@@ -105,6 +111,9 @@ KINDS = (
     "card_cleanup_filed",
     "card_cleanup_skipped",
     "card_cleanup_failed",
+    # A review's words for the merge commit had private text or an issue
+    # reference replaced (`merges.public_text`): a count and a kind only.
+    "merge_body_scrubbed",
     # A step Dark Army was in the middle of when it was restarted and will
     # not repeat (`docs/action-journal.md`). Words only.
     "action_interrupted",
@@ -113,6 +122,9 @@ KINDS = (
     # Words are never in the entry.
     "steer_not_delivered",
     "steer_replayed",
+    # A person took a waiting message back, or sent an undelivered one again.
+    "steer_cancelled",
+    "steer_resent",
     # Autopilot's own trouble and acts (`autopilot_view.py`): a pilot swapped
     # for a fresh one, a Review & merge it pressed and was refused, one it
     # started. The goal's card or the goal card itself; words only.
@@ -461,6 +473,10 @@ def sentence(kind: str, **fields) -> str:
         return f"{title or 'a card'} is waiting on your decision"
     if kind == "card_decision_answered":
         return f"you answered the decision on {title or 'a card'}"
+    if kind == "card_reopened":
+        said = (" and said what should change"
+                if merged.get("with_words") else "")
+        return f"you reopened {title or 'a card'}{said}"
     if kind == "card_decision_reopened":
         return f"you reopened a decision on {title or 'a card'}"
     if kind == "card_decisions":
@@ -487,6 +503,12 @@ def sentence(kind: str, **fields) -> str:
         return f"{_who(merged, use_title=False)} attached a plan to {title or 'a card'}"
     if kind == "card_no_work":
         return f"{_who(merged, use_title=False)} found nothing to plan for {title or 'a card'}"
+    if kind == "card_split":
+        if str(merged.get("status") or "") == "split":
+            count = merged.get("count")
+            many = f"{count} stages" if isinstance(count, int) else "stages"
+            return f"{title or 'a card'} was split into {many}"
+        return f"A split of {title or 'a card'} was refused"
     if kind == "card_plan_approved":
         return f"somebody approved the plan on {title or 'a card'}"
     if kind == "card_work_recorded":
@@ -529,6 +551,9 @@ def sentence(kind: str, **fields) -> str:
     if kind == "card_cleanup_failed":
         return (f"Dark Army could not file the cleanup card after "
                 f"{title or 'a card'} was merged{_in(project)}")
+    if kind == "merge_body_scrubbed":
+        return (f"Dark Army cleaned private text out of the review of "
+                f"{title or 'a card'}{_in(project)}")
     if kind == "card_review_verdict":
         verdict = str(merged.get("verdict") or "").upper()
         word = {"SHIP": "ship it", "STOP": "stop"}.get(verdict, "no verdict")
@@ -560,6 +585,15 @@ def sentence(kind: str, **fields) -> str:
                 "Army restarted before typing it")
         why = str(merged.get("why") or "").strip()
         return f"{text} ({why})" if why else text
+    if kind in ("steer_cancelled", "steer_resent"):
+        from .steering import WORDS
+        what = WORDS.get(str(merged.get("kind") or ""), "a message")
+        source = "the phone" if str(merged.get("source") or "") == "phone" \
+            else "the Mac"
+        who = str(merged.get("nickname") or "").strip() or "a session"
+        did = ("was cancelled before it was typed"
+               if kind == "steer_cancelled" else "was sent again")
+        return f"{who}: {what} from {source} {did}"
     if kind in ("autopilot_pilot_swapped", "autopilot_merge_refused",
                 "autopilot_merge_started", "autopilot_card_superseded",
                 "autopilot_pilot_woken", "autopilot_route_filed"):

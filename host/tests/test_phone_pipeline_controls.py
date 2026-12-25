@@ -1,4 +1,5 @@
-"""Pins over the phone's pipeline screen and the routes behind it.
+"""Pins over the phone's Queue stage (the Board's menu and `PhoneQueueGroup`)
+and the routes behind it.
 
 `ios/` has no test target, so the phone half is a lint over Swift source —
 `test_phone_writes.py`'s pattern. The Python half asserts the two tuples, the
@@ -14,6 +15,7 @@ import pytest
 
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon.api_server import ApiServer
+from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -134,7 +136,9 @@ def test_set_board_autostart_hands_a_bool_over(wire, want):
     {"limit": "1"},                       # no root
     {"root": " ", "limit": "1"},          # blank root
     {"root": "/x"},                       # no limit
-    {"root": "/x", "limit": "5"},         # out of range
+    {"root": "/x", "limit": "5"},         # not a published choice
+    {"root": "/x", "limit": "7"},
+    {"root": "/x", "limit": "9"},
     {"root": "/x", "limit": "-1"},
     {"root": "/x", "limit": "two"},
 ])
@@ -145,7 +149,7 @@ def test_set_board_parallel_root_400s_on_a_malformed_payload(payload):
     assert daemon.asked == []
 
 
-@pytest.mark.parametrize("wire", ["0", "1", "2", "3", "4"])
+@pytest.mark.parametrize("wire", ["0", "1", "2", "3", "4", "6", "8"])
 def test_set_board_parallel_root_hands_a_root_and_an_int_over(wire):
     daemon = _StubDaemon()
     status, _, _ = _run(_server(daemon), "set_board_parallel_root",
@@ -172,8 +176,9 @@ def test_actions_swift_names_all_four_verbs():
         assert f'"{name}"' in actions, f"{name} missing from Actions.swift"
 
 
-def test_the_pipeline_screen_exists():
-    assert (PHONE / "PipelineView.swift").is_file()
+def test_the_queue_stage_exists_and_the_pipeline_page_is_gone():
+    assert (PHONE / "BoardQueueGroup.swift").is_file()
+    assert not (PHONE / "PipelineView.swift").exists()
 
 
 def test_the_board_decodes_each_new_key_with_the_stated_default():
@@ -182,6 +187,7 @@ def test_the_board_decodes_each_new_key_with_the_stated_default():
         'case autostartEnabled = "autostart_enabled"',
         'case parallelLimit = "parallel_limit"',
         'case parallelOverrides = "parallel_overrides"',
+        'case parallelChoices = "parallel_choices"',
         'case queueWritable = "queue_writable"',
         'case preferencesWritable = "preferences_writable"',
         # Absent must read as "the control is not there", never as one that
@@ -193,6 +199,16 @@ def test_the_board_decodes_each_new_key_with_the_stated_default():
         "autostartEnabled = c.value(.autostartEnabled, true)",
     ):
         assert line in models, line
+
+
+def test_both_clients_read_the_published_choices_with_one_fallback():
+    """The two pickers are not byte-pinned; this keeps them together."""
+    mac = _read(PHONE.parent.parent / "panel/Sources/BobPanel/BoardModels.swift")
+    phone = _read(PHONE / "Models.swift")
+    for text in (mac, phone):
+        assert "static let fallbackParallelChoices = [1, 2, 3, 4]" in text
+        assert 'case parallelChoices = "parallel_choices"' in text
+        assert "c.value(.parallelChoices, [])" in text
 
 
 def test_the_card_decodes_the_new_fields_and_uses_maybe_for_the_two_clocks():
@@ -219,26 +235,24 @@ def _code(text: str) -> str:
                      if not line.strip().startswith("//"))
 
 
-def test_the_pipeline_screen_derives_nothing_about_what_is_running():
+def test_the_queue_stage_derives_nothing_about_what_is_running():
     """It states the daemon's numbers. A second opinion drawn beside the
     first is the two-surfaces-disagree failure the fleet's single-source
     rule exists to prevent."""
-    view = _read(PHONE / "PipelineView.swift")
+    view = _read(PHONE / "BoardQueueGroup.swift")
     code = _code(view)
     for banned in ("linkState ==", "runActive", "workActive",
                    "run_active", "work_active"):
         assert banned not in code, banned
-    # The three rules are the model's copies of the panel's, called rather
-    # than re-implemented here.
     for call in ("board.running(in: project)", "board.queued(in: project)",
-                 "Board.resolvedLimit(", "Board.showsRunHeading("):
+                 "Board.resolvedLimit(", "BoardQueueLine.headline("):
         assert call in view, call
 
 
 def test_the_autostart_label_is_the_panels_string_byte_for_byte():
-    view = _read(PHONE / "PipelineView.swift")
+    view = _read(PHONE / "BoardStage.swift")
     panel = _read(PANEL / "SettingsMenuModel.swift")
-    assert view.count(AUTOSTART_LABEL) == 1
+    assert _code(view).count(f'"{AUTOSTART_LABEL}"') == 1
     # The panel's own row still says it, untouched. (Its file also names the
     # string once in a doc comment, which is why this counts the row rather
     # than the file.)
@@ -255,15 +269,18 @@ def test_the_card_screen_waits_on_cards_only_where_the_mac_says_so():
     assert 'case dependenciesSupported = "dependencies_supported"' in models
     assert "dependenciesSupported = c.value(.dependenciesSupported, false)" in models
     assert 'blockedBy = c.value(.blockedBy, "")' in models
-    card = _read(PHONE / "CardDetailView.swift")
-    assert card.count('"blocked_by":') == 1, "one writer on the card screen"
-    writer = card[card.index("private func setDependencies("):]
+    card = card_screen.source()
+    # The list's own remove, and the Edit page's save: both guarded.
+    assert card.count('"blocked_by":') == 1
+    assert 'fields["blocked_by"] = links.joined(separator: "\\n")' in card
+    assert 'fields["expected_revision"] = String(expecting ?? shownRevision)' in card
+    writer = card[card.index("func setDependencies("):]
     writer = writer[:writer.index("\n    }\n")]
     assert '"expected_revision": String(live.revision)' in writer
     assert "PhoneActions.boardUpdate" in writer
     assert card.count("board.dependenciesSupported") >= 2
-    board = _read(PHONE / "BoardView.swift")
-    assert "card.dependencyLine" in board and "card.dependentsLine" in board
+    # A waiting card's reason is the card's state, not a second line here.
+    assert "card.dependencyLine" in _read(PHONE / "CardStateRule.swift")
     for name in ("CardDetailView.swift", "Models.swift", "BoardView.swift",
                  "ComposerView.swift"):
         assert "Blocker" not in _read(PHONE / name), name
@@ -284,10 +301,11 @@ def test_the_client_declares_the_hold_and_clears_it_from_a_snapshot():
     assert client.count("prunePreferenceSettling()") == 3
 
 
-def test_the_pipeline_link_is_gated_on_what_the_mac_published():
+def test_the_queue_stage_is_gated_on_what_the_mac_published():
     board = _read(PHONE / "BoardView.swift")
-    assert "board.queueWritable || board.preferencesWritable" in board
-    assert "PipelineView(client: client)" in board
+    assert "BoardStage.shown(queue: board.queueColumnSupported)" in board
+    assert "board.preferencesWritable" in board
+    assert "board.queueWritable" in _read(PHONE / "BoardQueueGroup.swift")
 
 
 def test_no_fifth_tab_was_added():

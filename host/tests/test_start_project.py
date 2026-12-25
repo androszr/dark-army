@@ -253,7 +253,7 @@ async def test_a_card_already_queued_is_counted_and_not_restamped(
 
 def test_the_press_is_sized_to_a_full_queue_and_every_place():
     assert board.MAX_QUEUED_PER_PROJECT == 20
-    assert daemon_mod.BOARD_PARALLEL_MAX == 4
+    assert daemon_mod.BOARD_PARALLEL_MAX == 8
     assert BobDaemon.START_PROJECT_MAX_CARDS == (
         board.MAX_QUEUED_PER_PROJECT + daemon_mod.BOARD_PARALLEL_MAX)
     assert daemon_mod.START_PROJECT_MAX_LINES == board.MAX_QUEUED_PER_PROJECT
@@ -268,7 +268,7 @@ async def test_a_backlog_of_24_with_four_places_taken_queues_20_in_order(
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
-    d.board_parallel_limit = daemon_mod.BOARD_PARALLEL_MAX
+    d.board_parallel_limit = 4
     cards = _planned(store, project, 24)
     for i, card in enumerate(cards[:4]):
         got, detail = store.update(card["id"], {"column_name": "in_progress",
@@ -473,15 +473,17 @@ def test_the_phone_decodes_the_marker_false_by_default():
 def test_both_clients_name_the_press():
     assert f'"{VERB}"' in _read(PHONE / "Actions.swift")
     assert f'"{VERB}"' in _read(PANEL / "BoardClient.swift")
-    for view in (PHONE / "PipelineView.swift",
-                 PANEL / "BoardProjectControls.swift"):
-        assert "Start project" in _read(view), view  # sentence case, UI audit F6
+    # The phone's press is in Backlog's menu, behind one question.
+    assert "PhoneActions.boardStartProject" in _read(PHONE / "BoardView.swift")
+    assert '"Start all \\(count) planned in \\(name)' in _read(PHONE / "BoardStage.swift")
+    view = PANEL / "BoardProjectControls.swift"
+    assert "Start project" in _read(view), view  # sentence case, UI audit F6
 
 
 def test_neither_start_project_source_carries_a_second_plan_gate():
     """Which cards actually start is the daemon's judgment. A `plan_path`
     test in Swift is a second copy of it that will drift."""
-    for view in (PHONE / "PipelineView.swift",
+    for view in (PHONE / "BoardStage.swift",
                  PANEL / "BoardProjectControls.swift"):
         text = _read(view)
         assert "plan_path" not in text, view

@@ -42,7 +42,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// The Menu's three unnamed groups. Settings and Classic look close the
     /// third.
     static let groups: [[MenuSection]] = [
-        [.plans, .scouting, .files, .autopilot, .checks, .magpie],
+        [.plans, .scouting, .autopilot, .checks, .magpie],
         [.comm, .map, .terminals, .history],
         [.accounts, .maintenance, .flags, .rebuild],
     ]
@@ -52,9 +52,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         switch self {
         case .usage: return "Limits and what spends them"
         case .history: return "What got done, week by week"
-        case .scouting: return "Ideas and investigation reports"
+        case .scouting: return "Ideas from articles you shared"
         case .checks: return "Things only you can check"
-        case .plans: return "Every plan your agents wrote"
+        case .plans: return "Plans, reports and notes"
         case .rebuild: return "Build Dark Army again and reopen it"
         case .designSystem: return "Colours, type and controls"
         case .terminals: return "Open terminals on your Mac"
@@ -75,15 +75,15 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         switch self {
         case .usage: return "Usage"
         case .history: return "History"
-        case .scouting: return "Scouting"
+        case .scouting: return "Ideas to borrow"
         case .checks: return "Manual checks"
-        case .plans: return "Plans"
+        case .plans: return "Library"
         case .rebuild: return "Rebuild & restart"
         case .designSystem: return "Design system"
         case .terminals: return "Terminals"
         case .files: return "Files"
         case .flags: return "Flags"
-        case .autopilot: return "Autopilot"
+        case .autopilot: return "Goals"
         case .accounts: return "Accounts"
         case .maintenance: return "Maintenance"
         case .magpie: return "Magpie"
@@ -201,7 +201,9 @@ struct MenuView: View {
         section.lit(
             scoutReports: client.snapshot.board.scoutReportsSupported,
             manualChecks: client.snapshot.board.manualChecksSupported,
-            plans: client.snapshot.board.plansSupported,
+            plans: client.snapshot.board.plansSupported
+                || client.snapshot.board.scoutReportsSupported
+                || client.snapshot.board.knowledgeSupported,
             historyWeek: client.snapshot.board.historyWeekSupported,
             rebuild: RebuildRules.offered(
                 section: client.snapshot.rebuild,
@@ -317,15 +319,29 @@ struct MenuSectionScreen: View {
     @ObservedObject var client: PhoneClient
     let selected: Bool
 
+    /// A section whose page draws its own bar (the Library, Ideas to borrow,
+    /// Goals, Changes), its "not here yet" page included.
+    private var ownBar: Bool {
+        switch section {
+        case .plans, .scouting, .autopilot, .files: return true
+        default: return false
+        }
+    }
+
     var body: some View {
-        content
-            .background(Theme.bg)
-            .overlay(ScanlineOverlay())
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.visible, for: .navigationBar)
-            .toolbarBackground(Theme.bar, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .tint(Theme.phosphor)
+        if ownBar {
+            content
+                .tint(Look.accent)
+        } else {
+            content
+                .background(Theme.bg)
+                .overlay(ScanlineOverlay())
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.visible, for: .navigationBar)
+                .toolbarBackground(Theme.bar, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .tint(Theme.phosphor)
+        }
     }
 
     @ViewBuilder
@@ -349,25 +365,25 @@ struct MenuSectionScreen: View {
                     .navigationTitle("history")
             }
         case .scouting:
-            // The list only against a Mac that serves it; an older Mac keeps
-            // the page that says so rather than an empty list.
-            if client.snapshot.board.scoutReportsSupported {
-                // The ideas first where the Mac serves them, the reports
-                // alone otherwise (`ScoutingScreen`).
+            // The ideas where the Mac serves them, else the reports in the
+            // Library; an older Mac keeps the page that says so.
+            if client.snapshot.board.scoutingSupported {
                 ScoutingScreen(client: client)
+            } else if client.snapshot.board.scoutReportsSupported {
+                LibraryView(client: client, part: .reports)
             } else {
-                MenuNotYet(path: "~/scouting",
-                           sentence: "Scout reports open here once the Mac's Dark Army lists them.")
-                    .navigationTitle("scouting")
+                FetchedNotYet(title: "Ideas", page: "Ideas to borrow",
+                              client: client)
+                    .navigationTitle("ideas")
             }
         case .autopilot:
-            // The goals only against a Mac that serves them, Scouting's rule.
+            // The goals only against a Mac that serves them.
             if client.snapshot.board.autopilotSupported {
                 AutopilotView(client: client)
             } else {
-                MenuNotYet(path: "~/autopilot",
-                           sentence: "Autopilot opens here once the Mac's Dark Army lists its goals.")
-                    .navigationTitle("autopilot")
+                FetchedNotYet(title: "Goals", page: "Goals",
+                              client: client)
+                    .navigationTitle("goals")
             }
         case .checks:
             // The list only against a Mac that serves it, Scouting's rule.
@@ -380,13 +396,15 @@ struct MenuSectionScreen: View {
                     .navigationTitle("manual checks")
             }
         case .plans:
-            // The list only against a Mac that serves it, Scouting's rule.
-            if client.snapshot.board.plansSupported {
-                PlansView(client: client)
+            // The Library, against a Mac that serves any of its three parts.
+            if client.snapshot.board.plansSupported
+                || client.snapshot.board.scoutReportsSupported
+                || client.snapshot.board.knowledgeSupported {
+                LibraryView(client: client)
             } else {
-                MenuNotYet(path: "~/plans",
-                           sentence: "Plans open here once the Mac's Dark Army lists them.")
-                    .navigationTitle("plans")
+                FetchedNotYet(title: "Plans", page: "Library",
+                              client: client)
+                    .navigationTitle("library")
             }
         case .rebuild:
             // Only against a Mac that publishes the section; an older Mac
@@ -411,12 +429,11 @@ struct MenuSectionScreen: View {
                 .navigationTitle("comm")
         case .files:
             if client.snapshot.board.projectGitSupported {
-                ProjectGitView(client: client)
-                    .navigationTitle("files")
+                ProjectChangesEntry(client: client)
             } else {
-                MenuNotYet(path: "~/files",
-                           sentence: "Files open here once the Mac's Dark Army serves a project's git.")
-                    .navigationTitle("files")
+                FetchedNotYet(title: "Changes", page: "Changes",
+                              client: client)
+                    .navigationTitle("changes")
             }
         case .accounts:
             // The page only against a Mac that publishes the section with

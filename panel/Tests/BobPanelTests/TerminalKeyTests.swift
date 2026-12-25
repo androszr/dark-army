@@ -93,9 +93,9 @@ final class TerminalKeyTests: XCTestCase {
 
     // MARK: the ⌘ rows that are not line edits
 
-    func testClearIsTypedSoTheDaemonSEmulatorSeesIt() {
-        XCTAssertEqual(verdict(letterA, [.command], "k"), .type([0x0c]))
-        XCTAssertEqual(verdict(letterA, [.command], "K"), .type([0x0c]))
+    /// ⌘K is Find anything from a terminal too; `clear` is typed there.
+    func testCommandKOpensFindFromATerminal() {
+        XCTAssertEqual(verdict(40, [.command], "k"), .triage(.window(.find)))
     }
 
     func testCopyPasteAndSelectAllAreSwiftTermSOwnMethods() {
@@ -126,7 +126,6 @@ final class TerminalKeyTests: XCTestCase {
     /// The near misses stay what they were.
     func testTheDetailTabChordsNearMissesAreNotTriage() {
         let misses: [(UInt16, NSEvent.ModifierFlags, String)] = [
-            (18, [.command], "1"),                       // ⌘1, the project rail's
             (18, [.option], "1"),                        // ⌥1 composes
             (18, [.control, .option, .command], "1"),    // ⌃⌥⌘1
             (18, [.shift, .option, .command], "1"),      // ⇧⌥⌘1

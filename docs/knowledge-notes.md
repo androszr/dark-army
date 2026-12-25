@@ -197,7 +197,7 @@ as a person and does not confirm or un-stale. There is no delete verb.
 `knowledge_supported` / `knowledge_writable` ride `_pipeline_writable()`.
 Absent decodes false: Settings → Knowledge and the phone screen are drawn
 **absent**, never empty. Mac: Settings → Projects, one reused knowledge
-window. Phone: Profile → Knowledge, picker over enrolled roots, read-only.
+window. Phone: the Library's Notes and a project's page, read-only.
 
 `render_knowledge` prefixes `STALE` when `stale=='1'` and `UNCONFIRMED` when
 `last_confirmed` is missing/0. The `[key]` token stays. Cap semantics
@@ -243,10 +243,10 @@ The decision needs the filesystem, so it lives in `pack_install` and nowhere
 else — `pack_render.py` stays pure
 (`test_agent_pack_contract.test_renderer_is_pure`). `PACK_DESTINATIONS` is
 **not** widened: `.claude/skills/` and `.agents/skills/` already admit these
-paths. The mechanic is deliberately **not** extended to
-`agent_pack/template/.claude/skills/probe/SKILL.md`, which the pack still
-overwrites; that is a separate decision about files already installed in
-projects.
+paths. Seed-once is deliberately **not** extended to
+`agent_pack/template/.claude/skills/probe/SKILL.md`: it takes the pack's
+updates while untouched and is kept once the project edits it
+(`docs/agent-pack.md`, *A file the project changed is the project's*).
 
 ## This repo's own four copies
 

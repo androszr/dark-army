@@ -1990,22 +1990,36 @@ struct ChatPermissionCard: View {
                 if held != behavior { verdicts.undo(requestId: requestId) }
                 return
             }
-            verdicts.hold(requestId: requestId, behavior: behavior) {
-                inPlay = behavior
-                Task {
-                    let result = await client.enqueue(
-                        action: PhoneActions.permissionVerdict,
-                        fields: ["request_id": requestId, "behavior": behavior],
-                        scope: prompt.sessionId)
-                    if result.ok { note = "" } else { inPlay = nil; note = result.detail }
-                }
-            }
+            Task { await hold(behavior, requestId: requestId) }
         }) {
             Text(label).frame(maxWidth: .infinity)
         }
         .disabled(inPlay != nil || held == behavior)
         .frame(minHeight: 44)
         .accessibilityLabel(spoken)
+    }
+
+    /// Face ID at the press when away, then the ask read again, then the
+    /// hold: the order every other Allow takes.
+    private func hold(_ behavior: String, requestId: String) async {
+        guard await AskPress.shared.passes(client) else {
+            note = ReceiptLedger.faceNeededLine
+            return
+        }
+        guard verdicts.behavior(for: requestId) == nil,
+              client.snapshot.permissions.contains(where: { $0.requestId == requestId })
+        else { return }
+        note = ""
+        verdicts.hold(requestId: requestId, behavior: behavior) {
+            inPlay = behavior
+            Task {
+                let result = await client.enqueue(
+                    action: PhoneActions.permissionVerdict,
+                    fields: ["request_id": requestId, "behavior": behavior],
+                    scope: prompt.sessionId)
+                if result.ok { note = "" } else { inPlay = nil; note = result.detail }
+            }
+        }
     }
 }
 

@@ -1,22 +1,17 @@
 import Foundation
 
-/// The Board tab's sideways swipe on a Prep or Backlog card: which verb the
-/// first button wears, the words of the buttons,
-/// and the arithmetic of the slide. Every rule here is the card screen's own
-/// (`PhoneCardDetailView`), moved or read, never copied: `canStart` is the
-/// card screen's Start gate, read by both surfaces, and `primary` is the two
-/// arms of `CardSections.nextAction` this view can reach, pinned equal to it
-/// and to the Mac's `CardActionWeight.primary`
-/// (`host/tests/test_phone_card_swipe.py`).
+/// The Board tab's sideways swipe: the next step a card offers, and the
+/// arithmetic of a row that slides two ways. Every rule here is the card
+/// screen's own (`PhoneCardDetailView`), moved or read, never copied:
+/// `canStart` is the card screen's Start gate, read by both surfaces, and
+/// `primary` is the two arms of `CardSections.nextAction` this view can reach,
+/// pinned equal to it and to the Mac's `CardActionWeight.primary`
+/// (`host/tests/test_phone_card_swipe.py`). What each stage offers on each
+/// side is `BoardStageRule`; its verb words are `CardVerbWords`.
 ///
 /// Foundation only, so `swiftc` can run it from the host suite.
-/// Contract: `docs/phone-contract.md`, *A Prep or Backlog card is swiped on
-/// the Board tab*.
+/// Contract: `docs/phone-contract.md`, *The Board shows one stage at a time*.
 enum PhoneCardSwipe {
-    /// The rows whose cards swipe. In progress and Done answer from the card
-    /// screen alone.
-    static let rows = ["prep", "backlog"]
-
     /// The card screen's Start gate, moved verbatim so the screen and the
     /// swipe read one rule. `isBusy` is inlined: a Start or a Refine already
     /// dispatching or live.
@@ -49,12 +44,10 @@ enum PhoneCardSwipe {
         /// step, ahead of Review & merge.
         case fix
         /// A Done card whose branch is already merged, with neither verb
-        /// above left: Clear closes the card's terminal if one is still
-        /// open, then takes the card off the board (`board_delete`).
+        /// above left: the left side offers Clear.
         case finish
     }
 
-    static let fixLabel = "Fix"
     static let fixShort = "Fix"
     static let fixSpoken = "Fix the merge"
 
@@ -63,14 +56,8 @@ enum PhoneCardSwipe {
     static let reviewMergeLabel = "Review & merge"
     static let reviewMergeShort = "Review & merge"
     static let reviewMergeSpoken = "Review and merge"
-    static let reviewMergeRunningLabel = "Reviewing…"
 
-    static let finishLabel = "Clear"
-    static let finishShort = "Clear"
-    static let finishSpoken = "Close the terminal and clear this card from Done"
-    static let finishIcon = "xmark.bin"
-
-    /// Clear on a Done line: the branch is merged, so nothing is left to do
+    /// Clear on a Done card: the branch is merged, so nothing is left to do
     /// with the card but close its terminal and take it off the board.
     static func finishOffered(column: String, mergeState: String) -> Bool {
         column == "done" && mergeState == "merged"
@@ -97,30 +84,38 @@ enum PhoneCardSwipe {
         }
     }
 
+    /// Mark as done, the one write the card screen and the Board send:
+    /// where the run is over and still bound the terminal is closed first
+    /// (`close_terminal` with `by_person`), else it is the plain move.
+    static func doneWrite(card: BoardCard, closes: Bool)
+        -> (action: String, fields: [String: String]) {
+        if closes && card.linkState == "live" && !card.sessionId.isEmpty {
+            return (PhoneActions.closeTerminal,
+                    ["session_id": card.sessionId, "by_person": "1"])
+        }
+        return (PhoneActions.boardUpdate, ["card_id": card.id, "column_name": "done"])
+    }
+
     // MARK: - Words
 
-    /// The swipe's verb sends on the first press (4 Oct 2026): a person who
-    /// slid the card aside and pressed a verb has already said it twice.
-    /// Delete is the exception (UI audit B2, 6 Dec 2026): irreversible, so
-    /// its press arms and the inline `[Cancel] [Delete]` pair confirms.
-    /// Sentence case, the card screen's words (F6).
     static let startLabel = "Start"
-    static let deleteQuestion = "Delete card?"
-    static let cancelLabel = "Cancel"
-    static let refineLabel = "Refine"
-    static let deleteLabel = "Delete"
-    static let deleteSpoken = "Delete card"
-    static let deleteIcon = "trash"
+
+    /// The armed face of a verb: the same word as a question.
+    static func armedLabel(_ label: String) -> String { label + "?" }
 
     // MARK: - The slide
+
+    /// The side a row is open on: `next` is uncovered by a swipe to the
+    /// right and stands at the leading edge, `rest` by a swipe to the left.
+    enum Side: Equatable { case next, rest }
 
     /// How far a drag travels before it counts as a drag, so a tap never
     /// registers as one.
     static let minimumDrag: CGFloat = 20
     /// How far past rest a drag must travel to open or close the row.
     static let revealTravel: CGFloat = 56
-    /// The width of the buttons the card slides off.
-    static let actionsWidth: CGFloat = 148
+    /// The width of one button under a card.
+    static let buttonWidth: CGFloat = 92
     /// A flick this fast (points a second) opens or shuts the row whatever
     /// its travel, the way the system's own swipe rows answer a quick swipe.
     static let flickSpeed: CGFloat = 300
@@ -131,27 +126,28 @@ enum PhoneCardSwipe {
         abs(dx) > abs(dy)
     }
 
-    /// Where the card sits during a drag: its rest (open or shut) plus the
-    /// finger's travel, never past the buttons and never past shut.
-    static func offset(forTranslation translation: CGFloat, revealed: Bool) -> CGFloat {
-        let rest: CGFloat = revealed ? -actionsWidth : 0
-        return min(0, max(-actionsWidth, rest + translation))
+    /// Where the card sits during a drag: its rest place plus the finger's
+    /// travel, never past a side's buttons. A side with nothing in it has
+    /// width 0, so the card does not move that way.
+    static func offset(forTranslation translation: CGFloat, open: Side?,
+                       next: CGFloat, rest: CGFloat) -> CGFloat {
+        let at: CGFloat = open == .next ? next : open == .rest ? -rest : 0
+        return min(next, max(-rest, at + translation))
     }
 
-    /// Whether the row is open when the finger lifts: open past
-    /// `-revealTravel`, shut past `+revealTravel`, otherwise as it was.
-    static func revealAfter(translation: CGFloat, revealed: Bool) -> Bool {
-        if translation <= -revealTravel { return true }
-        if translation >= revealTravel { return false }
-        return revealed
-    }
-
-    /// `revealAfter(translation:revealed:)` with the finger's speed at the
-    /// lift: a leftward flick opens, a rightward one shuts, a slow drag
-    /// reads the travel alone.
-    static func revealAfter(translation: CGFloat, velocity: CGFloat, revealed: Bool) -> Bool {
-        if velocity <= -flickSpeed && translation < 0 { return true }
-        if velocity >= flickSpeed && translation > 0 { return false }
-        return revealAfter(translation: translation, revealed: revealed)
+    /// The side open when the finger lifts. It only opens or shuts: a full
+    /// swipe fires nothing, and one drag never jumps from one side to the
+    /// other.
+    static func openAfter(translation: CGFloat, velocity: CGFloat = 0,
+                          open: Side?) -> Side? {
+        let flickRight = velocity >= flickSpeed && translation > 0
+        let flickLeft = velocity <= -flickSpeed && translation < 0
+        let right = flickRight || (!flickLeft && translation >= revealTravel)
+        let left = flickLeft || (!flickRight && translation <= -revealTravel)
+        switch open {
+        case nil: return right ? .next : left ? .rest : nil
+        case .next: return left ? nil : .next
+        case .rest: return right ? nil : .rest
+        }
     }
 }

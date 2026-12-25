@@ -392,6 +392,18 @@ final class ReceiptLedger: ObservableObject {
     /// the order the presses were made.
     @Published private(set) var receipts: [Receipt] = []
 
+    /// Told each time a press newly stops with words on it, screen or none.
+    var onStopped: ((Receipt) -> Void)?
+
+    private func tellIfStopped(_ before: Receipt, _ after: Receipt) {
+        func stopped(_ one: Receipt) -> Bool {
+            (one.state == .stuck || one.state == .refused) && !one.lastError.isEmpty
+        }
+        if stopped(after) && (!stopped(before) || before.lastError != after.lastError) {
+            onStopped?(after)
+        }
+    }
+
     /// How long an accepted press has to show its effect before it is called
     /// stuck. Well over the 12 s the controls stop dimming at — that figure
     /// decides whether a *button* is busy, this one decides whether the
@@ -1056,8 +1068,10 @@ final class ReceiptLedger: ObservableObject {
 
     private func note(_ id: String, _ change: (inout Receipt) -> Void) {
         guard let index = receipts.firstIndex(where: { $0.id == id }) else { return }
+        let before = receipts[index]
         change(&receipts[index])
         persist()
+        tellIfStopped(before, receipts[index])
     }
 
     /// Bound the store, in-session as well as across a relaunch.
@@ -1121,6 +1135,8 @@ final class ReceiptLedger: ObservableObject {
                     receipts[index].lastError = Self.stuckLine
                 }
                 changed = true
+                // `receipts[index]` was `.accepted`, so this stop is new.
+                onStopped?(receipts[index])
             }
         }
         if changed {
@@ -1511,6 +1527,24 @@ final class ReceiptLedger: ObservableObject {
             }
         }
         return nil
+    }
+
+    /// *Approve and start* is two presses written down in one moment. Where
+    /// the approval did not go through, the Start that came with it is not
+    /// sent: with no approval on record the Mac starts a plan as it reads
+    /// now, which may not be the text the person approved. Nil for any other
+    /// Start, one pressed by itself after a refused approval included.
+    nonisolated static func approvalStop(for receipt: Receipt,
+                                         in receipts: [Receipt]) -> String? {
+        guard receipt.action == PhoneActions.boardDispatch,
+              let approval = receipts.last(where: {
+                  $0.action == PhoneActions.boardApprovePlan
+                      && $0.scope == receipt.scope
+                      && ($0.state == .stuck || $0.state == .refused)
+                      && abs(receipt.createdAt - $0.createdAt) < 1
+              }) else { return nil }
+        return "The plan was not approved, so nothing was started. "
+            + approval.lastError
     }
 
     /// Whether the same press — same scope **and** same action — is already

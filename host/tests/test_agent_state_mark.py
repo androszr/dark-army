@@ -26,7 +26,8 @@ PHONE = ROOT / "ios" / "BobPhone"
 MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane",
                 "FleetMapView", "AgentDetailPane", "BoardCardView", "BoardCardSheet",
                 "FleetTileView")
-PHONE_SURFACES = ("ProcessTable", "NeedsYouView", "AgentDetailView", "BoardView")
+# Needs you draws faces whose ring says the state since the redesign's step 3.
+PHONE_SURFACES = ("ProcessTable", "AgentDetailView")
 
 
 def _text(path: Path) -> str:
@@ -69,7 +70,8 @@ def test_the_rule_imports_foundation_and_never_swiftui():
 
 def test_the_terminal_tabs_forward_and_hold_no_literal_of_their_own():
     tabs = _text(MAC / "TerminalTabs.swift")
-    for literal in ('"!"', '"▸"', '"◦"', '"needs you"', '"working"', '"idle"'):
+    for literal in ('"!"', '"▸"', '"◦"', '"needs you"', '"working"', '"idle"',
+                    '"✗"', '"failed"', '"failure"'):
         assert literal not in tabs, literal
     assert "var glyph: String { mark.glyph }" in tabs
     assert "var word: String { mark.word }" in tabs
@@ -96,6 +98,16 @@ for bucket in buckets {
     }
 }
 out.append(["labelled", AgentStateMark.waiting.labelled("NEEDS YOU"), ""])
+for bucket in ["waiting", "running", "sleeping", "finished"] {
+    for reason in ["failure", "question", "turn", ""] {
+        let key = bucket + "/" + reason
+        if let mark = AgentStateMark(bucket: bucket, waitingReason: reason) {
+            out.append([key, mark.glyph, mark.word])
+        } else {
+            out.append([key, "nil", "nil"])
+        }
+    }
+}
 let data = try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
 FileHandle.standardOutput.write(data)
 '''
@@ -127,6 +139,19 @@ def test_the_rule_maps_the_three_live_buckets_and_nothing_else(table):
     assert rows["labelled"][0] == "! NEEDS YOU"
 
 
+def test_only_a_waiting_failure_wears_the_failed_mark(table):
+    rows = {row[0]: row[1:] for row in table}
+    assert rows["waiting/failure"] == ["✗", "failed"]
+    for reason in ("question", "turn", ""):
+        assert rows[f"waiting/{reason}"] == ["!", "needs you"], reason
+    assert rows["running/failure"] == ["▸", "working"]
+    assert rows["sleeping/failure"] == ["◦", "idle"]
+    assert rows["finished/failure"] == ["nil", "nil"]
+    glyphs = {rows[k][0] for k in ("waiting/failure", "waiting/turn",
+                                   "running/", "sleeping/")}
+    assert len(glyphs) == 4
+
+
 # --- every listed surface draws the mark, none picks a colour -------------------
 
 
@@ -138,7 +163,7 @@ def test_every_surface_draws_the_mark():
 
 def test_the_drawing_surfaces_name_the_view_or_the_labelled_words():
     for path in _surfaces():
-        if path.name in ("BoardCardView.swift", "BoardView.swift"):
+        if path.name == "BoardCardView.swift":
             assert ".labelled(" in _text(path), path
         else:
             assert "StateMarkView(" in _text(path), path
@@ -185,9 +210,6 @@ def test_removal_of_the_signals_that_only_repeated_the_mark():
 
 
 def test_keeps_the_list_accents_and_the_hidden_mark():
-    needs = _text(PHONE / "NeedsYouView.swift")
-    row = needs[needs.index("struct InboxRow: View"):]
-    assert "Rectangle().fill(Theme.needsYou).frame(width: 2)" in row
     assert ".accessibilityHidden(true)" in _text(MAC / "StateMarkView.swift")
 
 

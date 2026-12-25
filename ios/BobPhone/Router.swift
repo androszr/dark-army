@@ -86,6 +86,7 @@ final class PhoneRouter: ObservableObject {
         // A later destination retires a section an earlier link named.
         pendingSection = nil
         pendingWord = nil
+        boardStage = nil
         discardSavedDestination = !restored
         destination.pending = nil
         persist()
@@ -139,6 +140,43 @@ final class PhoneRouter: ObservableObject {
         // After `go`, which clears it.
         pendingSection = spot?.menu == true
             ? MenuSection(rawValue: spot?.section ?? "") : nil
+        // `plans` names the Library's first part, so one already open on
+        // another moves back to it.
+        var named = spot?.part ?? ""
+        if named.isEmpty, spot?.section == "plans" { named = "plans" }
+        if !named.isEmpty {
+            libraryPart = named
+            libraryAsk += 1
+        } else {
+            libraryPart = ""
+        }
+    }
+
+    /// Bumped by a link that names a Library part; an open Library listens.
+    @Published private(set) var libraryAsk = 0
+    private var libraryPart = ""
+
+    /// The part a link named, consumed once.
+    func takeLibraryPart() -> String? {
+        defer { libraryPart = "" }
+        return libraryPart.isEmpty ? nil : libraryPart
+    }
+
+    /// Bumped by a press that names a Board stage; the Board listens.
+    @Published private(set) var boardAsk = 0
+    private var boardStage: BoardStage?
+
+    /// The Board tab with that stage chosen.
+    func openBoard(_ stage: BoardStage) {
+        go(.board)
+        boardStage = stage
+        boardAsk += 1
+    }
+
+    /// The stage a press named, consumed once.
+    func takeBoardStage() -> BoardStage? {
+        defer { boardStage = nil }
+        return boardStage
     }
 
     /// Bumped by a talk link; the Chief Agent's chat listens for it.

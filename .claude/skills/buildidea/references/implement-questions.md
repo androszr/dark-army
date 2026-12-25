@@ -16,6 +16,12 @@ states: Claude `AskUserQuestion`; Grok `ask_user_question`; Codex
 final response plus `<!-- bob-tldr: <what needs deciding> -->` and "Answer in
 the original Codex session". Always the same three options:
 
+This question carries the `Routine` header (`references/common.md`); the
+`ESCALATE` question and the stop after failed checks never do. Word it as
+`ask: The checks are still red after three tries. What next?` with
+`option: Try once more`, `option: Stop here` and `option: Hand it back`: money
+or deletion words ("budget", "spend") send it to the person.
+
 - **continue** — one more dispatch and a fresh budget on the spent gate; asked
   again on the next spend.
 - **stop** — hand off now with `STATUS: partial`, the card left open, never
@@ -46,3 +52,31 @@ ceiling is not laundered. This is the second question of the run's own, beside
 the spent-budget question — Phase 6f's stop after two failed verify cycles is
 the third way a run ends on the person — and the same rule applies: never
 decide it yourself.
+
+## When the queue stops a card (Phase 6.5)
+
+The test queue counts each card's runs (`docs/machine-load.md`, *A card's run
+allowance*). Three cases, none of which is a fix round.
+
+**Runs used up** (`CARD RUNS USED`). Ask with `dark_army_needs_decision`,
+mark `routine`, so the card's Lead Agent answers:
+`ask: This card has used up its test runs and <what> is still red. What next?`
+with `option: Add 5 runs`, `option: Stop here` and
+`option: Split the rest into a new card`. Say in the message what the runs went
+on, and record the answer yourself in the Lead's words. **Add** is followed, in
+the card's folder, by
+`python3 tools/suite_lock.py --grant 5 --by lead --reason "<why>"` (1 to 5
+runs; `--by person` when the person said it; a reason is required), then the
+run goes on. **Stop** and **split** hand off with `STATUS: partial`, the card
+left open. The exact whole-suite command on finished code still starts without
+any of this.
+
+**Stuck twice** (`STUCK TWICE ON THIS CARD`). The fault is in the tools: do not
+look for its cause in this card. Call `dark_army_report_papercut` once, naming
+the last test in each log, and hand off with `STATUS: partial`, the card left
+open. No question. When the last test shows the hang is the card's own, the
+Lead adds runs, which clears the stop.
+
+**Phone tests cannot start** (the run is refused, no iPhone, or a third wait
+ran out). One papercut, no checker is spawned, `STATUS: partial`, and
+`**Card:** Left open: the phone tests cannot run here: <why>`.

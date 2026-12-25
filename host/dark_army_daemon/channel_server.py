@@ -99,6 +99,7 @@ TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 
 #: The verbs, in the order `tools/list` offers them to Claude.
 VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
+         "split_card",
          "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
          "goal_post", "goal_read",
@@ -229,6 +230,11 @@ _INSTRUCTIONS_TEMPLATE = (
     "is reading this terminal.\n"
     '- kind="fleet": Dark Army reporting something about the machine or the other '
     "agents. Informational; act only if it concerns your work.\n"
+    "- A question you ask on a Dark Army card reaches the person unless you mark it "
+    "routine, which lets a Lead Agent answer it: {prefix}needs_decision with mark "
+    "\"routine\", or a pop-up question with header \"Routine\" on every one of its "
+    "questions. Routine only when cheap to change later, spending no money, deleting "
+    "and publishing nothing and touching no security. When in doubt, leave it off.\n"
     "- When a skill, agent brief, hook or helper script you were given gets in your "
     "way (a script fails, an instruction is wrong, a permission is missing, a step "
     "loops), call {prefix}report_papercut once with what you tried, expected, saw "
@@ -622,6 +628,50 @@ NOTHING_TOOL = {
     },
 }
 
+SPLIT_TOOL_NAME = tool_name("split_card")
+
+#: `card_size.MAX_STAGES`, stated here because this file is copied out and
+#: imports nothing from the package; a test holds the two equal.
+MAX_SPLIT_STAGES = 6
+
+#: `ATTACH_TOOL`'s security argument for a split: **no `card_id` and no
+#: `session_id`**. The stage files name the whole plan (`Split from:`), and
+#: the daemon acts only on the one Backlog card holding it that the calling
+#: session refined or may press. The file selects, the session authorises.
+#: It writes board rows and types nothing (`docs/card-size.md`).
+SPLIT_TOOL = {
+    "name": SPLIT_TOOL_NAME,
+    "description": (
+        "Split a card Dark Army called too big into ordered stages, in one "
+        "call. Use it after an attach reply said the plan is too big: write "
+        "one plan file per stage first, then send them all, in order. Each "
+        "stage becomes a card that waits for the one before, and the big "
+        "card becomes the last stage. All or nothing: a refusal changes "
+        "nothing and says why."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "stages": {
+                "type": "array",
+                "maxItems": MAX_SPLIT_STAGES,
+                "description": "Every stage, in the order they are built.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "maxLength": 120},
+                        "summary": {"type": "string", "maxLength": 400},
+                        "plan": {"type": "string",
+                                 "description": "Path to the stage's plan."},
+                    },
+                    "required": ["title", "plan"],
+                },
+            },
+        },
+        "required": ["stages"],
+    },
+}
+
 REPORT_TOOL_NAME = tool_name("attach_report")
 
 #: One property, and the omissions are `ATTACH_TOOL`'s security property made
@@ -832,16 +882,21 @@ DECISION_TOOL_NAME = tool_name("needs_decision")
 DECISION_TOOL = {
     "name": DECISION_TOOL_NAME,
     "description": (
-        "Stop and ask the person a one-way question about this session's "
-        "Dark Army board card - a choice that is expensive to undo (a stored "
-        "data shape, a public contract or API, deleting user data) which the "
-        "plan and the card do not already answer. The card shows DECISION "
-        "NEEDED with your question on the Mac and the phone and cannot be "
-        "started or closed until the person answers there; their answer is "
-        "sent to this session if it is still open and opens the card's next "
-        "start. Ask one question, name the options and the one you "
-        "recommend, then stop work without closing the card. Make two-way "
-        "(cheap to reverse) choices yourself."
+        "Stop and ask a question about this session's Dark Army board card: a "
+        "choice that is expensive to undo (a stored data shape, a public "
+        "contract, deleting user data) which the plan and the card do not "
+        "answer, or a routine one you cannot settle. The card shows DECISION "
+        "NEEDED on the Mac and the phone and cannot be started or closed "
+        "until it is answered; the answer is sent to this session if it is "
+        "still open and opens the card's next start. Ask one question, name "
+        "the options and the one you recommend, then stop without closing "
+        "the card, ending on one short line that asks nothing else. A "
+        "question goes to the person unless you set mark to \"routine\", "
+        "which lets a Lead Agent or the Chief Agent answer it instead. "
+        "Routine means: cheap to change later, spends no money, deletes and "
+        "publishes nothing, touches no security, secret or permission, and "
+        "changes nothing the person asked for. When in doubt, leave the mark "
+        "off."
     ),
     "inputSchema": {
         "type": "object",
@@ -849,6 +904,9 @@ DECISION_TOOL = {
             "question": {"type": "string", "maxLength": 1000,
                          "description": ("One question, the options and the "
                                          "one you recommend. Plain words.")},
+            "mark": {"type": "string", "enum": ["routine"],
+                     "description": ("Only for a routine question, as "
+                                     "defined above. Omit when in doubt.")},
         },
         "required": ["question"],
     },
@@ -1114,9 +1172,11 @@ PROPOSE_SETTING_TOOL = {
     "description": (
         "Propose turning one Dark Army setting on or off. It changes "
         "nothing: the person sees one sentence on Needs you on the Mac and "
-        "presses Apply. Only Lead Agents may call it, only for the six "
-        "settings GET /api/settings-list marks 'may propose'. Safety "
-        "switches are refused."
+        "presses Apply. Only the Chief Agent and Lead Agents may call it, "
+        "only for the six settings GET /api/settings-list marks 'may "
+        "propose'. Safety switches are refused. A change the person asked "
+        "for is not proposed: the Chief Agent hands it to a Lead, who "
+        "presses the row with dark_army_handoff_action."
     ),
     "inputSchema": {
         "type": "object",
@@ -1142,8 +1202,8 @@ OPEN_SETTING_TOOL = {
     "description": (
         "Open Dark Army's Settings window on the Mac at one row, when the "
         "person asks where a setting lives. It changes nothing. Give the row "
-        "id in brackets from GET /api/settings-list. Only Lead Agents "
-        "may call it."
+        "id in brackets from GET /api/settings-list. Only the Chief Agent "
+        "and Lead Agents may call it."
     ),
     "inputSchema": {
         "type": "object",
@@ -1464,7 +1524,9 @@ QUEUE_ASK_TOOL = {
             "link": {"type": "string", "maxLength": 500,
                      "description": "An https link the person can open."},
             "card_id": {"type": "string", "maxLength": 64,
-                        "description": "The card it is about."},
+                        "description": "The card it is about. On a question "
+                                       "sent to you for a card, naming it "
+                                       "hands it to the person."},
             "persons_word": {
                 "type": "string", "maxLength": 300,
                 "description": ("With ready 'merge': the person's own words "
@@ -1565,9 +1627,13 @@ HANDOFF_TOOL = {
         "start_new_tab, refine, edit (title, summary, notes), priority "
         "(0-100), remove (Prep and Backlog only), attach_plan / "
         "attach_report (path), review_only, message (text, typed to the "
-        "card's session), answer (text, the card's parked question), pick "
-        "(picks: one list of 1-based option numbers per question, choosing "
-        "in the question dialog the card's session is stopped on), close "
+        "card's session: a fact while it works, or work for one that "
+        "stopped with no question open), answer (text) and pick (picks: "
+        "one list of 1-based option numbers per question), each only on a "
+        "question its agent marked routine; every other question is the "
+        "person's. To hand on the person's own answer on any of the three, "
+        "add persons_word (their words) and question (the words of the "
+        "question they answered). close "
         "(the card's terminal, finishing it), request_start, unqueue (take a "
         "card out of the start queue; it waits in Backlog). deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
@@ -1579,9 +1645,11 @@ HANDOFF_TOOL = {
         "accepted, not done: Dark Army rebuilds and restarts at a quiet "
         "moment and tells him. enroll / unenroll take root. setting "
         "takes row (the id in brackets from GET /api/settings-list) and on "
-        "for a switch; rows on the Security and Devices pages need "
-        "persons_word too. delete_done (deletes one project's finished "
-        "cards for good) and hide_live (only hides that project's rows in "
+        "for a switch (a choice from several values is its own row): press "
+        "it when the hand-off quotes the person asking for the change, and "
+        "pass persons_word; rows on the Security, Devices and Advanced "
+        "pages, Restart, Quit and the kill switch are refused without it. "
+        "delete_done (deletes one project's finished cards for good) and hide_live (only hides that project's rows in "
         "Live, deleting nothing) both take root and persons_word; "
         "delete_done also needs expected_count and expected_token, and a "
         "call without the true ones is refused with them. Never answers a "
@@ -1604,6 +1672,11 @@ HANDOFF_TOOL = {
                                           "maximum": 9}},
                       "description": "For pick: one list of 1-based option "
                                      "numbers per question, in order."},
+            "question": {"type": "string", "maxLength": 2404,
+                         "description": "With persons_word: the words of the "
+                                        "question the person answered, as "
+                                        "the agent asked it (every one of a "
+                                        "pop-up's)."},
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
@@ -2138,8 +2211,11 @@ def _tools_for_host(host: str) -> list[dict]:
         # `dark_army_file_route` joins on the add-card argument too: it writes
         # Backlog cards for a goal's pilot, types nothing, and the daemon asks
         # for the fresh proof and this process's secret.
-        return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL,
-                MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
+        # `dark_army_split_card` joins beside them too: it writes board rows
+        # for the card the session refined, types nothing, and is attributed
+        # by the same fresh proof.
+        return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, SPLIT_TOOL,
+                REPORT_TOOL, MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
                 PAPERCUT_TOOL, ROUTE_TOOL,
                 # The two pilot-lessons verbs join on the add-card argument:
                 # they write one file in Dark Army's own folder and type
@@ -2150,7 +2226,8 @@ def _tools_for_host(host: str) -> list[dict]:
                 # session is already bound to) and types nothing, attributed
                 # by the same fresh proof.
                 REPORT_STEP_TOOL]
-    return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL, MANUAL_TOOL,
+    return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, SPLIT_TOOL,
+            REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, GOAL_POST_TOOL, GOAL_READ_TOOL,
             KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
@@ -2839,6 +2916,8 @@ class ChannelServer:
             return self._call_attach_plan(args)
         if verb == "nothing_to_plan":
             return self._call_nothing_to_plan(args)
+        if verb == "split_card":
+            return self._call_split_card(args)
         if verb == "attach_report":
             return self._call_attach_report(args)
         if verb == "needs_manual_check":
@@ -3298,7 +3377,8 @@ class ChannelServer:
                                      is_error=True)
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
-                "expected_count", "expected_token", "standing_decision")
+                "expected_count", "expected_token", "standing_decision",
+                "question")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         picks = args.get("picks")
@@ -3780,6 +3860,8 @@ class ChannelServer:
             "port": self.port,
             "pid": os.getppid(),
             "question": question,
+            # The one value; anything else travels as no mark.
+            "mark": "routine" if args.get("mark") == "routine" else "",
         })
         if reply is None:
             return self._tool_result(
@@ -3793,7 +3875,8 @@ class ChannelServer:
         where = f" ({title})" if title else ""
         return self._tool_result(
             f"Parked on Dark Army's board{where} — stop now and leave the "
-            "card open; the person's answer comes back to this session.")
+            "card open, ending on one short line that asks nothing; the "
+            "answer comes back to this session.")
 
     def _call_attach_plan(self, args: dict) -> dict:
         """`dark_army_attach_plan`. No card id crosses this boundary — see
@@ -3823,9 +3906,54 @@ class ChannelServer:
                 is_error=True)
         title = str(reply.get("title") or "").strip()
         where = f" ({title})" if title else ""
+        note = self._size_note(reply)
         return self._tool_result(
             f"Plan attached{where} — the card moved to Backlog with the plan "
-            "on it. Do not create another card for this plan.")
+            "on it. " + (note or "Do not create another card for this plan."))
+
+    def _size_note(self, reply: dict) -> str:
+        """The daemon's split orders, naming the tool as this process offers
+        it, or `""`."""
+        note = str(reply.get("size_note") or "").strip()
+        return note.replace("dark_army_split_card",
+                            tool_name("split_card", self.name))
+
+    def _call_split_card(self, args: dict) -> dict:
+        """`dark_army_split_card`. No card id crosses this boundary — see
+        `SPLIT_TOOL`."""
+        raw = args.get("stages")
+        stages = [{
+            "title": str(item.get("title") or "").strip()[:120],
+            "summary": str(item.get("summary") or "").strip()[:400],
+            "plan": str(item.get("plan") or "").strip()[:1024],
+        } for item in (raw if isinstance(raw, list) else [])
+            [:MAX_SPLIT_STAGES + 1] if isinstance(item, dict)]
+        if not stages:
+            return self._tool_result("send the stages, each with a title and "
+                                     "a plan", is_error=True)
+        reply = self.call_daemon({
+            "type": "board_split_request",
+            "port": self.port,
+            # The proof that this is the process that announced the port: a
+            # split makes cards that can start by themselves.
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "stages": stages,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — read the board before trying "
+                "again.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the split.")
+                + " Nothing was changed.", is_error=True)
+        names = "; ".join(
+            f"{n}. {title}" for n, title in
+            enumerate(reply.get("stages") or [], 1))
+        return self._tool_result(
+            f"Split into stages, in this order: {names}. The last is the card "
+            "you attached. Nothing else needs filing.")
 
     def _call_nothing_to_plan(self, args: dict) -> dict:
         """`dark_army_nothing_to_plan`. No card id crosses this boundary — see
@@ -4031,11 +4159,12 @@ class ChannelServer:
                       "Tell the person which cards it should wait on."
                       if links else "")
         if reply.get("plan_attached"):
+            note = self._size_note(reply)
             return self._tool_result(
                 f"Added to Dark Army's Backlog under {where} with the plan "
                 "attached. Nothing runs until a human presses Start. Do not "
                 f"call {tool_name('attach_plan', self.name)} for this plan."
-                + links_note)
+                + links_note + (f" {note}" if note else ""))
         if str(args.get("plan") or "").strip():
             return self._tool_result(
                 f"Added to Dark Army's Prep column under {where}, but the plan "

@@ -19,6 +19,11 @@ the kernel never hands one out on its own, split into 58 blocks of 500.
   (``PYTEST_XDIST_WORKER``: ``gw3`` → 3), modulo 58. The run's offset is a
   hash of ``PYTEST_XDIST_TESTRUNUID``, which every worker of one ``-n`` run
   shares; a run without workers has none and draws the offset at random.
+  The walk starts at a random position and **wraps inside the block**: it
+  once ran on past the block's end into the next worker's, and because a
+  listener on ``127.0.0.1`` and one on ``0.0.0.0`` may both hold a port on
+  macOS (``SO_REUSEADDR``), nothing failed to bind; one test's request was
+  simply answered by another worker's stand-in.
 - **Two concurrent runs usually do not share a block, and are not
   guaranteed not to.** Their offsets are independent, so any two workers
   land in the same block one time in 58. The walk inside a block starts at
@@ -29,10 +34,10 @@ the kernel never hands one out on its own, split into 58 blocks of 500.
   that moment is skipped. A port taken *after* the probe — by another run
   sharing the block, between the probe and the test's bind — is not
   caught; the per-run block makes that rare, not impossible.
-- Within a process the walk only moves forward, so two calls never return
-  the same port. A process that uses more than its 500 ports (a whole
-  suite in one process) walks on into the next block rather than wrapping
-  onto ports it bound a moment ago.
+- A process that uses more than its 500 ports moves on to a further block
+  no sibling worker uses (a stride of ``PYTEST_XDIST_WORKER_COUNT``), so no
+  port comes back until every block that is its own is spent: all 58 in one
+  process, seven under ``-n 8``.
 
 Isolation, never serialisation: no marker, no ``xdist_group``, no ``-n 0``.
 """
@@ -65,8 +70,29 @@ def _run_offset() -> int:
     return secrets.randbelow(BLOCKS)
 
 
-_BASE = FIRST_PORT + ((_run_offset() + _worker_index()) % BLOCKS) * BLOCK
-_cursor = secrets.randbelow(BLOCK)
+def _worker_count() -> int:
+    count = os.environ.get("PYTEST_XDIST_WORKER_COUNT", "")
+    return max(int(count) if count.isdigit() else 1, _worker_index() + 1)
+
+
+def _own_blocks(offset: int, index: int, count: int) -> list[int]:
+    """The blocks worker `index` of `count` walks, in order; no two workers
+    of one run share one (up to `BLOCKS` workers)."""
+    return [(offset + index % BLOCKS + step * count) % BLOCKS
+            for step in range(max(1, BLOCKS // count))]
+
+
+_MINE = _own_blocks(_run_offset(), _worker_index(), _worker_count())
+_START = secrets.randbelow(BLOCK)
+_taken = 0
+
+
+def _port_at(step: int) -> int:
+    """The walk's `step`-th port: round one block from `_START`, then the
+    next of this worker's own."""
+    turn, place = divmod(step, BLOCK)
+    return (FIRST_PORT + _MINE[turn % len(_MINE)] * BLOCK
+            + (_START + place) % BLOCK)
 
 
 def _held(family: int, host: str, port: int) -> bool:
@@ -93,16 +119,16 @@ def _bindable(port: int) -> bool:
 
 def free_ports(count: int) -> list[int]:
     """`count` distinct ports that bind right now, from this block first."""
-    global _cursor
+    global _taken
     ports: list[int] = []
-    for _ in range(BLOCKS * BLOCK):
-        port = FIRST_PORT + (_BASE - FIRST_PORT + _cursor) % (BLOCKS * BLOCK)
-        _cursor += 1
+    for _ in range(len(_MINE) * BLOCK):
+        port = _port_at(_taken)
+        _taken += 1
         if port not in ports and _bindable(port):
             ports.append(port)
             if len(ports) == count:
                 return ports
-    raise RuntimeError(f"no {count} free port(s) in {FIRST_PORT}-{LAST_PORT}")
+    raise RuntimeError(f"no {count} free port(s) in this worker's blocks")
 
 
 def free_port() -> int:

@@ -53,8 +53,8 @@ line and no Added-by section in the Filter.
 
 ## The badge
 
-Drawn beside the area and the project on the card's line and tile, **not** as a
-mark (`lineMarks` are status marks and the phone's line draws only its first),
+Drawn beside the area and the project on the Mac card's line and tile, **not** as a
+mark (`lineMarks` are status marks),
 and read out in the accessibility label. The words come from
 `BoardFacets.badge` / `addedLine`.
 
@@ -70,9 +70,10 @@ message author, never a card's. Closed-by faces are untouched.
 
 ## The Filter
 
-A `FILTER` button beside the board's search on the Mac (`BoardView.searchBar`)
-and on the phone (`BoardView.searchField`), with a chip per active choice and a
-× on each. The search box behaves as before, and `× CLEAR` clears the text only.
+A `FILTER` button beside the board's search on the Mac (`BoardView.searchBar`),
+with a chip per active choice and a × on each. The search box behaves as
+before, and `× CLEAR` clears the text only. The phone's Board has no search or
+Filter of its own.
 
 Facets, each a menu section: **Added by** (only where `card_source_supported`; Added by you, Dark Army
 workflow, Analytics review, Agent papercut),
@@ -84,7 +85,7 @@ all, and an unknown `""` source never matches a chosen source.
 
 The Mac applies it in `BoardVisible.compute` after the project filter and before
 the search, and `Slot.Inputs` carries `facets` so the memo cannot serve a stale
-pass. A `#card` token (and the phone's `#id` search) names exactly the cards it
+pass. A `#card` token names exactly the cards it
 names and **bypasses the Filter**, so a reveal never lands on an emptied board.
 The choice is memory only; a launch starts unfiltered.
 

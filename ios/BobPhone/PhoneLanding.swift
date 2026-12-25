@@ -22,6 +22,8 @@ enum PhoneLanding {
         var composer = false
         /// The top bar's connection panel.
         var connection = false
+        /// The Library part a link named, `""` for its own.
+        var part = ""
     }
 
     /// The tabs a composer or the Menu can stand on: the four with the
@@ -40,6 +42,10 @@ enum PhoneLanding {
         case "connection": return Spot(tab: "dashboard", connection: true)
         case "menu": return Spot(tab: "dashboard", menu: true)
         case "comm": return Spot(tab: nil, menu: true, section: word)
+        // The buzz "Scout report ready": the reports, in the Library.
+        case "scouting":
+            guard sections.contains("plans") else { return nil }
+            return Spot(tab: nil, menu: true, section: "plans", part: "reports")
         default:
             return sections.contains(word) ? Spot(tab: nil, menu: true, section: word) : nil
         }

@@ -1,19 +1,218 @@
 import SwiftUI
 
-/// The phone's Files screen: one project's own git state — the branch and
-/// how far from its upstream, an operation in progress, the changed files
-/// with their counts, the last commits — and a changed file's diff one tap
-/// away. The Mac's Terminals view draws the same page beside the terminals
-/// (`ProjectGitPane`); the words are `ProjectGitRules`, byte-equal. Read on
-/// demand only: on appear, on pull and on a project change.
+/// One project's **Changes**: the files changed and not yet saved to the
+/// project's history, each opening one page with its coloured lines, then the
+/// branch line and the recent saves. The words are `ProjectGitRules`,
+/// byte-equal with the Mac's. Read-only, and read on demand only: on appear
+/// and on a pull.
 struct ProjectGitView: View {
     @ObservedObject var client: PhoneClient
-    @State private var project = ""
-    @State private var page: ProjectGitPage?
-    @State private var loading = false
-    /// The file opened in place, and its diff once read.
+    let root: String
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var fetch: Fetched<ProjectGitPage>
     @State private var opened: Int?
-    @State private var diff: ProjectGitDiff?
+    private let handed: Bool
+
+    static let readOnlyLine = "Read-only. These changes are on your Mac and not saved to "
+        + "the project's history yet."
+
+    init(client: PhoneClient, root: String, name: String, page: ProjectGitPage? = nil) {
+        self.client = client
+        self.root = root
+        self.name = name
+        handed = page != nil
+        _fetch = State(initialValue: page.map { Fetched(state: .shown($0, old: nil)) }
+                       ?? Fetched())
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                FetchedPage(
+                    thing: "The changes", state: fetch,
+                    empty: LookEmptyPage(symbol: "checkmark", title: "No changes",
+                                         detail: "Everything is saved."),
+                    retry: { fetch.retrying(); Task { await load() } }) { page in
+                        content(page)
+                    }
+            }
+            .padding(Look.Size.edge)
+        }
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "Changes",
+                                    detail: name) },
+                  bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
+        .decryptSurface("ProjectGitView")
+        .navigationDestination(item: $opened) { index in
+            ProjectChangeView(client: client, root: root, file: file(index))
+        }
+        .task(id: root) { await load() }
+        .refreshable { PhoneAnalytics.shared.pulled(); await load() }
+    }
+
+    private func file(_ index: Int) -> ProjectGitPage.File? {
+        fetch.value?.files.first { $0.index == index }
+    }
+
+    @ViewBuilder
+    private func content(_ page: ProjectGitPage) -> some View {
+        if !page.files.isEmpty {
+            LookCard {
+                VStack(spacing: 0) {
+                    ForEach(page.files) { item in fileRow(item) }
+                }
+            }
+        }
+        Text(ProjectGitRules.filesLine(total: page.filesTotal, truncated: page.truncated,
+                                       shown: page.files.count))
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        Text(Self.readOnlyLine)
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        Text(ProjectGitRules.headline(
+            branch: page.branch, detached: page.detached, upstream: page.upstream,
+            ahead: page.ahead, behind: page.behind, operation: page.operation,
+            stash: page.stash))
+            .font(Theme.mono(13, weight: .semibold))
+            .foregroundStyle(page.operation.isEmpty ? Look.text : Look.warning)
+            .fixedSize(horizontal: false, vertical: true)
+        let groups = ProjectGitRules.commitGroups(
+            page.commits, pushed: { $0.pushed }, upstream: page.upstream)
+        ForEach(groups, id: \.title) { group in
+            let local = group.commits.first?.pushed == false
+            Text(group.title)
+                .lookFont(.fine, .semibold)
+                .foregroundStyle(local ? Look.warning : Look.muted)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(group.commits) { commit in
+                Text("\(commit.sha)  \(commit.subject)")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    static func amount(_ file: ProjectGitPage.File) -> String {
+        if file.word == "untracked" || file.word == "added" || file.word == "new" {
+            return "new"
+        }
+        if file.word == "conflict" { return "conflict" }
+        let counts = ProjectGitRules.counts(added: file.added, removed: file.removed)
+        return counts.isEmpty ? file.word : counts
+    }
+
+    private func fileRow(_ file: ProjectGitPage.File) -> some View {
+        let folder = (file.path as NSString).deletingLastPathComponent
+        let base = (file.path as NSString).lastPathComponent
+        return DecryptButton {
+            opened = file.index
+        } label: {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(base)
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !folder.isEmpty {
+                        Text(folder)
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(Self.amount(file))
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(file.word == "conflict" ? Look.danger : Look.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: Look.Size.row)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows the changes")
+    }
+
+    private func load() async {
+        guard !handed, !root.isEmpty else { return }
+        let next = await client.fetchProjectGit(root: root)
+        guard !Task.isCancelled else { return }
+        let good = next?.available == true
+        fetch.take(good ? next : nil, reason: good ? "" : (next?.reason ?? ""),
+                   isEmpty: { $0.files.isEmpty && $0.commits.isEmpty })
+    }
+}
+
+/// One changed file's page: its coloured lines, read when it opens.
+struct ProjectChangeView: View {
+    @ObservedObject var client: PhoneClient
+    let root: String
+    let file: ProjectGitPage.File?
+    @Environment(\.dismiss) private var dismiss
+    @State private var fetch: Fetched<ProjectGitDiff>
+    private let handed: Bool
+
+    init(client: PhoneClient, root: String, file: ProjectGitPage.File?,
+         diff: ProjectGitDiff? = nil) {
+        self.client = client
+        self.root = root
+        self.file = file
+        handed = diff != nil
+        _fetch = State(initialValue: diff.map { Fetched(state: .shown($0, old: nil)) }
+                       ?? Fetched())
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                Text(file?.path ?? "")
+                    .font(Theme.mono(13, weight: .semibold))
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                FetchedPage(
+                    thing: "The change", state: fetch,
+                    empty: LookEmptyPage(symbol: "doc.text", title: "Nothing to show",
+                                         detail: "This file has no lines that changed."),
+                    retry: { fetch.retrying(); Task { await load() } }) { diff in
+                        ProjectGitDiffText(diff: diff)
+                    }
+            }
+            .padding(Look.Size.edge)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "Change") },
+                  bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard !handed, let file, fetch.value == nil else { return }
+        let next = await client.fetchProjectGitDiff(root: root, file: file.index)
+        guard !Task.isCancelled else { return }
+        let good = next?.available == true
+        fetch.take(good ? next : nil, reason: good ? "" : (next?.reason ?? ""),
+                   isEmpty: { $0.text.isEmpty })
+    }
+}
+
+/// *Changes* from the Menu or an old link: the chosen project's, else the
+/// list of projects.
+struct ProjectChangesEntry: View {
+    @ObservedObject var client: PhoneClient
+    @EnvironmentObject private var choice: PhoneProjectChoice
+    @Environment(\.dismiss) private var dismiss
+    @State private var picked: String?
 
     private var projects: [BoardProject] {
         var seen = Set<String>()
@@ -22,197 +221,82 @@ struct ProjectGitView: View {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private var root: String {
-        projects.first { $0.root == project }?.root ?? projects.first?.root ?? ""
-    }
-
     var body: some View {
-        List {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(projects) { item in
-                        let on = item.root == root
-                        DecryptButton(action: { project = item.root }) {
-                            Text(item.name)
-                                .font(Theme.mono(12, weight: on ? .semibold : .regular))
-                                .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-                                .padding(.horizontal, 10)
-                                .frame(minHeight: 44)
-                                .overlay(Rectangle().stroke(on ? Theme.phosphor : Theme.hair,
-                                                            lineWidth: 1).padding(.vertical, 6))
+        let chosen = choice.active(board: client.snapshot.board)
+        if let project = projects.first(where: { $0.name == chosen }) {
+            ProjectGitView(client: client, root: project.root, name: project.name)
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                if projects.isEmpty {
+                    LookEmptyPage(symbol: "folder", title: "No projects yet",
+                                  detail: "Projects on your Mac show here.")
+                        .frame(minHeight: 280)
+                } else {
+                    LookCard {
+                        VStack(spacing: 0) {
+                            ForEach(projects) { item in
+                                LookRow(symbol: "folder", title: item.name,
+                                        detail: "Changes not saved yet") {
+                                    picked = item.root
+                                }
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(item.name)
-                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 14)
             }
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Theme.bg)
-            if let page, page.available {
-                Text(ProjectGitRules.headline(
-                    branch: page.branch, detached: page.detached, upstream: page.upstream,
-                    ahead: page.ahead, behind: page.behind, operation: page.operation,
-                    stash: page.stash))
-                    .font(Theme.mono(13, weight: .semibold))
-                    .foregroundStyle(page.operation.isEmpty ? Theme.phosphorBright : Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .listRowBackground(Theme.bg)
-                Text(ProjectGitRules.filesLine(total: page.filesTotal,
-                                               truncated: page.truncated,
-                                               shown: page.files.count))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .listRowBackground(Theme.bg)
-                ForEach(page.files) { file in
-                    fileRow(file)
-                        .listRowBackground(Theme.bg)
-                }
-                let groups = ProjectGitRules.commitGroups(
-                    page.commits, pushed: { $0.pushed }, upstream: page.upstream)
-                ForEach(groups, id: \.title) { group in
-                    let local = group.commits.first?.pushed == false
-                    Text(group.title)
-                        .font(Theme.mono(11, weight: .semibold))
-                        .foregroundStyle(local ? Theme.amber : Theme.faint)
-                        .accessibilityAddTraits(.isHeader)
-                        .listRowBackground(Theme.bg)
-                    ForEach(group.commits) { commit in
-                        Text("\(commit.sha)  \(commit.subject)")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(local ? Theme.phosphor : Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .listRowBackground(Theme.bg)
-                    }
-                }
-            } else if loading {
-                AgentChatterView(.line, wait: .refreshing, seed: "files",
-                                 spoken: "Reading the project's git")
-                    .id("files")
-                    .listRowBackground(Theme.bg)
-            } else {
-                Text(page?.reason.isEmpty == false ? page!.reason
-                     : "Pull to read the project's git.")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .listRowBackground(Theme.bg)
-            }
+            .padding(Look.Size.edge)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .overlay(ScanlineOverlay())
-        .tint(Theme.phosphor)
-        .refreshable { PhoneAnalytics.shared.pulled(); await load() }
-        .task(id: root) { await load() }
-    }
-
-    /// A changed file: a tap opens its diff in place, a second tap folds it.
-    @ViewBuilder
-    private func fileRow(_ file: ProjectGitPage.File) -> some View {
-        let isOpen = opened == file.index
-        VStack(alignment: .leading, spacing: 6) {
-            DecryptButton(action: { toggle(file) }) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(file.path)
-                        .font(Theme.mono(12, weight: isOpen ? .semibold : .regular))
-                        .foregroundStyle(Theme.phosphor)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text([file.word, ProjectGitRules.counts(added: file.added,
-                                                            removed: file.removed)]
-                        .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(Theme.mono(11))
-                        .foregroundStyle(file.word == "conflict" ? Theme.danger : Theme.dim)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(file.path), \(file.word)")
-            .accessibilityHint(isOpen ? "Folds the changes" : "Shows the changes")
-            if isOpen {
-                ProjectGitDiffText(diff: diff)
-            }
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "Changes") },
+                  bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $picked) { root in
+            ProjectGitView(client: client, root: root,
+                           name: projects.first { $0.root == root }?.name ?? "")
         }
-    }
-
-    private func toggle(_ file: ProjectGitPage.File) {
-        if opened == file.index {
-            opened = nil
-            diff = nil
-            return
-        }
-        opened = file.index
-        diff = nil
-        let wanted = (root, file.index)
-        Task {
-            let next = await client.fetchProjectGitDiff(root: wanted.0, file: wanted.1)
-            if opened == wanted.1 && root == wanted.0 { diff = next ?? ProjectGitDiff() }
-        }
-    }
-
-    private func load() async {
-        guard !root.isEmpty else { return }
-        opened = nil
-        diff = nil
-        loading = true
-        let wanted = root
-        let next = await client.fetchProjectGit(root: wanted)
-        loading = false
-        guard wanted == root else { return }
-        page = next ?? {
-            var p = ProjectGitPage()
-            p.reason = "The Mac did not answer — pull to try again."
-            return p
-        }()
     }
 }
 
 /// One changed file's diff, coloured by line, wrapped to the phone's width.
 struct ProjectGitDiffText: View {
-    let diff: ProjectGitDiff?
+    let diff: ProjectGitDiff
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let diff, diff.available {
-                ForEach(Array(diff.text.split(separator: "\n",
-                                              omittingEmptySubsequences: false)
-                              .enumerated()), id: \.offset) { _, line in
-                    Text(line.isEmpty ? " " : String(line))
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Self.colour(ProjectGitRules.kind(of: line)))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if diff.truncated {
-                    Text("— the rest of this file's changes is not shown —")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                        .padding(.top, 6)
-                }
-            } else {
-                Text(diff == nil ? "Reading the changes…"
-                     : (diff!.reason.isEmpty ? "The Mac did not answer — tap again."
-                                             : diff!.reason))
+            ForEach(Array(diff.text.split(separator: "\n", omittingEmptySubsequences: false)
+                          .enumerated()), id: \.offset) { _, line in
+                Text(line.isEmpty ? " " : String(line))
                     .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
+                    .foregroundStyle(Self.colour(ProjectGitRules.kind(of: line)))
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if diff.truncated {
+                Text("— the rest of this file's changes is not shown —")
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Look.muted)
+                    .padding(.top, 6)
             }
         }
         .padding(8)
-        .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+            .fill(Look.card))
         .textSelection(.enabled)
     }
 
-    static func colour(_ kind: ProjectGitRules.LineKind) -> Color {
+    static func colour(_ kind: ProjectGitRules.LineKind) -> LookColor {
         switch kind {
-        case .added: return Theme.phosphor
-        case .removed: return Theme.attention
-        case .hunk: return Theme.amber
-        case .meta: return Theme.faint
-        case .plain: return Theme.dim
+        case .added: return Look.accent
+        case .removed: return Look.danger
+        case .hunk: return Look.warning
+        case .meta: return Look.subtle
+        case .plain: return Look.muted
         }
     }
 }

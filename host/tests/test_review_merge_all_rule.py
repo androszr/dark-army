@@ -30,23 +30,28 @@ def test_the_two_copies_are_byte_equal():
 
 
 def test_both_surfaces_draw_through_the_rule():
-    for view in (PANEL_VIEW, PHONE_VIEW):
-        code = view.read_text(encoding="utf-8")
-        for needle in ("ReviewMergeAll.ids(", "ReviewMergeAll.progress(",
-                       "ReviewMergeAll.progressLine(", "ReviewMergeAll.label("):
-            assert needle in code, (view.name, needle)
+    mac = PANEL_VIEW.read_text(encoding="utf-8")
+    for needle in ("ReviewMergeAll.ids(", "ReviewMergeAll.progress(",
+                   "ReviewMergeAll.progressLine(", "ReviewMergeAll.label("):
+        assert needle in mac, needle
+    # The phone takes the reach from the rule; what came of the press is
+    # `MergeRunRule`'s card, which stays until it is closed.
+    assert "ReviewMergeAll.ids(" in PHONE_VIEW.read_text(encoding="utf-8")
 
 
-def test_the_phone_compiles_the_rule_and_arms_it_in_its_own_slot():
+def test_the_phone_holds_the_press_with_undo_and_keeps_the_result():
     arm = (ROOT / "ios" / "BobPhone" / "Arm.swift").read_text()
-    for needle in ("case reviewMergeAll",
-                   "case .reviewMergeAll: reviewMergeAll = id",
-                   "case .reviewMergeAll: armed = reviewMergeAll"):
-        assert needle in arm, needle
-    assert arm.count("reviewMergeAll = nil") == 2   # arm and disarm clear it
-    phone = PHONE_VIEW.read_text(encoding="utf-8")
-    assert "arm.confirm(.reviewMergeAll, id: key)" in phone
-    assert "PhoneActions.boardReviewMerge" in phone
+    assert "reviewMergeAll" not in arm
+    select = (ROOT / "ios" / "BobPhone" / "BoardSelectView.swift").read_text()
+    merge = select.split("static func merge(", 1)[1].split("\n    }\n", 1)[0]
+    assert merge.index("await hold(") < merge.index("PhoneActions.boardReviewMerge")
+    assert 'all ? "board:mergeall:' in select
+    # One queued press a card, never a loop of awaited sends.
+    assert "client.enqueueHeld(action: PhoneActions.boardReviewMerge" in merge
+    assert "await client.post(" not in merge
+    assert "keepRun(accepted, client: client)" in merge
+    assert "MergeRunRule.encode(run)" in select
+    assert "@AppStorage(MergeRunRule.key)" in PHONE_VIEW.read_text(encoding="utf-8")
 
 
 def test_the_mac_keeps_the_press_on_the_board_state_not_the_view():
@@ -65,12 +70,13 @@ def test_the_mac_keeps_the_press_on_the_board_state_not_the_view():
 
 def test_refusal_lines_fade_on_their_own():
     """The lines a press was turned away with are news, not a standing state:
-    they stayed under the Done row until the next press (29 Nov 2026). Both
-    surfaces clear them after the rule's hold, unless a newer press replaced
-    them in the meantime."""
+    they stayed under the Done row until the next press (29 Nov 2026). The
+    Mac clears them after the rule's hold; the phone's result card stays
+    until its own close button (the Board redesign's signed-off drawing)."""
     assert "static let refusalsHoldSeconds: UInt64 = 12" in _from_enum(PANEL_RULE)
-    for view, prefix in ((PANEL_VIEW, "state."), (PHONE_VIEW, "")):
-        code = view.read_text(encoding="utf-8")
-        assert "ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000" in code, view.name
-        assert f"if {prefix}reviewMergeAllRefusals == refused {{" in code, view.name
-        assert f"{prefix}reviewMergeAllRefusals = []\n            }}" in code, view.name
+    code = PANEL_VIEW.read_text(encoding="utf-8")
+    assert "ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000" in code
+    assert "if state.reviewMergeAllRefusals == refused {" in code
+    assert "state.reviewMergeAllRefusals = []\n            }" in code
+    phone = PHONE_VIEW.read_text(encoding="utf-8")
+    assert 'mergeRun = ""' in phone

@@ -152,16 +152,15 @@ def test_the_command_line_prefers_the_card_title():
     assert body.index("agent.cardTitle") < body.index("agent.name")
 
 
-def test_the_manual_badge_is_the_panel_s_own_words():
+def test_a_due_manual_check_is_named_on_both():
     panel = _read(PANEL_CARD)
     assert f'Text("{BADGE}")' in panel, (
         f"panel BoardCardView.swift no longer carries {BADGE!r}")
-    phone = _read(BOARD) + _read(CARD_DETAIL)
-    assert f'Text("{BADGE}")' in phone, (
-        f"phone board/detail no longer carry {BADGE!r}")
-    # Byte-identical, not a paraphrase.
-    assert BADGE in phone
+    # The phone says it in `CardStateRule`'s words, on the Board and the card.
+    rule = _read(BOARD.parent / "CardStateRule.swift")
+    assert 'say(.check, headline, "Your check"' in rule
     assert BADGE in panel
+
 
 
 def test_the_phone_posts_actions_and_never_opens_sse():
@@ -386,12 +385,15 @@ def test_sort_order_is_untouched():
 
 
 def test_needs_you_draws_compact_rows_that_clip_nothing():
-    """The tab draws its own short row (20 Sep 2026) — face, word, title,
-    age, detail in full — not the fleet's five-column row, and caps
-    nothing: the phone does not clip prose."""
+    """The list draws its own row (`AskRow`) — face or glyph, title, project,
+    age, detail in full — not the fleet's five-column row, and caps nothing:
+    the phone does not clip prose."""
     text = _read(NEEDS_YOU)
-    assert "PhoneProcessRow" not in text
-    assert "struct InboxRow" in text
-    assert "FleetAge.text(startedAt: item.since" in text
-    assert ".lineLimit(" not in text
-    assert text.count("fixedSize(horizontal: false, vertical: true)") >= 4
+    cards = _read(NEEDS_YOU.with_name("AskCards.swift"))
+    assert "PhoneProcessRow" not in text + cards
+    assert "AskRow(item: item, client: client, inFull: true" in text
+    assert "AskRules.waited(since: item.since" in cards
+    assert ".lineLimit(" not in text + cards
+    assert cards.count("fixedSize(horizontal: false, vertical: true)") >= 4
+
+

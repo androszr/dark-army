@@ -138,7 +138,7 @@ for that agent — the banner marks *a spawn*, not *a phase*.
   packet fields are `references/common.md`'s **The handoff packet**.
 - **Questions:** `AskUserQuestion`, for the interview and for the run-budget
   question alike.
-- **The board:** `mcp__dark-army__dark_army_attach_plan`, `…_nothing_to_plan`, `…_add_card`,
+- **The board:** `mcp__dark-army__dark_army_attach_plan`, `…_nothing_to_plan`, `…_split_card`, `…_add_card`,
   `dark_army_close_card` and a batch's
   `dark_army_next_card` are in every session; only the channel needs
   `server:dark-army`. Born before the
@@ -147,8 +147,8 @@ for that agent — the banner marks *a spawn*, not *a phase*.
   `manual-check/<YYYY-MM-DD>-<slug>/`, checked by `python3
   .claude/skills/buildidea/manual_check.py` (Phase 7b).
 - **The gates:** `bash .claude/skills/buildidea/gate.sh` — the dispatch row, a
-  gate run with its log and its budget, the baseline replay by id, the three
-  failure classes (`YOURS`, `PRE-EXISTING`, `IN-FLIGHT`) and the lane, one
+  gate run with its log and its budget, the baseline replay by id, the four
+  failure classes (`YOURS`, `PRE-EXISTING`, `IN-FLIGHT`, `FLAKY`) and the lane, one
   command each; `references/implement.md` says when.
 - **Closing out:** a planning run's last act is `close-out.sh --plan`,
   which closes its own tab; otherwise `close-out.sh` never closes unasked;

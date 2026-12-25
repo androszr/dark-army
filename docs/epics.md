@@ -109,12 +109,10 @@ a fact line under it (`BoardEpics.tallyLine`, `3 of 7 done · 2 here`), a
 lightness — line, control, accent, text — full width open, short folded),
 and START worded by `BoardEpics.startWord` (`START 2 PLANNED`, then
 `CONFIRM START 2`). The Mac keeps its stacked rows and adaptive tile grid
-inside the tray. The phone draws the same trays, folds in
-`@AppStorage("board.epicFolds")`, and START behind `start_epic_supported`; it
-does not rename, move or regroup. The phone's Board tab pins its project
-strip above the scroll and has no column strip: each row's own heading carries
-its count and its fold (`docs/phone-contract.md`, *The Board tab is searched
-from a line at its top*).
+inside the tray. The phone folds an epic into one row of Prep and Backlog
+that opens the epic's own page, with **Start the N planned** behind
+`start_epic_supported`; it does not rename, move or regroup
+(`docs/phone-contract.md`, *The Board shows one stage at a time*).
 
 `board_start_epic` is on both phone tuples and in `_LAN_BOARD`; the other
 four verbs (`board_epic_create`, `_rename`, `_delete`, `_move`) are loopback

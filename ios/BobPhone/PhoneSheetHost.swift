@@ -118,8 +118,9 @@ extension PhonePlace.CardDraft {
     init?(held: PhoneCardDraftState) {
         let base = held.draftTouched ? held.editRevision : nil
         let touched = base != nil
+        let change = held.keptChange
         guard touched || held.editing || held.messageOpen
-                || !held.messageText.isEmpty else { return nil }
+                || !held.messageText.isEmpty || change != nil else { return nil }
         self.init(title: touched ? held.draftTitle : "",
                   summary: touched ? held.draftSummary : "",
                   prompt: touched ? held.draftPrompt : "",
@@ -127,7 +128,10 @@ extension PhonePlace.CardDraft {
                   area: touched ? held.draftArea : "",
                   draftFor: touched ? held.draftFor : "",
                   touched: touched, baseRevision: base, editing: held.editing,
-                  messageOpen: held.messageOpen, messageText: held.messageText)
+                  messageOpen: held.messageOpen, messageText: held.messageText,
+                  changeColumn: change == nil ? "" : held.changeColumn ?? "",
+                  changeText: change?.text ?? "", changeOver: change?.over ?? "",
+                  changeDoneAt: change == nil ? nil : held.changeDoneAt)
     }
 
     /// Hand the saved text back to a fresh rung's draft. `draftFor` and
@@ -138,6 +142,7 @@ extension PhonePlace.CardDraft {
     func fill(_ held: PhoneCardDraftState) {
         held.messageOpen = messageOpen
         held.messageText = messageText
+        fillChange(held)
         guard touched, let baseRevision else { return }
         // The editor reopens only with its own text: an open editor seeded
         // afresh would mark itself touched and block the full read's refill.
@@ -150,6 +155,15 @@ extension PhonePlace.CardDraft {
         held.draftArea = area
         held.draftFor = draftFor
         held.draftTouched = true
+    }
+
+    /// The change box's part alone; nothing when none was kept.
+    func fillChange(_ held: PhoneCardDraftState) {
+        guard !changeColumn.isEmpty || !changeText.isEmpty || !changeOver.isEmpty
+        else { return }
+        held.changeColumn = changeColumn.isEmpty ? nil : changeColumn
+        held.changeDraft = AnotherPass.Draft(text: changeText, over: changeOver)
+        held.changeDoneAt = changeDoneAt
     }
 }
 
@@ -181,6 +195,61 @@ final class PhoneCardDraftState: ObservableObject {
     @Published var messageOpen = false
     @Published var messageText = ""
     @Published var sendNote = ""
+    /// The column a Reopen (or a move out of Done) is headed for while the
+    /// box asks what should change; nil while the box is closed. On a card
+    /// already out of Done it is that card's own column: Edit.
+    @Published var changeColumn: String?
+    /// What has been typed into that box, nil when nothing is kept.
+    @Published var changeDraft: AnotherPass.Draft?
+    /// The card's `done_at` when the box was asking about a finished card;
+    /// nil for an edit of waiting words.
+    var changeDoneAt: Double?
+    /// The Edit page's choices not saved yet: nil is the card's own.
+    @Published var draftTool: String?
+    @Published var draftModel: String?
+    @Published var draftEffort: String?
+    @Published var draftColumn: String?
+    @Published var draftLinks: [String]?
+    /// Which parts of a two-version card take the Mac's words.
+    @Published var macPicked: Set<String> = []
+    @Published var lookAtBoth = false
+
+    /// The change box's words worth keeping: an open box, or a cancelled one
+    /// whose words differ from the card's.
+    var keptChange: AnotherPass.Draft? {
+        guard let draft = changeDraft,
+              changeColumn != nil || draft.text != draft.over else { return nil }
+        return draft
+    }
+
+    /// The card screen arrives over a box left open. A box that asked about a
+    /// finished round is dropped once the card is seen to have left that
+    /// round; else an edit that landed closes it and newer stored words
+    /// replace it.
+    func settleChange(column: String, stored: String, doneAt: Double) {
+        if let asked = changeDoneAt, column != "done" || doneAt != asked {
+            changeColumn = nil
+            changeDraft = nil
+            changeDoneAt = nil
+            return
+        }
+        guard changeColumn != nil, let draft = changeDraft else { return }
+        let done = column == "done"
+        let landed = !done && AnotherPass.cleaned(draft.text) == stored
+        guard landed || draft.over != stored else { return }
+        changeDraft = AnotherPass.settled(draft: draft, stored: stored, done: done)
+        if changeDraft == nil { changeColumn = nil }
+    }
+
+    func resetChoices() {
+        draftTool = nil
+        draftModel = nil
+        draftEffort = nil
+        draftColumn = nil
+        draftLinks = nil
+        macPicked = []
+        lookAtBoth = false
+    }
 }
 
 @MainActor
@@ -195,6 +264,8 @@ final class PhoneSheetEntryState {
     /// A subject can occur twice in the trail; the mounted view belongs to
     /// this particular entry and must recover this entry's StateObjects.
     let id = UUID()
+    /// The pairing this rung was made under.
+    let pairing = PhonePlaceStore.shared.identity
     private var cards: [String: PhoneCardDraftState] = [:]
     private var replies: [String: PhoneReplyDraft] = [:]
     private var notification: (route: PendingReceipt, epoch: Int, page: CatchUpPage)?
@@ -230,12 +301,20 @@ final class PhoneSheetEntryState {
         if sheet.kind == .agent { entry.agentScreen = agentScreen.rawValue }
         entry.replyText = replies[entry.key]?.text ?? ""
         entry.cardDraft = cards[entry.key].flatMap(PhonePlace.CardDraft.init(held:))
+        // A sheet left open over an un-pair carries no change words on.
+        if pairing != PhonePlaceStore.shared.identity {
+            entry.cardDraft?.changeColumn = ""
+            entry.cardDraft?.changeText = ""
+            entry.cardDraft?.changeOver = ""
+            entry.cardDraft?.changeDoneAt = nil
+        }
         return entry
     }
 
     func cardDraft(for id: String) -> PhoneCardDraftState {
         if let held = cards[id] { return held }
         let draft = PhoneCardDraftState()
+        PhonePlaceStore.shared.takeChangeWords(card: id)?.fillChange(draft)
         cards[id] = draft
         return draft
     }
@@ -245,6 +324,18 @@ final class PhoneSheetEntryState {
         let draft = PhoneReplyDraft()
         replies[sessionId] = draft
         return draft
+    }
+
+    /// Every card held on this rung with change-box words worth keeping,
+    /// whatever opened it (a card, a decision, Catch up, a notification).
+    func keptChangeWords() -> [(card: String, draft: PhonePlace.CardDraft)] {
+        cards.compactMap { id, held in
+            guard let draft = held.keptChange else { return nil }
+            return (id, PhonePlace.CardDraft(
+                changeColumn: held.changeColumn ?? "",
+                changeText: draft.text, changeOver: draft.over,
+                changeDoneAt: held.changeDoneAt))
+        }
     }
 
     /// Called only after the original receipt authorization has succeeded.
@@ -265,6 +356,20 @@ final class PhoneSheetEntryState {
     }
 }
 
+/// What a card's own top bar takes from the frame it stands in: Back where the
+/// sheet has a trail, Close, and the sideways swipe with its spoken names. Nil
+/// where a card is pushed without a frame; its bar then draws Back.
+struct PhoneSheetChrome {
+    var back: (() -> Void)?
+    var close: () -> Void
+    var labels: (next: String, previous: String)?
+    var move: (AgentSheetSwipe.Direction) -> Void
+}
+
+private struct PhoneSheetChromeKey: EnvironmentKey {
+    static let defaultValue: PhoneSheetChrome? = nil
+}
+
 private struct PhoneSheetEntryKey: EnvironmentKey {
     static let defaultValue: PhoneSheetEntryState? = nil
 }
@@ -278,6 +383,10 @@ private struct PhoneSheetDetentKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    var phoneSheetChrome: PhoneSheetChrome? {
+        get { self[PhoneSheetChromeKey.self] }
+        set { self[PhoneSheetChromeKey.self] = newValue }
+    }
     var phoneSheetEntry: PhoneSheetEntryState? {
         get { self[PhoneSheetEntryKey.self] }
         set { self[PhoneSheetEntryKey.self] = newValue }
@@ -318,6 +427,7 @@ final class PhoneSheetRouter: ObservableObject {
             stack[stack.count - 1] = entry
             return
         } else if stack.count == Self.MAX_DEPTH {
+            keepChangeWords(from: (stack.count - 1)..<stack.count)
             swapTop(entry)
         } else {
             entryStates.append(freshState(for: entry))
@@ -334,6 +444,18 @@ final class PhoneSheetRouter: ObservableObject {
             notes.cardOpened(column: opened.openedRow, how: how)
         }
         notes.sheetTop(top?.kind)
+    }
+
+    /// Words typed into *What should change?* outlive the rung: the next open
+    /// of that card takes them back (`freshState`). Memory only.
+    private func keepChangeWords(from rungs: Range<Int>) {
+        for index in rungs {
+            let state = entryStates[index]
+            for kept in state.keptChangeWords() {
+                PhonePlaceStore.shared.keepChangeWords(kept.draft, card: kept.card,
+                                                       pairing: state.pairing)
+            }
+        }
     }
 
     /// Put `entry` in the top rung with a fresh state, so the content remounts.
@@ -393,16 +515,19 @@ final class PhoneSheetRouter: ObservableObject {
     }
     func back() {
         guard !stack.isEmpty else { return }
+        keepChangeWords(from: (stack.count - 1)..<stack.count)
         entryStates.removeLast()
         stack.removeLast()
         noteUsage()
     }
     func close() {
+        keepChangeWords(from: 0..<stack.count)
         entryStates.removeAll()
         stack.removeAll()
         noteUsage()
     }
     func route(_ receipt: PendingReceipt) {
+        keepChangeWords(from: 0..<stack.count)
         entryStates = [PhoneSheetEntryState()]
         stack = [.notification(receipt)]
         noteUsage(opened: top, how: .notification)
@@ -433,7 +558,7 @@ struct PhoneSheetFrame: View {
     /// The session ids Needs you draws, in drawn order, keeping the ones that
     /// open an agent sheet. Read at the moment of use, never cached.
     private var waitingOrder: [String] {
-        AgentSheetSwipe.order(PhoneInbox.groups(client.decisionItems).map(\.items)) { item in
+        AgentSheetSwipe.order([client.decisionItems]) { item in
             guard case .session(let id) = item.target,
                   PhoneInbox.uniqueAgent(session: id, agents: client.snapshot.agents) != nil
             else { return nil }
@@ -482,17 +607,17 @@ struct PhoneSheetFrame: View {
     }
 
     /// The card ids the Board tab draws in the answering row, in drawn order,
-    /// under its project choice. The search line is not an input. Read at the
+    /// under its project choice. Read at the
     /// moment of use, never cached.
     private var inProgressOrder: [String] {
         inProgressOrder(active: boardProject)
     }
 
     private func inProgressOrder(active: String) -> [String] {
-        CardSheetSwipe.order(
-            client.snapshot.board.cards(in: PhoneSheetKind.answeringColumn)
-                .filter { BoardProjects.matches(project: $0.project, active: active) },
-            project: \.project, id: \.id)
+        let cards = client.snapshot.board.shownCards(in: PhoneSheetKind.answeringColumn)
+            .filter { BoardProjects.matches(project: $0.project, active: active) }
+        let waiting = Set(cards.filter { client.boardReading($0).waitsOnPerson }.map(\.id))
+        return CardSheetSwipe.order(cards, waiting: waiting, id: \.id)
     }
 
     /// The order an open card swipes through: the Board tab's own when the
@@ -558,6 +683,7 @@ struct PhoneSheetFrame: View {
         Group {
             if let entry = router.top {
                 content(entry)
+                    .environment(\.phoneSheetChrome, kind == .card ? chrome : nil)
                     .environment(\.phoneSheetEntry, router.topState)
                     .environment(\.phoneSheetDetent, detent)
                     .environment(\.decryptCaptionHost, captionHost)
@@ -566,10 +692,10 @@ struct PhoneSheetFrame: View {
         .id(router.topState?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
-        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .top, spacing: 0) { frameHeader }
         .presentationDetents(offeredDetents, selection: presentationBinding)
         .presentationDragIndicator(.visible)
-        .signalSheetBackground()
+        .modifier(CardSheetLook(card: kind == .card, full: detent == .large))
         .overlay(ScanlineOverlay())
         .environment(\.decryptActive, true)
         .interactiveDismissDisabled(kind == .notification && resolvedNotification != router.topState?.id)
@@ -588,6 +714,19 @@ struct PhoneSheetFrame: View {
             guard !router.terminalPresented else { return }
             detent = PhoneSheet.onKeyboard(detent)
         }
+    }
+
+    /// A card draws its own top bar.
+    @ViewBuilder private var frameHeader: some View {
+        if kind != .card { header }
+    }
+
+    private var chrome: PhoneSheetChrome {
+        PhoneSheetChrome(
+            back: router.stack.count > 1 ? { router.back() } : nil,
+            close: { router.close() },
+            labels: swipeLabels,
+            move: { move($0) })
     }
 
     private var header: some View {
@@ -687,6 +826,26 @@ struct PhoneSheetFrame: View {
         guard !router.terminalPresented else { return }
         detent = PhoneSheet.initialDetent(kind, column, dynamicTypeSize.isAccessibilitySize)
         offeredDetents = Set(PhoneSheet.detents(kind, column, dynamicTypeSize.isAccessibilitySize).map(\.presentation))
+    }
+}
+
+/// A card's sheet is the new look's (`lookSheet`'s backdrop and corner);
+/// every other sheet keeps the Signal one. The heights stay the frame's.
+private struct CardSheetLook: ViewModifier {
+    let card: Bool
+    let full: Bool
+
+    func body(content: Content) -> some View {
+        if card {
+            LookSurfaceReader { solid, _ in
+                content
+                    .environment(\.signalOnGlass, !full && !solid)
+                    .presentationCornerRadius(Look.Radius.sheet)
+                    .presentationBackground(Look.canvas)
+            }
+        } else {
+            content.signalSheetBackground()
+        }
     }
 }
 

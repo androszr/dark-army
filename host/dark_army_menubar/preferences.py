@@ -33,6 +33,11 @@ DEFAULTS = {
     # How long a session may go without an event before the daemon evicts
     # it — the one value the daemon reads at startup.
     "session_timeout": 300,
+    # Where the board is kept (offsite.py, docs/backups.md, *The off-machine
+    # copy*): "local" (this Mac only) or "remote" (a Postgres database is
+    # the source of truth; the connection string lives in offsite.env,
+    # never here). Chosen on the first-run checklist or in Settings.
+    "board_source": "local",
     # Dark Army naming a session Claude Code no longer names (session_title.py).
     # The ⋯ row is gone; the key stays so a stored false still wins — this
     # is the one preference that sends transcript-derived text off the
@@ -210,13 +215,13 @@ DEFAULTS = {
     # **Raising it accepts two agents in one tree**, including the same file,
     # with nothing mitigating it — that is the trade the file gate used to
     # make the other way, and it was replaced deliberately rather than kept
-    # as a quiet extra condition. Clamped to 1..4 by the daemon's own setter,
-    # so a hand-edited 50 runs at 4 and the panel's readout never shows a
+    # as a quiet extra condition. Clamped to 1..8 by the daemon's own setter,
+    # so a hand-edited 50 runs at 8 and the panel's readout never shows a
     # number Dark Army is not obeying.
     "board_parallel": 1,
     # And which projects say otherwise: `{canonical project root: int}`, the
     # per-project override map over `board_parallel` above. An absent root
-    # means the shared default; the values are clamped to 1..4 by the
+    # means the shared default; the values are clamped to 1..8 by the
     # daemon's own setter, for `board_parallel`'s stated reason (one bound,
     # not two that can drift). Additive and downgrade-safe: an older build
     # never reads the key and `save_preferences`' read-modify-write keeps it.

@@ -34,6 +34,7 @@ reason the panel decodes through tolerant helpers.
 from __future__ import annotations
 
 from . import areas
+from . import card_change_request
 
 import hashlib
 import json
@@ -45,7 +46,7 @@ import uuid
 from pathlib import Path
 from typing import Iterable, Optional
 
-from . import (attachments, board_outcomes, card_source, merges,
+from . import (attachments, board_outcomes, board_queue, card_source, merges,
                scout_report, work_record, worktrees)
 from . import change_risk as _risk_rules
 from . import procedure_check as _procedure_rules
@@ -209,6 +210,10 @@ logger = logging.getLogger("dark-army.board")
 #: card at the attach. Additive, `card_runs`' shape: no `cards` column, nothing
 #: in `_WRITABLE`, written by `seed_card_decisions` alone, rows dropped with
 #: their card; a v44 build never reads it and leaves orphans this build sweeps.
+#: `change_request` is added with no version of its own: what a person wants
+#: changed on a reopened card (`card_change_request.py`). Ring 1, cleared by
+#: `change_request_delivered` once a Start has carried it; an older build
+#: INSERTs without it and never reads it.
 SCHEMA_VERSION = 45
 
 #: Ceiling for board.db-wal, applied per connection in `connect()`. SQLite
@@ -727,6 +732,7 @@ CREATE TABLE IF NOT EXISTS cards (
     decision_question TEXT NOT NULL DEFAULT '',
     decision_answer TEXT NOT NULL DEFAULT '',
     decision_session_id TEXT NOT NULL DEFAULT '',
+    decision_mark TEXT NOT NULL DEFAULT '',
     -- The refinement's "no work needed" reason (no version of its own): why a Prep card has
     -- nothing to plan (already fixed, a duplicate). `flag_no_work` writes it
     -- and nothing else moves; Refine or leaving Prep clears it. Never
@@ -740,6 +746,9 @@ CREATE TABLE IF NOT EXISTS cards (
     -- (YYYY-MM-DD) the person's last Keep going for a week press extended
     -- the loop to, '' on every other card. `renew_loop` writes it alone.
     loop_renewed_until TEXT NOT NULL DEFAULT '',
+    -- What a person wants changed on a reopened card (no version of its own):
+    -- ring 1, `_WRITABLE`, cleared by `change_request_delivered`.
+    change_request TEXT NOT NULL DEFAULT '',
     -- Retired at v22 as unused '' text. Kept so an older build's INSERT
     -- and SELECT still work. This build never reads or writes them.
     initiative_id   TEXT NOT NULL DEFAULT '',
@@ -1117,6 +1126,9 @@ def model_allowed(tool: str, model: str) -> bool:
 #: lives in `_WRITABLE`, not this ring. One clear-only exception:
 #: `reopen_card_decision` blanks `plan_path` and the approval pair on a person's
 #: Reopen; it can never set them, so the table keeps its one setter each.
+#: One named second writer: `split_card` replaces a Backlog card's
+#: `plan_path` with its last stage's, in the transaction that makes the other
+#: stages (`docs/card-size.md`).
 SINGLE_WRITER = {
     "plan_path": "attach_plan",
     "report_path": "attach_report",
@@ -1155,6 +1167,7 @@ SINGLE_WRITER = {
     # `answer_decision`'s (a person alone) — no channel tool clears.
     "decision_question": "flag_decision",
     "decision_session_id": "flag_decision",
+    "decision_mark": "flag_decision",
     "decision_answer": "answer_decision",
     # The refinement's no-work reason: `flag_no_work` writes it, and the
     # store itself clears it when the card is Refined again or leaves Prep.
@@ -1213,6 +1226,9 @@ REVISED_COLUMNS = frozenset({
     # A loop's renewal date: drawn on the card's line, so a stale phone
     # re-fetches.
     "loop_renewed_until",
+    # What the person wants changed: drawn on the card, so a stale phone
+    # re-fetches and a stale save is refused.
+    "change_request",
 })
 
 #: What a save guarded by a stale `expected_revision` is refused with. The
@@ -1319,6 +1335,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # *who* was on a stage, and a face on a stage that never ran is the
         # same lie with a portrait attached.
         "workflow",
+        # What the person wants changed on a reopened card: a thing a person
+        # states, so it rides `board_reset`'s one write beside the column.
+        "change_request",
         # Waiting-on marks. Cycle detection in `update` is what makes a
         # surface writing this survivable; `position` stays writable for the
         # store but is deliberately not an API field — reorder is a verb.
@@ -1648,6 +1667,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         ("decision_question", "TEXT NOT NULL DEFAULT ''"),
         ("decision_answer", "TEXT NOT NULL DEFAULT ''"),
         ("decision_session_id", "TEXT NOT NULL DEFAULT ''"),
+        # The agent's routine mark on that question (`board_queue
+        # .routine_stamp`). Absent or `''` is the person's question.
+        ("decision_mark", "TEXT NOT NULL DEFAULT ''"),
         # The agent's own proof, at v39. Same spelling as `_SCHEMA` above.
         ("evidence_path", "TEXT NOT NULL DEFAULT ''"),
         # Who filed the card, at v40. Same spelling as `_SCHEMA` above.
@@ -1662,6 +1684,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # A standing loop's renewal (no version of its own). Same spelling as
         # `_SCHEMA` above: an older build INSERTs without it, never reads it.
         ("loop_renewed_until", "TEXT NOT NULL DEFAULT ''"),
+        # The reopened card's asked-for change (no version of its own). Same
+        # spelling as `_SCHEMA` above.
+        ("change_request", "TEXT NOT NULL DEFAULT ''"),
     ),
         # `card_messages` gains `delivery` (no version of its own, the
         # `no_work_note` precedent): what a goal-thread post did, in the
@@ -2685,6 +2710,19 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             rows = self._conn.execute(sql, args).fetchall()
         return [self._row(r) for r in rows]
 
+    def change_request_delivered(self, card_id: str, words: str) -> bool:
+        """Clear the words a Start has carried. One UPDATE that matches only
+        the text carried, so words edited during the launch keep waiting; no
+        `revision` step, as this is Dark Army's own bookkeeping."""
+        if not words:
+            return False
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE cards SET change_request = '' "
+                "WHERE id = ? AND change_request = ?",
+                (str(card_id), str(words)))
+        return bool(cur.rowcount)
+
     def queued_count(self, project: str) -> int:
         """How many cards this project already holds. `MAX_QUEUED_PER_PROJECT`
         is refused at the store, so the caller asks here rather than counting a
@@ -3134,6 +3172,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             "area": area,
             "kind": kind,
             "report_path": "",
+            # Never born with words: only a reopen says what should change.
+            "change_request": "",
             "report_verdict": "",
             "report_recommendation": "",
             # The goal a pilot filed this card for (v35). Only the daemon's
@@ -3255,6 +3295,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 if len(value) > MAX_PROMPT_CHARS:
                     return None, ("instructions are longer than "
                                   f"{MAX_PROMPT_CHARS} characters")
+            elif key == "change_request":
+                value, refusal = card_change_request.clean(value)
+                if refusal:
+                    return None, refusal
             elif key == "workflow":
                 # Normalised rather than refused: a stage list is a convenience
                 # a person types, and dropping a blank or a repeat is not the
@@ -3320,6 +3364,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 if reason:
                     return None, reason
             updates[key] = value
+        if updates.get("change_request") and str(updates.get(
+                "column_name", current.get("column_name")) or "") == "done":
+            # Judged on where the card will be: words are for a run that
+            # is still to come. Stored words are never cleared by a move.
+            return None, card_change_request.DONE_REFUSAL
         if updates.get("queue_state") == "queued" \
                 and str(current.get("queue_state") or "") != "queued":
             # The bound is refused here rather than at the caller, so every
@@ -3620,7 +3669,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return self.get(card_id), "flagged"
 
     def flag_decision(self, card_id: str, session_id: str,
-                      question: str) -> tuple:
+                      question: str, mark: str = "") -> tuple:
         """A session parking a one-way question on its own card.
         `(card_or_None, detail)`.
 
@@ -3646,14 +3695,16 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         if not text:
             return None, "a decision needs its question"
         now = time.time()
+        stamp = (board_queue.routine_stamp(text)
+                 if mark == board_queue.ROUTINE_MARK else "")
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET decision_question = ?, decision_answer = '',"
-                " decision_session_id = ?,"
+                " decision_session_id = ?, decision_mark = ?,"
                 " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND session_id = ? AND column_name = ?"
                 " AND column_name != 'done'",
-                (text, caller, now, str(card_id), caller, seen_column))
+                (text, caller, stamp, now, str(card_id), caller, seen_column))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:
@@ -3687,7 +3738,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         now = time.time()
         with self._lock:
             cur = self._conn.execute(
-                "UPDATE cards SET decision_answer = ?,"
+                "UPDATE cards SET decision_answer = ?, decision_mark = '',"
                 " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND decision_question != ''"
                 " AND decision_answer = '' AND decision_question = ?",
@@ -4202,6 +4253,98 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 raise
             filed = [self.get(card["id"]) for _step, card in built]
         return {"cards": filed, "retired": retired}, "filed"
+
+    #: What a split refused because the whole card moved on.
+    SPLIT_MOVED_REFUSAL = ("that card moved, was queued or started while the "
+                           "stages were written — nothing was split, and it "
+                           "runs whole")
+
+    #: What every stage takes from the card it was split out of.
+    _SPLIT_COPIED = ("project", "root", "tool", "model", "effort",
+                     "with_partner", "step_model", "priority", "area",
+                     "goal_id", "epic_id", "epic_rank", "epic_pinned",
+                     "attachments", "author", "filed_by", "workflow")
+
+    def split_card(self, card_id: str, whole_path: str, stages: list,
+                   author: str, now: float) -> tuple:
+        """Split a Backlog card into ordered stages. `(cards_or_None, words)`;
+        `cards` is every stage in order, the original last.
+
+        **One transaction**, `file_route`'s shape: N-1 new cards for all but
+        the last stage, the first taking what the card waited for and each
+        next one waiting for the one before; the card itself takes the last
+        stage's plan and waits for the one before it, so whatever waited for
+        it still waits for the finished whole. The guard rides in that
+        UPDATE's `WHERE`, and no row changed rolls everything back. A
+        `stages` item is `{"title", "summary", "plan"}`, plans already
+        resolved; `author` signs the note."""
+        stages = list(stages or [])
+        if len(stages) < 2:
+            return None, "a split needs at least two stages"
+        with self._lock:
+            whole = self.get(str(card_id))
+            if whole is None:
+                return None, "no such card"
+            built = []
+            position = float(whole.get("position") or now)
+            for place, stage in enumerate(stages[:-1], 1):
+                card, refusal = self._build_card({
+                    "title": stage.get("title"),
+                    "summary": stage.get("summary"),
+                    "prompt": stage.get("summary"),
+                    "root": whole.get("root"), "column_name": "prep"}, "")
+                if card is None:
+                    return None, refusal
+                card.update({k: whole[k] for k in self._SPLIT_COPIED
+                             if k in whole})
+                # Just above the whole card, in stage order.
+                card["position"] = position - (len(stages) - place) * 0.001
+                built.append((stage, card))
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                waits = str(whole.get("blocked_by") or "")
+                for stage, card in built:
+                    card["blocked_by"] = waits
+                    self._conn.execute(
+                        "INSERT INTO cards (%s) VALUES (%s)" % (
+                            ", ".join(card), ", ".join("?" * len(card))),
+                        tuple(card.values()))
+                    self._outcome_seed(card)
+                    self._lifecycle_seed(card)
+                    if not self._attach_plan_locked(
+                            self.get(card["id"]), str(stage["plan"]), "", now):
+                        self._conn.rollback()
+                        return None, "a stage could not take its plan"
+                    waits = card["id"]
+                cur = self._conn.execute(
+                    "UPDATE cards SET plan_path = ?, blocked_by = ?,"
+                    " plan_approved = '', plan_approved_at = NULL,"
+                    " start_when_planned = '', updated_at = ?,"
+                    " revision = revision + 1"
+                    " WHERE id = ? AND column_name = 'backlog'"
+                    " AND plan_path = ? AND kind = '' AND session_id = ''"
+                    " AND link_state = '' AND queue_state = ''"
+                    " AND batch_id = '' AND route_step = ''",
+                    (str(stages[-1]["plan"]), waits, now, str(card_id),
+                     str(whole_path)))
+                if not cur.rowcount:
+                    self._conn.rollback()
+                    return None, self.SPLIT_MOVED_REFUSAL
+                self._conn.execute(
+                    "INSERT INTO card_messages "
+                    "(id, card_id, author, kind, via, text, created_at) "
+                    "VALUES (?, ?, ?, 'note', '', ?, ?)",
+                    (uuid.uuid4().hex, str(card_id), str(author), _clamp(
+                        f"Split into {len(stages)} stages. This card is the "
+                        "last one. The whole plan is kept at "
+                        f"{whole_path}", MAX_MESSAGE_CHARS), now))
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            made = [self.get(card["id"]) for _stage, card in built]
+            made.append(self.get(str(card_id)))
+        return made, "split"
 
     def attach_report(self, card_id: str, path: str, session_id: str, *,
                       verdict: str = "", recommendation: str = "") -> tuple:

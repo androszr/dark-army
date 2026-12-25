@@ -1,0 +1,167 @@
+import AppKit
+import Combine
+
+/// **The window's menus**: File, View and Go, built from the one key table
+/// (`WindowCommands`), so a menu names the key the monitor performs. An item
+/// only sends its command down the same wire a key does; the view performs it.
+@MainActor
+final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
+    private let nav: WindowNav
+    private let keys: KeyRouter
+    /// The main window, and the way to put it on screen first.
+    private let window: () -> NSWindow?
+    private let show: () -> Void
+    private var items: [(item: NSMenuItem, command: WindowCommand, key: WindowKey?)] = []
+    /// Who has the keys; a test stands in for AppKit.
+    var keyWindow: () -> NSWindow? = { NSApp.keyWindow }
+    private var watching: [AnyCancellable] = []
+
+    init(nav: WindowNav, keys: KeyRouter, window: @escaping () -> NSWindow?,
+         show: @escaping () -> Void) {
+        self.nav = nav
+        self.keys = keys
+        self.window = window
+        self.show = show
+        super.init()
+        NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.willBeginSheetNotification),
+                   NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &watching)
+        keys.$terminalFocused.removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &watching)
+    }
+
+    /// The app menu's two additions, above Settings.
+    func addAppItems(to menu: NSMenu) {
+        add(.shortcuts, to: menu)
+        add(.flags, to: menu)
+    }
+
+    func fileMenu() -> NSMenu {
+        let menu = make("File")
+        add(.newCard, to: menu)
+        add(.newTerminal, to: menu)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Close",
+                                action: #selector(NSWindow.performClose(_:)),
+                                keyEquivalent: "w"))
+        return menu
+    }
+
+    func viewMenu() -> NSMenu {
+        let menu = make("View")
+        for place in WindowPlace.views { add(.go(place), to: menu) }
+        add(.map, to: menu)
+        menu.addItem(.separator())
+        for command in [WindowCommand.sidebar, .column] { add(command, to: menu) }
+        menu.addItem(.separator())
+        for command in [WindowCommand.bigger, .smaller, .actualSize, .fullScreen] {
+            add(command, to: menu)
+        }
+        return menu
+    }
+
+    func goMenu() -> NSMenu {
+        let menu = make("Go")
+        for command in [WindowCommand.back, .forward, .nextWaiting, .needsList] {
+            add(command, to: menu)
+        }
+        menu.addItem(.separator())
+        add(.find, to: menu)
+        add(.searchView, to: menu)
+        menu.addItem(.separator())
+        add(.allProjects, to: menu)
+        for number in 1...9 { add(.project(number), to: menu) }
+        add(.pickProject, to: menu)
+        menu.addItem(.separator())
+        for place in WindowPlace.agents { add(.go(place), to: menu) }
+        return menu
+    }
+
+    private func make(_ title: String) -> NSMenu {
+        let menu = NSMenu(title: title)
+        menu.delegate = self
+        return menu
+    }
+
+    private func add(_ command: WindowCommand, to menu: NSMenu) {
+        guard let row = WindowCommands.row(command) else { return }
+        let key = row.keys.first
+        let item = NSMenuItem(title: row.title, action: #selector(press(_:)),
+                              keyEquivalent: "")
+        item.target = self
+        item.tag = items.count
+        apply(key, to: item)
+        menu.addItem(item)
+        items.append((item, command, key))
+    }
+
+    private func apply(_ key: WindowKey?, to item: NSMenuItem) {
+        guard let key else {
+            item.keyEquivalent = ""
+            return
+        }
+        var mask: NSEvent.ModifierFlags = []
+        if key.command { mask.insert(.command) }
+        if key.shift { mask.insert(.shift) }
+        if key.option { mask.insert(.option) }
+        if key.control { mask.insert(.control) }
+        item.keyEquivalent = key.character.lowercased()
+        item.keyEquivalentModifierMask = mask
+    }
+
+    /// Whether another of Dark Army's windows has the keys: the card screen,
+    /// Settings and the rest keep theirs.
+    private var otherWindowIsKey: Bool {
+        guard let key = keyWindow(), let main = window() else { return false }
+        return key !== main && key.sheetParent !== main
+    }
+
+    /// A sheet on the main window is a question in front of everything the
+    /// menus act on.
+    private var sheetUp: Bool { window()?.attachedSheet != nil }
+
+    private func enabled(_ command: WindowCommand) -> Bool {
+        !otherWindowIsKey && !sheetUp && nav.commandState.enabled(command)
+    }
+
+    /// A greyed item gives its key up, so the press reaches whoever owns it.
+    func refresh() {
+        for (item, command, key) in items {
+            let terminalOwns = keys.terminalFocused && !(key.map(WindowCommands.passesTerminal) ?? true)
+            if otherWindowIsKey || sheetUp || terminalOwns || !nav.commandState.enabled(command) {
+                item.keyEquivalent = ""
+            } else {
+                apply(key, to: item)
+            }
+        }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        for (item, command, _) in items {
+            guard case .project(let number) = command else { continue }
+            let names = nav.commandState.projects
+            item.isHidden = number > names.count
+            if number <= names.count { item.title = names[number - 1] }
+        }
+        refresh()
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard items.indices.contains(item.tag) else { return true }
+        return enabled(items[item.tag].command)
+    }
+
+    @objc private func press(_ sender: NSMenuItem) {
+        guard items.indices.contains(sender.tag) else { return }
+        let command = items[sender.tag].command
+        guard enabled(command) else { return }
+        if window()?.isVisible != true { show() }
+        nav.noteAsked()
+        keys.send(.window(command), fromMenu: true)
+    }
+}

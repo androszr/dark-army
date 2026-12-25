@@ -57,6 +57,12 @@ the touched row where its argv holds them, else runs them.
 `AT THE FULL RUN` row, give the final verdict. On `RERUN` run the Tests command
 and quote `gate.sh fingerprint pytest-full` from before and after.
 
+**App builds wait too.** A criterion that builds the app (`xcodebuild build`)
+reads `AT THE FULL RUN`: build once, at the closing pass. Your own green build
+stands while `gate.sh fingerprint ios` and `xcodebuild -version` print the
+same. Never run `build-for-testing` in place of phone tests that did not run:
+say they did not run.
+
 ## Method
 
 1. Read the plan's `## Acceptance criteria` section.
@@ -126,12 +132,12 @@ is the folder `gate.sh venv` prints.
 
 | Check | Command | Pass condition |
 |---|---|---|
-| Tests (closing pass; *Two passes*) | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (eight workers (`-n 8`), never one per core) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned — or every red id classed `PRE-EXISTING` or `IN-FLIGHT` by `gate.sh classify` (note below). A `YOURS` id is a FAIL |
+| Tests (closing pass; *Two passes*) | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (eight workers (`-n 8`), never one per core) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned — or every red id classed `PRE-EXISTING`, `IN-FLIGHT` or `FLAKY` by `gate.sh classify` (note below). A `YOURS` id is a FAIL |
 | Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
 | Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
 | Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` (`gate.sh reuse swift` first) | exit 0, or a `REUSE` your own `gate.sh reuse swift` returned |
-| Phone simulator tests (only if `gate.sh phone` says `run`) | First pass: `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone --final && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse phone`, never a build. Closing: the same; `RERUN`: at most once, from root, on the name `bash .claude/skills/buildidea/gate.sh simulator-pick` prints, with no boot of your own (suite lock, longest tool timeout; `name=`, never `id=`): `python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- .claude/skills/buildidea/low-priority.sh sh -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath "<scratch>/build/phone"'`; a `LOCK TIMEOUT` (exit 75) is not a FAIL: run it once more. This form judges no crash (only `gate.sh run` does): on a red run with a new `SpringBoard-*.ips` for that iPhone in `~/Library/Logs/DiagnosticReports`, run it once more | `REUSE` or exit 0; first-pass `RERUN`: `AT THE FULL RUN`; `skip`: `skipped — CI's phone job` |
+| Phone simulator tests (only if `gate.sh phone` says `run`) | First pass: `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone --final && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse phone`, never a build. Closing: the same; `RERUN`: at most once, from root, on the name `bash .claude/skills/buildidea/gate.sh simulator-pick` prints, with no boot of your own (suite lock, longest tool timeout; `name=`, never `id=`): `python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- .claude/skills/buildidea/low-priority.sh sh -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath "<scratch>/build/phone"'`; a `LOCK TIMEOUT` (exit 75) is not a FAIL: run it once more. Nor is `SIMULATOR LOOPING` (exit 75, the phone kept crashing): once more on the one `simulator-pick` names; a phone of your own, never `simctl create`: `gate.sh simulator-own -- sh -c '<command>'`, the command naming it `-destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"` (the one `id=`; `reuse phone` refuses it). This form judges no crash (only `gate.sh run` does): on a red run with a new `SpringBoard-*.ips` for that iPhone in `~/Library/Logs/DiagnosticReports`, run it once more | `REUSE` or exit 0; first-pass `RERUN`: `AT THE FULL RUN`; `skip`: `skipped — CI's phone job` |
 | No platform branching | `grep -rn 'sys\.platform\|platform\.system()' host/dark_army_daemon host/dark_army_menubar --include='*.py'` | no output |
 | Hook handler stays stdlib-only | see below | no output |
 | Cast parity | see below | counts match |
@@ -194,7 +200,8 @@ Notes on the standing checks, learned the hard way:
   not touch it — including a phone grep whose dirty source is a sibling
   under `ios/BobPhone/` outside this delta, or a test whose dirty source is a
   sibling under `docs/` or the agent trees `.claude/agents/`,
-  `.codex/agents/`, `.grok/agents/`) or `YOURS`. Quote the line as the
+  `.codex/agents/`, `.grok/agents/`), `FLAKY` (the change does not reach it
+  and it passes alone) or `YOURS`. Quote the line as the
   row's evidence; the log it names is on disk. Never wave a bare red through.
 - **Never grep `host/` wholesale.** `host/dist/` holds the frozen py2app bundle —
   numpy and friends — and `host/build/` its intermediates. A repo-wide

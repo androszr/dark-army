@@ -71,7 +71,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 5. Read the ledger, then run the gates in the order `## Gates` states. On
    failure, fix and re-run. **Three attempts per
    gate per dispatch** (attempt 0, 1 and 2; a green targeted or touched run, or
-   one red only on PRE-EXISTING ids, is not counted); on the third failure
+   one red only on PRE-EXISTING or FLAKY ids, is not counted); on the third failure
    report `STATUS: partial` with the failing ids and **never start a fourth**.
    The same ids red on two consecutive attempts (`gate.sh` exit 4) stop it the
    same way. **After either stop, with the fix written, start the gate once
@@ -118,11 +118,16 @@ name in brackets is the row's `gate` value in the ledger.
 |---|---|---|
 | Tests, targeted (`pytest-targeted`) | `cd host && .venv/bin/pytest -q -p no:cacheprovider <files>` — the plan's `## Test plan` files plus `host/tests/test_<module>.py` for every module the delta touched **when that file exists**. A touched module with no such file is named in `NOTES` and is never passed as a pytest path | always, first |
 | Tests, touched (`pytest-touched`) | `gate.sh run pytest-touched <dispatch>`, **no command**: `tools/touched_tests.py` picks the files the change touches and the guard set (`gate.sh touched` prints the pick) | once at the end, after the targeted files and the other gates. The fix loop is `pytest-targeted` on the failing ids, then this once more |
-| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | **never of your own.** Only when the pick says `full`: `run pytest-touched` then becomes this row, so keep it last. Two attempts: after a red run you fixed, at most once more. The card's one full run is the coordinator's, after the reviews |
+| Tests, full (`pytest-full`) | `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | **never of your own.** By hand it is refused (exit 2). It appears only when the picker itself fails (`full`): `run pytest-touched` then becomes this row, so keep it last. Two attempts: after a red run you fixed, at most once more. The card's one full run is the coordinator's, after the reviews |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
 | Panel (`swift`) | `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
-| Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch, after the other gates and before `pytest-touched`; never otherwise — a `PHONE: later` is reported as `phone — later (final run)`, a `PHONE: skip` as `skipped — CI's phone job`. The iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`; never boot or shut one down (the helper starts it once and leaves it on); `gate.sh run` takes the suite lock. Targeted runs while fixing: `python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- sh -c '<the command with -only-testing:…>'`. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter. The destination is `name=` only, never `id=` (refused before building, not an attempt). The verifier proves the run with `gate.sh reuse phone`, so a later edit or a narrowed command builds again; `-only-testing` while fixing is no licence for extra full runs |
+| Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch: in dispatch 1 as soon as the targeted tests are green, later before `pytest-touched`; never otherwise — a `PHONE: later` is reported as `phone — later (final run)`, a `PHONE: skip` as `skipped — CI's phone job`. The iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`; never boot or shut one down (the helper starts it once and leaves it on); `gate.sh run` takes the suite lock. Targeted runs while fixing: `gate.sh run phone-targeted <dispatch> -- <Class>…`. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. `SIMULATOR LOOPING` (exit 75): that phone kept crashing and nothing was proved; run again on the one `simulator-pick` names. A phone of your own, never `simctl create` nor `run phone`: `gate.sh simulator-own -- sh -c '<command>'`, the command naming it `-destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"` (the one `id=`). The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter. The destination is `name=` only, never `id=` (refused before building, not an attempt). The verifier proves the run with `gate.sh reuse phone`, so a later edit or a narrowed command builds again; `-only-testing` while fixing is no licence for extra full runs |
+
+**Phone tests that cannot start** are `STATUS: blocked` with the reason; never
+an app build in their place. On `CARD RUNS USED` or `STUCK TWICE ON THIS CARD`
+report `partial`, quote the line and stop; never look for the cause of a stuck
+run in this card.
 
 In a card worktree with no `host/.venv`, `gate.sh run` borrows the main checkout's;
 elsewhere `.venv/bin/` means the folder `gate.sh venv` prints.
@@ -159,8 +164,8 @@ the touched run.
 **A red test is not automatically yours.** On `main` other runs build in the same
 tree, and a card's own folder can hold an earlier run's work.
 Every red id outside the files you touched goes through `bash
-.claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is one
-of three words per id:
+.claude/skills/buildidea/gate.sh classify <ids…>` **once**, each id one quoted argument, and the answer is
+one of four words per id:
 
 - **YOURS** — the delta touches the test or the module it is named after, or
   a tree the test greps (`ios/BobPhone/`, `docs/`, or the agent trees `.claude/agents/`, `.codex/agents/`, `.grok/agents/`) **and** the
@@ -176,6 +181,9 @@ of three words per id:
   (`gate.sh` holds the list), even when this card touched one file of it.
   List it under `IN-FLIGHT:`, never fix it, never count it; the last
   run to finish is the one that must be green on the whole tree.
+- **FLAKY** — the helper showed that your change does not reach it and that
+  it passes alone. List it under `FLAKY:` by its full name, never fix or
+  count it; an edit means asking again.
 
 Only an id the baseline collected and executed can be PRE-EXISTING. A patch
 that no longer applies is `UNAVAILABLE`; classify then still checks the
@@ -199,10 +207,11 @@ dispatch, before any fix, and is not a retry; every run after a fix is the
 next attempt. A row carries exactly:
 
 - `gate` — one of `pytest-targeted`, `pytest-touched`, `pytest-full`, `compileall`, `swift`,
-  `bundle`, `phone`
+  `bundle`, `phone`, `phone-targeted`
 - `attempt` — integer, the runs before this one
-- `failing_ids` — the pytest node ids or, for a non-pytest gate, the first
-  error line; a PRE-EXISTING id is excluded
+- `failing_ids` — the pytest node ids or, for a non-pytest gate, the failed
+  test names, else the compile errors or one error line, else empty; a
+  PRE-EXISTING id is excluded
 - `all_failing_ids` — every id named
 - `delta_digest` — `{ git diff HEAD; git ls-files --others --exclude-standard | xargs -I{} cat {}; } | shasum -a 256 | cut -c1-16`,
   run from the repo root
@@ -220,8 +229,6 @@ the orchestrator's dispatch rows bound how many of those there are.
   directly. Flip its `analytics/events.md` row from `planned` to `live`, and
   run `python3 .claude/skills/analytics/analytics_check.py`. A FAIL is a red
   gate.
-- **The red run is not a gate**: no ledger row, never repeated once product
-  code exists.
 - **Never run `git commit`, `git push`, `git checkout`, or `git reset`.**
   The orchestrator commits once, at Phase 7, when the card closes to Done.
 - **Never edit the plan's `## Acceptance criteria`.** Marking your own homework
@@ -253,6 +260,7 @@ GATES: pytest-targeted ✓ (N passed, 0 failed) | pytest-touched ✓ (N passed, 
 LEDGER: <path> (<n> rows; <gate>: <attempts> …)
 PRE-EXISTING: <ids or "none">
 IN-FLIGHT: <ids or "none">
+FLAKY: <ids or "none">
 NOTES: <deviations from the plan and why>
 TESTS-FIRST: <the helper's status line>
 UNCHECKED: <numbered steps a person must follow, then "Why not automated: …" —

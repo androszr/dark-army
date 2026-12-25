@@ -14,9 +14,9 @@ final class AgentStateMarkTests: XCTestCase {
     }
 
     func testGlyphsAndWordsAreTheOneTable() {
-        XCTAssertEqual(AgentStateMark.allCases.map(\.glyph), ["!", "▸", "◦"])
-        XCTAssertEqual(AgentStateMark.allCases.map(\.word), ["needs you", "working", "idle"])
-        XCTAssertEqual(Set(AgentStateMark.allCases.map(\.glyph)).count, 3)
+        XCTAssertEqual(AgentStateMark.allCases.map(\.glyph), ["!", "▸", "◦", "✗"])
+        XCTAssertEqual(AgentStateMark.allCases.map(\.word), ["needs you", "working", "idle", "failed"])
+        XCTAssertEqual(Set(AgentStateMark.allCases.map(\.glyph)).count, 4)
         XCTAssertEqual(AgentStateMark.waiting.labelled("NEEDS YOU"), "! NEEDS YOU")
     }
 

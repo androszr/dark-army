@@ -275,6 +275,8 @@ class GoalThreadMixin:
         `_reconciled_categories()`, and no dialog owns the input line."""
         return (self._reconciled_categories().get(sid)
                 in ("waiting", "sleeping")
+                # Its question is with a Lead: not free for a wake.
+                and not (self._session_states.get(sid) or {}).get("with_who")
                 and not self._goal_thread_gate_up(sid))
 
     def _goal_thread_hold(self, member, goal: dict, poster_name: str,
@@ -349,10 +351,12 @@ class GoalThreadMixin:
         if not self._goal_thread_cap_allows(card_id):
             return False, self.GOAL_THREAD_CAP_REFUSAL
         self._goal_thread_record_wake(card_id)
+        self._lead_own_typed(sid)
         result = await session_io.send_text(
             pid, "", _D.INPUT_LINE_CLEAR + line,
             still_clear=lambda: not self._goal_thread_gate_up(sid))
         if not (result and result.get("sent")):
+            self._lead_own_untyped(sid)
             return False, (_D._typed_nothing_refusal(result)
                            or _D.NO_TYPING_WINDOW_REFUSAL)
         logger.info("goal thread: woke card %s session %s",

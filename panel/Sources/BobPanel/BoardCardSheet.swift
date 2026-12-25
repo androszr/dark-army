@@ -564,7 +564,10 @@ struct BoardCardSheet: View {
             out.append(MenuVerb(title: "Back to Backlog", act: backlog))
         }
         if live.column == BoardColumn.done.rawValue {
-            out.append(MenuVerb(title: "Reopen", act: backlog))
+            // Asks what should change before it moves anything.
+            out.append(MenuVerb(title: "Reopen") { [state] in
+                state.askReopen(live)
+            })
         }
         if live.holdsBatchMark {
             out.append(MenuVerb(title: "Leave batch") { leaveBatch(live) })
@@ -724,6 +727,44 @@ struct BoardCardSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .background(Theme.attention.opacity(0.12))
+        }
+        if let live {
+            anotherPass(live)
+        }
+    }
+
+    /// The question a Reopen asks, or the words already waiting for the next
+    /// Start with their Edit and Remove.
+    @ViewBuilder
+    private func anotherPass(_ live: BoardCard) -> some View {
+        if state.reopenAsk == live.id {
+            ChangeRequestBox(card: live, state: state, client: client,
+                             dictation: feed.dictation.available)
+                .id(live.id)
+        } else if !live.changeRequest.isEmpty,
+                  live.column != BoardColumn.done.rawValue {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(AnotherPass.waitingHeading)
+                    .font(Theme.Text.meta.prose(.semibold))
+                    .foregroundStyle(Theme.muted)
+                WaitingWords(words: live.changeRequest)
+                HStack(spacing: 12) {
+                    Button("Edit") { state.askReopen(live) }
+                        .buttonStyle(.link)
+                        .clickable()
+                        .reportsKeyboardFocus()
+                    Button("Remove") {
+                        state.reopenDrafts[live.id] = nil
+                        state.sendChangeRequest(live, text: "", client: client)
+                    }
+                    .buttonStyle(.link)
+                    .clickable()
+                    .reportsKeyboardFocus()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
         }
     }
 
@@ -3653,7 +3694,7 @@ struct BoardCardSheet: View {
                     // The plan flows in the tab's own scroll: no inner
                     // ScrollView, no fixed height, no box.
                     VStack(alignment: .leading, spacing: 10) {
-                        MarkdownText(source: split.summary, base: 13)
+                        DocumentProseView(source: split.summary, base: 13, reader: .plan)
                             .equatable()
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if let detail = split.detail {
@@ -3672,7 +3713,7 @@ struct BoardCardSheet: View {
                             .accessibilityLabel("Technical detail")
                             .accessibilityValue(planDetailOpen ? "shown" : "hidden")
                             if planDetailOpen {
-                                MarkdownText(source: detail, base: 13)
+                                DocumentProseView(source: detail, base: 13, reader: .plan)
                                     .equatable()
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -3740,7 +3781,7 @@ struct BoardCardSheet: View {
                         .foregroundStyle(Theme.muted)
                 } else if let reportText {
                     ScrollView {
-                        MarkdownText(source: reportText)
+                        DocumentProseView(source: reportText, base: 11, reader: .cardReport)
                             .equatable()
                             .padding(8)
                     }
@@ -3949,7 +3990,7 @@ struct BoardCardSheet: View {
                             // A plan is written to be read, and everything else
                             // a card points at is source. See `Markdown.swift`.
                             if BoardDocuments.isMarkdown(openedPath) {
-                                MarkdownText(source: openedText)
+                                DocumentProseView(source: openedText, base: 11, reader: .cardReference)
                                     .equatable()
                                     .padding(8)
                             } else {
@@ -4166,7 +4207,8 @@ struct BoardCardSheet: View {
                 // labelled line (**Asked:**, **Changed:** …) is its own block.
                 VStack(alignment: .leading, spacing: 6) {
                     workRecordLabel("Report")
-                    MarkdownText(source: CardText.separated(record.report), base: 13)
+                    DocumentProseView(source: CardText.separated(record.report), base: 13,
+                                      reader: .cardWork)
                         .equatable()
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -4713,16 +4755,10 @@ struct BoardCardSheet: View {
     /// queue destroys nothing and the undo is pressing Start again. An arm on
     /// a reversible verb teaches people to press twice, which is what makes
     /// the arms on the irreversible ones stop working.
-    /// What a queued card is waiting for, in words. One axis: a free place
-    /// in this project, which is the whole waiting rule — whether Dark Army takes
-    /// it by itself is `autostartEnabled`.
-    private var queuedExplanation: String {
-        board.autostartEnabled
-            ? "Waiting for a free launch slot. Dark Army starts it in a moment."
-            : "Waiting for a free launch slot. Dark Army will not start it on "
-              + "its own — press Start."
-    }
-
+    ///
+    /// What the card is waiting for is Dark Army's own sentence, through
+    /// `BoardCard.queuedLine(autostart:)` — the one wording, shared with the
+    /// tile, so the window and the board cannot say different things.
     @ViewBuilder
     private var queueSection: some View {
         if let live, live.isQueued {
@@ -4730,7 +4766,7 @@ struct BoardCardSheet: View {
                 Divider()
                 CardSectionTitle("QUEUED", tint: Theme.muted)
                 HStack(spacing: 10) {
-                    Text(queuedExplanation)
+                    Text(live.queuedLine(autostart: board.autostartEnabled))
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -4977,7 +5013,7 @@ struct BoardCardSheet: View {
     private func manualCheckFile(_ live: BoardCard) -> some View {
         if let manualCheckText {
             ScrollView {
-                MarkdownText(source: manualCheckText)
+                DocumentProseView(source: manualCheckText, base: 11, reader: .cardCheck)
                     .equatable()
                     .padding(8)
             }
@@ -5627,5 +5663,111 @@ private struct SpecialistGrid: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stage + (role.map { ", \($0)" } ?? ""))
+    }
+}
+
+/// The words waiting for the next Start, in the banner outside the scroll:
+/// five lines at most, the rest scrolled, so long words never push the
+/// window's content and footer away.
+struct WaitingWords: View {
+    let words: String
+    static let lines = 5
+
+    var body: some View {
+        Text(words)
+            .font(Theme.Text.meta.prose())
+            .lineLimit(Self.lines)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .hidden()
+            .overlay {
+                ScrollView {
+                    Text(words)
+                        .font(Theme.Text.meta.prose())
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+    }
+}
+
+/// *What should change?* — one optional box under the card window's header.
+/// The typed text is this view's own, mirrored into the unpublished
+/// `reopenDrafts`, so a closed window keeps it and a keystroke redraws only
+/// here. A refused send leaves it as typed.
+private struct ChangeRequestBox: View {
+    let card: BoardCard
+    let state: BoardState
+    let client: DaemonClient
+    let dictation: Bool
+    @State private var text: String
+    @FocusState private var focused: Bool
+
+    init(card: BoardCard, state: BoardState, client: DaemonClient,
+         dictation: Bool) {
+        self.card = card
+        self.state = state
+        self.client = client
+        self.dictation = dictation
+        _text = State(initialValue: AnotherPass.prefill(
+            draft: state.reopenDrafts[card.id], stored: card.changeRequest))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(AnotherPass.title)
+                .font(Theme.Text.body.prose(.semibold))
+                .foregroundStyle(Theme.text)
+            HStack(alignment: .top, spacing: 8) {
+                TextField(AnotherPass.title, text: $text, axis: .vertical)
+                    .labelsHidden()
+                    .wrappingBox(lines: 2...6)
+                    .font(.system(size: 12))
+                    .focused($focused)
+                if dictation {
+                    DictateButton(focus: { focused = true })
+                }
+            }
+            Text(AnotherPass.example)
+                .font(Theme.Text.micro.prose())
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                if AnotherPass.over(text) {
+                    Text("Keep it under \(AnotherPass.maxChars) characters.")
+                        .font(Theme.Text.micro.prose())
+                        .foregroundStyle(Theme.attention)
+                }
+                Spacer()
+                Button("Cancel") { state.reopenAsk = nil }
+                    .buttonStyle(AlarmOutline(variant: .quiet))
+                    .keyboardShortcut(.cancelAction)
+                    .clickable()
+                Button(AnotherPass.button(text: text, column: card.column)) {
+                    if card.column == BoardColumn.done.rawValue {
+                        PanelUsage.shared.cardVerb(
+                            .moveBacklog, via: .cardWindow,
+                            column: card.column, source: card.source)
+                    }
+                    state.sendChangeRequest(card, text: text, client: client)
+                }
+                .buttonStyle(AlarmOutline(variant: .secondary))
+                .clickable()
+                .disabled(AnotherPass.over(text))
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .onAppear { focused = true }
+        .onChange(of: text) { _, new in
+            state.reopenDrafts[card.id] = AnotherPass.Draft(
+                text: new, over: card.changeRequest)
+        }
+        // The stored words changed under the box: the newer ones win.
+        .onChange(of: card.changeRequest) { _, stored in
+            text = stored
+            state.reopenDrafts[card.id] = nil
+        }
     }
 }
