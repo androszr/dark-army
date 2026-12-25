@@ -25,7 +25,7 @@ struct NeedsYouControl: ControlWidget {
         StaticControlConfiguration(kind: FleetLinks.needsYouControlKind,
                                    provider: Provider()) { count in
             ControlWidgetButton(action: OpenURLIntent(FleetLinks.needsYouURL)) {
-                Label(Self.title(count), systemImage: "exclamationmark.bubble")
+                Label(Self.title(count), systemImage: "hand.raised.fill")
             }
         }
         .displayName("Needs you")
@@ -34,7 +34,8 @@ struct NeedsYouControl: ControlWidget {
 
     /// The control's words for a count; pure.
     static func title(_ count: Int) -> String {
-        count == 1 ? "1 needs you" : "\(count) need you"
+        if count <= 0 { return "Needs you" }
+        return count == 1 ? "1 needs you" : "\(count) need you"
     }
 }
 
@@ -43,10 +44,10 @@ struct NewCardControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "BobNewCardControl") {
             ControlWidgetButton(action: OpenURLIntent(FleetLinks.newCardURL)) {
-                Label("New card", systemImage: "plus")
+                Label("New idea", systemImage: "plus")
             }
         }
-        .displayName("New card")
+        .displayName("New idea")
         .description("Opens Dark Army on a new card.")
     }
 }
@@ -59,52 +60,129 @@ struct ChiefTalkControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: FleetLinks.chiefTalkControlKind) {
             ControlWidgetButton(action: OpenURLIntent(FleetLinks.chiefTalkURL)) {
-                Label("Talk to Chief Agent", systemImage: "mic")
+                Label("Talk to the Chief", systemImage: "mic")
             }
         }
-        .displayName("Talk to Chief Agent")
-        .description("Opens Dark Army on the Chief Agent's chat, listening.")
+        .displayName("Talk to the Chief")
+        .description("Opens Dark Army on the Chief's chat, listening.")
     }
 }
 
-/// A mic glyph on the Lock Screen or Home Screen that opens the Chief Agent's
-/// chat, listening. One entry that never reloads: no network, no note read.
+/// The Chief's tile: his face, the microphone and how many of his questions
+/// wait, or how old the note is; a tap opens his chat, listening. The entries
+/// read the app's note and never fetch; the app reloads it with the fleet tile, inside the same
+/// budget.
 struct ChiefTalkWidget: Widget {
-    struct Entry: TimelineEntry { let date: Date }
+    struct Entry: TimelineEntry {
+        let date: Date
+        var waiting = 0
+        /// When the app last heard from the Mac, for an old note.
+        var heard = Date(timeIntervalSince1970: 0)
+        var old = false
+    }
+
+    /// Now, and the moment the note turns old (`generatedAt + dimAfter`, the
+    /// fleet tile's own rule): past it the count gives way to its age.
+    static func entries(note: FleetSummary?, now: Date) -> [Entry] {
+        guard let note else { return [Entry(date: now)] }
+        let heard = Date(timeIntervalSince1970: note.generatedAt)
+        let turns = heard.addingTimeInterval(note.dimAfter)
+        let first = Entry(date: now, waiting: note.chiefWaiting, heard: heard,
+                          old: now >= turns)
+        guard !first.old else { return [first] }
+        return [first, Entry(date: turns, waiting: note.chiefWaiting, heard: heard, old: true)]
+    }
 
     struct Provider: TimelineProvider {
         func placeholder(in context: Context) -> Entry { Entry(date: Date()) }
         func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-            completion(Entry(date: Date()))
+            completion(current()[0])
         }
         func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-            completion(Timeline(entries: [Entry(date: Date())], policy: .never))
+            completion(Timeline(entries: current(), policy: .never))
         }
+        private func current() -> [Entry] {
+            ChiefTalkWidget.entries(note: FleetSummary.load(), now: Date())
+        }
+    }
+
+    static let title = "Talk to the Chief"
+
+    /// "3 questions wait", or nil when none does.
+    static func waitingLine(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 question waits" : "\(count) questions wait"
     }
 
     struct Face: View {
         @Environment(\.widgetFamily) private var family
+        var waiting = 0
+        var heard = Date(timeIntervalSince1970: 0)
+        var old = false
+
+        /// The second line: the count while the note is fresh, its age after.
+        private var line: Text? {
+            if old { return LastHeardLines.line(heard) }
+            return ChiefTalkWidget.waitingLine(waiting).map { Text($0) }
+        }
+
+        private var spoken: Text {
+            let title = Text(ChiefTalkWidget.title)
+            guard let line else { return title }
+            return Text("\(title), \(line)")
+        }
+
         var body: some View {
-            VStack(spacing: 4) {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: family == .accessoryCircular ? 22 : 34, weight: .semibold))
-                if family != .accessoryCircular {
-                    Text("Chief Agent")
-                        .font(.system(.footnote, design: .monospaced).weight(.semibold))
+            Group {
+                if family == .accessoryCircular {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 22, weight: .semibold))
+                } else {
+                    tile
                 }
             }
             .widgetURL(FleetLinks.chiefTalkWidgetURL)
-            .containerBackground(for: .widget) { Color.clear }
-            .accessibilityLabel("Talk to the Chief Agent")
+            .containerBackground(for: .widget) {
+                if family == .accessoryCircular { Color.clear } else { WidgetTheme.bg }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken)
+        }
+
+        private var tile: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    WidgetRingFace(slug: "chief", rule: "work", size: 38)
+                    Spacer(minLength: 4)
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(WidgetTheme.accentInk)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(WidgetTheme.accent))
+                        .widgetAccentable()
+                }
+                Spacer(minLength: 0)
+                Text(ChiefTalkWidget.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(WidgetTheme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let line {
+                    line
+                        .font(.system(size: 12))
+                        .foregroundStyle(old ? WidgetTheme.attention : WidgetTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
     }
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "BobChiefTalkWidget", provider: Provider()) { _ in
-            Face()
+        StaticConfiguration(kind: "BobChiefTalkWidget", provider: Provider()) { entry in
+            Face(waiting: entry.waiting, heard: entry.heard, old: entry.old)
         }
-        .configurationDisplayName("Talk to Chief Agent")
-        .description("Opens the Chief Agent's chat, listening.")
+        .configurationDisplayName("Talk to the Chief")
+        .description("Opens the Chief's chat, listening.")
         .supportedFamilies([.accessoryCircular, .systemSmall])
     }
 }

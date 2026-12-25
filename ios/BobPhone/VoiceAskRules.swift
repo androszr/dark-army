@@ -5,7 +5,7 @@ import Foundation
 // runs them under `swiftc` with stubs (`host/tests/test_phone_voice_ask.py`).
 // Documented in `docs/phone-contract.md`, *Siri asks Dark Army*.
 //
-// Nothing here can start Lead Agents: the flow has no closure that posts
+// Nothing here can start Lead Agents or the Chief: the flow has no closure that posts
 // anything but the one line it is asked to send.
 
 enum VoiceAskRules {
@@ -87,18 +87,25 @@ enum VoiceAskRules {
 
     // MARK: Ask Dark Army
 
-    /// The sentence each ending is spoken as.
-    static func askLine(for outcome: Outcome, reply: String? = nil) -> String {
+    /// The sentence each ending is spoken as, naming who was asked: the
+    /// Chief where his tab was open, else Lead Agents.
+    static func askLine(for outcome: Outcome, reply: String? = nil, chief: Bool = false) -> String {
+        let who = chief ? "the Chief" : "Lead Agents"
+        let first = chief ? "The Chief" : "Lead Agents"
         switch outcome {
         case .replied:
-            let words = spoken(reply ?? "")
-            return words.isEmpty ? askLine(for: .sent) : "Lead Agents says: " + words
-        case .sent: return "Sent to Lead Agents. The reply will be in Comm."
-        case .off: return "Lead Agents is off. Nothing was sent."
-        case .starting: return "Lead Agents is still starting. Nothing was sent."
+            let words = spoken(reply ?? "", chief: chief)
+            return words.isEmpty ? askLine(for: .sent, chief: chief) : "\(first) says: " + words
+        case .sent:
+            return "Sent to \(who). The reply will be "
+                + (chief ? "on the Chief tab." : "in Comm, in the Menu.")
+        case .off: return "\(first) is off. Nothing was sent."
+        case .starting: return "\(first) is still starting. Nothing was sent."
         case .unreachable: return "I could not reach your Mac. Nothing was sent."
-        case .notSent: return "Lead Agents did not take that. Nothing was sent."
-        case .unconfirmed: return "I could not confirm Lead Agents got it. Check Comm."
+        case .notSent: return "\(first) did not take that. Nothing was sent."
+        case .unconfirmed:
+            return "I could not confirm \(who) got it. "
+                + (chief ? "Check the Chief tab." : "Check Comm in the Menu.")
         case .empty: return "I did not get a question. Nothing was sent."
         case .locked: return "Unlock your phone, then ask again. Nothing was sent."
         case .unpaired: return "Open Dark Army and pair with your Mac first."
@@ -110,9 +117,10 @@ enum VoiceAskRules {
     /// marks and link targets go, whitespace collapses, and at most
     /// `spokenMaxSentences` sentences / `spokenMaxChars` characters are kept,
     /// cut at a word, with `restLine` after a cut.
-    static func spoken(_ reply: String) -> String {
+    static func spoken(_ reply: String, chief: Bool = false) -> String {
         var text = reply
-        text = replacing(text, "```[\\s\\S]*?(```|$)", with: " \(codeLine) ")
+        let code = chief ? "There is code on the Chief tab." : codeLine
+        text = replacing(text, "```[\\s\\S]*?(```|$)", with: " \(code) ")
         text = replacing(text, "!?\\[([^\\]]*)\\]\\([^)]*\\)", with: "$1")
         text = replacing(text, "(?m)^\\s{0,3}#{1,6}\\s+", with: "")
         text = replacing(text, "(?m)^\\s*(>|[-*+]\\s|\\d+[.)]\\s)", with: "")
@@ -133,7 +141,7 @@ enum VoiceAskRules {
             kept = kept.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-"))
             head = kept + "."
         }
-        return cut ? head + " " + restLine : head
+        return cut ? head + " " + (chief ? "The rest is on the Chief tab." : restLine) : head
     }
 
     private static func replacing(_ text: String, _ pattern: String, with template: String) -> String {
@@ -189,6 +197,28 @@ enum VoiceAskRules {
               !newest.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         return newest.text
+    }
+}
+
+/// Who a spoken question goes to: the Chief where his tab is open and has a
+/// session, else Lead Agents. Nothing closed is ever opened.
+enum VoiceAskTarget {
+    struct Tab: Equatable {
+        var sessionId = ""
+        var alive = false
+        var chief = false
+    }
+
+    struct Choice: Equatable {
+        var sessionId = ""
+        var chief = false
+    }
+
+    static func choose(tabs: [Tab], leadSessionId: String) -> Choice {
+        if let his = tabs.first(where: { $0.chief && $0.alive && !$0.sessionId.isEmpty }) {
+            return Choice(sessionId: his.sessionId, chief: true)
+        }
+        return Choice(sessionId: leadSessionId, chief: false)
     }
 }
 

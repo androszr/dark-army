@@ -335,5 +335,4 @@ def test_the_captions_that_are_facts_survive():
     assert 'spoken: "Deleting this card"' in card
     assert 'words: "Removing"' in _read(PHONE_DIR / "CardBarRule.swift")
     assert "? PhoneClient.cardLeavingLine" in _read(PHONE_DIR / "BoardView.swift")
-    assert ("ReconnectBar(sentence: sentence, link: link, phase: phase,\n"
-            "                             onRetry: onRetry)") in _read(PHONE_DIR / "BrandBar.swift")
+    assert "ReconnectBar(link: link, phase: phase)" in _read(PHONE_DIR / "BrandBar.swift")

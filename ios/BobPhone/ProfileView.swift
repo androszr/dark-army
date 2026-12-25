@@ -28,6 +28,8 @@ struct ProfileView: View {
     @ObservedObject var receipts: ReceiptLedger
     let onForget: () -> Void
 
+    /// Whether iOS has been asked about notifications yet.
+    @ObservedObject private var registrar = PushRegistrar.shared
     @State private var confirmingForget = false
     @State private var confirmingKeyRemoval = false
     @State private var showingNewLook = false
@@ -68,6 +70,18 @@ struct ProfileView: View {
         List {
             PhoneSectionHeader(title: "THIS PHONE")
                 .profileRow()
+            // Only while iOS has not been asked: after "Not now" this row is
+            // the way to say yes.
+            if registrar.undecided {
+                DecryptButton {
+                    registrar.turnOn()
+                } label: {
+                    row(label: "notifications", value: NotifyAskWords.turnOn)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .profileRow()
+            }
             row(label: "name", value: UIDevice.current.name)
                 .profileRow()
 

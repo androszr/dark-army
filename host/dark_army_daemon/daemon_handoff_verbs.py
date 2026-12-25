@@ -55,9 +55,8 @@ import os
 import time
 
 from .daemon_lead_route import PERSONS_ONLY_REFUSAL
-from . import (board, dispatch, enrollment, lead_permission, scout_report,
-               setting_asks,
-               rebuild_state)
+from . import (board, dispatch, enrollment, lead_permission, lead_route,
+               scout_report, setting_asks, rebuild_state)
 
 logger = logging.getLogger(__name__)
 
@@ -81,10 +80,12 @@ REMOVABLE_COLUMNS = ("prep", "backlog")
 GUARDED_SETTING_SECTIONS = frozenset({"security", "devices", "advanced"})
 #: Rows no hand-off presses: the desk key opens every write on this Mac.
 PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken",
-                              "toggle:set_chief_rebuilds"})
+                              "toggle:set_chief_rebuilds",
+                              "toggle:set_fast_track"})
 PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
 CHIEF_REBUILDS_REFUSAL = (
     "only the person may change whether the Chief Agent rebuilds Dark Army")
+FAST_TRACK_REFUSAL = "only the person may turn fast track on or off"
 #: The footer's rows (restart, quit, the kill switch) need the person's word
 #: too: the panel lists them under `footer`, not on a guarded page.
 WORD_ROWS = frozenset({"send:restart", "send:quit_app",
@@ -106,7 +107,12 @@ REBUILD_WORD_REFUSAL = (
 NO_CARD_REFUSAL = "no card has that id"
 REMOVE_COLUMN_REFUSAL = "only Prep and Backlog cards can be removed"
 REPORT_NOT_SCOUT = board.REPORT_NOT_SCOUT_REFUSAL
-NO_SESSION_REFUSAL = "no session is working that card"
+NO_SESSION_REFUSAL = ("nobody is building or planning that card now, so "
+                      "there is no agent to reach")
+PLANNING_PICK_ONLY_REFUSAL = (
+    "that card is still being planned: only pick reaches its agent, on a "
+    "pop-up it marked routine or with the person's quoted answer; any other "
+    "question is the person's, so tell them it is waiting")
 NO_DIALOG_REFUSAL = "that card's session is not stopped on a question"
 PICKS_REFUSAL = ("give picks: one list of 1-based option numbers per "
                  "question, in the dialog's order")
@@ -353,10 +359,20 @@ class HandoffVerbsMixin:
         # is never answered by a Lead. The record goes with the words and is
         # judged again where they are typed.
         record = None
+        if action in ROUTE_ACTIONS or action == "close":
+            on_card, run = lead_route.card_session(card)
+            if not on_card:
+                return plain(False, NO_SESSION_REFUSAL, title, via)
+            if run == lead_route.RUN_PLAN and action != "pick":
+                return plain(False, PLANNING_PICK_ONLY_REFUSAL, title, via)
         if action in ROUTE_ACTIONS:
             record = self._lead_act_record(session_id, action, card, args)
-            if self._lead_may_deliver(record, card):
-                return plain(False, PERSONS_ONLY_REFUSAL, title, via)
+            why = self._lead_may_deliver(record, card)
+            if why:
+                no_dialog = (action == "pick" and why == "changed"
+                             and not record["dialog"])
+                return plain(False, NO_DIALOG_REFUSAL if no_dialog
+                             else PERSONS_ONLY_REFUSAL, title, via)
         if action == "start":
             ok, detail = await self.dispatch_card(card_id)
         elif action == "start_new_tab":
@@ -398,13 +414,10 @@ class HandoffVerbsMixin:
                 card_id, text, str(card.get("decision_question") or ""),
                 lead=record)
         elif action == "pick":
-            ok, detail = await self._handoff_pick(card, args.get("picks"),
-                                                  record)
+            ok, detail = await self._handoff_pick(args.get("picks"), record)
         elif action == "close":
-            sid = str(card.get("session_id") or "")
-            if not sid:
-                return plain(False, NO_SESSION_REFUSAL, title, via)
-            ok, detail = await self.close_session_terminal(sid, by_person=True)
+            ok, detail = await self.close_session_terminal(
+                str(card.get("session_id") or ""), by_person=True)
         elif action == "unqueue":
             # The board button's own verb, narrowed to the start queue: it
             # also clears a Review & merge wait, which stays the person's.
@@ -418,14 +431,14 @@ class HandoffVerbsMixin:
         return plain(bool(ok), str(detail or ("done" if ok else "refused")),
                      title, via)
 
-    async def _handoff_pick(self, card: dict, picks, record: dict) -> tuple:
+    async def _handoff_pick(self, picks, record: dict) -> tuple:
         """Pick the options of the question dialog the card's session is
         stopped on: the person's own press on that dialog
         (`answer_questions`, which re-reads the dialog at the instant of the
         act and refuses a pick it does not hold). `picks` is one list of
         1-based option numbers per question, in order; a bare number is a
         question of one pick."""
-        sid = str(card.get("session_id") or "")
+        sid = str(record.get("session") or "")
         if not sid:
             return False, NO_SESSION_REFUSAL
         if not record.get("dialog"):
@@ -634,9 +647,10 @@ class HandoffVerbsMixin:
         if row.get("kind") == "submenu":
             return False, SETTING_KIND_REFUSAL, str(row.get("title") or "")
         if row.get("id") in PERSON_ONLY_ROWS:
-            refusal = (CHIEF_REBUILDS_REFUSAL
-                       if row.get("id") == "toggle:set_chief_rebuilds"
-                       else PERSON_ONLY_REFUSAL)
+            refusal = {
+                "toggle:set_chief_rebuilds": CHIEF_REBUILDS_REFUSAL,
+                "toggle:set_fast_track": FAST_TRACK_REFUSAL,
+            }.get(row.get("id"), PERSON_ONLY_REFUSAL)
             return False, refusal, str(row.get("title") or "")
         section = str(row.get("section") or "")
         if (needs_word("setting", section)

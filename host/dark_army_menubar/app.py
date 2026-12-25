@@ -905,6 +905,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "limit_resume": bool(prefs.get("limit_resume", True)),
             # The Chief Agent's Rebuild & restart (daemon_rebuild.py).
             "chief_rebuilds": bool(prefs.get("chief_rebuilds", True)),
+            # A Lead's fast track (daemon_fast_track.py). Off until pressed.
+            "fast_track": bool(prefs.get("fast_track", False)),
             # The repo-economy switches: learned command facts, the stuck-turn
             # watch, unused-tool-server suggestions (all on) and the nudge
             # (off until the person turns it on).
@@ -1215,6 +1217,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("limit_resume", True))
         self._daemon.chief_rebuilds_enabled = bool(
             self._settings.get("chief_rebuilds", True))
+        self._daemon.fast_track_enabled = bool(
+            self._settings.get("fast_track", False))
         self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
@@ -2503,6 +2507,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"chief_rebuilds": enabled})
         if self._daemon:
             self._daemon.chief_rebuilds_enabled = enabled
+
+    def _set_fast_track(self, enabled: bool) -> None:
+        """Whether a Lead may run a fast track. The daemon reads the flag at
+        every step, so turning it off stops a landing that has not moved
+        main."""
+        self._settings["fast_track"] = enabled
+        save_preferences(updates={"fast_track": enabled})
+        if self._daemon:
+            self._daemon.fast_track_enabled = enabled
 
     def _feed_maintenance(self) -> None:
         """Hand the daemon the maintenance schedule's three facts from
@@ -4594,6 +4607,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_auto_compact":           lambda app, v: app._set_auto_compact(bool(v)),
         "set_limit_resume":           lambda app, v: app._set_limit_resume(bool(v)),
         "set_chief_rebuilds":         lambda app, v: app._set_chief_rebuilds(bool(v)),
+        "set_fast_track":             lambda app, v: app._set_fast_track(bool(v)),
         "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
         "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),

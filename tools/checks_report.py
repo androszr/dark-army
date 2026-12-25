@@ -201,7 +201,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("builds with a red whole run: %d of %d (at most 1 in 4)" % (red, n))
     print("integration review ran: %d of %d reporting (at most half)" % (ran, len(reporting)))
     print("cards with fix commits at Review & merge: %d of %d (at most 3 in 4)" % (fixed, n))
-    print("fast lane: %d of %d; first verify sent back: %d; first audit sent back: %d" % (
+    print("short review: %d of %d; first verify sent back: %d; first audit sent back: %d" % (
         sum(b["fast"] for b in counted), n,
         sum(b["verify_back"] for b in counted), sum(b["audit_back"] for b in counted)))
     if n < wanted:

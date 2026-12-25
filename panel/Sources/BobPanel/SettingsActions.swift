@@ -405,6 +405,8 @@ final class SettingsActions {
         if case .custom(.copyDeskToken) = row.kind { return false }
         // Whether the Chief Agent may restart Dark Army is the person's alone.
         if case .toggle("set_chief_rebuilds", _) = row.kind { return false }
+        // Whether a Lead may commit on main is the person's alone.
+        if case .toggle("set_fast_track", _) = row.kind { return false }
         switch row.kind {
         case .toggle(let action, let isOn):
             sendToggle(action: action,
