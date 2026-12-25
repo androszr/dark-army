@@ -507,3 +507,37 @@ def test_a_refused_sweep_puts_the_row_back(monkeypatch):
 
     app_module.BobCompanionApp._kill_now(app)
     assert row.title == app_module.KILL_SWITCH_TITLE
+
+
+def _broker_note(monkeypatch, tmp_path):
+    from dark_army_daemon import broker_stop, paths
+    pidfile = tmp_path / "pty.pid"
+    pidfile.write_text("11")
+    monkeypatch.setattr(paths, "PTY_PID_PATH", pidfile)
+    return broker_stop, broker_stop.beside(str(pidfile))
+
+
+def test_the_press_is_noted_before_anything_is_signalled(monkeypatch, tmp_path):
+    broker_stop, stops = _broker_note(monkeypatch, tmp_path)
+    plan = ks.Plan(victims=[P(11, 1, "x")], reasons={11: "app bundle"})
+    app_module, app, exits, _signalled = _kill_now_app(monkeypatch, plan)
+    seen = []
+    monkeypatch.setattr(app_module.kill_switch, "terminate",
+                        lambda victims, **kw: seen.extend(broker_stop.load(stops)))
+    app_module.BobCompanionApp._kill_now(app)
+    assert [(e["pid"], e["cause"], e["noted"]) for e in seen] == \
+        [(11, "kill_switch", False)]
+    assert exits == [0]
+
+
+def test_a_note_that_fails_never_stops_the_press(monkeypatch, tmp_path):
+    broker_stop, _stops = _broker_note(monkeypatch, tmp_path)
+
+    def boom(*a, **k):
+        raise OSError("full disk")
+
+    monkeypatch.setattr(broker_stop, "record", boom)
+    plan = ks.Plan(victims=[P(11, 1, "x")], reasons={11: "app bundle"})
+    app_module, app, exits, signalled = _kill_now_app(monkeypatch, plan)
+    app_module.BobCompanionApp._kill_now(app)
+    assert signalled == [11] and exits == [0]

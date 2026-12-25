@@ -68,6 +68,7 @@ def test_every_kind_has_a_sentence_case_here():
             "chief_card_cancelled",
             "chief_waits_changed",
         "mission_tab_opened", "app_rebuilt", "fast_track_asked",
+        "terminal_host_stopped",
     }
     assert covered == set(KINDS)
     for kind in KINDS:
@@ -636,3 +637,48 @@ def test_goal_thread_refused_sentence_names_the_goal_and_holds_no_text():
 def test_the_rebuild_line_says_whose_decision_it_was(by, words):
     assert sentence("app_rebuilt", detail={"decided_by": by, "cards": 1}) \
         == f"Dark Army was rebuilt and restarted: {words}"
+
+
+@pytest.mark.parametrize("detail,expected", [
+    ({"reason": "force_quit", "count": 10, "app_name": "Google Chrome",
+      "when": "00:24"},
+     "At 00:24 Google Chrome was force-quit, and macOS closed everything "
+     "started alongside it: 10 agent terminals ended"),
+    ({"reason": "signal", "count": 10, "signal": 9, "when": "00:24"},
+     "At 00:24 something outside Dark Army ended its terminal host "
+     "(signal 9): 10 agent terminals ended"),
+    ({"reason": "idle", "count": 0},
+     "Dark Army's terminal host closed by itself: nothing was using it"),
+    ({"reason": "unknown", "count": 10, "via": "startup"},
+     "Dark Army's terminal host stopped while Dark Army was not running, and "
+     "left no reason: 10 agent terminals ended"),
+    ({"reason": "unknown", "count": 1, "via": "live"},
+     "Dark Army's terminal host stopped and left no reason: "
+     "1 agent terminal ended"),
+    ({"reason": "stranded", "count": 2},
+     "Dark Army's terminal host closed by itself: nothing could reach it any "
+     "more: 2 agent terminals ended"),
+    ({"reason": "shutdown", "count": 0},
+     "Dark Army's terminal host was told to stop: no agent terminal was open"),
+    ({"reason": "kill_switch", "count": 3},
+     "You pressed the kill switch, which ended Dark Army's terminal host: "
+     "3 agent terminals ended"),
+    ({"reason": "crashed", "count": 3, "when": "about 09:00"},
+     "At about 09:00 Dark Army's terminal host crashed: "
+     "3 agent terminals ended"),
+    ({"reason": "exited", "count": 3, "exit_code": 1},
+     "Dark Army's terminal host ended with exit status 1: "
+     "3 agent terminals ended"),
+    ({"reason": "mac_restart", "count": 3},
+     "Dark Army's terminal host stopped when the Mac restarted: "
+     "3 agent terminals ended"),
+])
+def test_the_terminal_keepers_stop_is_said_in_plain_words(detail, expected):
+    assert sentence("terminal_host_stopped", detail=detail) == expected
+
+
+@pytest.mark.parametrize("reason", [
+    "idle", "stranded", "shutdown", "kill_switch", "crashed", "force_quit",
+    "signal", "exited", "mac_restart", "unknown"])
+def test_every_cause_has_words_with_nothing_else_known(reason):
+    assert sentence("terminal_host_stopped", reason=reason)

@@ -99,6 +99,14 @@ def enforce_relay_address(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_system_log(monkeypatch):
+    """No test reads this Mac's system log; the stop record's reader gets no
+    tool to run (`broker_stop.LOG_TOOL`)."""
+    from dark_army_daemon import broker_stop
+    monkeypatch.setattr(broker_stop, "LOG_TOOL", "")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_fleet_load(monkeypatch):
     """The load ceiling reads this machine's processes; a test's daemon
     never does, so the gate stays unknown (and open) unless a test hands

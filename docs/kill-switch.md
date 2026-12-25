@@ -87,6 +87,11 @@ identity, because the machine may recycle a number inside the grace window.
 One pid at a time, and **never a process group**, whose membership this module
 has not proved.
 
+The press is noted before anything is signalled: when the pty broker is among
+the victims, `_kill_now` writes the stop's `kill_switch` entry
+(`docs/pty-broker-contract.md`, *When it stops*), so it is never read as
+something that happened to the person.
+
 ## The two surfaces, both armed then confirmed
 
 - **The settings window's sidebar footer** — pinned there beside Restart and
