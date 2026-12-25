@@ -12325,7 +12325,13 @@ class BoardVerbsMixin:
             if len(done_cards) == 1:
                 target = done_cards[0]
             elif not cards:
-                return None, "no card on Dark Army's board names this session"
+                refusal = "no card on Dark Army's board names this session"
+                if self._lead_of(session_id):
+                    refusal += (
+                        "; this answers a question asked of you; for a card "
+                        "you look after use dark_army_handoff_action, pick for "
+                        "a pop-up or answer for a parked question")
+                return None, refusal
             else:
                 return None, ("this session is on more than one card — "
                               "say which on the board")

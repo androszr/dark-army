@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from . import chief, session_stats
+from . import chief, goals, session_stats
 from .chief import _PERSONS_RE, CHIEF_ANSWER_SECONDS, LEAD_ANSWER_SECONDS
 
 STAGE_LEAD = "lead"
@@ -26,6 +26,27 @@ WHYS = ("asked", "no_action", "timeout", "no_lead", "undelivered", "unmoved",
 _TO_PERSON = ("asked", "chief_gone", "backstop", "restart", "person_only")
 #: Reasons that only take a question off the Lead.
 _OFF_THE_LEAD = ("no_action", "no_lead", "undelivered", "unmoved", "rounds")
+
+#: Which run of a card a session is: building it, or planning it.
+RUN_BUILD = "build"
+RUN_PLAN = "plan"
+
+
+def card_session(card) -> tuple:
+    """`(session id, run)` of the agent on this card, `("", "")` for none:
+    the one lookup of the card/session join a Lead's acts go by. A planning
+    session counts only on a Prep card whose planning link is live: the id
+    stays on the card after the plan is attached, so it alone proves
+    nothing."""
+    card = card or {}
+    planner = str(card.get("refine_session_id") or "")
+    if (planner and card.get("column_name") == "prep"
+            and card.get("refine_state") == "live"
+            and str(card.get("kind") or "") != goals.KIND_GOAL):
+        return planner, RUN_PLAN
+    builder = str(card.get("session_id") or "")
+    return (builder, RUN_BUILD) if builder else ("", "")
+
 
 #: A Lead's act that moves nothing for this long climbs.
 UNMOVED_SECONDS = 60
@@ -74,6 +95,8 @@ class Route:
     #: the dialog's id in `dialog`.
     kind: str = "decision"
     dialog: str = ""
+    #: `RUN_BUILD`, or `RUN_PLAN` for a planning session's pop-up.
+    run: str = RUN_BUILD
 
 
 # --- whose question it is ----------------------------------------------------

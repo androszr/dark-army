@@ -458,7 +458,7 @@ has been handed work. The ask grants nothing.
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
 | `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
-| `pick` | a pick in the pop-up the card's session is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
+| `pick` | a pick in the pop-up the session building or planning the card is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
 | `unqueue` | the board's *take out of the queue*: `unqueue_card`, start queue only (a card not queued, including one waiting in the Review & merge line, is refused); hand-off only |
@@ -639,13 +639,28 @@ question, a permission prompt, an unknown mark, Codex and Grok.
 money, deleting, publishing or security (or a text at the board's cap) keeps it
 the person's. It only ever sends more to them.
 
+**Which session is on a card.** `lead_route.card_session` is the one lookup of
+the card/session join for a Lead's acts and the route, and answers `(session,
+run)`: `plan` for `refine_session_id` on a Prep card, not a goal, whose
+`refine_state` is `live`; else `build` for `session_id` (any column, so a
+repair on a Done card still works); else nobody. `refine_session_id` alone
+proves nothing: attaching the plan keeps it. A planning card's agent is
+reached by `pick` only (the judge refuses every other act, the quoted one
+too), so `message`, `answer` and `close` answer
+`PLANNING_PICK_ONLY_REFUSAL`, and a card with nobody on it
+`NO_SESSION_REFUSAL`. A parked question is only a building session's.
+
 `_lead_route_open` (a parked question, from `flag_decision_by_session` before
 the push) and `_lead_route_open_dialog` (a pop-up, at its `PreToolUse`, before
-the state turns `waiting`) answer False on any doubt: an In progress card, not
-a goal, linked to the session; a turn the person did not start
+the state turns `waiting`) answer False on any doubt: exactly one card, either
+an In progress one linked to the session or a Prep one it is planning, not
+a goal; a turn the person did not start
 (`state["turn_by"]`, `docs/session-state-contract.md`); no permission prompt;
 no limit card; no other unmarked question on any card of the session; the
-Chief Agent alive and the briefer running. While open, the row carries
+Chief Agent alive and the briefer running. **A session planning several cards**
+(more than one of them, or one with a `batch_id`) is the person's: one pop-up
+there covers them all, so it is not routed and no Lead picks in it (their own
+quoted answer still passes). While open, the row carries
 `with_who` (the Lead's name, then `Chief`), buckets as `sleeping` unless
 working, nothing turns red or buzzes and `decision_due` is false. A pop-up's
 idle reminder, companion permission event and a helper's tool call move
@@ -653,6 +668,9 @@ nothing; it closes when the session is working again, a new pop-up replaces
 it, and one that times out is the person's at once. A parked question's own
 stop stays quiet (`_lead_route_stop`) only when its closing words pass the
 screen and ask nothing else.
+
+A planning card's line adds that there is no plan yet and its notes are to be
+read (`coordination_text(..., planning=True)`).
 
 **Which Lead.** The card's coordinator if its tab is alive, else the Lead that
 last answered this card in the same conversation, else a free Lead
@@ -671,7 +689,7 @@ permission prompt refuses all of them.
 
 | Act | Allowed only when |
 |---|---|
-| `pick`, the Lead's choice | the open pop-up is routine and is the one read at the press |
+| `pick`, the Lead's choice | the open pop-up is routine and is the one read at the press; the only act a planning card takes |
 | `answer`, the Lead's words | the parked question is marked routine, its words are the ones read at the press, and the agent has asked nothing since (`asked_since`) |
 | any of the three with `persons_word` and `question` | the person's own answer: `question` (12 characters or more, spaces collapsed) is found in what the agent asks **now**: the pop-up, the parked question or the standing stop's closing words. It may answer an unmarked question |
 | `message`, a fact | the agent is working or thinking and its turn has not ended parked (`_turn_parked_over`) |
@@ -769,15 +787,16 @@ row closes the route and removes the other; a Lead's item answered goes back to
 that Lead on a fresh clock, unless the row is also red for something else
 (`person_only`, or the agent asked since); the Lead's hand-over stays bound to
 that one card either way. A dismissed item is not filed again from the card. A route that reached the person is left out of his
-`⏳ NEEDS YOU` lines. The card's link ending closes the route (a card still in
-work raises it first).
+`⏳ NEEDS YOU` lines. The card's link ending closes the route: a building
+card still in work raises it first, and so does a planning one whose pop-up
+still stands (plan attached, card dragged, planning ended or restarted).
 
 **The tick and a restart.** `_lead_route_tick`, on `_snapshot_refresher`'s own
 tick and apart from the briefing, raises what was never handed over or ran past
 its clock, and any session whose saved `with_who` has no record. It raises a
 card and types nothing: every line leaves in the briefing pass, the seventh
 acting place. Measured as `lead_route_opened`, `lead_route_climbed` and
-`lead_route_closed`.
+`lead_route_closed`; the first and last carry `run` (`build` / `plan`).
 
 ## A new job starts afresh
 
