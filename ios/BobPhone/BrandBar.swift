@@ -177,9 +177,8 @@ enum ConnectivityWords {
     static let retryNow = "Retry now"
 }
 
-/// The phone's **one** connectivity banner (UI audit Q9): every link state —
-/// a quiet Mac, a held picture, a reconnection — is drawn in
-/// this one shape, so a person learns it once. An icon (never the only sign:
+/// The phone's **one** connectivity banner (UI audit Q9): a held picture is
+/// drawn in this shape. An icon (never the only sign:
 /// the words carry it), the line at `meta` (13pt, scaled with Dynamic Type),
 /// a fill tinted by the state, and at most one action, `Retry now`. The action is handed in;
 /// the banner owns no client, no clock and no state.
@@ -314,30 +313,22 @@ struct HeldPictureBanner: View {
     }
 }
 
-/// The offline line, and the wait behind it.
+/// The wait behind a failed first connect, under the client's own sentence.
 ///
-/// Row one is the failure in the Mac's or the relay's own words, exactly as
-/// today. Row two says the reconnection is scheduled, which attempt it is and
-/// how long until it fires — every figure read from `LinkAttempt`, which the
-/// poll loop stamps at the one site that decides the pause. Nothing here
-/// counts, times or composes anything: a view that ran its own clock would
-/// drift from the loop the moment iOS suspended the app.
+/// It says the reconnection is scheduled, which attempt it is and how long
+/// until it fires — every figure read from `LinkAttempt`, which the poll loop
+/// stamps at the one site that decides the pause. Nothing here counts, times
+/// or composes anything: a view that ran its own clock would drift from the
+/// loop the moment iOS suspended the app.
 ///
 /// The `TimelineView` is there because it measures a real elapsed time rather
 /// than decorating anything.
 struct ReconnectBar: View {
-    /// The failure in the Mac's or the relay's own words — passed in from
-    /// `lastError` and rendered verbatim. Nothing here composes, shortens
-    /// or paraphrases it.
-    let sentence: String
     let link: LinkAttempt
     /// What the attempt in flight is doing, in the client's words, or ""
     /// between attempts. Drawn verbatim in place of the countdown while an
     /// attempt is running; composed nowhere here.
     var phase: String = ""
-    /// `Retry now`: one check-in at once rather than at the countdown's end.
-    /// Handed in; the bar still counts and times nothing of its own.
-    var onRetry: (() -> Void)? = nil
 
     private var routeText: String {
         link.route == .relay ? "through the mailbox" : "on home Wi-Fi"
@@ -349,41 +340,35 @@ struct ReconnectBar: View {
     }
 
     var body: some View {
-        ConnectivityBanner(icon: link.route == .relay
-                           ? "antenna.radiowaves.left.and.right.slash"
-                           : "wifi.exclamationmark",
-                           action: onRetry) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(sentence)
-                    .foregroundStyle(Theme.dim)
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let left = remaining(at: context.date)
-                    let waitText = left > 0 ? "retry in \(left)s" : "retrying now"
-                    HStack(spacing: 8) {
-                        if !phase.isEmpty {
-                            // An attempt is in flight: say which rung it is on
-                            // rather than a countdown that already reached zero.
-                            Text("RECONNECTING… attempt \(link.failures) · " + phase)
-                                .foregroundStyle(Theme.amber)
-                                .lineLimit(2, reservesSpace: true)
-                        } else {
-                            Text("RECONNECTING… attempt \(link.failures) · "
-                                 + waitText + " · " + routeText)
-                                .foregroundStyle(Theme.amber)
-                                .lineLimit(2, reservesSpace: true)
-                            // One cell per real second of the real wait —
-                            // determinate, so it can never be the decorative
-                            // sweep the design bans, and monospaced so it
-                            // cannot reflow.
-                            Text(cells(remaining: left))
-                                .foregroundStyle(Theme.faint)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = remaining(at: context.date)
+            let waitText = left > 0 ? "retry in \(left)s" : "retrying now"
+            VStack(spacing: 4) {
+                if !phase.isEmpty {
+                    // An attempt is in flight: say which rung it is on
+                    // rather than a countdown that already reached zero.
+                    Text("RECONNECTING… attempt \(link.failures) · " + phase)
+                        .lineLimit(2, reservesSpace: true)
+                } else {
+                    Text("RECONNECTING… attempt \(link.failures) · "
+                         + waitText + " · " + routeText)
+                        .lineLimit(2, reservesSpace: true)
+                    // One cell per real second of the real wait —
+                    // determinate, so it can never be the decorative
+                    // sweep the design bans, and monospaced so it
+                    // cannot reflow.
+                    Text(cells(remaining: left))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Look.subtle)
+                        .accessibilityHidden(true)
                 }
             }
+            .lookFont(.fine)
+            .foregroundStyle(Look.warning)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
         }
+        .padding(.horizontal, 24)
     }
 
     private func cells(remaining left: Int) -> String {
@@ -410,10 +395,31 @@ enum ConnectingWords {
     ]
 }
 
+/// As wide as its child's own words, never wider than offered, so a child
+/// that fills its row can sit in the middle and still wraps.
+struct HugWidth: Layout {
+    private func offer(_ given: ProposedViewSize, _ child: LayoutSubview) -> ProposedViewSize {
+        let ideal = child.sizeThatFits(.unspecified).width
+        return ProposedViewSize(width: min(ideal, given.width ?? ideal), height: nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        return child.sizeThatFits(offer(proposal, child))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        child.place(at: bounds.origin, proposal: offer(proposal, child))
+    }
+}
+
 /// Shown while the first snapshot has not landed: what is being looked for,
 /// the step under way, three things to check and **Try again**. The typed line
 /// keeps a long wait from reading as frozen; once an attempt has actually
-/// failed, the reconnection line with its countdown replaces it.
+/// failed, the page says so with the client's own reason and the countdown.
 struct ConnectingView: View {
     var link: LinkAttempt = LinkAttempt()
     var sentence: String = ""
@@ -421,15 +427,17 @@ struct ConnectingView: View {
     /// typed line so a first connect that walks silent addresses and then
     /// the mailbox never reads as frozen.
     var phase: String = ""
-    /// `Retry now` on the reconnection banner, and **Try again** before it.
+    /// **Try again**: one check-in now.
     var onRetry: (() -> Void)? = nil
+
+    @Environment(\.self) private var environment
 
     var body: some View {
         LookScrollPage {
             VStack(spacing: Look.Size.edge) {
                 standing
                 checks
-                if link.failures == 0, let onRetry {
+                if let onRetry {
                     LookVerbButton(verb: LookVerb(id: "try-again", title: ConnectingWords.tryAgain,
                                                   symbol: "arrow.clockwise", role: .main,
                                                   action: {
@@ -446,20 +454,22 @@ struct ConnectingView: View {
         if link.failures > 0 {
             VStack(spacing: Look.Size.gap) {
                 LookEmptyPage(symbol: "desktopcomputer", title: ConnectingWords.failed,
-                              detail: ConnectingWords.keeps)
+                              detail: sentence.isEmpty ? ConnectingWords.keeps : sentence)
                     .fixedSize(horizontal: false, vertical: true)
-                ReconnectBar(sentence: sentence, link: link, phase: phase,
-                             onRetry: onRetry)
+                ReconnectBar(link: link, phase: phase)
             }
         } else {
             VStack(spacing: Look.Size.gap) {
                 LookEmptyPage(symbol: "desktopcomputer", title: ConnectingWords.finding,
                               detail: ConnectingWords.usual)
                     .fixedSize(horizontal: false, vertical: true)
-                AgentChatterView(.line, wait: .connecting, seed: "connecting",
-                                 spoken: "Connecting to your Mac")
-                    .id("connecting")
-                    .padding(.horizontal, 24)
+                // Centred under the words where the line fits; the
+                // chatter's own inks are the dark look's, so light darkens
+                // them.
+                HugWidth { typedLine }
+                .colorMultiply(environment.colorScheme == .light
+                               ? Look.muted.color(in: environment) : .white)
+                .padding(.horizontal, 24)
                 if !phase.isEmpty {
                     Text(phase)
                         .lookFont(.fine)
@@ -470,6 +480,12 @@ struct ConnectingView: View {
                 }
             }
         }
+    }
+
+    private var typedLine: some View {
+        AgentChatterView(.line, wait: .connecting, seed: "connecting",
+                         spoken: "Connecting to your Mac")
+            .id("connecting")
     }
 
     private var checks: some View {

@@ -1625,7 +1625,7 @@ and sets `pictureAsOf` — and nothing else. No `status`, no `lastHeard`, no
 no receipts, no widget: a held picture is not evidence. The tab roots draw
 `HeldPictureBanner` — `// as of 5m ago · the Mac is out of reach` on
 `FleetAge`'s clock — whenever the Mac is not answering and something has
-been decoded, beside `ReconnectBar`, never in its place.
+been decoded.
 Pinned by `test_phone_held_picture.py` and `HeldPictureTests.swift`.
 **And never goes back to an older one** (22 Dec 2026, `PictureOrder.swift`).
 Pictures overtake each other (a push passes a check-in still being read), so
@@ -1717,7 +1717,8 @@ buzz (`didReceive`, `tapped: true`, banked before the route is taken), the
 ones waiting in the tray when the app opens (`clearBadge` reads
 `deliveredNotifications()` **before** it clears), the ones the Mac's quiet
 word clears (`clearDeliveredIfQuiet`, the same read-then-remove) and the
-ones that arrive while the app is open (`willPresent`, still `return []`).
+ones that arrive while the app is open (`willPresent`, which shows none
+of the Mac's while Dark Army is on screen).
 The unlock block drains it — `client.absorbBankedNotifications(token:)`
 after `PhoneRouter.pair(token:)` and after `notificationLog.load()`, with
 the Keychain record's token (a cold launch has not set `client.record` yet)
@@ -2060,8 +2061,9 @@ because iOS keeps the first image it saw for a sender: a recast that kept
 a slug must still show the new face. A slug that is not a cast name,
 or a missing file, delivers the original content and no portrait. The
 helper sees no pairing secret, no App Group and no Keychain, and it does
-not donate the intent. Foreground suppression is unchanged: `willPresent`
-still returns `[]` while Dark Army is on screen. Until the mailbox sends
+not donate the intent. While Dark Army is on screen `willPresent` returns
+`[]` for every notice but the phone's own "Your answer did not arrive",
+which it shows as a banner with a sound (`AnswerNotice.isOurs`). Until the mailbox sends
 `mutable-content`, the extension never wakes and the banner is today's icon.
 
 ## The phone goes relay-first once it knows it is away
@@ -2368,14 +2370,14 @@ is the one site that computes that pause: it returns the `UInt64` the
 loop sleeps **and** stamps `link` (`LinkAttempt` — consecutive failures,
 the instant the sleep ends, its length in seconds, and the route from the
 same `via` read), so the countdown drawn and the sleep taken are the same
-number by construction. `ReconnectBar` (`BrandBar.swift`) draws that under the offline sentence — which is the Mac's
-or `Trouble`'s own words, verbatim, never composed there — as
+number by construction. `ReconnectBar` (`BrandBar.swift`) draws that as
 `RECONNECTING… attempt n · retry in Ns · <route>` with one block cell per
-real second, inside the one `ConnectivityBanner` (below). It holds no
-`@State`, no clock and no `via` of its own; the
-AWAY badge stays the view layer's only `via` read. `ConnectingView` swaps
-its spinner for the same bar once `link.failures > 0`, so a phone that
-never connects does not read as frozen. `stop()` resets the note, and
+real second, in the new look's inks. It holds no `@State`, no clock and no
+`via` of its own; the AWAY badge stays the view layer's only `via` read.
+`ConnectingView` shows it once `link.failures > 0`, under "Your Mac did not
+answer" and the offline sentence — the Mac's or `Trouble`'s own words,
+verbatim, never composed there — so a phone that never connects does not
+read as frozen. `stop()` resets the note, and
 `BackgroundRefresh` — which never enters the loop — gains nothing.
 While a check-in runs, `PhoneClient.phase` says which rung it is on
 (`PhoneClient.Phase` strings, stamped by `notePhase` alone, cleared
@@ -3164,10 +3166,9 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
 - **One link banner.** `ConnectivityBanner` (`BrandBar.swift`) is the one
   shape for a banner (the link's standing is the top bar's label
   and panel): an icon, the line at the `meta` role (13pt,
-  scaled), a tinted fill, one action. `HeldPictureBanner` and
-  `ReconnectBar` offer **Retry now** (`PhoneClient.refreshNow`, one check-in;
-  the poll loop's schedule is untouched). The banner holds no client,
-  clock or state.
+  scaled), a tinted fill, one action. `HeldPictureBanner` offers **Retry
+  now** (`PhoneClient.refreshNow`, one check-in; the poll loop's schedule is
+  untouched). The banner holds no client, clock or state.
 - **Increase Contrast.** `Theme.line` and `Theme.muted` are dynamic colours
   (`Theme.increasedContrast`): under Increase Contrast `line → control` and
   `muted → text`, so `hair`, `rule` and `dim` follow; the token values the
@@ -3181,7 +3182,8 @@ What the phone says before the app opens and while it is closed.
   filled **Unlock** wearing the symbol of the phone's own method.
 - **Connecting:** "Finding your Mac", the live phase line, three things to
   check (never ticked: the phone cannot know them) and **Try again**. After a
-  failed attempt "Your Mac did not answer" with the reconnection line.
+  failed attempt "Your Mac did not answer", the client's own reason and the
+  reconnection line, with **Try again** still the button.
 - **The scanner goes on.** `ScanGate` sends one code at a time; a refused one
   is not tried again by itself, and **Try again** (only when the Mac did not
   answer) frees it. While the pairing runs the note's place says
@@ -3434,7 +3436,8 @@ nothing for it.
 
 | Part | File | States and rules |
 |---|---|---|
-| `LookColor`, `LookOptions`, `LookType`, `lookFont` | `Look.swift` | dark, light and two contrast sets; six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
+| `LookColor`, `LookRGBA`, `LookOptions` | `ios/Shared/LookColor.swift` | dark, light and two contrast sets; compiled into the app and the widget |
+| `LookType`, `lookFont` | `Look.swift` | six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
 | `lookGlass`, `LookGlassGroup`, `lookSheet` | `Look.swift` | glass or solid by `LookRules.solid` |
 | `.look(.main / .plain / .destructive)`, `LookVerb`, `LookSegments`, `LookTag`, `LookFace` | `LookControls.swift` | 50 or 44 points tall; segments stack at accessibility sizes; a face speaks its name and state |
 | `LookTopBar`, `LookPill` | `LookBars.swift` | lead: menu, back or close; pill: needs you, all clear, not sent, away, not answering; zero waiting reads *All clear* and is not coral |
@@ -3473,8 +3476,7 @@ that keeps things; swiping the sheet away keeps. Nothing real uses
 unchanged.
 
 **Still to come:** the message field in a
-`LookBarShell` (step 7), the widgets and Lock Screen (step 11) and light across
-the whole app (step 12).
+`LookBarShell` (step 7) and light across the whole app (step 12).
 
 **Pictures.** `tools/phone_look_pictures.py` draws the page on a shut-down
 simulator in glass, solid, stronger contrast and the largest text, dark and

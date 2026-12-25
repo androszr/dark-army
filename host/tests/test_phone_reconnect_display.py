@@ -141,8 +141,10 @@ def test_the_bar_invents_nothing():
 
 def test_the_failure_sentence_is_never_reworded():
     brand = _read(BRAND)
-    assert "let sentence: String" in brand
-    assert brand.count("let sentence: String") == 1
+    # The client's sentence is handed to the page whole, under the title.
+    view = _struct(brand, "ConnectingView")
+    assert 'var sentence: String = ""' in view
+    assert "detail: sentence.isEmpty ? ConnectingWords.keeps : sentence)" in view
     relay = _read(RELAY)
     trouble = relay[relay.index("enum Trouble {"):]
     trouble = trouble[:trouble.index("\n    init(")]
@@ -193,6 +195,11 @@ def test_the_first_connect_screen_shows_it_only_after_a_failure():
     assert "AgentChatterView(.line, wait: .connecting" in view
     assert "ReconnectBar(" in view
     assert "link.failures > 0" in view
+    # A failed attempt is named, and **Try again** stays the page's button.
+    assert "title: ConnectingWords.failed" in view
+    assert "title: ConnectingWords.tryAgain" in view
+    assert "link.failures == 0" not in view
+    assert "Theme." not in _struct(_read(BRAND), "ConnectingView")
 
 
 def test_the_status_bar_renders_the_bar_rather_than_a_bare_sentence():
@@ -357,9 +364,9 @@ def test_no_new_theme_token():
 
 
 def test_every_link_state_draws_the_one_banner():
-    """Held, stale, reconnecting and unpaired share one component: an icon,
-    a line at `meta` (13pt, never the 11pt micro), a tinted fill and one
-    action — `Retry now` for the link, `Pair again` for a lost pairing."""
+    """The held picture's banner: an icon, a line at `meta` (13pt, never the
+    11pt micro), a tinted fill and one action, `Retry now`. The connecting
+    page draws its wait from the new look's parts instead."""
     brand = _read(BRAND)
     banner = _struct(brand, "ConnectivityBanner<Line: View>")
     assert "Image(systemName: icon)" in banner
@@ -372,10 +379,13 @@ def test_every_link_state_draws_the_one_banner():
     assert "PhoneAnalytics.shared.retryPressed()" in banner and "action()" in banner
     assert "@State" not in banner and "@ObservedObject" not in banner
     assert 'static let retryNow = "Retry now"' in brand
-    for name in ("HeldPictureBanner", "ReconnectBar"):
-        body = _struct(brand, name)
-        assert "ConnectivityBanner(" in body, name
-        assert "Theme.Text.micro" not in body, name
+    held = _struct(brand, "HeldPictureBanner")
+    assert "ConnectivityBanner(" in held
+    assert "Theme.Text.micro" not in held
+    # The wait is in the new look's inks, so it reads in light too.
+    bar = _struct(brand, "ReconnectBar")
+    assert "Look.warning" in bar
+    assert "Theme.amber" not in bar and "Theme.dim" not in bar
 
 
 def test_the_tab_root_hands_retry_and_pair_again_down():

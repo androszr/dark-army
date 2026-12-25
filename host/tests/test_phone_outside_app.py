@@ -151,3 +151,21 @@ def test_forgetting_leaves_no_lost_pairing_behind():
     assert forget.index("client.stop()") < forget.index("client.settleAfterForget()")
     settle = _code(PHONE / "Client.swift").split("func settleAfterForget()")[1].split("\n    }")[0]
     assert "status = .idle" in settle
+
+
+def test_a_link_waiting_behind_the_notification_page_still_lands():
+    app = _code(PHONE / "BobPhoneApp.swift")
+    # One receiver for every page, outside the branches, so a link that
+    # arrives behind the notification page is parked like any other.
+    assert app.count(".onOpenURL") == 1
+    assert app.index("NotifyAskView(") < app.index("ContentView(client: client") \
+        < app.index(".onOpenURL")
+    # The page takes nothing from the router: the slot waits.
+    page = _code(PHONE / "NotifyAskView.swift")
+    assert "PhoneRouter" not in page and "onOpenURL" not in page
+    ask = app.split("} else if registrar.asksFirst(")[1].split("} else {")[0]
+    assert "PhoneRouter" not in ask
+    # And the app's own screen takes it as it appears.
+    content = app.split("struct ContentView: View {")[1]
+    appear = content.split(".onAppear {")[1:]
+    assert any("applyPendingTab()" in part[:600] for part in appear)

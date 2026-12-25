@@ -329,5 +329,4 @@ def test_the_captions_that_are_facts_survive():
     assert 'if pressed == .delete { return mark }' in card
     assert 'if settlingHere { return "SENDING…" }' in card
     assert "Text(PhoneClient.cardLeavingLine)" in _read(PHONE_DIR / "BoardView.swift")
-    assert ("ReconnectBar(sentence: sentence, link: link, phase: phase,\n"
-            "                             onRetry: onRetry)") in _read(PHONE_DIR / "BrandBar.swift")
+    assert "ReconnectBar(link: link, phase: phase)" in _read(PHONE_DIR / "BrandBar.swift")

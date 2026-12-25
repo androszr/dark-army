@@ -1,11 +1,10 @@
-import SwiftUI
-import UIKit
 import UserNotifications
 import XCTest
 @testable import BobPhone
 
-/// The page before iOS asks: who sees it, that nothing is asked before the
-/// press, and that a link waiting behind it is still there afterwards.
+/// The page before iOS asks: who sees it, and that nothing is asked before
+/// the press. That a link waiting behind it still lands is a source rule
+/// (`host/tests/test_phone_outside_app.py`).
 @MainActor
 final class NotifyAskTests: XCTestCase {
 
@@ -50,22 +49,5 @@ final class NotifyAskTests: XCTestCase {
         XCTAssertEqual(asked, 1)
         XCTAssertFalse(registrar.requestingConsent)
         XCTAssertFalse(registrar.undecided)
-    }
-
-    func testAPendingLinkSurvivesThePage() throws {
-        PhoneRouter.shared.go(.board)
-        defer { _ = PhoneRouter.shared.take() }
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(
-            rootView: NotifyAskView(turnOn: {}, notNow: {}))
-        window.makeKeyAndVisible()
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertEqual(PhoneRouter.shared.pendingTab, .board)
     }
 }
