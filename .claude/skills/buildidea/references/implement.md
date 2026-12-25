@@ -72,17 +72,17 @@ same ledger **before** spawning, `<n>` being the dispatch ordinal you pass:
 SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh dispatch <n> initial|verify|audit|integration|security
 ```
 
-That appends the row to `$SCRATCH/ship-attempts.json`, the one ledger every
-implementer row lands in.
-
-That row carries the ordinal in `dispatch`, the same field every implementer
-row carries, and `attempt` `null`, because a spawn is not a gate run. The file
-is JSON Lines — one object per line, appended, never rewritten — and it is the
-count: read it, never memory, before deciding whether another dispatch is
-allowed. The cap is **six implementer dispatches** per `/buildidea
+The file (`$SCRATCH/ship-attempts.json`) is JSON Lines — one object per line,
+appended, never rewritten — and it is the count: read it, never memory, before
+deciding whether another dispatch is allowed. The cap is **six implementer dispatches** per `/buildidea
 implement` run, verify cycles, audit iterations and `BLOCK` repairs counted
 together. "Max 2 verify cycles" and "Max 3 iterations" stay as written; the six
 sit above them.
+
+**The card's run allowance** is another count: the queue counts this card's
+runs in every session, 20 in all and 8 phone test runs, and warns at 12. On
+`CARD RUNS USED` or `STUCK TWICE ON THIS CARD`, stop and read *When the queue
+stops a card* in `references/implement-questions.md`.
 
 When the implementer reports `partial` with a spent gate budget and no confirming run left (`gate.sh`: one, for a fix already written; it was red or refused, or no fix is written), **or** a seventh dispatch would be needed, **stop and ask the person**: the question, its three options and its routes are `references/implement-questions.md`. Never continue past a spent budget on your own, and never relabel a retry as a new phase to escape the count.
 
@@ -111,6 +111,11 @@ went. Word it only from the list; there is no free text.
   batch, each card's reports precede its `dark_army_next_card`.
 
 ### Phase 6f: blind verify
+
+**Phone tests before any checker.** Run `gate.sh phone --ran` first. Exit 1
+means `ios/` changed and no phone run has passed: send it back to
+`bc-implementer`, or, when the tests cannot start here, stop as the same
+reference says. Never go on with the phone rows open.
 
 Show the **bc-verifier** banner (`banners/verifier.txt`), then spawn `bc-verifier`
 with **only** `plan_path`, `context_path`, the selected references and the
@@ -387,6 +392,7 @@ or do (mirror the plan's `## What this does` register), then report:
 - gate results, one plain line ("the whole test suite passes") with the raw
   output available on request — the role that owns each execution named, and
   skipped gates with their reasons
+- the queue's last `card runs:` line
 - outstanding MANUAL items as a **numbered checklist somebody can follow** —
   what to open, what to press, what they should see ("1. Open the menu bar with
   three sessions running. 2. Expect the strip to still fit inside its budget.")

@@ -509,6 +509,14 @@
        "next": "budget_question",
        "cite": "When the implementer reports `partial` with a spent gate budget"
       },
+      "card_runs_used": {
+       "next": "budget_question",
+       "cite": "On `CARD RUNS USED` or `STUCK TWICE ON THIS CARD`, stop and read"
+      },
+      "phone_cannot_run": {
+       "next": "handoff",
+       "cite": "when the tests cannot start here, stop as the same"
+      },
       "gate_red_outside": {
        "next": "implement",
        "cite": "A gate is red on an id outside the delta (implement.md, Gates)",
