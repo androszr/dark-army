@@ -61,7 +61,8 @@ final class PhoneLandingTests: XCTestCase {
             .scouting: Spot(tab: nil, menu: true, section: "plans", part: "reports"),
             .designSystem: page("designSystem"),
             .fleet: Spot(tab: "fleet"), .usage: Spot(tab: "dashboard", usage: true),
-            .terminals: page("terminals"), .map: page("map"), .comm: page("comm"),
+            .terminals: page("terminals"), .map: page("map"),
+            .comm: Spot(tab: "fleet", leads: true),
             .yourMac: page("yourMac"),
         ]
         for section in MenuSection.allCases {
