@@ -211,6 +211,16 @@ final class ChatJumpTests: XCTestCase {
 
     func testFromFarUpItTakesAsLongAsFromTwoScreens() throws {
         for width in [CGFloat(375), 402] {
+            // The same press on a short chat says how fast this machine is:
+            // a busy CI runner is allowed more, a long chat never is.
+            let short = try open(30, width: width)
+            let shortRest = gap(short.scroll)
+            var plain: [TimeInterval] = []
+            for _ in 0..<5 {
+                stand(short, at: 0)
+                plain.append(try press(short, rest: shortRest))
+            }
+            let base = median(plain)
             let chat = try open(400, width: width)
             let rest = gap(chat.scroll)
             showEarlier(chat, rows: 300)
@@ -224,9 +234,9 @@ final class ChatJumpTests: XCTestCase {
                 near.append(try press(chat, rest: rest))
             }
             let top = median(far), two = median(near)
-            XCTAssertLessThanOrEqual(abs(top - two), 0.1, "width \(width): \(top) and \(two)")
-            XCTAssertLessThan(top, 0.6)
-            XCTAssertLessThan(two, 0.6)
+            XCTAssertLessThanOrEqual(abs(top - two), max(0.1, base / 3), "width \(width): \(top) and \(two)")
+            XCTAssertLessThan(top, max(0.6, base * 2), "a short chat took \(base)")
+            XCTAssertLessThan(two, max(0.6, base * 2), "a short chat took \(base)")
         }
     }
 

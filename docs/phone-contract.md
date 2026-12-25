@@ -2918,14 +2918,14 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   check" before the tool steps is not the answer), or `replyWaitSeconds` (20 s)
   after the write, or `askBudgetSeconds` (25 s) overall. The reply is spoken as
   "Lead Agents says: " and at most three sentences / 300 characters (code
-  fences become "There is code in Comm."; the rest is "The rest is in
-  Comm."). No reply in time, or a Mac without `conversation_supported`:
-  "Sent to Lead Agents. The reply will be in Comm, in the Menu." (the Chief:
+  fences become "There is code in the chat."; the rest is "The rest is in
+  the chat."). No reply in time, or a Mac without `conversation_supported`:
+  "Sent to Lead Agents. The reply will be in their chat, on the Agents tab." (the Chief:
   "on the Chief tab") Never "sent" before the
   write's own 200. The write is bounded by what the 25 s has left (`quietPost`'s
   optional deadline; every other caller is unchanged); if it ends with no
   answer it may have landed, so the line is "I could not confirm Lead
-  Agents got it. Check Comm in the Menu." (`unconfirmed`), never "Nothing was sent".
+  Agents got it. Check their chat on the Agents tab." (`unconfirmed`), never "Nothing was sent".
 - **Siri hears and speaks it.** The question, and the start of Lead
   Agents' reply as dialog text, pass through Siri and are spoken aloud
   (AirPods, CarPlay). Siri's "Allow when locked" switch is the person's off

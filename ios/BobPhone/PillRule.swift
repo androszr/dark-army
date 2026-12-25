@@ -32,8 +32,6 @@ enum PillRule {
         rows.filter { $0.refused || $0.waitingCard || now - $0.since > unsentGrace }.count
     }
 
-    /// A lost pairing says so first. Then not answering, needs you, not sent, away, all clear. Before the first
-    /// picture it is connecting, never silent: nothing old is on screen.
     /// The Chief Agent tab's label: not answering keeps its place first,
     /// then his awake questions, then the order every tab keeps. The flag
     /// says the count is his questions.
@@ -45,6 +43,8 @@ enum PillRule {
         }
     }
 
+    /// A lost pairing says so first. Then not answering, needs you, not sent, away, all clear. Before the first
+    /// picture it is connecting, never silent: nothing old is on screen.
     static func state(silent: Bool, pictured: Bool, asOf: Double, needsYou: Int,
                       unsent: Int, away: Bool, unpaired: Bool = false) -> State {
         if unpaired { return .unpaired }

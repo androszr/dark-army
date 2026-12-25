@@ -534,8 +534,8 @@ struct LockedView: View {
 /// lands on it.
 enum PhoneTab: String, CaseIterable, Hashable {
     case dashboard, fleet, board, chief, menu
-    /// Comm is a page of the Menu; the value stays so a draft, a link or a
-    /// jump naming `comm` still lands. Like `menu`, never a tab item.
+    /// The leads' chat is pushed over Agents; the value stays so a draft, a
+    /// link or a jump naming `comm` still lands. Like `menu`, never a tab item.
     case comm
     case search
 
@@ -544,7 +544,7 @@ enum PhoneTab: String, CaseIterable, Hashable {
     static let launch: PhoneTab = .dashboard
 
     /// A tab as a draft or a deep link spells it. `PhoneTab(rawValue:)` is
-    /// tried first, so `comm` is matched before the Menu's sections and lands on the Menu's Comm. Usage
+    /// tried first, so `comm` is matched before the Menu's sections. Usage
     /// was a tab of its own until the Menu gathered it, so the widget's
     /// `bobphone://usage` still lands — on the Menu — and any other menu
     /// section's name does too, and a retired section's name lands on the
