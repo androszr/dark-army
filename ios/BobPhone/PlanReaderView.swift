@@ -20,8 +20,16 @@ struct PlanReaderView: View {
     @ObservedObject var client: PhoneClient
     let row: PlanRow
 
-    @State private var plan: PlanBody?
-    @State private var detail = ""
+    @State private var fetch: Fetched<PlanBody>
+
+    /// `body` is handed for a picture; a plan in hand is never read again.
+    init(client: PhoneClient, row: PlanRow, body: PlanBody? = nil) {
+        self.client = client
+        self.row = row
+        _fetch = State(initialValue: body.map { Fetched(state: .shown($0, old: nil)) }
+                       ?? Fetched())
+    }
+    private var plan: PlanBody? { fetch.value }
     /// The card's own read, for what an approval echoes back.
     @State private var full: CardFull?
     @State private var fullFailed = false
@@ -34,7 +42,7 @@ struct PlanReaderView: View {
     }
 
     private var headerLine: String {
-        guard let plan, plan.available else { return row.headerLine }
+        guard let plan else { return row.headerLine }
         var fields = row
         fields.status = plan.status
         fields.area = plan.area
@@ -144,11 +152,13 @@ struct PlanReaderView: View {
         }
         // The digest is the card read's. It is offered only while that read
         // holds the very text on screen.
-        guard let plan else { return .waiting(words: "Reading the plan\u{2026}") }
-        guard plan.available,
-              PlanShown.matches(body: plan.body, planText: document.text) else {
-            return .refused(words: plan.available ? "The plan changed"
-                                                  : "The plan could not be read",
+        guard let plan else {
+            if case .failed = fetch.state { return .waiting(words: "The plan could not be read") }
+            if fetch.state == .empty { return .waiting(words: "The plan is empty") }
+            return .waiting(words: "Reading the plan\u{2026}")
+        }
+        guard PlanShown.matches(body: plan.body, planText: document.text) else {
+            return .refused(words: "The plan changed",
                             retry: LookVerb(id: "reload", title: "Read it again",
                                             symbol: "arrow.clockwise", role: .main) {
                                 Task { await reload() }
@@ -200,27 +210,19 @@ struct PlanReaderView: View {
         }
     }
 
-    @ViewBuilder
     private var content: some View {
-        if let plan {
-            if plan.available {
-                if !plan.body.isEmpty {
-                    LookProse(plan.body)
-                }
-            } else {
-                Text(detail.isEmpty ? PlanBody.fetchFailedLine : detail)
-                    .lookFont(.body)
-                    .foregroundStyle(Look.warning)
-                    .fixedSize(horizontal: false, vertical: true)
+        FetchedPage(
+            thing: "The plan", state: fetch,
+            empty: LookEmptyPage(symbol: "doc.text", title: "An empty plan",
+                                 detail: "There is nothing written in it."),
+            retry: { fetch.retrying(); Task { await load() } }) { plan in
+                LookProse(plan.body)
             }
-        } else {
-            CommentLine(text: "fetching…")
-        }
     }
 
     /// Both reads again, so the text and the digest are of one moment.
     private func reload() async {
-        plan = nil
+        fetch.reset()
         full = nil
         await load()
         await loadCard()
@@ -238,14 +240,16 @@ struct PlanReaderView: View {
     private func load() async {
         // A refused or failed read may be retried when the view comes back;
         // only a plan already in hand is kept.
-        guard plan?.available != true else { return }
+        guard fetch.value == nil else { return }
+        if fetch.state != .loading { fetch.reset() }
         let requested = row.path
         let fetched = await client.planBody(path: requested)
         guard let outcome = PlansLoad.apply(requested: requested,
                                             current: row.path,
                                             fetched: fetched)
         else { return }
-        plan = outcome.value
-        detail = outcome.detail
+        let good = fetched?.available == true
+        fetch.take(good ? outcome.value : nil, reason: good ? "" : outcome.detail,
+                   isEmpty: { $0.body.isEmpty })
     }
 }

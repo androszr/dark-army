@@ -719,7 +719,8 @@ Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by
   question, permission ask or start request; Review for finished work or a
   review report; Check for a manual check; Open otherwise), and Dismiss as
   a quiet × (`.help("Dismiss")`). **Dismiss all** is `.quiet`, `.danger`
-  once armed.
+  once armed. That row left with the Inbox page; the × and Dismiss all are
+  now on the two lists of `NeedsYou` (below, *Needs you lists*).
 - **The top bar's prompt is the path alone**, `~/board/<scope>`
   (`PromptLine(host: false)`, no `$`); the view switch's segments are 26pt
   at 12pt (`BrandBarRules.segmentHeight` / `segmentType`) and the settings
@@ -921,13 +922,14 @@ come from `machine_sensors.py` through the vitals history alone, never the
 1440×900 window with the column at 400pt (`DashboardDense.foldBudget`); more
 than fits lengthens the page's one scroll. Needs you, Under way and Recently
 landed are back beside the Map (option A, 21 Dec 2026); the live fleet, Lead
-Agents, the pipeline and the jumps stay gone. Needs you lists the same
-`Inbox.items` the top bar counts, Under way the In-progress cards with the
+Agents, the pipeline and the jumps stay gone. **Needs you lists** the same
+`Inbox.items` the top bar counts, Under way the In-progress cards not queued, with the
 daemon's `run_estimate`, Recently landed at most four cards (finished ones
 awaiting review, then planned Backlog ones). Answer on the strip opens the
 ask that has waited longest (`DashboardDense.oldestAsk`). Every card verb
 opens the card window, armed where the board arms (`CardVerbRoute`,
-`PanelView.dashboardCardVerb`), and the dashboard never writes; a Done that
+`PanelView.dashboardCardVerb`), and the dashboard never writes (Dismiss on its
+Needs you box is closures the panel hands in); a Done that
 arms nothing is drawn in that window's header, and a Delete armed there is
 dropped. Recently landed offers Start only where the tile would
 (`DashboardDense.canStart`). **A row's verb is an outlined icon** (22 Dec
@@ -1031,8 +1033,14 @@ and the phone's byte-pins.
   first, then `open(item:)`) opens it, stamps `PanelVia.inbox`, and the tally
   is plain text, no button, when nothing waits. The palette's "Needs you"
   takes the same route.
-- **Dismiss and Dismiss all are phone-only** (`inbox_ack`); the Mac's
-  `inbox_dismiss*` verb values stay in `SessionVerb` and `SESSION_VERBS`.
+- **Dismiss and Dismiss all are on the Mac again** (`inbox_ack`, card
+  c00a7fec; they were phone-only from 21 Dec 2026): a 24pt × per entry
+  (`.help("Dismiss")`, spoken `Dismiss, <title>`, also a VoiceOver action),
+  5 s Undo (`LookPresses`), and **Dismiss all** reading `Dismiss N?` before it
+  acts, disarmed by a changed or closed list. Both lists under *Needs you
+  lists* draw them through `NeedsYouDismiss`; a permission ask has neither,
+  and an older Mac (`inbox.available` false) draws no control. The counted
+  values are `inbox_dismiss` / `inbox_dismiss_all`, `via` `inbox`.
 - Pinned by `test_chief_column_no_needs_you.py`.
 
 ## The chat holds still under a reader (22 Dec 2026)

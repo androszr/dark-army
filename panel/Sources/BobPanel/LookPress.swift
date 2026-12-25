@@ -52,7 +52,8 @@ final class LookPresses: ObservableObject {
     @Published private(set) var current: Press?
     let seconds: Double
     private let count: (UndoAction) -> Void
-    private var held: (action: UndoAction?, send: @MainActor () -> Void)?
+    private var held: (action: UndoAction?, send: @MainActor () -> Void,
+                       onDrop: (@MainActor () -> Void)?)?
     private var wait: Task<Void, Never>?
 
     init(seconds: Double = BoardUndoOffer.seconds,
@@ -66,11 +67,13 @@ final class LookPresses: ObservableObject {
     /// Undo can be seen. The same id pressed again is a change of mind: the
     /// held one is dropped unsent and the new one takes its place. So an id
     /// names both the subject and the action. `counts` is what a taken-back
-    /// press is counted as; nil (a sample) counts nothing.
+    /// press is counted as; nil (a sample) counts nothing. `onDrop` runs
+    /// when the held press is dropped unsent, never for one that went.
     func press(id: String, words: String, counts: UndoAction?,
-               expiresIn: TimeInterval? = nil, send: @escaping @MainActor () -> Void) {
+               expiresIn: TimeInterval? = nil, onDrop: (@MainActor () -> Void)? = nil,
+               send: @escaping @MainActor () -> Void) {
         if current?.id == id {
-            drop()
+            dropUnsent()
         } else {
             flush()
         }
@@ -80,7 +83,7 @@ final class LookPresses: ObservableObject {
             return
         }
         current = Press(id: id, words: words, since: Date())
-        held = (counts, send)
+        held = (counts, send, onDrop)
         wait = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -92,7 +95,7 @@ final class LookPresses: ObservableObject {
     func undo() {
         let action = held?.action
         guard current != nil else { return }
-        drop()
+        dropUnsent()
         if let action { count(action) }
     }
 
@@ -101,6 +104,12 @@ final class LookPresses: ObservableObject {
         let send = held?.send
         drop()
         send?()
+    }
+
+    private func dropUnsent() {
+        let dropped = held?.onDrop
+        drop()
+        dropped?()
     }
 
     private func drop() {

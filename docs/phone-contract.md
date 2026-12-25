@@ -451,22 +451,24 @@ the Mac's refusal is drawn under the **+** and under Hide in its own words.
 The chosen chip pressed again (`ProjectChipFacts.press` answers `.open`)
 pushes `ProjectScreen` (`ProjectScreen.swift`) on the tab in front only — the
 push is keyed `(tab, name)` on the shared object, so one press never pushes on
-five stacks. It is a navigation push, not a sheet kind. It gathers, from what
-the other tabs already read: **SESSIONS** (Fleet's rows, Lead Agents
-dropped), **CARDS** by column with priority, the title in full and the merge
-word on Done, **TERMINALS** (the Terminals screen's entries) and **WORKTREES**
-(the sealed `worktrees` read, asked for on appear and on a pull only, never by
-the poll). Each row opens what it names. At the foot, where `project_show_writable`
-is set and the project is on the board's list, **Hide from the list** is armed
-then confirmed in its own `Arm` slot and sends `board_project_hide` with the
-project's `root` through `post`; the screen steps back once the board stops
-listing it. A project whose automatic starts are paused (`board.merge_trips`)
-draws, above its sessions, the Mac's own line and — where
-`merge_trip_resume_writable` is set (absent, never inert, against an older Mac)
-— a **Resume** that sends `board_merge_trip_resume` with the project's `root`
-through `post`, the Mac's refusal in words under it; the line goes on the next
-refresh (`docs/card-worktrees.md`, *Merges that keep stopping pause a project's
-automatic starts*).
+five stacks. It is a navigation push, not a sheet kind. Top bar: the name and
+how many agents are working; its menu holds **New idea here** and **Hide from
+the list** (held with Undo, then `board_project_hide` with the `root`; the
+screen steps back once the board stops listing it). Then: a paused project's
+line with **Resume** (`board_merge_trip_resume`, behind
+`merge_trip_resume_writable`; `docs/card-worktrees.md`); three numbers
+**Active / Planned / Done**, counted as the Board's own stages are, each opening
+the Board on this project at that stage (`PhoneRouter.openBoard`); **Working here** (the fleet rows and spare terminals); and
+**About this project**: Changes, Plans and reports, What agents should know,
+Results, Work folders (`ProjectRules`; a row the Mac does not serve is absent,
+one that failed says "Did not load"). Those facts are read one after another
+on appear and on a pull, never by the poll. The plan list is asked for with the
+project's `root` (enrolled projects), held apart from the all-projects copy, so
+its old plans are not cut by other projects' newer ones; where the Mac still
+cut a list the count reads "At least N". Its Library is that project's alone:
+plans by folder, notes by folder, and it never takes a link's asked part. A
+`board_create` or hide refusal
+is said in the Mac's words.
 
 **The dashboard's speed-up strip** (`docs/speed-up.md`): `PhoneSpeedUpStrip` (in `BrandBar.swift`, mounted once on `DashboardView`, a card per project) draws every entry of `board.speed_up`, one card each with its `line` verbatim and, behind `speed_up_stop_writable`, a **Stop** that posts `board_speed_up_stop` with that entry's `root`. Absent when the list is empty; the phone cannot start one.
 
@@ -514,7 +516,12 @@ stored id is unchanged and both reducers name an entry alike): a card with `deci
 fingerprinted on the question so a new one unhides. It outranks everything
 else the card is live under (`decision` → `needs_you` → `manual_check_due` →
 `start_ask_id`, the same order in `Inbox.items`, `PhoneInbox.cardItems` and
-`inbox_ack.card_kind_and_fp`) and opens the card, never the agent. `merge_trip` is a **Look at**:
+`inbox_ack.card_kind_and_fp`) and opens the card, never the agent. `ended_work`
+is fingerprinted on the card's published `needs_you_mark` (one per stop; empty
+from an older Mac) and reads `needs_you_line`, then the run's report headline.
+An older phone's one mark (`inbox_ack.LEGACY_ENDED_FP`) is accepted as the
+current stop's, and the published acks carry a second, unsaved row in it, until
+no paired phone runs such a build. `merge_trip` is a **Look at**:
 one entry per `board.merge_trips` row, the Mac's `line` under it, fingerprinted
 on the root and the trip's whole second; it has no sheet — a press pushes that
 project's screen on the Dashboard tab (`PhoneInboxRoute.open`,
@@ -1048,8 +1055,8 @@ far down, so the fade never lies on the first line.
 ### The Menu
 
 The Menu (`MenuView.swift`) is the page behind the mask, pushed on the tab in
-front, one at a time: the headline, three unnamed groups of rows (Plans,
-Scouting, Files, Autopilot, Manual checks, Magpie; Comm, Map, Terminals,
+front, one at a time: the headline, three unnamed groups of rows (Library,
+Ideas to borrow, Goals, Manual checks, Magpie; Comm, Map, Terminals,
 History; Accounts, Maintenance, Flags, Rebuild & restart, **Settings** and
 **Classic look**), each with one plain line and no live count. Settings is
 `ProfileView`; the bundled Design system opens from its ABOUT row. **A section
@@ -1164,17 +1171,31 @@ Failed (`PhoneCardAck.showsManualOutcome`); Mark checked is hidden there
 (`showsManualClear` requires an empty `manualCheckPath`) and stays for a
 card flagged with steps alone.
 
-**Autopilot opens from the Menu's Autopilot tile** (13 Dec 2026). Against a
-Mac that publishes `autopilot_supported` the tile is lit (`MenuSection.lit`)
-and pushes `AutopilotView`: every goal, newest first, each with its state and
-progress bar; a goal pushes `AutopilotGoalView` — progress, Needs you, Cards,
-Trouble and the charter, with buttons that open the phone's existing card
-sheet (`PhoneSheetRouter.show(.card)`). The words are the Mac's, drawn
-verbatim (`AutopilotModels.swift`, a copy of the panel's); the read is the
-sealed `autopilot` kind (`goal` in the body), re-read while the screen shows,
-never on the poll. No path, token or raw rubric reaches the phone.
+**Goals open from the Menu's Goals row.** Against a Mac that publishes
+`autopilot_supported`, `AutopilotView` lists every goal (running and waiting
+first, finished last), a paused one with **Go on** held with Undo. The pages behind the
+rows' days and budget words are read again on a pull and when a goal's state or
+done count changes. A goal
+pushes `AutopilotGoalView`, which draws the one goal page, `GoalPageBody`
+(also on a goal card's screen and on its pilot's agent screen; a step whose card
+the board does not list says "That card is not on the board right now.", and a
+page read for the list is drawn at once, then read again): how far it
+is, Needs you, Now, Next, Done folded, Trouble with **Fix with an agent**
+asked once, and Done when; its bar offers **Pause** (the card back to
+Backlog, held with Undo) and Message. The words are the Mac's
+(`AutopilotModels.swift`, a copy of the panel's); the read is the sealed
+`autopilot` kind (`goal` in the body), re-read while the page shows, never on
+the poll. No path, token or raw rubric reaches the phone.
 
-**The Scouting tile opens an Ideas | Reports switch** against a Mac that publishes `scouting_supported` (`ScoutingScreen`): ticks, **Create plans** and **Delete** armed then confirmed through `Arm` and never banked, Reports unchanged; `scoutingAdd` and `scoutingPlan` are never replayed. The tick rule is byte-pinned with the Mac; the read is asked on appear, on pull and after its own writes, never on the poll: `docs/scouting.md`.
+**Ideas to borrow opens from the Menu** against a Mac that publishes
+`scouting_supported` (`ScoutingScreen`): the articles newest first, pending
+ones "still being read", and a field for a link. An article is its own page:
+ticked ideas, one bar, **Plan it / Plan both / Plan all N** held with Undo
+(Face ID at the tap when away), then the reload's own count, "N cards are on
+the board". **Delete chosen…** asks first. `scoutingAdd` and `scoutingPlan`
+are never replayed. The tick rule is byte-pinned with the Mac; the read is
+asked on appear, on pull and after its own writes, never on the poll:
+`docs/scouting.md`. An older Mac gets the Library's Reports instead.
 
 **Magpie is a Menu tile with two parts: Send a link and Ask** (`MagpieScreen`), lit by the daemon's `magpie.supported` and only usable while `magpie.enabled` and `magpie.installed` are both true; otherwise the screen says which is missing. `magpie_add {url}` and `magpie_ask {question}` are on `LAN_ACTIONS`, `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`, and refuse with `{"ok":false,"error","detail"}`: `magpie_off` 409, `magpie_missing` 409, `bad_link` 400, `bad_question` 400, `ask_busy` 409, `too_many` 429 (more than 30 sends in 10 minutes, or more than 20 asks in an hour), `enqueue_failed` 502. `magpie_ask` is never replayed (`Receipts.neverReplayed`); `magpie_add` follows the rule below. Both verbs answer 200 with an id (a remote action that is not 200 reads as failed); an ask's answer arrives on the `magpie` section (`running`, then `answered` or `failed`), so the screen asks for a refresh every 3 seconds while one runs. A send's state is `waiting` (still in Magpie's inbox), `queued`, `running`, `filed`, `failed` or `refused`; a send nobody picked up within two minutes reads `failed`. The answer is rebuilt on the Mac from Magpie's paragraphs with `[n]` markers (Magpie's own markdown ends in absolute links and is never sent; links, URLs and paths are stripped), capped at 8,000 characters; only the newest five asks carry their full body, older ones a 200-character preview. Sources carry a number and a title, never a path. A switched-off section carries no sends or asks, and the paired bot is never sent the section. The Mac's switch is Settings, Devices, *Magpie on the phone*; the daemon side is `docs/context-host.md`, *Magpie on the phone*.
 
@@ -1182,52 +1203,50 @@ never on the poll. No path, token or raw rubric reaches the phone.
 
 **Recent is one list from three sources** (`MagpieRecent.rows`): this phone's records, the live section and the phone's own copy (`MagpieRecentStore`, `magpie-recent.json`, written `[.atomic, .completeFileProtection]` on each change and before each lock, read behind Face ID, stamped with the pairing and dropped on a change or un-pair; a background refresh writes nothing). The Mac keeps its last twenty sends across a restart too (`magpie-sends.json`; the asks are not kept). Rows merge on the send id, never the address. A press the Mac has not listed is drawn above the rest as Sending, or Failed with its reason; the Mac's row wins once a live answer names it, and the saved row wins over a restored, older picture. **No answer removes a row** — only the cap of twenty does. An unfinished send that an answer taken more than two minutes after it (or after the Mac accepted it) no longer lists reads "No word from the Mac on this one. Look in Magpie before you try again." — the clock alone, a stale picture or a suspended app never says so. An accepted press with no id (an older Mac) stays Sent until a Mac row for the same address, listed since the tap, replaces it; DISCARD on a press the Mac never took removes its row too. A Failed row offers **Try again**, a new press under a new id, until the same link has been sent again. The same link already on its way is not sent twice. The screen asks for a refresh on appear, then every ten seconds while a send has no end; before the first answer of a launch an empty list reads "Checking with the Mac…". A link typed and not sent is `magpieLink` in the saved place (below).
 
-**Scout reports open from the Menu's Scouting tile.** Against a Mac that
-publishes `scout_reports_supported` the tile is lit (`MenuSection.lit`) and
-pushes `ScoutReportsView` (`.navigationTitle("scout reports")`): a `>`
-search line over the list, newest first, each row the title, the verdict
-wrapping in full and `project · date`, one element spoken from what it
-draws. `ScoutReportSearch.matches` narrows by title, verdict, question,
-project, card title and recommendation — the rule is `ScoutReports.swift`,
-byte-pinned with the Mac. A tapped row pushes `ScoutReportReaderView`
-(`.navigationTitle("report")`), which fetches the text **on open** and never
-on the poll or `backgroundRefresh`, and draws the answer block as labelled
-lines (`ScoutReportHeader.rows`) above the body through `MarkdownText`, the
-card screen's call. The list and the body are the sealed `scout_reports` /
-`scout_report` reads (`docs/sealed-reads-contract.md`), relay first when away.
-After a 300 ms pause on three or more characters, and only against a Mac
-publishing `scout_reports_body_search_supported`, the screen asks the
-sealed `scout_reports` read again with `q` in the body and merges the hits
-through `ScoutReportSearch.merge` (byte-pinned, newest first, each report
-once), each hit drawn with its snippet under the verdict and spoken with it.
-An older Mac keeps the instant search alone and is asked for nothing more.
-Project and verdict chips narrow the list (`ScoutVerdictFilter`); each row draws
-the confidence and checked badges where sent (`ScoutReportBadges`). The reader
-pulls to refresh, opens the report's card (Open card), promotes a done scout
-(`board_promote`, where `promote_supported`) and files each follow-up as a Prep
-card through `board_create` on a second press (`ScoutFollowUp`); no new action.
-An older Mac hides the tile and keeps the page that says so. Pinned by
-`host/tests/test_scout_reports_surface.py`.
+## The Library
 
-**Plans open from the Menu's Plans tile.** Against a Mac that publishes
-`plans_supported` the tile is lit (`MenuSection.lit(scoutReports:manualChecks:plans:)`)
-and pushes `PlansView` (`.navigationTitle("plans")`): a `>` search line over
-every enrolled project's plans, newest first by the day in the file name,
-each row the title, `status · area` where the plan states them,
-`project · day`, and `card: <title> · <column>` where a card holds the plan,
-one element spoken from what it draws. `PlanSearch.matches` narrows by
-title, project, status, area, the file name's slug and the card title
-(`Plans.swift`, phone-only — the Mac lists no plans, so no byte pin). A
-tapped row pushes `PlanReaderView` (`.navigationTitle("plan")`), which
-fetches the text **on open** and never on the poll or `backgroundRefresh`,
-and draws it whole through `MarkdownText` under the title. Where the row's
-card is on the board the phone already holds, a **CARD · <title>** button
-opens that card's screen through `PhoneSheetRouter` —
-`PhoneInbox.sheet(for:snapshot:)`'s rule, resolved at the draw; a card the
-board no longer carries draws no button. Read-only: nothing here writes,
-starts or deletes a plan. The list and the body are the sealed `plans` /
-`plan` reads (`docs/sealed-reads-contract.md`), relay first when away. An
-older Mac hides the tile and keeps the page that says so. Pinned by
+The Menu's **Library** row (`LibraryView`) holds three parts, each shown only
+where the Mac serves it: **Plans**, **Reports**, **Notes**. Its search button
+opens the one Search tab, which also searches the reports' text. A
+`bobphone://scouting` link (the "Scout report ready" buzz) opens it on
+Reports. Pinned by `host/tests/test_phone_library.py`.
+
+**Reports.** `ScoutReportsView`: newest first, each card titled with its
+answer ("No clear answer yet" where it has none) over the question,
+`project · day`. A pressed card pushes `ScoutReportReaderView`, which fetches
+the text **on open** and never on the poll or `backgroundRefresh`: the
+question, Answer, Why, and **Read the whole report** (`ReportTextView`,
+`LookProse`). Its bar promotes a done scout (`board_promote`, where
+`promote_supported`) or files a follow-up as a Prep card (`board_create`),
+both held with Undo; no new action. The reads are the sealed `scout_reports` /
+`scout_report` (`docs/sealed-reads-contract.md`), relay first when away. The
+text search (three characters, 300 ms, `scout_reports_body_search_supported`,
+`ScoutReportSearch.merge`) is the Search tab's.
+
+**Notes.** The enrolled projects, the chosen one first; a row opens
+`KnowledgeView`, *What agents should know*, read-only.
+
+## A fetched page loads and fails one way
+
+`FetchedPage` over `Fetched<V>` (`FetchedPage.swift`): placeholders while the
+first read runs; a first failure says "<thing> did not load", why, and **Try
+again** (which reads as loading until the reply); a later failure keeps the page and says from what time it is; an
+empty answer is its own page. Against a Mac that does not serve the Library,
+the ideas, the changes or the goals, `FetchedNotYet` says so ("Goals need a
+newer Dark Army") with **Rebuild on your Mac** where offered. Held presses that are not a card's verb go
+through `HeldPress` (Face ID at the tap when away, then Undo).
+
+**Plans are the Library's first part.** Against a Mac that publishes
+`plans_supported`, `PlansView` lists every enrolled project's plans: those
+waiting for approval on top (`LibraryRules.waits`: in Backlog, planned, not
+approved, started, queued, pilot-marked or blocked), three then **Show all**,
+in the board's own order (where the Mac cut the list, a waiting plan it left out
+is drawn from its card); then one group per project, the chosen one first,
+each row with the card's state, its column or the day. A pressed row pushes
+`PlanReaderView`, which fetches the text **on open** and never on the poll or
+`backgroundRefresh`; a card the phone holds draws its button and bar. The
+list and the body are the sealed `plans` / `plan` reads
+(`docs/sealed-reads-contract.md`), relay first when away. Pinned by
 `host/tests/test_phone_plans.py`.
 
 ## The Comm tab talks to Lead Agents
@@ -1358,8 +1377,7 @@ pin them.
 
 - **`autopilot_fix`** — **Fix with an agent** in the Trouble section of an
   Autopilot goal's page (`AutopilotGoalView`), drawn only while the list is not
-  empty and `parity_verbs_writable`; armed then confirmed (`Arm.Slot.autopilotFix`,
-  armed on the goal id), sent by `post` with the goal's id only, never banked
+  empty and `parity_verbs_writable`; asked once (`lookAsk`), sent by `post` with the goal's id only, never banked
   and never replayed. The Mac opens a Claude terminal in the goal's project
   and answers `started` or a refusal in words, drawn verbatim. Counted as
   `phone_action_sent`.
@@ -2269,11 +2287,10 @@ Dynamic Island uses the same roles. The circular accessory keeps its system
 background and primary material because vibrant mode can flatten colors; its
 tick weight, length and caption still carry meaning by form.
 
-Profile → Knowledge is a read-only list of one enrolled project's notes,
-gated on `knowledgeSupported`, with a picker over `enrollment.enrolled`
-only. `.navigationTitle("knowledge")` is a literal; answers wrap, with no
-`.lineLimit(`. Confirm / Edit / Mark stale are absent. Pinned by
-`test_phone_knowledge.py` and `test_phone_text_in_full.py`.
+The Library's Notes (and a project's page) open *What agents should know*
+(`KnowledgeView`), a read-only list of one enrolled project's notes, gated on
+`knowledgeSupported`; answers wrap, with no `.lineLimit(`. Confirm / Edit /
+Mark stale are absent. Pinned by `test_phone_knowledge.py`.
 
 The floor is `BackgroundRefresh.minutes` (15/30/60, Profile → WIDGET),
 iOS may stretch it, and the summary carries `dimAfter`
@@ -2874,12 +2891,12 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
 - **Pull to refresh and RETRY.** Comm, Terminals,
   Checks, Plans, Scout reports, Knowledge, Rebuild, Flags, the card screen, both
   agent pages and the project screen pull. A screen whose content is the poll's
-  state asks the client to poll now; Plans, Scouting and Knowledge re-ask
-  their read; the project screen reloads the poll *and* its worktrees; the card
+  state asks the client to poll now; the Library and Ideas to borrow re-ask
+  their read; the project screen reloads the poll *and* its own reads; the card
   screen also re-reads the full card without overwriting a started draft. The
-  failure sentence of Plans, Scouting, Knowledge, Checks and the project
-  screen's worktrees carries a **RETRY** (`RetryButton`), 44pt, that asks the
-  same read again; it is not an acting verb, so it does not arm.
+  failure sentence of Checks carries a **RETRY** (`RetryButton`), 44pt, and a
+  `FetchedPage` failure **Try again**; each asks the same read again and is not
+  an acting verb, so it does not arm.
 - **Row actions without opening the row.** A Fleet row swipes (trailing,
   `allowsFullSwipe: false`) to Close terminal and More, and long-presses to
   Open, Open card and the agent's own verbs (`AgentRowActions`); Needs you
@@ -3049,8 +3066,9 @@ rides a sealed kind*; `docs/analytics.md`).
   overlays (`composer`, `needs_you`, `profile`, `usage`) push and pop on
   appear / disappear. The screen is the top sheet, else the overlay, else the
   menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
-  values equal `PHONE_SCREENS`). The Menu's Comm reports `comm` and its Fleet
-  `fleet`, the words those tabs used, and the Chief Agent tab reports `chief`. `.inactive` / `.background` close the open
+  values equal `PHONE_SCREENS`). The Menu's Comm reports `comm`, the
+  word its tab used; the Agents tab, and the Fleet section kept off the
+  Menu's grid, report `fleet`; and the Chief Agent tab reports `chief`. `.inactive` / `.background` close the open
   screen and write the queue; the unlock reopens it. A lock's teardown is
   never a sheet close or an overlay pop: notes are made only while the app is
   in front and unlocked.

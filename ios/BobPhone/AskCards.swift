@@ -94,7 +94,7 @@ struct AskRow: View {
         case .mergeTrip: return "pause.circle"
         case .decision: return "questionmark.circle"
         case .startAsked: return "play.circle"
-        case .endedWork: return "flag.checkered"
+        case .endedWork: return "stop.circle"
         default: return "hand.raised"
         }
     }

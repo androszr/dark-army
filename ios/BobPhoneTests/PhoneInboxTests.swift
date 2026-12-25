@@ -169,6 +169,24 @@ final class PhoneInboxTests: XCTestCase {
         XCTAssertEqual(snap.needsYouCount, 0)
     }
 
+    func testAStopsMarkAndItsLineComeFromTheMac() throws {
+        let said = try snapshot("""
+        {"board":{"cards":[{"id":"a","title":"A","needs_you":true,"summary":"s",
+          "needs_you_mark":"s1:5","needs_you_line":"The run stopped."}]}}
+        """)
+        let item = try XCTUnwrap(said.decisionItems.first)
+        XCTAssertEqual(item.detail, "The run stopped.")
+        let fp = InboxFingerprint.value(wire: .endedWork, card: said.board.cards[0])
+        XCTAssertEqual(fp, InboxFingerprint.value(kind: "ended_work", material: "s1:5"))
+        // An older Mac says neither: the old detail and the old mark.
+        let older = try snapshot("""
+        {"board":{"cards":[{"id":"a","title":"A","needs_you":true,"summary":"s"}]}}
+        """)
+        XCTAssertEqual(older.decisionItems.first?.detail, "s")
+        XCTAssertEqual(InboxFingerprint.value(wire: .endedWork, card: older.board.cards[0]),
+                       InboxFingerprint.value(kind: "ended_work", material: ""))
+    }
+
     func testPublishedFlagsAreRequiredNotInferred() throws {
         let snap = try snapshot("""
         {"board":{"cards":[

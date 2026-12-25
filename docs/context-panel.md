@@ -251,7 +251,9 @@ rule: **a judgment goes into the daemon exactly when it needs evidence the
 panel does not have on the wire.** `needs_you` asks a second thing — that
 the last state Dark Army saw *ended a turn* (`_mid_turn_quiet_ids()`,
 `docs/session-state-contract.md`): silence inside one long tool call is a
-working agent, not a lost session.
+working agent, not a lost session. A card that waits to start (queued, or its
+folder being prepared) is never in it, and the daemon publishes `needs_you_mark`
+(the Dismiss material) and `needs_you_line` (the entry's words) beside it.
 
 **A turn that ends on a work report is waiting on nobody, and the daemon
 says so at the Stop** (`docs/session-state-contract.md`):
@@ -279,8 +281,8 @@ is one press: a session entry calls `show(_ row:)`, a card entry
 `showCard(card:)`; the phone opens the agent or card sheet. Every board
 verb, the answer box and the Mac's permission verdict live on the destination;
 only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
-one meaning: Dismiss.** A row's Dismiss (a swipe on
-the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
+one meaning: Dismiss.** A row's Dismiss (a 24pt × on the Mac, 5 s Undo; a swipe on
+the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list; on the Mac in the toolbar's list and the Dashboard's, `NeedsYouDismiss`, whose held rows join `NeedsYou.build`'s `acks`)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
 session subject also drops its card and demotes `confused`/`error` to
 `idle`** (`_settle_acknowledged_session`), so the strip, widget and row go
