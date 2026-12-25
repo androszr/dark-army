@@ -349,7 +349,7 @@ def test_there_is_one_way_to_the_questions_and_no_switch():
 
 def test_every_held_answer_asks_first_then_sends_with_no_task():
     ask = (PHONE / "MessageAsk.swift").read_text()
-    press = ask[ask.index("enum HeldPress"):ask.index("struct MessageAsk")]
+    press = ask[ask.index("enum ChatHeldPress"):ask.index("struct MessageAsk")]
     assert press.index("authorize()") < press.index("guard still()") < press.index(".press(id:")
     for name in ("MessageAsk.swift", "ChiefAgent.swift", "ChatCardPhoneView.swift"):
         text = (PHONE / name).read_text()

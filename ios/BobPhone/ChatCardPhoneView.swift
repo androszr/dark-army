@@ -73,7 +73,7 @@ final class ChatAnswerHold: ObservableObject {
 
 /// Merge where the report names exactly one board card the Mac offers Review &
 /// merge for, else Open card where it names exactly one. Merge is held for
-/// five seconds with its Undo (`HeldPress`).
+/// five seconds with its Undo (`ChatHeldPress`).
 struct ReportVerb: View {
     @ObservedObject var client: PhoneClient
     let named: [String]
@@ -99,7 +99,7 @@ struct ReportVerb: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let card {
-                let id = HeldPress.mergeId(card: card)
+                let id = ChatHeldPress.mergeId(card: card)
                 if presses.current?.id == id, let press = presses.current {
                     LookUndoBar(words: press.words, since: press.since) {
                         presses.undo()
@@ -128,7 +128,7 @@ struct ReportVerb: View {
         let client = client
         note = ""
         Task { @MainActor in
-            let refusal = await HeldPress.press(
+            let refusal = await ChatHeldPress.press(
                 id: id, words: "Merging", away: client.knowsItIsAway,
                 still: { Self.offered(client.snapshot.board).contains(card) },
                 send: {

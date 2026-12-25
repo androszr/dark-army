@@ -915,14 +915,14 @@ struct ChiefQueueView: View {
             && !ChatAnswerHold.shared.holds(item: id)
     }
 
-    /// An answer is held for its five seconds (`HeldPress`): Face ID at the
+    /// An answer is held for its five seconds (`ChatHeldPress`): Face ID at the
     /// tap, then written down synchronously. A second answer sends the first.
     private func hold(_ fields: [String: String], id: String, words: String, scope: String,
                       expiresAt: Double, still: @escaping () -> Bool) {
         let client = client
         declined[scope] = nil
         Task { @MainActor in
-            let refusal = await HeldPress.press(
+            let refusal = await ChatHeldPress.press(
                 id: id, words: words,
                 expiresIn: expiresAt > 0 ? expiresAt - Date().timeIntervalSince1970 : nil,
                 away: client.knowsItIsAway, still: still,

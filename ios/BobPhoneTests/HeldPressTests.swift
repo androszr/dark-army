@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPhone
 
-/// A held answer (`HeldPress`): Face ID at the tap when away, declined holds
+/// A held answer (`ChatHeldPress`): Face ID at the tap when away, declined holds
 /// nothing, the ask read again after it, and two places never both answer.
 @MainActor
 final class HeldPressTests: XCTestCase {
@@ -10,7 +10,7 @@ final class HeldPressTests: XCTestCase {
     func testFaceIDIsAskedBeforeTheHoldAndDeclinedHoldsNothing() async {
         let presses = LookPresses()
         var asked = 0
-        let refusal = await HeldPress.press(
+        let refusal = await ChatHeldPress.press(
             id: "a", words: "Answering", away: true, presses: presses,
             authorise: { asked += 1; XCTAssertNil(presses.current); return false },
             send: { self.sent.append("a") })
@@ -24,7 +24,7 @@ final class HeldPressTests: XCTestCase {
     func testPassedIsHeldAndSentOnceByTheFlush() async {
         let presses = LookPresses()
         var asked = 0
-        let refusal = await HeldPress.press(
+        let refusal = await ChatHeldPress.press(
             id: "a", words: "Answering", away: true, presses: presses,
             authorise: { asked += 1; return true },
             send: { self.sent.append("a") })
@@ -38,7 +38,7 @@ final class HeldPressTests: XCTestCase {
 
     func testAtHomeNothingIsAskedAndUndoSendsNothing() async {
         let presses = LookPresses()
-        _ = await HeldPress.press(id: "a", words: "Merging", away: false, presses: presses,
+        _ = await ChatHeldPress.press(id: "a", words: "Merging", away: false, presses: presses,
                                   authorise: { XCTFail("asked at home"); return false },
                                   send: { self.sent.append("a") })
         presses.undo()
@@ -48,7 +48,7 @@ final class HeldPressTests: XCTestCase {
 
     func testAnAskThatWentAwayIsNotHeld() async {
         let presses = LookPresses()
-        let refusal = await HeldPress.press(
+        let refusal = await ChatHeldPress.press(
             id: "a", words: "Answering", away: false, presses: presses,
             still: { false }, send: { self.sent.append("a") })
         XCTAssertFalse(refusal.isEmpty)
@@ -58,7 +58,7 @@ final class HeldPressTests: XCTestCase {
     func testTwoMergesWithinTheHoldAreBothSent() async {
         let presses = LookPresses()
         for card in ["one", "two"] {
-            _ = await HeldPress.press(id: HeldPress.mergeId(card: card), words: "Merging",
+            _ = await ChatHeldPress.press(id: ChatHeldPress.mergeId(card: card), words: "Merging",
                                       away: false, presses: presses,
                                       send: { self.sent.append(card) })
         }
@@ -67,12 +67,12 @@ final class HeldPressTests: XCTestCase {
     }
 
     func testTheChatAndTheCardScreenHoldOneMergeUnderOneId() {
-        XCTAssertEqual(HeldPress.mergeId(card: "one"), CardPress.id(.reviewMerge, card: "one"))
+        XCTAssertEqual(ChatHeldPress.mergeId(card: "one"), CardPress.id(.reviewMerge, card: "one"))
     }
 
     func testAPressAboutToExpireGoesAtOnce() async {
         let presses = LookPresses()
-        _ = await HeldPress.press(id: "a", words: "Answering", expiresIn: 1, away: false,
+        _ = await ChatHeldPress.press(id: "a", words: "Answering", expiresIn: 1, away: false,
                                   presses: presses, send: { self.sent.append("a") })
         XCTAssertEqual(sent, ["a"])
         XCTAssertNil(presses.current)

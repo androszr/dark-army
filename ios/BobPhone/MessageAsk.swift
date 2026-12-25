@@ -7,7 +7,7 @@ import SwiftUI
 /// single question's answer is not here: `AskPress` holds it, as it does on
 /// the Dashboard and in Needs you, so one question is held once.
 @MainActor
-enum HeldPress {
+enum ChatHeldPress {
     /// The card screen's own id for this press, so one card is held once
     /// wherever Merge was pressed.
     static func mergeId(card: String) -> String { CardPress.id(.reviewMerge, card: card) }
