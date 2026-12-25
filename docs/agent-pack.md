@@ -352,7 +352,7 @@ after a confirmed press per project.
   naming an iPhone simulator, through a second shared block, pinned by
   `test_simulator_lock.py`
   (`docs/machine-load.md`, *One simulator at a time*); that block also starts
-  the phone once and leaves it on (`simulator-pick` names one), ends a run on
+  the phone once and leaves it on (`simulator-pick` names one, the iPhone Air when there is one), ends a run on
   a phone that keeps crashing, makes and removes a run's own phone
   (`simulator-own`), and `run` does
   not count a red run Apple's home screen crashed under, once per gate and

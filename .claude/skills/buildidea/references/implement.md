@@ -62,6 +62,10 @@ to the packet; otherwise `partner: off`. If it carries a line starting
 `references/implement-speed-up.md` before spawning: it says when to split the
 build into parts.
 
+If the prompt has a `What the person wants changed` block, add its words verbatim
+as `change_request:` to the implementer's and verifier's packets (the person's
+words, not a report); the verifier adds one row for them, unmet is `FAIL`.
+
 ### Phase 6.5: the run budget and the question
 
 At every implementer spawn — the first, a verify re-dispatch, an audit
@@ -72,17 +76,17 @@ same ledger **before** spawning, `<n>` being the dispatch ordinal you pass:
 SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh dispatch <n> initial|verify|audit|integration|security
 ```
 
-That appends the row to `$SCRATCH/ship-attempts.json`, the one ledger every
-implementer row lands in.
-
-That row carries the ordinal in `dispatch`, the same field every implementer
-row carries, and `attempt` `null`, because a spawn is not a gate run. The file
-is JSON Lines — one object per line, appended, never rewritten — and it is the
-count: read it, never memory, before deciding whether another dispatch is
-allowed. The cap is **six implementer dispatches** per `/buildidea
+The file (`$SCRATCH/ship-attempts.json`) is JSON Lines — one object per line,
+appended, never rewritten — and it is the count: read it, never memory, before
+deciding whether another dispatch is allowed. The cap is **six implementer dispatches** per `/buildidea
 implement` run, verify cycles, audit iterations and `BLOCK` repairs counted
 together. "Max 2 verify cycles" and "Max 3 iterations" stay as written; the six
 sit above them.
+
+**The card's run allowance** is another count: the queue counts this card's
+runs in every session, 20 in all and 8 phone test runs, and warns at 12. On
+`CARD RUNS USED` or `STUCK TWICE ON THIS CARD`, stop and read *When the queue
+stops a card* in `references/implement-questions.md`.
 
 When the implementer reports `partial` with a spent gate budget and no confirming run left (`gate.sh`: one, for a fix already written; it was red or refused, or no fix is written), **or** a seventh dispatch would be needed, **stop and ask the person**: the question, its three options and its routes are `references/implement-questions.md`. Never continue past a spent budget on your own, and never relabel a retry as a new phase to escape the count.
 
@@ -111,6 +115,11 @@ went. Word it only from the list; there is no free text.
   batch, each card's reports precede its `dark_army_next_card`.
 
 ### Phase 6f: blind verify
+
+**Phone tests before any checker.** Run `gate.sh phone --ran` first. Exit 1
+means `ios/` changed and no phone run has passed: send it back to
+`bc-implementer`, or, when the tests cannot start here, stop as the same
+reference says. Never go on with the phone rows open.
 
 Show the **bc-verifier** banner (`banners/verifier.txt`), then spawn `bc-verifier`
 with **only** `plan_path`, `context_path`, the selected references and the
@@ -337,7 +346,7 @@ Run gates reached by the final delta:
 - Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
-- Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`, never boot or shut down one yourself (the helper starts it once and leaves it on); then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` (`name=` only, never `id=`). `later` waits for 6.10. A targeted run while fixing: `python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- sh -c '<the same command with -only-testing:…>'`. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. `SIMULATOR LOOPING` (exit 75): rerun on `simulator-pick`'s. Own phone (no `simctl create`, no `run phone`): `gate.sh simulator-own -- sh -c '… -destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"'`. The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter
+- Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`, never boot or shut down one yourself (the helper starts it once and leaves it on); then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` (`name=` only, never `id=`). `later` waits for 6.10. A targeted run while fixing: `gate.sh run phone-targeted <dispatch> -- <Class>…`. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. `SIMULATOR LOOPING` (exit 75): rerun on `simulator-pick`'s. Own phone (no `simctl create`, no `run phone`): `gate.sh simulator-own -- sh -c '… -destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"'`. The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter
 
 `gate.sh run` runs every gate at low priority through
 `.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
@@ -387,6 +396,7 @@ or do (mirror the plan's `## What this does` register), then report:
 - gate results, one plain line ("the whole test suite passes") with the raw
   output available on request — the role that owns each execution named, and
   skipped gates with their reasons
+- the queue's last `card runs:` line
 - outstanding MANUAL items as a **numbered checklist somebody can follow** —
   what to open, what to press, what they should see ("1. Open the menu bar with
   three sessions running. 2. Expect the strip to still fit inside its budget.")

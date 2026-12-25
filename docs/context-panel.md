@@ -225,7 +225,7 @@ down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`);
 `history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History (week, limit pressure) folds by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `LookRules` too (`test_mac_look.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `LookRules` too (`test_mac_look.py`), and `AnotherPass` (what a Reopen asks, `test_change_request.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
 session's record through `SessionRecord.swift`. All rail sections (Active, Recently
 finished, Abandoned) fold through one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project

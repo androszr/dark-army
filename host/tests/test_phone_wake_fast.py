@@ -48,15 +48,14 @@ def test_a_home_answer_closes_the_line_and_a_missed_quick_probe_walks_home():
     client = _read("Client.swift")
     body = client.split("private func pollOnce(")[1].split("\n    private func ")[0]
     assert "if via == .lan { channel?.socket?.wanted = false }" in body
-    relay_rung = body.split("await pollViaRelay(channel, record: record)")[-1]
-    # Gated on `quick` alone: `wake()` polls with `probeHome: false`.
-    assert "if quick {" in relay_rung and "if quick, probeHome" not in body
-    assert "candidates: candidates," in relay_rung
-    # At home the line comes up only once the quick probe missed, just
-    # before the relay rung it serves.
-    last_rung = body.rsplit("await pollViaRelay(channel, record: record)", 1)[0]
-    assert last_rung.rstrip().endswith(
-        "if quick, departedAt == nil { channel.socket?.wanted = true }")
+    seek = body[body.index("case .seek:"):body.index("case .walkHome:")]
+    assert "if via == .lan { channel.socket?.wanted = false }" in seek
+    # The line comes up only once the look missed, just before the relay
+    # question it serves, with the walk of the other addresses beside it.
+    wanted = "if departedAt == nil { channel.socket?.wanted = true }"
+    assert seek.index("pollDirect(") < seek.index(wanted) < seek.index("relayBesideWalk(")
+    beside = client.split("private func relayBesideWalk(")[1].split("\n    private func ")[0]
+    assert beside.index("pollViaRelay(") < beside.index("startHomeWalk(")
 
 
 def test_a_failed_unlock_closes_the_prewarmed_line():
@@ -70,13 +69,14 @@ def test_a_failed_unlock_closes_the_prewarmed_line():
 
 def test_the_waited_on_check_in_gives_home_one_second():
     client = _read("Client.swift")
-    assert "static let wakeProbe: TimeInterval = 1\n" in client
+    assert "static let wakeProbe = AwayRules.homeLook\n" in client
+    assert "static let homeLook: TimeInterval = 1\n" in _read("AwayRules.swift")
     poll = client.split("private func pollOnce(")[1].split("\n    private func ")[0]
-    assert poll.index("let waking = wakeCheckIn") < poll.index("if knowsItIsAway")
+    assert poll.index("let waking = wakeCheckIn") < poll.index("CheckInRoute.decide(")
     assert "wakeCheckIn = false" in poll
-    assert "let quick = waking && channel != nil" in poll
-    assert "firstTimeout: quick ? Self.wakeProbe : nil" in poll
-    assert "candidates: quick ? [record.host] : candidates" in poll
+    assert "waitedOn: waking" in poll
+    assert "firstTimeout: Self.wakeProbe" in poll
+    assert "candidates: [record.host]" in poll
     direct = client.split("private func pollDirect(")[1].split("\n    private func ")[0]
     assert "(firstTimeout ?? 8)" in direct
 

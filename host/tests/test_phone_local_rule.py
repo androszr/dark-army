@@ -169,3 +169,17 @@ def test_the_phone_instructions_ask_the_helper_which_iphone():
         text = _text(REPO / rel)
         assert "gate.sh simulator-pick" in text, rel
         assert "bootstatus" not in text, rel
+
+
+def test_phone_tests_run_first_and_no_build_stands_in_for_them():
+    def folded(rel):
+        return " ".join(_text(REPO / rel).split())
+
+    implementer = folded(".claude/agents/bc-implementer.md")
+    assert "in dispatch 1 as soon as the targeted tests are green" in implementer
+    assert "never an app build in their place" in implementer
+    verifier = folded(".claude/agents/bc-verifier.md")
+    assert "build once, at the closing pass" in verifier
+    assert "Never run `build-for-testing` in place of phone tests" in verifier
+    route = folded(".claude/skills/buildidea/references/implement.md")
+    assert "**Phone tests before any checker.** Run `gate.sh phone --ran` first." in route

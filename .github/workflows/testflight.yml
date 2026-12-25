@@ -9,12 +9,13 @@ name: TestFlight
 # The phone still talks to the Mac on the LAN. TestFlight is only how the
 # binary arrives; pairing is unchanged.
 #
-# Nothing uploads from a red commit. The `phone` job runs the phone tests
-# (`phone-tests.yml`, the same reusable workflow `tests.yml` calls) on this
-# commit first, and `upload` `needs:` it, so a failed or cancelled test run
-# skips the upload. Three builds shipped from red Tests runs on 5 Dec 2026
-# because the two workflows were independent; `needs:` cannot reach across
-# workflows, hence the job here rather than a trigger on *Tests*.
+# Nothing uploads from a red commit. The phone tests must have passed on this
+# exact commit: the `gate` job asks whether the phone job of *Tests* did
+# (`tools/ci_phone_gate.py`), and when it has no answer the `phone` job runs the
+# same reusable workflow (`phone-tests.yml`) here. A phone job that ran and
+# failed in Tests fails the gate and nothing ships. Three builds shipped from
+# red Tests runs on 5 Dec 2026 because the two workflows were independent;
+# `needs:` cannot reach across workflows, hence a job that asks.
 
 on:
   push:
@@ -36,18 +37,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # One Mac fewer when Tests already passed the phone tests on this commit.
+  # A Linux job that only reads: no secret and no `environment:`.
+  gate:
+    name: Did the phone tests pass in Tests?
+    if: github.repository == 'androszr/dark-army'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tests: ${{ steps.ask.outputs.tests }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Ask Tests for its phone pass
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: python3 tools/ci_phone_gate.py --commit "$SHA"
+
   phone:
     name: Phone tests before upload
+    needs: gate
+    if: needs.gate.outputs.tests == 'none'
     uses: ./.github/workflows/phone-tests.yml
 
   upload:
     name: Archive and upload to TestFlight
-    needs: phone
+    needs: [gate, phone]
     # Only androszr/dark-army holds the App Store Connect key, and only in its
     # `testflight` environment, which admits the `main` branch alone. A copy
     # of this file anywhere else (a fork, the archived private repository)
     # skips the job instead of failing on a secret it was never given.
-    if: github.repository == 'androszr/dark-army'
+    # `!cancelled()` because `phone` is skipped when Tests already passed; the
+    # rest of the rule is the only two places a phone pass can come from.
+    if: >-
+      !cancelled()
+      && github.repository == 'androszr/dark-army'
+      && ((needs.gate.result == 'success' && needs.gate.outputs.tests == 'passed')
+      || needs.phone.result == 'success')
     environment: testflight
     # **Two machine kinds, never one.** GitHub's hosted Macs run short one
     # label at a time: xcode-27 in early December 2026 (run 47928610466),
@@ -63,7 +95,8 @@ jobs:
     # code the other one may build (runs 51001987667, 51008985301). A failed
     # export or upload never starts it: the build number may already be
     # used, and App Store Connect refuses it twice. A run both kinds were
-    # dropped from is started again once by `rerun-dropped.yml`. `shipped`
+    # dropped from is started again by `rerun-dropped.yml` for up to a day,
+    # which re-runs this job alone and keeps the phone pass. `shipped`
     # turns the run red unless one of the two uploaded, which is why this
     # job may carry `continue-on-error`, and warns when only the fallback
     # could build.
@@ -326,11 +359,12 @@ jobs:
   # `upload` counts as failed in both cases.
   upload_fallback:
     name: Archive and upload to TestFlight (fallback machine)
-    needs: [phone, upload]
+    needs: [gate, phone, upload]
     if: >-
       always()
       && github.repository == 'androszr/dark-army'
-      && needs.phone.result == 'success'
+      && ((needs.gate.result == 'success' && needs.gate.outputs.tests == 'passed')
+      || needs.phone.result == 'success')
       && (needs.upload.outputs.started != 'true'
       || needs.upload.outputs.archive == 'failure')
     environment: testflight
@@ -347,8 +381,12 @@ jobs:
   # as a pass.
   shipped:
     name: A build reached TestFlight
-    needs: [phone, upload, upload_fallback]
-    if: always() && github.repository == 'androszr/dark-army' && needs.phone.result == 'success'
+    needs: [gate, phone, upload, upload_fallback]
+    if: >-
+      always()
+      && github.repository == 'androszr/dark-army'
+      && ((needs.gate.result == 'success' && needs.gate.outputs.tests == 'passed')
+      || needs.phone.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

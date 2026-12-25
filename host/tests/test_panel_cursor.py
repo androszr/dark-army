@@ -351,7 +351,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # a bar too narrow for them (`BrandBar.viewMenu`): 364 to 365. The same
     # bar's glyph form of Rebuild (`RebuildButton.compact`): 365 to 366.
     # And its one-glyph speed-up Stop (`SpeedUpPill.glyph`): 366 to 367.
-    assert 80 <= count <= 367, (
+    # 2026-12-24 another pass on a finished card (`BoardCardSheet.swift`):
+    # the waiting words' Edit and Remove, and the box's Cancel and its one
+    # button: 367 to 371.
+    assert 80 <= count <= 371, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

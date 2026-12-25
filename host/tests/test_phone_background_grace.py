@@ -265,7 +265,7 @@ def test_suspend_stamps_and_flushes_and_tears_nothing_down():
     client = _read(CLIENT)
     assert "private(set) var departedAt: Date?" in client
     suspend = _block(client, "func suspend()")
-    assert "departedAt = Date()" in suspend
+    assert "departedAt = world.now()" in suspend
     assert "flushCounters()" in suspend and "flushHomeCounters()" in suspend
     for torn in ("task?.cancel()", "channel = nil", "homeChannel = nil",
                  "record = nil", "polling?.cancel()", "heldStateDigest"):
@@ -285,7 +285,7 @@ def test_stop_clears_the_stamp():
 def test_the_loop_holds_while_departed_and_stops_itself_past_the_window():
     client = _read(CLIENT)
     start = _block(client, "func start(record: PairingRecord)")
-    assert "BackgroundGrace.expired(departedAt: self?.departedAt, now: Date())" in start
+    assert "BackgroundGrace.expired(departedAt: self?.departedAt, now: world.now())" in start
     assert "if self?.departedAt != nil {" in start
     expired_at = start.index("BackgroundGrace.expired(")
     departed_at = start.index("if self?.departedAt != nil {")
@@ -293,15 +293,15 @@ def test_the_loop_holds_while_departed_and_stops_itself_past_the_window():
     assert expired_at < departed_at < poll_at
     # The departed tick makes no attempt: `noteAttempt()` is called once,
     # from the loop, after the poll — and nowhere else in the file. Its
-    # sleep is `Task.sleep(for:)`, so the loop's one
-    # `Task.sleep(nanoseconds: pause)` (`test_phone_reconnect_display.py`)
+    # sleep is its own, so the loop's one
+    # `world.sleep(Double(pause) …)` (`test_phone_reconnect_display.py`)
     # is still the cadence's only sleep.
     assert client.count("BackgroundGrace.expired(") == 1
     assert client.count("noteAttempt()") == 2  # the definition and the loop
     assert start.count("noteAttempt()") == 1
     assert start.index("await self?.poll(record)") < start.index("self?.noteAttempt()")
     departed_tick = start[departed_at:poll_at]
-    assert "Task.sleep(for: .seconds(1))" in departed_tick
+    assert "world.sleep(1)" in departed_tick
     assert "continue" in departed_tick
     assert "poll(" not in departed_tick and "noteAttempt" not in departed_tick
 

@@ -230,15 +230,20 @@ final class PhoneClient: ObservableObject {
     /// The check-in's rungs, in the words the screen shows. Written here,
     /// stamped by `notePhase` alone, held by no view.
     enum Phase {
-        static let homeOnFile = "Trying the Mac at its usual home address…"
+        static let homeOnFile = "Looking for your Mac at home…"
         static func homeOther(_ n: Int, of total: Int) -> String {
             "Trying another home address (\(n) of \(total))…"
         }
-        static let relayAsking = "Asking the relay to reach the Mac…"
-        static let relayWaiting =
-            "The relay has the request — waiting for the Mac to pick it up "
-            + "(up to a minute)…"
+        static let relayAsking = "Not at home. Asking your Mac through away access…"
+        /// `rested` is false when the mailbox answered this process lately.
+        static func relayWaiting(rested: Bool) -> String {
+            rested
+                ? "Your Mac has been asked. If it was resting, it answers within about half a minute…"
+                : "Your Mac has been asked. The answer takes a few seconds…"
+        }
         static let homeProbe = "Checking whether the Mac is on home Wi-Fi…"
+        static let networkChanged = "The network changed. Asking your Mac again…"
+        static let noNetwork = "This phone has no internet right now. Still looking for your Mac…"
     }
     /// When this phone last got a 200 — **its own clock**, never the
     /// snapshot's `generated_at`. Two machines' clocks drift, and clock skew
@@ -344,6 +349,16 @@ final class PhoneClient: ObservableObject {
     /// back through `storedRelayPass` when a channel is built.
     var onRelayPass: ((String, String) -> Void)?
     var storedRelayPass: (() -> String?)?
+    /// The live line's address, the pass's twin: delivered sealed on a home
+    /// check-in, kept in the Keychain, never published.
+    var onSocketAddress: ((String, String) -> Void)?
+    var storedSocketAddress: (() -> String?)?
+    /// The address the live line holds, and its standing.
+    var lineAddress: String? { channel?.socket?.base }
+    var lineState: RelaySocket.State { channel?.socket?.state ?? .off }
+    /// Time, sleep, mailbox, home, line and network path: `.live` on the
+    /// phone, a pretend one under test.
+    let world: LinkWorld
     private var channel: RelayChannel?
     /// The home pair, mirroring the relay's: the sealed home channel's
     /// counters land in the Keychain through `onHomeCounters`, and the
@@ -353,7 +368,13 @@ final class PhoneClient: ObservableObject {
     var storedHomeCounters: (() -> (send: Int, recv: Int)?)?
     private var homeChannel: HomeChannel?
     private var pendingHomeCounters: (token: String, send: Int, recv: Int)?
+    /// Each channel's own write clock: a home probe comes first in every
+    /// away check-in and must not spend the relay counter's minute.
     private var lastCounterPersist = Date.distantPast
+    private var lastHomeCounterPersist = Date.distantPast
+    /// The stored ceilings: a moved one is written at once, never throttled.
+    private var persistedCeiling = 0
+    private var persistedHomeCeiling = 0
     /// Staged counters, keyed to the pairing they were counted under. The
     /// token is the generation guard: a late answer from a channel that
     /// outlived its pairing stages here, and `flushCounters` drops it.
@@ -605,7 +626,7 @@ final class PhoneClient: ObservableObject {
     /// were the wake. The socket is coming up alongside, so a miss here
     /// costs about this much before the relay answers, and the loop's next
     /// poll probes home again with the usual patience.
-    static let wakeProbe: TimeInterval = 1
+    static let wakeProbe = AwayRules.homeLook
     /// The away deadline for PREPARE, and it is arithmetic rather than a
     /// guess: `card_prepare.TIMEOUT_WITH_ATTACHMENTS_SECONDS` (120) +
     /// `relay_client.IDLE_GAP_MAX` (30, the connector's idle pickup) +
@@ -634,10 +655,6 @@ final class PhoneClient: ObservableObject {
     /// probes only the address on file, so coming home costs one short
     /// probe per poll and turns the AWAY badge off within a minute.
     static let homeRediscoveryInterval: TimeInterval = 60
-    /// An away poll's first rung: the address on file, before the relay.
-    /// At home the Mac answers in milliseconds; away this is the whole cost
-    /// of asking, paid once per poll.
-    static let awayHomeFirstProbe: TimeInterval = 2
     /// When the last full home walk ran. Main-actor only, like everything
     /// else on this client.
     private var lastFullDirectWalk = Date.distantPast
@@ -829,7 +846,8 @@ final class PhoneClient: ObservableObject {
     /// left the poller alive is not followed by a restart.
     var isPolling: Bool { task != nil }
 
-    init() {
+    init(world: LinkWorld? = nil) {
+        self.world = world ?? .live
         receipts.onStopped = { PhoneClient.keepMergeStop($0) }
         receiptsForwarding = receipts.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -852,7 +870,9 @@ final class PhoneClient: ObservableObject {
         if self.record?.token != record.token {
             PushRegistrar.shared.forgetBanked()
         }
+        restarting = true
         stop()
+        restarting = false
         // Forget the throttle's figures, not its clock: the first check-in
         // of a fresh session counts as changed, so a warm return does not
         // sit behind a dimmed tile because the numbers happen to match.
@@ -928,7 +948,8 @@ final class PhoneClient: ObservableObject {
         // the Mac" on screen with nothing in flight.
         channel?.onSent = { [weak self] in
             guard let self, self.polling != nil else { return }
-            self.notePhase(Phase.relayWaiting)
+            self.notePhase(Phase.relayWaiting(rested: AwayRules.rested(
+                lastAnswered: self.channel?.lastAnswered, now: self.world.now())))
         }
         seedRouteFromLastPoll()
         // The first check-in is the one a person is waiting on
@@ -938,13 +959,16 @@ final class PhoneClient: ObservableObject {
         wakeCheckIn = true
         openLineIfLastAway()
         status = .connecting
+        startWatching()
+        beginOpening()
+        let world = self.world
         task = Task { [weak self] in
             while !Task.isCancelled {
                 // Past the grace with nobody back: shut down, so a process
                 // iOS resumed for a refresh or a push never polls the
                 // mailbox twice. `stop()` cancels this very task; the
                 // `return` right after means nothing runs on it cancelled.
-                if BackgroundGrace.expired(departedAt: self?.departedAt, now: Date()) {
+                if BackgroundGrace.expired(departedAt: self?.departedAt, now: world.now()) {
                     self?.stop()
                     return
                 }
@@ -952,7 +976,7 @@ final class PhoneClient: ObservableObject {
                 // nothing, look again in a second. `wake()` is what resumes
                 // check-ins; this tick is no attempt and notes none.
                 if self?.departedAt != nil {
-                    try? await Task.sleep(for: .seconds(1))
+                    try? await world.sleep(1)
                     continue
                 }
                 await self?.poll(record)
@@ -962,7 +986,7 @@ final class PhoneClient: ObservableObject {
                 // the loop on the next `isCancelled` — and exists because
                 // `self` is weak.
                 let pause = await self?.noteAttempt() ?? 4_000_000_000
-                try? await Task.sleep(nanoseconds: pause)
+                try? await world.sleep(Double(pause) / 1_000_000_000)
             }
         }
     }
@@ -980,7 +1004,10 @@ final class PhoneClient: ObservableObject {
     /// counters land in the Keychain, as `stop()` lands them.
     func suspend() {
         guard task != nil else { return }
-        departedAt = Date()
+        // Leaving without a picture ends the opening.
+        endOpening(.left)
+        stopWatch()
+        departedAt = world.now()
         // iOS suspends background sockets: the line is closed here and
         // reopened by `wake()`, never left to die invisibly.
         channel?.socket?.wanted = false
@@ -996,7 +1023,17 @@ final class PhoneClient: ObservableObject {
     /// waiting on this one; the loop's own polls keep probing home.
     func wake() {
         guard departedAt != nil else { return }
+        let departed = departedAt ?? world.now()
         departedAt = nil
+        startWatching()
+        beginOpening()
+        // A check-in begun before the departure is cancelled, not waited out:
+        // it may sit on a request iOS froze.
+        if let began = pollBeganAt, began <= departed {
+            polling?.cancel()
+            homeWalk?.cancel()
+            homeWalk = nil
+        }
         // Up now when the last poll was away; after a home poll it comes up
         // only when the quick home probe misses (`pollOnce`), so a home wake
         // neither opens the relay line nor spends the Mac's wake budget.
@@ -1043,6 +1080,29 @@ final class PhoneClient: ObservableObject {
     /// `wakeProbe`'s patience rather than the walk's.
     private var wakeCheckIn = false
 
+    // One check-in's two roads and what they learned.
+    private var relayLegTask: Task<Bool, Never>?
+    private var homeWalk: Task<Void, Never>?
+    private var pollBeganAt: Date?
+    private var landings = 0
+    private var homeLandings = 0
+    private var landedViaLine = false
+    /// The relay refused for pace or storage: no quick retry.
+    private var throttled = false
+
+    // The network watch, on only while the app is in front.
+    private var stopWatching: (() -> Void)?
+    private var pathChange = PathChange()
+    private var pathSettle: Task<Void, Never>?
+    private var networkUsable = true
+
+    // This opening, from a cold start or a return to the first picture.
+    private var opening = OpeningRecord()
+    private var openingTimer: Task<Void, Never>?
+    private var openedBefore = false
+    /// `start()`'s own teardown is not the person leaving.
+    private var restarting = false
+
     /// A cold launch has no poll history. The last successful poll's route
     /// is on disk (`lastKnownAwayKey`), so a phone that was away last time
     /// starts by asking the relay — `pollOnce`'s own `knowsItIsAway` branch,
@@ -1058,7 +1118,134 @@ final class PhoneClient: ObservableObject {
 
     /// The one writer of `phase`.
     private func notePhase(_ text: String) {
-        if clock.phase != text { clock.phase = text }
+        // "No internet" changes the words and stops nothing: home Wi-Fi
+        // without internet still reaches the Mac.
+        let shown = !text.isEmpty && !networkUsable ? Phase.noNetwork : text
+        if clock.phase != shown { clock.phase = shown }
+        switch text {
+        case "": break
+        case Phase.homeOnFile, Phase.homeProbe: opening.note(step: .home)
+        case Phase.relayAsking: opening.note(step: .asking)
+        case Phase.relayWaiting(rested: true), Phase.relayWaiting(rested: false):
+            opening.note(step: .waiting)
+        default: break
+        }
+    }
+
+    // MARK: The opening record
+
+    private func beginOpening() {
+        guard !opening.isOpen else { return }
+        opening.begin(now: world.now(), cold: !openedBefore)
+        openedBefore = true
+        let world = self.world
+        openingTimer?.cancel()
+        openingTimer = Task { [weak self] in
+            try? await world.sleep(AwayRules.openingLimit)
+            guard !Task.isCancelled, let self, self.opening.gaveUp(now: world.now()) else { return }
+            self.endOpening(.gaveUp)
+        }
+    }
+
+    private func endOpening(_ outcome: OpeningRecord.Outcome) {
+        let route: String
+        if outcome != .connected {
+            route = "none"
+        } else if via == .lan {
+            route = "home"
+        } else {
+            route = landedViaLine ? "socket" : "away"
+        }
+        let held = !(storedSocketAddress?() ?? record?.relayWSURL ?? "").isEmpty
+        guard let ended = opening.end(outcome, route: route, now: world.now(),
+                                      lineHeld: held) else { return }
+        openingTimer?.cancel()
+        openingTimer = nil
+        PhoneAnalytics.shared.openingEnded(ended)
+    }
+
+    /// A live check-in landed, by either road.
+    private func noteLanded(_ route: Via) {
+        landings += 1
+        if route == .lan { homeLandings += 1; landedViaLine = false }
+        throttled = false
+        if departedAt == nil { endOpening(.connected) }
+    }
+
+    private func noteTrouble(_ failure: String) {
+        typealias T = RelayChannel.Trouble
+        throttled = failure == T.rateLimited || failure == T.storageDown
+        let trouble: OpeningRecord.Trouble
+        switch failure {
+        case T.noConnection, T.rateLimited, T.storageDown: trouble = .relay
+        case T.macSilent: trouble = .macSilent
+        case T.noPass, T.passRefused, T.clockRefused, T.relayUnconfigured: trouble = .pass
+        default: trouble = .other
+        }
+        opening.note(trouble: networkUsable ? trouble : .noNetwork)
+    }
+
+    // MARK: The network watch
+
+    private func startWatching() {
+        guard stopWatching == nil else { return }
+        pathChange = PathChange()
+        networkUsable = true
+        stopWatching = world.watchPath { [weak self] in self?.notePath($0) }
+    }
+
+    private func stopWatch() {
+        stopWatching?()
+        stopWatching = nil
+        pathSettle?.cancel()
+        pathSettle = nil
+        networkUsable = true
+    }
+
+    private func notePath(_ state: PathState) {
+        networkUsable = state.usable
+        if !state.usable {
+            opening.note(trouble: .noNetwork)
+            if polling != nil { notePhase(Phase.noNetwork) }
+        }
+        if pathChange.report(state) { settlePath(after: AwayRules.pathSettle) }
+    }
+
+    private func settlePath(after delay: TimeInterval) {
+        pathSettle?.cancel()
+        let world = self.world
+        pathSettle = Task { [weak self] in
+            try? await world.sleep(delay)
+            guard !Task.isCancelled, let self else { return }
+            switch self.pathChange.settle(now: world.now()) {
+            case .none: return
+            case .wait(let left): self.settlePath(after: left)
+            case .changed: self.networkMoved()
+            }
+        }
+    }
+
+    /// The running check-in is on the old network: drop it and ask again at
+    /// once. Presses stay waiting.
+    private func networkMoved() {
+        guard departedAt == nil, let record else { return }
+        opening.noteNetworkChange()
+        polling?.cancel()
+        homeWalk?.cancel()
+        homeWalk = nil
+        lastFullDirectWalk = .distantPast
+        channel?.networkChanged()
+        notePhase(Phase.networkChanged)
+        Task { [weak self] in
+            guard let self else { return }
+            while let running = self.polling {
+                await running.value
+                await Task.yield()
+            }
+            guard self.departedAt == nil, record.token == self.record?.token else { return }
+            self.wakeCheckIn = true
+            await self.poll(record)
+        }
     }
 
     /// The loop's own pause — 8s through the mailbox, 4s at home, exactly as
@@ -1068,10 +1255,6 @@ final class PhoneClient: ObservableObject {
     /// twice. Called from `start()`'s loop and nowhere else; the loop's
     /// departed tick is not an attempt and does not call it.
     private func noteAttempt() -> UInt64 {
-        // Remote polling is deliberately slower: 8s through the
-        // mailbox against 4s at home.
-        let pause: UInt64 = (via == .relay)
-            ? 8_000_000_000 : 4_000_000_000
         switch status {
         case .live: if link.failures != 0 { link.failures = 0 }
         case .unreachable: link.failures += 1
@@ -1079,18 +1262,33 @@ final class PhoneClient: ObservableObject {
         // `.idle` have not answered the question yet: neither moves the count.
         case .unpaired, .connecting, .idle: break
         }
+        // Live, remote polling is deliberately slower: 8s through the
+        // mailbox against 4s at home. After a failed attempt with away
+        // access to ask, the next one leaves sooner (`RetryPause`).
+        let pause = UInt64(RetryPause.pause(
+            live: status == .live, away: via == .relay, hasChannel: channel != nil,
+            failures: link.failures, throttled: throttled) * 1_000_000_000)
         let seconds = Double(pause) / 1_000_000_000
         // Each write only on a change, and the countdown's stamp only while
         // the phone is failing to reach the Mac: `Date()` differs on every
         // pass, so a live phone stamping it would publish `link` every poll.
         // Nothing reads it live (`ReconnectBar` sits behind `failures > 0`).
         if link.waitSeconds != Int(seconds) { link.waitSeconds = Int(seconds) }
-        if status != .live { link.nextAttemptAt = Date().addingTimeInterval(seconds) }
+        if status != .live { link.nextAttemptAt = world.now().addingTimeInterval(seconds) }
         if link.route != via { link.route = via }
         return pause
     }
 
     func stop() {
+        if !restarting { endOpening(.left) }
+        stopWatch()
+        homeWalk?.cancel()
+        homeWalk = nil
+        relayLegTask?.cancel()
+        relayLegTask = nil
+        pollBeganAt = nil
+        // Unsent reads and notes go with the session; an unsent press stays.
+        channel?.leave()
         // A new foreground run starts a new baseline for the Needs you tap.
         liveNeedsYouCount = nil
         catchUpRequests.cancel()
@@ -1164,11 +1362,14 @@ final class PhoneClient: ObservableObject {
         let built = RelayChannel(key: key, base: record.relayURL,
                                  sendCtr: max(record.sendCtr, stored?.send ?? 0),
                                  recvCtr: max(record.recvCtr, stored?.recv ?? 0),
-                                 pass: pass)
-        if socket, !record.relayWSURL.isEmpty {
-            built.socket = RelaySocket(base: record.relayWSURL,
+                                 pass: pass, world: world)
+        persistedCeiling = built.sendCtr
+        // The Keychain's address first, as for the pass.
+        let address = storedSocketAddress?() ?? record.relayWSURL
+        if socket, !address.isEmpty {
+            built.socket = RelaySocket(base: address,
                                        channel: RelayTransport.channelId(key: key),
-                                       pass: pass)
+                                       pass: pass, world: world)
         }
         AwayState.shared.passHeld = !pass.isEmpty
         return built
@@ -1188,6 +1389,23 @@ final class PhoneClient: ObservableObject {
         if !AwayState.shared.passHeld { AwayState.shared.passHeld = true }
     }
 
+    /// The live line's address, off a sealed home `state` reply: kept in the
+    /// Keychain when it differs and put on the live channel, closed while at
+    /// home. An absent key changes nothing. Never published, and never taken
+    /// from the picture, which also arrives through the relay.
+    private func takeSocketAddress(_ address: String, record: PairingRecord) {
+        guard RelaySocket.accepts(address) else { return }
+        if (storedSocketAddress?() ?? record.relayWSURL) != address {
+            onSocketAddress?(record.token, address)
+        }
+        guard let channel, channel.socket?.base != address else { return }
+        let line = RelaySocket(base: address,
+                               channel: RelayTransport.channelId(key: channel.key),
+                               pass: channel.pass, world: world)
+        channel.socket = line
+        line.wanted = via == .relay && departedAt == nil
+    }
+
     /// A picture the Mac pushed down the socket: applied through the one
     /// `applyState` site exactly as a check-in's answer is, the bars taken
     /// from it, the tile refreshed, and one `push` sample recorded with how
@@ -1199,6 +1417,7 @@ final class PhoneClient: ObservableObject {
         guard (payload["status"] as? Int ?? 0) == 200,
               let text = payload["body"] as? String else { return }
         let body = Data(text.utf8)
+        landedViaLine = true
         guard applyState(body, record: record, route: .relay) != .unreadable else {
             return
         }
@@ -1246,14 +1465,18 @@ final class PhoneClient: ObservableObject {
             return nil
         }
         let stored = storedHomeCounters?()
-        return HomeChannel(key: key,
-                           sendCtr: max(record.homeSendCtr, stored?.send ?? 0),
-                           recvCtr: max(record.homeRecvCtr, stored?.recv ?? 0))
+        let built = HomeChannel(key: key,
+                                sendCtr: max(record.homeSendCtr, stored?.send ?? 0),
+                                recvCtr: max(record.homeRecvCtr, stored?.recv ?? 0),
+                                world: world)
+        persistedHomeCeiling = built.sendCtr
+        return built
     }
 
     private func noteHomeCounters(token: String, send: Int, recv: Int) {
         pendingHomeCounters = (token, send, recv)
-        guard Date().timeIntervalSince(lastCounterPersist) >= 60 else { return }
+        guard send > persistedHomeCeiling
+            || Date().timeIntervalSince(lastHomeCounterPersist) >= 60 else { return }
         flushHomeCounters()
     }
 
@@ -1261,13 +1484,16 @@ final class PhoneClient: ObservableObject {
         guard let pending = pendingHomeCounters else { return }
         pendingHomeCounters = nil
         guard pending.token == record?.token else { return }
-        lastCounterPersist = Date()
+        lastHomeCounterPersist = Date()
+        persistedHomeCeiling = pending.send
         onHomeCounters?(pending.token, pending.send, pending.recv)
     }
 
     private func noteCounters(token: String, send: Int, recv: Int) {
         pendingCounters = (token, send, recv)
-        guard Date().timeIntervalSince(lastCounterPersist) >= 60 else { return }
+        // A raised ceiling is written now, before the frame that needs it.
+        guard send > persistedCeiling
+            || Date().timeIntervalSince(lastCounterPersist) >= 60 else { return }
         flushCounters()
     }
 
@@ -1280,6 +1506,7 @@ final class PhoneClient: ObservableObject {
         // and again at the store.
         guard pending.token == record?.token else { return }
         lastCounterPersist = Date()
+        persistedCeiling = pending.send
         onCounters?(pending.token, pending.send, pending.recv)
     }
 
@@ -1537,7 +1764,7 @@ final class PhoneClient: ObservableObject {
                 }
                 // A 421 is a tunnel address the door does not serve: skip
                 // the host, keep the pairing, promote nothing.
-                if answer.misdirected { continue }
+                if answer.misdirected || answer.unverified { continue }
                 if index > 0 { onPromote?(host) }
                 // Only the door's own 403 — an unknown channel — means this
                 // phone is no longer paired; an inner 403 is one verb's own
@@ -1908,7 +2135,7 @@ final class PhoneClient: ObservableObject {
                     timeout: cap(index == 0 ? 8 : Self.directProbe)) else { continue }
                 // A tunnel host the door does not serve: skip it (the
                 // four other walks' rule).
-                if answer.misdirected { continue }
+                if answer.misdirected || answer.unverified { continue }
                 // Reached is reached: any answer is the Mac, so the walk
                 // stops here whatever the verdict was.
                 return answer.failure.isEmpty && answer.status == 200
@@ -2393,7 +2620,7 @@ final class PhoneClient: ObservableObject {
             if answer.failure == RelayChannel.Trouble.cutShort {
                 return PhoneActionResult(ok: false, detail: "")
             }
-            if answer.misdirected { continue }
+            if answer.misdirected || answer.unverified { continue }
             if index > 0 { onPromote?(host) }
             if answer.refusedAtTheDoor, answer.status == 403 {
                 forgetPairing()
@@ -2489,7 +2716,7 @@ final class PhoneClient: ObservableObject {
                     return PhonePrepareResult(ok: false, detail: "",
                                               prompt: "", workflow: "")
                 }
-                if answer.misdirected { continue }
+                if answer.misdirected || answer.unverified { continue }
                 if index > 0 { onPromote?(host) }
                 if answer.refusedAtTheDoor, answer.status == 403 {
                     forgetPairing()
@@ -2583,6 +2810,8 @@ final class PhoneClient: ObservableObject {
         }
         pollsStarted += 1
         polling = work
+        pollBeganAt = world.now()
+        opening.attempt()
         await work.value
         pollsCompleted += 1
         // A check-in that finished in the seconds after `.background`
@@ -2604,103 +2833,117 @@ final class PhoneClient: ObservableObject {
     private func pollOnce(_ record: PairingRecord, probeHome: Bool = true) async {
         let waking = wakeCheckIn
         wakeCheckIn = false
-        // Away, the relay answers and the home addresses do not, so the
-        // relay goes first and the home walk becomes a cheap probe behind
-        // it — that probe is the whole homecoming mechanism: a 200 from it
-        // sets `via = .lan` and the AWAY badge goes out with no relaunch
-        // and no re-pairing. Every address is re-tried once a minute in
-        // case the Mac's own address changed while this phone was out;
-        // between those, only the address on file is probed.
         let candidates = hostCandidates(record)
-        if knowsItIsAway, let channel {
+        let route = CheckInRoute.decide(
+            live: status == .live, away: knowsItIsAway, waitedOn: waking,
+            hasChannel: channel != nil, probeHome: probeHome)
+        switch route {
+        case .liveAway(let homeFirst):
+            guard let channel else { return }
             // Home first, briefly. A relay round is several mailbox trips
             // (state, log, terminal, conversation), each up to the Mac's
-            // pickup time — eight to twenty seconds with the socket line
-            // off — so a probe that waited behind it left a phone on its
-            // own sofa reading AWAY for a minute or more after every
-            // return. The address on file answers in milliseconds at home;
-            // away, a miss costs `awayHomeFirstProbe` and the relay runs as
-            // before. Asked on the loop's polls and on the wake check-in
-            // only: a refresh a person is waiting on stays relay-only.
-            let homeFirst = probeHome || waking
-            if homeFirst {
+            // pickup time, so a probe that waited behind it left a phone on
+            // its own sofa reading AWAY for a minute or more. A refresh a
+            // person is waiting on stays relay-only.
+            if let homeFirst {
                 notePhase(Phase.homeProbe)
                 if await pollDirect(record, candidates: [record.host],
                                     patientFirst: true,
-                                    firstTimeout: Self.awayHomeFirstProbe),
+                                    firstTimeout: homeFirst),
                    via == .lan {
                     return
                 }
+                await relayBesideWalk(channel, record: record, candidates: candidates)
+                return
             }
             await pollViaRelay(channel, record: record)
-            guard probeHome else { return }
-            // The address on file was just probed; behind the relay only
-            // the once-a-minute walk of every address remains.
-            var probes = homeFirst ? [] : [record.host]
-            if Date().timeIntervalSince(lastFullDirectWalk)
-                >= Self.homeRediscoveryInterval {
-                lastFullDirectWalk = Date()
-                probes = candidates
+        case .seek:
+            // Not live: the address on file for `wakeProbe`, then away
+            // access, the other home addresses walked beside the question.
+            // At home the Mac answers in milliseconds; away the address is
+            // silent.
+            guard let channel else { return }
+            if await pollDirect(record, candidates: [record.host],
+                                patientFirst: true,
+                                firstTimeout: Self.wakeProbe) {
+                if via == .lan { channel.socket?.wanted = false }
+                return
             }
-            guard !probes.isEmpty else { return }
-            notePhase(Phase.homeProbe)
-            _ = await pollDirect(record, candidates: probes,
-                                 patientFirst: false)
-            return
-        }
-        // At home (and on a cold launch that was not away last time): the
-        // address on file first with its patient timeout, then whatever
-        // else the Mac offered when it was paired, then the relay. On the
-        // check-in a person is waiting on, with a relay to fall back to,
-        // only the address on file and only for `wakeProbe`: the socket is
-        // coming up meanwhile, and the loop's next poll walks the rest.
-        let quick = waking && channel != nil
-        if await pollDirect(record, candidates: quick ? [record.host] : candidates,
-                            patientFirst: true,
-                            firstTimeout: quick ? Self.wakeProbe : nil) {
-            // Home answered. Whatever it said — a refusal or an unreadable
-            // body leaves `via` unassigned — the line `start()` / `wake()`
-            // opened has no work here, so it closes.
-            if via == .lan { channel?.socket?.wanted = false }
-            return
-        }
-        // The home walk found nothing. One relay rung before giving up:
-        // the same request, sealed, through the mailbox — never plaintext,
-        // never with the device header, and never dressed up as home.
-        if let channel {
-            // The quick probe missed on the check-in a person waits on: the
-            // line comes up now, and the request below waits the moment it
-            // takes (`RelaySocket.comingUp`) rather than going the mailbox
-            // way.
-            if quick, departedAt == nil { channel.socket?.wanted = true }
-            await pollViaRelay(channel, record: record)
-            // A quick probe that missed is not proof of being away: a Mac
-            // slow to answer or a radio waking from power save takes longer
-            // than `wakeProbe`. The screen is already filled by the relay;
-            // walk every home address now at the ordinary probe length, and
-            // a 200 sets `via = .lan` before the AWAY badge can settle.
-            // Gated on `quick` alone: `wake()` polls with `probeHome: false`,
-            // and a wake is exactly where this walk is needed.
-            if quick {
-                lastFullDirectWalk = Date()
-                notePhase(Phase.homeProbe)
-                if await pollDirect(record, candidates: candidates,
-                                    patientFirst: false), via == .lan {
-                    channel.socket?.wanted = false
+            // The look missed: the line comes up now, and the request below
+            // waits the moment it takes (`RelaySocket.comingUp`).
+            if departedAt == nil { channel.socket?.wanted = true }
+            await relayBesideWalk(channel, record: record, candidates: candidates,
+                                  notLive: true)
+        case .walkHome:
+            // At home and live, or nothing to fall back to: the address on
+            // file first with its patient timeout, then whatever else the
+            // Mac offered, then the relay.
+            if await pollDirect(record, candidates: candidates,
+                                patientFirst: true) {
+                // Home answered: a line opened for this has no work here.
+                if via == .lan { channel?.socket?.wanted = false }
+                return
+            }
+            // The home walk found nothing. One relay rung before giving up:
+            // the same request, sealed, through the mailbox — never
+            // plaintext, never with the device header, never dressed up as
+            // home.
+            if let channel {
+                await pollViaRelay(channel, record: record)
+                return
+            }
+            // Nothing answered anywhere. Only now is the Mac unreachable.
+            let attempted = candidates.contains {
+                if case .ok = PhoneActions.homeURL(host: $0, port: record.port) {
+                    return true
                 }
+                return false
             }
-            return
-        }
-        // Nothing answered anywhere. Only now is the Mac unreachable.
-        let attempted = candidates.contains {
-            if case .ok = PhoneActions.homeURL(host: $0, port: record.port) {
-                return true
+            if status != .unpaired {
+                setIfChanged(\.status, .unreachable)
+                setIfChanged(\.lastError, attempted ? "Could not reach the Mac." : "Bad address.")
             }
-            return false
         }
-        if status != .unpaired {
-            setIfChanged(\.status, .unreachable)
-            setIfChanged(\.lastError, attempted ? "Could not reach the Mac." : "Bad address.")
+    }
+
+    /// The relay question, with the walk of the home addresses beside it and
+    /// not in front of it.
+    private func relayBesideWalk(_ channel: RelayChannel, record: PairingRecord,
+                                 candidates: [String], notLive: Bool = false) async {
+        guard !Task.isCancelled else { return }
+        let ask = Task { [weak self] () -> Bool in
+            guard let self else { return false }
+            return await self.pollViaRelay(channel, record: record, hedge: notLive)
+        }
+        relayLegTask = ask
+        startHomeWalk(record, candidates: candidates)
+        _ = await withTaskCancellationHandler {
+            await ask.value
+        } onCancel: {
+            ask.cancel()
+        }
+    }
+
+    /// Every home address, at most once per `homeRediscoveryInterval`, one
+    /// walk at a time, in case the Mac's address changed. If home answers
+    /// first the waiting relay check-in is dropped, so AWAY cannot appear at
+    /// home; a 200 from it sets `via = .lan` and the badge goes out.
+    private func startHomeWalk(_ record: PairingRecord, candidates: [String]) {
+        guard homeWalk == nil, !candidates.isEmpty,
+              world.now().timeIntervalSince(lastFullDirectWalk)
+                >= Self.homeRediscoveryInterval else { return }
+        lastFullDirectWalk = world.now()
+        let before = homeLandings
+        homeWalk = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            _ = await self.pollDirect(record, candidates: candidates,
+                                      patientFirst: false)
+            guard !Task.isCancelled else { return }
+            if self.homeLandings != before {
+                self.relayLegTask?.cancel()
+                self.channel?.socket?.wanted = false
+            }
+            self.homeWalk = nil
         }
     }
 
@@ -2949,6 +3192,19 @@ final class PhoneClient: ObservableObject {
         return outcome
     }
 
+    /// A test's killed app: nothing flushed, nothing said goodbye to.
+    func killForTests() {
+        channel?.onCounters = nil
+        homeChannel?.onCounters = nil
+        // A dead process holds no line.
+        channel?.socket?.wanted = false
+        task?.cancel()
+        polling?.cancel()
+        relayLegTask?.cancel()
+        homeWalk?.cancel()
+        openingTimer?.cancel()
+    }
+
     /// The same seam for the request body, so a test can see what the next
     /// check-in quotes; the builder itself stays private.
     func stateRequestBodyForTests() -> [String: Any] { stateRequestBody() }
@@ -3034,6 +3290,7 @@ final class PhoneClient: ObservableObject {
             // away, and `LAContext` cannot present behind the lock with
             // nobody in front of the phone. They wait for `wake()`'s own
             // check-in, which runs after the person unlocked.
+            noteLanded(route)
             if departedAt == nil { onLive?() }
             flushUsageNotesIfDue()
             return .unchanged
@@ -3167,6 +3424,7 @@ final class PhoneClient: ObservableObject {
             }
         }
         // Departed: no `onLive` — the keep branch's reason, above.
+        noteLanded(route)
         if departedAt == nil { onLive?() }
         flushUsageNotesIfDue()
         return .applied
@@ -3218,6 +3476,8 @@ final class PhoneClient: ObservableObject {
                             patientFirst: Bool,
                             firstTimeout: TimeInterval? = nil) async -> Bool {
         guard let home = homeChannel else { return false }
+        // A failure is written only if nothing landed since this began.
+        let began = landings
         for (index, host) in candidates.enumerated() {
             guard case .ok = PhoneActions.homeURL(host: host, port: record.port)
             else { continue }
@@ -3253,10 +3513,17 @@ final class PhoneClient: ObservableObject {
             guard record.token == self.record?.token else { return true }
             if answer.failure == RelayChannel.Trouble.cutShort { return true }
             takeRelayPass(answer.relayPass, record: record)
+            takeSocketAddress(answer.socketAddress, record: record)
             // One exception first: a 421 is the Mac saying this address is
             // a tunnel it does not serve — skip it, keep the pairing, and
             // never promote it over the address that works.
             if answer.misdirected { continue }
+            // Something answered that did not prove it is the Mac (a hotel
+            // page): the walk moves on, and away access is still asked.
+            if answer.unverified {
+                opening.note(trouble: .foreignHome)
+                continue
+            }
             // Reached is reached: any answer is the Mac, so the walk stops
             // here and the address is worth keeping. Treating a 403 as "try
             // the next one" would draw a real unpairing as unreachability
@@ -3269,15 +3536,19 @@ final class PhoneClient: ObservableObject {
             // A sealed refusal (a skewed clock, a replay the Mac could not
             // fast-forward) is worded, not acted on: the pairing stands.
             guard answer.failure.isEmpty else {
-                status = .unreachable
-                lastError = answer.failure
+                if landings == began {
+                    status = .unreachable
+                    lastError = answer.failure
+                }
                 return true
             }
             guard answer.status == 200 else {
-                status = .unreachable
-                lastError = answer.detail.isEmpty
-                    ? "The Mac refused (HTTP \(answer.status))."
-                    : answer.detail
+                if landings == began {
+                    status = .unreachable
+                    lastError = answer.detail.isEmpty
+                        ? "The Mac refused (HTTP \(answer.status))."
+                        : answer.detail
+                }
                 return true
             }
             guard applyState(answer.body, record: record,
@@ -3316,15 +3587,27 @@ final class PhoneClient: ObservableObject {
     @discardableResult
     private func pollViaRelay(_ channel: RelayChannel,
                               record: PairingRecord,
+                              hedge: Bool = false,
                               deadline: Date? = nil) async -> Bool {
-        let stateLeg = Self.relayLeg(deadline)
+        // A background run divides its budget; a check-in on screen waits
+        // less for a Mac the mailbox heard lately (`AwayRules.checkInLimit`).
+        let stateLeg = deadline == nil
+            ? AwayRules.checkInLimit(lastAnswered: channel.lastAnswered,
+                                     now: world.now(), lastFailed: link.failures > 0)
+            : Self.relayLeg(deadline)
         guard stateLeg > 0 else { return false }
+        channel.hedgeCheckIn = hedge
+        let began = landings
+        let beganHome = homeLandings
         notePhase(Phase.relayAsking)
         // The board digest this request quotes: a socket push may replace the
         // held board before the answer comes back (`applyState`'s `base`).
         let quotedBoard = heldSectionDigests["board"] ?? ""
         let asked = PictureOrder.Ask(at: Date().timeIntervalSince1970,
                                      held: heldOrder)
+        if channel.socket?.isOpen == true, channel.socket?.peerPresent == true {
+            opening.note(step: .line)
+        }
         let answer = await channel.request(kind: "state",
                                            body: stateRequestBody(),
                                            timeout: stateLeg)
@@ -3332,16 +3615,20 @@ final class PhoneClient: ObservableObject {
         // check still reads the moment the answer is applied (`StateFrame`).
         let frame = await StateFrame.offMain(answer.body)
         guard record.token == self.record?.token else { return false }
+        // Home answered while this was out: nothing of it may draw AWAY.
+        guard homeLandings == beganHome else { return false }
         guard answer.failure.isEmpty else {
             // A check-in the phone itself abandoned says nothing about the
             // Mac: the screen keeps what it had, as the home walk does.
             if answer.failure == RelayChannel.Trouble.cutShort { return false }
-            if status != .unpaired {
+            noteTrouble(answer.failure)
+            if status != .unpaired, landings == began {
                 status = .unreachable
                 lastError = answer.failure
             }
             return false
         }
+        landedViaLine = answer.viaLine
         guard answer.status == 200,
               applyState(answer.body, record: record,
                          route: .relay, frame: frame,
@@ -3441,7 +3728,7 @@ final class PhoneClient: ObservableObject {
         let answer: RelayChannel.Answer?
         if knowsItIsAway, let channel {
             answer = await channel.request(kind: "log", body: body,
-                                           timeout: Self.relayLegCap)
+                                           timeout: AwayRules.followLimit)
         } else if let home = homeChannel {
             answer = await home.request(
                 kind: "log", body: body, host: host ?? record.host,
@@ -3534,7 +3821,7 @@ final class PhoneClient: ObservableObject {
         let answer: RelayChannel.Answer?
         if knowsItIsAway, let channel {
             answer = await channel.request(kind: "conversation", body: body,
-                                           timeout: Self.relayLegCap)
+                                           timeout: AwayRules.followLimit)
         } else if let home = homeChannel {
             answer = await home.request(
                 kind: "conversation", body: body, host: host ?? record.host,
@@ -3688,7 +3975,7 @@ final class PhoneClient: ObservableObject {
         }
         let body: [String: Any] = ["query": query]
         let answer = await channel.request(kind: "terminal", body: body,
-                                           timeout: Self.relayLegCap)
+                                           timeout: AwayRules.followLimit)
         guard record.token == self.record?.token else { return }
         if answer.status == 403 {
             forgetPairing()
@@ -4303,6 +4590,9 @@ final class PhoneClient: ObservableObject {
         // which is the design, and the abandoned request now stops rather
         // than outliving the run.
         let deadline = Date().addingTimeInterval(budget)
+        // A budget run out is the one end that cancels the GET still out
+        // (run before `stop()`: defers run last first).
+        defer { if Date() >= deadline { channel?.expire() } }
         if away, let channel {
             if await pollViaRelay(
                 channel, record: record,

@@ -606,6 +606,11 @@ final class BoardState: ObservableObject {
     @Published var editing: String?
     /// The one card whose Start is armed. Selecting anything else disarms it.
     @Published var armed: String?
+    /// The card whose window is asking what should change (`AnotherPass`).
+    @Published var reopenAsk: String?
+    /// What has been typed into that box, by card. **Not published**: a
+    /// keystroke must redraw the box alone, never the board.
+    var reopenDrafts: [String: AnotherPass.Draft] = [:]
     /// The one card whose **START HERE** is armed. A separate slot from
     /// `armed` on purpose: they are different places for the terminal to
     /// open, and one slot would let arming Start silently re-aim a pending
@@ -937,6 +942,7 @@ final class BoardState: ObservableObject {
         mergeArmed = nil
         fixArmed = nil
         reviewMergeArmed = nil
+        reopenAsk = nil
         resetClearDoneGate()
     }
 
@@ -1287,6 +1293,46 @@ final class BoardState: ObservableObject {
                 ? await client.boardReset(card.id, fields: fields)
                 : await client.boardUpdate(card.id, fields: fields)
         }
+    }
+
+    /// Show the card window's question. After `openEditor`, never before:
+    /// that disarms.
+    func askReopen(_ card: BoardCard) {
+        disarm()
+        reopenAsk = card.id
+    }
+
+    /// A finished card goes back to Backlog with whatever was typed; a card
+    /// already out of Done just saves the words. The ask closes and the draft
+    /// goes only when the daemon says yes.
+    func sendChangeRequest(_ card: BoardCard, text: String,
+                           client: DaemonClient) {
+        let done = card.column == BoardColumn.done.rawValue
+        let fields = done
+            ? AnotherPass.moveFields(to: BoardColumn.backlog.rawValue,
+                                     text: text, stored: card.changeRequest)
+            : AnotherPass.fields(text: text, stored: card.changeRequest)
+        let id = card.id
+        if fields.isEmpty {
+            closeReopenAsk(id)
+            return
+        }
+        sendVerb(card, client: client) { [weak self, client] in
+            let result = done
+                ? await client.boardReset(id, fields: fields)
+                : await client.boardUpdate(id, fields: fields)
+            if result.ok {
+                self?.closeReopenAsk(id)
+                // Words alone move no verb mark, so let the buttons go now.
+                if !done { self?.verbPressed[id] = nil }
+            }
+            return result
+        }
+    }
+
+    private func closeReopenAsk(_ id: String) {
+        reopenDrafts[id] = nil
+        if reopenAsk == id { reopenAsk = nil }
     }
 
     func armClearDone(scope: BulkClearDoneScope) {

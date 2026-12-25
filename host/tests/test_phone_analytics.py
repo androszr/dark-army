@@ -341,6 +341,30 @@ def _swift_cases(path: str, enum: str) -> list:
     return raws
 
 
+def test_every_grid_menu_section_has_a_screen():
+    """A Menu page with no screen name is counted as `other`, and only the
+    simulator run used to notice. Off the grid and skipped: `usage`,
+    `designSystem`. Off the grid and still checked: `fleet`.
+    Exempt: `accounts`, `maintenance`, `magpie`, the same three as
+    `testEveryTabMenuSectionAndSheetKindHasAScreen` in
+    `ios/BobPhoneTests/PhoneAnalyticsTests.swift`; the two move together.
+    """
+    def snake(word: str) -> str:
+        return re.sub(r"[A-Z]", lambda m: "_" + m.group(0).lower(), word)
+
+    sections = _swift_cases("ios/BobPhone/MenuView.swift", "MenuSection")
+    assert {"history", "comm", "fleet"} <= set(sections)
+    rules = (ROOT / "ios/BobPhone/PhoneAnalyticsRules.swift").read_text(encoding="utf-8")
+    skipped = {"usage", "designSystem", "accounts", "maintenance", "magpie"}
+    unnamed = [
+        raw for raw in sections
+        if raw not in skipped
+        and 'if menu == "%s"' % raw not in rules
+        and "menu_" + snake(raw) not in phone_analytics.PHONE_SCREENS
+    ]
+    assert unnamed == []
+
+
 def test_swift_screens_equal_the_python_list():
     raws = _swift_cases("ios/BobPhone/PhoneAnalyticsRules.swift", "PhoneScreen")
     assert tuple(raws) == phone_analytics.PHONE_SCREENS
@@ -397,3 +421,18 @@ def test_the_phone_counts_the_work_cards_presses(action):
 
 def test_a_card_opened_from_the_queue_column_is_listed():
     assert "queue" in phone_analytics.PHONE_EVENTS["phone_card_opened"]["column"]
+
+
+def test_an_opening_is_admitted_with_only_its_listed_words():
+    cleaned = phone_analytics.clean_event("phone_opening_ended", {
+        "outcome": "connected", "route": "socket", "cold": True,
+        "seconds": 4000, "attempts": 500, "last_step": "line",
+        "trouble": "foreign_home", "network_changed": False,
+        "line_held": True, "address": "10.0.0.2"})
+    assert cleaned["seconds"] == 600 and cleaned["attempts"] == 100
+    assert cleaned["outcome"] == "connected" and cleaned["route"] == "socket"
+    assert "address" not in cleaned
+    other = phone_analytics.clean_event("phone_opening_ended", {
+        "outcome": "crashed", "route": "lan", "last_step": "nowhere",
+        "trouble": "Home Wi-Fi 5G"})
+    assert other == {} or not {"outcome", "route", "last_step", "trouble"} & set(other)

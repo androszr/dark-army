@@ -70,10 +70,20 @@ def _testflight_how(reruns) -> str:
     the `deploy_ci_reruns` preference says (`deploys.rerun_rule`)."""
     from . import deploys
     return (
+        "first, when the repository has tools/ci_rerun_dropped.py, run "
+        "python3 tools/ci_rerun_dropped.py --status --commit <the full sha of "
+        "origin/main>: when its TestFlight line says RUNNING or WAITING FOR A "
+        "GITHUB MACHINE, start no build beside it — follow a running one to "
+        "its end, and report a waiting one as STEP testflight: waiting. "
+        "When the command exits 1 or that line says UNKNOWN, GitHub could "
+        "not be asked: start no build, and write STEP testflight: failed — "
+        "the TestFlight status could not be read, with the reason it gave. "
+        "Otherwise "
         "gh workflow run testflight.yml --ref main, then gh run list "
         "--workflow testflight.yml --limit 1 for the run URL, and follow it "
         "to its end (gh run watch <id> --exit-status, in a background shell "
-        "or repeated short waits). " + deploys.rerun_rule(reruns) + " Write "
+        "or repeated short waits). "
+        + deploys.rerun_rule(reruns, step="testflight") + " Write "
         "STEP testflight: done — <the run URL> when it passed, STEP "
         "testflight: failed — <the step and the run URL> otherwise; if gh is "
         "absent the step is failed in words, never done"
@@ -252,7 +262,7 @@ def parse_findings(text: str) -> Optional[dict]:
 
 _STEP_LINE_RE = re.compile(
     r"\A\s*STEP\s+([a-z][a-z0-9_-]{0,23})\s*:\s*"
-    r"(done|failed|skipped|started)\b\s*(?:[—\-:]\s*)?(.*?)\s*\Z",
+    r"(done|failed|skipped|started|waiting)\b\s*(?:[—\-:]\s*)?(.*?)\s*\Z",
     re.IGNORECASE)
 
 
@@ -273,8 +283,8 @@ def step_url(text) -> str:
 
 def parse_steps(text: str) -> dict:
     """`{lines: [{id, status, words, url}], done}` from `STEP <id>: done|failed|
-    skipped|started — <words>` lines; a later line for the same id replaces
-    an earlier one in place (`started` then `done` reads as `done`). `done`
+    skipped|started|waiting — <words>` lines; a later line for the same id
+    replaces an earlier one in place (`started` then `done` reads as `done`). `done`
     is True when a line reading `DONE` follows. Bounded by
     `MAX_LEDGER_LINES`. `url` is `step_url` of the whole line's words,
     read before they are clipped."""
@@ -353,7 +363,8 @@ def prompt(run: dict) -> str:
     if unticked:
         lines.append("- Not authorised in this run: " + ", ".join(unticked) + ".")
     lines += [
-        f"- After each step append `STEP <id>: done|failed|skipped|started — "
+        "- After each step append "
+        "`STEP <id>: done|failed|skipped|started|waiting — "
         f"<one line>` to `{STEPS_NAME}` in the run folder. Once the fixes and "
         f"any steps are complete, always write `DONE` as the last line of "
         f"`{STEPS_NAME}`, even when no step was authorised.",
@@ -451,20 +462,37 @@ def finished_clean(run: dict) -> bool:
         and all(v in ("done", "skipped") for v in status.values())
 
 
-def check_failed_after_push(run: dict) -> bool:
-    """Whether a deploy landed and only its GitHub check (`ci`) failed:
-    every other line is `done` or `skipped`. It reads no state, so it still
-    holds once the run is `ended`."""
+def _landed_check_is(run: dict, word: str) -> bool:
+    """Whether a deploy landed, its GitHub check (`ci`) reads `word` and
+    every other line is `done` or `skipped`. It reads no state."""
     status = _landed_deploy_statuses(run)
-    return status is not None and status.get("ci") == "failed" \
+    return status is not None and status.get("ci") == word \
         and all(v in ("done", "skipped")
                 for sid, v in status.items() if sid != "ci")
+
+
+def check_failed_after_push(run: dict) -> bool:
+    """Whether a deploy landed and only its GitHub check failed. It still
+    holds once the run is `ended`."""
+    return _landed_check_is(run, "failed")
+
+
+def check_waiting_after_push(run: dict) -> bool:
+    """`check_failed_after_push`'s twin for a check that was still waiting
+    for a GitHub machine when the run last looked."""
+    return _landed_check_is(run, "waiting")
 
 
 def finished_check_failed(run: dict) -> bool:
     """`check_failed_after_push` of a `done` run: its terminal closes itself
     too, and the Deploy row keeps the failure."""
     return run.get("state") == "done" and check_failed_after_push(run)
+
+
+def finished_check_waiting(run: dict) -> bool:
+    """`check_waiting_after_push` of a `done` run: its terminal closes
+    itself and the Deploy row keeps the wait."""
+    return run.get("state") == "done" and check_waiting_after_push(run)
 
 
 def merge_finished_clean(run: dict) -> bool:

@@ -2641,6 +2641,10 @@ struct Board: Decodable {
     /// update whose only named field was dropped, so the tick is drawn absent
     /// rather than present and refused.
     var startWhenPlannedSupported = false
+    /// Whether this Mac keeps `change_request`. A version marker on
+    /// `startWhenPlannedSupported`'s argument: an older Mac moves the card
+    /// and drops the words without a word, so without it nothing asks.
+    var changeRequestSupported = false
     /// Whether this Mac's Dark Army knows the `priority` card column at all. A
     /// version marker on `startWhenPlannedSupported`'s argument, and absent
     /// means **false**: an older Mac drops the field and then 400s the update
@@ -2919,6 +2923,7 @@ struct Board: Decodable {
         case parityVerbsWritable = "parity_verbs_writable"
         case cardMessageWritable = "card_message_writable"
         case startWhenPlannedSupported = "start_when_planned_supported"
+        case changeRequestSupported = "change_request_supported"
         case prioritySupported = "priority_supported"
         case areasSupported = "areas_supported"
         case cardSourceSupported = "card_source_supported"
@@ -3022,6 +3027,7 @@ struct Board: Decodable {
         parityVerbsWritable = c.value(.parityVerbsWritable, false)
         cardMessageWritable = c.value(.cardMessageWritable, false)
         startWhenPlannedSupported = c.value(.startWhenPlannedSupported, false)
+        changeRequestSupported = c.value(.changeRequestSupported, false)
         prioritySupported = c.value(.prioritySupported, false)
         areasSupported = c.value(.areasSupported, false)
         cardSourceSupported = c.value(.cardSourceSupported, false)
@@ -4207,6 +4213,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// publishes and neither client re-derives). Written by the daemon alone;
     /// an older daemon sends neither and the card has no such note.
     var noWorkNote = ""
+    /// What the person wants changed, waiting for the next Start
+    /// (`AnotherPass`); empty on every other card.
+    var changeRequest = ""
     var noWorkDue = false
     /// The check file the flag named, or `""` for steps alone. With a file
     /// the card screen offers Passed / Failed instead of Mark checked.
@@ -4451,6 +4460,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
         case noWorkNote = "no_work_note"
+        case changeRequest = "change_request"
         case noWorkDue = "no_work_due"
         case worktreeBranch = "worktree_branch"
         case worktreePrepare = "worktree_prepare"
@@ -4562,6 +4572,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
             && (c.maybe(.decisionDue) ?? true)
         noWorkNote = c.value(.noWorkNote, "")
+        changeRequest = c.value(.changeRequest, "")
         noWorkDue = !noWorkNote.isEmpty && column == "prep"
             && (c.maybe(.noWorkDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")

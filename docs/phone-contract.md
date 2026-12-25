@@ -566,8 +566,11 @@ already names the state. The long form is `docs/panel-window-contract.md`,
 
 **The page answers asks and routes everything else.** A permission or a
 question is answered on the page (*The answer comes first*); a row is one
-press that opens the agent or card sheet, where the answer box, Mark done /
-Send back and Mark checked / Mark reviewed (`board_manual_clear` /
+press that opens the agent or card sheet, where the answer box, Mark done,
+Reopen (a finished card: it asks what should change, and sends the words with
+the move in one `board_reset`, only against a Mac publishing
+`change_request_supported`; the column menu from Done to Prep or Backlog asks
+too) and Mark checked / Mark reviewed (`board_manual_clear` /
 `board_review`, with Passed / Failed as `board_manual_outcome`, each on its
 own line of both phone tuples and carrying a current-state echo) live;
 outcome accept/revise are not phone verbs. Navigation posts no action.
@@ -1736,7 +1739,11 @@ against (`draftTouched` stops the reseed and `editRevision` is what Save
 quotes, so a card changed since is refused with the Mac's copy, never
 overwritten; touched text with no revision is not restored, and an editor
 reopens only with its own text), its message
-box. The card's status note is the Mac's words, not the person's, and is
+box and its *What should change?* box. That box's words also outlive a closed,
+backed-out or swapped sheet (memory only, this pairing only). Words typed for
+a Reopen are dropped once the card is seen to have left that finished round
+(`done_at`), and a box left open over an edit that landed meanwhile closes. The
+card's status note is the Mac's words, not the person's, and is
 not kept; nor is an open conflict, which the next Save raises again.
 `PhonePlaceStore`
 (`ios/BobPhone/PhonePlace.swift`, Foundation only) holds it under
@@ -1921,8 +1928,8 @@ last successful poll travelled by relay (`PhoneClient.knowsItIsAway`,
 derivation): `post`, `quietPost` and `prepareCard` run the sealed leg
 *before* the home walk, `upload` refuses in `photosNeedHome`'s words at
 once, and the away `poll` probes the address on file first for
-`awayHomeFirstProbe` (2 s) and asks the relay only on a miss, walking
-every address behind it once a minute — which is what turns AWAY off
+`AwayRules.awayHomeFirstProbe` (2 s) and asks the relay only on a miss, walking
+every address beside it once a minute — which is what turns AWAY off
 again by itself, within one poll of coming home rather than after a
 whole relay round (8 Dec 2026). **PREPARE's reply can go
 missing and is asked for again** (21 Sep 2026): the press carries a
@@ -1956,14 +1963,14 @@ tries **only the address on file, for `Client.wakeProbe` (1s)**, not the
 walk's eight seconds and the other addresses — at home the Mac answers in
 milliseconds, away the relay is tried a second later. A quick probe that
 missed is not proof of being away (a slow Mac, a radio waking from power
-save), so once the relay has filled the screen the same check-in walks
+save), so beside the relay question the same check-in walks
 every home address at the ordinary probe length, and a 200 sets
 `via = .lan` before the AWAY badge settles — on a `wake()` too, which polls
 with `probeHome: false`, so the walk is gated on the quick check-in alone.
 The socket follows the last route: away last time, `start()`, `wake()` and
 `prewarm()` (from `.active`, while Face ID runs) want it at once; home last
 time, it comes up only when the quick probe misses, just before the relay
-rung, whose request waits the moment it takes. A home opening therefore
+rung. A home opening therefore
 opens no relay line and spends none of the Mac's `peer:1` budget (review,
 25 Sep 2026). Any home answer — a refusal included, which leaves `via`
 unassigned — closes it again; nothing is sent on it before the unlock, and
@@ -1980,9 +1987,9 @@ by `test_phone_wake_fast.py`.
 **And while it is away and on screen it holds the socket lane open**
 (`ios/BobPhone/RelaySocket.swift`, the away door's fast lane —
 `docs/relay-socket-contract.md`).
-A record whose pair reply carried `relay_ws_url` (`PairingRecord.relayWSURL`,
-tolerant decode, part of `identity` so a changed address restarts the
-poller as a changed mailbox address does) gets a `RelaySocket` on its
+A record holding the address (`PairingRecord.relayWSURL`, tolerant decode,
+from the pair reply or collected at a home check-in, deliberately outside
+`identity` so learning it restarts no poller) gets a `RelaySocket` on its
 `RelayChannel` from `PhoneClient.start()`, and from `lockScreenWrite` for
 the one press it carries — wanted before the write, closed before it
 returns, waiting up to `lockScreenLineGrace` (3 s) for the line when the
@@ -2009,8 +2016,24 @@ with no ten-second wait, and a closed socket, a departing peer, a failed
 send or no answer
 within `RelayChannel.socketDeadline` (10 s) falls the **same** request
 through to the mailbox `send` with a fresh counter, so nothing new can fail
-in a way the mailbox could not already recover from; the per-mailbox
-`inFlight` serialiser is untouched and socket requests queue through it.
+in a way the mailbox could not already recover from. A check-in on a line
+that has said nothing for `lineHedge` (2 s) is asked on the mailbox too and
+the first good answer wins.
+
+**Opening away is bounded and says what it is doing** (`AwayRules.swift`,
+`MailboxLine.swift`, `LinkWorld.swift`, `NetworkWatch.swift`; pinned by
+`AwayOpeningTests.swift`, `MailboxLineTests.swift` and
+`test_phone_away_connect.py`). A fresh picture arrives within 5 s with the
+live line, 8 s by mailbox with the Mac awake and 35 s with it resting. The
+mailbox has one line per mailbox per process: one POST at a time, one reading
+GET, replies handed to the question their `re` names, so a slow check-in never
+holds a press and a press whose reply is lost is posted once. An abandoned GET
+is left to finish. A failed attempt is retried after `retryPause` (2 s) while
+the picture is not live, then at the ordinary cadence after `quickRetries`; a
+network change (`NWPathMonitor`, settled over `pathSettle`, at most one per
+`pathSpacing`) starts again at once, so nothing needs the app restarted. Past
+the resting limit the sentence names what failed (no network, the relay, the
+pass, or the Mac not answering).
 Every frame the line carries is opened by `tookSocketFrame` under the shared
 `recvCtr` — a `reply` or `err` routed by `re` to its waiter, a `push` to
 `onPush` — and a `push` lands through the one `applyState` site
@@ -2240,8 +2263,10 @@ While a check-in runs, `PhoneClient.phase` says which rung it is on
 when `poll` ends; `RelayChannel.onSent` marks the moment the mailbox
 took the frame); `ConnectingView` and `ReconnectBar` draw it and
 compose nothing, and it replaces the countdown only while an attempt
-is in flight. Pinned by `host/tests/test_phone_reconnect_display.py`;
-**no backoff, no jitter, no re-timing**.
+is in flight. Pinned by `host/tests/test_phone_reconnect_display.py`. The one
+re-timing is the pause after a failed attempt (`RetryPause`: 2 s while the
+picture is not live); a live picture keeps 4 s and 8 s, with **no backoff and
+no jitter**.
 
 **A quiet check-in publishes nothing.** Over a whole check-in, not only
 `applyState`: the keep branch writes only what moved (`setIfChanged` for
@@ -3051,11 +3076,13 @@ only) keeps short anonymous notes and hands them to the Mac, which passes
 each through its one sender (`docs/transport-contract.md`, *The phone's usage
 rides a sealed kind*; `docs/analytics.md`).
 
-- **Twelve events** (`analytics/events.md`, *Phone*): `phone_app_opened`,
+- **Thirteen events** (`analytics/events.md`, *Phone*): `phone_app_opened`,
   `phone_screen_viewed`, `phone_card_opened`, `phone_sheet_closed`,
   `phone_composer_closed`, `phone_refreshed`, `phone_retry_pressed`,
   `phone_connection_lost`, `phone_connection_restored`,
-  `phone_request_failed`, `phone_board_filter_changed` and
+  `phone_request_failed`, `phone_board_filter_changed`,
+  `phone_opening_ended` (one per opening from a cold start or a return: how
+  long, which way, where it stuck) and
   `phone_voice_asked` (a Siri phrase's kind, ending and seconds; the one note
   made with no screen in front, so on a locked phone whose app was not
   running the queue file cannot open and the note is lost, accepted rather
@@ -3066,8 +3093,9 @@ rides a sealed kind*; `docs/analytics.md`).
   overlays (`composer`, `needs_you`, `profile`, `usage`) push and pop on
   appear / disappear. The screen is the top sheet, else the overlay, else the
   menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
-  values equal `PHONE_SCREENS`). The Menu's Comm reports `comm` and its Fleet
-  `fleet`, the words those tabs used, and the Chief Agent tab reports `chief`. `.inactive` / `.background` close the open
+  values equal `PHONE_SCREENS`). The Menu's Comm reports `comm`, the
+  word its tab used; the Agents tab, and the Fleet section kept off the
+  Menu's grid, report `fleet`; and the Chief Agent tab reports `chief`. `.inactive` / `.background` close the open
   screen and write the queue; the unlock reopens it. A lock's teardown is
   never a sheet close or an overlay pop: notes are made only while the app is
   in front and unlocked.

@@ -324,6 +324,17 @@ def test_a3_the_spent_budget_question_passes_the_screen():
         assert lr.screen_text(words_) == "", words_
 
 
+def test_a3_the_queue_stop_question_passes_the_screen():
+    text = (ROOT / ".claude/skills/buildidea/references/implement-questions.md"
+            ).read_text(encoding="utf-8")
+    section = text.split("## When the queue stops a card")[1].split("\n## ")[0]
+    quoted = re.findall(r"`ask: ([^`]+)`|`option: ([^`]+)`", section)
+    said = [" ".join((a or b).split()) for a, b in quoted]
+    assert len(said) == 4
+    for words_ in said:
+        assert lr.screen_text(words_) == "", words_
+
+
 # --- audit 4: the reply box is the person's turn ------------------------------
 
 

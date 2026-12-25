@@ -1801,6 +1801,32 @@ def categorize(
     return "sleeping"
 
 
+#: Why a row in the `waiting` bucket waits, as published on `waiting_reason`.
+WAITING_REASONS = ("failure", "question", "turn")
+
+
+def waiting_reason(state_name: Optional[str], *, asking: bool,
+                   card_hook: str = "", turn_failed: bool = False) -> str:
+    """Why a waiting row waits. Pure; clients draw it and never re-derive it.
+
+    It changes no bucket: it is read only for rows already filed as waiting.
+    `error` (the model service's own failure) is `failure`. A dialog the agent
+    is stopped on (`asking`) is `question`, and outranks a `StopFailure` card
+    left from an earlier turn because it is the more current fact. That card
+    otherwise still says `failure`: it outlives the state while a retry runs.
+    So does `turn_failed`, the daemon's memory of the failure, which outlives
+    the card too (the idle Notification replaces it 60s later).
+    Everything else is `turn`, the default, because a row whose reason is
+    uncertain then draws what it drew before the key existed."""
+    if state_name == "error":
+        return "failure"
+    if asking:
+        return "question"
+    if card_hook == "StopFailure" or turn_failed:
+        return "failure"
+    return "turn"
+
+
 #: `spawn_counts` keeps at most this many subagent types, most frequent
 #: first. A transcript that spawned forty distinct types is not a row a
 #: surface needs the whole list of.

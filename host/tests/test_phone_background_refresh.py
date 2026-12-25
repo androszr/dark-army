@@ -141,7 +141,7 @@ def test_the_relay_poll_takes_a_deadline_and_says_whether_it_landed():
     client = _read(CLIENT)
     body = _body(client, "private func pollViaRelay(")
     assert "deadline: Date? = nil) async -> Bool" in body
-    assert "let stateLeg = Self.relayLeg(deadline)" in body
+    assert ": Self.relayLeg(deadline)\n" in body
     assert "timeout: stateLeg)" in body
     assert "return true" in body
     # The bars are the leg dropped when the budget runs thin; the counts,
