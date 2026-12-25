@@ -154,6 +154,32 @@ final class MessageFieldFocusTests: XCTestCase {
         XCTAssertEqual(height(), 4 * pitch, accuracy: 2, "a short screen")
     }
 
+    func testAFingersScrollSettlesWhereItLeftNotAtTheCaret() throws {
+        let field = try MessageFieldHarness(width: 393)
+        defer { field.close() }
+        field.drafts.setText(String(repeating: "one more line of words\n", count: 20),
+                             for: ChatDrafts.chiefKey)
+        let text = try XCTUnwrap(field.textView)
+        _ = text.becomeFirstResponder()
+        // The system scrolls to the caret by itself a moment after the focus.
+        field.settle(2)
+        let view = try XCTUnwrap(find(CyberFieldView.self, in: field.window))
+        let lines = view.liveLines()
+        XCTAssertGreaterThan(text.contentOffset.y, CGFloat(lines[6].top), "the caret is at the end")
+        // The finger's own scroll is not ruled.
+        let rule = text.lineRule
+        text.lineRule = nil
+        text.contentOffset.y = CGFloat(lines[3].top) + 6
+        text.lineRule = rule
+        view.settleLines()
+        field.settle(1)
+        XCTAssertEqual(text.contentOffset.y, CGFloat(lines[3].top), accuracy: 1)
+        // The next key brings the caret's line back.
+        text.insertText("x")
+        field.settle()
+        XCTAssertGreaterThan(text.contentOffset.y, CGFloat(lines[6].top))
+    }
+
     func testMarkedTextOutlivesAChangeOfShape() throws {
         let field = try MessageFieldHarness(width: 393)
         defer { field.close() }

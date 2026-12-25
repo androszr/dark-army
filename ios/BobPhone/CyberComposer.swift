@@ -50,11 +50,14 @@ final class CyberTextView: UITextView {
     /// view wants to stand, where it does. The system brings the caret into
     /// view by itself, to half a line, so every offset is read through it.
     var lineRule: ((CGFloat) -> CGFloat)?
+    /// The glide to a whole line after a finger's scroll. The rule keeps the
+    /// caret in view, and would pull the words the finger found away again.
+    var settling = false
 
     override var contentOffset: CGPoint {
         get { super.contentOffset }
         set {
-            guard let lineRule, !isTracking, !isDragging, !isDecelerating else {
+            guard let lineRule, !settling, !isTracking, !isDragging, !isDecelerating else {
                 super.contentOffset = newValue
                 return
             }
@@ -245,6 +248,14 @@ struct CyberTextField: UIViewRepresentable {
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             view?.settleLines()
         }
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            view?.textView.settling = false
+        }
+
+        func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+            view?.textView.settling = false
+        }
     }
 }
 
@@ -362,6 +373,7 @@ final class CyberFieldView: UIView, NSLayoutManagerDelegate {
     /// After typing, a moved caret, dictation or a change of size.
     func followCaret() {
         guard plain else { return }
+        textView.settling = false
         textView.contentOffset = CGPoint(x: 0, y: textView.contentOffset.y)
     }
 
@@ -371,6 +383,9 @@ final class CyberFieldView: UIView, NSLayoutManagerDelegate {
         let lines = liveLines()
         let got = FieldLines.settled(lines: lines, limit: maxLines,
                                      offset: Double(textView.contentOffset.y))
+        // No glide, no end of one to hear about.
+        guard abs(got.offset - Double(textView.contentOffset.y)) > 0.5 else { return }
+        textView.settling = true
         textView.setContentOffset(CGPoint(x: 0, y: got.offset), animated: true)
     }
 
