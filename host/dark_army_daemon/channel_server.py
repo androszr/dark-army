@@ -99,6 +99,7 @@ TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 
 #: The verbs, in the order `tools/list` offers them to Claude.
 VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
+         "split_card",
          "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
          "goal_post", "goal_read",
@@ -624,6 +625,50 @@ NOTHING_TOOL = {
                                        "a duplicate of <card>.")},
         },
         "required": ["reason"],
+    },
+}
+
+SPLIT_TOOL_NAME = tool_name("split_card")
+
+#: `card_size.MAX_STAGES`, stated here because this file is copied out and
+#: imports nothing from the package; a test holds the two equal.
+MAX_SPLIT_STAGES = 6
+
+#: `ATTACH_TOOL`'s security argument for a split: **no `card_id` and no
+#: `session_id`**. The stage files name the whole plan (`Split from:`), and
+#: the daemon acts only on the one Backlog card holding it that the calling
+#: session refined or may press. The file selects, the session authorises.
+#: It writes board rows and types nothing (`docs/card-size.md`).
+SPLIT_TOOL = {
+    "name": SPLIT_TOOL_NAME,
+    "description": (
+        "Split a card Dark Army called too big into ordered stages, in one "
+        "call. Use it after an attach reply said the plan is too big: write "
+        "one plan file per stage first, then send them all, in order. Each "
+        "stage becomes a card that waits for the one before, and the big "
+        "card becomes the last stage. All or nothing: a refusal changes "
+        "nothing and says why."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "stages": {
+                "type": "array",
+                "maxItems": MAX_SPLIT_STAGES,
+                "description": "Every stage, in the order they are built.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "maxLength": 120},
+                        "summary": {"type": "string", "maxLength": 400},
+                        "plan": {"type": "string",
+                                 "description": "Path to the stage's plan."},
+                    },
+                    "required": ["title", "plan"],
+                },
+            },
+        },
+        "required": ["stages"],
     },
 }
 
@@ -2166,8 +2211,11 @@ def _tools_for_host(host: str) -> list[dict]:
         # `dark_army_file_route` joins on the add-card argument too: it writes
         # Backlog cards for a goal's pilot, types nothing, and the daemon asks
         # for the fresh proof and this process's secret.
-        return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL,
-                MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
+        # `dark_army_split_card` joins beside them too: it writes board rows
+        # for the card the session refined, types nothing, and is attributed
+        # by the same fresh proof.
+        return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, SPLIT_TOOL,
+                REPORT_TOOL, MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
                 PAPERCUT_TOOL, ROUTE_TOOL,
                 # The two pilot-lessons verbs join on the add-card argument:
                 # they write one file in Dark Army's own folder and type
@@ -2178,7 +2226,8 @@ def _tools_for_host(host: str) -> list[dict]:
                 # session is already bound to) and types nothing, attributed
                 # by the same fresh proof.
                 REPORT_STEP_TOOL]
-    return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL, MANUAL_TOOL,
+    return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, SPLIT_TOOL,
+            REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, GOAL_POST_TOOL, GOAL_READ_TOOL,
             KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
@@ -2867,6 +2916,8 @@ class ChannelServer:
             return self._call_attach_plan(args)
         if verb == "nothing_to_plan":
             return self._call_nothing_to_plan(args)
+        if verb == "split_card":
+            return self._call_split_card(args)
         if verb == "attach_report":
             return self._call_attach_report(args)
         if verb == "needs_manual_check":
@@ -3855,9 +3906,54 @@ class ChannelServer:
                 is_error=True)
         title = str(reply.get("title") or "").strip()
         where = f" ({title})" if title else ""
+        note = self._size_note(reply)
         return self._tool_result(
             f"Plan attached{where} — the card moved to Backlog with the plan "
-            "on it. Do not create another card for this plan.")
+            "on it. " + (note or "Do not create another card for this plan."))
+
+    def _size_note(self, reply: dict) -> str:
+        """The daemon's split orders, naming the tool as this process offers
+        it, or `""`."""
+        note = str(reply.get("size_note") or "").strip()
+        return note.replace("dark_army_split_card",
+                            tool_name("split_card", self.name))
+
+    def _call_split_card(self, args: dict) -> dict:
+        """`dark_army_split_card`. No card id crosses this boundary — see
+        `SPLIT_TOOL`."""
+        raw = args.get("stages")
+        stages = [{
+            "title": str(item.get("title") or "").strip()[:120],
+            "summary": str(item.get("summary") or "").strip()[:400],
+            "plan": str(item.get("plan") or "").strip()[:1024],
+        } for item in (raw if isinstance(raw, list) else [])
+            [:MAX_SPLIT_STAGES + 1] if isinstance(item, dict)]
+        if not stages:
+            return self._tool_result("send the stages, each with a title and "
+                                     "a plan", is_error=True)
+        reply = self.call_daemon({
+            "type": "board_split_request",
+            "port": self.port,
+            # The proof that this is the process that announced the port: a
+            # split makes cards that can start by themselves.
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "stages": stages,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — read the board before trying "
+                "again.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the split.")
+                + " Nothing was changed.", is_error=True)
+        names = "; ".join(
+            f"{n}. {title}" for n, title in
+            enumerate(reply.get("stages") or [], 1))
+        return self._tool_result(
+            f"Split into stages, in this order: {names}. The last is the card "
+            "you attached. Nothing else needs filing.")
 
     def _call_nothing_to_plan(self, args: dict) -> dict:
         """`dark_army_nothing_to_plan`. No card id crosses this boundary — see
@@ -4063,11 +4159,12 @@ class ChannelServer:
                       "Tell the person which cards it should wait on."
                       if links else "")
         if reply.get("plan_attached"):
+            note = self._size_note(reply)
             return self._tool_result(
                 f"Added to Dark Army's Backlog under {where} with the plan "
                 "attached. Nothing runs until a human presses Start. Do not "
                 f"call {tool_name('attach_plan', self.name)} for this plan."
-                + links_note)
+                + links_note + (f" {note}" if note else ""))
         if str(args.get("plan") or "").strip():
             return self._tool_result(
                 f"Added to Dark Army's Prep column under {where}, but the plan "

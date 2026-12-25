@@ -1118,6 +1118,9 @@ def model_allowed(tool: str, model: str) -> bool:
 #: lives in `_WRITABLE`, not this ring. One clear-only exception:
 #: `reopen_card_decision` blanks `plan_path` and the approval pair on a person's
 #: Reopen; it can never set them, so the table keeps its one setter each.
+#: One named second writer: `split_card` replaces a Backlog card's
+#: `plan_path` with its last stage's, in the transaction that makes the other
+#: stages (`docs/card-size.md`).
 SINGLE_WRITER = {
     "plan_path": "attach_plan",
     "report_path": "attach_report",
@@ -4209,6 +4212,98 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 raise
             filed = [self.get(card["id"]) for _step, card in built]
         return {"cards": filed, "retired": retired}, "filed"
+
+    #: What a split refused because the whole card moved on.
+    SPLIT_MOVED_REFUSAL = ("that card moved, was queued or started while the "
+                           "stages were written — nothing was split, and it "
+                           "runs whole")
+
+    #: What every stage takes from the card it was split out of.
+    _SPLIT_COPIED = ("project", "root", "tool", "model", "effort",
+                     "with_partner", "step_model", "priority", "area",
+                     "goal_id", "epic_id", "epic_rank", "epic_pinned",
+                     "attachments", "author", "filed_by", "workflow")
+
+    def split_card(self, card_id: str, whole_path: str, stages: list,
+                   author: str, now: float) -> tuple:
+        """Split a Backlog card into ordered stages. `(cards_or_None, words)`;
+        `cards` is every stage in order, the original last.
+
+        **One transaction**, `file_route`'s shape: N-1 new cards for all but
+        the last stage, the first taking what the card waited for and each
+        next one waiting for the one before; the card itself takes the last
+        stage's plan and waits for the one before it, so whatever waited for
+        it still waits for the finished whole. The guard rides in that
+        UPDATE's `WHERE`, and no row changed rolls everything back. A
+        `stages` item is `{"title", "summary", "plan"}`, plans already
+        resolved; `author` signs the note."""
+        stages = list(stages or [])
+        if len(stages) < 2:
+            return None, "a split needs at least two stages"
+        with self._lock:
+            whole = self.get(str(card_id))
+            if whole is None:
+                return None, "no such card"
+            built = []
+            position = float(whole.get("position") or now)
+            for place, stage in enumerate(stages[:-1], 1):
+                card, refusal = self._build_card({
+                    "title": stage.get("title"),
+                    "summary": stage.get("summary"),
+                    "prompt": stage.get("summary"),
+                    "root": whole.get("root"), "column_name": "prep"}, "")
+                if card is None:
+                    return None, refusal
+                card.update({k: whole[k] for k in self._SPLIT_COPIED
+                             if k in whole})
+                # Just above the whole card, in stage order.
+                card["position"] = position - (len(stages) - place) * 0.001
+                built.append((stage, card))
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                waits = str(whole.get("blocked_by") or "")
+                for stage, card in built:
+                    card["blocked_by"] = waits
+                    self._conn.execute(
+                        "INSERT INTO cards (%s) VALUES (%s)" % (
+                            ", ".join(card), ", ".join("?" * len(card))),
+                        tuple(card.values()))
+                    self._outcome_seed(card)
+                    self._lifecycle_seed(card)
+                    if not self._attach_plan_locked(
+                            self.get(card["id"]), str(stage["plan"]), "", now):
+                        self._conn.rollback()
+                        return None, "a stage could not take its plan"
+                    waits = card["id"]
+                cur = self._conn.execute(
+                    "UPDATE cards SET plan_path = ?, blocked_by = ?,"
+                    " plan_approved = '', plan_approved_at = NULL,"
+                    " start_when_planned = '', updated_at = ?,"
+                    " revision = revision + 1"
+                    " WHERE id = ? AND column_name = 'backlog'"
+                    " AND plan_path = ? AND kind = '' AND session_id = ''"
+                    " AND link_state = '' AND queue_state = ''"
+                    " AND batch_id = '' AND route_step = ''",
+                    (str(stages[-1]["plan"]), waits, now, str(card_id),
+                     str(whole_path)))
+                if not cur.rowcount:
+                    self._conn.rollback()
+                    return None, self.SPLIT_MOVED_REFUSAL
+                self._conn.execute(
+                    "INSERT INTO card_messages "
+                    "(id, card_id, author, kind, via, text, created_at) "
+                    "VALUES (?, ?, ?, 'note', '', ?, ?)",
+                    (uuid.uuid4().hex, str(card_id), str(author), _clamp(
+                        f"Split into {len(stages)} stages. This card is the "
+                        "last one. The whole plan is kept at "
+                        f"{whole_path}", MAX_MESSAGE_CHARS), now))
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            made = [self.get(card["id"]) for _stage, card in built]
+            made.append(self.get(str(card_id)))
+        return made, "split"
 
     def attach_report(self, card_id: str, path: str, session_id: str, *,
                       verdict: str = "", recommendation: str = "") -> tuple:
