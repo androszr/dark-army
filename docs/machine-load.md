@@ -153,12 +153,7 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   limits are the ordinary ones.
 - **A stuck or runaway run is ended** (22 Dec 2026). Every 10 s the holder looks
   at its own programs: everything below the command by parent, plus any seen
-  there before and since left to `launchd`, known by pid and start time. When
-  the command says `xcodebuild`, the processor time of apps installed on a
-  simulator counts too: the tests run in an app the simulator starts, which is
-  nobody's child here, so a long quiet test run read as stuck (24 Dec). Such
-  an app is only counted, never signalled or measured, and a test looping in
-  it ends by *Too long*.
+  there before and since left to `launchd`, known by pid and start time.
 
   **The app on the iPhone counts too** (24 Dec 2026). Phone tests run in an app
   the simulator starts, nobody's child here, so a healthy run read as stuck:
