@@ -354,6 +354,67 @@ def test_pick_falls_back_to_a_busy_phone_and_then_to_one_that_is_off(
     assert _pick(gate, tmp_path).stdout == "iPhone 17\n"
 
 
+AIR = "AIR-1"
+
+
+def _air(tmp_path: Path, *booted: str, extra: "dict | None" = None,
+         air: bool = True) -> None:
+    runtimes = {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+        {"name": name, "udid": udid,
+         "state": "Booted" if name in booted else "Shutdown"}
+        for name, udid in (("iPhone 17", UDID_17), ("iPhone Air", AIR))
+        if air or name != "iPhone Air"]}
+    runtimes.update(extra or {})
+    (tmp_path / "devices.json").write_text(json.dumps({"devices": runtimes}))
+
+
+@HELPERS
+@pytest.mark.parametrize("booted", [("iPhone 17", "iPhone Air"), ("iPhone 17",), ()],
+                         ids=["on", "off", "nothing-on"])
+def test_pick_names_the_standard_iphone_on_or_off(gate, tmp_path, hold, booted):
+    _air(tmp_path, *booted)
+    done = _pick(gate, tmp_path)
+    assert done.stdout == "iPhone Air\n" and done.stderr == "", done.stderr
+    hold("iphone-air")  # busy: the phone runs take turns
+    assert _pick(gate, tmp_path).stdout == "iPhone Air\n"
+
+
+@HELPERS
+def test_pick_says_why_it_is_not_the_standard_iphone(gate, tmp_path):
+    _air(tmp_path, "iPhone 17")
+    locks = tmp_path / "locks"
+    locks.mkdir(exist_ok=True)
+    (locks / ("simulator-looped-" + AIR)).write_text("")
+    done = _pick(gate, tmp_path)
+    assert done.stdout == "iPhone 17\n" and "iPhone Air" in done.stderr
+    assert "crash" in done.stderr
+    (locks / ("simulator-looped-" + AIR)).unlink()
+    _air(tmp_path, "iPhone 17", air=False)
+    done = _pick(gate, tmp_path)
+    assert done.stdout == "iPhone 17\n" and "iPhone Air" in done.stderr
+
+
+@HELPERS
+def test_pick_looks_only_in_the_newest_plain_runtime(gate, tmp_path):
+    old = {"com.apple.CoreSimulator.SimRuntime.iOS-9-0": [
+        {"name": "iPhone Air", "udid": "OLD-AIR", "state": "Booted"}]}
+    _air(tmp_path, "iPhone 17", extra=old, air=False)
+    assert _pick(gate, tmp_path).stdout == "iPhone 17\n"
+    variant = {"com.apple.CoreSimulator.SimRuntime.iOS-28-0-iPhone19-4": [
+        {"name": "iPhone 28", "udid": "V", "state": "Booted"}]}
+    _air(tmp_path, "iPhone 17", extra=variant)
+    assert _pick(gate, tmp_path).stdout == "iPhone Air\n"
+
+
+@HELPERS
+def test_pick_booted_and_not_with_the_standard_iphone(gate, tmp_path):
+    _air(tmp_path, "iPhone 17")
+    assert _pick(gate, tmp_path, "--booted").stdout == "iPhone 17\n"
+    _air(tmp_path, "iPhone 17", "iPhone Air")
+    assert _pick(gate, tmp_path, "--booted").stdout == "iPhone Air\n"
+    assert _pick(gate, tmp_path, "--not", "iPhone Air").stdout == "iPhone 17\n"
+
+
 @HELPERS
 def test_pick_can_leave_one_out_and_stays_in_its_runtime(gate, tmp_path):
     other = {"com.apple.CoreSimulator.SimRuntime.iOS-9-0": [
