@@ -12,6 +12,9 @@ built directly at the person's word).
 
 ## Not a column
 
+A fast track's commit is listed like any merge, and a deploy is refused while
+one is landing (`docs/fast-track.md`).
+
 No card moves into Deploy and nothing is stored about it. A merged card stays
 in Done (`merge_state == "merged"`) and is listed in Deploy too while its
 merge commit is not on the remote. The group is the daemon's reading, drawn

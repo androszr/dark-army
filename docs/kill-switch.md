@@ -61,8 +61,16 @@ A maintenance run (`docs/maintenance-runs.md`) is a hosted terminal like any
 other and goes with the rest; the daemon's day ledger keeps it from re-firing
 that day.
 
-Above `MAX_VICTIMS` (200) the plan **signals nothing at all** and says so. An
-over-wide sweep is the one failure this button must never have.
+A hosted terminal from a newer keeper hangs under a **carrier** of its own
+(`terminal_carrier`, `docs/pty-broker-contract.md`, *Each terminal is its own
+app group*) rather than under the broker. A carrier's parent is launchd; its
+own argv names it (`-m dark_army_daemon.terminal_carrier`), and its agent is
+swept as its child, child first.
+
+Above `MAX_VICTIMS` (240) the plan **signals nothing at all** and says so. An
+over-wide sweep is the one failure this button must never have. It was 200
+until carriers added one process per terminal (34 terminals have been seen in
+one day).
 
 ## What it never touches
 

@@ -3,13 +3,14 @@
 
 Takes a simulator of its own, made for this run and removed after it
 (`gate.sh simulator-own`, `docs/machine-load.md`), builds the phone's tests
-once, runs one pictures test class for each variant (`--test`:
+once, runs one pictures entry for each variant (`--test`:
 `LookPicturesTests`, the New look page, unless `TabsPicturesTests`, the tabs,
-the Menu and Search, is named) and writes `index.html` with each picture
-beside its drawing. The `contrast` and `text` variants are set on the
-simulator itself and put back afterwards. `--device` names the model to copy
-(default `iPhone 17`); that phone is not touched. Never make a phone for this
-tool with `simctl create`: it brings its own.
+the Menu and Search, or `OutsidePictures`, the pages before the app and the
+tiles, is named) and writes `index.html` with each picture beside its
+drawing. The `contrast` and `text` variants are set on the simulator itself
+and put back afterwards. `--device` names the model to copy (default
+`iPhone 17`); that phone is not touched. Never make a phone for this tool
+with `simctl create`: it brings its own.
 
     python3 tools/suite_lock.py -- python3 tools/phone_look_pictures.py \\
         --device 'iPhone 17' --derived-data <dir> --drawings <dir> --out <dir>
@@ -58,6 +59,36 @@ TABS_DRAWINGS = {
     "label-away": ("agents-brand-bar",),
     "label-not-answering": ("agents-dashboard-offline",),
     "confirm": ("agents-confirmations",),
+}
+
+#: The same for the pages before the app, the tiles and the Lock Screen card.
+OUTSIDE_DRAWINGS = {
+    "lock": ("setup-lock",),
+    "connecting": ("setup-connecting",),
+    "pairing": ("setup-pairing",),
+    "camera-off": ("setup-pairing-camera-off",),
+    "bad-code": ("setup-pairing-error",),
+    "notification-page": ("setup-permissions",),
+    "un-paired": ("setup-unpaired",),
+    "small-asking": ("out-widget-small",),
+    "medium-asking": ("out-widget-medium",),
+    "large-asking": ("out-widget-large",),
+    "small-quiet": ("out-widget-small",),
+    "medium-quiet": ("out-widget-medium",),
+    "old-numbers": ("out-widget-states",),
+    "not-connected": ("out-widget-states",),
+    "circle": ("out-widget-circular",),
+    "wide": ("out-widget-circular",),
+    "chief": ("out-chief-widget",),
+    "card-asking": ("out-live-lock-ask",),
+    "card-quiet": ("out-live-lock-fleet",),
+    "island-expanded": ("out-island-expanded",),
+}
+
+#: What no test can draw: named in the index beside its drawing.
+DRAWN_BY_IOS = {
+    "OutsidePictures": ("out-notification", "out-notification-actions", "out-controls",
+                        "out-island-compact", "out-lease-reminder", "out-siri"),
 }
 
 #: The same for `CardPicturesTests`, step 5's card screen.
@@ -144,7 +175,6 @@ BOARD_DRAWINGS = {
     "undo-bar": ("undo-rule",),
 }
 
-#: test class -> its shots and the index's heading.
 #: The same for `LibraryPicturesTests`.
 LIBRARY_DRAWINGS = {
     "library-plans": ("board-plans",),
@@ -192,6 +222,7 @@ IDEA_DRAWINGS = {
     "leave": ("chat-new-card-leave",),
 }
 
+#: entry -> its shots and the index's heading.
 TESTS = {
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
@@ -200,6 +231,14 @@ TESTS = {
     "DashboardPicturesTests": (DASHBOARD_DRAWINGS, "Dashboard and Needs you, step 3"),
     "LibraryPicturesTests": (LIBRARY_DRAWINGS, "Library, projects and goals, step 9"),
     "BoardPicturesTests": (BOARD_DRAWINGS, "The Board, one stage at a time, step 6"),
+    "OutsidePictures": (OUTSIDE_DRAWINGS, "Lock, widgets and notifications, step 11"),
+}
+
+#: An entry whose classes stand in more than one target; every other entry is
+#: one class of its own name in the app's tests.
+TARGETS = {
+    "OutsidePictures": ("BobPhoneTests/OutsidePicturesTests",
+                        "BobPhoneWidgetTests/OutsideTilePicturesTests"),
 }
 
 #: variant -> the drawing of the whole look it stands beside.
@@ -235,7 +274,8 @@ def take(udid: str, derived: Path, out: Path, variant: str,
         if variant == "text":
             run("xcrun", "simctl", "ui", udid, "content_size", LARGEST_TEXT)
         xcodebuild("test-without-building", udid, derived,
-                   f"-only-testing:BobPhoneTests/{test}",
+                   *(f"-only-testing:{name}"
+                     for name in TARGETS.get(test, (f"BobPhoneTests/{test}",))),
                    env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
                         "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
     finally:
@@ -284,6 +324,12 @@ def write_index(out: Path, drawings: Path,
                 if not any((drawings / f"{d}{suffix}").is_file() for d in names):
                     body.append("<p>No exact drawing.</p>")
                 body.append("</div>")
+    for drawing in DRAWN_BY_IOS.get(test, ()):
+        source = drawings / f"{drawing}.webp"
+        body.append(f"<h2>{drawing}</h2><div><p>drawn by iOS, see the hand check</p>")
+        if source.is_file():
+            body.append(figure(os.path.relpath(source, out), f"drawn: {drawing}"))
+        body.append("</div>")
     (out / "index.html").write_text("\n".join(body) + "\n")
 
 

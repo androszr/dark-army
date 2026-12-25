@@ -174,6 +174,24 @@ def test_meter_splits_the_reading_by_session(monkeypatch):
     assert meter.owners == []
 
 
+def test_a_terminals_carrier_counts_as_dark_armys_own(monkeypatch):
+    """A carrier's parent is launchd, so it is not in Dark Army's tree; the
+    agent below it stays its own session's row."""
+    mb = 1024 * 1024
+    fake = _FakePsutil({900: (1, 0.0, 1.0, 50 * mb),
+                        300: (1, 0.0, 1.0, 20 * mb),       # the carrier
+                        100: (300, 0.0, 1.0, 200 * mb)},   # its agent
+                       total=1000 * mb)
+    monkeypatch.setattr(fleet_load, "psutil", fake)
+    monkeypatch.setattr(fleet_load.os, "getpid", lambda: 900)
+    meter = fleet_load.FleetLoad(footprint=lambda pid: fake.procs[pid][3])
+    reading = meter.read({"a": 100}, [300])
+    rows = {r["session_id"]: r for r in meter.owners}
+    assert rows["a"]["ram_mb"] == 200 and rows["a"]["processes"] == 1
+    assert rows[fleet_load.OWN_ROW]["ram_mb"] == 70
+    assert reading["processes"] == 3 and reading["ram_pct"] == 27
+
+
 # --- the gate ---------------------------------------------------------------
 
 

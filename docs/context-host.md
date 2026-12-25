@@ -93,6 +93,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   restart**, stated in `docs/pty-broker-contract.md`; what must hold: **a child
   on Dark Army's pty inherits no session identity** (`subprocess_env.clean_env`'s
   `SESSION_ENV_VARS`; `PtyHost.start` puts back the caller's stamp alone);
+  the daemon's keeper starts each in an app group of its own
+  (`terminal_carrier`);
   `data`
   frames slice at `DATA_FRAME_BYTES` in order from one coroutine and
   `attach()` spawns **only on `_broker_connect`'s `refused`**; the broker
@@ -147,7 +149,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   (`listChanged: true` on that copy only). The install writes the copy by
   rename, never in place (`tests/test_channel_reload.py`).
 
-  **Thirty-six tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
+  **Thirty-seven tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks

@@ -46,7 +46,7 @@ from typing import Optional
 
 import psutil
 
-from . import broker_stop, origin, subprocess_env
+from . import broker_stop, origin, subprocess_env, terminal_carrier
 from .vtgrid import MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, Screen
 
 logger = logging.getLogger("dark-army.ptyhost")
@@ -113,6 +113,9 @@ BROKER_MODULE = "dark_army_daemon.pty_broker"
 #: The most brokers one sweep will ever signal, so a pathological machine
 #: cannot turn a single attach into a hundred signals.
 MAX_STRAY_SWEEP = 8
+#: Why a hosted terminal can be left in the keeper's app group, as the
+#: keeper states it; anything else reads as `launchctl_failed`.
+GROUP_REASONS = ("launchctl_failed", "timed_out", "bad_peer")
 
 
 def stray_broker_pids(entries, sock_path: str, live) -> list:
@@ -194,6 +197,10 @@ class PtyTerminal:
     #: `None` once when it exits — the panel's stream (`terminal_stream`)
     #: is one. Loop thread only.
     subscribers: list = field(default_factory=list)
+    #: The job that started this child in an app group of its own, 0 for a
+    #: child this process started itself; `group_reason` says why.
+    carrier_pid: int = 0
+    group_reason: str = ""
 
     @property
     def exited(self) -> bool:
@@ -208,7 +215,20 @@ class PtyHost:
                  port: Optional[int] = None, persist: bool = False,
                  sock_path: Optional[str] = None,
                  pid_path: Optional[str] = None,
-                 hook_sock: Optional[str] = None):
+                 hook_sock: Optional[str] = None,
+                 own_groups: bool = False, carrier_dir: str = ""):
+        #: Each terminal in a macOS app group of its own
+        #: (`terminal_carrier`): the keeper's engine needs `carrier_dir`
+        #: too; the daemon's host passes the wish on to the keeper it spawns.
+        #: Off unless asked, so nothing registers a launchd job by accident.
+        self.own_groups = bool(own_groups)
+        self.carrier_dir = carrier_dir or ""
+        #: `(outcome, reason)` for each terminal opened through the keeper.
+        self.on_started = None
+        #: What the connected keeper's hello said, and the keeper pids whose
+        #: silence has been said once already.
+        self._broker_own_groups = False
+        self._groups_warned: set = set()
         self.ring_bytes = max(1024, int(ring_bytes))
         self.default_cols = max(MIN_COLS, min(MAX_COLS, int(cols)))
         self.default_rows = max(MIN_ROWS, min(MAX_ROWS, int(rows)))
@@ -326,12 +346,26 @@ class PtyHost:
             except OSError:
                 pass
 
+        proc = None
+        group_reason = ""
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *[str(a) for a in argv], cwd=root, env=child_env,
-                stdin=slave, stdout=slave, stderr=slave,
-                start_new_session=True, preexec_fn=_controlling_tty,
-                close_fds=True)
+            if self.own_groups and self.carrier_dir:
+                try:
+                    proc = await terminal_carrier.start(
+                        [str(a) for a in argv], str(root), child_env, slave,
+                        self.carrier_dir)
+                except terminal_carrier.CarrierUnavailable as exc:
+                    group_reason = exc.reason
+                    logger.warning(
+                        "a terminal could not get an app group of its own "
+                        "(%s); it starts the old way and a Force Quit of an "
+                        "app it opens can end more than itself", exc.reason)
+            if proc is None:
+                proc = await asyncio.create_subprocess_exec(
+                    *[str(a) for a in argv], cwd=root, env=child_env,
+                    stdin=slave, stdout=slave, stderr=slave,
+                    start_new_session=True, preexec_fn=_controlling_tty,
+                    close_fds=True)
         except (OSError, ValueError) as exc:
             os.close(master)
             os.close(slave)
@@ -342,7 +376,9 @@ class PtyHost:
         term = PtyTerminal(
             handle=handle, name=str(name or "agent")[:80], root=str(root),
             pid=int(proc.pid), master=master, proc=proc,
-            screen=Screen(cols, rows), cols=cols, rows=rows)
+            screen=Screen(cols, rows), cols=cols, rows=rows,
+            carrier_pid=int(getattr(proc, "carrier_pid", 0)),
+            group_reason=group_reason)
         self._terms[handle] = term
         self._by_pid[term.pid] = handle
         loop = asyncio.get_running_loop()
@@ -361,12 +397,10 @@ class PtyHost:
             return
         except OSError:
             # EIO: the slave side is gone, the child has exited.
-            self._detach(term)
-            self._mark_exited(term)
+            self._end_of_output(term)
             return
         if not data:
-            self._detach(term)
-            self._mark_exited(term)
+            self._end_of_output(term)
             return
         self._ingest(term, data)
         cb = self.on_data
@@ -375,6 +409,13 @@ class PtyHost:
                 cb(term.handle, data)
             except Exception:
                 logger.debug("pty %s: on_data failed", term.handle, exc_info=True)
+
+    def _end_of_output(self, term: PtyTerminal) -> None:
+        self._detach(term)
+        # A carried child's status arrives after its end of output, over the
+        # carrier's socket: `_await_exit` marks it, so the exit says it.
+        if not term.carrier_pid:
+            self._mark_exited(term)
 
     def _ingest(self, term: PtyTerminal, data: bytes) -> None:
         """Every byte the terminal printed, whichever side read it: the
@@ -952,12 +993,42 @@ class PtyHost:
         desc = reply.get("terminal") or {}
         handle = str(reply.get("handle") or desc.get("handle") or "")
         pid = reply.get("pid")
+        if self.own_groups:
+            self._note_group(str(reply.get("group") or ""))
         if handle:
             self._adopt(desc if desc else {
                 "handle": handle, "pid": pid, "name": name, "root": root,
                 "cols": cols or self.default_cols,
                 "rows": rows or self.default_rows})
         return True, str(reply.get("detail") or name), pid
+
+    def _note_group(self, group: str) -> None:
+        """Hand `on_started` how the terminal just opened is grouped."""
+        if not self._broker_own_groups:
+            outcome, reason = "shared", "old_keeper"
+        elif group == "own":
+            outcome, reason = "own", "none"
+        else:
+            outcome = "shared"
+            reason = group if group in GROUP_REASONS else "launchctl_failed"
+            # Said here: the keeper's own output goes nowhere. An older
+            # keeper is said once, at the hello.
+            logger.warning(
+                "a terminal could not get an app group of its own (%s); "
+                "a Force Quit of an app it opens can end more than "
+                "itself", reason)
+        cb = self.on_started
+        if cb is None:
+            return
+        try:
+            cb(outcome, reason)
+        except Exception:
+            logger.debug("on_started failed", exc_info=True)
+
+    def carrier_pids(self) -> list:
+        """The live carriers: Dark Army's own processes, not a session's."""
+        return [t.carrier_pid for t in list(self._terms.values())
+                if t.carrier_pid > 0 and not t.exited]
 
     def _login_path_argv(self, argv) -> list:
         """``argv`` as sent to the broker: unchanged for a broker that
@@ -996,6 +1067,10 @@ class PtyHost:
             handle=handle, name=str(desc.get("name") or "agent")[:80],
             root=str(desc.get("root") or ""), pid=pid, master=-1, proc=None,
             screen=screen, cols=cols, rows=rows)
+        try:
+            term.carrier_pid = max(0, int(desc.get("carrier") or 0))
+        except (TypeError, ValueError):
+            pass
         try:
             term.bytes_read = int(desc.get("bytes_read") or 0)
         except (TypeError, ValueError):
@@ -1076,6 +1151,15 @@ class PtyHost:
             logger.warning(
                 "the pty broker predates the private hook socket; terminals "
                 "it opens report over the network port until it is replaced")
+        self._broker_own_groups = isinstance(hello, dict) \
+            and hello.get("own_groups") is True
+        if (self.own_groups and not self._broker_own_groups
+                and self._broker_pid not in self._groups_warned):
+            self._groups_warned.add(self._broker_pid)
+            logger.warning(
+                "the pty broker predates separate app groups; a Force Quit "
+                "of an app an agent opened can still end every terminal until "
+                "it is replaced")
         # The old terminals are kept just long enough to carry the panel's
         # open sockets across the reattach.
         old_terms = dict(self._terms)
@@ -1224,6 +1308,8 @@ class PtyHost:
             argv.extend(["--port", str(self.port)])
         if self.hook_sock:
             argv.extend(["--hook-sock", self.hook_sock])
+        if self.own_groups:
+            argv.append("--own-groups")
         # Both paths are always stated. `paths._home()` is per-pid under
         # pytest, so a broker left to derive its own would write its pid
         # file into a folder nobody can find — and an argument-less broker

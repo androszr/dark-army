@@ -24,6 +24,7 @@ import json
 import logging
 import math
 import os
+import re
 import signal
 import socket
 import sys
@@ -43,8 +44,11 @@ ORPHAN_CHECK_SECONDS = 30.0
 IDLE_EXIT_SECONDS = 600.0
 
 #: Ops that may block for seconds; handled as their own task so writes
-#: and resizes queued behind them on the socket keep flowing.
-_SLOW_OPS = frozenset({"drain", "close", "close_all"})
+#: and resizes queued behind them on the socket keep flowing. A `start` may
+#: wait on launchd (`terminal_carrier`).
+_SLOW_OPS = frozenset({"start", "drain", "close", "close_all"})
+#: What a start cut off mid-way leaves beside the socket.
+_CARRIER_LEFTOVER = re.compile(r"carrier-[0-9a-f]{12}\.(sock|plist)")
 
 
 def _close_grace(value) -> float:
@@ -68,6 +72,7 @@ def _describe(term: ptyhost.PtyTerminal) -> dict:
         "session_id": term.session_id,
         "cols": term.cols,
         "rows": term.rows,
+        "carrier": term.carrier_pid,
         "exited": term.exited,
         "returncode": term.returncode,
         "bytes_read": term.bytes_read,
@@ -77,11 +82,15 @@ def _describe(term: ptyhost.PtyTerminal) -> dict:
 
 
 class Broker:
-    def __init__(self, port: int, sock: str, pidfile: str, hook_sock: str = ""):
+    def __init__(self, port: int, sock: str, pidfile: str, hook_sock: str = "",
+                 own_groups: bool = False):
         # `hook_sock` is the daemon's private hook socket: every terminal
         # this broker opens is told it, and only a broker from before that
         # socket existed falls back to handing its children the port.
-        self.engine = ptyhost.PtyHost(port=port, hook_sock=hook_sock or None)
+        self.engine = ptyhost.PtyHost(
+            port=port, hook_sock=hook_sock or None, own_groups=own_groups,
+            carrier_dir=os.path.dirname(os.path.abspath(sock))
+            if own_groups else "")
         ptyhost.install(self.engine)
         self.sock = sock
         self.pidfile = pidfile
@@ -133,6 +142,8 @@ class Broker:
             self._sock_ident = (st.st_dev, st.st_ino)
         except OSError:
             self._sock_ident = None
+        # After the bind: from here this folder is this keeper's.
+        self._remove_carrier_leftovers()
         with open(self.pidfile, "w") as fh:
             fh.write(str(os.getpid()))
         try:
@@ -142,6 +153,19 @@ class Broker:
         self._last_client_at = time.monotonic()
         self._watch_task = asyncio.get_running_loop().create_task(self._watch())
         logger.info("pty broker listening on %s", self.sock)
+
+    def _remove_carrier_leftovers(self) -> None:
+        folder = os.path.dirname(os.path.abspath(self.sock))
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return
+        for name in names:
+            if _CARRIER_LEFTOVER.fullmatch(name):
+                try:
+                    os.unlink(os.path.join(folder, name))
+                except OSError:
+                    pass
 
     def _unlink_stale_socket(self) -> None:
         """A leftover socket from a dead broker would block bind — but one a
@@ -261,6 +285,7 @@ class Broker:
         self._last_client_at = time.monotonic()
         await self._send({"hello": True, "pid": os.getpid(),
                           "hook_sock": self.engine.hook_sock or "",
+                          "own_groups": self.engine.own_groups,
                           "terminals": [_describe(t) for t in self.engine.terminals()]})
         try:
             while True:
@@ -335,6 +360,8 @@ class Broker:
                     term = engine.get(handle)
                     if term is not None:
                         reply["terminal"] = _describe(term)
+                        reply["group"] = "own" if term.carrier_pid \
+                            else term.group_reason
             elif op == "write":
                 handle = str(msg.get("handle") or "")
                 blob = None
@@ -432,6 +459,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hook-sock", default="")
     parser.add_argument("--sock", default="")
     parser.add_argument("--pidfile", default="")
+    parser.add_argument("--own-groups", action="store_true")
     args = parser.parse_args(argv)
     sock = args.sock or str(PTY_SOCK_PATH)
     if args.pidfile:
@@ -455,7 +483,8 @@ def main(argv: list[str] | None = None) -> int:
     made: list = []
 
     async def _run():
-        broker = Broker(args.port, sock, pidfile, args.hook_sock)
+        broker = Broker(args.port, sock, pidfile, args.hook_sock,
+                        own_groups=args.own_groups)
         made.append(broker)
         await broker.start()
         assert broker._server is not None

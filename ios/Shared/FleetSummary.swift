@@ -84,19 +84,24 @@ struct FleetSummary: Codable, Equatable {
         /// A permission ask's class (`NeedsYouAttributes.ToolClass.words`);
         /// empty for every other kind and from an older app.
         var toolClass = ""
+        /// When the wait began, epoch seconds; 0 from an older app, and no
+        /// time is drawn.
+        var since: Double = 0
 
         init(kind: String = "", sessionId: String = "", requestId: String = "",
-             name: String = "", slug: String = "", toolClass: String = "") {
+             name: String = "", slug: String = "", toolClass: String = "",
+             since: Double = 0) {
             self.kind = kind
             self.sessionId = sessionId
             self.requestId = requestId
             self.name = name
             self.slug = slug
             self.toolClass = toolClass
+            self.since = since
         }
 
         enum CodingKeys: String, CodingKey {
-            case kind, name, slug
+            case kind, name, slug, since
             case sessionId = "session_id"
             case requestId = "request_id"
             case toolClass = "tool_class"
@@ -110,6 +115,7 @@ struct FleetSummary: Codable, Equatable {
             name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
             slug = (try? c.decodeIfPresent(String.self, forKey: .slug)) ?? ""
             toolClass = (try? c.decodeIfPresent(String.self, forKey: .toolClass)) ?? ""
+            since = (try? c.decodeIfPresent(Double.self, forKey: .since)) ?? 0
         }
 
         /// The buttons the tile draws for this item.
@@ -178,6 +184,9 @@ struct FleetSummary: Codable, Equatable {
     /// The board's pipeline, Prep → Deploy; empty from an older app, and
     /// the tile then falls back to the to-do line.
     var stages: [Stage] = []
+    /// How many of the Chief's questions wait, for his tile; 0 from an older
+    /// app, and no number is drawn.
+    var chiefWaiting = 0
     /// The large tile lists this many agents; the medium one fewer.
     static let maxFleet = 6
     /// At most half a day of hourly rotation is worth carrying.
@@ -188,7 +197,7 @@ struct FleetSummary: Codable, Equatable {
     init(needsYou: Int = 0, working: Int = 0, todo: Int = 0,
          generatedAt: Double = 0, dimAfter: Double = 600, bars: [Bar] = [],
          faces: [Face] = [], top: Top? = nil, fleet: [Face] = [],
-         stages: [Stage] = []) {
+         stages: [Stage] = [], chiefWaiting: Int = 0) {
         self.needsYou = needsYou
         self.working = working
         self.todo = todo
@@ -199,6 +208,7 @@ struct FleetSummary: Codable, Equatable {
         self.top = top
         self.fleet = fleet
         self.stages = stages
+        self.chiefWaiting = chiefWaiting
     }
 
     /// Tolerant on every key: a synthesized decoder throws on a missing one
@@ -216,6 +226,7 @@ struct FleetSummary: Codable, Equatable {
         top = (try? c.decodeIfPresent(Top.self, forKey: .top)) ?? nil
         fleet = (try? c.decodeIfPresent([Face].self, forKey: .fleet)) ?? []
         stages = (try? c.decodeIfPresent([Stage].self, forKey: .stages)) ?? []
+        chiefWaiting = (try? c.decodeIfPresent(Int.self, forKey: .chiefWaiting)) ?? 0
     }
 
     /// The App Group the app and the widget share. Read from the
@@ -244,7 +255,7 @@ struct FleetSummary: Codable, Equatable {
     /// while the numbers a person actually acts on never moved. The note is
     /// written on every check-in regardless, so a changed roster rides the
     /// next reload the counts earn, or the freshness rung at the latest.
-    var figures: (Int, Int, Int, [Bar]) { (needsYou, working, todo, bars) }
+    var figures: (Int, Int, Int, [Bar], Int) { (needsYou, working, todo, bars, chiefWaiting) }
 
     /// Whether the tile's hero names the waiters. "0 need you" says nothing
     /// a person can act on, so with nobody waiting the hero counts the

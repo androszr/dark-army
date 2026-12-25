@@ -53,6 +53,9 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        // The phone's own "did not arrive" notice is the one thing the open
+        // screen does not already show.
+        if AnswerNotice.isOurs(notification.request.identifier) { return [.banner, .sound] }
         await PushRegistrar.shared.bank(notification, tapped: false)
         return []
     }
@@ -79,7 +82,11 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
         if let press = LockScreenActions.press(
             actionIdentifier: response.actionIdentifier, userInfo: info,
             text: (response as? UNTextInputNotificationResponse)?.userText ?? "") {
-            await LockScreenActions.perform(press)
+            // A write that did not land is said, never dropped, and never
+            // sent again by itself. Awaited: iOS may suspend the process
+            // the moment this returns.
+            let landed = await LockScreenActions.perform(press)
+            await AnswerNotice.after(landed: landed, press: press, userInfo: info)
             return
         }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
@@ -90,9 +97,20 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
         let receipt = info["receipt_id"] as? String
         let version = info["destination_version"] as? Int
         let route = info["route"] as? String
+        let identifier = response.notification.request.identifier
         await MainActor.run {
             // How the app was opened, before the route is taken.
             PhoneAnalytics.shared.noteEntry(.notification)
+            // The away reminder and the unanswered notice are the phone's own,
+            // known by their local identifiers.
+            if LeaseReminder.isTap(identifier: identifier) {
+                PhoneRouter.shared.openConnection()
+                return
+            }
+            if let url = AnswerNotice.target(identifier: identifier, userInfo: info) {
+                PhoneRouter.shared.open(url)
+                return
+            }
             // A report or a merge stop: a route word from a closed pair, mapped
             // to the deep link the widgets already use. Anything else falls
             // through to the receipt, then Needs you.
@@ -122,8 +140,58 @@ final class PushDelegate: NSObject, UIApplicationDelegate,
 /// reaches its Mac only through the mailbox (a strict home network, a VPN)
 /// never registered at all, which is the bug this route fixes.
 @MainActor
-final class PushRegistrar {
+final class PushRegistrar: ObservableObject {
     static let shared = PushRegistrar()
+
+    /// What iOS says about notifications, nil until first read. Published so
+    /// the page before the question and Profile's row redraw.
+    @Published private(set) var permission: UNAuthorizationStatus?
+    /// Stepped by "Not now", which lives in `UserDefaults`.
+    @Published private(set) var declinedSignal = 0
+    var defaults = UserDefaults.standard
+    /// Seams for the tests: the notification centre and the token request.
+    var readStatus: () async -> UNAuthorizationStatus = {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+    var authorize: () async -> Bool = {
+        (try? await UNUserNotificationCenter.current()
+            .requestAuthorization(options: [.alert, .badge, .sound])) ?? false
+    }
+    var registerRemote: () -> Void = {
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    /// iOS has not been asked yet.
+    var undecided: Bool { permission == .notDetermined }
+
+    /// Whether the page before iOS's question stands for this pairing.
+    func asksFirst(deviceId: String) -> Bool {
+        NotifyAskRule.shows(status: permission,
+                            declinedFor: defaults.string(forKey: NotifyAskRule.declinedKey),
+                            deviceId: deviceId)
+    }
+
+    /// "Not now", remembered for this pairing. Profile keeps the row that asks.
+    func notNow(deviceId: String) {
+        defaults.set(deviceId, forKey: NotifyAskRule.declinedKey)
+        declinedSignal += 1
+    }
+
+    /// The person's press: the one place iOS is asked.
+    func turnOn() {
+        // Raised before the ask: the permission alert makes the scene
+        // inactive, and the flag must already be up when that fires.
+        requestingConsent = true
+        Task { await askNow() }
+    }
+
+    func askNow() async {
+        requestingConsent = true
+        let granted = await authorize()
+        requestingConsent = false
+        permission = granted ? .authorized : .denied
+        if granted { registerRemote() }
+    }
 
     /// Re-send at least this often even with an unchanged token, so an
     /// un-registered Mac (a restore, a cleared relay store) heals itself.
@@ -160,26 +228,24 @@ final class PushRegistrar {
         #endif
     }
 
-    /// Ask for notification permission and an APNs token — **only once a
-    /// pairing record exists**. Before pairing there is nobody to buzz, and
-    /// a permission dialog over the QR scanner would be Dark Army asking for
-    /// something it cannot yet use. Called on `.active` and when pairing
-    /// lands; both idempotent — iOS answers an already-decided permission
-    /// silently, and an unchanged token is not re-sent.
+    /// Read where iOS stands and, once it has been asked, fetch an APNs
+    /// token — **only once a pairing record exists**. It never raises the
+    /// permission dialog: `turnOn` does, from the person's press. Called on
+    /// `.active` and when pairing lands; both idempotent, and an unchanged
+    /// token is not re-sent.
     func ensure(record: PairingRecord?) {
+        Task { await check(record: record) }
+    }
+
+    func check(record: PairingRecord?) async {
         self.record = record
+        // Read with no pairing too, so the page knows the answer the moment
+        // one lands.
+        let status = await readStatus()
+        if permission != status { permission = status }
         guard record != nil else { return }
-        let center = UNUserNotificationCenter.current()
-        // Raised *before* the ask: the permission alert makes the scene
-        // inactive, and the flag must already be up when that fires.
-        requestingConsent = true
-        center.requestAuthorization(options: [.alert, .badge, .sound]) {
-            granted, _ in
-            Task { @MainActor in
-                PushRegistrar.shared.requestingConsent = false
-                guard granted else { return }
-                UIApplication.shared.registerForRemoteNotifications()
-            }
+        if status == .authorized || status == .provisional || status == .ephemeral {
+            registerRemote()
         }
         sendIfDue()
     }
@@ -242,6 +308,8 @@ final class PushRegistrar {
     /// never written before the process's first unlock (after a re-lock
     /// the session survives and a bank does write, as `heldPicture` does).
     func bank(_ notification: UNNotification, tapped: Bool) {
+        // Only what the Mac sent is a buzz; the unanswered notice is ours.
+        guard !AnswerNotice.isOurs(notification.request.identifier) else { return }
         let entry = NotificationLogEntry.from(notification, tapped: tapped)
         if let index = banked.firstIndex(where: { $0.id == entry.id }) {
             banked[index].tapped = banked[index].tapped || entry.tapped

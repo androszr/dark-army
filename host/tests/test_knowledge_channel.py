@@ -85,7 +85,7 @@ def _real_enrolment(monkeypatch, *roots):
 # --- the tool surface ---------------------------------------------------------
 
 
-def test_claude_lists_exactly_twenty_eight_tools_in_order():
+def test_claude_lists_exactly_these_tools_in_order():
     """Exhaustive on purpose: every name here is something an agent can do to
     Dark Army, and a twenty-sixth arriving unnoticed is what this assertion
     prevents."""
@@ -110,6 +110,8 @@ def test_claude_lists_exactly_twenty_eight_tools_in_order():
         "dark_army_done_card",
         # Every other press on a Chief Agent hand-off.
         "dark_army_handoff_action",
+        # A Lead Agents tab's fast track (`daemon_fast_track.py`).
+        "dark_army_fast_track",
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
         # The Chief Agent's change of waits (`daemon_chief_waits.py`).

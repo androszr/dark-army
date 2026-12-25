@@ -171,6 +171,27 @@ def test_the_pressing_process_is_left_off_the_list_but_its_tree_is_not():
     assert {101, 102, 103, 104} <= set(pids)
 
 
+def test_a_terminal_carrier_and_its_agent_are_both_victims_child_first():
+    """A carrier's parent is launchd, so it is named by its own argv; the
+    agent below it by the tree."""
+    procs = _fleet() + [
+        P(400, 1, BUNDLE + "/Contents/MacOS/python", "-m",
+          "dark_army_daemon.terminal_carrier", "--sock",
+          STATE + "/carrier-0123456789ab.sock"),
+        P(401, 400, "/Users/someone/.local/bin/claude"),
+    ]
+    plan = ks.plan(procs, bundle_root=BUNDLE, state_dir=STATE, own_pid=0)
+    order = [p.pid for p in plan.victims]
+    assert order.index(401) < order.index(400)
+    # In a checkout there is no bundle root: the module rule names it.
+    plan = ks.plan(procs, bundle_root="", state_dir=STATE, own_pid=0)
+    assert {400, 401} <= {p.pid for p in plan.victims}
+
+
+def test_one_carrier_per_terminal_leaves_room():
+    assert ks.MAX_VICTIMS == 240
+
+
 def test_an_over_wide_sweep_signals_nothing_at_all():
     """The one failure this button must never have. A rule gone wrong is a
     refusal with the evidence, not a thousand signals."""

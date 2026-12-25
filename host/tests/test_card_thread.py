@@ -531,3 +531,17 @@ def test_an_older_shaped_insert_without_delivery_still_lands(tmp_path):
         assert store.messages(card["id"])[0]["delivery"] == ""
     finally:
         store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_lead", [True, False], ids=["lead", "other"])
+async def test_answer_with_no_card_tells_a_lead_which_action(
+        daemon, monkeypatch, is_lead):
+    d, _store = daemon
+    monkeypatch.setattr(
+        d, "_lead_of",
+        lambda sid: ("main", "", "Bravo") if is_lead else None)
+    got, detail = await d.answer_card_by_session("nobody", "yes")
+    assert got is None
+    assert "no card on Dark Army's board names this session" in detail
+    assert ("dark_army_handoff_action" in detail) is is_lead

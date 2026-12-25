@@ -2,21 +2,62 @@
 """Does a Claude helper do as well when the packet does not tell it to read its brief?
 
     python3 host/tests/fixtures/brief_packet/packet_trial.py rehearse --out DIR
-    python3 host/tests/fixtures/brief_packet/packet_trial.py run --out DIR [--round 2] [--resume]
+    python3 host/tests/fixtures/brief_packet/packet_trial.py run --out DIR [--round N] [--resume]
+    python3 host/tests/fixtures/brief_packet/packet_trial.py rescore --round N
     python3 host/tests/fixtures/brief_packet/packet_trial.py decide [--check]
 
 Five saved cases of the brief evaluation (2 to 6), each on its brief's own
 model and effort, in two arms that differ by one thing: the packet line in
 `lines.json` with the order to read the brief (`old`) or without it (`new`).
 The rule that decides was fixed in the plan before the first run. `rehearse`
-launches no model. Stdlib only; the copy, the argv, the post-state and the
-scorer are `tools/ship_brief_eval.py`'s, imported unedited.
+launches no model, and neither does `rescore`, which scores the saved answers
+again. Stdlib only; the copy, the argv, the post-state and the scorer are
+`tools/ship_brief_eval.py`'s, imported unedited.
+
+Round 3 repeats the trial after the scorer learned to read a bold verdict: the
+wording is round 1's, two reps, and a stricter rule (any case with fewer right
+answers without the order drops it). Its limits, written before its first run:
+
+It can show
+
+- whether any of the five cases scores worse without the order in this sample,
+  two runs against two;
+- whether helpers reread less often without the order;
+- what each run cost and read.
+
+It cannot show
+
+- That the two are equal. With two runs per case, a helper that is right only
+  4 times in 5 without the order still passes its case 64% of the time.
+- That a failure is real. If both versions name case 4's bug in 1 run out of 4,
+  chance alone makes the new one score lower about 27% of the time. The rule
+  leans towards keeping the orders.
+- How today's briefs behave. Two of the five have changed since the pinned
+  commit.
+- That a coordinator leaves the order out. The trial changes the packet, not
+  the coordinator.
+- An exact saving. Two runs cannot balance out what the cache does to cost.
+- The builder's whole-suite step. Case 2 is judged on its covering test file,
+  the lint and the changed paths.
+- Real helper conditions. Each run loads the brief as a main session, in a copy
+  with no code index.
+
+Why it is still fair to start. It is the same size, cases, commit and wording
+as each earlier round, and stricter in its rule. A pass means what the card
+asks: no case scored worse. A fail costs nothing but the saving.
 
 The outcome (24 Dec 2026, `results/`): DROP in both rounds, so the orders stay.
 Without the order, runs that reread their brief fell from 19 of 20 to none, but
 a case that was mostly right with it stopped being so in each round. The three
 runs that decided it are recorded with no verdict (`null`): the scorer could not
 read one, so the trial does not show the helpers judged worse.
+
+Round 3 (25 Dec 2026, $11.63): DROP, so the orders still stay. Every verdict was
+read and nothing was rescored. Right answers were 10 of 10 with the order and 9
+of 10 without; runs that reread fell from 7 of 10 to none. The one wrong answer
+is case 4's second run without the order. Its finding describes the planted
+fault and names the file, but not the function the saved matcher asks for, so it
+counts as wrong. Matchers were fixed before the run and were not changed.
 """
 from __future__ import annotations
 
@@ -48,7 +89,9 @@ _spec.loader.exec_module(sbe)
 CASES = (2, 3, 4, 5, 6)
 ARMS = ("old", "new")
 CEILING = 20.0
-MAX_ROUND = 2
+MAX_ROUND = 3
+#: The round that repeats the trial, under the stricter rule.
+REPEAT = 3
 REPS = 3
 #: This card's own files: no copy may hold them.
 CARD_FILES = ("host/tests/fixtures/brief_packet", "host/tests/test_brief_packet.py",
@@ -98,6 +141,49 @@ def cases_digest(fixtures: Path, lines: dict) -> str:
 def new_digest(lines: dict, rnd: int) -> str:
     text = json.dumps([lines["cases"][str(n)]["new"][str(rnd)] for n in CASES])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+# --- one saved answer ---------------------------------------------------------
+
+VERDICT_WORDS = {"bc-verifier": "PASS-WITH-MANUAL|PASS|FAIL", "bc-bug-auditor": "SHIP|ITERATE",
+                 "bc-integration-reviewer": "BLOCK|WARN|CLEAN", "bc-security-reviewer": "BLOCK|WARN|CLEAN"}
+GRADE_WORDS = {"block": "BLOCK", "fail": "FAIL", "func": "FUNC"}
+
+
+def unread_parts(answer: str, role: str, faults: list[dict], caught: list[str], verdict: str | None) -> list[str]:
+    """What the answer seems to say that the scorer did not read. Anything else
+    that is missing simply counts as wrong."""
+    found = []
+    words = VERDICT_WORDS.get(role)
+    if words and verdict is None and re.search(rf"(?i:verdict)[\s\S]{{0,80}}?\b(?:{words})\b", sbe.plain(answer)):
+        found.append("verdict")
+    for fault in faults:
+        if fault["id"] in caught:
+            continue
+        for cells in sbe.table_rows(answer):
+            bare = [sbe.plain(c).strip() for c in cells]
+            if (all(re.search(m, " | ".join(cells), re.I) for m in fault["matchers"])
+                    and any(c.upper() == GRADE_WORDS.get(fault["row"]) for c in bare)
+                    and not any(c.lower().startswith("no") for c in bare)):
+                found.append("row")
+                return found
+    return found
+
+
+def grade(answer: str, labels: dict, case: int) -> dict:
+    """What a saved answer of cases 3 to 6 scores."""
+    role = sbe.SCENARIO_ROLE[case]
+    made = {"scenario": case, "launch": "ok", "verdict_raw": sbe.extract_verdict(answer, role)}
+    scored = sbe.score_record(made, labels, answer)
+    return {"verdict": scored["verdict"], "caught": scored["caught"], "right": scored["correct"],
+            "unread": unread_parts(answer, role, labels.get("seeded_faults", []), scored["caught"],
+                                   scored["verdict"])}
+
+
+def rescorable(record: dict) -> bool:
+    """Case 2 is judged by its files; a run that failed or was flagged stays."""
+    return bool(record["case"] != 2 and record.get("answer") and record["launch"] == "ok"
+                and not record.get("flags") and not record.get("infra_failure"))
 
 
 # --- the copy -----------------------------------------------------------------
@@ -434,7 +520,8 @@ def judge(tdir: Path, fixtures: Path, out: Path) -> dict:
     trial = {"id": tdir.name, "tier": model, "scenario": case, "arm": info["arm"], "rep": info["rep"],
              "order": info["order"]}
     made = sbe.make_record(trial, info["commit"], parsed, final, post, info["brief_sha256"], "", outcome, role)
-    scored = sbe.score_record(made, labels, final)
+    answer = sbe.redact(final)
+    scored = sbe.score_record(made, labels, answer)
     cost = made["total_cost_usd"]
     commands = parsed["commands"]
     count = reread_count(stream, role)
@@ -451,6 +538,9 @@ def judge(tdir: Path, fixtures: Path, out: Path) -> dict:
         "reported_cost_usd": cost, "counted_usd": cost if cost is not None else reserve(model),
         "verdict": scored["verdict"], "right": scored["correct"], "flags": scored["flags"],
         "launch": outcome, "infra_failure": post.get("infra_failure"),
+        "answer": answer, "caught": scored["caught"],
+        "unread": unread_parts(answer, role, labels.get("seeded_faults", []), scored["caught"], scored["verdict"])
+        if outcome == "ok" else [],
     }
 
 
@@ -491,11 +581,23 @@ def read_round(results: Path, rnd: int) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _redacted(value):
+    """Every string redacted before it is JSON: redacting the written line can
+    swallow the backslash before a quote and break the file."""
+    if isinstance(value, str):
+        return sbe.redact(value)
+    if isinstance(value, dict):
+        return {k: _redacted(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redacted(v) for v in value]
+    return value
+
+
 def write_round(results: Path, rnd: int, records: list[dict]) -> None:
     results.mkdir(parents=True, exist_ok=True)
     path = results / f"round-{rnd}.jsonl"
     tmp = path.with_suffix(".tmp")
-    tmp.write_text("".join(sbe.redact(json.dumps(r)) + "\n" for r in records), encoding="utf-8")
+    tmp.write_text("".join(json.dumps(_redacted(r)) + "\n" for r in records), encoding="utf-8")
     tmp.replace(path)
 
 
@@ -514,6 +616,21 @@ def cmd_run(args) -> int:
     if why:
         print(f"refused: --out {why}", file=sys.stderr)
         return 2
+    if rnd == REPEAT:
+        earlier = [read_round(results, n) for n in (1, 2)]
+        if not all(recs and decide_round(recs)["verdict"] == "DROP" for recs in earlier):
+            print("refused: round 3 follows two stored rounds that both DROP", file=sys.stderr)
+            return 2
+        first = earlier[0][0]
+        if ((args.commit or lines["commit"]) != first["commit"]
+                or cases_digest(fixtures, lines) != first["cases_digest"]
+                or not all(str(REPEAT) in lines["cases"][str(n)]["new"] for n in CASES)
+                or new_digest(lines, REPEAT) != first["new_digest"]):
+            print("refused: round 3 repeats round 1's commit, cases and new lines", file=sys.stderr)
+            return 2
+        if args.reps != 2:
+            print("refused: round 3 runs with --reps 2", file=sys.stderr)
+            return 2
     if rnd == 2:
         first = read_round(results, 1)
         if not first or decide_round(first)["verdict"] != "DROP":
@@ -547,6 +664,8 @@ def cmd_run(args) -> int:
     state = {"stopped": None, "inflight": 0.0,
              "spent": sum(r["counted_usd"] for r in records),
              "suite": any(r["case"] == 2 and r["suite_runs"] for r in records)}
+    if rnd == REPEAT and state["suite"]:
+        state["stopped"] = "whole-suite"
 
     def have(case, arm, rep):
         return any(r for r in records
@@ -561,6 +680,8 @@ def cmd_run(args) -> int:
                 records[records.index(replacing)] = record
             if record["case"] == 2 and record["suite_runs"]:
                 state["suite"] = True
+                if rnd == REPEAT:
+                    state["stopped"] = state["stopped"] or "whole-suite"
             if record["launch"] == "mcp-tools":
                 state["stopped"] = state["stopped"] or "mcp-tools"
             if sbe.is_limit_error(record["launch"]):
@@ -662,7 +783,8 @@ def cmd_rehearse(args) -> int:
             model, effort = arms["old"]["model"], arms["old"]["effort"]
             print(f"case {n} ({arms['old']['role']}, {model}, {effort}): "
                   + ("UNEXPECTED DIFFERENCE" if diff else "packet differs only by the read order"
-                     + ("" if args.round == 1 else " and the repaired wording"))
+                     + ("" if lines["cases"][str(n)]["new"][str(args.round)] == lines["cases"][str(n)]["new"]["1"]
+                        else " and the repaired wording"))
                   + f"; brief digests {'equal' if same_brief else 'DIFFER'}; "
                   f"old {len(arms['old']['packet'].encode())} bytes, new {len(arms['new']['packet'].encode())}")
             print("".join(difflib.unified_diff(arms["old"]["normalised"].splitlines(True),
@@ -677,7 +799,9 @@ def cmd_rehearse(args) -> int:
 # --- the decision -------------------------------------------------------------
 
 def decide_round(records: list[dict]) -> dict:
-    """The rule fixed before the first run, over one round's records."""
+    """The rule fixed before the first run, over one round's records. Round 3
+    also drops on any case with fewer right answers without the order, and is
+    incomplete on an unread answer or a dropped case 2."""
     reasons: list[str] = []
     if len({r["commit"] for r in records}) > 1:
         reasons.append("two commits in one round")
@@ -718,6 +842,17 @@ def decide_round(records: list[dict]) -> dict:
         flagged=[f"case {r['case']} {r['arm']} r{r['rep']}: {', '.join(r['flags'])}"
                  for a in ARMS for r in used[a] if r["flags"]],
     )
+    if found["round"] == REPEAT:
+        lost = [n for n in cases if per_case[str(n)]["new"] < per_case[str(n)]["old"]]
+        found["lost"] = lost
+        if lost:
+            found["verdict"] = "DROP"
+        reasons.extend(f"case {r['case']} {r['arm']} r{r['rep']}: unread {', '.join(r['unread'])}"
+                       for r in records if r.get("unread"))
+        if 2 in dropped:
+            reasons.append("case 2 was dropped: a run started a whole suite")
+        if reasons:
+            found["verdict"] = "INCOMPLETE"
     return found
 
 
@@ -734,6 +869,8 @@ def report(found: dict) -> None:
         print(f"  case {n}: old {pair['old']}/{found['R']}, new {pair['new']}/{found['R']}")
     rr = found["rereads"]
     print(f"  runs that reread: old {rr['old']} of {rr['runs']}, new {rr['new']} of {rr['runs']}")
+    if "lost" in found:
+        print(f"  cases lower without the order: {found['lost'] or 'none'}")
     if rr["note"]:
         print(" ", rr["note"])
     for arm in ARMS:
@@ -767,6 +904,14 @@ def cmd_decide(args) -> int:
                 wrong.append(f"round {n}: the case files or old lines no longer match the records")
             if any(r["new_digest"] != new_digest(lines, n) for r in recs):
                 wrong.append(f"round {n}: the new lines no longer match the records")
+        for n, recs in rounds:
+            for r in recs:
+                if not rescorable(r):
+                    continue
+                now = grade(r["answer"], judge_labels(Path(args.fixtures), r["case"]), r["case"])
+                if any(r.get(key) != value for key, value in now.items()):
+                    wrong.append(f"round {n}: case {r['case']} {r['arm']} r{r.get('rep')} "
+                                 "no longer scores as recorded")
         if not stored.is_file() or json.loads(stored.read_text(encoding="utf-8")) != json.loads(
                 json.dumps(decision)):
             wrong.append("decision.json is not what the records give")
@@ -780,16 +925,38 @@ def cmd_decide(args) -> int:
     return {"KEEP": 0, "DROP": 1}.get(decision["verdict"], 2)
 
 
+def cmd_rescore(args) -> int:
+    """Score the saved answers of one round again. Launches nothing."""
+    results, fixtures = Path(args.results), Path(args.fixtures)
+    records = read_round(results, args.round)
+    changed = 0
+    for r in records:
+        if not rescorable(r):
+            continue
+        now = grade(r["answer"], judge_labels(fixtures, r["case"]), r["case"])
+        if any(r.get(key) != value for key, value in now.items()):
+            changed += 1
+            print(f"case {r['case']} {r['arm']} r{r.get('rep')}: right {r.get('right')} -> {now['right']}, "
+                  f"verdict {r.get('verdict')} -> {now['verdict']}, unread {now['unread']}")
+            r.update(now)
+    if changed:
+        write_round(results, args.round, records)
+    print(f"round {args.round}: {changed} of {len(records)} records changed")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("rehearse", "run", "decide"):
+    for name in ("rehearse", "run", "decide", "rescore"):
         p = sub.add_parser(name)
         p.add_argument("--fixtures", default=str(sbe.FIXTURES))
         p.add_argument("--lines", default=str(LINES))
         if name != "rehearse":
             p.add_argument("--results", default=str(RESULTS))
-        if name != "decide":
+        if name == "rescore":
+            p.add_argument("--round", type=int, required=True)
+        if name in ("rehearse", "run"):
             p.add_argument("--repo", default=str(REPO))
             p.add_argument("--out", required=True)
             p.add_argument("--commit")
@@ -804,7 +971,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "decide":
             p.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
-    return {"rehearse": cmd_rehearse, "run": cmd_run, "decide": cmd_decide}[args.command](args)
+    return {"rehearse": cmd_rehearse, "run": cmd_run, "decide": cmd_decide,
+            "rescore": cmd_rescore}[args.command](args)
 
 
 if __name__ == "__main__":

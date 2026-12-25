@@ -1123,7 +1123,7 @@ FLAKY_BUDGET_S=300
 # A pytest run red only on PRE-EXISTING or FLAKY ids is not counted, this many per gate per dispatch.
 FREE_RUNS=2
 FAST_LINES="${SHIP_FAST_LINES:-150}"
-# The fast lane's second door: a change that only redraws a screen.
+# The short review's second door: a change that only redraws a screen.
 LOOKS_LINES=300
 # Binary artifacts a `git diff` cannot replay with `git apply` (no full
 # index line); a dirty packaged binary must not poison the baseline patch.
@@ -1141,7 +1141,7 @@ SNAPSHOT_EXCLUDES=(
 # The path and content floors the review phases grep for. Kept here so the
 # lane and `references/implement.md` cannot drift apart: the reference names
 # this script, this script holds the patterns.
-# Who is refused the fast lane, and nothing else: wider than the integration
+# Who is refused the short review, and nothing else: wider than the integration
 # review's floor, so a short change to these still meets the bug auditor.
 FULL_LANE_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
 # The integration review: installing and packaging (hooks and the pack),

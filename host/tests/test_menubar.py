@@ -4265,6 +4265,18 @@ def test_the_chiefs_rebuild_switch_is_saved_and_fed(monkeypatch):
     assert A.preferences.DEFAULTS["chief_rebuilds"] is True
 
 
+def test_the_fast_track_switch_is_off_until_pressed_saved_and_fed(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = {}
+    monkeypatch.setattr(A, "save_preferences",
+                        lambda updates=None, **kw: saved.update(updates))
+    app = _context_app(_daemon=_StandingDaemon())
+    app.PANEL_ACTIONS["set_fast_track"](app, True)
+    assert saved == {"fast_track": True}
+    assert app._daemon.fast_track_enabled is True
+    assert A.preferences.DEFAULTS["fast_track"] is False
+
+
 def test_the_switch_turned_off_at_the_last_moment_installs_nothing(monkeypatch):
     from dark_army_menubar import app as A
     app = _standing_app()

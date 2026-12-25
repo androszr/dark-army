@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The link's three standings (the top bar's label and the Search tab read
 /// it), decided off the client's status and the last answer's age — no state
@@ -146,28 +147,24 @@ enum AwaySpan {
     }
 }
 
-/// The banner's two action words, one place.
+/// The banner's action word, one place.
 enum ConnectivityWords {
     static let retryNow = "Retry now"
-    static let pairAgain = "Pair again"
 }
 
-/// The phone's **one** connectivity banner (UI audit Q9): every link state —
-/// a quiet Mac, a held picture, a reconnection, a lost pairing — is drawn in
-/// this one shape, so a person learns it once. An icon (never the only sign:
+/// The phone's **one** connectivity banner (UI audit Q9): a held picture is
+/// drawn in this shape. An icon (never the only sign:
 /// the words carry it), the line at `meta` (13pt, scaled with Dynamic Type),
-/// a fill tinted by the state, and at most one action — `Retry now` for the
-/// link states, `Pair again` for the lost pairing. The action is handed in;
+/// a fill tinted by the state, and at most one action, `Retry now`. The action is handed in;
 /// the banner owns no client, no clock and no state.
 struct ConnectivityBanner<Line: View>: View {
     /// `held` is amber — not an alarm and not a refusal, a state a person
-    /// should know about; `alarm` is the lost pairing, which only a person
-    /// can mend.
+    /// should know about; `alarm` is a state only a person can mend.
     enum Tone { case held, alarm }
 
     let icon: String
     var tone: Tone = .held
-    /// The button's words — `Retry now` or `Pair again`. No action, no button.
+    /// The button's words. No action, no button.
     var actionTitle: String = ConnectivityWords.retryNow
     var action: (() -> Void)? = nil
     @ViewBuilder let line: () -> Line
@@ -299,47 +296,22 @@ struct HeldPictureBanner: View {
     }
 }
 
-/// The lost pairing, in the one banner: the client's own sentence and a
-/// `Pair again` that forgets the dead record so the pairing screen comes
-/// back. Alarm-toned — the one link state a retry cannot mend.
-struct UnpairedBanner: View {
-    /// The client's own words for the lost pairing, drawn verbatim.
-    let message: String
-    let onPairAgain: () -> Void
-
-    var body: some View {
-        ConnectivityBanner(icon: "link.badge.plus", tone: .alarm,
-                           actionTitle: ConnectivityWords.pairAgain,
-                           action: onPairAgain) {
-            Text(message)
-        }
-    }
-}
-
-/// The offline line, and the wait behind it.
+/// The wait behind a failed first connect, under the client's own sentence.
 ///
-/// Row one is the failure in the Mac's or the relay's own words, exactly as
-/// today. Row two says the reconnection is scheduled, which attempt it is and
-/// how long until it fires — every figure read from `LinkAttempt`, which the
-/// poll loop stamps at the one site that decides the pause. Nothing here
-/// counts, times or composes anything: a view that ran its own clock would
-/// drift from the loop the moment iOS suspended the app.
+/// It says the reconnection is scheduled, which attempt it is and how long
+/// until it fires — every figure read from `LinkAttempt`, which the poll loop
+/// stamps at the one site that decides the pause. Nothing here counts, times
+/// or composes anything: a view that ran its own clock would drift from the
+/// loop the moment iOS suspended the app.
 ///
 /// The `TimelineView` is there because it measures a real elapsed time rather
 /// than decorating anything.
 struct ReconnectBar: View {
-    /// The failure in the Mac's or the relay's own words — passed in from
-    /// `lastError` and rendered verbatim. Nothing here composes, shortens
-    /// or paraphrases it.
-    let sentence: String
     let link: LinkAttempt
     /// What the attempt in flight is doing, in the client's words, or ""
     /// between attempts. Drawn verbatim in place of the countdown while an
     /// attempt is running; composed nowhere here.
     var phase: String = ""
-    /// `Retry now`: one check-in at once rather than at the countdown's end.
-    /// Handed in; the bar still counts and times nothing of its own.
-    var onRetry: (() -> Void)? = nil
 
     private var routeText: String {
         link.route == .relay ? "through the mailbox" : "on home Wi-Fi"
@@ -351,41 +323,35 @@ struct ReconnectBar: View {
     }
 
     var body: some View {
-        ConnectivityBanner(icon: link.route == .relay
-                           ? "antenna.radiowaves.left.and.right.slash"
-                           : "wifi.exclamationmark",
-                           action: onRetry) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(sentence)
-                    .foregroundStyle(Theme.dim)
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let left = remaining(at: context.date)
-                    let waitText = left > 0 ? "retry in \(left)s" : "retrying now"
-                    HStack(spacing: 8) {
-                        if !phase.isEmpty {
-                            // An attempt is in flight: say which rung it is on
-                            // rather than a countdown that already reached zero.
-                            Text("RECONNECTING… attempt \(link.failures) · " + phase)
-                                .foregroundStyle(Theme.amber)
-                                .lineLimit(2, reservesSpace: true)
-                        } else {
-                            Text("RECONNECTING… attempt \(link.failures) · "
-                                 + waitText + " · " + routeText)
-                                .foregroundStyle(Theme.amber)
-                                .lineLimit(2, reservesSpace: true)
-                            // One cell per real second of the real wait —
-                            // determinate, so it can never be the decorative
-                            // sweep the design bans, and monospaced so it
-                            // cannot reflow.
-                            Text(cells(remaining: left))
-                                .foregroundStyle(Theme.faint)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = remaining(at: context.date)
+            let waitText = left > 0 ? "retry in \(left)s" : "retrying now"
+            VStack(spacing: 4) {
+                if !phase.isEmpty {
+                    // An attempt is in flight: say which rung it is on
+                    // rather than a countdown that already reached zero.
+                    Text("RECONNECTING… attempt \(link.failures) · " + phase)
+                        .lineLimit(2, reservesSpace: true)
+                } else {
+                    Text("RECONNECTING… attempt \(link.failures) · "
+                         + waitText + " · " + routeText)
+                        .lineLimit(2, reservesSpace: true)
+                    // One cell per real second of the real wait —
+                    // determinate, so it can never be the decorative
+                    // sweep the design bans, and monospaced so it
+                    // cannot reflow.
+                    Text(cells(remaining: left))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Look.subtle)
+                        .accessibilityHidden(true)
                 }
             }
+            .lookFont(.fine)
+            .foregroundStyle(Look.warning)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
         }
+        .padding(.horizontal, 24)
     }
 
     private func cells(remaining left: Int) -> String {
@@ -397,10 +363,46 @@ struct ReconnectBar: View {
     }
 }
 
-/// Shown while the first snapshot has not landed. A spinner during a genuine
-/// wait is information, not the decorative blink the design bans — but once
-/// an attempt has actually failed, a spinner alone reads as a frozen app, so
-/// the reconnection line replaces it.
+/// The words of the pages shown before the Mac has answered.
+enum ConnectingWords {
+    static let finding = "Finding your Mac"
+    static let usual = "This usually takes a few seconds."
+    static let failed = "Your Mac did not answer"
+    static let keeps = "This phone keeps trying."
+    static let tryAgain = "Try again"
+    /// Things to look at, never ticked: the phone cannot know them.
+    static let checks = [
+        "Your Mac is awake",
+        "Dark Army is running on it",
+        "Phone and Mac are on the same Wi-Fi, or away access is on",
+    ]
+}
+
+/// As wide as its child's own words, never wider than offered, so a child
+/// that fills its row can sit in the middle and still wraps.
+struct HugWidth: Layout {
+    private func offer(_ given: ProposedViewSize, _ child: LayoutSubview) -> ProposedViewSize {
+        let ideal = child.sizeThatFits(.unspecified).width
+        return ProposedViewSize(width: min(ideal, given.width ?? ideal), height: nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        return child.sizeThatFits(offer(proposal, child))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
+                       subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        child.place(at: bounds.origin, proposal: offer(proposal, child))
+    }
+}
+
+/// Shown while the first snapshot has not landed: what is being looked for,
+/// the step under way, three things to check and **Try again**. The typed line
+/// keeps a long wait from reading as frozen; once an attempt has actually
+/// failed, the page says so with the client's own reason and the countdown.
 struct ConnectingView: View {
     var link: LinkAttempt = LinkAttempt()
     var sentence: String = ""
@@ -408,32 +410,157 @@ struct ConnectingView: View {
     /// typed line so a first connect that walks silent addresses and then
     /// the mailbox never reads as frozen.
     var phase: String = ""
-    /// `Retry now` on the reconnection banner, once an attempt has failed.
+    /// **Try again**: one check-in now.
     var onRetry: (() -> Void)? = nil
 
+    @Environment(\.self) private var environment
+
     var body: some View {
-        VStack(spacing: 14) {
-            BrandMark(size: 40)
-            PromptLine(path: "~", command: "connecting…")
-            if link.failures > 0 {
-                ReconnectBar(sentence: sentence, link: link, phase: phase,
-                             onRetry: onRetry)
-            } else {
-                AgentChatterView(.line, wait: .connecting, seed: "connecting",
-                                 spoken: "Connecting to your Mac")
-                    .id("connecting")
-                    .padding(.horizontal, 24)
+        LookScrollPage {
+            VStack(spacing: Look.Size.edge) {
+                standing
+                checks
+                if let onRetry {
+                    LookVerbButton(verb: LookVerb(id: "try-again", title: ConnectingWords.tryAgain,
+                                                  symbol: "arrow.clockwise", role: .main,
+                                                  action: {
+                        PhoneAnalytics.shared.retryPressed()
+                        onRetry()
+                    }))
+                }
+            }
+            .padding(.vertical, Look.Size.edge)
+        }
+    }
+
+    @ViewBuilder private var standing: some View {
+        if link.failures > 0 {
+            VStack(spacing: Look.Size.gap) {
+                LookEmptyPage(symbol: "desktopcomputer", title: ConnectingWords.failed,
+                              detail: sentence.isEmpty ? ConnectingWords.keeps : sentence)
+                    .fixedSize(horizontal: false, vertical: true)
+                ReconnectBar(link: link, phase: phase)
+            }
+        } else {
+            VStack(spacing: Look.Size.gap) {
+                LookEmptyPage(symbol: "desktopcomputer", title: ConnectingWords.finding,
+                              detail: ConnectingWords.usual)
+                    .fixedSize(horizontal: false, vertical: true)
+                // Centred under the words where the line fits; the
+                // chatter's own inks are the dark look's, so light darkens
+                // them.
+                HugWidth { typedLine }
+                .colorMultiply(environment.colorScheme == .light
+                               ? Look.muted.color(in: environment) : .white)
+                .padding(.horizontal, 24)
                 if !phase.isEmpty {
                     Text(phase)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.faint)
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 24)
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+    }
+
+    private var typedLine: some View {
+        AgentChatterView(.line, wait: .connecting, seed: "connecting",
+                         spoken: "Connecting to your Mac")
+            .id("connecting")
+    }
+
+    private var checks: some View {
+        LookCard {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                ForEach(ConnectingWords.checks, id: \.self) { check in
+                    HStack(spacing: Look.Size.gap) {
+                        Image(systemName: "circle")
+                            .lookFont(.lead, .regular)
+                            .foregroundStyle(Look.muted)
+                            .accessibilityHidden(true)
+                        Text(check)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, Look.Size.edge)
+    }
+}
+
+/// The words of the lost pairing.
+enum UnpairedWords {
+    static let title = "Your Mac no longer knows this phone"
+    static let detail = "New cards you wrote are kept. Presses that were not sent are gone."
+    static let connectAgain = "Connect again"
+}
+
+/// The lost pairing: the one link state a retry cannot mend, said once on a
+/// half-height sheet over whatever is in front. **Connect again** forgets the
+/// dead record, which brings the pairing screen back.
+struct UnpairedSheet: View {
+    let connectAgain: () -> Void
+
+    var body: some View {
+        ScrollView {
+            LookEmptyPage(symbol: "link", title: UnpairedWords.title,
+                          detail: UnpairedWords.detail,
+                          verb: LookVerb(id: "connect-again", title: UnpairedWords.connectAgain,
+                                         symbol: "qrcode.viewfinder", role: .main,
+                                         action: connectAgain))
+                .padding(.vertical, Look.Size.edge * 2)
+        }
+        .lookSheet()
+    }
+}
+
+/// Puts `UnpairedSheet` over whatever is in front. A SwiftUI `.sheet` waits
+/// behind one already up, so this presents from the front-most controller.
+/// Once per lost pairing: swiped away it stays away, and the link panel and
+/// Profile keep a way back.
+@MainActor
+final class UnpairedPresenter: ObservableObject {
+    private weak var shown: UIViewController?
+    private var said = false
+
+    func update(unpaired: Bool, connectAgain: @escaping () -> Void) {
+        guard unpaired else {
+            said = false
+            hide()
+            return
+        }
+        guard !said, var front = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?.rootViewController
+        else { return }
+        while let next = front.presentedViewController, !next.isBeingDismissed { front = next }
+        let sheet = UIHostingController(rootView: UnpairedSheet { [weak self] in
+            self?.hide()
+            connectAgain()
+        })
+        sheet.overrideUserInterfaceStyle = front.traitCollection.userInterfaceStyle
+        sheet.sheetPresentationController?.detents = [.medium(), .large()]
+        sheet.sheetPresentationController?.prefersGrabberVisible = true
+        front.present(sheet, animated: true)
+        shown = sheet
+        said = true
+    }
+
+    /// Takes the sheet down; the screen under it is going (a lock).
+    func hide() {
+        shown?.presentingViewController?.dismiss(animated: false)
+        shown = nil
+    }
+
+    /// The screen that asked for it is gone: down, and due again next time.
+    func forget() {
+        hide()
+        said = false
     }
 }
 
