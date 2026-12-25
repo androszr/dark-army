@@ -286,6 +286,14 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `crew_grades_recorded` | a night's `grades.json` is ingested into the grades ledger | `runs`, `pass_efficiency`, `pass_tests`, `pass_verbosity`, `pass_procedure`, `groups`, `dropped`, `card_filed` (bool) | Does the efficiency pass rate rise over the weeks? | live |
 | `crew_card_settled` | a filed Crew card first reads merged or deleted | `state` (`merged` / `gone`), `days` | Are Crew cards merged rather than deleted? | live |
 
+### Fast track
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `fast_track_started` | a Lead Agents tab's fast track is accepted (`daemon_fast_track.py`) | `asked_by` (`person` / `hand_off`), `files` | Is the fast track used, and who asks for it? | live |
+| `fast_track_ended` | a fast track lands, goes back to Prep or is stopped | `outcome` (`landed` / `returned` / `stopped`), `reason` (`area` / `size` / `words` / `tests_weakened` / `file_kind` / `daily_cap` / `time` / `tests` / `reader` / `conflict` / `unsaved` / `waited` / `person` / `none`), `minutes`, `check_seconds`, `wait_seconds`, `product_lines`, `attempts` | Does a small change reach main in about 15 minutes, and why does one not? | live |
+| `fast_track_taken_back` | a take back lands or is refused | `outcome` (`landed` / `refused`), `hours_since` | How often is a fast change undone, and how soon? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |

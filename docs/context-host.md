@@ -145,7 +145,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   (`listChanged: true` on that copy only). The install writes the copy by
   rename, never in place (`tests/test_channel_reload.py`).
 
-  **Thirty-six tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
+  **Thirty-seven tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks

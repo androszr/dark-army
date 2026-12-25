@@ -11,6 +11,12 @@ card's folder, detached at the merge commit, before the main line moves
   trees are the input the review already tested. A `HEAD` that is not a merge
   runs all three.
 
+A fast track (`DARK_ARMY_CHECK_SCOPE=fast`, `docs/fast-track.md`) checks one
+single-parent commit against `HEAD^` instead: `ruff check .`, the host tests
+`tools/touched_tests.py` picks for it (the whole suite when the picker says
+`full`), the Mac app's whole suite when `panel/` or `ios/` changed and the
+phone's when `ios/` did. Any other value of the variable runs everything.
+
 It says which check is running in the words `merges.CheckProgress` reads.
 The phone's suite also takes its simulator's own lock, once it has its turn
 (`docs/machine-load.md`, *One simulator at a time*).
@@ -32,6 +38,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -110,6 +117,53 @@ def gates(root: Path) -> list:
     if differs(root, "ios"):
         keys.append("phone_tests")
     return keys
+
+
+def changed_from_parent(root: Path, *paths: str) -> bool:
+    """Whether this commit changes these folders against `HEAD^`. True on any
+    doubt."""
+    try:
+        return subprocess.run(
+            ["git", "-C", str(root), "diff", "--quiet", "HEAD^", "HEAD", "--",
+             *paths], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=120).returncode != 0
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def fast_gates(root: Path) -> list:
+    keys = ["ruff", "host_tests"]
+    if changed_from_parent(root, "panel", "ios"):
+        keys.append("panel_tests")
+    if changed_from_parent(root, "ios"):
+        keys.append("phone_tests")
+    return keys
+
+
+def touched_args(root: Path) -> list:
+    """The pytest arguments for this commit: what the picker names against
+    `HEAD^`, the whole suite on eight workers when it cannot."""
+    whole = ["-q", "-n", "8", "-p", "no:cacheprovider"]
+    scratch = tempfile.mkdtemp(prefix="dark-army-fast-check-")
+    try:
+        parent = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--verify", "HEAD^"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=120).stdout
+        # Imported here: an ordinary landing does not depend on the picker.
+        import touched_tests
+
+        Path(scratch, "pre-ship-head.txt").write_bytes(parent)
+        first, why, command = touched_tests.pick(root, Path(scratch))
+        print("\n".join(["merge check: " + first] + why))
+        words = shlex.split(command)
+        if first.startswith("TOUCHED: full") or len(words) < 2:
+            return whole
+        return words[1:]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return whole
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def venv_of(root: Path, main_root: str) -> "Path | None":
@@ -238,15 +292,23 @@ def iphone(env: dict, root: "Path | None" = None) -> str:
 
 
 def check(key: str, root: Path, main_root: str, env: dict,
-          runner, left: "tuple[float, float]") -> "tuple[int, bool, float, float]":
+          runner, left: "tuple[float, float]",
+          fast: bool = False) -> "tuple[int, bool, float, float]":
+    if key == "ruff":
+        venv = venv_of(root, main_root)
+        if venv is None or not (venv / "bin/ruff").is_file():
+            print("merge check: no ruff in the host's venv")
+            return EXIT_RED, False, 0.0, 0.0
+        return runner([str(venv / "bin/ruff"), "check", "."], root, env)
     if key == "host_tests":
         venv = venv_of(root, main_root)
         if venv is None:
             print("merge check: no host/.venv here or in the main checkout")
             return EXIT_RED, False, 0.0, 0.0
-        return runner(queued(root, "", [
-            str(venv / "bin/pytest"), "-q", "-n", "8", "-p",
-            "no:cacheprovider"], left), root / "host", env)
+        args = touched_args(root) if fast \
+            else ["-q", "-n", "8", "-p", "no:cacheprovider"]
+        return runner(queued(root, "", [str(venv / "bin/pytest"), *args],
+                             left), root / "host", env)
     if key == "panel_tests":
         return runner(queued(root, "", [
             "sh", "-c", "swift build --build-tests && swift test --skip-build"
@@ -274,7 +336,9 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     root = Path(root or env.get("DARK_ARMY_WORKTREE") or os.getcwd())
     main_root = env.get("DARK_ARMY_ROOT", "")
     child = environment(env)
-    keys = gates(root)
+    fast = env.get("DARK_ARMY_CHECK_SCOPE") == "fast"
+    child.pop("DARK_ARMY_CHECK_SCOPE", None)
+    keys = fast_gates(root) if fast else gates(root)
     print("merge check: %d gate(s) to check" % len(keys))
     red = untested = False
     wait_limit = wait_budget(env)
@@ -283,7 +347,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
         print("merge check: %s" % key, flush=True)
         code, queue_ended, waiting, testing = check(
             key, root, main_root, child, runner,
-            (wait_limit - waited, TEST_SECONDS - tested))
+            (wait_limit - waited, TEST_SECONDS - tested), fast)
         waited += waiting
         tested += testing
         if code == 0:

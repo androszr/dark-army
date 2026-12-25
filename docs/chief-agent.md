@@ -518,6 +518,11 @@ Agents tab), the same `dispatch_card` and guards, with no coordination
 recorded. `dark_army_request_start` is left for a person who wants to press
 Start themselves.
 
+**The exception is a fast track**, which Dark Army itself lands: a small change
+a Lead Agents tab starts with `dark_army_fast_track`, on the person's typed
+request or a handed card with their words quoted, made in the card's folder and
+never committed on main by the Lead (`docs/fast-track.md`).
+
 **The Lead Agents tab coordinates the card it was handed** (21 Dec 2026,
 the person's word). A card a Lead Agents tab presses something on while it
 carries Bob's hand-off — any `dark_army_handoff_action` card action but

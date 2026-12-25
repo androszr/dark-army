@@ -649,6 +649,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "auto_compact",
     "limit_resume",
     "chief_rebuilds",
+    "fast_track",
     "board_dispatch",
     "board_autostart",
     "board_epics",
