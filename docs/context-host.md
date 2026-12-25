@@ -740,11 +740,13 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     every failure ends in silence and a log line. `title` is "<nickname>
     needs you", `subtitle` is `project · branch`, `body` is the card's
     question and **never empty**; `threadIdentifier` is the session. Taps
-    route through `_on_notification_action` to `reveal` / `dismiss` / `mute`,
-    plus `open` — **a click on the banner's body** opens Dark Army's panel on that
-    agent (`_open_panel_on` → `PanelProcess.show(..., focus=sid)` →
-    `FocusRouter`; `show` rather than `toggle`); the button is **Open in
-    Editor**. `Notification Settings…` deep-links to this app's row in
+    route through `_on_notification_action` to `answer` / `allow` / `deny` /
+    `undo` / `mute`, plus `open` — the **Open** button and **a click on the
+    banner's body** open Dark Army's panel on that agent (`_open_panel_on` →
+    `PanelProcess.show(..., focus=sid)` → `FocusRouter`; `show` rather than
+    `toggle`). Answering from a notification, the five-second hold and the lost
+    answer are `banner_answers.py` and `docs/session-state-contract.md`, *What
+    a notification offers*. `Notification Settings…` deep-links to this app's row in
     System Settings.
   - **`build_check.py`**, **`logsetup.py`**, **`dev_build.py`** — the build's
     decisions, the day-long log and the rebuild: `docs/menubar-app-contract.md`.

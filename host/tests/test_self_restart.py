@@ -403,11 +403,12 @@ def test_an_id_less_banner_tap_reaches_nothing():
     from dark_army_menubar import notifier as notifier_mod
     calls = []
     n = object.__new__(notifier_mod.Notifier)
-    n._on_action = lambda action, sid: calls.append((action, sid))
-    notifier_mod.Notifier._handle_response(n, notifier_mod.ACTION_OPEN, "")
+    n._on_action = lambda action, info, text: calls.append((action, info, text))
+    notifier_mod.Notifier._handle_response(n, notifier_mod.ACTION_OPEN, {})
     assert calls == []
-    notifier_mod.Notifier._handle_response(n, notifier_mod.ACTION_OPEN, "s1")
-    assert calls == [(notifier_mod.ACTION_OPEN, "s1")]
+    notifier_mod.Notifier._handle_response(
+        n, notifier_mod.ACTION_OPEN, {"session_id": "s1"})
+    assert calls == [(notifier_mod.ACTION_OPEN, {"session_id": "s1"}, "")]
 
 
 def test_post_notice_is_silent_without_a_centre():
