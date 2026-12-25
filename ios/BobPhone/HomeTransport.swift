@@ -28,11 +28,26 @@ final class HomeChannel {
     /// whole POST being the post leg at home. `RelayChannel.onTiming`'s
     /// twin; a transport error or a plain door refusal reports nothing.
     var onTiming: ((LinkTimingSample) -> Void)?
+    let world: LinkWorld
+    /// The stored number: `CounterReserve` keeps it ahead of `sendCtr`, and
+    /// `onCounters` is told it, before the frame that needs it is sealed.
+    private(set) var sendCeiling: Int
 
-    init(key: Data, sendCtr: Int, recvCtr: Int) {
+    init(key: Data, sendCtr: Int, recvCtr: Int, world: LinkWorld? = nil) {
         self.key = key
         self.sendCtr = sendCtr
+        self.sendCeiling = sendCtr
         self.recvCtr = recvCtr
+        self.world = world ?? .live
+    }
+
+    private func nextCounter() -> Int {
+        sendCtr += 1
+        if let ceiling = CounterReserve.ceiling(for: sendCtr, stored: sendCeiling) {
+            sendCeiling = ceiling
+            onCounters?(sendCeiling, recvCtr)
+        }
+        return sendCtr
     }
 
     /// This phone's home channel id — derived from the key, not a credential.
@@ -54,11 +69,10 @@ final class HomeChannel {
         guard case .ok(let url) = PhoneActions.homeURL(host: host, port: port) else {
             return RelayChannel.Answer(failure: "Bad address.")
         }
-        sendCtr += 1
-        onCounters?(sendCtr, recvCtr)
+        let ctr = nextCounter()
         let frameId = UUID().uuidString
         guard let wire = RelayTransport.seal(
-            key: key, direction: .phoneToMac, ctr: sendCtr, kind: kind,
+            key: key, direction: .phoneToMac, ctr: ctr, kind: kind,
             body: body, frameId: frameId, ns: .home) else {
             return RelayChannel.Answer(failure: "Could not seal the request.")
         }
@@ -68,17 +82,17 @@ final class HomeChannel {
         post.setValue("text/plain", forHTTPHeaderField: "Content-Type")
         post.httpBody = Data(wire.utf8)
         post.timeoutInterval = timeout
-        let t0 = Date()
+        let t0 = world.now()
         let answer: (Data, URLResponse)
         do {
-            answer = try await URLSession.shared.data(for: post)
-        } catch is CancellationError {
-            return RelayChannel.Answer(failure: RelayChannel.Trouble.cutShort)
+            answer = try await world.home(post)
         } catch {
-            return nil
+            // Cancelled (either shape) is leaving, not a silent address.
+            return RelayChannel.Trouble.words(for: error) == RelayChannel.Trouble.cutShort
+                ? RelayChannel.Answer(failure: RelayChannel.Trouble.cutShort) : nil
         }
         var legs = LinkLegs(sentAt: t0)
-        legs.postSeconds = Date().timeIntervalSince(t0)
+        legs.postSeconds = world.now().timeIntervalSince(t0)
         let code = (answer.1 as? HTTPURLResponse)?.statusCode ?? 0
         return await handle(code: code, data: answer.0, frameId: frameId,
                             kind: kind, legs: legs,
@@ -105,6 +119,9 @@ final class HomeChannel {
         guard code == 200 else {
             var out = RelayChannel.Answer(status: code)
             out.refusedAtTheDoor = true
+            // 403 and 421 are the door's own words; any other plain status
+            // could be anybody's.
+            out.unverified = code != 403 && code != 421
             if let obj = try? JSONSerialization.jsonObject(with: data)
                 as? [String: Any] {
                 out.detail = (obj["detail"] as? String)
@@ -113,20 +130,26 @@ final class HomeChannel {
             return out
         }
         guard let text = String(data: data, encoding: .utf8) else {
-            return RelayChannel.Answer(failure: "An envelope failed verification.")
+            var out = RelayChannel.Answer(failure: "An envelope failed verification.")
+            out.unverified = true
+            return out
         }
         let (frame, refusal) = RelayTransport.open(
             key: key, direction: .macToPhone,
             wire: text.trimmingCharacters(in: .whitespacesAndNewlines),
             lastCtr: recvCtr, ns: .home)
         guard let frame else {
-            return RelayChannel.Answer(
+            var out = RelayChannel.Answer(
                 failure: refusal == "seal"
                     ? "An envelope failed verification."
                     : "The Mac's answer could not be read (\(refusal)).")
+            // A frame that opened and is stale proved the Mac; one that
+            // never opened proved nothing.
+            out.unverified = refusal == "seal" || refusal == "oversize"
+            return out
         }
         recvCtr = frame["ctr"] as? Int ?? recvCtr
-        onCounters?(sendCtr, recvCtr)
+        onCounters?(sendCeiling, recvCtr)
         let payload = frame["body"] as? [String: Any] ?? [:]
         let kindName = frame["kind"] as? String ?? ""
         if kindName == "err" {
@@ -136,7 +159,7 @@ final class HomeChannel {
                 // whether or not this request retries (an upload does not),
                 // so the *next* request already carries a good counter.
                 sendCtr = max(sendCtr, expected - 1)
-                onCounters?(sendCtr, recvCtr)
+                onCounters?(sendCeiling, recvCtr)
                 if let retry { return await retry() }
             }
             var refused = RelayChannel.Answer(
@@ -169,6 +192,11 @@ final class HomeChannel {
         if let pass = payload["relay_pass"] as? String, RelayPass.isPassHex(pass) {
             out.relayPass = pass
         }
+        // The live line's address, sealed beside the pass. Only a reply that
+        // opened and named this request gets here.
+        if let address = payload["relay_ws_url"] as? String, RelaySocket.accepts(address) {
+            out.socketAddress = address
+        }
         out.legs = completed(legs)
         report(kind: kind, answer: out)
         return out
@@ -177,7 +205,7 @@ final class HomeChannel {
     private func completed(_ legs: LinkLegs) -> LinkLegs {
         var done = legs
         if let sentAt = legs.sentAt {
-            done.totalSeconds = Date().timeIntervalSince(sentAt)
+            done.totalSeconds = world.now().timeIntervalSince(sentAt)
         }
         return done
     }
@@ -207,11 +235,10 @@ final class HomeChannel {
         guard case .ok(let cleaned) = HostAddress.check(host: host, typedPort: port) else {
             return nil
         }
-        sendCtr += 1
-        onCounters?(sendCtr, recvCtr)
+        let ctr = nextCounter()
         let frameId = UUID().uuidString
         guard let wire = RelayTransport.seal(
-            key: key, direction: .phoneToMac, ctr: sendCtr, kind: "terminal_stream",
+            key: key, direction: .phoneToMac, ctr: ctr, kind: "terminal_stream",
             body: ["session": session], frameId: frameId, ns: .home) else {
             return nil
         }
@@ -228,7 +255,7 @@ final class HomeChannel {
     /// the answer was sealed to this key.
     func fastForward(to expected: Int) {
         sendCtr = max(sendCtr, expected - 1)
-        onCounters?(sendCtr, recvCtr)
+        onCounters?(sendCeiling, recvCtr)
     }
 
     /// One staged attachment, sealed: a header frame (kind `upload`, body
@@ -241,11 +268,10 @@ final class HomeChannel {
         guard case .ok(let url) = PhoneActions.uploadURL(host: host, port: port) else {
             return RelayChannel.Answer(failure: "Bad address.")
         }
-        sendCtr += 1
-        onCounters?(sendCtr, recvCtr)
+        let ctr = nextCounter()
         let frameId = UUID().uuidString
         guard let wire = RelayTransport.seal(
-            key: key, direction: .phoneToMac, ctr: sendCtr, kind: "upload",
+            key: key, direction: .phoneToMac, ctr: ctr, kind: "upload",
             body: ["staging": stagingId, "name": name], frameId: frameId,
             ns: .home) else {
             return RelayChannel.Answer(failure: "Could not seal the request.")
@@ -265,17 +291,16 @@ final class HomeChannel {
         post.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         post.httpBody = blob
         post.timeoutInterval = timeout
-        let t0 = Date()
+        let t0 = world.now()
         let answer: (Data, URLResponse)
         do {
-            answer = try await URLSession.shared.data(for: post)
-        } catch is CancellationError {
-            return RelayChannel.Answer(failure: RelayChannel.Trouble.cutShort)
+            answer = try await world.home(post)
         } catch {
-            return nil
+            return RelayChannel.Trouble.words(for: error) == RelayChannel.Trouble.cutShort
+                ? RelayChannel.Answer(failure: RelayChannel.Trouble.cutShort) : nil
         }
         var legs = LinkLegs(sentAt: t0)
-        legs.postSeconds = Date().timeIntervalSince(t0)
+        legs.postSeconds = world.now().timeIntervalSince(t0)
         let code = (answer.1 as? HTTPURLResponse)?.statusCode ?? 0
         // No fast-forward retry for a blob: the caller re-presses.
         return await handle(code: code, data: answer.0, frameId: frameId,
