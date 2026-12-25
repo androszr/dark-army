@@ -41,8 +41,6 @@ PRINTER = ('xcodebuild() { printf \'%s\\0\' "' + MARK + '" "$PWD" "$@"; }\n')
 JOINS = re.compile(r"(?:&&|;|\n)+")
 #: Expansions that can run code of their own (zsh flags, array subscripts).
 RUNS_CODE = re.compile(r"\$\{[^}]*[(\[@]|\$\[")
-ACTIONS = ("analyze", "archive", "build", "build-for-testing", "clean", "install",
-           "installsrc", "test", "test-without-building")
 BUILDS = ("build", "build-for-testing")
 #: Left out of the question: a missing phone takes a minute to answer, and the
 #: result paths must not be made before the real run.
