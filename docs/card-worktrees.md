@@ -281,7 +281,7 @@ where no link could be made, the argv rewrite below.
   string) to the main checkout's folder, logs the command as given (so
   `gate.sh reuse` still matches the canonical text) plus a `venv:` line, and
   the fingerprint reads the borrowed folder. `gate.sh venv` prints the folder
-  and says when it is borrowed; exit 2 means neither exists. The venv has no
+  alone on stdout and says on stderr when it is borrowed; exit 2 means neither exists. The venv has no
   editable install, so the tests import the card's own `host/` code.
 - **Why not a copy.** A copied venv runs main's interpreter and `pip`
   writes into main's environment. A link is safe only because the tracked
@@ -291,7 +291,7 @@ where no link could be made, the argv rewrite below.
   card branch cut before that line has the old rule, and the snapshot refuses
   to link there.
 - **Never `pip install` through it.** A change to `host/requirements*.txt`
-  cannot be tested on the borrowed venv; `gate.sh venv` warns when the files
+  cannot be tested on the borrowed venv; `gate.sh venv` warns on stderr when the files
   differ, and the run reports the gap.
 - **The code graph.** `gate.sh gitnexus <command> …` runs main's
   `.gitnexus/run.cjs` with `--repo <main checkout>` (the registry has no entry
