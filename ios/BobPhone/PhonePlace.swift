@@ -90,11 +90,22 @@ struct PhonePlace: Codable, Equatable {
         var editing: Bool
         var messageOpen: Bool
         var messageText: String
+        /// The *What should change?* box: the column it is headed for (`""`
+        /// while closed), the words typed and the stored words they were
+        /// typed over.
+        var changeColumn: String
+        var changeText: String
+        var changeOver: String
+        /// The finished round (`done_at`) the box was asking about; nil for
+        /// an edit of waiting words.
+        var changeDoneAt: Double?
 
         init(title: String = "", summary: String = "",
              prompt: String = "", priority: String = "", area: String = "",
              draftFor: String = "", touched: Bool = false, baseRevision: Int? = nil,
-             editing: Bool = false, messageOpen: Bool = false, messageText: String = "") {
+             editing: Bool = false, messageOpen: Bool = false, messageText: String = "",
+             changeColumn: String = "", changeText: String = "",
+             changeOver: String = "", changeDoneAt: Double? = nil) {
             self.title = title
             self.summary = summary
             self.prompt = prompt
@@ -106,12 +117,17 @@ struct PhonePlace: Codable, Equatable {
             self.editing = editing
             self.messageOpen = messageOpen
             self.messageText = messageText
+            self.changeColumn = changeColumn
+            self.changeText = changeText
+            self.changeOver = changeOver
+            self.changeDoneAt = changeDoneAt
         }
 
         enum CodingKeys: String, CodingKey {
             case title, summary, prompt, priority, area
             case draftFor = "for"
             case touched, baseRevision, editing, messageOpen, messageText
+            case changeColumn, changeText, changeOver, changeDoneAt
         }
     }
 }
@@ -164,7 +180,11 @@ extension PhonePlace.CardDraft {
                   baseRevision: c.placeValue(.baseRevision, nil),
                   editing: c.placeValue(.editing, false),
                   messageOpen: c.placeValue(.messageOpen, false),
-                  messageText: c.placeValue(.messageText, ""))
+                  messageText: c.placeValue(.messageText, ""),
+                  changeColumn: c.placeValue(.changeColumn, ""),
+                  changeText: c.placeValue(.changeText, ""),
+                  changeOver: c.placeValue(.changeOver, ""),
+                  changeDoneAt: c.placeValue(.changeDoneAt, nil))
     }
 }
 
@@ -321,6 +341,9 @@ final class PhonePlaceStore: ObservableObject {
     /// Typed text of rungs a tap or a draft displaced, keyed by
     /// `Entry.id`. Memory only.
     private var orphanDrafts: [String: PhonePlace.Entry] = [:]
+    /// *What should change?* words of discarded rungs, by card id, under the
+    /// current pairing only. Memory only.
+    private var parkedChanges: [String: PhonePlace.CardDraft] = [:]
     /// The page each agent was last left on. Memory only, never published
     /// (a note redraws nothing) and never written to the file.
     private var agentPages = AgentPageMemory()
@@ -365,7 +388,11 @@ final class PhonePlaceStore: ObservableObject {
     /// file and all.
     func adopt(identity: String) {
         guard !identity.isEmpty else { return }
-        if identity != self.identity { agentPages = AgentPageMemory() }
+        if identity != self.identity {
+            agentPages = AgentPageMemory()
+            parkedChanges = [:]
+            if !self.identity.isEmpty { orphanDrafts = [:] }
+        }
         if !self.identity.isEmpty, identity != self.identity { magpieLink = "" }
         if let record, record.pairing != identity {
             self.record = nil
@@ -411,6 +438,19 @@ final class PhonePlaceStore: ObservableObject {
             kept.agentScreen = ""
             orphanDrafts[entry.id] = kept
         }
+    }
+
+    /// Keep the change box's words of a rung being discarded. `pairing` is
+    /// the one the rung was made under: a sheet left open over an un-pair
+    /// parks nothing.
+    func keepChangeWords(_ draft: PhonePlace.CardDraft, card: String, pairing: String) {
+        guard pairing == identity else { return }
+        parkedChanges[card] = draft
+    }
+
+    /// The parked words for this card, handed back exactly once.
+    func takeChangeWords(card: String) -> PhonePlace.CardDraft? {
+        parkedChanges.removeValue(forKey: card)
     }
 
     /// An agent was left on this page.
@@ -473,6 +513,7 @@ final class PhonePlaceStore: ObservableObject {
         armed = nil
         profileTabs = []
         orphanDrafts = [:]
+        parkedChanges = [:]
         magpieLink = ""
         agentPages = AgentPageMemory()
         lastDropped = []

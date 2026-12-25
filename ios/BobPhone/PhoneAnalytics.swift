@@ -510,6 +510,25 @@ final class PhoneAnalytics {
         ])
     }
 
+    // MARK: Openings
+
+    /// One note per opening, from a cold start or a return: how long it took,
+    /// by which way, and where it got stuck. Never an address or a network
+    /// name. It waits in the queue until the Mac is next reached.
+    func openingEnded(_ ended: OpeningRecord.Ended) {
+        track("phone_opening_ended", [
+            "outcome": .word(ended.outcome.rawValue),
+            "route": .word(ended.route),
+            "cold": .flag(ended.cold),
+            "seconds": .number(Int(ended.seconds)),
+            "attempts": .number(ended.attempts),
+            "last_step": .word(ended.step.rawValue),
+            "trouble": .word(ended.trouble.rawValue),
+            "network_changed": .flag(ended.networkChanged),
+            "line_held": .flag(ended.lineHeld),
+        ])
+    }
+
     // MARK: Pulls, retries and failures
 
     func pulled() {

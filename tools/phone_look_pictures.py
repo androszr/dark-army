@@ -92,6 +92,9 @@ CARD_DRAWINGS = {
     "not-quite": ("agents-outcome-card",),
     "merged": ("board-card-merge",),
     "live": ("board-card-merge",),
+    "reopen": ("board-card-merge",),
+    "reopen-typed": ("board-card-merge",),
+    "waiting-words": ("board-card-summary",),
 }
 
 #: The same for `DashboardPicturesTests`.

@@ -236,47 +236,55 @@ enum RelayTransport {
 
 /// One device's live channel: the key, the address, and both counters.
 /// `PhoneClient` owns exactly one and persists the counters back into the
-/// Keychain record (throttled there, not here).
+/// Keychain record (throttled there, not here). Its mailbox questions are
+/// asked through `MailboxLine`; its live line is `RelaySocket`.
 @MainActor
 final class RelayChannel {
     let key: Data
     let base: String
+    let world: LinkWorld
     /// The relay's pass for this channel (`RelayPass.swift`): 32 bytes, empty
     /// when none is held. Every mailbox request carries a fresh tag made from
-    /// it; with none, `send` returns `Trouble.noPass` and builds no request.
+    /// it; with none, a request returns `Trouble.noPass` and builds nothing.
     /// Set by the owner when a home check-in delivers it.
     var pass = Data() {
         didSet { socket?.pass = pass }
     }
     private(set) var sendCtr: Int
     private(set) var recvCtr: Int
-    /// Told whenever a counter moves, so the owner can persist. Throttling
-    /// is the owner's job — at most once a minute, and on background.
+    /// The stored number: `CounterReserve` keeps it ahead of `sendCtr`.
+    private(set) var sendCeiling: Int
+    /// Told the stored ceiling and the received number whenever either
+    /// moves, so the owner can persist. A moved ceiling is told **before**
+    /// the frame that needs it is sealed. Throttling the rest is the
+    /// owner's job.
     var onCounters: ((Int, Int) -> Void)?
-    /// Told once per request, after the mailbox has accepted the sealed
-    /// frame and before the answer poll begins — the moment "asking the
-    /// relay" becomes "waiting for the Mac". The owner words it.
+    /// Told once per check-in, after the mailbox has accepted the sealed
+    /// frame — the moment "asking the relay" becomes "waiting for the Mac".
+    /// The owner words it.
     var onSent: (() -> Void)?
     /// Told once per completed request — a `reply` or an `err` frame taken
     /// as this request's answer — with the trip's legs (`LinkTiming.swift`).
-    /// A `ctr_expected` retry reports once, for the retried trip, timed
-    /// from the first POST; a cancelled or never-answered request reports
-    /// nothing. Fired beside `onCounters`; the owner records it.
+    /// A `ctr_expected` retry reports once, timed from the first POST; a
+    /// cancelled or never-answered request reports nothing.
     var onTiming: ((LinkTimingSample) -> Void)?
     /// The socket lane (`RelaySocket.swift`), attached by `PhoneClient`
-    /// when the pairing record carries a socket address and nil otherwise.
-    /// Every frame it carries is opened here, under the same key and the
-    /// same counters as the mailbox's; the socket itself reads nothing.
+    /// when an address is held and nil otherwise. Every frame it carries is
+    /// opened here, under the same key and the same counters as the
+    /// mailbox's; the socket itself reads nothing.
     var socket: RelaySocket? {
         didSet {
             oldValue?.onText = nil
             oldValue?.onState = nil
+            oldValue?.onSilent = nil
             oldValue?.wanted = false
             oldValue?.onPeer = nil
+            if oldValue != nil { failEveryWaiter() }
             if let socket, !pass.isEmpty { socket.pass = pass }
             socket?.onText = { [weak self] text in self?.tookSocketFrame(text) }
             socket?.onState = { [weak self] state in self?.socketStateChanged(state) }
             socket?.onPeer = { [weak self] present in self?.socketPeerChanged(present) }
+            socket?.onSilent = { [weak self] in self?.failEveryWaiter() }
         }
     }
     /// A `push` frame the Mac sent down the socket unasked: the reply
@@ -285,13 +293,22 @@ final class RelayChannel {
     var onPush: (([String: Any]) -> Void)?
     /// The socket's transitions, forwarded for the profile's word.
     var onSocketState: ((RelaySocket.State) -> Void)?
+    /// A check-in that is not live yet: unanswered on the line after
+    /// `AwayRules.lineHedge`, it is asked in the mailbox too.
+    var hedgeCheckIn = false
     /// How long a request waits for its answer down the socket before the
     /// same request goes the mailbox way instead.
     static let socketDeadline: TimeInterval = 10
-    /// Requests down the socket waiting for their `re`, by frame id. At most
-    /// one at a time — `request` serialises — so a counter refusal with an
-    /// empty `re` can only mean the one waiter.
-    private var pendingSocket: [String: CheckedContinuation<[String: Any]?, Never>] = [:]
+    /// Requests down the socket waiting for their `re`, by frame id.
+    private var pendingSocket: [String: (ctr: Int, press: Bool,
+                                         resume: CheckedContinuation<[String: Any]?, Never>)] = [:]
+    /// Line frames whose question has since gone to the mailbox as well.
+    private var onBothRoads: Set<String> = []
+    /// Numbers this line carried that nobody waits on any more, yet whose
+    /// refusal can still arrive.
+    private var looseOnLine: Set<Int> = []
+    /// Numbers being sent down the line, with no waiter registered yet.
+    private var sendingOnLine: Set<Int> = []
 
     struct Answer {
         var status = 0
@@ -303,6 +320,9 @@ final class RelayChannel {
         /// (64 hex, shape-checked, else empty): the one way an already-paired
         /// phone collects it. Set by `HomeChannel` alone.
         var relayPass = ""
+        /// The live line's address, off the same sealed home envelope. Set
+        /// by `HomeChannel` alone.
+        var socketAddress = ""
         /// The Mac's own legs off the reply envelope's `timing` — `dwell`,
         /// `hold`, `open`, `run` away; `open`, `run` at home. Read
         /// tolerantly: an older Mac sends none and this stays empty.
@@ -315,6 +335,12 @@ final class RelayChannel {
         /// kind of 403 means the pairing is gone; an inner 403 is one verb's
         /// own refusal and must not forget the pairing.
         var refusedAtTheDoor = false
+        /// Set by `HomeChannel` alone: what answered at the home address did
+        /// not prove it is the Mac — a 200 that does not open, or a plain
+        /// status other than 403 and 421 (a hotel page). The walk moves on.
+        var unverified = false
+        /// The answer came down the live line.
+        var viaLine = false
         /// The door answered **421 Misdirected Request**: this address is
         /// one of the Mac's VPN / tunnel addresses and the door does not
         /// serve there. The Mac is fine and so is the pairing — the walk
@@ -335,17 +361,17 @@ final class RelayChannel {
     /// frame and are shown verbatim.
     enum Trouble {
         static let noConnection =
-            "No connection to the relay — check your internet."
+            "Could not reach away access. Check this phone's internet."
         static let rateLimited =
             "The relay refused the request (rate-limited)."
         static let storageDown = "The relay's storage is unavailable."
         static let macSilent =
-            "The relay is reachable but the Mac has not answered — "
-            + "it may take up to a minute to wake."
+            "Your Mac did not answer through away access. "
+            + "It may be asleep, shut or offline."
         /// The caller walked away — a background check-in that ran out of
-        /// budget. Nothing is wrong with the link, and nothing on screen is
-        /// waiting on this sentence; it exists so an abandoned request
-        /// returns a *failure* rather than a blank success.
+        /// budget, or leaving. Nothing is wrong with the link, and nothing on
+        /// screen is waiting on this sentence; it exists so an abandoned
+        /// request returns a *failure* rather than a blank success.
         static let cutShort = "The check-in was cut short."
         /// The relay asks every request for a pass; these four say why one
         /// is not there or not taken.
@@ -380,250 +406,222 @@ final class RelayChannel {
             default: return unexpected(code)
             }
         }
+
+        /// A fetch that threw: cancelled (either shape) is leaving, not a
+        /// broken network.
+        static func words(for error: Error) -> String {
+            error is CancellationError || (error as? URLError)?.code == .cancelled
+                ? cutShort : noConnection
+        }
     }
 
-    init(key: Data, base: String, sendCtr: Int, recvCtr: Int, pass: Data = Data()) {
+    init(key: Data, base: String, sendCtr: Int, recvCtr: Int, pass: Data = Data(),
+         world: LinkWorld? = nil) {
         self.key = key
         self.base = base
         self.pass = pass
         self.sendCtr = sendCtr
+        self.sendCeiling = sendCtr
         self.recvCtr = recvCtr
+        self.world = world ?? .live
     }
 
-    /// The one request in flight, plus whatever is queued behind it. Strictly
-    /// one at a time, and that is load-bearing: `poll()`'s timer and a tapped
-    /// action both RPOP the same `to-phone` list, and two concurrent waiters
-    /// destroy each other's answers — a pop is a removal, so the waiter that
-    /// takes the wrong reply has already thrown the other one's away.
-    ///
-    /// **Keyed by mailbox and `static`, because the invariant is one waiter
-    /// per process, not per instance.** `BackgroundRefresh` builds a second
-    /// `PhoneClient`, and so a second `RelayChannel` over the very same
-    /// mailbox; an instance-scoped queue lets those two pop against each
-    /// other, which is the same destruction one paragraph up, arrived at
-    /// from a direction the type could not see.
-    private static var inFlight: [String: Task<Answer, Never>] = [:]
+    private var mailboxLine: MailboxLine {
+        MailboxLine.line(for: RelayTransport.channelId(key: key))
+    }
 
-    /// One request through the mailbox: seal, post, poll for the sealed
-    /// answer, verify, return. A stale-counter refusal from the Mac
-    /// (`ctr_expected`, itself sealed) fast-forwards once and retries.
-    /// Requests are serialised through `inFlight` — each waits for the
-    /// previous to finish before touching the mailbox.
-    /// The default deadline covers the Mac's slowest idle pickup — the
-    /// connector backs off to a 30-second gap once a channel has been quiet
-    /// for ten minutes, so a 20-second wait would report a working link as
-    /// broken on the first request after a quiet spell. Action routes pass
-    /// their own, longer, values.
+    /// When the mailbox last answered this process.
+    var lastAnswered: Date? { mailboxLine.lastAnswered }
+
+    /// `number` is about to be sealed: the stored ceiling moves first.
+    func took(_ number: Int) {
+        sendCtr = number
+        if let ceiling = CounterReserve.ceiling(for: number, stored: sendCeiling) {
+            sendCeiling = ceiling
+            onCounters?(sendCeiling, recvCtr)
+        }
+    }
+
+    /// The Mac's `ctr_expected`.
+    func raise(to number: Int) {
+        sendCtr = max(sendCtr, number)
+    }
+
+    func noteReceived(_ ctr: Int) {
+        guard ctr > recvCtr else { return }
+        recvCtr = ctr
+        onCounters?(sendCeiling, recvCtr)
+    }
+
+    func tookFrame() { onSent?() }
+
+    /// One request: down the live line while it is open **and the Mac is on
+    /// the other side of it**, else through the mailbox. A line with no peer,
+    /// a closed socket, a send that failed, a ping nobody answered or no
+    /// answer inside `socketDeadline` sends the **same** request to the
+    /// mailbox under a new number — a press keeps its token, so the Mac runs
+    /// it once. The default deadline covers the Mac's slowest idle pickup
+    /// (a 30-second gap); action routes pass their own, longer, values.
     func request(kind: String, body: [String: Any],
                  timeout: TimeInterval = 45) async -> Answer {
-        let mailbox = RelayTransport.channelId(key: key)
-        let previous = Self.inFlight[mailbox]
-        let task = Task { () -> Answer in
-            _ = await previous?.value
-            // A wake opens the socket and asks in the same breath: a line
-            // still coming up is worth `readyGrace` of waiting, because it
-            // answers in milliseconds and the mailbox in seconds.
-            if let socket = self.socket, socket.comingUp {
-                _ = await socket.ready(within: RelaySocket.readyGrace)
-            }
-            // The socket first while it is open **and the Mac is on the
-            // other side of it** (the relay's `peer:1`); a line with no
-            // peer, a closed socket, a send that failed or no answer
-            // inside `socketDeadline` falls the **same** request through
-            // to the mailbox, with a fresh counter — a peerless line goes
-            // straight there with no ten-second wait.
-            if let socket = self.socket, socket.isOpen, socket.peerPresent,
-               let answer = await self.sendViaSocket(kind: kind, body: body,
-                                                     retried: false,
-                                                     carried: nil) {
-                return answer
-            }
-            return await self.send(kind: kind, body: body,
-                                   timeout: timeout, retried: false,
-                                   carried: nil)
-        }
-        Self.inFlight[mailbox] = task
-        // The queued task is unstructured — it has to be, or a caller that
-        // walks away would strand everyone behind it — so cancellation is
-        // forwarded by hand. Without this a cancelled caller (the background
-        // refresh, cut off at its budget) leaves a poller alive that keeps
-        // popping this mailbox, and iOS freezes it with the process rather
-        // than ending it: it wakes on the next launch and eats the
-        // foreground poll's answers.
-        let answer = await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            task.cancel()
-        }
-        if Self.inFlight[mailbox] == task { Self.inFlight[mailbox] = nil }
-        return answer
-    }
-
-    private func send(kind: String, body: [String: Any], timeout: TimeInterval,
-                      retried: Bool, carried: LinkLegs?) async -> Answer {
         if Task.isCancelled { return Answer(failure: Trouble.cutShort) }
         // No pass, no request: the relay would refuse it before it looked.
         if pass.isEmpty { return Answer(failure: Trouble.noPass) }
-        // The trip's clock starts at the first POST and its legs survive
-        // the one `ctr_expected` retry — `carried` is the first attempt's
-        // stamps, its post leg included — so a retried request is one
-        // trip and the retry's own POST never swallows the first attempt.
-        let t0 = carried?.sentAt ?? Date()
-        var legs = carried ?? LinkLegs(sentAt: t0)
-        let channel = RelayTransport.channelId(key: key)
-        guard let postURL = RelayTransport.boxURL(
-                base: base, channel: channel, direction: "to-mac", wait: false),
-              let pollURL = RelayTransport.boxURL(
-                base: base, channel: channel, direction: "to-phone", wait: true)
-        else {
-            return Answer(failure: "Bad relay address.")
+        // A wake opens the socket and asks in the same breath: a line still
+        // coming up is worth `readyGrace` of waiting.
+        if let socket, socket.comingUp {
+            _ = await socket.ready(within: RelaySocket.readyGrace)
         }
-        sendCtr += 1
-        onCounters?(sendCtr, recvCtr)
-        let frameId = UUID().uuidString
-        guard let wire = RelayTransport.seal(
-            key: key, direction: .phoneToMac, ctr: sendCtr, kind: kind,
-            body: body, frameId: frameId) else {
-            return Answer(failure: "Could not seal the request.")
+        guard let socket, socket.isOpen, socket.peerPresent else {
+            return await mailbox(kind: kind, body: body, timeout: timeout)
         }
-        var post = URLRequest(url: postURL)
-        post.httpMethod = "POST"
-        post.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-        post.httpBody = Data(wire.utf8)
-        post.timeoutInterval = 10
-        post.setValue(RelayPass.header(pass: pass, lane: "box", verb: "POST",
-                                       channel: channel, target: "to-mac"),
-                      forHTTPHeaderField: RelayPass.headerName)
-        do {
-            let (postBody, response) = try await URLSession.shared.data(for: post)
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard code == 200 else {
-                return Answer(failure: RelayChannel.Trouble.forPassRefusal(
-                    code: code, body: postBody) ?? RelayChannel.Trouble.forStatus(code))
-            }
-            if carried == nil { legs.postSeconds = Date().timeIntervalSince(t0) }
-            onSent?()
-        } catch {
-            return Answer(failure: RelayChannel.Trouble.noConnection)
+        if hedgeCheckIn,
+           QuestionTurn.of(kind: kind, action: body["action"] as? String ?? "") == .checkIn {
+            return await hedged(kind: kind, body: body, timeout: timeout)
         }
+        if let answer = await sendViaSocket(kind: kind, body: body,
+                                            retried: false, carried: nil) {
+            return answer
+        }
+        return await mailbox(kind: kind, body: body, timeout: timeout)
+    }
 
-        let deadline = Date().addingTimeInterval(timeout)
-        var sealFailed = false
-        /// The last thing the mailbox said other than 200, remembered across
-        /// the loop so the deadline can be worded rather than guessed at.
-        var lastRefusal = 0
-        while Date() < deadline {
-            // The one place an abandoned poller stops popping this mailbox.
-            if Task.isCancelled { return Answer(failure: Trouble.cutShort) }
-            var poll = URLRequest(url: pollURL)
-            poll.timeoutInterval = 30
-            poll.setValue(RelayPass.header(pass: pass, lane: "box", verb: "GET",
-                                           channel: channel, target: "to-phone"),
-                          forHTTPHeaderField: RelayPass.headerName)
-            let answer: (Data, URLResponse)
-            do {
-                answer = try await URLSession.shared.data(for: poll)
-            } catch {
-                return Answer(failure: RelayChannel.Trouble.noConnection)
-            }
-            let code = (answer.1 as? HTTPURLResponse)?.statusCode ?? 0
-            // A pass refusal does not heal inside a request: say why at once.
-            if let refusal = RelayChannel.Trouble.forPassRefusal(code: code, body: answer.0) {
-                return Answer(failure: refusal)
-            }
-            guard code == 200, !answer.0.isEmpty else {
-                // 204 is an empty box, which is the ordinary case while the
-                // Mac is still working; anything else is the mailbox itself
-                // refusing, and is what the deadline sentence will name.
-                if code != 200, code != 204 { lastRefusal = code }
-                // A refusing relay (429, 400) answers instantly; without a
-                // pause this loop would hammer it for the whole deadline.
-                // A 204 is the mailbox's own 20 s hold running out with
-                // nothing carried: the next hold is asked for at once,
-                // since the reply can land in the second a pause would
-                // spend (the audit's proposal 8).
-                if code != 204 {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+    private func mailbox(kind: String, body: [String: Any], timeout: TimeInterval,
+                         bothRoads: Bool = false) async -> Answer {
+        if Task.isCancelled { return Answer(failure: Trouble.cutShort) }
+        return await mailboxLine.ask(kind: kind, body: body, channel: self,
+                                     timeout: timeout, bothRoads: bothRoads)
+    }
+
+    /// The line first, the mailbox after `lineHedge` (or at once when the
+    /// line gives up); the first answer wins and the other is left.
+    private func hedged(kind: String, body: [String: Any],
+                        timeout: TimeInterval) async -> Answer {
+        let race = Race()
+        race.line = Task {
+            if let answer = await self.sendViaSocket(kind: kind, body: body, retried: false,
+                                                     carried: nil, race: race) {
+                race.finish(answer)
+            } else {
+                race.lineOver = true
+                if let failed = race.mailboxFailed {
+                    race.finish(failed)
+                } else {
+                    race.askMailbox?()
                 }
-                continue
             }
-            guard let text = String(data: answer.0, encoding: .utf8) else {
-                sealFailed = true
-                continue
-            }
-            let (frame, refusal) = RelayTransport.open(
-                key: key, direction: .macToPhone,
-                wire: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                lastCtr: recvCtr)
-            guard let frame else {
-                if refusal == "seal" { sealFailed = true }
-                continue
-            }
-            recvCtr = frame["ctr"] as? Int ?? recvCtr
-            onCounters?(sendCtr, recvCtr)
-            let payload = frame["body"] as? [String: Any] ?? [:]
-            let kindName = frame["kind"] as? String ?? ""
-            if kindName == "err" {
-                // An `err` naming another request (a timed-out predecessor's
-                // late refusal) is not this one's answer. A ctr refusal
-                // carries an empty `re` and is taken here — with requests
-                // serialised, the current waiter is the only one it can mean.
-                let re = payload["re"] as? String ?? ""
-                if !re.isEmpty, re != frameId { continue }
-                if let expected = payload["ctr_expected"] as? Int, !retried {
-                    // The Mac says this phone's counter is stale — safe to
-                    // fast-forward, the answer was sealed to this key.
-                    sendCtr = max(sendCtr, expected - 1)
-                    onCounters?(sendCtr, recvCtr)
-                    return await send(kind: kind, body: body,
-                                      timeout: timeout, retried: true,
-                                      carried: legs)
-                }
-                var refused = Answer(
-                    status: payload["status"] as? Int ?? 0,
-                    detail: payload["error"] as? String ?? "",
-                    failure: payload["error"] as? String
-                        ?? "The Mac refused the request.")
-                legs.totalSeconds = Date().timeIntervalSince(t0)
-                refused.legs = legs
-                report(kind: kind, answer: refused)
-                return refused
-            }
-            guard kindName == "reply",
-                  (payload["re"] as? String ?? "") == frameId else {
-                continue  // some other request's answer; keep polling
-            }
-            let bodyText = payload["body"] as? String ?? ""
-            var out = Answer(status: payload["status"] as? Int ?? 0,
-                             body: Data(bodyText.utf8))
-            if out.status != 200,
-               let obj = try? JSONSerialization.jsonObject(with: out.body)
-                as? [String: Any] {
-                out.detail = (obj["detail"] as? String)
-                    ?? (obj["error"] as? String) ?? ""
-            }
-            // The Mac's legs ride beside `body`, never inside it; an
-            // older Mac sends none and the dictionary stays empty.
-            out.macTiming = payload["timing"] as? [String: Double] ?? [:]
-            legs.totalSeconds = Date().timeIntervalSince(t0)
-            out.legs = legs
-            report(kind: kind, answer: out)
-            return out
         }
-        _ = legs
-        if sealFailed { return Answer(failure: "An envelope failed verification.") }
-        // Nothing arrived before the deadline. If the mailbox was refusing,
-        // say so; otherwise the mailbox was fine and the Mac did not pick up,
-        // which is both the outage's signature and the honest description of
-        // the connector's idle wake-up.
-        return Answer(failure: lastRefusal == 0
-            ? RelayChannel.Trouble.macSilent
-            : RelayChannel.Trouble.forStatus(lastRefusal))
+        race.askMailbox = { [weak self, weak race] in
+            guard let self, let race, !race.done, race.mailbox == nil else { return }
+            self.onBothRoads.formUnion(race.frames)
+            race.mailbox = Task {
+                let answer = await self.mailbox(kind: kind, body: body, timeout: timeout,
+                                                bothRoads: true)
+                if answer.failure.isEmpty || race.lineOver {
+                    race.finish(answer)
+                } else {
+                    race.mailboxFailed = answer
+                }
+            }
+        }
+        let world = self.world
+        race.hedge = Task {
+            try? await world.sleep(AwayRules.lineHedge)
+            if !Task.isCancelled { race.askMailbox?() }
+        }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if let answer = race.answer {
+                    continuation.resume(returning: answer)
+                } else {
+                    race.waiter = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in race.finish(Answer(failure: Trouble.cutShort)) }
+        }
+    }
+
+    /// One hedged check-in's two roads.
+    @MainActor
+    private final class Race {
+        var line: Task<Void, Never>?
+        var hedge: Task<Void, Never>?
+        var mailbox: Task<Void, Never>?
+        var askMailbox: (() -> Void)?
+        var waiter: CheckedContinuation<Answer, Never>?
+        var answer: Answer?
+        var mailboxFailed: Answer?
+        var lineOver = false
+        var frames: Set<String> = []
+        var done: Bool { answer != nil }
+
+        func finish(_ value: Answer) {
+            guard answer == nil else { return }
+            answer = value
+            hedge?.cancel()
+            line?.cancel()
+            mailbox?.cancel()
+            askMailbox = nil
+            waiter?.resume(returning: value)
+            waiter = nil
+        }
+    }
+
+    /// The session is over: this channel stops waiting. An unsent press
+    /// stays queued in the line.
+    func leave() {
+        failEveryWaiter()
+        mailboxLine.leave(self)
+    }
+
+    /// The background run's end.
+    func expire() { mailboxLine.expire(self) }
+
+    /// The phone's network moved under both roads.
+    func networkChanged() {
+        socket?.networkChanged()
+        mailboxLine.networkChanged()
+    }
+
+    /// The `reply` frame's answer.
+    static func reply(_ payload: [String: Any], legs: LinkLegs, now: Date) -> Answer {
+        let bodyText = payload["body"] as? String ?? ""
+        var out = Answer(status: payload["status"] as? Int ?? 0,
+                         body: Data(bodyText.utf8))
+        if out.status != 200,
+           let obj = try? JSONSerialization.jsonObject(with: out.body)
+            as? [String: Any] {
+            out.detail = (obj["detail"] as? String)
+                ?? (obj["error"] as? String) ?? ""
+        }
+        // The Mac's legs ride beside `body`, never inside it; an older Mac
+        // sends none and the dictionary stays empty.
+        out.macTiming = payload["timing"] as? [String: Double] ?? [:]
+        out.legs = completed(legs, now: now)
+        return out
+    }
+
+    /// The `err` frame's answer: the Mac's own words, verbatim.
+    static func refusal(_ payload: [String: Any], legs: LinkLegs, now: Date) -> Answer {
+        var refused = Answer(
+            status: payload["status"] as? Int ?? 0,
+            detail: payload["error"] as? String ?? "",
+            failure: payload["error"] as? String
+                ?? "The Mac refused the request.")
+        refused.legs = completed(legs, now: now)
+        return refused
+    }
+
+    private static func completed(_ legs: LinkLegs, now: Date) -> LinkLegs {
+        var done = legs
+        if let sentAt = legs.sentAt { done.totalSeconds = now.timeIntervalSince(sentAt) }
+        return done
     }
 
     /// One completed trip, handed to the owner as a sample.
-    private func report(kind: String, answer: Answer,
-                        route: String = LinkTimingRoute.away) {
+    func report(kind: String, answer: Answer,
+                route: String = LinkTimingRoute.away) {
         guard let onTiming, let sentAt = answer.legs.sentAt else { return }
         onTiming(LinkTimingSample(
             at: sentAt.timeIntervalSince1970, route: route,
@@ -638,92 +636,98 @@ final class RelayChannel {
 
     /// One request down the socket, or nil meaning "go the mailbox way":
     /// no open socket, a send that failed, the socket closing under the
-    /// request, or no answer within `socketDeadline`. The counter spent
-    /// here is spent for good (the Mac checks `>`); the mailbox attempt
-    /// takes the next one. Sealed with the same key and namespace as
-    /// `send`, opened by `tookSocketFrame`, timed under
-    /// `LinkTimingRoute.socket`. A stale-counter refusal fast-forwards
-    /// once, `send`'s rule.
-    private func sendViaSocket(kind: String, body: [String: Any],
-                               retried: Bool, carried: LinkLegs?) async -> Answer? {
+    /// request, a ping nobody answered, or no answer within
+    /// `socketDeadline`. The number spent here is spent for good (the Mac
+    /// checks `>`). Sealed with the same key and namespace as the mailbox's,
+    /// opened by `tookSocketFrame`, timed under `LinkTimingRoute.socket`. A
+    /// stale-counter refusal fast-forwards once — never for a question that
+    /// has also gone to the mailbox.
+    private func sendViaSocket(kind: String, body: [String: Any], retried: Bool,
+                               carried: LinkLegs?, race: Race? = nil) async -> Answer? {
         guard let socket, socket.isOpen, socket.peerPresent else { return nil }
         if Task.isCancelled { return nil }
-        let t0 = carried?.sentAt ?? Date()
+        let t0 = carried?.sentAt ?? world.now()
         var legs = carried ?? LinkLegs(sentAt: t0)
-        sendCtr += 1
-        onCounters?(sendCtr, recvCtr)
+        let ctr = mailboxLine.takeCounter(for: self)
         let frameId = UUID().uuidString
+        race?.frames.insert(frameId)
         guard let wire = RelayTransport.seal(
-            key: key, direction: .phoneToMac, ctr: sendCtr, kind: kind,
+            key: key, direction: .phoneToMac, ctr: ctr, kind: kind,
             body: body, frameId: frameId) else { return nil }
+        sendingOnLine.insert(ctr)
+        defer { sendingOnLine.remove(ctr) }
         do {
             try await socket.send(wire)
         } catch {
             return nil
         }
-        if carried == nil { legs.postSeconds = Date().timeIntervalSince(t0) }
-        // No `onSent` here: that word is the mailbox's ("asking the relay"
-        // becoming "waiting for the Mac"); a socket answer is milliseconds
-        // away or falls through to the mailbox, which then says it.
-        guard let taken = await awaitSocketAnswer(frameId: frameId) else { return nil }
+        if carried == nil { legs.postSeconds = world.now().timeIntervalSince(t0) }
+        // No `onSent` here: that word is the mailbox's.
+        let press = QuestionTurn.of(kind: kind,
+                                    action: body["action"] as? String ?? "") == .press
+        guard let taken = await awaitSocketAnswer(frameId: frameId, ctr: ctr, press: press,
+                                                  probe: socket) else { return nil }
         let kindName = taken["kind"] as? String ?? ""
         let payload = taken["body"] as? [String: Any] ?? [:]
+        var out: Answer
         if kindName == "err" {
-            if let expected = payload["ctr_expected"] as? Int, !retried {
-                sendCtr = max(sendCtr, expected - 1)
-                onCounters?(sendCtr, recvCtr)
-                return await sendViaSocket(kind: kind, body: body,
-                                           retried: true, carried: legs)
+            if let expected = payload["ctr_expected"] as? Int {
+                mailboxLine.fastForward(to: expected, for: self)
+                if onBothRoads.contains(frameId) { return nil }
+                if !retried {
+                    return await sendViaSocket(kind: kind, body: body, retried: true,
+                                               carried: legs, race: race)
+                }
             }
-            var refused = Answer(
-                status: payload["status"] as? Int ?? 0,
-                detail: payload["error"] as? String ?? "",
-                failure: payload["error"] as? String
-                    ?? "The Mac refused the request.")
-            legs.totalSeconds = Date().timeIntervalSince(t0)
-            refused.legs = legs
-            report(kind: kind, answer: refused, route: LinkTimingRoute.socket)
-            return refused
+            out = Self.refusal(payload, legs: legs, now: world.now())
+        } else {
+            out = Self.reply(payload, legs: legs, now: world.now())
         }
-        let bodyText = payload["body"] as? String ?? ""
-        var out = Answer(status: payload["status"] as? Int ?? 0,
-                         body: Data(bodyText.utf8))
-        if out.status != 200,
-           let obj = try? JSONSerialization.jsonObject(with: out.body)
-            as? [String: Any] {
-            out.detail = (obj["detail"] as? String)
-                ?? (obj["error"] as? String) ?? ""
-        }
-        out.macTiming = payload["timing"] as? [String: Double] ?? [:]
-        legs.totalSeconds = Date().timeIntervalSince(t0)
-        out.legs = legs
+        out.viaLine = true
         report(kind: kind, answer: out, route: LinkTimingRoute.socket)
         return out
     }
 
     /// The answer frame naming `frameId` (`["kind", "body"]`), or nil once
     /// `socketDeadline` has passed or the socket closed under it.
-    private func awaitSocketAnswer(frameId: String) async -> [String: Any]? {
+    private func awaitSocketAnswer(frameId: String, ctr: Int, press: Bool,
+                                   probe: RelaySocket) async -> [String: Any]? {
+        let world = self.world
         let deadline = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.socketDeadline))
+            try? await world.sleep(Self.socketDeadline)
             guard !Task.isCancelled else { return }
             self?.resolveSocket(frameId, with: nil)
         }
-        let answer = await withCheckedContinuation {
-            (continuation: CheckedContinuation<[String: Any]?, Never>) in
-            pendingSocket[frameId] = continuation
+        let answer = await withTaskCancellationHandler {
+            await withCheckedContinuation {
+                (continuation: CheckedContinuation<[String: Any]?, Never>) in
+                if Task.isCancelled {
+                    continuation.resume(returning: nil)
+                } else {
+                    sendingOnLine.remove(ctr)
+                    pendingSocket[frameId] = (ctr, press, continuation)
+                    probe.probe()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resolveSocket(frameId, with: nil) }
         }
         deadline.cancel()
         return answer
     }
 
     private func resolveSocket(_ frameId: String, with value: [String: Any]?) {
-        guard let continuation = pendingSocket.removeValue(forKey: frameId) else { return }
-        continuation.resume(returning: value)
+        guard let waiting = pendingSocket.removeValue(forKey: frameId) else { return }
+        if value == nil { looseOnLine.insert(waiting.ctr) }
+        waiting.resume.resume(returning: value)
     }
 
     private func socketStateChanged(_ state: RelaySocket.State) {
-        if state != .open { failEveryWaiter() }
+        if state != .open {
+            failEveryWaiter()
+            // A new line carries none of the old one's refusals.
+            looseOnLine = []
+        }
         onSocketState?(state)
     }
 
@@ -734,25 +738,42 @@ final class RelayChannel {
     }
 
     /// Every waiter falls through to the mailbox at once rather than
-    /// sitting out the deadline on a line that is gone or peerless.
+    /// sitting out the deadline on a line that is gone, peerless or silent.
     private func failEveryWaiter() {
         for frameId in Array(pendingSocket.keys) {
             resolveSocket(frameId, with: nil)
         }
     }
 
+    /// A ctr refusal carries an empty `re`: the oldest waiting frame below
+    /// the Mac's number. Nil when it can be an abandoned frame's, and never
+    /// a press unless it is the only frame that low.
+    private func unnamedTarget(expected: Int?) -> String? {
+        let limit = expected ?? Int.max
+        if let expected, let abandoned = looseOnLine.filter({ $0 < expected }).min() {
+            looseOnLine.remove(abandoned)
+            mailboxLine.fastForward(to: expected, for: self)
+            return nil
+        }
+        let below = pendingSocket.filter { $0.value.ctr < limit }
+        let sole = below.count == 1 && !sendingOnLine.contains { $0 < limit }
+        return below.filter { !$0.value.press || sole }
+            .min { $0.value.ctr < $1.value.ctr }?.key
+    }
+
     /// Every frame the socket carried: opened under the key with the shared
     /// `recvCtr` (a frame that does not open — foreign, stale, tampered —
-    /// is skipped, as `send`'s loop skips one), then routed by kind: a
-    /// `reply` or `err` to the request it names, a `push` to `onPush`.
+    /// is skipped), then routed by kind: a `reply` or `err` to the request
+    /// it names, a `push` to `onPush`.
     func tookSocketFrame(_ text: String) {
         let (frame, _) = RelayTransport.open(
             key: key, direction: .macToPhone,
             wire: text.trimmingCharacters(in: .whitespacesAndNewlines),
-            lastCtr: recvCtr)
+            lastCtr: max(recvCtr, mailboxLine.received))
         guard let frame else { return }
-        recvCtr = frame["ctr"] as? Int ?? recvCtr
-        onCounters?(sendCtr, recvCtr)
+        let ctr = frame["ctr"] as? Int ?? recvCtr
+        mailboxLine.noteReceived(ctr)
+        noteReceived(ctr)
         let kindName = frame["kind"] as? String ?? ""
         let payload = frame["body"] as? [String: Any] ?? [:]
         switch kindName {
@@ -762,12 +783,12 @@ final class RelayChannel {
             onPush?(pushed)
         case "reply", "err":
             let re = payload["re"] as? String ?? ""
-            // A ctr refusal carries an empty `re`; with requests serialised
-            // the one waiter is the only request it can mean.
-            let target = re.isEmpty
-                ? (pendingSocket.count == 1 ? pendingSocket.keys.first : nil)
-                : re
+            var target: String? = re.isEmpty ? nil : re
+            if target == nil { target = unnamedTarget(expected: payload["ctr_expected"] as? Int) }
             guard let target else { return }
+            if let named = pendingSocket[target]?.ctr, kindName == "reply" {
+                looseOnLine = looseOnLine.filter { $0 > named }
+            }
             resolveSocket(target, with: ["kind": kindName, "body": payload])
         default:
             break

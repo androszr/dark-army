@@ -1503,3 +1503,28 @@ async def test_a_tick_that_raises_does_not_stop_the_supervisor(monkeypatch):
         await _until(lambda: len(ticks) >= 3)
     finally:
         await conn.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_number_skipped_far_ahead_is_served(connector):
+    """The phone sets numbers aside 64 ahead; skipping forward is legal."""
+    _conn, _srv, key, url = connector
+    await _phone_send(key, url, 5, "state", {})
+    first = await _phone_receive(key, url, 0)
+    await _phone_send(key, url, 5 + 64 + 1, "state", {})
+    frame = await _phone_receive(key, url, first["ctr"])
+    assert frame["kind"] == "reply" and frame["body"]["status"] == 200
+
+
+@pytest.mark.asyncio
+async def test_a_refused_number_does_not_stamp_the_mac_awake(connector):
+    """A stale number is answered, but `last_frame_at` is not stamped, so
+    an old captured frame cannot keep the Mac awake."""
+    _conn, _srv, key, url = connector
+    await _phone_send(key, url, 50, "state", {})
+    first = await _phone_receive(key, url, 0)
+    stamped = relay.last_frame_at("dev-1")
+    await _phone_send(key, url, 10, "state", {})
+    err = await _phone_receive(key, url, first["ctr"])
+    assert err["kind"] == "err" and err["body"]["ctr_expected"] == 51
+    assert relay.last_frame_at("dev-1") == stamped

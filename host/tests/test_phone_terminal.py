@@ -189,7 +189,7 @@ def test_the_opening_frame_is_sealed_in_home_transport_and_nowhere_else():
     home = _read(HOME)
     opener = _block(home, "func openTerminalStream(session: String")
     assert 'kind: "terminal_stream"' in opener
-    assert "sendCtr += 1" in opener
+    assert "nextCounter()" in opener
     assert "HostAddress.check(host: host, typedPort: port)" in opener
     assert "SealedTerminalStream(host: cleaned.host, port: cleaned.port" in opener
     assert "onCounterExpected" in opener

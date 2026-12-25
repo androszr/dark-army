@@ -37,6 +37,8 @@ def _load():
 @pytest.fixture
 def lock(tmp_path, monkeypatch) -> Path:
     path = tmp_path / "l"
+    # The suite itself may run from a card's folder, which would be counted.
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DARK_ARMY_SUITE_LOCK", str(path))
     monkeypatch.delenv("DARK_ARMY_SUITE_LOCK_HELD", raising=False)
     monkeypatch.delenv("DARK_ARMY_SUITE_LOCK_TIMEOUT", raising=False)
@@ -1486,3 +1488,374 @@ def test_a_wait_that_runs_out_says_what_to_do_next(lock):
     assert ("suite lock: run the same command once more; if that wait runs out too, stop and "
             "report it. No retry loop: a call moved to the background keeps its place") \
         in done.stderr
+
+
+# --- a card's run allowance ------------------------------------------------------
+
+CARD = "0a1b2c3d"
+GATE = REPO / ".claude/skills/buildidea/gate.sh"
+PLAYBACK = REPO / "host/tests/fixtures/suite_lock/card_runs_2026_12_24.jsonl"
+HOST_SUITE = [".venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
+PANEL_SUITE = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+PHONE_SCRIPT = ('cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone '
+                '-destination "platform=iOS Simulator,name=iPhone Air" '
+                '-skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"')
+PHONE_SUITE = ["bash", "-c", PHONE_SCRIPT]
+NARROWED_PHONE = ["bash", "-c", PHONE_SCRIPT + " -only-testing:BobPhoneTests/A"]
+
+
+@pytest.fixture
+def card_folder(lock, tmp_path, monkeypatch) -> Path:
+    folder = tmp_path / ".worktrees" / ("card-" + CARD)
+    folder.mkdir(parents=True)
+    monkeypatch.chdir(folder)
+    return folder
+
+
+def _card_rows(cwd: Path, n: int = 1, *, ended: str = "own", code: int = 0, **more) -> list:
+    return [dict({"v": 1, "at": 100.0 + i, "label": "x", "cwd": str(cwd), "wait_s": 0,
+                  "held_s": 1, "device": "", "ended": ended, "code": code}, **more)
+            for i in range(n)]
+
+
+def _seed(lock: Path, *groups: list) -> None:
+    with (lock.parent / "suite-runs.jsonl").open("a") as handle:
+        for group in groups:
+            handle.writelines(json.dumps(row) + "\n" for row in group)
+
+
+def _marking(tmp_path: Path, *extra: str) -> "tuple[list, Path]":
+    mark = tmp_path / "executed"
+    return ([sys.executable, "-c", "open(%r, 'w').close()" % str(mark), *extra], mark)
+
+
+def test_card_runs_are_counted_over_sessions_and_only_runs_that_ran(lock, card_folder, tmp_path):
+    other = tmp_path / ".worktrees" / "card-ffffffff"
+    _seed(lock, _card_rows(card_folder, 2), _card_rows(card_folder / "host", 1, code=1),
+          _card_rows(card_folder, 1, ended="stuck", code=76), _card_rows(card_folder, 1, ended="left"),
+          _card_rows(card_folder, 1, ended="gave_up"), _card_rows(card_folder, 1, ended="refused"),
+          _card_rows(card_folder, 1, front=True), _card_rows(other, 5))
+    assert _load().card_tally(lock.parent, CARD)["runs"] == 4
+    done = _run("--", "true")
+    assert done.returncode == 0 and "card runs: 5 of 20, phone tests 0 of 8" in done.stderr
+
+
+def test_card_runs_from_the_main_checkout_print_and_refuse_nothing(lock, tmp_path):
+    _seed(lock, _card_rows(tmp_path, 40))
+    done = _run("--", "true")
+    assert done.returncode == 0 and "card runs" not in done.stderr
+    assert "CARD RUNS" not in done.stderr
+
+
+def test_card_runs_warn_at_the_twelfth(lock, card_folder):
+    _seed(lock, _card_rows(card_folder, 10))
+    before = _run("--", "true")
+    twelfth = _run("--", "true")
+    assert "card runs: 11 of 20" in before.stderr and "more than most" not in before.stderr
+    assert ("card runs: 12 of 20, phone tests 0 of 8 \u2014 more than most cards ever need; "
+            "say what is still red before the next run") in twelfth.stderr
+
+
+def test_card_runs_refuse_the_twenty_first_and_execute_nothing(lock, card_folder, tmp_path):
+    _seed(lock, _card_rows(card_folder, 19))
+    assert _run("--", "true").returncode == 0
+    command, mark = _marking(tmp_path)
+    done = _run("--", *command)
+    assert done.returncode == 77 and not mark.exists()
+    assert done.stderr.startswith("CARD RUNS USED")
+    assert "suite lock: not queued:" not in done.stderr
+    assert "Lead Agent" in done.stderr and "--grant 5 --by lead" in done.stderr
+    row = _rows(lock)[-1]
+    assert row["ended"] == "refused" and row["code"] == 77 and row["held_s"] == 0
+    assert "command" not in row
+
+
+def test_card_runs_refuse_the_ninth_phone_test_but_not_a_host_run(lock, card_folder):
+    tool = _load()
+    _seed(lock, _card_rows(card_folder, 7, phone=True), _card_rows(card_folder, 1, device="iPhone Air"))
+    tally = tool.card_tally(lock.parent, CARD)
+    assert "phone test runs are used up" in tool.refusal(tally, NARROWED_PHONE)
+    assert _run("--", "true").returncode == 0
+
+
+def test_card_runs_mark_a_phone_test_and_not_a_build_naming_a_phone(card_folder):
+    tool = _load()
+    named = "platform=iOS Simulator,name=iPhone Air"
+    test = tool._row("x", 0, 0, "own", 0, command=["xcodebuild", "test", named])
+    build = tool._row("x", 0, 0, "own", 0, command=["xcodebuild", "build", named])
+    plain = tool._row("x", 0, 0, "own", 0, command=["true"])
+    assert test["phone"] is True and build["phone"] is False
+    assert "phone" not in plain and "suite" not in plain
+    assert tool._row("x", 0, 0, "own", 0, command=HOST_SUITE)["suite"] == "host"
+
+
+@pytest.mark.parametrize("command, suite", [
+    (HOST_SUITE, "host"), (PANEL_SUITE, "panel"), (PHONE_SUITE, "phone")])
+def test_card_runs_whole_suite_starts_at_twenty_of_twenty(card_folder, command, suite):
+    tool = _load()
+    tally = tool._empty_tally()
+    tally["runs"], tally["phone"] = 20, 8
+    assert tool.suite_of(command) == suite
+    assert tool.refusal(tally, command) is None
+    narrowed = (command + ["-k", "x"] if suite == "host"
+                else command[:2] + [command[2] + " --filter x"])
+    assert tool.suite_of(narrowed) == ""
+    assert tool.refusal(tally, narrowed).startswith("CARD RUNS USED")
+
+
+def test_card_runs_whole_suites_are_known_through_every_wrapper(card_folder):
+    tool = _load()
+    low = ".claude/skills/buildidea/low-priority.sh"
+    simulator = ["bash", "/x/.claude/skills/buildidea/gate.sh", "simulator", "--"]
+    verifier = ["sh", "-c", PHONE_SCRIPT.replace('"$SCRATCH/build/phone"', '"/s/build/phone"')]
+    for command, suite in [
+            ([low, *HOST_SUITE], "host"),
+            (["/main/host/.venv/bin/pytest", *HOST_SUITE[1:]], "host"),
+            ([low, *PANEL_SUITE], "panel"),
+            ([*simulator, *PHONE_SUITE], "phone"),
+            ([*simulator, low, *verifier], "phone")]:
+        assert tool.suite_of(command) == suite, command
+    assert tool.suite_of([*simulator, *NARROWED_PHONE]) == ""
+    assert tool.suite_of([*HOST_SUITE, "-m", "swift_pin"]) == ""
+
+
+def test_card_runs_suite_of_equals_the_gate_canon(card_folder):
+    tool = _load()
+    text = GATE.read_text(encoding="utf-8")
+    canon = {}
+    for name in ("CANON_PYTEST_FULL", "CANON_SWIFT", "CANON_PHONE"):
+        found = re.search(r"""^%s=(['"])(.*)\1$""" % name, text, re.M)
+        canon[name] = found.group(2)
+    assert tool.suite_of(canon["CANON_PYTEST_FULL"].split()) == "host"
+    assert tool.suite_of(["sh", "-c", canon["CANON_SWIFT"][len("sh -c "):]]) == "panel"
+    assert tool.suite_of(["bash", "-c", canon["CANON_PHONE"][len("bash -c "):]]) == "phone"
+
+
+def test_card_runs_whole_suite_is_refused_third_after_two_reds(lock, card_folder):
+    tool = _load()
+    _seed(lock, _card_rows(card_folder, 20), _card_rows(card_folder, 1, code=1, suite="host"))
+
+    def ask():
+        return tool.refusal(tool.card_tally(lock.parent, CARD), HOST_SUITE)
+
+    assert ask() is None
+    _seed(lock, _card_rows(card_folder, 1, code=1, suite="host"))
+    assert ask().startswith("CARD RUNS USED") and "red twice" in ask()
+    assert tool.refusal(tool.card_tally(lock.parent, CARD), PANEL_SUITE) is None
+
+
+def test_card_runs_whole_suite_green_ends_the_reds_and_early_reds_do_not_count(lock, card_folder):
+    tool = _load()
+    _seed(lock, _card_rows(card_folder, 19, code=1, suite="host"), _card_rows(card_folder, 1),
+          _card_rows(card_folder, 1, code=1, suite="host"), _card_rows(card_folder, 1, suite="host"),
+          _card_rows(card_folder, 1, code=1, suite="host"))
+    tally = tool.card_tally(lock.parent, CARD)
+    assert tally["red"]["host"] == 1 and tool.refusal(tally, HOST_SUITE) is None
+
+
+def test_card_runs_stuck_twice_stops_phone_tests_and_not_a_host_suite(lock, card_folder):
+    tool = _load()
+    _seed(lock, _card_rows(card_folder, 2, ended="stuck", code=76, phone=True))
+    tally = tool.card_tally(lock.parent, CARD)
+    for command in (NARROWED_PHONE, PHONE_SUITE):
+        assert tool.refusal(tally, command).startswith("STUCK TWICE ON THIS CARD")
+    assert tool.refusal(tally, HOST_SUITE) is None
+    assert tool.refusal(tally, ["true"]) is None
+
+
+def test_card_runs_over_time_and_memory_are_not_stuck(lock, card_folder):
+    tool = _load()
+    _seed(lock, _card_rows(card_folder, 2, ended="over_time", code=76, phone=True),
+          _card_rows(card_folder, 2, ended="memory", code=76))
+    tally = tool.card_tally(lock.parent, CARD)
+    assert tally["stuck"] == {"phone": 0, "other": 0}
+    assert tool.refusal(tally, NARROWED_PHONE) is None
+
+
+def test_card_runs_a_grant_raises_both_limits_and_clears_both_stops(lock, card_folder):
+    _seed(lock, _card_rows(card_folder, 18), _card_rows(card_folder, 2, ended="stuck", code=76),
+          _card_rows(card_folder, 2, code=1, suite="host"))
+    assert _run("--", "true").returncode == 77
+    done = _run("--grant", "5", "--by", "lead", "--reason", "w" * 300)
+    assert done.returncode == 0, done.stderr
+    assert "of 25, phone tests 0 of 13" in done.stdout
+    tally = _load().card_tally(lock.parent, CARD)
+    assert tally["added"] == 5 and tally["stuck"]["other"] == 0 and tally["red"]["host"] == 0
+    assert _run("--", "true").returncode == 0
+    path = lock.parent / "suite-grants.jsonl"
+    assert path.stat().st_mode & 0o777 == 0o600
+    grant = json.loads(path.read_text())
+    assert set(grant) == {"v", "at", "card", "runs", "by", "reason"}
+    assert grant["card"] == CARD and grant["by"] == "lead" and len(grant["reason"]) == 200
+
+
+@pytest.mark.parametrize("args", [
+    ["--grant", "6", "--by", "lead", "--reason", "r"],
+    ["--grant", "0", "--by", "lead", "--reason", "r"],
+    ["--grant", "2", "--by", "lead", "--reason", "  "],
+    ["--grant", "2", "--by", "me", "--reason", "r"],
+    ["--grant", "2", "--reason", "r"],
+    ["--grant", "2", "--by", "lead", "--reason", "r", "--", "true"]])
+def test_card_runs_a_bad_grant_is_refused(lock, card_folder, args):
+    done = _run(*args)
+    assert done.returncode == 2
+    assert not (lock.parent / "suite-grants.jsonl").exists()
+
+
+@pytest.mark.parametrize("how", ["unreadable", "broken-line", "folder"])
+def test_card_runs_a_record_that_cannot_be_read_lets_the_run_go(lock, card_folder, how):
+    if how == "unreadable" and os.geteuid() == 0:
+        pytest.skip("root reads a 0200 file")
+    path = lock.parent / "suite-runs.jsonl"
+    if how == "folder":
+        path.mkdir()
+    else:
+        _seed(lock, _card_rows(card_folder, 30))
+        if how == "broken-line":
+            with path.open("a") as handle:
+                handle.write('{"v": 1, "at": \n')
+        else:
+            path.chmod(0o200)
+    assert _run("--", "true").returncode == 0
+
+
+def test_card_runs_a_damaged_grants_file_means_no_grants(lock, card_folder):
+    _seed(lock, _card_rows(card_folder, 20))
+    (lock.parent / "suite-grants.jsonl").write_text("nonsense\n")
+    assert _run("--", "true").returncode == 77
+
+
+def test_card_runs_refused_on_getting_the_turn_frees_the_lock(lock, card_folder, tmp_path):
+    _seed(lock, _card_rows(card_folder, 19))
+    command, mark = _marking(tmp_path)
+    held = _hold(lock)
+    try:
+        waiter = _wrapper("--", *command)
+        _until(lambda: _tickets(lock))
+        _seed(lock, _card_rows(card_folder, 1))  # the card's twentieth ends while it waits
+    finally:
+        held.close()
+    _, err = waiter.communicate(timeout=30)
+    assert waiter.returncode == 77 and "CARD RUNS USED" in err and not mark.exists()
+    _hold(lock).close()
+
+
+def test_card_runs_the_merge_check_is_never_asked(lock, card_folder):
+    _seed(lock, _card_rows(card_folder, 40))
+    done = _run("--front", "--", "true")
+    assert done.returncode == 0 and "card runs" not in done.stderr
+
+
+@pytest.mark.parametrize("more", [
+    {"code": 75}, {"code": 76, "ended": "stuck"}, {"code": 76, "ended": "over_time"},
+    {"code": 76, "ended": "memory"}, {"code": 130}, {"code": 143}, {"code": 137},
+    {"code": 127}])
+def test_card_runs_only_a_test_failure_counts_as_a_red(lock, card_folder, more):
+    tool = _load()
+    _seed(lock, _card_rows(card_folder, 20), _card_rows(card_folder, 1, code=1, suite="panel"),
+          _card_rows(card_folder, 1, suite="panel", **more))
+    tally = tool.card_tally(lock.parent, CARD)
+    assert tally["red"]["panel"] == 1 and tool.refusal(tally, PANEL_SUITE) is None
+
+
+@pytest.mark.parametrize("more", [
+    {"phone": True, "suite": "phone", "device": "iPhone Air"},
+    {"phone": False, "device": "iPhone Air"}, {"device": "iPhone Air"}])
+def test_card_runs_a_phone_run_the_queue_turned_back_is_not_a_run(lock, card_folder, more):
+    tool = _load()
+    _seed(lock, _card_rows(card_folder, 3, code=75, **more))
+    tally = tool.card_tally(lock.parent, CARD)
+    assert tally["runs"] == 0 and tally["phone"] == 0 and tally["red"]["phone"] == 0
+
+
+@pytest.mark.parametrize("how", ["unreadable", "broken-line", "folder"])
+def test_card_runs_say_unknown_when_the_record_cannot_be_read(lock, card_folder, how):
+    if how == "unreadable" and os.geteuid() == 0:
+        pytest.skip("root reads a 0200 file")
+    path = lock.parent / "suite-runs.jsonl"
+    if how == "folder":
+        path.mkdir()
+    else:
+        _seed(lock, _card_rows(card_folder, 30))
+        if how == "broken-line":
+            with path.open("a") as handle:
+                handle.write('{"v": 1, "at": \n')
+        else:
+            path.chmod(0o200)
+    done = _run("--", "true")
+    assert done.returncode == 0
+    assert "card runs: unknown \u2014 the record cannot be read" in done.stderr
+    assert "card runs: 1 of" not in done.stderr
+
+
+@pytest.mark.parametrize("bad", ["nonsense\n", '{"v": 1, "card": ', "[1]\n"])
+def test_card_runs_a_grant_after_a_bad_line_still_counts(lock, card_folder, bad):
+    _seed(lock, _card_rows(card_folder, 20))
+    path = lock.parent / "suite-grants.jsonl"
+    path.write_bytes(b"\xff\n" + bad.encode())
+    done = _run("--grant", "3", "--by", "lead", "--reason", "one more try")
+    assert done.returncode == 0, done.stderr
+    assert "of 23" in done.stdout
+    assert _load().card_tally(lock.parent, CARD)["added"] == 3
+    assert _run("--", "true").returncode == 0
+
+
+def test_card_runs_a_grant_that_does_not_read_back_fails(lock, card_folder, monkeypatch, capsys):
+    tool = _load()
+    monkeypatch.setattr(tool, "read_grants", lambda folder, card: [])
+    assert tool.main(["--grant", "1", "--by", "lead", "--reason", "r"]) == 1
+    assert "could not be written" in capsys.readouterr().err
+
+
+def test_card_runs_a_grant_reason_is_stored_on_one_clean_line(lock, card_folder):
+    done = _run("--grant", "1", "--by", "lead", "--reason", "  one\n\ttwo\x1b[31m \x07three ")
+    assert done.returncode == 0, done.stderr
+    grant = json.loads((lock.parent / "suite-grants.jsonl").read_text())
+    assert grant["reason"] == "one two[31m three"
+
+
+# -- the day card 137ff83f used 40 rows --
+
+#: The fixture's `kind` is what each run was, read from its row (label, time
+#: held, exit code); the record itself never keeps a command.
+_KINDS = {
+    "host-suite": HOST_SUITE, "phone-suite": PHONE_SUITE, "phone-test": NARROWED_PHONE,
+    "app-build": ["xcodebuild", "build"], "other": ["python3", "tools/other.py"]}
+
+
+def _playback(tmp_path: Path, first_row: int) -> list:
+    """(row number, command, refusal) as each run of the card asked to start,
+    every earlier one having run as recorded."""
+    tool = _load()
+    written, asked = [], []
+    for n, row in enumerate(map(json.loads, PLAYBACK.read_text().splitlines()), 1):
+        if n < first_row:
+            continue
+        command = _KINDS[row.pop("kind")]
+        tally = tool.card_tally(tmp_path, "137ff83f", rows=written)
+        asked.append((n, command, tool.refusal(tally, command)))
+        if tool.suite_of(command):
+            row["suite"] = tool.suite_of(command)
+        if tool.is_phone_test(command):
+            row["phone"] = True
+        written.append(row)
+    return asked
+
+
+def test_card_runs_playback_stops_after_the_twentieth_run_and_names_the_lead(tmp_path):
+    n, _, why = next(a for a in _playback(tmp_path, 1) if a[2])
+    assert n == 24 and why.startswith("CARD RUNS USED") and "Lead Agent" in why
+    assert len(PLAYBACK.read_text().splitlines()) == 40
+
+
+def test_card_runs_playback_of_the_second_day_stops_after_the_second_stuck(tmp_path):
+    n, _, why = next(a for a in _playback(tmp_path, 17) if a[2])
+    assert n == 27 and why.startswith("STUCK TWICE ON THIS CARD")
+
+
+@pytest.mark.parametrize("first_row", [1, 17])
+def test_card_runs_playback_never_refuses_a_whole_suite_for_the_count(tmp_path, first_row):
+    tool = _load()
+    suites = [a for a in _playback(tmp_path, first_row) if tool.suite_of(a[1])]
+    assert suites
+    assert not [a for a in suites if a[2] and a[2].startswith("CARD RUNS USED")]

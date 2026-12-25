@@ -39,6 +39,10 @@ final class RelaySocket {
     static let firstBackoff: TimeInterval = 1
     static let maxBackoff: TimeInterval = 30
     static let stableSeconds: TimeInterval = 30
+    /// Not open within this is a failed line.
+    static let openLimit = AwayRules.openLimit
+    /// A question's ping unanswered this long moves the questions.
+    static let pongLimit = AwayRules.pongLimit
 
     let base: String
     let channel: String
@@ -80,7 +84,11 @@ final class RelaySocket {
         }
     }
 
-    private var task: URLSessionWebSocketTask?
+    /// A question's ping went unanswered `pongLimit`: what waits on the line
+    /// is asked in the mailbox. The line itself stays.
+    var onSilent: (() -> Void)?
+    private let world: LinkWorld
+    private var task: LinkLine?
     /// Stepped on every connect and teardown so a late callback from a
     /// dead line is ignored.
     private var generation = 0
@@ -90,11 +98,99 @@ final class RelaySocket {
     private var heardPeer = false
     private var reconnect: Task<Void, Never>?
     private var pinger: Task<Void, Never>?
+    private var opening: Task<Void, Never>?
+    /// The oldest ping still unanswered, and when anything was last heard.
+    private var pingSent: Date?
+    private var lastHeard = Date.distantPast
+    private var pongWatch: Task<Void, Never>?
+    private var silenceWatch: Task<Void, Never>?
 
-    init(base: String, channel: String, pass: Data = Data()) {
+    init(base: String, channel: String, pass: Data = Data(), world: LinkWorld? = nil) {
         self.base = base
         self.channel = channel
         self.pass = pass
+        self.world = world ?? .live
+    }
+
+    /// The addresses a home answer may hand this phone: `wss`, a host that is
+    /// not this device, no user name or password, at most 512 characters.
+    static func accepts(_ address: String) -> Bool {
+        // `url(base:channel:)` holds the one scheme rule.
+        guard address.count <= 512,
+              !address.contains(where: \.isWhitespace),
+              url(base: address, channel: "") != nil,
+              let parts = URLComponents(string: address),
+              parts.user == nil, parts.password == nil,
+              let host = parts.host?.lowercased(), !host.isEmpty else { return false }
+        let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        return !(bare == "localhost" || bare.hasSuffix(".localhost")
+                 || bare.hasPrefix("127.") || bare == "::1" || bare == "::"
+                 || bare == "0.0.0.0")
+    }
+
+    /// The network moved: this line is on the old one. Closed, the ladder
+    /// forgotten, and reopened if wanted.
+    func networkChanged() {
+        reconnect?.cancel()
+        reconnect = nil
+        teardown()
+        backoff = Self.firstBackoff
+        state = .off
+        if wanted { connect() }
+    }
+
+    /// Sent with every question. No pong within `pongLimit` moves the
+    /// questions; nothing heard at all for `socketDeadline` with a ping
+    /// unanswered closes the line. A large picture can hold a pong back, so
+    /// one missed pong alone never closes it.
+    func probe() {
+        guard let task, state == .open else { return }
+        let gen = generation
+        let sent = world.now()
+        if pingSent == nil { pingSent = sent }
+        task.ping { [weak self] ok in
+            guard let self, gen == self.generation else { return }
+            if ok {
+                self.pingSent = nil
+                self.lastHeard = self.world.now()
+                self.stopWatching()
+            } else {
+                self.failed(gen)
+            }
+        }
+        // One watch each: a later question never pushes a running limit
+        // back, and one asked after it fired gets the whole limit.
+        let world = self.world
+        if pongWatch == nil {
+            pongWatch = Task { [weak self] in
+                try? await world.sleep(Self.pongLimit)
+                guard !Task.isCancelled, let self, gen == self.generation,
+                      self.pingSent != nil else { return }
+                self.pongWatch = nil
+                self.onSilent?()
+            }
+        }
+        if silenceWatch == nil {
+            silenceWatch = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await world.sleep(1)
+                    guard !Task.isCancelled, let self, gen == self.generation,
+                          let asked = self.pingSent else { return }
+                    let quiet = world.now().timeIntervalSince(max(asked, self.lastHeard))
+                    if quiet >= RelayChannel.socketDeadline {
+                        self.failed(gen)
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    private func stopWatching() {
+        pongWatch?.cancel()
+        pongWatch = nil
+        silenceWatch?.cancel()
+        silenceWatch = nil
     }
 
     /// The upgrade request, signed afresh for this attempt: the URL plus
@@ -158,7 +254,7 @@ final class RelaySocket {
         guard wanted else { return false }
         if state == .connecting { return task != nil }
         if state == .open, !peerPresent, !heardPeer, let openedAt,
-           Date().timeIntervalSince(openedAt) < RelaySocket.peerGrace { return true }
+           world.now().timeIntervalSince(openedAt) < RelaySocket.peerGrace { return true }
         return false
     }
 
@@ -166,11 +262,11 @@ final class RelaySocket {
     /// True the moment it is; false once it cannot be (closed, off, open
     /// with nobody there) or the time is up.
     func ready(within: TimeInterval) async -> Bool {
-        let deadline = Date().addingTimeInterval(within)
+        let deadline = world.now().addingTimeInterval(within)
         while true {
             if isOpen && peerPresent { return true }
-            guard comingUp, Date() < deadline else { return false }
-            try? await Task.sleep(nanoseconds: 25_000_000)
+            guard comingUp, world.now() < deadline else { return false }
+            try? await world.sleep(0.025)
             if Task.isCancelled { return false }
         }
     }
@@ -194,7 +290,7 @@ final class RelaySocket {
     /// One text frame down the line. Throws when the line is not open.
     func send(_ text: String) async throws {
         guard let task, state == .open else { throw SocketError.closed }
-        try await task.send(.string(text))
+        try await task.send(text)
     }
 
     // MARK: - The line
@@ -214,58 +310,65 @@ final class RelaySocket {
         let gen = generation
         state = .connecting
         openedAt = nil
-        let socket = URLSession.shared.webSocketTask(with: request)
+        let socket = world.line(request)
         task = socket
         socket.resume()
         receiveLoop(socket, generation: gen)
-        socket.sendPing { [weak self] error in
-            Task { @MainActor in
-                guard let self, gen == self.generation else { return }
-                if error == nil { self.markOpen(gen) } else { self.failed(gen) }
-            }
+        socket.ping { [weak self] ok in
+            guard let self, gen == self.generation else { return }
+            if ok { self.markOpen(gen) } else { self.failed(gen) }
+        }
+        let world = self.world
+        opening?.cancel()
+        opening = Task { [weak self] in
+            try? await world.sleep(Self.openLimit)
+            guard !Task.isCancelled, let self, gen == self.generation,
+                  self.state != .open else { return }
+            self.failed(gen)
         }
     }
 
-    private func receiveLoop(_ socket: URLSessionWebSocketTask, generation gen: Int) {
+    private func receiveLoop(_ socket: LinkLine, generation gen: Int) {
         socket.receive { [weak self] result in
-            Task { @MainActor in
-                guard let self, gen == self.generation else { return }
-                switch result {
-                case .success(let message):
-                    self.markOpen(gen)
-                    if case .string(let text) = message {
-                        if let present = Self.peerWord(text) {
-                            self.heardPeer = true
-                            self.peerPresent = present
-                        } else if !text.hasPrefix("peer:") {
-                            self.onText?(text)
-                        }
+            guard let self, gen == self.generation else { return }
+            switch result {
+            case .success(let message):
+                self.markOpen(gen)
+                self.lastHeard = self.world.now()
+                if let text = message {
+                    if let present = Self.peerWord(text) {
+                        self.heardPeer = true
+                        self.peerPresent = present
+                    } else if !text.hasPrefix("peer:") {
+                        self.onText?(text)
                     }
-                    self.receiveLoop(socket, generation: gen)
-                case .failure:
-                    self.failed(gen)
                 }
+                self.receiveLoop(socket, generation: gen)
+            case .failure:
+                self.failed(gen)
             }
         }
     }
 
     private func markOpen(_ gen: Int) {
         guard gen == generation, state != .open else { return }
-        openedAt = Date()
+        openedAt = world.now()
+        opening?.cancel()
         state = .open
         startPinger(gen)
     }
 
     private func startPinger(_ gen: Int) {
         pinger?.cancel()
+        let world = self.world
         pinger = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Self.pingSeconds))
+                try? await world.sleep(Self.pingSeconds)
                 guard !Task.isCancelled, let self, gen == self.generation,
                       let task = self.task else { return }
-                task.sendPing { [weak self] error in
-                    guard error != nil else { return }
-                    Task { @MainActor in self?.failed(gen) }
+                task.ping { [weak self] ok in
+                    guard !ok else { return }
+                    self?.failed(gen)
                 }
             }
         }
@@ -277,7 +380,7 @@ final class RelaySocket {
     private func failed(_ gen: Int) {
         guard gen == generation else { return }
         let stable = openedAt.map {
-            Date().timeIntervalSince($0) >= Self.stableSeconds
+            world.now().timeIntervalSince($0) >= Self.stableSeconds
         } ?? false
         teardown()
         if stable { backoff = Self.firstBackoff }
@@ -288,8 +391,9 @@ final class RelaySocket {
         state = .connecting
         let wait = backoff
         backoff = Self.nextBackoff(after: backoff)
+        let world = self.world
         reconnect = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait))
+            try? await world.sleep(wait)
             guard !Task.isCancelled else { return }
             self?.connect()
         }
@@ -307,7 +411,10 @@ final class RelaySocket {
         generation += 1
         pinger?.cancel()
         pinger = nil
-        task?.cancel(with: .goingAway, reason: nil)
+        opening?.cancel()
+        stopWatching()
+        pingSent = nil
+        task?.cancel()
         task = nil
         openedAt = nil
         heardPeer = false

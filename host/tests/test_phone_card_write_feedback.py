@@ -196,7 +196,11 @@ def test_a_card_on_its_way_out_takes_no_press():
     assert "guard !sending else { return }" in _body(
         text, "    func press(_ verb: CardVerb")
     assert "if settlingHere { return [] }" in _body(text, "    func menuVerbs(")
-    assert text.count(".disabled(sending)") == 2
+    # 4 with another pass on a finished card: the waiting words' Edit and
+    # Remove. Its box's button dims on `sending || AnotherPass.over(…)`, and
+    # it and Remove relabel with the press's mark.
+    assert text.count(".disabled(sending)") == 4
+    assert text.count("title: pressed == .anotherPass ? mark") == 2
     assert "pendingStartWhenPlanned = nil" in text, (
         "an un-landed tick that the Mac refused, or that belongs to another "
         "card, must never keep being drawn")

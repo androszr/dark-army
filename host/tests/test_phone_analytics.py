@@ -421,3 +421,18 @@ def test_the_phone_counts_the_work_cards_presses(action):
 
 def test_a_card_opened_from_the_queue_column_is_listed():
     assert "queue" in phone_analytics.PHONE_EVENTS["phone_card_opened"]["column"]
+
+
+def test_an_opening_is_admitted_with_only_its_listed_words():
+    cleaned = phone_analytics.clean_event("phone_opening_ended", {
+        "outcome": "connected", "route": "socket", "cold": True,
+        "seconds": 4000, "attempts": 500, "last_step": "line",
+        "trouble": "foreign_home", "network_changed": False,
+        "line_held": True, "address": "10.0.0.2"})
+    assert cleaned["seconds"] == 600 and cleaned["attempts"] == 100
+    assert cleaned["outcome"] == "connected" and cleaned["route"] == "socket"
+    assert "address" not in cleaned
+    other = phone_analytics.clean_event("phone_opening_ended", {
+        "outcome": "crashed", "route": "lan", "last_step": "nowhere",
+        "trouble": "Home Wi-Fi 5G"})
+    assert other == {} or not {"outcome", "route", "last_step", "trouble"} & set(other)
