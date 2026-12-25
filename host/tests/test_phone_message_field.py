@@ -155,6 +155,8 @@ case "outgoing":
     precondition(two.map(\.id) == ["b"])
     precondition(O.returnedReason("your Mac was away.", pictures: 2)
                  == "Not sent \u{2014} your Mac was away. Your words and both pictures are back in the field.")
+    // A message takes up to eight.
+    precondition(O.returnedReason("no", pictures: 3).hasSuffix("all 3 pictures are back in the field."))
 case "header":
     typealias P = ChatPageRules
     precondition(P.stateWords(status: "ready", waiting: false, silent: "", working: nil) == "Ready")

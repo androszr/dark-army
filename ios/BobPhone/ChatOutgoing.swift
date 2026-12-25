@@ -123,7 +123,8 @@ enum ChatOutgoing {
         switch pictures {
         case 0: what = "Your words are back in the field."
         case 1: what = "Your words and the picture are back in the field."
-        default: what = "Your words and both pictures are back in the field."
+        case 2: what = "Your words and both pictures are back in the field."
+        default: what = "Your words and all \(pictures) pictures are back in the field."
         }
         if mayHaveArrived { return "\(mayHaveArrivedMark). \(what)" }
         let why = reason.trimmingCharacters(in: CharacterSet(charactersIn: ". "))

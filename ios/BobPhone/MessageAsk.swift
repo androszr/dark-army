@@ -48,7 +48,10 @@ struct MessageAsk: View {
     @State private var height: CGFloat?
 
     private var row: (Agent, String)? { client.snapshot.agents.row(session: session) }
-    private var question: AgentQuestion? { row?.0.questionList.first }
+    /// The first question with anything in it, as `CommView.ask` counts them.
+    private var question: AgentQuestion? {
+        row?.0.questionList.first { !$0.text.isEmpty || !$0.options.isEmpty }
+    }
 
     var body: some View {
         // The content's own height, up to the limit: a `maxHeight` frame
