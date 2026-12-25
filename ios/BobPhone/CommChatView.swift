@@ -1057,9 +1057,9 @@ struct CommChatView: View {
 
     /// Why nothing can be shown: the Mac's reason, or that it is out of reach.
     private var failure: String? {
-        if let reason = client.conversationUnavailable[session], !reason.isEmpty { return reason }
-        guard !settled, client.status == .unreachable || loadStalled else { return nil }
-        return "Can't reach the Mac"
+        ChatPageRules.loadFailure(reason: client.conversationUnavailable[session] ?? "",
+                                  settled: settled,
+                                  unreachable: client.status == .unreachable || loadStalled)
     }
 
     private func failedPage(_ reason: String) -> some View {

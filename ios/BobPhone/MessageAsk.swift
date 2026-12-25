@@ -98,7 +98,7 @@ struct MessageAsk: View {
     @ViewBuilder
     private func single(_ question: AgentQuestion) -> some View {
         let id = PressID.answer(session: session, question: question.id)
-        let note = press.notes[id] ?? ""
+        let note = press.answerNote(session: session, question: question.id, client: client)
         let options = question.options.enumerated().map { index, label in
             LookOption(id: String(index), label: CommChat.optionLabel(label),
                        detail: question.detail(at: index), recommended: index == 0)

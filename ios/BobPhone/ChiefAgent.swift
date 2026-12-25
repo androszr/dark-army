@@ -807,7 +807,11 @@ struct ChiefQueueView: View {
                             stillAsked(item.id)
                         }
                     }
-                    .disabled(ChatAnswerHold.shared.holds(item: item.id))
+                    // While *Answer all* is held its Undo comes first: a pick
+                    // here would send the recommended answer for this one too.
+                    .disabled(ChatAnswerHold.shared.holds(item: item.id)
+                              || (group.bulk && presses.current?.id
+                                  == ChiefQueueSend.heldGroupId(group.key)))
                 }
                 if open {
                     HStack(spacing: 8) {

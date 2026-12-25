@@ -1350,7 +1350,9 @@ the whole width with the controls under them. Both shapes are one set of views
 line at rest, three with the keyboard down and a draft, eight while typing (four
 where eight would leave under five lines of chat); ⤢ or a pull up takes it to
 full height, ⤡, a pull down, a page change or the keyboard going brings it
-back. The first line shown is whole and the caret's line is inside. It is the
+back. The first line shown is whole and the caret's line is inside, except
+after a finger's scroll, which rests on the nearest whole line until the next
+key or moved caret. It is the
 system face at 17 pt with the system's caret; the cyber effects stay on
 `AnswerBox`'s `.composer`. The count shows once the words need more lines than
 are shown, `n / 2,000` past 80 %.
@@ -1412,13 +1414,15 @@ and a later answer elsewhere drops it; Face ID at the tap when away, the ask rea
 again after it, the send synchronous) and **Say something else…**, which brings
 the field back.
 Several parts or choices are `AnswerBox(part: .choices)`; a permission is
-today's card. The draft and pictures stay behind it.
+today's card. An answer the Mac turned down says why under its question
+(`AskPress.answerNote`). The draft and pictures stay behind it.
 
 **The conversation** (`CommChatView` with `asksInField`): no ask dock,
 permission card or working line of its own, no empty-chat rain, replies at body
 size, the person's bubble at most 80 % wide (long press: Copy, *Edit and send
 again*, Share), Dark Army's folded lines as centred pills, quiet shapes while
-loading and *This chat did not load* with Try again. While he works a pill over
+loading and *This chat did not load* with Try again (never for a session that
+has written nothing yet: that is the empty chat). While he works a pill over
 the field (*Working · 1:12 · 2 helpers*) opens **What he is doing**. A report
 card offers **Merge** when it names exactly one card the Mac offers Review &
 merge for (held five seconds, under the card screen's own id, so one card is
@@ -2813,7 +2817,8 @@ Every answer and answer-all is **held five seconds with Undo** (`LookPresses`,
 ids `queue:answer:<id>` and `queue:group:<key>`; a second answer sends the
 first; Face ID at the tap when away) and then written down synchronously
 (`enqueueHeld`); a chat card and this page cannot both answer one question
-(`ChiefQueueSend.inPlay(id:)`). *Answer all* stands in the bar when exactly one
+(`ChiefQueueSend.inPlay(id:)`), and while a group's *Answer all* is held its
+questions' options wait for its Undo. *Answer all* stands in the bar when exactly one
 group allows it. A last row, *N other things need you*, opens Needs you.
 **One question never holds another** (22 Dec 2026): every answer, snooze,
 bring back and answer-all is **queued, not awaited** (`client.enqueue`, *A

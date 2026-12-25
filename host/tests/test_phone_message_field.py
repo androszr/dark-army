@@ -11,6 +11,7 @@ import subprocess
 
 import pytest
 
+from dark_army_daemon import conversation
 from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -209,6 +210,14 @@ case "label":
     precondition(!PillRule.chief(.unpaired, questions: 2).questions)
     precondition(ChatPageRules.shortJump("\u{2193} Newest") == "\u{2193}")
     precondition(ChatPageRules.shortJump("\u{2193} 12 new") == "\u{2193} 12")
+case "failure":
+    typealias P = ChatPageRules
+    // A chat nothing was written in yet is new, not failed.
+    precondition(P.loadFailure(reason: P.notWrittenYet, settled: true, unreachable: false) == nil)
+    precondition(P.loadFailure(reason: "gone", settled: true, unreachable: false) == "gone")
+    precondition(P.loadFailure(reason: "", settled: false, unreachable: true) == "Can't reach the Mac")
+    precondition(P.loadFailure(reason: "", settled: true, unreachable: true) == nil)
+    precondition(P.loadFailure(reason: "", settled: false, unreachable: false) == nil)
 case "landing":
     let longer = [turn(1, "no, not that one", 1002)]
     let same = [turn(1, "no", 1002)]
@@ -286,7 +295,7 @@ print("ok")
 '''
 
 CASES = ["button", "placeholder", "menu", "lines", "count", "shape", "caret", "jump", "outgoing",
-         "header", "empty", "ask", "merge", "label",
+         "header", "empty", "ask", "merge", "label", "failure",
          "landing", "session", "hold", "drafts", "talk"]
 
 
@@ -368,7 +377,7 @@ def test_the_single_question_is_held_where_needs_you_holds_it():
                   "press.answers.behavior(for: id)",
                   "press.undoAnswer(session: session",
                   "AskPress.shared.answer(session: session",
-                  "press.notes[id]"):
+                  "press.answerNote("):
         assert wired in single, wired
     press = (PHONE / "AskPress.swift").read_text()
     core = press.split("func answer(session: String", 1)[1].split("\n    }\n", 1)[0]
@@ -378,6 +387,17 @@ def test_the_single_question_is_held_where_needs_you_holds_it():
     # Both entries of the one screen-side press reach that one hold.
     assert press.count("answers.hold(") == 1
     assert "await answer(session: item.sessionId, under: item.id" in press
+
+
+def test_a_new_chat_is_told_by_the_macs_own_sentence():
+    rules = (PHONE / "ChatPageRules.swift").read_text()
+    assert f'static let notWrittenYet = "{conversation.NO_TRANSCRIPT_REASON}"' in rules
+
+
+def test_a_pick_waits_while_answer_all_is_held():
+    single = (PHONE / "ChiefAgent.swift").read_text().split(
+        "private func singleBody(", 1)[1].split("if open {", 1)[0]
+    assert "ChiefQueueSend.heldGroupId(group.key)" in single
 
 
 def test_one_card_merge_is_held_under_one_id():

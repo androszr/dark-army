@@ -144,6 +144,21 @@ final class AskPress: ObservableObject {
                         note: note(item, snapshot: client.snapshot) ?? "")
     }
 
+    /// The line under the chat's question: the press's own, else why the last
+    /// answer to it did not go, in the Mac's words where the Mac said no.
+    func answerNote(session: String, question: String, client: PhoneClient) -> String {
+        let id = PressID.answer(session: session, question: question)
+        if let own = notes[id], !own.isEmpty { return own }
+        let last = client.receipts.receipts
+            .filter {
+                $0.scope == session && $0.action == PhoneActions.answerQuestion
+                    && $0.fields["question_id"] == question
+            }
+            .max { $0.createdAt < $1.createdAt }
+        guard let last, last.state == .refused || last.state == .stuck else { return "" }
+        return last.lastError
+    }
+
     private func permissionState(_ item: PhoneInboxItem, client: PhoneClient) -> AskState {
         let tool = client.snapshot.permissions
             .first { $0.requestId == item.requestId }?.toolName ?? ""

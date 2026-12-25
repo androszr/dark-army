@@ -49,6 +49,16 @@ enum ChatPageRules {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
+    /// The Mac's words while a session has written nothing yet
+    /// (`conversation.NO_TRANSCRIPT_REASON`): a new chat, not a failed one.
+    static let notWrittenYet = "Dark Army has not found this session's transcript yet"
+
+    /// Why the chat could not be shown, nil while it is loading, empty or new.
+    static func loadFailure(reason: String, settled: Bool, unreachable: Bool) -> String? {
+        if !reason.isEmpty { return reason == notWrittenYet ? nil : reason }
+        return !settled && unreachable ? "Can't reach the Mac" : nil
+    }
+
     static func working(_ seconds: Double?, helpers: Int) -> String {
         var parts = ["Working"]
         if let seconds { parts.append(clock(seconds)) }

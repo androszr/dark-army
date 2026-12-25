@@ -423,6 +423,20 @@ final class AskPressTests: XCTestCase {
                        ["1"])
     }
 
+    func testTheChatsQuestionSaysWhyTheMacTurnedItsAnswerDown() async throws {
+        try show()
+        let press = press()
+        let question = try question("a")
+        await press.answer(session: "a", question: question, index: 0, client: client)
+        press.answers.flush()
+        let sent = try XCTUnwrap(written(PhoneActions.answerQuestion).first)
+        XCTAssertEqual(press.answerNote(session: "a", question: question.id, client: client), "")
+        client.receipts.refuse(sent.id, detail: "the terminal is busy")
+        XCTAssertEqual(press.answerNote(session: "a", question: question.id, client: client),
+                       "the terminal is busy")
+        XCTAssertEqual(press.answerNote(session: "a", question: "another", client: client), "")
+    }
+
     /// The later press wins over a hold made in the chat.
     func testASpokenPickDropsTheChatsHold() async throws {
         try show()
