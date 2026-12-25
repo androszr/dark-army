@@ -66,6 +66,16 @@ A choice naming an account that has gone reads **Main**, never Automatic: a
 pinned account that vanished must not silently become a policy the person
 did not pick. `launch_accounts.choose` is the whole rule, pure.
 
+**A Review & merge never opens on a spent account**
+(`launch_accounts.choose_unspent`, pure; `docs/card-worktrees.md`, *Review and
+merge*). Spent is a reading at its limit, or a reviewer's limit stop whose
+reset is still ahead. No reading counts as room, and a full reading with no
+reset time counts only for 30 minutes. Off or Main: Main unless spent. Pinned:
+that account or none, never another (one that is not ready falls to Main, as
+above). Automatic: `choose`'s answer, else the unspent ready account with the
+smallest share used, Main on a tie. With none, the press
+waits in the merge line. Every other launch still uses `choose`.
+
 **Ready** means the folder reads `current` (`account_setup.status`, read on
 the menu bar's limits worker) **and** a session from it has reported at
 least once (`seen_at` in the ledger) — the credential-free sign that the
@@ -110,7 +120,9 @@ tool's argv comes back untouched. It is called at:
 5. `open_adhoc_terminal` — + TERMINAL with Claude.
 6. `_spawn_merge_fix_locked` — Fix, when its tool is Claude.
 7. `_spawn_card_review_locked` — Run review.
-8. `_spawn_review_merge_locked` — Review & merge.
+8. `_spawn_review_merge_locked` — Review & merge, through
+   `_review_account_wrap`: it chooses among unspent accounts only and refuses
+   when there are none (*The three choices*).
 9. `start_review` (`daemon_review.py`) — review runs, deploys and branch
    merges, when their tool is Claude.
 10. `open_account_login` — the sign-in terminal, always the named account.

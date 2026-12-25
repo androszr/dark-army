@@ -862,7 +862,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   a Claude session whose usage-limit card is still up once the reset the
   card or the statusline named has passed (plus `MARGIN_SECONDS`), at most
   `MAX_ATTEMPTS` times, and the row carries `limit_resume_at` until it does
-  (`set_limit_resume`, on by default; `test_limit_resume.py`).
+  (`set_limit_resume`, on by default; `test_limit_resume.py`). A Review &
+  merge reviewer it will not carry on in time is closed by its identity check
+  and its card requeued (`daemon_review_limits.py`; `docs/card-worktrees.md`,
+  *Review and merge*).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
   and autopilot*) is not an eighth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only

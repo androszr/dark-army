@@ -164,6 +164,7 @@ from .daemon_loops import LoopsMixin
 from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
+from .daemon_review_limits import ReviewLimitsMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
@@ -2107,6 +2108,8 @@ class _HookStep(NamedTuple):
     source: str = ""
     #: The hook message's `own_prompt`: a turn the person did not start.
     own_prompt: bool = False
+    #: A `StopFailure`'s machine token (`rate_limit`, ...).
+    error_kind: str = ""
 
 
 class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
@@ -2121,7 +2124,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
-                ChiefWaitsMixin, BrokerStopMixin):
+                ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2862,6 +2865,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._card_press_waiting: dict = {}
         # Side-by-side Review & merge (`daemon_merge_lanes`).
         self._init_merge_lanes()
+        self._init_review_limits()
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
         # The once-a-minute look at whether a branch a queued card waits on
@@ -4291,6 +4295,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         self._log_hook_message(msg, event, hook, session_id, project)
 
+        # A reviewer's usage-limit stop is remembered here, not read off the
+        # notification later: that card is dismissible (`daemon_review_limits`).
+        self._track_review_limit_stop(event, hook, session_id, msg)
+
         # A Stop / idle_prompt Notification while the session is still running
         # background agents is not a "you're needed" prompt — the parent has
         # merely parked its turn to wait for them, not for the human. A later
@@ -4440,6 +4448,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             origin_stamp=("" if msg.get("provider") == "grok"
                           else str(msg.get("origin") or "")),
             machine_prompt=msg.get("machine_prompt") is True,
+            error_kind=str(msg.get("error_kind") or ""),
         )
 
         # SessionEnd can arrive before we ever stamped provider on the
@@ -4470,6 +4479,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         self._record_transition(
             session_id, state_before, event, hook, msg.get("tool_name", ""),
+            str(msg.get("error_kind") or ""),
         )
 
         # Take the confetti baton and clear it in one step: _update_session_state
@@ -7893,7 +7903,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         agent_id: str = "", tool_name: str = "", pid: Optional[int] = None,
         parked: bool = False, quiet: bool = False, subagent_type: str = "",
         origin_stamp: str = "", machine_prompt: bool = False,
-        source: str = "", own_prompt: bool = False,
+        source: str = "", own_prompt: bool = False, error_kind: str = "",
     ) -> bool:
         """Apply one hook event to the state Dark Army keeps for `session_id`.
 
@@ -7926,7 +7936,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          parked=parked, quiet=quiet, subagent_type=subagent_type,
                          now=time.time(), now_mono=time.monotonic(),
                          machine_prompt=machine_prompt, source=source,
-                         own_prompt=own_prompt)
+                         own_prompt=own_prompt, error_kind=error_kind)
         apply = self._STATE_STEPS.get(event)
         if apply is not None and apply(self, session_id, step) is False:
             return False
@@ -8122,7 +8132,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # fall into error: a flapping API retries into this every time.
             self._count_on_session(session_id, "stop_failures")
             if not already_failing:
-                self._log_session_event(session_id, "session_error")
+                self._log_session_event(
+                    session_id, "session_error",
+                    reason=self._failure_reason(step.hook, step.error_kind))
         entry["last_event"] = step.now
 
     def _step_dismiss(self, session_id: str, step) -> None:
@@ -8734,8 +8746,16 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 provider="grok",
             )
 
+    @staticmethod
+    def _failure_reason(hook: str, error_kind: str) -> str:
+        """`usage_limit` or `api_error`, by the same test the automatic
+        resume uses."""
+        return ("usage_limit" if limit_resume.is_limit_card(
+            {"hook": hook, "error_kind": error_kind}) else "api_error")
+
     def _attention_reason(self, state: Optional[str], event: str,
-                          hook: str, tool_name: str) -> str:
+                          hook: str, tool_name: str,
+                          error_kind: str = "") -> str:
         """Why a session ended up where it did — the part a bare state name loses.
 
         "waiting" alone cannot tell you whether an agent is holding a permission
@@ -8748,13 +8768,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 return ASK_USER_QUESTION_TOOL
             return hook or event
         if state == "error":
-            return "api_error"
+            return self._failure_reason(hook, error_kind)
         if state == "confused":
             return "tool_failed" if event == "tool_failed" else "idle_prompt"
         return ""
 
     def _record_transition(self, session_id: str, state_before: Optional[str],
-                           event: str, hook: str, tool_name: str) -> None:
+                           event: str, hook: str, tool_name: str,
+                           error_kind: str = "") -> None:
         if not session_id or self._history is None:
             return
         session = self._session_states.get(session_id)
@@ -8774,7 +8795,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return
         self._history_write(
             "record_state", session_id, state_before, state_after,
-            self._attention_reason(state_after, event, hook, tool_name), time.time(),
+            self._attention_reason(state_after, event, hook, tool_name,
+                                   error_kind), time.time(),
         )
         self._history_write("upsert_session", session_id,
                             project=session.get("project", ""),
@@ -14996,6 +15018,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._flush_pending_merge_checks()
         except Exception:
             logger.debug("pending merge look failed to start", exc_info=True)
+        # And a Review & merge whose reviewer ended, or stopped on a usage
+        # limit, with no verdict: the card keeps its place or says it stopped.
+        try:
+            await self._settle_ended_reviews()
+        except Exception:
+            logger.debug("ended review settle failed", exc_info=True)
         # And a Review & merge whose reviewer said SHIP: it fires once the
         # reviewer's terminal has closed. No thread of its own.
         try:

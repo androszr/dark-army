@@ -57,7 +57,7 @@ import time
 from datetime import datetime
 
 from . import (background_watch, bearings, board_queue, chat_names, chief, identity,
-               limit_resume, live_activity, mission, paths, session_io)
+               limit_resume, live_activity, merges, mission, paths, session_io)
 from . import lead_fresh, lead_permission, lead_route
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .daemon_handoff_verbs import MAX_WORD_CHARS
@@ -2758,7 +2758,9 @@ class ChiefMixin:
                 marks["d_sig"] = dq
             if not kind and merge_sig and merge_sig != rec.get("merge_sig"):
                 kind = "merge_stopped"
-                ask = (chief._MERGE_STOP_WORDS.get(merge_sig)
+                ask = (chief.merge_stop_words(
+                           merge_sig,
+                           str(card.get("merge_unjudged") or ""))
                        or "the review said STOP")
                 marks["merge_sig"] = merge_sig
             elif not merge_sig:
