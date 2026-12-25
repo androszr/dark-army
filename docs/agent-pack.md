@@ -322,6 +322,12 @@ after a confirmed press per project.
     `git push origin --delete main` and `git push origin :main`.
   - The assistant's own Edit and Write tools can overwrite a file.
 
+  **Known gap, never tried live:** `cd <repo> && git reset --hard`. In both
+  live runs of 25 Dec 2026 the test's model never asked for it (`NOT TRIED`,
+  verdict `INCONCLUSIVE`). The unit tests expect it to be refused, but they
+  only imitate Claude Code's matcher. The person accepted that result in
+  place of the plan's `VERDICT: PASS` (25 Dec 2026).
+
   The rows stop an accidental guess, not a determined workaround. Codex and
   Grok read none of them. `tools/deny_rows_livefire.py` measures the rows
   against the installed CLI (throwaway repository, `bypassPermissions`,
