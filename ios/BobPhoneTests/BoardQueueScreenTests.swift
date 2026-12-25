@@ -3,12 +3,22 @@ import UIKit
 import XCTest
 @testable import BobPhone
 
-/// The Board tab's Queue row on the phone: where the lines stand, what an
+/// The Board's Queue stage on the phone: where the lines stand, what an
 /// older Mac's frame draws, and the pictures (`DARK_ARMY_QUEUE_OUT`, set as
 /// `TEST_RUNNER_DARK_ARMY_QUEUE_OUT`). The client is never paired, so nothing
 /// leaves the simulator.
 @MainActor
 final class BoardQueueScreenTests: XCTestCase {
+    private var spokenBefore: Bool?
+
+    override func setUp() async throws {
+        spokenBefore = SpokenScreen.set(true)
+        XCTAssertNotNil(spokenBefore, "the screen's labels cannot be read")
+    }
+
+    override func tearDown() async throws {
+        SpokenScreen.set(spokenBefore ?? false)
+    }
 
     private static let titles = [
         "Tidy the sample garden list", "Sort the pretend library shelf",
@@ -56,18 +66,20 @@ final class BoardQueueScreenTests: XCTestCase {
     private final class Frames { var values: [String: CGRect] = [:] }
 
     private func mount(_ board: Board, size: CGSize, large: Bool = false,
-                       project: String = "", pipeline: Bool = false) throws -> (UIWindow, Frames) {
+                       project: String = "") throws -> (UIWindow, Frames) {
+        let made = try mounted(board, size: size, large: large, project: project)
+        return (made.0, made.1)
+    }
+
+    private func mounted(_ board: Board, size: CGSize, large: Bool = false,
+                         project: String = "") throws -> (UIWindow, Frames, PhoneClient) {
         let client = PhoneClient()
         client.snapshot.board = board
-        let choice = PhoneProjectChoice()
+        let choice = BoardStageScreenTests.freshChoice()
         choice.name = project
         let frames = Frames()
         let view = NavigationStack {
-            if pipeline {
-                PipelineView(client: client)
-            } else {
-                BoardView(client: client, outbox: OutboxStore())
-            }
+            BoardView(client: client, outbox: OutboxStore(), opening: .queue)
         }
         .environmentObject(PhoneSheetRouter())
         .environmentObject(choice)
@@ -82,7 +94,7 @@ final class BoardQueueScreenTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
-        return (window, frames)
+        return (window, frames, client)
     }
 
     private let sizes = [CGSize(width: 375, height: 667), CGSize(width: 402, height: 874)]
@@ -100,15 +112,30 @@ final class BoardQueueScreenTests: XCTestCase {
         }
     }
 
-    func testTwentyCardsDrawTheNearestSix() throws {
-        let cards = queue(20)
-        let (window, frames) = try mount(board(cards), size: sizes[1])
-        defer { window.isHidden = true }
-        let next = try XCTUnwrap(frames.values[cards[0].id])
-        XCTAssertNil(frames.values[cards[6].id])
-        // The whole line, "Next" and its words with it, is on screen.
-        XCTAssertGreaterThanOrEqual(next.minY, 0)
-        XCTAssertLessThanOrEqual(next.maxY, sizes[1].height, "next line \(next)")
+    /// The line is drawn whole, opening at its bottom with Next on screen and
+    /// the stages still above it; a card joining at the top moves nothing.
+    func testTwentyCardsOpenAtNextAndHoldStillWhenOneJoins() throws {
+        for size in sizes {
+            let cards = queue(20)
+            let (window, frames, client) = try mounted(board(cards), size: size)
+            defer { window.isHidden = true }
+            let next = try XCTUnwrap(frames.values[cards[0].id])
+            XCTAssertGreaterThanOrEqual(next.minY, 0)
+            XCTAssertLessThanOrEqual(next.maxY, size.height, "next line \(next)")
+            var found: [(String, CGRect)] = []
+            BoardStageScreenTests.elements(window) { element in
+                if let label = element.accessibilityLabel {
+                    found.append((label, element.accessibilityFrame))
+                }
+            }
+            let stage = try XCTUnwrap(found.first { $0.0.hasPrefix("Queue, 20 cards") })
+            XCTAssertLessThan(stage.1.maxY, next.minY)
+            client.snapshot.board = board(queue(21))
+            client.snapshot.generatedAt += 1
+            RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+            let after = try XCTUnwrap(frames.values[cards[0].id])
+            XCTAssertEqual(after.minY, next.minY, accuracy: 2)
+        }
     }
 
     func testAQueuedCardStoredInProgressIsInQueueOnly() {
@@ -163,7 +190,7 @@ final class BoardQueueScreenTests: XCTestCase {
         }
     }
 
-    func testAnOlderMacsFrameDrawsNoQueueRow() throws {
+    func testAnOlderMacsFrameDrawsNoQueueStage() throws {
         let cards = queue(3)
         let older = board(cards, supported: false)
         XCTAssertEqual(older.shownCards(in: "backlog").count, 3)
@@ -172,23 +199,16 @@ final class BoardQueueScreenTests: XCTestCase {
         XCTAssertTrue(frames.values.isEmpty)
     }
 
-    func testTheBoardAndThePipelineListOneOrder() throws {
+    func testTheBoardListsTheLineInTheMacsOrder() throws {
         let waiting = card(3, place: 3, wait: "Waits for \"A\"")
         let cards = [waiting, card(2, place: 2), card(1, place: 1)]
         let held = board(cards)
         XCTAssertEqual(held.queued(in: "alpha").map(\.queuePlace), [1, 2, 3])
         XCTAssertEqual(held.shownCards(in: "backlog"), [])
-        let topToBottom = [waiting.id, cards[1].id, cards[2].id]
-        func drawnOrder(_ frames: Frames) -> [String] {
-            frames.values.sorted { $0.value.minY < $1.value.minY }.map(\.key)
-        }
-        let (boardWindow, onBoard) = try mount(held, size: sizes[1])
-        boardWindow.isHidden = true
-        let (pipeWindow, onPipeline) = try mount(held, size: CGSize(width: 402, height: 1200),
-                                                 pipeline: true)
-        defer { pipeWindow.isHidden = true }
-        XCTAssertEqual(drawnOrder(onBoard), topToBottom)
-        XCTAssertEqual(drawnOrder(onPipeline), topToBottom)
+        let (window, frames) = try mount(held, size: sizes[1])
+        defer { window.isHidden = true }
+        XCTAssertEqual(frames.values.sorted { $0.value.minY < $1.value.minY }.map(\.key),
+                       [waiting.id, cards[1].id, cards[2].id])
     }
 
     func testPictures() throws {

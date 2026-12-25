@@ -62,6 +62,7 @@ _HISTORY = re.compile(
     r"^(?:plans/|docs/research/|docs/20\d\d-"
     r"|host/tests/fixtures/ship_efficiency/"
     r"|host/tests/data/permission_hold_livefire/"
+    r"|host/tests/fixtures/brief_packet/results/"
     r"|claude-md-baseline\.json$)")
 
 
@@ -463,6 +464,7 @@ SWIFT_ROOTS = ("panel/Sources/BobPanel", "ios/BobPhone", "ios/BobPhoneWidget", "
 ALLOWED_EXACT = {
     ("host/dark_army_daemon/channel_server.py", "bob"),   # LEGACY_NAME, the window's alias
     ("host/dark_army_daemon/daemon_board.py", "bob"),     # card_messages author
+    ("host/dark_army_daemon/daemon_card_size.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
     ("host/dark_army_daemon/daemon_goal_thread.py", "bob"),  # card_messages author
@@ -648,6 +650,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "auto_compact",
     "limit_resume",
     "chief_rebuilds",
+    "fast_track",
     "board_dispatch",
     "board_autostart",
     "board_epics",

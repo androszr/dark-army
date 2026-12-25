@@ -85,13 +85,13 @@ def _real_enrolment(monkeypatch, *roots):
 # --- the tool surface ---------------------------------------------------------
 
 
-def test_claude_lists_exactly_twenty_eight_tools_in_order():
+def test_claude_lists_exactly_these_tools_in_order():
     """Exhaustive on purpose: every name here is something an agent can do to
     Dark Army, and a twenty-sixth arriving unnoticed is what this assertion
     prevents."""
     assert [t["name"] for t in cs.tools_for_host(cs.HOST_CLAUDE)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_nothing_to_plan", "dark_army_split_card", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_answer_card",
         "dark_army_goal_post", "dark_army_goal_read",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
@@ -110,6 +110,8 @@ def test_claude_lists_exactly_twenty_eight_tools_in_order():
         "dark_army_done_card",
         # Every other press on a Chief Agent hand-off.
         "dark_army_handoff_action",
+        # A Lead Agents tab's fast track (`daemon_fast_track.py`).
+        "dark_army_fast_track",
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
         # The Chief Agent's change of waits (`daemon_chief_waits.py`).
@@ -126,7 +128,7 @@ def test_codex_lists_the_board_verbs_and_the_lessons_pair():
     what this assertion prevents."""
     assert [t["name"] for t in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_nothing_to_plan", "dark_army_split_card", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
         "dark_army_report_papercut", "dark_army_file_route",

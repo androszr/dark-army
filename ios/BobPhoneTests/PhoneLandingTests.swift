@@ -40,11 +40,17 @@ final class PhoneLandingTests: XCTestCase {
             if section == .comm {
                 // The leads left the Menu for Agents.
                 XCTAssertEqual(spot, Spot(tab: "fleet", leads: true))
-            } else if section != .fleet && section != .usage {
+            } else if section != .fleet && section != .usage && section != .scouting {
                 XCTAssertEqual(spot, Spot(tab: nil, menu: true, section: section.rawValue))
             }
         }
         for word in PushRoute.words { XCTAssertNotNil(link(word), word) }
+    }
+
+    /// The buzz "Scout report ready" opens the reports, in the Library.
+    func testTheScoutingLinkOpensTheReports() {
+        XCTAssertEqual(link("scouting"),
+                       Spot(tab: nil, menu: true, section: "plans", part: "reports"))
     }
 
     /// The links the widgets, controls and Lock Screen card build, each with

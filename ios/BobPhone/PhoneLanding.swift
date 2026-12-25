@@ -22,6 +22,10 @@ enum PhoneLanding {
         var composer = false
         /// The leads' chat, pushed over Agents.
         var leads = false
+        /// The top bar's connection panel.
+        var connection = false
+        /// The Library part a link named, `""` for its own.
+        var part = ""
     }
 
     /// The tabs a composer or the Menu can stand on: the four with the
@@ -37,9 +41,14 @@ enum PhoneLanding {
         case "worktrees": return Spot(tab: "board")
         case "compose": return Spot(tab: "board", composer: true)
         case "usage": return Spot(tab: "dashboard", usage: true)
+        case "connection": return Spot(tab: "dashboard", connection: true)
         case "menu": return Spot(tab: "dashboard", menu: true)
         // The leads are reached from Agents; `comm` still names them.
         case "comm": return Spot(tab: "fleet", leads: true)
+        // The buzz "Scout report ready": the reports, in the Library.
+        case "scouting":
+            guard sections.contains("plans") else { return nil }
+            return Spot(tab: nil, menu: true, section: "plans", part: "reports")
         default:
             return sections.contains(word) ? Spot(tab: nil, menu: true, section: word) : nil
         }

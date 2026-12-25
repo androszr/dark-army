@@ -768,6 +768,8 @@ class _Request:
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
 BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
+BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
+                              "— those words are a person's")
 
 
 class _PayloadOnly:
@@ -4376,6 +4378,12 @@ class ApiServer:
             relay_pass = relay.pass_for_device(device_id)
             if relay_pass:
                 envelope["relay_pass"] = relay_pass
+            # The socket relay's address, beside the pass and by the same
+            # rules: it is how a phone paired while Socket link was off
+            # learns where the live line is, with no re-pair.
+            socket_url = self._home_socket_url(device_id)
+            if socket_url:
+                envelope["relay_ws_url"] = socket_url
         body = self._home_answer(device_id, key, envelope, kind="reply")
         seal_seconds = time.monotonic() - seal_at
         self.note_link_timing("lan", device_id, kind, {
@@ -4723,12 +4731,33 @@ class ApiServer:
         }, kind="reply")
         return 200, "text/plain", body
 
+    def _away_switches(self) -> tuple:
+        """``(away access on, Socket link on as well)``; a daemon lacking
+        either attribute has it off."""
+        remote_on = bool(getattr(self._daemon, "remote_access_enabled", False))
+        return remote_on, remote_on and bool(
+            getattr(self._daemon, "relay_ws_enabled", False))
+
+    def _home_socket_url(self, device_id: str) -> str:
+        """The live line's address for a home `state` envelope, or ``""``.
+
+        Only with both switches on, for a phone that already has a relay
+        channel (the address alone grants nothing, and a phone paired while
+        away access was off gains none), never for the bot, and only an
+        address `relay.address_ok` would take.
+        """
+        _remote_on, socket_on = self._away_switches()
+        if not socket_on or devices.is_bot(device_id) \
+                or not relay.channel_key(device_id):
+            return ""
+        url = relay.get_ws_url()
+        return url if relay.address_ok(url, "wss") else ""
+
     def _mint_relay(self, device_id: str) -> tuple:
         """``(relay_key, relay_url, relay_ws_url)`` for a freshly paired
         device. The socket relay's address rides the pair reply beside the
-        mailbox's, never the QR and never a snapshot: a phone paired before
-        the address was set re-pairs at home to gain it, the relay
-        address's own rule.
+        mailbox's and never the QR: a phone paired before the address was
+        set collects it sealed on a home `state` reply.
 
         The away channel's shared secret, minted here because pairing *is*
         the at-home proof. It crosses the LAN once, inside the pair response
@@ -4745,12 +4774,11 @@ class ApiServer:
         documented upgrade path for a keyless record and it is the one
         used here; the panel says so on a device with no away key.
         """
-        remote_on = bool(getattr(self._daemon, "remote_access_enabled", False))
         # The socket address rides only while Socket link is on as well: a
         # phone paired while the trial lane is off carries no socket
-        # address, and gains one by pairing again once it is on.
-        socket_on = remote_on and bool(
-            getattr(self._daemon, "relay_ws_enabled", False))
+        # address, and collects one at a home check-in once it is on
+        # (`_home_socket_url`).
+        remote_on, socket_on = self._away_switches()
         relay_key = relay.create_channel(device_id) if remote_on else ""
         return (relay_key, (relay.get_url() if remote_on else ""),
                 (relay.get_ws_url() if socket_on else ""))
@@ -5603,6 +5631,10 @@ class ApiServer:
             elif (action in self.BOT_NEVER_INTO_CHIEF
                     and self._daemon.chief_input_target(payload)):
                 refused = BOT_CHIEF_REFUSAL
+            elif "change_request" in payload:
+                # The next run is told these are the person's words and that
+                # they outrank the plan. Refused, never dropped.
+                refused = BOT_CHANGE_REQUEST_REFUSAL
         if refused:
             # Judged by the verified sender, never a payload name, the way
             # `set_bot_access` refuses the bot itself: a Write grant lets the
@@ -7819,7 +7851,13 @@ class ApiServer:
                      "beneficiary", "intended_benefit", "success_criterion", "outcome_check_on",
                      # The cards this one waits on, as one string of
                      # newline-joined ids (comment above).
-                     "blocked_by")
+                     "blocked_by",
+                     # What the person wants changed on a reopened card: a
+                     # thing a person states, carried by `board_reset`'s one
+                     # write. The next run is told these words outrank the
+                     # plan, so `_lan_run` refuses them to the paired bot
+                     # (`BOT_CHANGE_REQUEST_REFUSAL`).
+                     "change_request")
 
     #: Keys in a board payload that are the envelope rather than the card, and
     #: so do not count as "the caller named a field". `skip_plan_gate` is the

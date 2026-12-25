@@ -61,13 +61,11 @@ enum BackgroundGrace {
         var relayURL: String
         var homeKey: String
         var homeKeyCrossedInClear: Bool
-        /// The socket relay's address: a changed one restarts the poller
-        /// like a changed mailbox address. Defaulted so a record from
-        /// before the socket lane still builds an identity.
-        var relayWSURL: String = ""
-        // Deliberately **not** the relay pass: a pass learned at a home
-        // check-in is persisted without a publish, and widening this would
-        // restart the poller every time one landed (`keepsPoller`).
+        // Deliberately **not** the relay pass, nor the live line's address:
+        // both are learned at a home check-in and persisted without a
+        // publish, and the unlock re-publishes the Keychain's copy — with
+        // either here, that one difference would restart the poller over
+        // `wake()` (`keepsPoller`).
     }
 
     /// The pairing-record change handler's decision: true when the running

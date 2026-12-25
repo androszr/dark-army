@@ -176,6 +176,28 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertEqual(notes.queued, 0)
     }
 
+    func testAFailedOpeningIsKeptAndSentLater() throws {
+        let notes = PhoneAnalytics(url: tempURL(), now: { Date() })
+        notes.adopt("t")
+        notes.noteCollecting(true)
+        var opening = OpeningRecord()
+        opening.begin(now: Date(timeIntervalSince1970: 0), cold: true)
+        opening.note(trouble: .macSilent)
+        let ended = try XCTUnwrap(opening.end(.gaveUp, route: "none",
+                                              now: Date(timeIntervalSince1970: 61), lineHeld: false))
+        notes.openingEnded(ended)
+        XCTAssertEqual(notes.queued, 1)
+        let batch = try XCTUnwrap(notes.nextBatch())
+        let row = try XCTUnwrap((batch.body["events"] as? [[String: Any]])?.first)
+        XCTAssertEqual(row["event"] as? String, "phone_opening_ended")
+        let props = try XCTUnwrap(row["props"] as? [String: Any])
+        XCTAssertEqual(props["outcome"] as? String, "gave_up")
+        XCTAssertEqual(props["trouble"] as? String, "mac_silent")
+        XCTAssertEqual(props["seconds"] as? Int, 61)
+        notes.settle(batch, status: 0, body: nil)
+        XCTAssertEqual(notes.queued, 1, "kept until the Mac answers")
+    }
+
     func testAnUndoIsNotedWithItsKind() {
         let notes = PhoneAnalytics(url: tempURL(), now: { Date() })
         notes.adopt("token-a")

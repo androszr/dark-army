@@ -169,14 +169,16 @@ a short name counts); VoiceOver has
 exists. The rules are Foundation-only in `AgentSheetSwipe.swift`, run by
 `host/tests/test_phone_sheet_swipe.py` and `AgentSheetSwipeTests.swift`.
 
+**The Board's cards draw no state-mark glyph** (`AgentStateMark`): they say
+the state in `CardStateRule`'s words. The agent rows keep the mark.
+
 **The card sheet swipes to the next In progress card.** The same header
 swipe on a card in In progress (the seed's column, the fact the detent reads)
 replaces the top rung, through `PhoneSheetRouter.replaceTop`, with the next
 In progress card in the order the Board tab draws that row at that moment:
 the snapshot's cards narrowed by the Board tab's stored project choice
-(`BoardProjects.matches` under `FleetProjects.resolve`) and grouped by
-`CardSheetSwipe.drawnGroups`, the rule `cardsStack` draws from; the search
-line is not an input. A fresh entry state, so the card is fetched afresh, the
+(`BoardProjects.matches` under `FleetProjects.resolve`), those waiting for the
+person first (`CardSheetSwipe.order`, the order the Active stage draws). A fresh entry state, so the card is fetched afresh, the
 caption plays, the sheet re-aims to half height and the arm is let go; Back
 still returns to where the card was opened from; typed text is parked as a
 reply is and returns on the next open; the ends stop; a card in Prep, Backlog
@@ -305,70 +307,113 @@ phone, with no `default`, so a new section does not compile without one.
 Pinned by `test_phone_card_state_first.py`, `CardStateRuleTests.swift`,
 `CardBarRuleTests.swift`, `PhoneCardLayoutTests.swift`.
 
-## The Board tab is searched from a line at its top
+## The Board shows one stage at a time
 
-**The project strip is pinned above the Board's scroll** (22 Dec 2026), so
-another project is one tap away however far down the list is. It is 44pt tall
-at the ordinary text size (`PhoneProjectStrip(pinned: true)`, the Board's
-alone: the chips are drawn slimmer, the tap area stays 44pt) and grows with
-large text; with no project listed nothing is pinned. The chosen chip is
-brought into view by the smallest sideways scroll. There is no column strip:
-the rows' own headings carry the counts and folds, and nothing jumps to a
-section. A change of project (a chip here, or a choice made on another tab)
-lands the list at its top, with folds kept. A chip tap that changes the
-project counts `phone_board_project_chosen` (`scope` `one` or `all`,
-`scrolled`; never a name). The Mac's refusal of a + or a hide is drawn under
-the pinned row. Pinned by `test_phone_board_project_filter.py` and
-`ios/BobPhoneTests/BoardPinnedProjectsTests.swift`.
+(Redesign step 6.) The Board tab is the project row, the stages and one
+stage's cards. **It opens on Active** (`BoardStage.launch`) each time the app
+is opened; the stage is view state, never stored.
 
-**The Queue row** (`docs/panel-window-contract.md`, *The Queue column*) sits
-between Backlog and In progress: the Mac's order, words and figures, drawn by
-`PhoneQueueGroup`, which the Pipeline page's queue list also is, so the two
-never list two orders. Each line has one button opening Start sooner, Start
-later, Start next and Take out of the queue (queued presses:
-`board_queue_move`, `board_unqueue`); no swipe or hold. The Pipeline tile's
-Backlog note says how many of its cards are queued.
+**The project row alone is pinned.** `PhoneProjectStrip(pinned: true)`, 44pt
+at the ordinary text size: chips in the new look, `All` first, a chevron on
+the chosen project (pressed again it opens its screen); with no project
+listed nothing is pinned. A change of project or stage lands the list at its
+top. A chip tap that changes the project counts `phone_board_project_chosen`
+(`scope`, `scrolled`; never a name). The Mac's refusal of a + or a hide is
+drawn under the row. The project outcomes block is on the project's own
+screen.
 
-A `>` line (`BoardView.searchField`) sits above the rows and below
-`pipelineLink`, scrolling with them (UI audit Q10: PIPELINE and the search are
-the scroll's first content), never `.searchable` — the tab root hides the
-navigation bar, so a searchable field would draw into nothing. The rule is
-`BoardSearch.matches`: title, summary and project, `localizedStandardContains`,
-trimmed, an empty field matches everything; a query that starts with `#` instead finds a card by the prefix of its id (`#4c78`, case-insensitive; a bare `#` matches every card) and its no-match line says no card's id starts with it. Every
-row draws open while a search is up through `BoardRowFold.drawnFolded(searching:)`
-and the stored fold habit is never written by a search. The heading chip
-counts the drawn list while searching. A column with no match says
-`no cards match`; when nothing on the board matches, one line under the field
-reads `“…” is not in a title, a summary or a project.` The filter runs on
-the snapshot the phone already holds and sends no request. Pinned by
-`host/tests/test_phone_board_search.py` and `ios/BobPhoneTests/BoardSearchTests.swift`.
+**The stages** (`LookSegments` with `counts`): Prep, Backlog, Queue, Active,
+Done, a number under each, spoken "Queue, 8 cards"; they stack where the
+names do not fit on one line. A Mac that publishes no places has no Queue
+stage and its queued cards stay in Backlog and Prep. The number is the Mac's
+tally under ALL and the drawn cards under a project.
 
-**The project strip names only open projects** (17 Oct 2026), on the
-phone and the Mac alike: a chip is one of the board's `projects` — every enrolled project the
-person brought onto the list on the Mac, a live session works in, or (19 Dec 2026)
-with a card not yet in Done, minus the ones hidden
-(`_board_projects`, saved in `board-projects.json`; `board_project_show` /
-`board_project_hide`, keyed on `root`, on the Mac's loopback and, since 1 Dec 2026, on
-both phone tuples behind `project_show_writable`). A project whose cards are all in Done
-is never on the list for them alone, and × beats open cards, so a long-closed project
-does not linger: a newly made project with only planned cards shows before any session
-runs there. **On the Mac the chip row is gone** (30 Nov 2026): the top bar's prompt
-reads `~/board/<scope>`, the path alone with no host (6 Dec 2026), and the scope is the project picker (`ProjectPicker.swift`, ⌘P;
-`ProjectPickerTests`); ⌘1…⌘9 and the always-visible tiles are the left-edge project rail
-(`ProjectRail.swift`, contract in its header). The picker lists the open projects (those
-with sessions waiting or working first), then **Hidden** — `addable_projects`, every
-enrolled project not on the list, one click from coming back — then the folders Dark Army
-saw sessions in but has not enrolled (`enrollment.pending`), and **Add a project…** or a
-folder dropped on the list, which enrols it, shows it and narrows the board to it. Hiding
-is a row's right-click **Hide from this list**; on the phone, a long-press on a strip chip (Fleet, Board) offers the same hide, and it comes back from the strip's + (`test_phone_project_chip_hide.py`). Removing starts, closes and moves nothing (`test_board_open_projects.py`). A project with neither leaves the strip, its cards stay under ALL, and the
-phone's write-back forgets it as a choice; the Mac still draws a stale tick
-so it can be cleared (`BoardProjects.names(open:)`, `Board.openProjectNames`;
-`test_phone_board_project_filter.py`, `ProjectSwitchTests`).
+**Order** (`BoardStageRule`, `BoardStage.swift`): the cards that wait for the
+person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
+half in the Mac's order; nothing moves while a finger is on a card. Queue is
+never sorted. Done sorts newest first only when its menu asks, for this
+visit. Prep and Backlog fold an epic's cards into one row (`BoardEpics`,
+byte-pinned with the Mac); a card of it that waits is still listed first, and
+the row opens the epic's page: how much is done, its cards in order and
+**Start the N planned** (`board_start_epic`, sent with `post`).
+
+**One card** (`BoardTile`) is the card screen's own pieces: the state words
+of `CardStateRule`, the chip, the progress bar, the face (in Active the
+area's lead stands in where no agent is bound). A tap opens the card. A held
+press, a queue mark, `Deleting…` and every refusal are on the card.
+
+**Swipe right for the next step, left for the rest** (`BoardSwipeRow`; the
+arithmetic is `PhoneCardSwipe`, the table `BoardStageRule.next` / `rest`).
+Prep and Backlog: Plan it or Start; Sooner and Remove. Queue: nothing on the
+right; Sooner and Take out. Active: Answer, or Mark as done only where the
+Mac says nobody is working on it. Done: Review & merge or the fix; Clear on a
+merged card. A side with nothing does not open, a full swipe fires nothing,
+one drag never crosses from one side to the other, and a card being deleted
+offers nothing. iOS 18 and later use a UIKit pan that the list's scroll pan
+waits on; iOS 17 a simultaneous drag. VoiceOver has every button as an action
+on the card. Each press follows the card screen's rule
+(`CardVerbWords.confirm`): held five seconds with Undo, asked once, or sent
+at once. A held press is written to the queue as its wait ends
+(`enqueueHeld`), a terminal close included. It counts `phone_board_card_swiped`; another stage pressed counts
+`phone_board_stage_chosen`.
+
+**The thin line** under the stages has one fact and a three-dots menu, drawn
+only where the menu has an entry (`BoardStageRule.menu`): Select cards
+(Prep, Backlog, Done), Start all planned in a project (Backlog, asked), the
+autostart switch and a project's "use the shared number" (Queue), and in Done
+Merge all finished, Sort, Epics with nothing left to start, and Clear finished
+cards (the count and membership token re-checked at confirm,
+`ClearDoneScope`). A Mac with no Queue stage has the switch in Active's menu
+with each project's counter as "run 3 agents at once".
+
+**Queue** (`PhoneQueueGroup`) is the pipeline page's replacement. The project
+row, the stages and the thin line stand above its list, which opens at its
+bottom; where the stages outgrow their share of the screen (the largest text)
+they scroll in place, never squeezed (`BoardStageScreenTests`). Per project: the figures (`BoardQueueLine`, byte-equal with the
+Mac's), the whole line with the next card at the bottom, a drag that trades
+with the ready card of its own kind it was dropped on (`BoardQueueRules`; the
+order is held until the board reports it, the Mac refuses, or 15 seconds),
+the VoiceOver moves Start sooner, later and next, and **Agents at once** with
+minus and plus along the Mac's `parallel_choices`, presses within a second
+sent as one. With nothing waiting, the projects at work keep their headings
+and counters under the empty words.
+
+**Done** words a finished card's next step on the card itself. It has the Ship
+row (merged, not yet out, live this week, or nothing waiting) and, after a merge of several,
+its result: "3 merged, 1 needs you", a Fix on the one that stopped and an
+unfilled Review & merge on one that can still be merged, kept until closed
+(`MergeRunRule`, the ids in `board.mergeRun`, dropped on un-pairing). The
+phone's own "nothing has changed" is never kept as a card's refusal.
+A merge of several is one queued press a card.
+
+**Choosing several** (`BoardSelectView`) lists what could be ticked, the
+ticked first; another project's card says why it cannot join. It closes with
+Cancel, keeping the ticks for the visit; a press acts only on ticks that
+are on the page and share a folder. It stays open while its press is held,
+then closes once the Mac has taken a Start, or once a Plan or a Merge is
+queued on the phone; a refusal keeps it open with the ticks. A hold where fewer than two can be
+ticked says so under the card. A held press
+on a card says when it starts.
+
+**Ship** (`ShipView`) lists each project with what would go (other changes
+unfold), whether the place is public and its run, the first shippable one's
+button filled, Ship all below, releases whose notes open on their own page,
+and Live; every Ship is asked once and sent with `post`, Ship all naming the
+roots its question listed (`docs/deploy.md`).
+
+**Empty** is one sentence and one button (`BoardStageRule.empty`); Done still
+loading never says empty. With no board the page says so, when the Mac was
+last heard, and Try again. Ideas not sent yet have a row in Prep.
+
+Pinned by `host/tests/test_phone_board_stages.py`,
+`host/tests/test_phone_card_swipe.py`, `BoardStageTests.swift`,
+`BoardStageScreenTests.swift`, `BoardQueueRulesTests.swift`,
+`MergeRunRuleTests.swift`, `ShipWordsTests.swift` and
+`BoardPinnedProjectsTests.swift`.
 
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
 Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`; on the Board the same strip is
-pinned above the list and slimmer, *The Board tab is searched from a line at
-its top*): the
+pinned above the list and slimmer): the
 **`!` state mark beside the count** of sessions waiting on a person and the
 **`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Lead Agents' rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
@@ -398,7 +443,7 @@ keep is `board.available`); `sync(board:)` is the one write-back, run from
 and follows it; it stays, because a review needs one root even under ALL.
 Terminals offers no **+**: its list is of terminals, not of the board's
 projects. A pressed show or hide is held in `settlingProjects` until the board
-lists the root as asked, the way `PipelineView` holds a pressed preference, and
+lists the root as asked, the way the Queue holds a pressed preference, and
 the Mac's refusal is drawn under the **+** and under Hide in its own words.
 
 ## A project has a screen of its own
@@ -406,270 +451,49 @@ the Mac's refusal is drawn under the **+** and under Hide in its own words.
 The chosen chip pressed again (`ProjectChipFacts.press` answers `.open`)
 pushes `ProjectScreen` (`ProjectScreen.swift`) on the tab in front only — the
 push is keyed `(tab, name)` on the shared object, so one press never pushes on
-five stacks. It is a navigation push, not a sheet kind. It gathers, from what
-the other tabs already read: **SESSIONS** (Fleet's rows, Lead Agents
-dropped), **CARDS** by column with priority, the title in full and the merge
-word on Done, **TERMINALS** (the Terminals screen's entries) and **WORKTREES**
-(the sealed `worktrees` read, asked for on appear and on a pull only, never by
-the poll). Each row opens what it names. At the foot, where `project_show_writable`
-is set and the project is on the board's list, **Hide from the list** is armed
-then confirmed in its own `Arm` slot and sends `board_project_hide` with the
-project's `root` through `post`; the screen steps back once the board stops
-listing it. A project whose automatic starts are paused (`board.merge_trips`)
-draws, above its sessions, the Mac's own line and — where
-`merge_trip_resume_writable` is set (absent, never inert, against an older Mac)
-— a **Resume** that sends `board_merge_trip_resume` with the project's `root`
-through `post`, the Mac's refusal in words under it; the line goes on the next
-refresh (`docs/card-worktrees.md`, *Merges that keep stopping pause a project's
-automatic starts*).
+five stacks. It is a navigation push, not a sheet kind. Top bar: the name and
+how many agents are working; its menu holds **New idea here** and **Hide from
+the list** (held with Undo, then `board_project_hide` with the `root`; the
+screen steps back once the board stops listing it). Then: a paused project's
+line with **Resume** (`board_merge_trip_resume`, behind
+`merge_trip_resume_writable`; `docs/card-worktrees.md`); three numbers
+**Active / Planned / Done**, counted as the Board's own stages are, each opening
+the Board on this project at that stage (`PhoneRouter.openBoard`); **Working here** (the fleet rows and spare terminals); and
+**About this project**: Changes, Plans and reports, What agents should know,
+Results, Work folders (`ProjectRules`; a row the Mac does not serve is absent,
+one that failed says "Did not load"). Those facts are read one after another
+on appear and on a pull, never by the poll. The plan list is asked for with the
+project's `root` (enrolled projects), held apart from the all-projects copy, so
+its old plans are not cut by other projects' newer ones; where the Mac still
+cut a list the count reads "At least N". Its Library is that project's alone:
+plans by folder, notes by folder, and it never takes a link's asked part. A
+`board_create` or hide refusal
+is said in the Mac's words.
 
 **The dashboard's speed-up strip** (`docs/speed-up.md`): `PhoneSpeedUpStrip` (in `BrandBar.swift`, mounted once on `DashboardView`, a card per project) draws every entry of `board.speed_up`, one card each with its `line` verbatim and, behind `speed_up_stop_writable`, a **Stop** that posts `board_speed_up_stop` with that entry's `root`. Absent when the list is empty; the phone cannot start one.
 
-## The Board tab draws one line per card
+## Several cards are chosen on a page of their own
 
-Every row draws its cards as lines (14 Nov 2026, `PhoneCardLine` in
-`BoardView.swift`; the Mac's compact board, `BoardRowDensity`, at phone
-measure): the importance number, the title **in full** — it wraps, the
-line grows — and the first of the card's marks with a count of the rest
-(DELETING; on a Done card its merge word, `CardMerge.statusWord` — MERGED,
-CONFLICT, FIXING…; then DECISION, MANUAL CHECK, REVIEW, then on a Done
-card DOCS / ORDINARY / SENSITIVE (`change_risk`, a label only),
-NEEDS YOU, REFUSED, ATTENTION, NOTICE, STARTING, REFINING,
-WORKING, AUTOPILOT, QUEUED, WAITS). AUTOPILOT is a running goal
-(`goal_on`) whose pilot is neither working nor waiting, or a goal's Done
-card Dark Army is merging (`goal_merging`, which also drops REVIEW).
-NEEDS YOU and WORKING are drawn with the state
-mark's glyph before the word (`! NEEDS YOU`, `▸ WORKING`; `AgentStateMark`). They read the bucket
-`Agents.row(session:)` returns for `card.sessionId` (`waiting` / `running`;
-empty for a Done card or a row the fleet no longer lists), the Mac's
-`BoardCardView.lineMarks` rule, never `needs_you` (the lost-session bit); so
-a live link with no fleet row shows no WORKING, by design. ATTENTION is
-`run_health.attention` drawn verbatim, amber, column not Done, even on a
-frozen reading. Pinned by `BoardSearchTests.swift` and `test_board_line_marks.py`.
-**There is no choice and nothing stored**: the
-phone has no standard board. A tap on a line draws that card in full in
-place, one at a time; a tap on the opened card does nothing (View more
-under it is the one way on to its screen), and its chevron closes it. Select mode ticks lines; the swipe and the hold
-work on a line as they did on a tile. VoiceOver hears the whole card on a
-line and has `Open card screen` as an action. **A line carries its one
-verb as an icon** (14 Nov 2026) — the swipe's own rule,
-`PhoneCardSwipe.primary`: Refine in Prep, Start in Backlog, none in In
-progress and Done. Refine and a planned Start send at once; an unplanned
-Start, Review & merge, Fix and Clear arm, and the question with `[Cancel]
-[Verb]` under the line confirms (UI audit B2, `lineConfirm`). **Under the
-opened card** sit every verb the Board can send (`PhoneCardLine.actions`:
-the verb, Start beside Refine on a Prep card that may start as it stands,
-Delete, Select), on the same rule, and **View more**, which opens the
-card's screen. The Prep heading's `+` opens the composer.
-Above them, while the assistant is still the person's to choose
-(`PhoneCardLine.retools`, the card screen's `canRetool`), the card
-screen's own assistant tiles (`PhoneProviderSwitch`): a tap writes
-`tool` alone, at once.
-Pinned by `ios/BobPhoneTests/BoardSearchTests.swift`.
-
-## Several Prep cards are refined from the phone at once
-
-The Prep row carries the Mac's batch Refine (25 Sep 2026). Under its
-heading, **Select…** (the heading's `⋯`, UI audit B6) is drawn only where the board says
-`refine_batch_supported` (absent decodes false: an older Mac 404s
-`board_refine_batch`, so the control is absent, never present and refused)
-and at least two of the cards drawn could be refined — the search and the
-project filter narrow what may be ticked exactly as they narrow what is
-drawn. In select mode every Prep card draws a box, `[x]` ticked, `[ ]`
-open, a dim `[-]` barred (the shape differs, never the colour alone), spoken as "ticked" / "not ticked" / "cannot be
-ticked", and a press on the tile toggles it instead of opening the card.
-**One rule decides the tick and the card screen's Refine**:
-`PhoneRowSelection.tickable("prep", …)` (`RowSelection.swift`,
-Foundation only, the Mac's `RowSelection` as a typed twin rather than a
-byte copy) is `CardDetailView.canRefine`, so a scout, a planned card, a
-card being refined or started and every card when Dark Army's launcher is
-off cannot be ticked; `admits` adds the same `root` as the first tick, one
-planning session running in one folder.
-
-The batch button reads `Refine n together`, is disabled under
-`PhoneRowSelection.minimum` (two), and is armed then confirmed by the
-bar's inline pair ("Refine n cards?" `[Cancel] [Refine n together]`) on its own slot, `Arm.Slot.refineBatch`, so a Refine armed on
-a card screen never confirms a batch nor the reverse. The arm's id is the
-ticked ids **in board order** (`orderedIds`), joined — the same list on
-both presses — so a tick changed between them re-arms rather than fires,
-and any change to the ticks disarms. Cancel leaves select mode with
-nothing sent; while a press is out it stays pressable and leaves select
-mode without touching the queued press (the QUEUE list keeps it with its
-mark and RETRY), and Select… is absent until that press leaves the queue. The press goes through `enqueue` under
-`PhoneRowSelection.scope` (`batch:refine`) with `card_ids`
-comma-joined: written down at the tap, Face ID once from away, waiting
-offline like a single Refine, the button wearing QUEUED, SENDING… and
-SENT. It is judged by `.cardsRefining(cardIds:)` — every ticked card's
-`.cardRefining` — so the mark stays SENT until the board shows each one
-being planned, and select mode ends when the mark leaves with nothing
-said. A refusal — the Mac's words through `queueNote`, drawn and
-therefore read (`readQueueNote`), or the phone's own duplicate and Face
-ID sentences from a refused enqueue — is drawn under the button with the
-ticks kept, so one can be fixed and pressed again. Ticks are pruned on
-every board against what in the whole row may still be ticked, never while
-the press is out. **Ticks outlive looking away** (25 Sep 2026): a search,
-a project change, a fold or leaving the Board tab keeps select mode and
-its ticks (each disarms a waiting press), the batch button's count names
-every ticked card drawn or not, the bar (below) is on screen whether the
-row is folded or not, and the selecting row draws its ticked cards
-first — the Mac's board does the same. A member deleted mid-flight leaves the
-press SENT until the effect deadline, as a single Refine on a deleted
-card does. The Mac re-checks everything (`docs/transport-contract.md`,
-*The LAN door is sealed*); the tick only hides a press that could not
-succeed. A hold on a Prep card enters this select mode too, and the batch
-button, the assistant row and the refusal are drawn in the bar above the
-tab bar, not under the heading, which keeps Select… and Cancel (*A held card
-opens the batch bar*). Pinned by `host/tests/test_phone_batch_refine.py` and
-`ios/BobPhoneTests/RowSelectionTests.swift`.
+A half-second hold on a Prep, Backlog or Done card, or the stage menu's
+**Select cards**, pushes `BoardSelectView` with that card ticked
+(`PhoneCardHold`: 0.5s, 10pt, only where the Mac takes the stage's batch verb
+and at least two cards could be ticked). Tick, open and barred differ in
+shape and are spoken; `PhoneRowSelection.admits` keeps Prep and Backlog to
+one folder. The bar's one button reads **Plan n together** (`board_refine_batch`,
+`enqueueHeld` under `batch:refine`), **Start n together** (`board_start_batch`,
+`post` under `batch:start`, never banked; the Mac's report is drawn on
+Backlog) or **Merge n** (`board_review_merge` per card). Each is held five
+seconds with Undo (`BoardPress`, Face ID at the tap from away); the assistant
+for every ticked card is behind the three dots (`board_update`, one receipt
+per card). Ticks the new board no longer allows are dropped. Pinned by
+`host/tests/test_phone_batch_refine.py`, `test_phone_batch_start.py`,
+`test_phone_card_hold.py`, `RowSelectionTests.swift` and `CardHoldTests.swift`.
 
 **A refining member says its place**: "card n of a batch planning session"
-off `batch_rank` (decoded `""`-tolerant; rank only, since the daemon
-publishes no size for a refinement batch), drawn only while `refine_state`
-is `dispatching` or `live` in Prep and gone once the plan attaches; the
-words are the start of `BATCH_UNPLANNED_NOTE`. A
-member the session never reached keeps that note verbatim as `dispatchError`
-in the status section, Refine offered beneath. The Mac's tile does not draw
-the running line. Pinned by `host/tests/test_phone_card_batch_rank.py`.
-
-## Several planned cards are started from the phone at once
-
-The Backlog row carries the Mac's batch Start (25 Sep 2026) on the same
-machinery. **Select…** (the heading's `⋯`, UI audit B6) under the Backlog heading is drawn only where the
-board says `start_batch_supported` (absent decodes false), no row is
-selecting — `selectingRow` is one optional, so the two rows never select
-at once — and at least two drawn cards could be started. The tick is
-`PhoneRowSelection.tickable("backlog", …)`: the launcher on, a plan, an
-assistant, not a scout, never started, not refining, not queued and not
-already in a batch; `admits` adds one project. The button reads
-`Start n together`, armed then confirmed ("Start n cards?") on
-`Arm.Slot.startBatch`, keyed on the joined ids in board order.
-
-**Unlike the Prep row, the press is synchronous**: `post` under
-`PhoneRowSelection.startScope` (`batch:start`), never `enqueue` and never
-the outbox. Its reply is the Mac's report — what started, what waits, what
-was skipped — drawn verbatim whether or not it succeeded: under the
-heading on success, under the button with the ticks kept on a refusal. An
-unreachable Mac is a refusal in words; nothing fires later on the phone's
-clock. The tile and the card screen draw the Mac's `BATCH r/n · working`,
-`· waiting` or `· left the line`, and `canStart` is withheld on
-`holdsBatchMark`. A hold on a Backlog card enters this select mode too, and
-`Start n together`, the assistant row and the refusal are drawn in the bar
-above the tab bar; the heading keeps Select…, the report and Cancel (*A held
-card opens the batch bar*). Pinned by `host/tests/test_phone_batch_start.py`
-and `ios/BobPhoneTests/RowSelectionTests.swift`.
-
-## Prep and Backlog draw epics, and Backlog starts one
-
-`docs/epics.md`. Epic trays (fold, name, fact line, stage bar) group Prep and Backlog by
-`BoardEpics`, byte-pinned with the Mac (`test_board_epics_pin.py`); folds are
-`@AppStorage("board.epicFolds")`. Backlog's heading carries an armed-then-
-confirmed **START** worded `START n PLANNED` behind `start_epic_supported` and `dispatch_enabled`,
-sent synchronously through `PhoneActions.boardStartEpic`, never banked. The
-phone does not rename, move or regroup epics.
-
-## A held card opens the batch bar
-
-A half-second hold on a Prep or Backlog card on the Board tab enters that
-row's select mode with the card already ticked (3 Oct 2026). The hold is a
-`LongPressGesture` (`PhoneCardHold.minimumDuration` 0.5 s,
-`maximumDistance` 10 pt: a finger that travels further is a scroll or a
-swipe and the hold fails) attached with `.simultaneousGesture` beside the
-tile's button and the swipe's drag — never `.gesture` or
-`.highPriorityGesture`, which would steal the tap or the scroll. It runs the
-Select… word's own steps with `selection = [card.id]`, and only where
-`PhoneCardHold.entersSelect` says so: the row is Prep or Backlog, the Mac
-takes the row's batch verb (`refine_batch_supported` /
-`start_batch_supported`), the row's press is not out, no row is selecting
-(a hold in the other row does nothing; Cancel first), the card is tickable
-and at least two drawn cards are (`PhoneRowSelection.tickable` and
-`offersSelect`, the Select… word's gate, so a hold never opens a bar whose
-verb could not fire). A card that cannot be batched ignores the hold.
-The release after a finger hold may reach the tile in select mode as a
-press, or may not (the hold swaps the tile for its select-mode twin
-mid-touch). Only a finger hold (`hold(_:fromTouch:)`) records `heldCard` and
-`heldAt`; `PhoneCardHold.consumesTap` swallows a press on that card only
-within `PhoneCardHold.releaseWindow` (1 s), so a release that never arrives
-cannot eat a later tap. They clear on every select-mode press and in
-`leaveSelectMode()`. The VoiceOver action records nothing. A card whose
-delete is in flight (`client.cardLeaving`) ignores the hold.
-Tapping more cards in the row ticks and unticks them by today's rule (one
-row, one project folder).
-
-Every change of the tick list plays the system selection haptic
-(`.sensoryFeedback(.selection, trigger: selection)`; a tick pruned by a new
-board buzzes too).
-
-**The bar** is `BoardView.selectionBar`, a `.safeAreaInset(edge: .bottom,
-spacing: 0)` on the board's `ScrollView`, so it stacks above the tab bar and
-the list's last card scrolls clear of it. It is drawn while a row selects
-and holds the count line (`PhoneCardHold.countLine`), the row's verb
-(`batchButton` on Prep, `startBatchButton` on Backlog, behaviour unchanged:
-armed then confirmed, Prep through `enqueue`, Backlog `post`), Cancel (Prep
-never disabled, Backlog disabled while it sends), the assistant row and the
-Mac's refusal. The assistant row (`batchAssistantRow`, moved here from under
-the heading) is `PhoneProviderSwitch`: the marked icon is the assistant every
-picked card names; a tap writes `tool` onto every picked card naming another
-(`board_update`, one receipt per card) and the batch verbs read each card's
-`tool` on the Mac. No new action, no new field, no door change. The heading
-keeps Select…, the Backlog report and one Cancel (a way out where the bar is
-behind a sheet); the folded-heading branch that drew the controls is gone,
-since the bar is always on screen. The bar is one `.contain` group labelled
-`PhoneCardHold.barLabel` ("Batch start, n selected").
-
-**VoiceOver**: every card that can be held offers a "Select" action
-(inside the swipe's `.accessibilityActions` block) doing what the hold does,
-and Select… stays under the heading. Against an older Mac the markers decode
-false, `entersSelect` is false, and neither the hold nor the bar exists.
-Pinned by `host/tests/test_phone_card_hold.py` and
-`ios/BobPhoneTests/CardHoldTests.swift`.
-
-## A Prep or Backlog card is swiped on the Board tab
-
-A card in the Prep or Backlog row slides left (3 Oct 2026) to show two
-buttons: the card's one next action and a red Delete. The board is one
-`ScrollView`, not a `List`, so `.swipeActions` is not available: the slide
-is `SwipeRevealRow`. On iOS 18 and later it is `CardSwipePan`, a UIKit pan
-that begins only when the first movement is mostly sideways and that the
-scroll view's pan waits on, the system rows' own arbitration (3 Oct 2026: a
-SwiftUI drag lost the touch to the scroll view, so a swipe took two or three
-tries); iOS 17 keeps the `DragGesture` on `.simultaneousGesture`.
-`PhoneCardSwipe` (`CardSwipe.swift`, Foundation only) holds the arithmetic:
-a drag counts past 20pt and only when it is mostly sideways, the buttons
-are 148pt wide, and the row opens or shuts past 56pt or on a 300pt/s flick. One card is open at a time (`revealed`); a tap on an open
-card shuts it instead of opening it; select mode, a search, a project
-change, leaving the Board and a snapshot that no longer lists the card in
-Prep or Backlog all shut it. In progress and Done do not swipe. A card waiting on a decision still swipes to Start or Refine (the swipe has no decision input); the Mac refuses the Start in words, and Answer is on the card screen.
-
-**The first button is the card screen's own rule.** `PhoneCardSwipe.primary`
-is the two arms of `CardSections.nextAction` this view reaches (Prep: Refine
-if `PhoneRowSelection.tickable("prep", …)`, else Start if startable;
-Backlog: Start if startable), pinned equal to the Mac's
-`CardActionWeight.primary`. `PhoneCardSwipe.canStart` is the card screen's
-Start gate, **moved there verbatim** so both read one body. **The swipe's
-verb keeps the line's rule** (`pressArmed`, UI audit B2): Refine and a
-planned Start send on the first press; an unplanned Start arms and the
-inline "Start without a plan?" `[Cancel] [Start unplanned]` pair under the
-line sends `board_dispatch` with `skip_plan_gate`; Refine sends
-`board_refine`, both through `enqueue` under the card's scope; Start in a new tab, the plain
-move and the changed-plan confirmation stay on the card screen, and a
-plan-gate refusal is drawn under the tile and read like any other (the
-card screen's `noteArrived` arms its confirmation off the note whether or
-not it was read, so leaving it unread only stranded the receipt). The
-button wears QUEUED / SENDING / SENT while the press is on its way, and a
-queued Delete says so under the tile. The Mac's refusal is drawn under the
-card in orange, ahead of the phone's own, and the phone's own clears when
-the press's mark appears. A cancelled or failed slide snaps the tile back.
-
-**Delete is the red trash button beside it**, and it is the one swiped
-press that confirms (UI audit B2, 6 Dec 2026): it arms, the buttons become
-the inline `[Cancel] [Delete]` pair with "Delete card?" under the tile, and
-only Delete sends `board_delete` through `enqueue`; the tile dims through
-`cardLeaving`. For VoiceOver the card carries the same verbs as actions
-(the first button, under the same rule, and Delete card, which arms). The three verbs were already on
-both phone doors; no daemon code changed. Pinned by
-`host/tests/test_phone_card_swipe.py` and
-`ios/BobPhoneTests/CardSwipeTests.swift`; the gesture's arbitration inside
-the scroll view is the one thing only a real phone confirms.
+off `batch_rank` (rank only; the daemon publishes no size for a refinement
+batch), drawn only while `refine_state` is `dispatching` or `live` in Prep. A
+member the session never reached keeps that note verbatim as `dispatchError`.
+Pinned by `host/tests/test_phone_card_batch_rank.py`.
 
 ## One decision list
 
@@ -692,7 +516,12 @@ stored id is unchanged and both reducers name an entry alike): a card with `deci
 fingerprinted on the question so a new one unhides. It outranks everything
 else the card is live under (`decision` → `needs_you` → `manual_check_due` →
 `start_ask_id`, the same order in `Inbox.items`, `PhoneInbox.cardItems` and
-`inbox_ack.card_kind_and_fp`) and opens the card, never the agent. `merge_trip` is a **Look at**:
+`inbox_ack.card_kind_and_fp`) and opens the card, never the agent. `ended_work`
+is fingerprinted on the card's published `needs_you_mark` (one per stop; empty
+from an older Mac) and reads `needs_you_line`, then the run's report headline.
+An older phone's one mark (`inbox_ack.LEGACY_ENDED_FP`) is accepted as the
+current stop's, and the published acks carry a second, unsaved row in it, until
+no paired phone runs such a build. `merge_trip` is a **Look at**:
 one entry per `board.merge_trips` row, the Mac's `line` under it, fingerprinted
 on the root and the trip's whole second; it has no sheet — a press pushes that
 project's screen on the Dashboard tab (`PhoneInboxRoute.open`,
@@ -737,8 +566,11 @@ already names the state. The long form is `docs/panel-window-contract.md`,
 
 **The page answers asks and routes everything else.** A permission or a
 question is answered on the page (*The answer comes first*); a row is one
-press that opens the agent or card sheet, where the answer box, Mark done /
-Send back and Mark checked / Mark reviewed (`board_manual_clear` /
+press that opens the agent or card sheet, where the answer box, Mark done,
+Reopen (a finished card: it asks what should change, and sends the words with
+the move in one `board_reset`, only against a Mac publishing
+`change_request_supported`; the column menu from Done to Prep or Backlog asks
+too) and Mark checked / Mark reviewed (`board_manual_clear` /
 `board_review`, with Passed / Failed as `board_manual_outcome`, each on its
 own line of both phone tuples and carrying a current-state echo) live;
 outcome accept/revise are not phone verbs. Navigation posts no action.
@@ -1179,7 +1011,7 @@ it behind the face check.
 |---|---|
 | `dashboard`, `needs`, `review` | Dashboard |
 | `chief`, `board`, `search` | that tab; `worktrees` the Board |
-| `compose` | the composer over the Board |
+| `compose` | the new idea's sheet over the Board |
 | `fleet` | the Agents tab |
 | `usage` | the Dashboard, its usage sheet open |
 | `menu` | the Menu over the Dashboard |
@@ -1196,8 +1028,8 @@ the Dashboard (`composerTab`). Any link closes an open Menu.
 
 `PhoneTopBar`, one modifier over the shared `LookTopBar`, stands on Dashboard,
 Chief, Board, Agents and the Menu page: the **mask** (opens or closes the
-Menu), one **label** and a **plus**. It holds that page's composer and Needs
-you pushes, and a paused-project entry pushes the project screen on the page
+Menu), one **label** and a **plus**. It holds that page's new-idea sheet and
+Needs you push, and a paused-project entry pushes the project screen on the page
 showing the list (under the Menu the Needs you list and Terminals push from
 their own page: a page underneath cannot). The label's order is `PillRule`'s: not paired, then
 not answering (with the
@@ -1216,10 +1048,11 @@ seconds.
   (the Mac's or the relay's own words where there are some), when it was last
   heard, the `AwaySpan` line, how many presses wait, and **Check again**.
 - The plus hides when `away.canAct` is false; while the Mac is not answering a
-  refresh button takes its place. A lost pairing keeps `UnpairedBanner`, on
-  the tab roots, the Menu page and Search; the label says `Not paired`, with
-  no plus, and its panel shows the broken-link icon, no line about waiting
-  presses and no **Check again**.
+  refresh button takes its place. A lost pairing is said once on a
+  half-height sheet over whatever is in front (`UnpairedSheet`, *Outside the
+  app*); the label says `Not paired`, with no plus, and its panel shows the
+  broken-link icon, **Connect again**, no line about waiting presses and no
+  **Check again**.
 
 The bar's height never follows the link, so the page never moves. Its fade
 hangs `LookTopBar.fadeTail` below it, and `.lookBars` starts every page that
@@ -1228,8 +1061,8 @@ far down, so the fade never lies on the first line.
 ### The Menu
 
 The Menu (`MenuView.swift`) is the page behind the mask, pushed on the tab in
-front, one at a time: the headline, three unnamed groups of rows (Plans,
-Scouting, Files, Autopilot, Manual checks, Magpie; Comm, Map, Terminals,
+front, one at a time: the headline, three unnamed groups of rows (Library,
+Ideas to borrow, Goals, Manual checks, Magpie; Comm, Map, Terminals,
 History; Accounts, Maintenance, Flags, Rebuild & restart, **Settings** and
 **Classic look**), each with one plain line and no live count. Settings is
 `ProfileView`; the bundled Design system opens from its ABOUT row. **A section
@@ -1344,17 +1177,31 @@ Failed (`PhoneCardAck.showsManualOutcome`); Mark checked is hidden there
 (`showsManualClear` requires an empty `manualCheckPath`) and stays for a
 card flagged with steps alone.
 
-**Autopilot opens from the Menu's Autopilot tile** (13 Dec 2026). Against a
-Mac that publishes `autopilot_supported` the tile is lit (`MenuSection.lit`)
-and pushes `AutopilotView`: every goal, newest first, each with its state and
-progress bar; a goal pushes `AutopilotGoalView` — progress, Needs you, Cards,
-Trouble and the charter, with buttons that open the phone's existing card
-sheet (`PhoneSheetRouter.show(.card)`). The words are the Mac's, drawn
-verbatim (`AutopilotModels.swift`, a copy of the panel's); the read is the
-sealed `autopilot` kind (`goal` in the body), re-read while the screen shows,
-never on the poll. No path, token or raw rubric reaches the phone.
+**Goals open from the Menu's Goals row.** Against a Mac that publishes
+`autopilot_supported`, `AutopilotView` lists every goal (running and waiting
+first, finished last), a paused one with **Go on** held with Undo. The pages behind the
+rows' days and budget words are read again on a pull and when a goal's state or
+done count changes. A goal
+pushes `AutopilotGoalView`, which draws the one goal page, `GoalPageBody`
+(also on a goal card's screen and on its pilot's agent screen; a step whose card
+the board does not list says "That card is not on the board right now.", and a
+page read for the list is drawn at once, then read again): how far it
+is, Needs you, Now, Next, Done folded, Trouble with **Fix with an agent**
+asked once, and Done when; its bar offers **Pause** (the card back to
+Backlog, held with Undo) and Message. The words are the Mac's
+(`AutopilotModels.swift`, a copy of the panel's); the read is the sealed
+`autopilot` kind (`goal` in the body), re-read while the page shows, never on
+the poll. No path, token or raw rubric reaches the phone.
 
-**The Scouting tile opens an Ideas | Reports switch** against a Mac that publishes `scouting_supported` (`ScoutingScreen`): ticks, **Create plans** and **Delete** armed then confirmed through `Arm` and never banked, Reports unchanged; `scoutingAdd` and `scoutingPlan` are never replayed. The tick rule is byte-pinned with the Mac; the read is asked on appear, on pull and after its own writes, never on the poll: `docs/scouting.md`.
+**Ideas to borrow opens from the Menu** against a Mac that publishes
+`scouting_supported` (`ScoutingScreen`): the articles newest first, pending
+ones "still being read", and a field for a link. An article is its own page:
+ticked ideas, one bar, **Plan it / Plan both / Plan all N** held with Undo
+(Face ID at the tap when away), then the reload's own count, "N cards are on
+the board". **Delete chosen…** asks first. `scoutingAdd` and `scoutingPlan`
+are never replayed. The tick rule is byte-pinned with the Mac; the read is
+asked on appear, on pull and after its own writes, never on the poll:
+`docs/scouting.md`. An older Mac gets the Library's Reports instead.
 
 **Magpie is a Menu tile with two parts: Send a link and Ask** (`MagpieScreen`), lit by the daemon's `magpie.supported` and only usable while `magpie.enabled` and `magpie.installed` are both true; otherwise the screen says which is missing. `magpie_add {url}` and `magpie_ask {question}` are on `LAN_ACTIONS`, `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`, and refuse with `{"ok":false,"error","detail"}`: `magpie_off` 409, `magpie_missing` 409, `bad_link` 400, `bad_question` 400, `ask_busy` 409, `too_many` 429 (more than 30 sends in 10 minutes, or more than 20 asks in an hour), `enqueue_failed` 502. `magpie_ask` is never replayed (`Receipts.neverReplayed`); `magpie_add` follows the rule below. Both verbs answer 200 with an id (a remote action that is not 200 reads as failed); an ask's answer arrives on the `magpie` section (`running`, then `answered` or `failed`), so the screen asks for a refresh every 3 seconds while one runs. A send's state is `waiting` (still in Magpie's inbox), `queued`, `running`, `filed`, `failed` or `refused`; a send nobody picked up within two minutes reads `failed`. The answer is rebuilt on the Mac from Magpie's paragraphs with `[n]` markers (Magpie's own markdown ends in absolute links and is never sent; links, URLs and paths are stripped), capped at 8,000 characters; only the newest five asks carry their full body, older ones a 200-character preview. Sources carry a number and a title, never a path. A switched-off section carries no sends or asks, and the paired bot is never sent the section. The Mac's switch is Settings, Devices, *Magpie on the phone*; the daemon side is `docs/context-host.md`, *Magpie on the phone*.
 
@@ -1362,52 +1209,50 @@ never on the poll. No path, token or raw rubric reaches the phone.
 
 **Recent is one list from three sources** (`MagpieRecent.rows`): this phone's records, the live section and the phone's own copy (`MagpieRecentStore`, `magpie-recent.json`, written `[.atomic, .completeFileProtection]` on each change and before each lock, read behind Face ID, stamped with the pairing and dropped on a change or un-pair; a background refresh writes nothing). The Mac keeps its last twenty sends across a restart too (`magpie-sends.json`; the asks are not kept). Rows merge on the send id, never the address. A press the Mac has not listed is drawn above the rest as Sending, or Failed with its reason; the Mac's row wins once a live answer names it, and the saved row wins over a restored, older picture. **No answer removes a row** — only the cap of twenty does. An unfinished send that an answer taken more than two minutes after it (or after the Mac accepted it) no longer lists reads "No word from the Mac on this one. Look in Magpie before you try again." — the clock alone, a stale picture or a suspended app never says so. An accepted press with no id (an older Mac) stays Sent until a Mac row for the same address, listed since the tap, replaces it; DISCARD on a press the Mac never took removes its row too. A Failed row offers **Try again**, a new press under a new id, until the same link has been sent again. The same link already on its way is not sent twice. The screen asks for a refresh on appear, then every ten seconds while a send has no end; before the first answer of a launch an empty list reads "Checking with the Mac…". A link typed and not sent is `magpieLink` in the saved place (below).
 
-**Scout reports open from the Menu's Scouting tile.** Against a Mac that
-publishes `scout_reports_supported` the tile is lit (`MenuSection.lit`) and
-pushes `ScoutReportsView` (`.navigationTitle("scout reports")`): a `>`
-search line over the list, newest first, each row the title, the verdict
-wrapping in full and `project · date`, one element spoken from what it
-draws. `ScoutReportSearch.matches` narrows by title, verdict, question,
-project, card title and recommendation — the rule is `ScoutReports.swift`,
-byte-pinned with the Mac. A tapped row pushes `ScoutReportReaderView`
-(`.navigationTitle("report")`), which fetches the text **on open** and never
-on the poll or `backgroundRefresh`, and draws the answer block as labelled
-lines (`ScoutReportHeader.rows`) above the body through `MarkdownText`, the
-card screen's call. The list and the body are the sealed `scout_reports` /
-`scout_report` reads (`docs/sealed-reads-contract.md`), relay first when away.
-After a 300 ms pause on three or more characters, and only against a Mac
-publishing `scout_reports_body_search_supported`, the screen asks the
-sealed `scout_reports` read again with `q` in the body and merges the hits
-through `ScoutReportSearch.merge` (byte-pinned, newest first, each report
-once), each hit drawn with its snippet under the verdict and spoken with it.
-An older Mac keeps the instant search alone and is asked for nothing more.
-Project and verdict chips narrow the list (`ScoutVerdictFilter`); each row draws
-the confidence and checked badges where sent (`ScoutReportBadges`). The reader
-pulls to refresh, opens the report's card (Open card), promotes a done scout
-(`board_promote`, where `promote_supported`) and files each follow-up as a Prep
-card through `board_create` on a second press (`ScoutFollowUp`); no new action.
-An older Mac hides the tile and keeps the page that says so. Pinned by
-`host/tests/test_scout_reports_surface.py`.
+## The Library
 
-**Plans open from the Menu's Plans tile.** Against a Mac that publishes
-`plans_supported` the tile is lit (`MenuSection.lit(scoutReports:manualChecks:plans:)`)
-and pushes `PlansView` (`.navigationTitle("plans")`): a `>` search line over
-every enrolled project's plans, newest first by the day in the file name,
-each row the title, `status · area` where the plan states them,
-`project · day`, and `card: <title> · <column>` where a card holds the plan,
-one element spoken from what it draws. `PlanSearch.matches` narrows by
-title, project, status, area, the file name's slug and the card title
-(`Plans.swift`, phone-only — the Mac lists no plans, so no byte pin). A
-tapped row pushes `PlanReaderView` (`.navigationTitle("plan")`), which
-fetches the text **on open** and never on the poll or `backgroundRefresh`,
-and draws it whole through `MarkdownText` under the title. Where the row's
-card is on the board the phone already holds, a **CARD · <title>** button
-opens that card's screen through `PhoneSheetRouter` —
-`PhoneInbox.sheet(for:snapshot:)`'s rule, resolved at the draw; a card the
-board no longer carries draws no button. Read-only: nothing here writes,
-starts or deletes a plan. The list and the body are the sealed `plans` /
-`plan` reads (`docs/sealed-reads-contract.md`), relay first when away. An
-older Mac hides the tile and keeps the page that says so. Pinned by
+The Menu's **Library** row (`LibraryView`) holds three parts, each shown only
+where the Mac serves it: **Plans**, **Reports**, **Notes**. Its search button
+opens the one Search tab, which also searches the reports' text. A
+`bobphone://scouting` link (the "Scout report ready" buzz) opens it on
+Reports. Pinned by `host/tests/test_phone_library.py`.
+
+**Reports.** `ScoutReportsView`: newest first, each card titled with its
+answer ("No clear answer yet" where it has none) over the question,
+`project · day`. A pressed card pushes `ScoutReportReaderView`, which fetches
+the text **on open** and never on the poll or `backgroundRefresh`: the
+question, Answer, Why, and **Read the whole report** (`ReportTextView`,
+`LookProse`). Its bar promotes a done scout (`board_promote`, where
+`promote_supported`) or files a follow-up as a Prep card (`board_create`),
+both held with Undo; no new action. The reads are the sealed `scout_reports` /
+`scout_report` (`docs/sealed-reads-contract.md`), relay first when away. The
+text search (three characters, 300 ms, `scout_reports_body_search_supported`,
+`ScoutReportSearch.merge`) is the Search tab's.
+
+**Notes.** The enrolled projects, the chosen one first; a row opens
+`KnowledgeView`, *What agents should know*, read-only.
+
+## A fetched page loads and fails one way
+
+`FetchedPage` over `Fetched<V>` (`FetchedPage.swift`): placeholders while the
+first read runs; a first failure says "<thing> did not load", why, and **Try
+again** (which reads as loading until the reply); a later failure keeps the page and says from what time it is; an
+empty answer is its own page. Against a Mac that does not serve the Library,
+the ideas, the changes or the goals, `FetchedNotYet` says so ("Goals need a
+newer Dark Army") with **Rebuild on your Mac** where offered. Held presses that are not a card's verb go
+through `HeldPress` (Face ID at the tap when away, then Undo).
+
+**Plans are the Library's first part.** Against a Mac that publishes
+`plans_supported`, `PlansView` lists every enrolled project's plans: those
+waiting for approval on top (`LibraryRules.waits`: in Backlog, planned, not
+approved, started, queued, pilot-marked or blocked), three then **Show all**,
+in the board's own order (where the Mac cut the list, a waiting plan it left out
+is drawn from its card); then one group per project, the chosen one first,
+each row with the card's state, its column or the day. A pressed row pushes
+`PlanReaderView`, which fetches the text **on open** and never on the poll or
+`backgroundRefresh`; a card the phone holds draws its button and bar. The
+list and the body are the sealed `plans` / `plan` reads
+(`docs/sealed-reads-contract.md`), relay first when away. Pinned by
 `host/tests/test_phone_plans.py`.
 
 ## The Comm tab talks to Lead Agents
@@ -1616,8 +1461,7 @@ pin them.
 
 - **`autopilot_fix`** — **Fix with an agent** in the Trouble section of an
   Autopilot goal's page (`AutopilotGoalView`), drawn only while the list is not
-  empty and `parity_verbs_writable`; armed then confirmed (`Arm.Slot.autopilotFix`,
-  armed on the goal id), sent by `post` with the goal's id only, never banked
+  empty and `parity_verbs_writable`; asked once (`lookAsk`), sent by `post` with the goal's id only, never banked
   and never replayed. The Mac opens a Claude terminal in the goal's project
   and answers `started` or a refusal in words, drawn verbatim. Counted as
   `phone_action_sent`.
@@ -1716,7 +1560,7 @@ and sets `pictureAsOf` — and nothing else. No `status`, no `lastHeard`, no
 no receipts, no widget: a held picture is not evidence. The tab roots draw
 `HeldPictureBanner` — `// as of 5m ago · the Mac is out of reach` on
 `FleetAge`'s clock — whenever the Mac is not answering and something has
-been decoded, beside `ReconnectBar`, never in its place.
+been decoded.
 Pinned by `test_phone_held_picture.py` and `HeldPictureTests.swift`.
 **And never goes back to an older one** (22 Dec 2026, `PictureOrder.swift`).
 Pictures overtake each other (a push passes a check-in still being read), so
@@ -1808,7 +1652,8 @@ buzz (`didReceive`, `tapped: true`, banked before the route is taken), the
 ones waiting in the tray when the app opens (`clearBadge` reads
 `deliveredNotifications()` **before** it clears), the ones the Mac's quiet
 word clears (`clearDeliveredIfQuiet`, the same read-then-remove) and the
-ones that arrive while the app is open (`willPresent`, still `return []`).
+ones that arrive while the app is open (`willPresent`, which shows none
+of the Mac's while Dark Army is on screen).
 The unlock block drains it — `client.absorbBankedNotifications(token:)`
 after `PhoneRouter.pair(token:)` and after `notificationLog.load()`, with
 the Keychain record's token (a cold launch has not set `client.record` yet)
@@ -1859,6 +1704,23 @@ or, for `.words`, unfolds the row in place. The widget and
 `test_push_subject.py`, `test_phone_held_picture.py`,
 `test_phone_offline_and_receipts.py` and `NotificationLogTests.swift`.
 
+### A new idea, in two taps
+
+The plus opens a sheet (`PhoneTopBar`, large detent, grabber; a sheet already
+up is closed first, `PhoneRouter.whenSheetGone`) on one growing box with the
+keyboard up. **Save** keeps the whole thought as the instructions, with a
+title made on the phone from its first sentence (`IdeaCard`, whose limits and
+refusals are the store's). **Plan it** has the assistant write it up; the
+written page offers **Plan it now** (five seconds of Undo, `CardPress`; one
+held receipt, so it sends with the page gone) and **Save for later**. Project,
+assistant, pictures and details are one step away. The pages are
+`IdeaPages.swift`, the bar and the one status line `IdeaRules.swift`
+(`IdeaBarRule`). **Leaving keeps the draft** (`OutboxStore.closeDraft`): no
+question, "Draft kept" with Delete for five seconds, and on Prep the row
+*Draft on this phone* (`IdeaDraftRow`) with Finish. A lock keeps the draft
+open, so it comes back. A draft behind a held or unsent Plan it now is
+dropped only when the Mac has the card (`settleDraft`).
+
 **And PREPARE keeps working with the Mac out of reach**, with the person's
 own Anthropic key. `AnthropicKeyStore` (`AnthropicPrepare.swift`) keeps it
 in the Keychain — `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, never
@@ -1899,11 +1761,11 @@ assigns `usage`. Pinned by `host/tests/test_phone_composer_usage.py` and
 `ComposerUsageRuleTests`.
 
 **The form offers Build / Scout** (`kindControl`, the Mac composer's
-chips) only against a Mac whose board says `scout_supported`; an older
+chips, on the Details page) only against a Mac whose board says `scout_supported`; an older
 Mac drops `kind` on `board_create` and would write a build card, so the
 control is absent there rather than present and ignored. `kind` rides the
 create, the banked outbox entry and the draft only as `"scout"`; a scout
-draft has no plan, so Save & Refine and start-when-planned are absent for
+draft has no plan, so Plan it now and start-when-planned are absent for
 it. `test_scout_cards.py` pins the three files.
 
 **A scout's report is its own section** (`CardSections.Section.report`,
@@ -1976,7 +1838,11 @@ against (`draftTouched` stops the reseed and `editRevision` is what Save
 quotes, so a card changed since is refused with the Mac's copy, never
 overwritten; touched text with no revision is not restored, and an editor
 reopens only with its own text), its message
-box. The card's status note is the Mac's words, not the person's, and is
+box and its *What should change?* box. That box's words also outlive a closed,
+backed-out or swapped sheet (memory only, this pairing only). Words typed for
+a Reopen are dropped once the card is seen to have left that finished round
+(`done_at`), and a box left open over an edit that landed meanwhile closes. The
+card's status note is the Mac's words, not the person's, and is
 not kept; nor is an open conflict, which the next Save raises again.
 `PhonePlaceStore`
 (`ios/BobPhone/PhonePlace.swift`, Foundation only) holds it under
@@ -2095,7 +1961,8 @@ in place of the unlock. **A question the agent asked rides `act: "question"`**
 text field (`UNTextInputNotificationAction`, `.authenticationRequired`), and
 Acknowledge. When the agent offered named choices the buzz also carries
 `choices` 1..3 (`bob.question.c1`..`c3`) and the banner draws **Option 1..N**
-beside Reply. Each press is one `reply` write through `lockScreenWrite`: the
+beside the text field, which is then called **Something else…** (**Reply**
+where there are no choices). Each press is one `reply` write through `lockScreenWrite`: the
 typed text (trimmed, clamped to 2000, empty writes nothing), or `option` +
 `choices` + `offer` (the buzz's stamp; a press without it builds no write) —
 the number, never the words, and the Option buttons say only "Option N" (the
@@ -2149,8 +2016,9 @@ because iOS keeps the first image it saw for a sender: a recast that kept
 a slug must still show the new face. A slug that is not a cast name,
 or a missing file, delivers the original content and no portrait. The
 helper sees no pairing secret, no App Group and no Keychain, and it does
-not donate the intent. Foreground suppression is unchanged: `willPresent`
-still returns `[]` while Dark Army is on screen. Until the mailbox sends
+not donate the intent. While Dark Army is on screen `willPresent` returns
+`[]` for every notice but the phone's own "Your answer did not arrive",
+which it shows as a banner with a sound (`AnswerNotice.isOurs`). Until the mailbox sends
 `mutable-content`, the extension never wakes and the banner is today's icon.
 
 ## The phone goes relay-first once it knows it is away
@@ -2161,8 +2029,8 @@ last successful poll travelled by relay (`PhoneClient.knowsItIsAway`,
 derivation): `post`, `quietPost` and `prepareCard` run the sealed leg
 *before* the home walk, `upload` refuses in `photosNeedHome`'s words at
 once, and the away `poll` probes the address on file first for
-`awayHomeFirstProbe` (2 s) and asks the relay only on a miss, walking
-every address behind it once a minute — which is what turns AWAY off
+`AwayRules.awayHomeFirstProbe` (2 s) and asks the relay only on a miss, walking
+every address beside it once a minute — which is what turns AWAY off
 again by itself, within one poll of coming home rather than after a
 whole relay round (8 Dec 2026). **PREPARE's reply can go
 missing and is asked for again** (21 Sep 2026): the press carries a
@@ -2196,14 +2064,14 @@ tries **only the address on file, for `Client.wakeProbe` (1s)**, not the
 walk's eight seconds and the other addresses — at home the Mac answers in
 milliseconds, away the relay is tried a second later. A quick probe that
 missed is not proof of being away (a slow Mac, a radio waking from power
-save), so once the relay has filled the screen the same check-in walks
+save), so beside the relay question the same check-in walks
 every home address at the ordinary probe length, and a 200 sets
 `via = .lan` before the AWAY badge settles — on a `wake()` too, which polls
 with `probeHome: false`, so the walk is gated on the quick check-in alone.
 The socket follows the last route: away last time, `start()`, `wake()` and
 `prewarm()` (from `.active`, while Face ID runs) want it at once; home last
 time, it comes up only when the quick probe misses, just before the relay
-rung, whose request waits the moment it takes. A home opening therefore
+rung. A home opening therefore
 opens no relay line and spends none of the Mac's `peer:1` budget (review,
 25 Sep 2026). Any home answer — a refusal included, which leaves `via`
 unassigned — closes it again; nothing is sent on it before the unlock, and
@@ -2220,9 +2088,9 @@ by `test_phone_wake_fast.py`.
 **And while it is away and on screen it holds the socket lane open**
 (`ios/BobPhone/RelaySocket.swift`, the away door's fast lane —
 `docs/relay-socket-contract.md`).
-A record whose pair reply carried `relay_ws_url` (`PairingRecord.relayWSURL`,
-tolerant decode, part of `identity` so a changed address restarts the
-poller as a changed mailbox address does) gets a `RelaySocket` on its
+A record holding the address (`PairingRecord.relayWSURL`, tolerant decode,
+from the pair reply or collected at a home check-in, deliberately outside
+`identity` so learning it restarts no poller) gets a `RelaySocket` on its
 `RelayChannel` from `PhoneClient.start()`, and from `lockScreenWrite` for
 the one press it carries — wanted before the write, closed before it
 returns, waiting up to `lockScreenLineGrace` (3 s) for the line when the
@@ -2249,8 +2117,24 @@ with no ten-second wait, and a closed socket, a departing peer, a failed
 send or no answer
 within `RelayChannel.socketDeadline` (10 s) falls the **same** request
 through to the mailbox `send` with a fresh counter, so nothing new can fail
-in a way the mailbox could not already recover from; the per-mailbox
-`inFlight` serialiser is untouched and socket requests queue through it.
+in a way the mailbox could not already recover from. A check-in on a line
+that has said nothing for `lineHedge` (2 s) is asked on the mailbox too and
+the first good answer wins.
+
+**Opening away is bounded and says what it is doing** (`AwayRules.swift`,
+`MailboxLine.swift`, `LinkWorld.swift`, `NetworkWatch.swift`; pinned by
+`AwayOpeningTests.swift`, `MailboxLineTests.swift` and
+`test_phone_away_connect.py`). A fresh picture arrives within 5 s with the
+live line, 8 s by mailbox with the Mac awake and 35 s with it resting. The
+mailbox has one line per mailbox per process: one POST at a time, one reading
+GET, replies handed to the question their `re` names, so a slow check-in never
+holds a press and a press whose reply is lost is posted once. An abandoned GET
+is left to finish. A failed attempt is retried after `retryPause` (2 s) while
+the picture is not live, then at the ordinary cadence after `quickRetries`; a
+network change (`NWPathMonitor`, settled over `pathSettle`, at most one per
+`pathSpacing`) starts again at once, so nothing needs the app restarted. Past
+the resting limit the sentence names what failed (no network, the relay, the
+pass, or the Mac not answering).
 Every frame the line carries is opened by `tookSocketFrame` under the shared
 `recvCtr` — a `reply` or `err` routed by `re` to its waiter, a `push` to
 `onPush` — and a `push` lands through the one `applyState` site
@@ -2466,22 +2350,24 @@ is the one site that computes that pause: it returns the `UInt64` the
 loop sleeps **and** stamps `link` (`LinkAttempt` — consecutive failures,
 the instant the sleep ends, its length in seconds, and the route from the
 same `via` read), so the countdown drawn and the sleep taken are the same
-number by construction. `ReconnectBar` (`BrandBar.swift`) draws that under the offline sentence — which is the Mac's
-or `Trouble`'s own words, verbatim, never composed there — as
+number by construction. `ReconnectBar` (`BrandBar.swift`) draws that as
 `RECONNECTING… attempt n · retry in Ns · <route>` with one block cell per
-real second, inside the one `ConnectivityBanner` (below). It holds no
-`@State`, no clock and no `via` of its own; the
-AWAY badge stays the view layer's only `via` read. `ConnectingView` swaps
-its spinner for the same bar once `link.failures > 0`, so a phone that
-never connects does not read as frozen. `stop()` resets the note, and
+real second, in the new look's inks. It holds no `@State`, no clock and no
+`via` of its own; the AWAY badge stays the view layer's only `via` read.
+`ConnectingView` shows it once `link.failures > 0`, under "Your Mac did not
+answer" and the offline sentence — the Mac's or `Trouble`'s own words,
+verbatim, never composed there — so a phone that never connects does not
+read as frozen. `stop()` resets the note, and
 `BackgroundRefresh` — which never enters the loop — gains nothing.
 While a check-in runs, `PhoneClient.phase` says which rung it is on
 (`PhoneClient.Phase` strings, stamped by `notePhase` alone, cleared
 when `poll` ends; `RelayChannel.onSent` marks the moment the mailbox
 took the frame); `ConnectingView` and `ReconnectBar` draw it and
 compose nothing, and it replaces the countdown only while an attempt
-is in flight. Pinned by `host/tests/test_phone_reconnect_display.py`;
-**no backoff, no jitter, no re-timing**.
+is in flight. Pinned by `host/tests/test_phone_reconnect_display.py`. The one
+re-timing is the pause after a failed attempt (`RetryPause`: 2 s while the
+picture is not live); a live picture keeps 4 s and 8 s, with **no backoff and
+no jitter**.
 
 **A quiet check-in publishes nothing.** Over a whole check-in, not only
 `applyState`: the keep branch writes only what moved (`setIfChanged` for
@@ -2516,22 +2402,18 @@ from `via`'s `didSet`): away is relay first then one home probe, home
 is two probes then the relay. It wires `onPromote` / counters and
 **never `onLive`**, so the outbox — and its Face ID ask — stays shut.
 
-**The tile and Live Activity use Signal's generated palette.** The widget
-target compiles `ios/BobPhone/SignalTokens.generated.swift` directly, with
-`WidgetTheme` mapping its surface, readable text, muted text, green accent,
-amber attention, red danger and divider roles. Home Screen counts and the
-Lock Screen card use neutral text for ordinary values, amber for Needs you and
-staleness, and red only for a critical usage meter. Agent words and captions
-use proportional type; prompts, clocks and measures keep monospace. The
-Dynamic Island uses the same roles. The circular accessory keeps its system
-background and primary material because vibrant mode can flatten colors; its
-tick weight, length and caption still carry meaning by form.
+**The tiles and the Live Activity wear the new look's dark values.** The
+widget and its tests compile `ios/Shared/LookColor.swift` and
+`PhoneLook.generated.swift`, and `WidgetTheme` maps its roles to `Look`'s dark
+side; it is the one place a tile takes colour from. Needs you is the coral
+alarm, old numbers say so in amber, red is only a critical usage meter. Fixed
+system sizes, nothing under 12pt. The accessory tiles keep the system
+background and primary material, because vibrant mode flattens colour.
 
-Profile → Knowledge is a read-only list of one enrolled project's notes,
-gated on `knowledgeSupported`, with a picker over `enrollment.enrolled`
-only. `.navigationTitle("knowledge")` is a literal; answers wrap, with no
-`.lineLimit(`. Confirm / Edit / Mark stale are absent. Pinned by
-`test_phone_knowledge.py` and `test_phone_text_in_full.py`.
+The Library's Notes (and a project's page) open *What agents should know*
+(`KnowledgeView`), a read-only list of one enrolled project's notes, gated on
+`knowledgeSupported`; answers wrap, with no `.lineLimit(`. Confirm / Edit /
+Mark stale are absent. Pinned by `test_phone_knowledge.py`.
 
 The floor is `BackgroundRefresh.minutes` (15/30/60, Profile → WIDGET),
 iOS may stretch it, and the summary carries `dimAfter`
@@ -2740,9 +2622,8 @@ remembered key is `activity.sentToken.v2`, so an upgrade re-registers
 once); an older phone never says, the Mac stores shape 1 and keeps sending
 the face-only card, ending it when nobody waits. A mailbox that drops the
 five fields decodes them absent, and absent is not zero: a missing count
-draws a dash, a missing cost draws "cost unknown". The cost text is
-`.privacySensitive()`, so the person's Lock Screen privacy setting can
-hide it; the counts are not.
+draws a dash. The money and token fields are still decoded and are not drawn
+on the card.
 
 ## Buttons without opening the app: Live Activity, widget, controls
 
@@ -2770,14 +2651,15 @@ card with no ask id offer nothing.
   from the decision item under `PhoneInboxVerdict.offered`.
 - **The row is full width** (UI audit Q3, `NeedsYouButtonRow`): equal
   shares, ≥ 44pt, 12pt apart, Deny leading and Allow (filled) trailing. On
-  **the Lock Screen card** a decision is the face, the ask, the card title
-  and the row — the counts and figures give it their room, so the card stays
-  under the 160pt ceiling — and the card has no prompt line; the expanded
-  island draws the row above its figures. A stale card draws none. **The
-  Needs you tile** (the medium size, `BobFleetTile`) is one hero — `N need
-  you` at 28pt, then the top waiter's portrait, name and ask, else the
-  rotating face — and one usage block; no prompt line, no slogan. It draws
-  the same row for `FleetSummary.top` (`Top`: kind, ids, name, slug,
+  **the Lock Screen card** a decision is the face at 50pt in a coral ring, the
+  name and what it wants, the card title, a coral clock, the queue line and
+  the row; the card stays under the 160pt ceiling, dropping the queue line
+  first and then the title, and the expanded island is the same card. A stale
+  card draws none. VoiceOver finds the words as one element and then **Deny,
+  <name> wants …** and **Allow, …** as their own buttons. **The medium tile**
+  (`BobFleetTile`) with somebody waiting is the face, "<name> wants to …", how
+  long and how many more, and the row; with nobody waiting up to four faces,
+  "N working" and one usage bar. It draws the same row for `FleetSummary.top` (`Top`: kind, ids, name, slug,
   `tool_class`, composed by `widgetTop()` from the same
   `NeedsYouActivityRule.subject`, decoded tolerantly: an older note has none
   and the tile draws no button); a dimmed tile draws none. The tile's
@@ -2800,8 +2682,9 @@ card with no ask id offer nothing.
   re-checks the pairing, the lease and the verb. The widget extension
   compiles the intents but holds only an inert `IntentWrite` stand-in. After
   a press the app drops the tile's top item and reloads the tile.
-- **Controls (iOS 18, `@available(iOS 18.0, *)`):** "Needs you" shows the
-  App Group note's count and "New card" opens the composer. Both only open
+- **Controls (iOS 18, `@available(iOS 18.0, *)`):** "Needs you" (with the App
+  Group note's count when above zero), "New idea" (opens the composer) and
+  "Talk to the Chief". All only open
   the app with `OpenURLIntent` (the system opens the URL, so the route holds
   in whichever process runs the control) through the router — `bobphone://needs` and `bobphone://compose`
   (`FleetLinks.needsYouURL`, `newCardURL`; `PhoneRouter.openComposer` brings
@@ -2839,8 +2722,10 @@ daemon refuses. The daemon refuses a typed line while a question is open, so
 voice never types then (`docs/transport-contract.md`, *An answer may be the
 person's own words*). **The control** `ChiefTalkControl`
 (iOS 18, Control Center, Lock Screen, Action button) and **the widget**
-`ChiefTalkWidget` (`.accessoryCircular`, `.systemSmall`, one never-reloading
-entry, no network, no note read) open `bobphone://chief?talk=1`
+`ChiefTalkWidget` (`.accessoryCircular`, `.systemSmall`: his face, the
+microphone and "N questions wait" from the App Group note's `chiefWaiting`;
+`.never` entries, no network, reloaded with the fleet tile; past the note's
+`generatedAt + dimAfter` the count gives way to "Last heard … ago") open `bobphone://chief?talk=1`
 (`FleetLinks.chiefTalkURL`, tagged `control`; the widget's tagged `widget`)
 with `OpenURLIntent`: no App Intent of Dark Army's own is added, and a control
 cannot record, so the microphone starts in the app. `PhoneRouter.open` stores
@@ -2963,9 +2848,14 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   earns one check-in of `checkInSeconds` (6 s) first; a note still older than
   its own `dimAfter` starts "As of 12 minutes ago, ". No note: "Open Dark
   Army once on this phone first." It makes no write.
+- Beside the spoken line it shows a small card (`NeedsSnippet`): up to two
+  waiting faces with names from the note, and on iOS 18 **Open Needs you**.
 - **"Ask Dark Army"** (`AskMissionControlIntent`, `.requiresAuthentication`):
-  Apple's phrases cannot carry free speech, so Siri asks "What should I ask
-  Lead Agents?" and the answer is Siri's own dictation (not the app's
+  Apple's phrases cannot carry free speech, so Siri asks "What should I
+  ask?". `VoiceAskTarget.choose` sends it to the Chief where his tab is open
+  with a session, else to Lead Agents; that one session is checked, written to
+  and read, and the reply names who answered. Nothing closed is opened. The
+  answer is Siri's own dictation (not the app's
   on-device mic). `VoiceAskFlow.run` then: the
   `IntentWrite.mayWrite` wall (a locked phone sends nothing), a pairing, a
   non-empty question within `CommRules.maxChars` (refused, never clamped), one
@@ -2984,11 +2874,12 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   "Lead Agents says: " and at most three sentences / 300 characters (code
   fences become "There is code in Comm."; the rest is "The rest is in
   Comm."). No reply in time, or a Mac without `conversation_supported`:
-  "Sent to Lead Agents. The reply will be in Comm." Never "sent" before the
+  "Sent to Lead Agents. The reply will be in Comm, in the Menu." (the Chief:
+  "on the Chief tab") Never "sent" before the
   write's own 200. The write is bounded by what the 25 s has left (`quietPost`'s
   optional deadline; every other caller is unchanged); if it ends with no
   answer it may have landed, so the line is "I could not confirm Lead
-  Agents got it. Check Comm." (`unconfirmed`), never "Nothing was sent".
+  Agents got it. Check Comm in the Menu." (`unconfirmed`), never "Nothing was sent".
 - **Siri hears and speaks it.** The question, and the start of Lead
   Agents' reply as dialog text, pass through Siri and are spoken aloud
   (AirPods, CarPlay). Siri's "Allow when locked" switch is the person's off
@@ -3013,14 +2904,14 @@ every screen tracks the system setting at once. There is **no cap** — no
 modifier**, because clamping a subtree is that ceiling by another name.
 Layouts reflow instead: ten files read `@Environment(\.dynamicTypeSize)`
 and fork on `isAccessibilitySize` (`Theme`, `ProcessTable`, `UsageView`,
-`PipelineView`, `RecentlyView`, `BrandBar`, `FleetView`, `BoardView`,
+`BoardQueueGroup`, `RecentlyView`, `BrandBar`, `FleetView`, `BoardView`,
 `AgentDetailView`, `PhoneSheetHost`),
 the fleet row trading its five columns for labelled stacked lines.
 `AdaptiveStack` is the shared `HStack`-becomes-`VStack`; the threshold is
 always **read**, never measured off a `GeometryReader` or `UIScreen`.
 VoiceOver side: every icon-only control carries a label or is hidden,
 `PhoneQueueGroup`'s one button per line is labelled with its card, an arm-then-confirm button says which step it is on, and
-`PhoneProcessRow` / `PhoneBoardCard` / `RecentlyRow` / `UsageWindowRow`
+`PhoneProcessRow` / `BoardTile` / `RecentlyRow` / `UsageWindowRow`
 are each one element with a composed `spoken` — assembled **only** from
 the fields that row already draws, with the Mac's own sentences
 (`queue_reason`, `dispatch_error`) verbatim. Decoration is silent: the
@@ -3131,7 +3022,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
 `ios/BobPhoneTests/ListSearchTests.swift` (3 Dec 2026):
 
 - **44pt floor.** Every tappable control declares at least 44pt: the project
-  chips and the strip's `+`, the Details/Terminal switch, the Pipeline link,
+  chips and the strip's `+`, the Details/Terminal switch, the stage names,
   the raw terminal's page dots and the search lines. A declared minimum between
   30 and 43pt on a control is a test failure; non-interactive frames are not
   counted.
@@ -3147,12 +3038,12 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
 - **Pull to refresh and RETRY.** Comm, Terminals,
   Checks, Plans, Scout reports, Knowledge, Rebuild, Flags, the card screen, both
   agent pages and the project screen pull. A screen whose content is the poll's
-  state asks the client to poll now; Plans, Scouting and Knowledge re-ask
-  their read; the project screen reloads the poll *and* its worktrees; the card
+  state asks the client to poll now; the Library and Ideas to borrow re-ask
+  their read; the project screen reloads the poll *and* its own reads; the card
   screen also re-reads the full card without overwriting a started draft. The
-  failure sentence of Plans, Scouting, Knowledge, Checks and the project
-  screen's worktrees carries a **RETRY** (`RetryButton`), 44pt, that asks the
-  same read again; it is not an acting verb, so it does not arm.
+  failure sentence of Checks carries a **RETRY** (`RetryButton`), 44pt, and a
+  `FetchedPage` failure **Try again**; each asks the same read again and is not
+  an acting verb, so it does not arm.
 - **Row actions without opening the row.** A Fleet row swipes (trailing,
   `allowsFullSwipe: false`) to Close terminal and More, and long-presses to
   Open, Open card and the agent's own verbs (`AgentRowActions`); Needs you
@@ -3230,13 +3121,10 @@ new tab, Review & merge, Clear; section headers may stay caps.
 moved. **One confirmation rule** outside the card screen: a reversible, expected
 verb fires at once; an irreversible one arms and an inline pair takes the
 button's place (the swipe's Delete above). The card screen's own rule is
-*A card shows its state first*, above. **Row headings** are the chevron,
-the name, the count in a pill and a `⋯` holding Select…, Review & merge all
-and Clear done… (each only where it can act); the caption shows only while
-the row is empty and is the Mac's except In progress, which reads "Being
-worked on now" (`test_phone_theme_drift.py`). Pinned by
-`test_phone_card_swipe.py`, `test_card_sections.py`,
-`test_phone_card_hold.py` and `test_phone_sheet_position.py`.
+*A card shows its state first*, above. The Board has no row headings: each stage has a thin line with a menu (*The
+Board shows one stage at a time*). Pinned by `test_phone_card_swipe.py`,
+`test_card_sections.py`, `test_phone_card_hold.py` and
+`test_phone_sheet_position.py`.
 
 ## The UI audit pass: comm dock, wayfinding, pairing, the link banner
 
@@ -3254,26 +3142,76 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
 - **Wayfinding.** Board's tab icon is `rectangle.split.3x1`, Menu's
   none (the Menu is behind the mask). The top bar's one label carries the state
   (*The top bar*, above).
-- **Pairing.** The screen scrolls. One line names where the QR is on the
-  Mac — Dark Army › Settings… (⌘,) › Devices › Phone access on, then
-  *Pair a device…* (`SettingsMenuModel.deviceRows`). A camera that is denied,
-  restricted or absent draws **Camera is off**, a sentence and **Open
-  Settings** instead of a black viewfinder; the screen reads the permission
-  again when the app returns to the front. Each field is at least 44pt; the
-  button is the primary `Pair`.
+- **Pairing.** The screen scrolls. The scanner is the page, then three
+  numbered steps, the second naming the QR's route on the Mac (Settings… (⌘,),
+  Devices, Phone access on, *Pair a device…*, `SettingsMenuModel.deviceRows`),
+  then **Type the code instead**: two fields, Address (`host:port` through
+  `HostAddress.check`, 19875 when no port is given) and Code. A camera that is
+  denied, restricted or absent leads with typing and offers **Open Settings**;
+  the screen reads the permission again when the app returns to the front.
+  Each field is at least 44pt.
 - **One link banner.** `ConnectivityBanner` (`BrandBar.swift`) is the one
-  shape for a banner (a lost pairing; the link's standing is the top bar's label
+  shape for a banner (the link's standing is the top bar's label
   and panel): an icon, the line at the `meta` role (13pt,
-  scaled), a tinted fill, one action. `HeldPictureBanner` and
-  `ReconnectBar` offer **Retry now** (`PhoneClient.refreshNow`, one check-in;
-  the poll loop's schedule is untouched); the unpaired status bar is
-  `UnpairedBanner`, alarm-toned, offering **Pair again**, which forgets the
-  dead record so the pairing screen returns. The banner holds no client,
-  clock or state.
+  scaled), a tinted fill, one action. `HeldPictureBanner` offers **Retry
+  now** (`PhoneClient.refreshNow`, one check-in; the poll loop's schedule is
+  untouched). The banner holds no client, clock or state.
 - **Increase Contrast.** `Theme.line` and `Theme.muted` are dynamic colours
   (`Theme.increasedContrast`): under Increase Contrast `line → control` and
   `muted → text`, so `hair`, `rule` and `dim` follow; the token values the
   drift test compares never move.
+
+## Outside the app
+
+What the phone says before the app opens and while it is closed.
+
+- **Lock:** the mask at 92pt on one glass card, "Dark Army", "Locked" and a
+  filled **Unlock** wearing the symbol of the phone's own method.
+- **Connecting:** "Finding your Mac", the live phase line, three things to
+  check (never ticked: the phone cannot know them) and **Try again**. After a
+  failed attempt "Your Mac did not answer", the client's own reason and the
+  reconnection line, with **Try again** still the button.
+- **The scanner goes on.** `ScanGate` sends one code at a time; a refused one
+  is not tried again by itself, and **Try again** (only when the Mac did not
+  answer) frees it. While the pairing runs the note's place says
+  "Connecting…". A glass note over the live picture says what was wrong
+  (`ScanNote`, matched against `devices.py`). A payload holds the pairing key
+  and is never logged or written.
+- **The notification page** (`NotifyAskView`): while iOS has not been asked,
+  nothing is asked until **Turn on notifications**. **Not now** is remembered
+  for this pairing, and Profile keeps the row that asks.
+- **An answer that did not arrive** (`AnswerNotice`): a banner button, widget
+  or Lock Screen press that did not land, a locked phone's included, posts one
+  local notice per session, "Your answer did not arrive" / "Tap to see what is
+  waiting." No ask words, no resend; a later landed press removes it. The
+  whole send has 22 s (`PhoneClient.lockScreenBudget`), so the notice is
+  posted inside iOS's background window; a send given up there is cancelled,
+  and one already in the Mac's mailbox may still be taken. It is
+  not banked in the list of notifications. A tap opens the exact question
+  where the receipt is known, else the waiting agent.
+- **The away reminder** says "Away access ends today" or "tomorrow" from the
+  real expiry; its tap (its local identifier, never a `PushRoute` word) lands
+  on the Dashboard with the connection panel open (`PhoneLanding`'s
+  `connection`).
+- **A lost pairing:** `UnpairedSheet`, once: "Your Mac no longer knows this
+  phone", "New cards you wrote are kept. Presses that were not sent are gone."
+  and **Connect again**, which forgets the dead record. Forgetting returns the
+  client to idle, so the next pairing is not told it is lost.
+- **An old Lock Screen card** with somebody waiting says "Last heard … ago"
+  and offers no button.
+- **Tiles:** small (face, number, "<name> asks"), medium, large (the number,
+  the note's time, four 44pt rows, each a link), the circle (number and word)
+  and the wide Lock Screen tile ("<name> · how long" and the kind of ask,
+  `.privacySensitive()`). Old numbers keep full strength and say "N needed
+  you", "Last heard … ago", "Open to refresh", with no buttons; no note at all
+  says "Connect your Mac". Tinted and clear tiles carry state in words and the
+  ring's shape.
+
+Pinned by `test_phone_outside_app.py`, `test_phone_widget.py`,
+`AnswerNoticeTests`, `ScanGateTests`, `NotifyAskTests`, `LiveCardVoiceTests`.
+What only a phone shows: the camera, the system's drawing of notifications,
+controls, the compact island, tinted and clear tiles, Siri and VoiceOver's
+focus on a real Lock Screen.
 
 ## A card waiting on a decision
 
@@ -3309,11 +3247,14 @@ only) keeps short anonymous notes and hands them to the Mac, which passes
 each through its one sender (`docs/transport-contract.md`, *The phone's usage
 rides a sealed kind*; `docs/analytics.md`).
 
-- **Twelve events** (`analytics/events.md`, *Phone*): `phone_app_opened`,
+- **The events** (`analytics/events.md`, *Phone*, lists every one;
+  `PHONE_EVENTS` is what the Mac takes). Among them `phone_app_opened`,
   `phone_screen_viewed`, `phone_card_opened`, `phone_sheet_closed`,
   `phone_composer_closed`, `phone_refreshed`, `phone_retry_pressed`,
   `phone_connection_lost`, `phone_connection_restored`,
-  `phone_request_failed`, `phone_board_filter_changed` and
+  `phone_request_failed`, `phone_board_filter_changed`,
+  `phone_opening_ended` (one per opening from a cold start or a return: how
+  long, which way, where it stuck) and
   `phone_voice_asked` (a Siri phrase's kind, ending and seconds; the one note
   made with no screen in front, so on a locked phone whose app was not
   running the queue file cannot open and the note is lost, accepted rather
@@ -3325,8 +3266,9 @@ rides a sealed kind*; `docs/analytics.md`).
   appear / disappear. The screen is the top sheet, else the overlay, else the
   menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
   values equal `PHONE_SCREENS`; the Questions page is `chief_questions`). The
-  leads' chat reports `comm` and the Menu's Fleet
-  `fleet`, the words those tabs used, and the Chief Agent tab reports `chief`. `.inactive` / `.background` close the open
+  leads' chat reports `comm`, the word its tab used; the Agents tab, and the
+  Fleet section kept off the Menu's grid, report `fleet`; and the Chief Agent
+  tab reports `chief`. `.inactive` / `.background` close the open
   screen and write the queue; the unlock reopens it. A lock's teardown is
   never a sheet close or an overlay pop: notes are made only while the app is
   in front and unlocked.
@@ -3368,32 +3310,6 @@ which asks through a confirmation dialog before `/clear` is sent; "/" in his
 empty field lists the Chief Agent's phrases (`docs/comm-composer.md`). The phone
 has no command or `@` file completion: the route is loopback-only and off both
 sealed doors.
-
-## The Board tab filters beside its search
-
-(13 Dec 2026, `plans/2026-12-13-analytics-review-and-card-sources.md`; the
-whole contract and the Mac's half are in `docs/card-sources.md`.)
-
-- A `FILTER` menu ends the search line (`BoardView.searchField`), with a chip
-  per active choice wrapping under it (`BoardFilterFlow`, no `.lineLimit(`).
-  Sections: Added by (only where `board.cardSourceSupported`), Kind, Area,
-  Assistant (`board.tools`) and Needs you; `Clear filters` at the foot.
-- `BoardFacets` is a **byte-equal copy** of the panel's
-  `panel/Sources/BobPanel/BoardFacets.swift` from the `enum BoardFacets {` line
-  down (`host/tests/test_board_facets.py`; edit both). Registered in
-  `project.pbxproj` with its `BoardFacetsTests`.
-- `visibleCards` keeps `BoardSearch.matches(...)` **verbatim** and adds
-  `&& keepsFacets($0)` to `keepSearch`; the project rule still runs first. An
-  id search (`#4c78…`) bypasses the Filter. A board emptied by the Filter alone
-  says `BoardFacets.noMatchLine`, after the two pinned lines.
-- The source badge (FOLLOW-UP, ANALYTICS, PAPERCUT; a phone built before
-  `papercut` draws none for it) is drawn on the closed line beside
-  the area and the project, never as a mark, and read out in `spoken`; the
-  card sheet states `BoardFacets.addedLine(card.source)`. An older Mac sends no
-  `source` and nothing is drawn.
-- Each choice is counted as `phone_board_filter_changed` (facet, value, on,
-  active: closed lists only), forwarded by the Mac like the phone's other events.
-- The choice is view state, never sent; the phone writes nothing for it.
 
 ## The local model (`docs/local-model.md`)
 
@@ -3480,7 +3396,8 @@ nothing for it.
 
 | Part | File | States and rules |
 |---|---|---|
-| `LookColor`, `LookOptions`, `LookType`, `lookFont` | `Look.swift` | dark, light and two contrast sets; six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
+| `LookColor`, `LookRGBA`, `LookOptions` | `ios/Shared/LookColor.swift` | dark, light and two contrast sets; compiled into the app and the widget |
+| `LookType`, `lookFont` | `Look.swift` | six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
 | `lookGlass`, `LookGlassGroup`, `lookSheet` | `Look.swift` | glass or solid by `LookRules.solid` |
 | `.look(.main / .plain / .destructive)`, `LookVerb`, `LookSegments`, `LookTag`, `LookFace` | `LookControls.swift` | 50 or 44 points tall; segments stack at accessibility sizes; a face speaks its name and state |
 | `LookTopBar`, `LookPill` | `LookBars.swift` | lead: menu, back or close; pill: needs you, all clear, not sent, away, not answering; zero waiting reads *All clear* and is not coral |
@@ -3519,8 +3436,7 @@ that keeps things; swiping the sheet away keeps. Nothing real uses
 unchanged.
 
 **Still to come:** the message field in a
-`LookBarShell` (step 7), the widgets and Lock Screen (step 11) and light across
-the whole app (step 12).
+`LookBarShell` (step 7) and light across the whole app (step 12).
 
 **Pictures.** `tools/phone_look_pictures.py` draws the page on a simulator
 made for that run and removed after it (`gate.sh simulator-own`,

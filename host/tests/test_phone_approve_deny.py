@@ -182,10 +182,16 @@ def test_the_lock_screen_card_drops_the_prompt_line_and_leads_a_decision_with_th
     views = _read(WIDGET / "NeedsYouActivityViews.swift")
     lock = views.split("struct NeedsYouLockScreenView")[1].split("struct IslandCompactLeading")[0]
     assert "WidgetPromptLine" not in lock and "~/fleet" not in lock
-    decision = lock.split("if let row = state.buttonRow(stale: stale) {")[1].split("} else {")[0]
+    decision = lock.split("if let row = state.buttonRow(stale: stale,")[1].split("} else {")[0]
     # The face, the ask, the card title, then the row; no counts, no figures.
-    assert decision.index("NeedsYouWords(") < decision.index("Text(state.work)") < decision.index("row\n")
-    assert "FleetCountsRow" not in decision and "FleetFiguresLine" not in decision
+    assert decision.index("NeedsYouWords(") < decision.index("Text(state.work)") \
+        < decision.index("\n                row\n")
+    assert "workingLine" not in decision and "standingByLine" not in decision
+    # The words are one spoken element; the buttons stand outside it, so
+    # VoiceOver finds and presses each.
+    assert decision.index(".accessibilityElement(children: .ignore)") \
+        < decision.index("\n                row\n")
+    assert ".accessibilityElement(children: .contain)" in lock
 
 
 # --- B3: the card says what the ask wants; the medium tile is one hero ----------
@@ -205,10 +211,9 @@ def test_the_card_reads_name_wants_to_and_the_spoken_sentence_matches():
 
 def test_the_medium_tile_is_one_hero_and_one_usage_block():
     views = _read(WIDGET / "WidgetViews.swift")
-    medium = views.split("struct MediumFleetView")[1].split("struct WidgetWho")[0]
+    medium = views.split("struct MediumFleetView")[1].split("struct LargeFleetView")[0]
     assert "Text(summary.heroLine)" in medium
-    assert "static let heroSize: CGFloat = 28" in medium
-    assert "ProviderMeter(bar: bar)" in medium
+    assert medium.count("ProviderMeter(bar: bar)") == 1
     assert "WidgetFaceColumn" not in views and "WidgetSlogans" not in views
     assert "NeedsYouAttributes.ContentState(kind: top.kind, toolClass: top.toolClass)" in medium
     summary = _read(ROOT / "ios" / "Shared" / "FleetSummary.swift")

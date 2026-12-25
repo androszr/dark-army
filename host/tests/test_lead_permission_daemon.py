@@ -803,7 +803,7 @@ async def test_a_clear_or_guarded_setting_needs_the_word_in_a_live_hand_off(
         world, action, row):
     world.mp.setattr(world.d, "_setting_inventory_entries", lambda: [
         {"id": "custom:killSwitch", "title": "Kill switch", "crumb": "",
-         "kind": "custom", "section": "security"}])
+         "kind": "custom", "section": "footer"}])
     cid = world.card()
     await world.hand(cid)
     ok, detail = await world.press(action, cid, root="/r", row=row)

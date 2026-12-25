@@ -91,4 +91,93 @@ final class RelaySocketTests: XCTestCase {
         XCTAssertEqual(RelaySocket.State.connecting.word, "connecting")
         XCTAssertEqual(RelaySocket.State.open.word, "open")
     }
+
+    // MARK: - Limits, against the pretend clock
+
+    private func line(_ mac: PretendMac) -> RelaySocket {
+        RelaySocket(base: "wss://sock.example", channel: channel,
+                    pass: Data(repeating: 9, count: 32), world: mac.world)
+    }
+
+    func testALineNotOpenWithinTheLimitIsAFailedOne() async {
+        let mac = PretendMac()
+        mac.line = .neverOpens
+        let socket = line(mac)
+        socket.wanted = true
+        await mac.run(RelaySocket.openLimit - 0.5)
+        XCTAssertEqual(mac.linesMade, 1)
+        await mac.run(RelaySocket.firstBackoff + 1)
+        XCTAssertEqual(mac.linesMade, 2, "given up at the limit and opened again")
+        XCTAssertNotEqual(socket.state, .open)
+        socket.wanted = false
+    }
+
+    func testOneMissedPongMovesTheQuestionsAndKeepsTheLine() async {
+        let mac = PretendMac()
+        let socket = line(mac)
+        socket.wanted = true
+        await mac.run(1)
+        XCTAssertEqual(socket.state, .open)
+        mac.line = .silent
+        var silent: Date?
+        socket.onSilent = { silent = mac.now }
+        let asked = mac.now
+        socket.probe()
+        await mac.run(RelaySocket.pongLimit + 0.5)
+        XCTAssertEqual(silent.map { $0.timeIntervalSince(asked) } ?? 0,
+                       RelaySocket.pongLimit, accuracy: 0.1)
+        XCTAssertEqual(socket.state, .open)
+        await mac.run(RelayChannel.socketDeadline, until: { socket.state != .open })
+        XCTAssertNotEqual(socket.state, .open, "ten silent seconds close it")
+        socket.wanted = false
+    }
+
+    func testLaterQuestionsDoNotPushThePongLimitBack() async {
+        let mac = PretendMac()
+        let socket = line(mac)
+        socket.wanted = true
+        await mac.run(1)
+        mac.line = .silent
+        var silent: Date?
+        socket.onSilent = { if silent == nil { silent = mac.now } }
+        let asked = mac.now
+        for _ in 0..<4 {
+            socket.probe()
+            await mac.run(2)
+        }
+        XCTAssertEqual(silent.map { $0.timeIntervalSince(asked) } ?? 0,
+                       RelaySocket.pongLimit, accuracy: 0.1)
+        socket.wanted = false
+    }
+
+    func testAQuestionAskedAfterTheLimitFiredGetsTheWholeLimit() async {
+        let mac = PretendMac()
+        let socket = line(mac)
+        socket.wanted = true
+        await mac.run(1)
+        mac.line = .silent
+        var silent: [Date] = []
+        socket.onSilent = { silent.append(mac.now) }
+        socket.probe()
+        await mac.run(RelaySocket.pongLimit + 0.5)
+        XCTAssertEqual(silent.count, 1)
+        let asked = mac.now
+        socket.probe()
+        await mac.run(RelaySocket.pongLimit - 1)
+        XCTAssertEqual(silent.count, 1, "not moved at once")
+        socket.wanted = false
+    }
+
+    func testANetworkChangeStartsAFreshLineAtOnce() async {
+        let mac = PretendMac()
+        mac.line = .neverOpens
+        let socket = line(mac)
+        socket.wanted = true
+        await mac.run(30)
+        mac.line = .up
+        socket.networkChanged()
+        let took = await mac.run(1, until: { socket.state == .open })
+        XCTAssertNotNil(took, "the ladder is forgotten")
+        socket.wanted = false
+    }
 }

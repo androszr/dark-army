@@ -64,16 +64,14 @@ TERMINAL_EXCEPTION = "TerminalPane.swift"
 #: phone side, because the Mac side is out of this plan's reach.
 BYTE_PINNED_WHOLE = {"OutcomeViews.swift"}
 
-#: The nine files that fork their layout on the system's text size.
+#: The files that fork their layout on the system's text size.
 REFLOW = (
     "Theme.swift",
     "ProcessTable.swift",
     "UsageView.swift",
-    "PipelineView.swift",
     "RecentlyView.swift",
     "LookBars.swift",
     "FleetView.swift",
-    "BoardView.swift",
     "AgentDetailView.swift",
     "PhoneSheetHost.swift",
 )
@@ -127,7 +125,7 @@ def test_the_sweep_sees_the_whole_app():
     assert len(SOURCES) >= 35, f"only {len(SOURCES)} phone sources found"
     names = {p.name for p in SOURCES}
     for expected in ("Theme.swift", "ProcessTable.swift", "UsageView.swift",
-                     "PipelineView.swift"):
+                     "BoardView.swift"):
         assert expected in names, expected
     assert PINNED <= names
     assert len(VIEWS) == len(SOURCES) - len(PINNED)
@@ -438,8 +436,6 @@ IGNORE_SITES = {
             "(`CardJourney.spoken(rail)`) rather than fifteen fragments"),
     ("ProcessTable.swift", "PhoneProcessRow"):
         (1, "on the row, drawn as a DecryptButton's label; the button presses"),
-    ("BoardView.swift", "PhoneBoardCard"):
-        (1, "same — the card is a DecryptButton's label"),
     ("CatchUpView.swift", "CatchUpView"):
         (1, "same — the decision row is a DecryptButton's label"),
     ("AgentDetailView.swift", "AgentDetailView"):
@@ -531,18 +527,18 @@ def test_the_element_replacement_sits_where_the_press_survives():
 
 
 def test_glyph_buttons_speak():
-    """The queue line's one glyph button names its card: a screen reader
-    reading unnamed buttons in a row is what this exists to stop."""
+    """The queue's minus and plus say what they change and in which project:
+    a screen reader reading unnamed buttons in a row is what this exists to
+    stop."""
     text = _read(PHONE / "BoardQueueGroup.swift")
-    menu = _member(text, "private func menu(_ card: BoardCard")
-    assert '.accessibilityLabel("Move \\(title) in the queue")' in menu
+    assert '"Fewer agents at once"' in text and '"More agents at once"' in text
+    assert '.accessibilityLabel("\\(label), \\(project)")' in text
 
 
 # --- every row speaks as one sentence -------------------------------------------
 
 _ROWS = (
     ("ProcessTable.swift", "PhoneProcessRow"),
-    ("BoardView.swift", "PhoneBoardCard"),
     ("RecentlyView.swift", "RecentlyRow"),
     ("UsageView.swift", "UsageWindowRow"),
     ("ComposerView.swift", "ComposerUsageRow"),
@@ -575,10 +571,12 @@ def test_the_row_sentences_name_the_fields_they_read():
     spoken = _member(process, "private var spoken: String")
     assert "FleetAge.spoken" in spoken
     assert "ctxSpoken" in spoken
-    card = _struct(_read(PHONE / "BoardView.swift"), "PhoneBoardCard")
-    card_spoken = _member(card, "private var spoken: String")
-    assert "queueReason" in card_spoken, "the Mac's queue sentence, verbatim"
-    assert "manualCheckDue" in card_spoken
+    card = _struct(_read(PHONE / "BoardTiles.swift"), "BoardTileFacts")
+    card_spoken = _member(card, "var spoken: String")
+    for field in ("title", "project", "reading.short", "mark", "note"):
+        assert field in card_spoken, field
+    board = _read(PHONE / "BoardView.swift")
+    assert ".accessibilityLabel(tile.spoken)" in board
 
 
 # --- the decoration goes quiet --------------------------------------------------
@@ -607,8 +605,8 @@ def test_group_headings_carry_the_header_trait():
     reader skips a group rather than swiping through every row in it."""
     header = _struct(_read(PHONE / "ProcessTable.swift"), "PhoneSectionHeader")
     assert ".accessibilityAddTraits(.isHeader)" in header
-    board = _struct(_read(PHONE / "BoardView.swift"), "BoardProjectHeader")
-    assert ".accessibilityAddTraits(.isHeader)" in board
+    queue = _struct(_read(PHONE / "BoardQueueGroup.swift"), "PhoneQueueGroup")
+    assert ".accessibilityAddTraits(.isHeader)" in queue
 
 
 def test_the_column_headings_are_absent_and_silent_at_accessibility_sizes():

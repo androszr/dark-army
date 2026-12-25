@@ -233,7 +233,12 @@ def test_a_project_press_pushes_on_the_page_that_shows_it():
         assert "binding(for: .menu)" in _code(PHONE / name), name
 
 
-def test_a_lost_pairing_says_so_on_the_menu_and_search():
+def test_a_lost_pairing_says_so_once_over_whatever_is_in_front():
+    # One sheet, presented from the front-most screen, so the Menu and Search
+    # carry no banner of their own.
+    app = _code(PHONE / "BobPhoneApp.swift")
+    assert app.count("unpaired.update(unpaired: client.status == .unpaired") == 1
+    assert "UnpairedSheet" in _code(PHONE / "BrandBar.swift")
     for path in (PHONE / "MenuView.swift", SEARCH):
-        assert "UnpairedBanner(" in _code(path), path.name
+        assert "UnpairedBanner" not in _code(path), path.name
     assert 'case .unpaired: return .notAnswering("Not paired")' in _code(TOP_BAR)

@@ -39,6 +39,7 @@ from . import releases
 from . import review_run
 from . import work_record
 from . import worktrees
+from . import fast_track
 from .daemon_rebuild import HELD
 
 logger = logging.getLogger("dark-army.deploy")
@@ -875,17 +876,21 @@ class DeployVerbsMixin:
         """`(live, recent)`: still at work, or finished within
         `deploys.SHOW_FINISHED_SECONDS` and not ended by the person. A deploy
         whose check failed after its push landed stays
-        `SHOW_FAILED_CHECK_SECONDS`, while `done` or once it closed itself."""
+        `SHOW_FAILED_CHECK_SECONDS`, while `done` or once it closed itself;
+        one still waiting for a GitHub machine `SHOW_WAITING_CHECK_SECONDS`."""
         live = bool(run) and run.get("state") in review_run.LIVE_STATES
         if not run or live:
             return live, False
         ended = run.get("state") == "ended"
         keep = deploys.SHOW_FINISHED_SECONDS
         shown = not ended
-        if (not ended or run.get("closed_itself")) \
-                and review_run.check_failed_after_push(run):
-            keep = deploys.SHOW_FAILED_CHECK_SECONDS
-            shown = True
+        if not ended or run.get("closed_itself"):
+            if review_run.check_failed_after_push(run):
+                keep = deploys.SHOW_FAILED_CHECK_SECONDS
+                shown = True
+            elif review_run.check_waiting_after_push(run):
+                keep = deploys.SHOW_WAITING_CHECK_SECONDS
+                shown = True
         return live, shown \
             and now - float(run.get("finished_at") or 0.0) < keep
 
@@ -913,6 +918,8 @@ class DeployVerbsMixin:
                     for r in enrollment.enrolled_roots() if r}
         if canonical not in enrolled:
             return False, "that folder is not one of Dark Army's projects"
+        if self._fast_landing_in(canonical):
+            return False, fast_track.DEPLOY_REFUSAL
         loop = asyncio.get_running_loop()
         reading = await loop.run_in_executor(
             None, self._deploy_reading_sync, canonical)

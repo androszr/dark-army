@@ -6,6 +6,8 @@ description: Checks the finished work against the plan's promises, one at a
   time, without reading the builder's own account of it. Runs straight after
   the build. Reads only.
 tools: Read, Glob, Grep, Bash
+experimental:
+  cacheTtl: 1h
 ---
 
 > **What I do:** Answer one question — did it do what the plan said. Check every
@@ -56,6 +58,12 @@ the touched row where its argv holds them, else runs them.
 **`pass: closing`.** Run `gate.sh reuse pytest-full` yourself, settle every
 `AT THE FULL RUN` row, give the final verdict. On `RERUN` run the Tests command
 and quote `gate.sh fingerprint pytest-full` from before and after.
+
+**App builds wait too.** A criterion that builds the app (`xcodebuild build`)
+reads `AT THE FULL RUN`: build once, at the closing pass. Your own green build
+stands while `gate.sh fingerprint ios` and `xcodebuild -version` print the
+same. Never run `build-for-testing` in place of phone tests that did not run:
+say they did not run.
 
 ## Method
 

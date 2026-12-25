@@ -559,9 +559,11 @@ def test_wrap_up_is_offered_beside_close_terminal_where_the_mac_allows_it():
 
 def test_reorder_and_rename_ride_post_never_the_outbox():
     board = _read(PHONE / "BoardView.swift")
-    assert "action: PhoneActions.boardReorder" in board
-    move = board.split("private func moveCard", 1)[1].split("\n    }\n", 1)[0]
-    assert "client.post(" in move and "enqueue" not in move
+    rest = board.split("private func pressRest", 1)[1].split("\n    }\n", 1)[0]
+    reorder = rest.split("case .sooner:", 1)[1].split("case .takeOut:", 1)[0]
+    assert "action: PhoneActions.boardReorder" in reorder and "now: true" in reorder
+    send = board.split("private func send(", 1)[1].split("\n    }\n", 1)[0]
+    assert "? await client.post(" in send
     comm = _read(PHONE / "CommView.swift")
     rename = comm.split("private func renameTab", 1)[1].split("\n    }\n", 1)[0]
     assert "client.post(" in rename and "enqueue" not in rename

@@ -179,7 +179,7 @@ async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
         {"id": "toggle:set_board_compact", "title": "Compact cards",
          "crumb": "Board", "section": "board", "kind": "toggle"},
         {"id": "custom:killSwitch", "title": "Kill switch", "crumb": "",
-         "section": "security", "kind": "custom"},
+         "section": "footer", "kind": "custom"},
         {"id": "submenu:x", "title": "More", "crumb": "", "section": "board",
          "kind": "submenu"}])
     ok, _, _ = await d.handoff_action("lead-main", "setting",
@@ -199,6 +199,24 @@ async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
     assert not ok and detail == hv.SETTING_KIND_REFUSAL
     ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": "nope"})
     assert not ok
+
+
+@pytest.mark.asyncio
+async def test_a_choice_row_is_pressed_with_no_on(daemon, monkeypatch):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_wake_surfaces", AsyncMock())
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [
+        {"id": "pick:set_board_parallel:2", "title": "2",
+         "crumb": "Board › Agents per project", "section": "board",
+         "kind": "pick"}])
+    ok, _, _ = await d.handoff_action("lead-main", "setting", {
+        "row": "pick:set_board_parallel:2",
+        "persons_word": "set agents per project to 2"})
+    assert ok
+    press = d.setting_asks_snapshot()["press"]
+    assert press["row_id"] == "pick:set_board_parallel:2"
+    assert press["wanted"] == ""
 
 
 def test_the_tool_is_on_the_channel_and_names_its_limits():
@@ -512,13 +530,27 @@ async def test_the_rebuild_switch_is_the_persons_alone(daemon, monkeypatch,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("row", sorted(hv.WORD_ROWS))
-async def test_restart_and_quit_rows_need_the_persons_word(daemon, monkeypatch,
-                                                           row):
+@pytest.mark.parametrize("word", ["", "turn it on"])
+async def test_the_fast_track_switch_is_the_persons_alone(daemon, monkeypatch,
+                                                          word):
     d, _store = daemon
     _lead_on_handoff(d, monkeypatch)
     monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [{
-        "id": row, "section": "", "title": "Restart", "kind": "button",
+        "id": "toggle:set_fast_track", "section": "board",
+        "title": "Fast track", "kind": "toggle", "crumb": ""}])
+    ok, detail, _ = await d.handoff_action("lead-main", "setting", {
+        "row": "toggle:set_fast_track", "persons_word": word, "on": True})
+    assert not ok and detail == hv.FAST_TRACK_REFUSAL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("row", sorted(hv.WORD_ROWS))
+async def test_the_footers_rows_need_the_persons_word(daemon, monkeypatch,
+                                                      row):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [{
+        "id": row, "section": "footer", "title": "Restart", "kind": "send",
         "crumb": ""}])
     ok, detail, _ = await d.handoff_action("lead-main", "setting", {"row": row})
     assert not ok and detail == hv.WORD_REFUSAL
@@ -593,3 +625,23 @@ async def test_a_route_to_the_coordinator_keeps_its_rights(daemon, monkeypatch):
     assert d._handoff_scope("lead-main") == "all"
     d._chief_state()["delegations"].pop("lead-main")
     assert d._handoff_scope("lead-main") == ""
+
+
+@pytest.mark.asyncio
+async def test_a_leads_attach_of_a_big_plan_carries_the_split_orders(
+        daemon, monkeypatch, tmp_path):
+    d, _store = daemon
+    root = tmp_path / "sized"
+    root.mkdir()
+    plan = root / "p.md"
+    plan.write_text("## How I'll build it\n\n"
+                    + "".join(f"{n}. Thing.\n" for n in range(1, 10)))
+    card = {"id": "c1", "root": str(root), "plan_path": str(plan.resolve())}
+    monkeypatch.setattr(d, "_board_call",
+                        AsyncMock(return_value=(card, "attached")))
+    monkeypatch.setattr(d, "_seed_from_plan", AsyncMock(return_value=card))
+    monkeypatch.setattr(d, "_publish_board", AsyncMock())
+    monkeypatch.setattr(d, "_log_card_event", MagicMock())
+    ok, detail = await d._handoff_attach(
+        card, {"path": str(plan)}, report=False, still=lambda: "")
+    assert ok and detail.startswith("plan attached. This plan is too big")

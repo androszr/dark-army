@@ -64,11 +64,16 @@ def test_the_phone_copy_is_written_exactly_as_the_panels():
 
 
 def test_both_board_views_ask_the_rule_and_re_derive_nothing():
-    for path in (BOARD_VIEW, PHONE_BOARD):
-        code = _code(_read(path))
-        assert "BoardEpics.sections(" in code, path.name
-        assert "BoardEpics.drawnFolded(" in code, path.name
-        assert "BoardEpics.groups(" in code, path.name
+    mac = _code(_read(BOARD_VIEW))
+    for needle in ("BoardEpics.sections(", "BoardEpics.drawnFolded(",
+                   "BoardEpics.groups("):
+        assert needle in mac, needle
+    # The phone draws an epic as one row and no fold.
+    stage = _code(_read(PHONE_BOARD.parent / "BoardStage.swift"))
+    assert "BoardEpics.sections(" in stage and "BoardEpics.groups(" in stage
+    board = _code(_read(PHONE_BOARD))
+    assert "BoardEpics.stageCounts(" in board
+    assert "BoardStageRule.sections(" in board
 
 
 def test_every_static_has_a_swift_test_naming_it():
@@ -79,12 +84,12 @@ def test_every_static_has_a_swift_test_naming_it():
     assert tests.count("func test") >= 9
 
 
-def test_the_epic_folds_have_their_own_habit_key_and_the_phone_its_own_storage():
+def test_the_epic_folds_have_their_own_habit_key_and_the_phone_has_none():
     placement = _code(_read(PANEL / "Placement.swift"))
     assert '"board_epic_folds"' in placement
     assert "boardEpicFolds()" in placement and "saveBoardEpicFolds(" in placement
     phone = _code(_read(PHONE_BOARD))
-    assert phone.count('@AppStorage("board.epicFolds")') == 1
+    assert '@AppStorage("board.epicFolds")' not in phone
     # A fold no longer rebuilds the row stack: the stack is eager, and the
     # rebuild threw its measured heights away and moved the reader
     # (13 Dec 2026).
@@ -93,19 +98,21 @@ def test_the_epic_folds_have_their_own_habit_key_and_the_phone_its_own_storage()
     assert "pinnedViews:" not in view
 
 
-def test_the_heading_draws_no_tooltip_and_the_phone_adds_no_file():
+def test_the_heading_draws_no_tooltip_and_the_phone_adds_no_second_rule():
     assert ".help(" not in _code(_read(HEADING))
     project = (ROOT / "ios" / "BobPhone.xcodeproj" / "project.pbxproj").read_text()
-    assert "Epic" not in project
+    # The rule stays in `BoardView.swift`; an epic's page is its own file.
+    assert "BoardEpics.swift" not in project
 
 
-def test_a_row_with_epics_ends_in_one_foldable_no_epic_section():
-    """Loose cards never sit between epic headings: the rule gathers them at
-    the end, and both views draw them under their own heading."""
-    for path in (BOARD_VIEW, PHONE_BOARD):
-        code = _code(_read(path))
-        assert "BoardEpics.hasEpics(sections)" in code, path.name
-        assert "BoardEpics.looseKey(" in code, path.name
+def test_a_row_with_epics_ends_in_the_loose_cards():
+    """Loose cards never sit between epics: the rule gathers them at the end,
+    the Mac under their own foldable heading, the phone after the epic rows."""
+    mac = _code(_read(BOARD_VIEW))
+    assert "BoardEpics.hasEpics(sections)" in mac
+    assert "BoardEpics.looseKey(" in mac
+    stage = _code(_read(PHONE_BOARD.parent / "BoardStage.swift"))
+    assert "case .loose(let members):" in stage
     block = _code(_block(_read(RULE), ENUM))
     assert "loose.append(card.id)" in block
     assert "out.append(.loose(loose))" in block

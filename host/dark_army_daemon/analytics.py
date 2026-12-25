@@ -70,10 +70,12 @@ DIARY_EVENTS = {
     "card_decision_answered": "card_decision_answered",
     "card_decisions": "card_decisions_recorded",
     "card_decision_reopened": "card_decision_reopened",
+    "card_reopened": "card_reopened",
     "card_dispatch_failed": "card_start_failed",
     "card_plan_attached": "card_plan_attached",
     "card_plan_approved": "card_plan_approved",
     "card_no_work": "card_nothing_to_plan",
+    "card_split": "card_split",
     "card_work_recorded": "card_work_recorded",
     "access_burst": "access_alert_raised",
     "card_merged": "card_merged",
@@ -119,6 +121,9 @@ DIARY_EVENTS = {
     # `action` enum (`daemon_handoff_verbs`), so the diary line sends nothing
     # (`SENT_AT_SOURCE`).
     "handoff_action": "handoff_action_used",
+    # A fast track's verbs send their own events (`daemon_fast_track`); the
+    # line holds the person's word and sends nothing (`SENT_AT_SOURCE`).
+    "fast_track_asked": "fast_track_started",
     # Sent by `daemon_rebuild` with the outcome and the wait.
     "app_rebuilt": "app_rebuild_ended",
     "local_speed_tested": "local_speed_tested",
@@ -164,7 +169,8 @@ DIARY_DETAIL_KEYS = frozenset({
     "woken", "told", "unmatched", "capped", "poster", "running",
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
     "backend", "models", "source", "mirror", "assumed", "restart",
-    "beside", "rounds", "ready_seconds", "review_seconds",
+    "beside", "rounds", "ready_seconds", "review_seconds", "own_project",
+    "with_words", "another_pass",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
@@ -217,7 +223,8 @@ def clean_props(props: Optional[dict]) -> dict:
 #: Diary kinds whose event their own verb sends, with properties the diary
 #: line does not carry; mapped above for the catalogue, never sent from here.
 SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled",
-                            "chief_waits_changed", "app_rebuilt"})
+                            "chief_waits_changed", "app_rebuilt",
+                            "fast_track_asked"})
 
 
 #: Diary kinds sent with no properties at all.

@@ -55,6 +55,8 @@ struct BobPhoneApp: App {
     /// Where the person was — tab, section, sheet trail, typed text. A
     /// shared instance (`PhoneRouter.shared`'s pattern), so observed.
     @ObservedObject private var place = PhonePlaceStore.shared
+    /// Whether iOS has been asked about notifications yet.
+    @ObservedObject private var registrar = PushRegistrar.shared
     @Environment(\.scenePhase) private var scenePhase
     /// The Classic look switch (Menu): on, no glass anywhere.
     @AppStorage("look.classic") private var classicLook = false
@@ -78,6 +80,10 @@ struct BobPhoneApp: App {
                     }
                 } else if pairing.record == nil {
                     PairingView(store: pairing)
+                } else if registrar.asksFirst(deviceId: pairing.record?.deviceId ?? "") {
+                    NotifyAskView(turnOn: registrar.turnOn) {
+                        registrar.notNow(deviceId: pairing.record?.deviceId ?? "")
+                    }
                 } else {
                     ContentView(client: client, pairing: pairing, outbox: outbox)
                 }
@@ -185,6 +191,8 @@ struct BobPhoneApp: App {
                             LookPresses.shared.flush()
                         }
                         client.chatDrafts.flushNow()
+                        outbox.locking = true
+                        PhoneRouter.shared.forgetSheets()
                         lock.lock()
                     }
                 case .background:
@@ -206,6 +214,8 @@ struct BobPhoneApp: App {
                     PhoneAnalytics.shared.setForeground(false)
                     PhoneAnalytics.shared.backgrounded()
                     DictationEngine.shared.stop(.system)
+                    outbox.locking = true
+                    PhoneRouter.shared.forgetSheets()
                     lock.lock()
                     // The lock is unconditional, as before. The poller is
                     // paused, not stopped: `suspend()` stamps the departure
@@ -238,6 +248,9 @@ struct BobPhoneApp: App {
                     // only for the cards whose change number moved. An
                     // unchanged board sends nothing at all.
                     client.cardCache.remember(board: client.snapshot.board)
+                    // A planned idea the Mac now has leaves its draft.
+                    outbox.settleDraft(receipts: client.receipts.receipts,
+                                       cards: client.snapshot.board.cards)
                     Task { await outbox.sync(using: client) }
                     // The cache's own sweep and the receipt flush ride the
                     // same trigger in their own task, so neither can hold
@@ -283,6 +296,11 @@ struct BobPhoneApp: App {
                     pairing.persistRelayPass(token: token, pass: pass)
                 }
                 client.storedRelayPass = { pairing.storedRelayPass() }
+                // The live line's address, collected the same way.
+                client.onSocketAddress = { token, address in
+                    pairing.persistSocketAddress(token: token, address: address)
+                }
+                client.storedSocketAddress = { pairing.storedSocketAddress() }
             }
             .onChange(of: lock.unlocked) { _, unlocked in
                 decryptFeedback.cancel()
@@ -399,8 +417,7 @@ extension PairingRecord {
         BackgroundGrace.PairingIdentity(
             token: token, host: host, hosts: hosts, port: port,
             deviceId: deviceId, relayKey: relayKey, relayURL: relayURL,
-            homeKey: homeKey, homeKeyCrossedInClear: homeKeyCrossedInClear,
-            relayWSURL: relayWSURL)
+            homeKey: homeKey, homeKeyCrossedInClear: homeKeyCrossedInClear)
     }
 }
 
@@ -464,27 +481,47 @@ struct LockedView: View {
     let retry: () -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
-            BrandMark(size: 48)
-            PromptLine(path: "~", command: "locked", size: 13)
-            if !error.isEmpty {
-                Text(error)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.alarm)
-                    .multilineTextAlignment(.center)
+        LookScrollPage {
+            VStack(spacing: Look.Size.gap) {
+                BrandMark(size: 92)
+                Text("Dark Army")
+                    .lookFont(.headline)
+                    .foregroundStyle(Look.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Locked")
+                    .lookFont(.body)
+                    .foregroundStyle(Look.muted)
+                if !error.isEmpty {
+                    Text(error)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.danger)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                LookVerbButton(verb: LookVerb(id: "unlock", title: busy ? "Unlocking" : "Unlock",
+                                              symbol: Self.symbol, role: .main,
+                                              // Mid-press the words say only that it is asking.
+                                              spoken: busy ? "Waiting for Face ID" : "Unlock",
+                                              action: retry), wide: true)
+                    .disabled(busy)
+                    .padding(.top, Look.Size.gap)
             }
-            DecryptButton(busy ? "WAITING…" : "Unlock") { retry() }
-                .disabled(busy)
-                .buttonStyle(AlarmOutline())
-                // Mid-press the words on it are "WAITING…" alone.
-                .accessibilityLabel(busy ? "Waiting for Face ID"
-                                         : "Unlock with Face ID")
+            .padding(Look.Size.edge * 1.5)
+            .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous))
+            .padding(Look.Size.edge * 1.5)
         }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
-        .overlay(ScanlineOverlay())
         .decryptSurface("locked")
+    }
+
+    /// The symbol of the phone's own way of unlocking.
+    static var symbol: String {
+        let context = LAContext()
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch context.biometryType {
+        case .faceID: return "faceid"
+        case .touchID: return "touchid"
+        default: return "lock.open"
+        }
     }
 }
 
@@ -558,6 +595,8 @@ struct ContentView: View {
     @State private var menuPending: MenuSection?
     @Environment(\.phoneClassicTabs) private var forcedOldBar
     @StateObject private var sheets = PhoneSheetRouter()
+    /// The lost pairing's sheet (`UnpairedSheet`).
+    @StateObject private var unpaired = UnpairedPresenter()
     /// The one project choice every tab reads (`ProjectChoice.swift`).
     @StateObject private var projectChoice = PhoneProjectChoice()
     /// A restored sheet trail waiting for a picture to match it against —
@@ -609,12 +648,21 @@ struct ContentView: View {
     // stage to its budget, so the host suite fails before an archive does.
     var body: some View {
         placeWatchers
-            .sheet(item: sheetBinding) { _ in
+            .sheet(item: sheetBinding,
+                   onDismiss: { PhoneRouter.shared.sheetGone(PhoneRouter.sharedSheet) }) { _ in
                 PhoneSheetFrame(client: client, outbox: outbox)
                     .environmentObject(sheets)
                     .environmentObject(projectChoice)
+                    .onScreen(as: PhoneRouter.sharedSheet) { [sheets] in sheets.close() }
             }
             .environmentObject(sheets)
+            // The lost pairing, once, over whatever is in front.
+            .onChange(of: client.status == .unpaired, initial: true) { sayUnpaired() }
+            .onDisappear { unpaired.forget() }
+    }
+
+    private func sayUnpaired() {
+        unpaired.update(unpaired: client.status == .unpaired, connectAgain: forget)
     }
 
     /// The sheet router's presentation as a binding, named so `body` does
@@ -761,7 +809,7 @@ struct ContentView: View {
 
     private var searchPage: some View {
         NavigationStack {
-            SearchView(client: client, onForget: forget)
+            SearchView(client: client)
         }
         .signalTabBarGround()
         .environment(\.decryptActive, selectedTab == .search && sheets.top == nil)
@@ -838,6 +886,7 @@ struct ContentView: View {
         } else {
             closeMenu()
             selectedTab = tab ?? .launch
+            if spot.connection { router.showConnection() }
         }
     }
 
@@ -953,13 +1002,16 @@ struct ContentView: View {
             place.setAside()
             place.keepDrafts(of: pendingTrail ?? [])
             pendingTrail = nil
+            // The new idea's sheet would cover what was asked for; its
+            // words are kept.
+            if !router.arrivalIsCompose { router.closeSheet(PhoneRouter.ideaSheet) }
         }
         if let tab = router.take() {
             // A link or a notification asked for this tab; an in-app jump
             // has no label and reads as a tap.
             PhoneAnalytics.shared.arrive(PhoneAnalytics.shared.takeRouterArrival() ?? .tap)
             sheets.close()
-            let word = router.takeSection()?.rawValue ?? tab.rawValue
+            let word = router.takeWord() ?? router.takeSection()?.rawValue ?? tab.rawValue
             if let spot = PhoneLanding.link(
                 word, sections: Set(MenuSection.allCases.map(\.rawValue))) {
                 apply(spot)
@@ -967,7 +1019,9 @@ struct ContentView: View {
         }
         if let route = router.pendingReceipt {
             PhoneAnalytics.shared.arrive(.notification)
-            sheets.route(route)
+            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+                sheets.route(route)
+            }
         }
         // The widget's face: open that agent where the fleet still lists
         // it. A session the fleet has forgotten opens nothing — the tab
@@ -976,7 +1030,9 @@ struct ContentView: View {
         if !session.isEmpty,
            let (agent, category) = PhoneInbox.uniqueAgent(
                session: session, agents: client.snapshot.agents) {
-            sheets.show(.agent(agent, category))
+            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+                sheets.show(.agent(agent, category))
+            }
         }
     }
 
@@ -998,6 +1054,7 @@ struct ContentView: View {
         // re-pair against another Mac read the old Mac's cards.
         client.forgetPairedState()
         client.stop()
+        client.settleAfterForget()
         router.forget()
         projectChoice.forget()
         pairing.clear()
@@ -1013,9 +1070,8 @@ struct ContentView: View {
     }
 }
 
-/// One tab's chrome: the shared top bar (`PhoneTopBar`), the page, the lost
-/// pairing's banner at the bottom, scanlines over the lot, and the Menu where
-/// this tab hosts it.
+/// One tab's chrome: the shared top bar (`PhoneTopBar`), the page, scanlines
+/// over the lot, and the Menu where this tab hosts it.
 ///
 /// A struct instantiated once per tab rather than a method on `ContentView`,
 /// because the navigation booleans must be **per-tab**: state held on
@@ -1081,10 +1137,11 @@ struct PhoneTabRoot<Content: View>: View {
         .navigationDestination(item: projectChoice.binding(for: tab)) { name in
             ProjectScreen(client: client, name: name)
         }
-        .sheet(isPresented: $showingUsage) {
+        .sheet(isPresented: $showingUsage,
+               onDismiss: { router.sheetGone(PhoneRouter.usageSheet) }) {
             UsageSheet(client: client)
+                .onScreen(as: PhoneRouter.usageSheet) { showingUsage = false }
         }
-        .safeAreaInset(edge: .bottom) { statusBar }
         // `TabView` mounts a never-visited tab lazily, so a root the link
         // brought forward first asks in `.onAppear`.
         .onAppear { applyUsage() }
@@ -1092,7 +1149,9 @@ struct PhoneTabRoot<Content: View>: View {
     }
 
     private func applyUsage() {
-        if router.takeUsage(for: tab) { showingUsage = true }
+        if router.takeUsage(for: tab) {
+            router.whenSheetGone(keeping: PhoneRouter.usageSheet) { showingUsage = true }
+        }
     }
 
     /// A first connect, not a lost one: the status is still settling *and*
@@ -1106,18 +1165,6 @@ struct PhoneTabRoot<Content: View>: View {
     /// loop keeps its own schedule; this only spends one extra poll.
     private func retryNow() {
         Task { await client.refreshNow() }
-    }
-
-    @ViewBuilder
-    private var statusBar: some View {
-        if client.status == .unpaired {
-            // The client's own sentence where it has one — `pairAgain` for a
-            // record with no home key — else today's literal. `Pair again`
-            // forgets the dead record, which brings the pairing screen back.
-            UnpairedBanner(
-                message: client.lastError.isEmpty ? "no longer paired" : client.lastError,
-                onPairAgain: onForget)
-        }
     }
 }
 

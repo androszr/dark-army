@@ -66,10 +66,16 @@ struct PhoneCardDetailView: View {
 
     init(seed: BoardCard, client: PhoneClient, retained: PhoneCardDraftState? = nil,
          page: PhoneCardLayout.Page = .card, tab: PhoneCardLayout.Tab = .summary,
-         opened: CardWriteKind? = nil) {
+         opened: CardWriteKind? = nil, asking: AnotherPass.Draft? = nil) {
         self.seed = seed
         self.client = client
         _retained = StateObject(wrappedValue: retained ?? PhoneCardDraftState())
+        // The change box already open, for the card pictures, which always
+        // hand their own state in.
+        if let asking {
+            retained?.changeColumn = "backlog"
+            retained?.changeDraft = asking
+        }
         _page = State(initialValue: page)
         _tab = State(initialValue: tab)
         _opened = State(initialValue: opened)
@@ -228,10 +234,29 @@ struct PhoneCardDetailView: View {
     @State var openChangeFile: Int?
     @State var changeDiff: CardChangeDiff?
 
+    /// The *What should change?* box, held on the rung with the other typed
+    /// words (`PhoneCardDraftState`).
+    private var changeColumn: String? {
+        get { retained.changeColumn }
+        nonmutating set { retained.changeColumn = newValue }
+    }
+    private var changeDraft: AnotherPass.Draft? {
+        get { retained.changeDraft }
+        nonmutating set { retained.changeDraft = newValue }
+    }
+    private var changeDoneAt: Double? {
+        get { retained.changeDoneAt }
+        nonmutating set { retained.changeDoneAt = newValue }
+    }
+    @FocusState private var changeFocused: Bool
+    /// Set by the press that opens the box and spent by its first
+    /// appearance: a remount (another tab, a return) raises no keyboard.
+    @State private var focusChangeOnArrival = false
+
     /// The controls on this screen that wear the queue's mark themselves.
     enum Pressed {
         case move, reorder, save, approve, message, startWhenPlanned,
-             dependencies, delete, other
+             dependencies, delete, anotherPass, other
     }
 
     var board: Board { client.snapshot.board }
@@ -382,23 +407,9 @@ struct PhoneCardDetailView: View {
     }
 
     var stateFacts: CardStateFacts {
-        var facts = CardStateFacts()
-        if let row = sessionRow {
-            facts.bucket = row.bucket == "waiting" || row.bucket == "running" ? row.bucket : ""
-            facts.agent = row.agent.nickname
-            let now = client.snapshot.generatedAt
-            if row.agent.quietSince > 0 {
-                facts.waitingSince = row.agent.quietSince
-            } else if now > 0 && row.agent.idleSeconds > 0 {
-                facts.waitingSince = now - row.agent.idleSeconds
-            }
-        }
+        var facts = client.cardStateFacts(for: card)
         // The bar asks for an answer, so the first sentence says so too.
         if sessionQuestion != nil { facts.bucket = "waiting" }
-        facts.checking = liveStageNames.contains("bc-verifier")
-            || liveStageNames.contains("bc-bug-auditor")
-        facts.place = CardStateRule.place(of: card.id, in: board.cards)
-        facts.isLive = CardStateRule.isLive(card, in: board.live)
         return facts
     }
 
@@ -964,12 +975,7 @@ struct PhoneCardDetailView: View {
     /// Done closes the terminal first where the run is over and still bound
     /// (`close_terminal` with `by_person`), else it is the plain move.
     private func doneWrite() -> (action: String, fields: [String: String]) {
-        let live = card
-        if showsDoneClose && live.linkState == "live" && !live.sessionId.isEmpty {
-            return (PhoneActions.closeTerminal,
-                    ["session_id": live.sessionId, "by_person": "1"])
-        }
-        return (PhoneActions.boardUpdate, ["card_id": live.id, "column_name": "done"])
+        PhoneCardSwipe.doneWrite(card: card, closes: showsDoneClose)
     }
 
     private func performDone() {
@@ -1019,7 +1025,7 @@ struct PhoneCardDetailView: View {
             fields = PhoneCardAck.reviewFields(live)
         case .promote: action = PhoneActions.boardPromote
         case .approveStart, .answer, .reviewRun, .takeOut, .moveUp, .moveDown,
-             .startUnplanned, .startChanged, .remove:
+             .startUnplanned, .startChanged, .remove, .pause:
             return
         }
         let typed = $manualNote, sent = manualNote
@@ -1127,6 +1133,11 @@ struct PhoneCardDetailView: View {
         }
         if offersMarkRead { add(.markRead) }
         if canPromote { add(.promote) }
+        if canReopen {
+            plain("reopen", "Reopen", "arrow.uturn.backward") {
+                askChange(to: "backlog")
+            }
+        }
         if canSpawnHere && !card.noWorkDue { add(.startHere) }
         if canRefine && board.startWhenPlannedSupported {
             plain("startWhenPlanned", "Start when planned",
@@ -1155,6 +1166,147 @@ struct PhoneCardDetailView: View {
         return list
     }
 
+    // MARK: - Another pass
+
+    /// A finished card, against a Mac that keeps the words.
+    private var canReopen: Bool {
+        card.column == "done" && board.changeRequestSupported
+    }
+
+    private func askChange(to column: String) {
+        ask = nil
+        clearRefusal()
+        settleChange()
+        changeDoneAt = card.column == "done" ? card.doneAt : nil
+        // A cancelled box keeps what was typed, until the card's words move.
+        changeDraft = AnotherPass.Draft(
+            text: AnotherPass.prefill(draft: changeDraft,
+                                      stored: card.changeRequest),
+            over: card.changeRequest)
+        focusChangeOnArrival = changeColumn == nil
+        changeColumn = column
+        changeFocused = true
+    }
+
+    /// The box's text. A closing field may write once more; with the box
+    /// closed that must not bring a dropped draft back.
+    private var changeText: Binding<String> {
+        Binding(
+            get: { changeDraft?.text ?? "" },
+            set: { text in
+                guard changeColumn != nil else { return }
+                changeDraft = AnotherPass.Draft(
+                    text: text,
+                    over: changeDraft?.over ?? card.changeRequest)
+            })
+    }
+
+    /// *What should change?* while a reopen or an edit is open.
+    @ViewBuilder
+    private var changeRequestBox: some View {
+        if changeColumn != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                LookField(AnotherPass.title, text: changeText,
+                          hint: AnotherPass.example)
+                    .focused($changeFocused)
+                prose(AnotherPass.example, ink: Look.muted)
+                if AnotherPass.over(changeText.wrappedValue) {
+                    prose("Keep it under \(AnotherPass.maxChars) characters.",
+                          ink: Look.warning)
+                }
+                HStack(spacing: 10) {
+                    LookVerbButton(verb: LookVerb(
+                        id: "changeCancel", title: "Cancel", role: .plain) {
+                            changeColumn = nil
+                        }, size: .small)
+                    LookVerbButton(verb: LookVerb(
+                        id: "changeSend",
+                        title: pressed == .anotherPass ? mark
+                            : AnotherPass.button(text: changeText.wrappedValue,
+                                                 column: card.column),
+                        role: .plain,
+                        spoken: pressed == .anotherPass ? spokenMark : nil) {
+                            sendChange()
+                        }, size: .small)
+                        .disabled(sending
+                            || AnotherPass.over(changeText.wrappedValue))
+                }
+            }
+            .onAppear {
+                guard focusChangeOnArrival else { return }
+                focusChangeOnArrival = false
+                changeFocused = true
+            }
+        }
+    }
+
+    /// The words already waiting for the next Start.
+    @ViewBuilder
+    private var waitingWords: some View {
+        if changeColumn == nil && card.column != "done"
+            && !card.changeRequest.isEmpty && board.changeRequestSupported {
+            heading(AnotherPass.waitingHeading)
+            prose(card.changeRequest)
+            HStack(spacing: 10) {
+                LookVerbButton(verb: LookVerb(
+                    id: "changeEdit", title: "Edit", role: .plain) {
+                        askChange(to: card.column)
+                    }, size: .small)
+                    .disabled(sending)
+                LookVerbButton(verb: LookVerb(
+                    id: "changeRemove",
+                    title: pressed == .anotherPass ? mark : "Remove",
+                    role: .plain,
+                    spoken: pressed == .anotherPass ? spokenMark : nil) {
+                        changeDraft = nil
+                        sendChange(removing: true)
+                    }, size: .small)
+                    .disabled(sending)
+            }
+        }
+    }
+
+    /// Only a live card can say the box has been overtaken; a seed may be
+    /// older than the words.
+    private func settleChange() {
+        guard cardIsLive else { return }
+        retained.settleChange(column: card.column, stored: card.changeRequest,
+                              doneAt: card.doneAt)
+    }
+
+    /// From Done the words ride the move in one `board_reset`; out of Done
+    /// they are a `board_update`, and nothing when they did not change.
+    private func sendChange(removing: Bool = false) {
+        let live = card
+        let done = live.column == "done"
+        // Out of Done the box's column is the card's own (Edit); if the card
+        // has since finished, the words reopen it, never put it back there.
+        let reopenTo = changeColumn == "prep" ? "prep" : "backlog"
+        let target = done ? reopenTo : live.column
+        let text = removing ? "" : changeText.wrappedValue
+        var fields = done
+            ? AnotherPass.moveFields(to: target, text: text,
+                                     stored: live.changeRequest)
+            : AnotherPass.fields(text: text, stored: live.changeRequest)
+        if fields.isEmpty {
+            changeColumn = nil
+            changeDraft = nil
+            return
+        }
+        fields["card_id"] = live.id
+        changeFocused = false
+        // An edit box whose card finished under it is a Reopen once sent.
+        if done { changeDoneAt = live.doneAt }
+        // The move drops a press still held, made for the old column.
+        if done { CardPress.undo(card: live.id) }
+        Task {
+            let result = await send(done ? PhoneActions.boardReset
+                                         : PhoneActions.boardUpdate,
+                                    fields, as: .anotherPass)
+            apply(result)
+        }
+    }
+
     /// A column move that is not the bar's verb.
     func move(to column: String) {
         let live = card
@@ -1163,6 +1315,11 @@ struct PhoneCardDetailView: View {
             return
         }
         if column == live.column { return }
+        if board.changeRequestSupported
+            && AnotherPass.asks(from: live.column, to: column) {
+            askChange(to: column)
+            return
+        }
         // A move drops the press still held, which was made for the old column;
         // a move that asks first drops it only once it is confirmed.
         if column == "prep" || column == "backlog" {
@@ -1504,6 +1661,7 @@ struct PhoneCardDetailView: View {
                         .id("refresh")
                 }
                 waits
+                changeRequestBox
                 switch page {
                 case .card: cardPage
                 case .details: detailsPage
@@ -1539,11 +1697,29 @@ struct PhoneCardDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .decryptSurface("CardDetailView")
         .onAppear { noteArrived(client.queueNote(for: card.id)) }
+        .onAppear { settleChange() }
+        .onChange(of: card.doneAt) { _, _ in settleChange() }
         .onChange(of: client.queueMark(for: card.id)) { _, mark in
             if mark == nil && pressed != .save { pressed = nil }
             if mark == nil { leaveDeletedCard() }
         }
         .onChange(of: cardIsLive) { _, _ in leaveDeletedCard() }
+        // The reopen landed: the card is out of Done, so the box's work is
+        // over. Until then the words stay typed, a refusal included.
+        .onChange(of: card.column) { old, new in
+            if old == "done" && new != "done" && changeColumn != nil {
+                changeColumn = nil
+                changeDraft = nil
+            }
+        }
+        // An edit or a removal landed.
+        .onChange(of: card.changeRequest) { _, stored in
+            guard changeColumn != nil else { return }
+            changeDraft = AnotherPass.settled(
+                draft: changeDraft, stored: stored,
+                done: card.column == "done")
+            if changeDraft == nil { changeColumn = nil }
+        }
         .onChange(of: client.queueNote(for: card.id)) { _, queued in
             noteArrived(queued)
         }
@@ -1567,6 +1743,8 @@ struct PhoneCardDetailView: View {
             changesFailed = false
             openChangeFile = nil
             changeDiff = nil
+            changeColumn = nil
+            changeDraft = nil
             returnToSummary()
         }
         // A card that moves stage while its screen is up starts back at the
@@ -1671,6 +1849,7 @@ struct PhoneCardDetailView: View {
         } else if !card.decisionQuestion.isEmpty && !card.decisionAnswer.isEmpty {
             prose("You answered: \(card.decisionAnswer)", ink: Look.muted)
         }
+        waitingWords
         checkBlock
         closeBlock
         reportBlock
@@ -1702,7 +1881,12 @@ struct PhoneCardDetailView: View {
     @ViewBuilder
     private var track: some View {
         if card.kind == "goal" {
-            GoalMissionTile(client: client, goalId: card.id)
+            GoalPageBody(client: client, goalId: card.id, open: { id in
+                guard let step = client.snapshot.board.cards.first(where: { $0.id == id })
+                else { return false }
+                sheets.show(.card(step))
+                return true
+            })
         } else if card.column == "done" && !card.worktreeBranch.isEmpty {
             let dots = CardJourneyTrack.mergeDots(card, isLive: stateFacts.isLive)
             CardJourneyTrack(dots: dots, spoken: CardJourneyTrack.spokenWords(dots))

@@ -49,12 +49,14 @@ struct LookRow: View {
     private let opens: (() -> Void)?
     private let face: (slug: String, state: LookFace.State)?
     private let tone: LookTag.Tone
+    private let detailInk: LookColor
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// `face` stands in the symbol's place; `tone` colours the symbol.
     init(symbol: String, title: String, detail: String, opens: (() -> Void)? = nil,
          face: (slug: String, state: LookFace.State)? = nil,
-         tone: LookTag.Tone = .good) {
+         tone: LookTag.Tone = .good, detailInk: LookColor = Look.muted) {
+        self.detailInk = detailInk
         self.symbol = symbol
         self.title = title
         self.detail = detail
@@ -118,7 +120,7 @@ struct LookRow: View {
                 if !detail.isEmpty {
                     Text(detail)
                         .lookFont(.detail)
-                        .foregroundStyle(Look.muted)
+                        .foregroundStyle(detailInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

@@ -462,7 +462,7 @@ struct MissionTerminalColumn: View {
                         // name, the state word, an outlined card.
                         let state = tabState(id)
                         HStack(spacing: 6) {
-                            Text(state.glyph)
+                            Text(tabMark(id).glyph)
                                 .font(Theme.mono(11, weight: .bold))
                                 .foregroundStyle(TerminalsPane<EmptyView, EmptyView>.colour(state))
                                 .frame(width: 10)
@@ -562,12 +562,19 @@ struct MissionTerminalColumn: View {
         TerminalTabs.State(bucket: client.snapshot.agents.row(session: tabSession(id))?.1 ?? "")
     }
 
+    /// What the tab draws and says: the row's bucket and the daemon's reason.
+    private func tabMark(_ id: String) -> AgentStateMark {
+        let row = client.snapshot.agents.row(session: tabSession(id))
+        return TerminalTabs.mark(bucket: row?.1 ?? "",
+                                 waitingReason: row?.0.waitingReason ?? "")
+    }
+
     /// The tab's second line: the state word once its row is on the
     /// snapshot, Lead Agents' own status word before that.
     private func tabWord(_ id: String) -> String {
         if !id.isEmpty, closing == id { return "closing…" }
         if client.snapshot.agents.row(session: tabSession(id)) != nil {
-            return tabState(id).word
+            return tabMark(id).word
         }
         if id.isEmpty { return opening ? "starting" : status }
         return CommRules.status(available: mission.available,

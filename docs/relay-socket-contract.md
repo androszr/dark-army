@@ -59,8 +59,8 @@ thing a socket frame does **not** do is stamp `relay.last_frame_at`
 mailbox connector keeps its own pacing and idles down its ladder while the
 phone lives on the socket, which is the Upstash saving the socket is meant
 to show; the cost, stated on the figures page, is that the first mailbox
-trip after a socket drop can wait one idle gap, inside the phone's 45 s
-deadline.
+trip after a socket drop can wait one idle gap, inside the phone's check-in
+limit (`AwayRules.checkInLimit`: 40 s cold, 15 s while the Mac is awake).
 
 **The Mac pushes only down an armed socket.** `relay_ws.RelaySocketConnector`
 (`relay_client.RelayConnector`'s shape on the daemon loop: `start` / `stop`,
@@ -163,12 +163,30 @@ the Origin allowlist, on **neither** `LAN_ACTIONS` nor `REMOTE_ACTIONS`
 adopt**: `_mint_relay` answers `(relay_key, relay_url, relay_ws_url)` —
 the first two while `remote_on`, the socket address only while `remote_on`
 **and** `relay_ws_enabled` (a daemon without the attribute hands out none),
-so a phone paired while Socket link is off carries no socket address — and
+so a phone paired while Socket link is off carries no socket address in its
+pair reply and collects it later (below) — and
 both pair replies (`_lan_pair`'s PAKE finish and `_lan_pair_sealed`) carry
-`relay_ws_url` beside `relay_url`; a phone paired before the address was
-set, or while the link was off, re-pairs at home to gain it, the relay
-address's own rule, which the relay sheet states
+`relay_ws_url` beside `relay_url`
 (`test_the_pair_reply_carries_the_socket_address_only_while_socket_link_is_on`).
+
+**A phone paired earlier collects the address at a home check-in.** The
+envelope of a sealed home `state` reply carries `relay_ws_url` beside
+`relay_pass` while both switches are on, the device has a relay channel, it
+is not the headless bot and `relay.address_ok(url, "wss")` holds
+(`ApiServer._home_socket_url`). It is never in the state body's own fields,
+never on a relay door's envelope, never logged (`access_log.FORBIDDEN_KEYS`).
+The phone shape-checks it (`RelaySocket.accepts`), puts it on the live
+channel and stores it without publishing the pairing record
+(`PairingStore.persistSocketAddress`); it is deliberately outside
+`PairingIdentity`, so learning it restarts no poller. Test:
+`test_relay_pass.py`, the `socket_address` cases.
+
+**The phone's limits on the line.** `RelaySocket.openLimit` 4 s to open,
+`pongLimit` 5 s for the pong asked of a line a question is about to use: one
+missed pong moves the questions to the mailbox and keeps the line, and
+`RelayChannel.socketDeadline` (10 s) of silence after it closes the line. A
+line that drops or cannot open is opened again on the 1-2-4-8-16-30 s ladder;
+a network change forgets the ladder and reconnects at once.
 
 **A headless bot is a device of its own.** The socket relay holds one
 `side=phone` per channel and the newest connection replaces the other, so

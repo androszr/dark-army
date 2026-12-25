@@ -136,6 +136,13 @@ def ack_set(records) -> set[tuple[str, str, str]]:
     return out
 
 
+#: The one mark every stopped card wore before each stop had its own. A phone
+#: that has not updated still sends it: `ack_inbox` reads it as the current
+#: stop and `inbox_snapshot` publishes it beside the real one. Delete both and
+#: this once no paired phone runs an older build.
+LEGACY_ENDED_FP = fingerprint("ended_work", "")
+
+
 def valid_key(key: str) -> bool:
     return isinstance(key, str) and (
         (key.startswith("s:") or key.startswith("c:")
@@ -169,7 +176,8 @@ def card_kind_and_fp(card: dict) -> Optional[tuple[str, str]]:
         return "decision", fingerprint(
             "decision", str(card.get("decision_question") or ""))
     if card.get("needs_you"):
-        return "ended_work", fingerprint("ended_work", "")
+        return "ended_work", fingerprint(
+            "ended_work", str(card.get("needs_you_mark") or ""))
     if card.get("manual_check_due"):
         steps = str(card.get("manual_steps") or "")
         return "manual_check", fingerprint("manual_check", steps)
@@ -264,6 +272,31 @@ class InboxAckStore:
                 del self._acks[key]
             self._save_locked()
 
+    def settle_ended(self, live: dict) -> None:
+        """End each `ended_work` hide with the stop it was made on.
+
+        `live` maps `c:<id>` to `None` (no stop to look at) or `(fp,
+        quiet_fp)` for each card on the board; other keys are left alone. A
+        row equal to `quiet_fp` (the same session, first seen quiet) becomes
+        `fp`, so one stop is not raised twice; any other row that differs from
+        `fp` is dropped.
+        """
+        changed = False
+        with self._lock:
+            for key, (kind, fp) in list(self._acks.items()):
+                if kind != "ended_work" or key not in live:
+                    continue
+                stop = live[key]
+                if stop is not None and fp == stop[0]:
+                    continue
+                changed = True
+                if stop is not None and fp == stop[1]:
+                    self._acks[key] = (kind, stop[0])
+                else:
+                    del self._acks[key]
+            if changed:
+                self._save_locked()
+
     def _trim_locked(self) -> None:
         while len(self._acks) > self.max_acks:
             self._acks.popitem(last=False)
@@ -330,6 +363,7 @@ __all__ = [
     "ACK_KINDS", "NEVER_KINDS", "MAX_INBOX_ACKS",
     "INBOX_ACK_STALE_REFUSAL", "INBOX_ACK_KIND_REFUSAL",
     "INBOX_ACK_MISSING_REFUSAL",
+    "LEGACY_ENDED_FP",
     "fingerprint", "merge_trip_material", "setting_proposed_material", "question_material", "question_list", "ack_set",
     "valid_key",
     "session_kind_and_fp", "card_kind_and_fp", "InboxAckStore",

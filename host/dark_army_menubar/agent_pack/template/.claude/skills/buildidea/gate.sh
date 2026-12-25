@@ -9,7 +9,7 @@
 #   SHIP_BASELINE_CMD  the test row's command narrowed to one test, with `{id}`
 #                      where the id goes, run inside the baseline worktree —
 #                      unset, every baseline replay is UNAVAILABLE (= yours)
-#   SHIP_FAST_LINES    the fast lane's line ceiling (150)
+#   SHIP_FAST_LINES    the short review's line ceiling (150)
 #   SHIP_FAIL_REGEX    one extra regex whose first group is a failing test id
 #                      (with no group, the whole line)
 #                      (a red row names failed tests, else compile errors or one
@@ -139,6 +139,7 @@ PY
 IFS= read -r -d '' SIMULATOR_PY <<'PY' || true
 import fcntl, json, os, re, select, signal, subprocess, sys, time
 
+STANDARD_IPHONE = "iPhone Air"  # what every full phone run tests on
 LOOP_SPAN = 60              # two crashes this close are a loop
 LOOPED_FOR = 12 * 3600      # how long `pick` leaves a looping phone out
 STOPS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
@@ -775,9 +776,40 @@ def own(args):
         os.close(record)
 
 
+def standard(keyed, booted):
+    """(True, "") when the standard iPhone is the one: in the newest plain iOS
+    runtime with an iPhone, not crashing lately, and on when `booted`. Off is
+    fine (`simulator-boot` starts it) and so is busy (phone runs take turns)."""
+    for key, devices in keyed:
+        if not re.search(r"SimRuntime\.iOS(-\d+)+$", key):
+            continue
+        phones = {}
+        for device in devices:
+            if str(device.get("name", "")).startswith("iPhone"):
+                phones.setdefault(device["name"], device)
+        if not phones:
+            continue
+        found = phones.get(STANDARD_IPHONE)
+        if found is None:
+            return False, "the newest iOS has none"
+        if looped_lately(found.get("udid")):
+            return False, "it kept crashing in the last 12 hours"
+        if booted and found.get("state") != "Booted":
+            return False, "it is off"
+        return True, ""
+    return False, "no iOS with an iPhone was found"
+
+
 def pick(args):
     left_out = args[args.index("--not") + 1] if "--not" in args else None
-    listing = runtimes(15) or []
+    keyed = keyed_runtimes(15) or []
+    listing = [devices for _, devices in keyed]
+    if left_out is None and listing:
+        chosen, why = standard(keyed, "--booted" in args)
+        if chosen:
+            print(STANDARD_IPHONE)
+            return
+        print("simulator-pick: not %s: %s" % (STANDARD_IPHONE, why), file=sys.stderr)
     if left_out is not None:
         listing = [d for d in listing if any(x.get("name") == left_out for x in d)][:1]
     # One entry a name: the newest, which is the one a `name=` destination gets.

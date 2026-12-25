@@ -32,43 +32,26 @@ import Foundation
 struct C { let id: String; let project: String }
 
 func c(_ id: String, _ project: String = "") -> C { C(id: id, project: project) }
-
-func shape(_ groups: [CardSheetSwipe.Group<C>]) -> [String] {
-    groups.map { $0.name + ":" + $0.cards.map(\.id).joined(separator: ",") }
+func order(_ cards: [C], _ waiting: Set<String> = []) -> [String] {
+    CardSheetSwipe.order(cards, waiting: waiting, id: \.id)
 }
-
 switch CommandLine.arguments[1] {
-case "groups_one_project_is_flat":
-    let g = CardSheetSwipe.drawnGroups([c("a1", "a"), c("a2", "a")], project: \.project)
-    precondition(shape(g) == [":a1,a2"], "\(shape(g))")
-case "groups_several_projects_sorted_unnamed_last":
-    let g = CardSheetSwipe.drawnGroups([c("b1", "b"), c("a2", "a"), c("u3"), c("b4", "b")], project: \.project)
-    precondition(shape(g) == ["a:a2", "b:b1,b4", "—:u3"], "\(shape(g))")
-case "groups_unnamed_only_is_flat":
-    let g = CardSheetSwipe.drawnGroups([c("u1"), c("u2")], project: \.project)
-    precondition(shape(g) == [":u1,u2"], "\(shape(g))")
-case "groups_one_named_plus_unnamed_is_flat":
-    let g = CardSheetSwipe.drawnGroups([c("a1", "a"), c("u2")], project: \.project)
-    precondition(shape(g) == [":a1,u2"], "\(shape(g))")
-case "groups_empty_is_one_empty_group":
-    let g = CardSheetSwipe.drawnGroups([C](), project: \.project)
-    precondition(shape(g) == [":"], "\(shape(g))")
-case "order_follows_the_drawn_groups":
-    let o = CardSheetSwipe.order([c("b1", "b"), c("a2", "a"), c("u3"), c("b4", "b")],
-                                 project: \.project, id: \.id)
-    precondition(o == ["a2", "b1", "b4", "u3"], "\(o)")
+case "order_keeps_the_macs_order":
+    let o = order([c("b1", "b"), c("a2", "a"), c("u3"), c("b4", "b")])
+    precondition(o == ["b1", "a2", "u3", "b4"], "\(o)")
+case "order_waiting_cards_stand_first":
+    let o = order([c("b1"), c("a2"), c("u3"), c("b4")], ["u3", "b4"])
+    precondition(o == ["u3", "b4", "b1", "a2"], "\(o)")
 case "order_dedupes_keeping_the_first":
-    precondition(CardSheetSwipe.order([c("a1"), c("a1")], project: \.project, id: \.id) == ["a1"])
+    precondition(order([c("a1"), c("a1")]) == ["a1"])
 case "order_empty":
-    precondition(CardSheetSwipe.order([C](), project: \.project, id: \.id) == [])
+    precondition(order([]) == [])
 case "order_ends_stop_and_steps_walk":
-    let o = CardSheetSwipe.order([c("b1", "b"), c("a2", "a"), c("u3")], project: \.project, id: \.id)
+    let o = order([c("a2"), c("b1"), c("u3")])
     precondition(AgentSheetSwipe.neighbour(of: "u3", in: o, .next) == nil)
     precondition(AgentSheetSwipe.neighbour(of: "a2", in: o, .previous) == nil)
     precondition(AgentSheetSwipe.neighbour(of: "a2", in: o, .next) == "b1")
     precondition(AgentSheetSwipe.neighbour(of: "u3", in: o, .previous) == "b1")
-case "ungrouped_name":
-    precondition(CardSheetSwipe.ungroupedName == "—")
 default:
     fatalError("unknown case")
 }
@@ -76,16 +59,11 @@ print("ok")
 '''
 
 CASES = [
-    "groups_one_project_is_flat",
-    "groups_several_projects_sorted_unnamed_last",
-    "groups_unnamed_only_is_flat",
-    "groups_one_named_plus_unnamed_is_flat",
-    "groups_empty_is_one_empty_group",
-    "order_follows_the_drawn_groups",
+    "order_keeps_the_macs_order",
+    "order_waiting_cards_stand_first",
     "order_dedupes_keeping_the_first",
     "order_empty",
     "order_ends_stop_and_steps_walk",
-    "ungrouped_name",
 ]
 
 
@@ -104,15 +82,10 @@ def test_the_rule_table_runs(rules_binary, case):
     assert out.stdout.strip() == "ok"
 
 
-def test_the_board_row_draws_from_the_shared_groups():
-    text = BOARD.read_text()
-    stack = _block(text, "private func cardsStack(", 700).split("\n    }\n", 1)[0]
-    assert stack.count("CardSheetSwipe.drawnGroups(") == 1
-    assert stack.count("groups.count > 1") == 1
-    assert stack.count("BoardProjectHeader(title: group.name)") == 1
-    assert "names.sorted()" not in stack
-    assert 'BoardProjectHeader(title: "—")' not in stack
-    assert text.count("cardsStack(tickedFirst(visible, in: id), all)") == 1
+def test_the_board_and_the_lane_put_waiting_cards_first():
+    board = BOARD.read_text()
+    assert "BoardStageRule.sections(" in board
+    assert "drawnGroups" not in board
 
 
 def test_the_lane_reads_the_boards_order_under_its_project_choice():

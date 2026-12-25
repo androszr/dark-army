@@ -189,7 +189,7 @@ def test_the_opening_frame_is_sealed_in_home_transport_and_nowhere_else():
     home = _read(HOME)
     opener = _block(home, "func openTerminalStream(session: String")
     assert 'kind: "terminal_stream"' in opener
-    assert "sendCtr += 1" in opener
+    assert "nextCounter()" in opener
     assert "HostAddress.check(host: host, typedPort: port)" in opener
     assert "SealedTerminalStream(host: cleaned.host, port: cleaned.port" in opener
     assert "onCounterExpected" in opener
@@ -520,13 +520,13 @@ def test_jump_to_a_hosted_session_opens_the_agent_not_the_card():
     helper = _block(models, "func hostedAgent(for card: BoardCard)")
     assert "agent.ownTerminal" in helper
     assert "card.refineSessionId" in helper
-    pipeline = _read(PHONE / "PipelineView.swift")
-    dest = _block(pipeline, "private func rowSheet(_ card: BoardCard)")
+    queue = _read(PHONE / "BoardQueueGroup.swift")
+    dest = _block(queue, "private func sheet(_ card: BoardCard)")
     assert "hostedAgent(for: card)" in dest
     assert "return .agent(agent, category)" in dest
     assert "return .card(card)" in dest
     assert dest.index("return .agent") < dest.index("return .card")
-    assert "sheets.show(rowSheet(card))" in pipeline
+    assert "sheets.show(sheet(card))" in queue
     card = _read(PHONE / "CardDetailView.swift")
     link = _block(card, "private var terminalLink")
     assert "hostedAgent(for: card)" in link

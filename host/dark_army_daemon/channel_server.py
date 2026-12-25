@@ -99,6 +99,7 @@ TOOL_PREFIX = {CURRENT_NAME: "dark_army_", LEGACY_NAME: "bob_"}
 
 #: The verbs, in the order `tools/list` offers them to Claude.
 VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
+         "split_card",
          "attach_report",
          "needs_manual_check", "needs_decision", "answer_card",
          "goal_post", "goal_read",
@@ -108,8 +109,8 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
-         "handoff_action", "speed_up", "change_waits", "cancel_card",
-         "waiting")
+         "handoff_action", "fast_track", "speed_up", "change_waits",
+         "cancel_card", "waiting")
 
 
 def _known_name(name) -> str:
@@ -627,6 +628,50 @@ NOTHING_TOOL = {
     },
 }
 
+SPLIT_TOOL_NAME = tool_name("split_card")
+
+#: `card_size.MAX_STAGES`, stated here because this file is copied out and
+#: imports nothing from the package; a test holds the two equal.
+MAX_SPLIT_STAGES = 6
+
+#: `ATTACH_TOOL`'s security argument for a split: **no `card_id` and no
+#: `session_id`**. The stage files name the whole plan (`Split from:`), and
+#: the daemon acts only on the one Backlog card holding it that the calling
+#: session refined or may press. The file selects, the session authorises.
+#: It writes board rows and types nothing (`docs/card-size.md`).
+SPLIT_TOOL = {
+    "name": SPLIT_TOOL_NAME,
+    "description": (
+        "Split a card Dark Army called too big into ordered stages, in one "
+        "call. Use it after an attach reply said the plan is too big: write "
+        "one plan file per stage first, then send them all, in order. Each "
+        "stage becomes a card that waits for the one before, and the big "
+        "card becomes the last stage. All or nothing: a refusal changes "
+        "nothing and says why."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "stages": {
+                "type": "array",
+                "maxItems": MAX_SPLIT_STAGES,
+                "description": "Every stage, in the order they are built.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "maxLength": 120},
+                        "summary": {"type": "string", "maxLength": 400},
+                        "plan": {"type": "string",
+                                 "description": "Path to the stage's plan."},
+                    },
+                    "required": ["title", "plan"],
+                },
+            },
+        },
+        "required": ["stages"],
+    },
+}
+
 REPORT_TOOL_NAME = tool_name("attach_report")
 
 #: One property, and the omissions are `ATTACH_TOOL`'s security property made
@@ -1127,9 +1172,11 @@ PROPOSE_SETTING_TOOL = {
     "description": (
         "Propose turning one Dark Army setting on or off. It changes "
         "nothing: the person sees one sentence on Needs you on the Mac and "
-        "presses Apply. Only Lead Agents may call it, only for the six "
-        "settings GET /api/settings-list marks 'may propose'. Safety "
-        "switches are refused."
+        "presses Apply. Only the Chief Agent and Lead Agents may call it, "
+        "only for the six settings GET /api/settings-list marks 'may "
+        "propose'. Safety switches are refused. A change the person asked "
+        "for is not proposed: the Chief Agent hands it to a Lead, who "
+        "presses the row with dark_army_handoff_action."
     ),
     "inputSchema": {
         "type": "object",
@@ -1155,8 +1202,8 @@ OPEN_SETTING_TOOL = {
     "description": (
         "Open Dark Army's Settings window on the Mac at one row, when the "
         "person asks where a setting lives. It changes nothing. Give the row "
-        "id in brackets from GET /api/settings-list. Only Lead Agents "
-        "may call it."
+        "id in brackets from GET /api/settings-list. Only the Chief Agent "
+        "and Lead Agents may call it."
     ),
     "inputSchema": {
         "type": "object",
@@ -1598,9 +1645,11 @@ HANDOFF_TOOL = {
         "accepted, not done: Dark Army rebuilds and restarts at a quiet "
         "moment and tells him. enroll / unenroll take root. setting "
         "takes row (the id in brackets from GET /api/settings-list) and on "
-        "for a switch; rows on the Security and Devices pages need "
-        "persons_word too. delete_done (deletes one project's finished "
-        "cards for good) and hide_live (only hides that project's rows in "
+        "for a switch (a choice from several values is its own row): press "
+        "it when the hand-off quotes the person asking for the change, and "
+        "pass persons_word; rows on the Security, Devices and Advanced "
+        "pages, Restart, Quit and the kill switch are refused without it. "
+        "delete_done (deletes one project's finished cards for good) and hide_live (only hides that project's rows in "
         "Live, deleting nothing) both take root and persons_word; "
         "delete_done also needs expected_count and expected_token, and a "
         "call without the true ones is refused with them. Never answers a "
@@ -2162,8 +2211,11 @@ def _tools_for_host(host: str) -> list[dict]:
         # `dark_army_file_route` joins on the add-card argument too: it writes
         # Backlog cards for a goal's pilot, types nothing, and the daemon asks
         # for the fresh proof and this process's secret.
-        return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL,
-                MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
+        # `dark_army_split_card` joins beside them too: it writes board rows
+        # for the card the session refined, types nothing, and is attributed
+        # by the same fresh proof.
+        return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, SPLIT_TOOL,
+                REPORT_TOOL, MANUAL_TOOL, DECISION_TOOL, NEXT_TOOL, ISSUE_TOOL,
                 PAPERCUT_TOOL, ROUTE_TOOL,
                 # The two pilot-lessons verbs join on the add-card argument:
                 # they write one file in Dark Army's own folder and type
@@ -2174,7 +2226,8 @@ def _tools_for_host(host: str) -> list[dict]:
                 # session is already bound to) and types nothing, attributed
                 # by the same fresh proof.
                 REPORT_STEP_TOOL]
-    return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, REPORT_TOOL, MANUAL_TOOL,
+    return [CARD_TOOL, CLOSE_TOOL, ATTACH_TOOL, NOTHING_TOOL, SPLIT_TOOL,
+            REPORT_TOOL, MANUAL_TOOL,
             DECISION_TOOL, ANSWER_TOOL, GOAL_POST_TOOL, GOAL_READ_TOOL,
             KNOWLEDGE_READ_TOOL, KNOWLEDGE_WRITE_TOOL,
             START_ASK_TOOL, NEXT_TOOL, CREATE_PROJECT_TOOL, PROPOSE_TOOL,
@@ -2183,7 +2236,46 @@ def _tools_for_host(host: str) -> list[dict]:
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
-            SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL, WAITING_TOOL]
+            FAST_TRACK_TOOL, SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL,
+            WAITING_TOOL]
+
+
+#: A Lead's fast track (`daemon_fast_track.FastTrackMixin`,
+#: `docs/fast-track.md`). Claude only: Lead Agents is a Claude session.
+FAST_TRACK_TOOL_NAME = tool_name("fast_track")
+FAST_TRACK_ACTIONS = ("start", "land", "stop", "take_back")
+
+FAST_TRACK_TOOL = {
+    "name": FAST_TRACK_TOOL_NAME,
+    "description": (
+        "Plan, make and commit one small change on main in one run, with no "
+        "Review & merge. Only Lead Agents may call it, only while the person "
+        "has the Settings switch on, and Dark Army's own checkout only. "
+        "start (card_id of a Prep or Backlog card, plan of a few lines, "
+        "files you will change) needs the person's request typed into this "
+        "tab, or a card handed to you with persons_word quoting them; Dark "
+        "Army prepares the card's folder and tells you where. Work only "
+        "there, run the covering tests, commit on the card's branch, never "
+        "on main, then land: Dark Army judges the change, runs the tests and "
+        "a reader, and itself puts one commit on main; it never pushes. stop "
+        "ends your own run with the work kept. take_back (card_id, on the "
+        "person's word) adds one commit undoing a landed one. Small means "
+        "screens, their tests and their docs, at most 5 product files and "
+        "150 product lines; anything else takes the full route."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": list(FAST_TRACK_ACTIONS)},
+            "card_id": {"type": "string", "maxLength": 64},
+            "plan": {"type": "string", "maxLength": 1200},
+            "files": {"type": "array", "maxItems": 12,
+                      "items": {"type": "string", "maxLength": 300}},
+            "persons_word": {"type": "string", "maxLength": 300},
+        },
+        "required": ["action", "card_id"],
+    },
+}
 
 
 def host_from_argv(argv=None) -> str:
@@ -2863,6 +2955,8 @@ class ChannelServer:
             return self._call_attach_plan(args)
         if verb == "nothing_to_plan":
             return self._call_nothing_to_plan(args)
+        if verb == "split_card":
+            return self._call_split_card(args)
         if verb == "attach_report":
             return self._call_attach_report(args)
         if verb == "needs_manual_check":
@@ -2917,6 +3011,8 @@ class ChannelServer:
             return self._call_speed_up(args)
         if verb == "waiting":
             return self._call_waiting(args)
+        if verb == "fast_track":
+            return self._call_fast_track(args)
         if verb == "change_waits":
             return self._call_change_waits(args)
         if verb == "cancel_card":
@@ -3359,6 +3455,36 @@ class ChannelServer:
         return self._tool_result(
             f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
             "the Chief Agent in one line.")
+
+    def _call_fast_track(self, args: dict) -> dict:
+        """`dark_army_fast_track`. See `FAST_TRACK_TOOL`."""
+        action = str(args.get("action") or "").strip()[:16]
+        if action not in FAST_TRACK_ACTIONS:
+            return self._tool_result("action is start, land, stop or "
+                                     "take_back", is_error=True)
+        files = args.get("files")
+        reply = self.call_daemon({
+            "type": "fast_track_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "action": action,
+            "card_id": str(args.get("card_id") or "").strip()[:64],
+            "plan": str(args.get("plan") or "").strip()[:1201],
+            "files": [f[:300] for f in files[:13] if isinstance(f, str)]
+            if isinstance(files, list) else [],
+            "persons_word": str(args.get("persons_word") or "").strip()[:300],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — check the card's thread before "
+                "trying again.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused it."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "done"))
 
     def _call_speed_up(self, args: dict) -> dict:
         """`dark_army_speed_up`. See `SPEED_UP_TOOL`."""
@@ -3851,9 +3977,54 @@ class ChannelServer:
                 is_error=True)
         title = str(reply.get("title") or "").strip()
         where = f" ({title})" if title else ""
+        note = self._size_note(reply)
         return self._tool_result(
             f"Plan attached{where} — the card moved to Backlog with the plan "
-            "on it. Do not create another card for this plan.")
+            "on it. " + (note or "Do not create another card for this plan."))
+
+    def _size_note(self, reply: dict) -> str:
+        """The daemon's split orders, naming the tool as this process offers
+        it, or `""`."""
+        note = str(reply.get("size_note") or "").strip()
+        return note.replace("dark_army_split_card",
+                            tool_name("split_card", self.name))
+
+    def _call_split_card(self, args: dict) -> dict:
+        """`dark_army_split_card`. No card id crosses this boundary — see
+        `SPLIT_TOOL`."""
+        raw = args.get("stages")
+        stages = [{
+            "title": str(item.get("title") or "").strip()[:120],
+            "summary": str(item.get("summary") or "").strip()[:400],
+            "plan": str(item.get("plan") or "").strip()[:1024],
+        } for item in (raw if isinstance(raw, list) else [])
+            [:MAX_SPLIT_STAGES + 1] if isinstance(item, dict)]
+        if not stages:
+            return self._tool_result("send the stages, each with a title and "
+                                     "a plan", is_error=True)
+        reply = self.call_daemon({
+            "type": "board_split_request",
+            "port": self.port,
+            # The proof that this is the process that announced the port: a
+            # split makes cards that can start by themselves.
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "stages": stages,
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — read the board before trying "
+                "again.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused the split.")
+                + " Nothing was changed.", is_error=True)
+        names = "; ".join(
+            f"{n}. {title}" for n, title in
+            enumerate(reply.get("stages") or [], 1))
+        return self._tool_result(
+            f"Split into stages, in this order: {names}. The last is the card "
+            "you attached. Nothing else needs filing.")
 
     def _call_nothing_to_plan(self, args: dict) -> dict:
         """`dark_army_nothing_to_plan`. No card id crosses this boundary — see
@@ -4059,11 +4230,12 @@ class ChannelServer:
                       "Tell the person which cards it should wait on."
                       if links else "")
         if reply.get("plan_attached"):
+            note = self._size_note(reply)
             return self._tool_result(
                 f"Added to Dark Army's Backlog under {where} with the plan "
                 "attached. Nothing runs until a human presses Start. Do not "
                 f"call {tool_name('attach_plan', self.name)} for this plan."
-                + links_note)
+                + links_note + (f" {note}" if note else ""))
         if str(args.get("plan") or "").strip():
             return self._tool_result(
                 f"Added to Dark Army's Prep column under {where}, but the plan "

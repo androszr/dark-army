@@ -3,12 +3,14 @@
 
 Takes a simulator of its own, made for this run and removed after it
 (`gate.sh simulator-own`, `docs/machine-load.md`), builds the phone's tests
-once, runs one pictures test class for each variant (`--test`:
+once, runs one pictures entry for each variant (`--test`:
 `LookPicturesTests`, the New look page, unless `TabsPicturesTests`, the tabs,
-the Menu and Search, is named) and writes `index.html` with each picture
-beside its drawing. The `contrast` and `text` variants are set on the
-simulator itself and put back afterwards. `--device` names the model to copy
-(default `iPhone 17`); that phone is not touched.
+the Menu and Search, or `OutsidePictures`, the pages before the app and the
+tiles, is named) and writes `index.html` with each picture beside its
+drawing. The `contrast` and `text` variants are set on the simulator itself
+and put back afterwards. `--device` names the model to copy (default
+`iPhone 17`); that phone is not touched. Never make a phone for this tool
+with `simctl create`: it brings its own.
 
     python3 tools/suite_lock.py -- python3 tools/phone_look_pictures.py \\
         --device 'iPhone 17' --derived-data <dir> --drawings <dir> --out <dir>
@@ -103,6 +105,36 @@ CHIEF_DRAWINGS = {
     "scrolled-up-keyboard": (),
 }
 
+#: The same for the pages before the app, the tiles and the Lock Screen card.
+OUTSIDE_DRAWINGS = {
+    "lock": ("setup-lock",),
+    "connecting": ("setup-connecting",),
+    "pairing": ("setup-pairing",),
+    "camera-off": ("setup-pairing-camera-off",),
+    "bad-code": ("setup-pairing-error",),
+    "notification-page": ("setup-permissions",),
+    "un-paired": ("setup-unpaired",),
+    "small-asking": ("out-widget-small",),
+    "medium-asking": ("out-widget-medium",),
+    "large-asking": ("out-widget-large",),
+    "small-quiet": ("out-widget-small",),
+    "medium-quiet": ("out-widget-medium",),
+    "old-numbers": ("out-widget-states",),
+    "not-connected": ("out-widget-states",),
+    "circle": ("out-widget-circular",),
+    "wide": ("out-widget-circular",),
+    "chief": ("out-chief-widget",),
+    "card-asking": ("out-live-lock-ask",),
+    "card-quiet": ("out-live-lock-fleet",),
+    "island-expanded": ("out-island-expanded",),
+}
+
+#: What no test can draw: named in the index beside its drawing.
+DRAWN_BY_IOS = {
+    "OutsidePictures": ("out-notification", "out-notification-actions", "out-controls",
+                        "out-island-compact", "out-lease-reminder", "out-siri"),
+}
+
 #: The same for `CardPicturesTests`, step 5's card screen.
 CARD_DRAWINGS = {
     "summary": ("board-card-summary", "board-card-bar"),
@@ -135,6 +167,9 @@ CARD_DRAWINGS = {
     "not-quite": ("agents-outcome-card",),
     "merged": ("board-card-merge",),
     "live": ("board-card-merge",),
+    "reopen": ("board-card-merge",),
+    "reopen-typed": ("board-card-merge",),
+    "waiting-words": ("board-card-summary",),
 }
 
 #: The same for `DashboardPicturesTests`.
@@ -156,8 +191,84 @@ DASHBOARD_DRAWINGS = {
     "mac": (),
 }
 
-#: test class -> its shots and the index's heading.
+#: The same for `BoardPicturesTests`, step 6's Board.
+BOARD_DRAWINGS = {
+    "prep": ("board-tab",),
+    "backlog": ("board-swipe", "board-row-menu"),
+    "queue": ("board-pipeline",),
+    "active": ("board-tab",),
+    "done": ("board-deploy",),
+    "merge-result": ("board-merge-all",),
+    "empty-prep": ("board-empty",),
+    "empty-backlog": ("board-empty",),
+    "empty-queue": ("board-empty",),
+    "empty-active": ("board-empty",),
+    "empty-done": ("board-empty",),
+    "unavailable": ("board-unavailable",),
+    "older-mac": ("board-tab",),
+    "select-prep": ("board-select",),
+    "select-backlog": ("board-select",),
+    "select-done": ("board-select",),
+    "epic": ("board-epics",),
+    "ship": ("board-deploy",),
+    "project-chosen": ("board-project-strip",),
+    "queue-waiting": ("board-pipeline",),
+    "ship-question": ("agents-confirmations",),
+    "swipe-next": ("board-swipe",),
+    "swipe-rest": ("board-swipe",),
+    "undo-bar": ("undo-rule",),
+}
+
+#: The same for `LibraryPicturesTests`.
+LIBRARY_DRAWINGS = {
+    "library-plans": ("board-plans",),
+    "library-reports": ("board-reports",),
+    "library-notes": ("board-knowledge",),
+    "library-empty": ("shared-empty",),
+    "library-failed": ("chat-loading-failed",),
+    "library-old": ("board-plans",),
+    "plan": ("board-plan-reader",),
+    "report": ("board-card-scout",),
+    "report-unclear": ("board-card-scout",),
+    "report-undo": ("undo-rule",),
+    "articles": ("menu-scouting-ideas",),
+    "ideas": ("menu-scouting-ideas",),
+    "ideas-chosen": ("menu-scouting-selection",),
+    "ideas-result": ("menu-scouting-selection",),
+    "project": ("board-project-page", "board-project-strip"),
+    "project-paused": ("board-project-page",),
+    "changes": ("board-files",),
+    "change": ("board-files",),
+    "notes": ("board-knowledge",),
+    "results": ("board-outcomes",),
+    "results-none": ("board-outcomes",),
+    "goals": ("board-autopilot",),
+    "goal": ("board-card-goal", "board-autopilot"),
+    "goal-paused": ("board-card-goal",),
+    "goal-failed": ("chat-loading-failed",),
+    "not-yet": ("menu-not-yet", "board-unavailable"),
+}
+
+#: The same for `IdeaPicturesTests`, step 8a's new idea.
+IDEA_DRAWINGS = {
+    "idea": ("chat-new-card",),
+    "idea-away": ("chat-new-card-offline",),
+    "idea-no-projects": ("chat-new-card",),
+    "write-up-failed": ("chat-new-card",),
+    "written": ("chat-new-card-full",),
+    "written-undo": ("chat-new-card-full",),
+    "written-queued": ("chat-new-card-full",),
+    "written-refused": ("chat-new-card-full",),
+    "details": ("chat-new-card-full",),
+    "details-older-mac": ("chat-new-card-full",),
+    "assistant": ("chat-new-card-full",),
+    "pictures": ("chat-new-card-full",),
+    "leave": ("chat-new-card-leave",),
+}
+
+#: entry -> its shots and the index's heading.
 TESTS = {
+    "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
     "ChiefPicturesTests": (CHIEF_DRAWINGS, "Chief Agent and leads, step 7. The keyboard "
@@ -166,6 +277,16 @@ TESTS = {
                            "not drawn; their rows are checked by test"),
     "CardPicturesTests": (CARD_DRAWINGS, "A card, its state first, step 5"),
     "DashboardPicturesTests": (DASHBOARD_DRAWINGS, "Dashboard and Needs you, step 3"),
+    "LibraryPicturesTests": (LIBRARY_DRAWINGS, "Library, projects and goals, step 9"),
+    "BoardPicturesTests": (BOARD_DRAWINGS, "The Board, one stage at a time, step 6"),
+    "OutsidePictures": (OUTSIDE_DRAWINGS, "Lock, widgets and notifications, step 11"),
+}
+
+#: An entry whose classes stand in more than one target; every other entry is
+#: one class of its own name in the app's tests.
+TARGETS = {
+    "OutsidePictures": ("BobPhoneTests/OutsidePicturesTests",
+                        "BobPhoneWidgetTests/OutsideTilePicturesTests"),
 }
 
 #: variant -> the drawing of the whole look it stands beside.
@@ -201,7 +322,8 @@ def take(udid: str, derived: Path, out: Path, variant: str,
         if variant == "text":
             run("xcrun", "simctl", "ui", udid, "content_size", LARGEST_TEXT)
         xcodebuild("test-without-building", udid, derived,
-                   f"-only-testing:BobPhoneTests/{test}",
+                   *(f"-only-testing:{name}"
+                     for name in TARGETS.get(test, (f"BobPhoneTests/{test}",))),
                    env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
                         "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
     finally:
@@ -259,6 +381,12 @@ def write_index(out: Path, drawings: Path,
                 if not any((drawings / f"{d}{suffix}").is_file() for d in names):
                     body.append("<p>No exact drawing.</p>")
                 body.append("</div>")
+    for drawing in DRAWN_BY_IOS.get(test, ()):
+        source = drawings / f"{drawing}.webp"
+        body.append(f"<h2>{drawing}</h2><div><p>drawn by iOS, see the hand check</p>")
+        if source.is_file():
+            body.append(figure(os.path.relpath(source, out), f"drawn: {drawing}"))
+        body.append("</div>")
     (out / "index.html").write_text("\n".join(body) + "\n")
 
 

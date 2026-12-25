@@ -49,6 +49,9 @@ and nothing else from the reviewers' prose.
 If the opening prompt carries a line starting `Partner: on`, add `partner: on`
 to the packet; otherwise `partner: off`.
 
+If the prompt has a `What the person wants changed` block, add its words verbatim
+as `change_request:` to the implementer's and verifier's packets (the person's
+words, not a report); the verifier adds one row for them, unmet is `FAIL`.
 
 ### Phase 6.5: the run budget and the question
 
@@ -174,7 +177,7 @@ matches any reviewer row; **full** otherwise. The helper rebuilds the delta
 Phase 0 baseline each time.
 
 - **fast** → skip Phase 6.7 and 6.8 and go to Phase 7; the handoff says
-  `Lane: fast (<n> lines; no reviewer path)`. A fast lane is not a blind one:
+  `Lane: fast (<n> lines; no reviewer path)`. A short review is not a blind one:
   when the delta does a thing the *floor* paragraph of 6.8 names — a new
   outbound call, a new background task, a new file read at runtime, a new
   persisted key — spawn that reviewer anyway and say why.

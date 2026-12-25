@@ -12,7 +12,7 @@ from tests import card_screen
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 CONVERTED = ("NeedsYouView", "FleetView", "RecentlyView", "BoardView",
-             "PipelineView", "CardDetailView", "AgentDetailView",
+             "CardDetailView", "AgentDetailView",
              "WorkRecordView", "CatchUpView")
 
 
@@ -61,25 +61,26 @@ def test_one_sheet_and_one_full_screen_terminal():
         links.extend([path.name] * code.count("NavigationLink"))
     # Two in the app file: the shared sheet router's, and the usage sheet,
     # which every tab root presents. One in `PhoneTopBar.swift`: the presses
-    # not sent yet. One in
+    # not sent yet, and the new idea's sheet. One in
     # `LookPress.swift`: the new look's one question before something final
     # (`lookAsk`, 22 Dec 2026), a half-height sheet that is not a route.
     # Two in `CommView.swift`: the choice of lead and "What he is doing",
     # both half sheets that are not routes.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
                               "CommView.swift", "CommView.swift",
-                              "LookPress.swift", "PhoneTopBar.swift"]
+                              "LookPress.swift", "PhoneTopBar.swift",
+                              "PhoneTopBar.swift"]
     # Two covers. The terminal: the agent sheet's, opened with the Terminal
     # button. And Profile's *New look* sample page (22 Dec 2026): its own
     # presentation, so its Light switch stays inside it. The Comm tab has
     # none since 1 Dec 2026: Lead Agents' terminal is the tab's main view.
     assert sorted(covers) == ["AgentDetailView.swift", "MessageField.swift",
                               "ProfileView.swift"]
-    # Profile links to the knowledge notes, to the phone doors' access log
+    # Profile links to the phone doors' access log
     # and to the bundled Design system (UI audit Q11, off the Menu grid).
     # The composer links to Profile ("Add a key under Profile").
-    assert Counter(links) == Counter({"BoardView.swift": 1, "UsageView.swift": 2,
-                                      "ProfileView.swift": 3,
+    assert Counter(links) == Counter({"UsageView.swift": 2,
+                                      "ProfileView.swift": 2,
                                       "ComposerView.swift": 1})
 
 
@@ -88,7 +89,9 @@ def test_every_converted_surface_uses_shared_router(name):
     code = _code((PHONE / f"{name}.swift").read_text())
     assert "@EnvironmentObject private var sheets: PhoneSheetRouter" in code
     assert "sheets.show(" in code
-    assert "DecryptButton(action:" in code
+    # The Board's card is a `DecryptButton` with a label closure.
+    assert "DecryptButton(action:" in code or (
+        name == "BoardView" and "DecryptButton {" in code)
 
 
 def test_pure_rules_and_project_registration():

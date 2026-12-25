@@ -18,6 +18,9 @@ struct DashboardView: View {
     /// tab's extra tabs — which `live` leaves out.
     var missions: [SectionRow] = []
     var onOpenItem: (InboxItem) -> Void
+    /// Dismiss on the needs-you box, built by the panel; this view calls its
+    /// closures and writes nothing.
+    var dismiss: NeedsDismissControls? = nil
     var onOpenAgent: (SectionRow) -> Void
     /// A live-fleet row's `open ↗`: the session's own terminal — the
     /// Terminals view on a hosted tab, a jump to its window otherwise.
@@ -619,7 +622,8 @@ struct DashboardView: View {
             },
             dispatchEnabled: f.snapshot.board.dispatchEnabled,
             limits: AnyView(UsageDialRow(client: client, place: .dashboard)),
-            limitsTag: f.narrowed ? "all projects" : nil)
+            limitsTag: f.narrowed ? "all projects" : nil,
+            dismiss: dismiss)
     }
 
     // MARK: - the bottom row: machine, using this Mac

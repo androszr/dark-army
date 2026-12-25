@@ -196,7 +196,11 @@ def test_a_card_on_its_way_out_takes_no_press():
     assert "guard !sending else { return }" in _body(
         text, "    func press(_ verb: CardVerb")
     assert "if settlingHere { return [] }" in _body(text, "    func menuVerbs(")
-    assert text.count(".disabled(sending)") == 2
+    # 4 with another pass on a finished card: the waiting words' Edit and
+    # Remove. Its box's button dims on `sending || AnotherPass.over(…)`, and
+    # it and Remove relabel with the press's mark.
+    assert text.count(".disabled(sending)") == 4
+    assert text.count("title: pressed == .anotherPass ? mark") == 2
     assert "pendingStartWhenPlanned = nil" in text, (
         "an un-landed tick that the Mac refused, or that belongs to another "
         "card, must never keep being drawn")
@@ -242,33 +246,21 @@ def test_the_bar_holds_removing_through_settling():
 def test_a_card_being_deleted_is_drawn_dimmed_rather_than_hidden():
     """The 2 Sep decision reversed: an accepted `board_delete` used to hide
     the card at once and subtract it from the chip. It is now drawn where it
-    was, greyed, saying so, and untappable — so neither the page nor the
-    count filters anything, and the chip and the list agree by construction
-    rather than by two matching subtractions."""
+    was, greyed, saying so, and untappable - so neither the page nor the
+    count filters anything."""
     text = _read(BOARD_VIEW)
-    page = _body(text, "    private func rowBody(for id: String,")
-    counter = _body(text, "    private func count(for id: String) -> Int")
-    assert "settlingCards" not in page, "the page filters a settling card out"
-    assert "settlingCards" not in counter, (
-        "the chip still subtracts a card the page now draws")
-    assert "max(0" not in counter, (
-        "nothing is subtracted any more, so nothing needs a floor")
-    link = _body(text, "    private func cardLink(_ card: BoardCard,")
-    assert "client.cardLeaving(card.id)" in link, (
-        "the row does not ask whether its card is on its way out")
-    assert ".disabled(" in link, (
-        "a card being destroyed can still be opened")
-    # `_body` needs an indented declaration; `PhoneBoardCard` is top level,
-    # so slice from its header to the next one.
-    start = text.find("struct PhoneBoardCard: View")
-    assert start > 0, "no PhoneBoardCard"
-    card = text[start:text.find("\nstruct ", start + 1)
-                if text.find("\nstruct ", start + 1) > 0 else len(text)]
-    card = card[:card.find("\nprivate struct ")] \
-        if card.find("\nprivate struct ") > 0 else card
-    assert "var leaving" in card, "the card has no disabled state"
-    assert "PhoneClient.cardLeavingLine" in card, (
+    page = _body(text, "    private func stageCards(")
+    counter = _body(text, "    private func count(_ stage: BoardStage")
+    assert "settlingCards" not in page and "cardLeaving" not in page
+    assert "settlingCards" not in counter and "cardLeaving" not in counter
+    assert "max(0" not in counter
+    row = _body(text, "    private func cardRow(_ card: BoardCard")
+    assert "let leaving = client.cardLeaving(card.id)" in row
+    assert ".disabled(leaving)" in row, "a card being destroyed can still be opened"
+    assert "PhoneClient.cardLeavingLine" in row, (
         "greying alone is colour-alone; the card must say the word")
+    assert ".opacity(facts.leaving ? 0.45 : 1)" in _read(
+        BOARD_VIEW.parent / "BoardTiles.swift")
 
 
 def test_the_raw_card_list_stays_raw():

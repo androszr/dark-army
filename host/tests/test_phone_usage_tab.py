@@ -119,7 +119,7 @@ def test_usage_lives_in_the_menu_once():
     assert ("$0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm"
             in menu)
     bar = _read(PHONE / "BrandBar.swift")
-    sheet = bar[bar.index("struct UsageSheet"):]
+    sheet = bar[bar.index("struct UsageSheet"):bar.index("enum AwaySpan")]
     assert "UsageView(usage: client.usage," in sheet
     assert ".lookSheet()" in sheet
     assert "[.medium, .large]" in _read(PHONE / "Look.swift")
@@ -158,7 +158,10 @@ def test_a_usage_link_opens_the_sheet_not_a_pushed_screen():
     assert "usageTab = .dashboard" in router
     assert "func takeUsage(for tab: PhoneTab) -> Bool" in router
     app = _read(APP)
-    assert "if router.takeUsage(for: tab) { showingUsage = true }" in app
+    # Opened once any other sheet is gone: SwiftUI drops one asked for over it.
+    assert "if router.takeUsage(for: tab) {" in app
+    assert ("router.whenSheetGone(keeping: PhoneRouter.usageSheet) "
+            "{ showingUsage = true }") in app
     assert 'sections.contains(section) && section != "usage"' in _read(PHONE / "PhoneLanding.swift")
     assert 'Label("Menu"' not in app
     assert 'Label("Dashboard"' in app

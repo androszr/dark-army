@@ -1879,6 +1879,8 @@ class ChiefMixin:
         # the person typing (`_permission_typed`).
         sending = state.setdefault("sending", set())
         sending.add(sid)
+        # Outside the steering lane, so said here (`_fast_typed`).
+        self._fast_wrote(sid)
         try:
             typed = await self._reply_to_hosted_terminal(
                 sid, chief.lead_wait_nudge(held))
@@ -2666,7 +2668,12 @@ class ChiefMixin:
         nothing."""
         column = str(card.get("column_name") or "")
         parts = []
-        if column == "in_progress" and card.get("link_state") == "ended":
+        # A card Dark Army will start again by itself has not stopped.
+        prep = card.get("worktree_prepare")
+        waits = (card.get("queue_state") == "queued"
+                 or (isinstance(prep, dict) and prep.get("state") == "running"))
+        if (column == "in_progress" and card.get("link_state") == "ended"
+                and not waits):
             parts.append("ended")
         error = str(card.get("dispatch_error") or "")
         if error and column != "done":
@@ -5008,6 +5015,7 @@ class ChiefMixin:
         on the next tick: the lines stay gathered."""
         if await self.push_channel_event(bob, text, {"kind": "fleet"}):
             return True
+        self._fast_wrote(bob)
         typed = await self._reply_to_hosted_terminal(bob, text)
         if typed is None:
             return False

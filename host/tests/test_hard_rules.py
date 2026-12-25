@@ -111,6 +111,10 @@ def test_word_subjects_need_the_word_git():
     ("Bash(git reset:*)", "git resetx", False),
     ("Bash(git push:*)", "git reset --hard", False),
     ("Bash(git push --force*)", "git push --force", True),
+    # A trailing ` *` also bars the bare command.
+    ("Bash(git restore *)", "git restore", True),
+    ("Bash(git clean *)", "git clean", True),
+    ("Bash(git clean *)", "git cleanup", False),
     ("Read(**/.dark-army/key)", ".dark-army/key", True),
     ("Read(**/.dark-army/key)", "a/b/.dark-army/key", True),
     ("Edit(**/.dark-army/worktree-setup.sh)", ".dark-army/worktree-setup.sh",

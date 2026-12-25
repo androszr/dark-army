@@ -146,10 +146,20 @@ def load_config(path: Optional[Path] = None) -> dict:
     return out
 
 
+def _db_key(url: str) -> str:
+    """Which database a state belongs to: host and name, never the login."""
+    parts = urllib.parse.urlparse(url)
+    return hashlib.sha256(f"{parts.hostname}{parts.path}".encode("utf-8")
+                          ).hexdigest()[:16]
+
+
 def _load_state() -> dict:
+    """What the configured database acknowledged; ``{}`` when the file is
+    about another database, so a new one is sent everything."""
     try:
         data = json.loads(state_path().read_text(encoding="utf-8"))
-        if isinstance(data, dict):
+        if isinstance(data, dict) and data.get("db") == _db_key(
+                load_config().get("DATABASE_URL", "")):
             return data
     except (OSError, ValueError):
         pass
@@ -157,6 +167,7 @@ def _load_state() -> dict:
 
 
 def _save_state(state: dict) -> None:
+    state["db"] = _db_key(load_config().get("DATABASE_URL", ""))
     target = state_path()
     fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".offsite-")
     try:
@@ -353,7 +364,9 @@ def sync_cards(db: Neon, cards: dict, state: dict) -> int:
             [json.dumps(rows, default=str)])
         for cid, _c, d in part:
             known[cid] = d
-    gone = [cid for cid in known if cid not in cards]
+    # A board that is owed a restore is not evidence that a card was deleted.
+    gone = [] if state.get("restore_owed") else [
+        cid for cid in known if cid not in cards]
     if gone:
         db.query("""UPDATE da_cards SET deleted_at = now()
                     WHERE deleted_at IS NULL AND id IN
@@ -446,6 +459,10 @@ def make_slim(board_path: Path, work: Path) -> tuple:
 def sync_snapshot(db: Neon, board_path: Path, state: dict, *,
                   today: str, force: bool = False) -> bool:
     if not force and state.get("snapshot_day") == today:
+        return False
+    if state.get("restore_owed"):
+        logger.warning("off-machine snapshot skipped: this board was not put "
+                       "back from the server yet, so the server's copy is kept")
         return False
     need = board_path.stat().st_size * 2
     if shutil.disk_usage(paths.STATE_DIR).free < need:
@@ -657,25 +674,55 @@ def restore_board_if_missing(board_path: Optional[Path] = None, *,
                              opener: Optional[Callable] = None) -> bool:
     """At start, before the board opens: a remote-sourced Mac with no board
     (a new or wiped Mac) gets the newest snapshot, then every card the
-    server holds that is newer than it. True when a board was put back."""
+    server holds that is newer than it. True when a board was put back.
+
+    A restore that fails with a copy on the server is remembered as
+    ``restore_owed``: until it succeeds no pass marks a card deleted there or
+    sends a snapshot, and the next start tries again. A board that has cards
+    of its own by then keeps them and gets the server's beside them."""
     board_path = Path(board_path or paths.BOARD_PATH)
     url = remote_url()
-    if not url or board_path.exists():
+    if not url:
+        return False
+    exists = board_path.exists()
+    if exists and not _load_state().get("restore_owed"):
         return False
     try:
         db = Neon(url, opener)
+        if exists and read_cards(board_path):
+            n = _apply_remote_cards(db, board_path)
+            _set_restore_owed(False)
+            logger.info("%d card(s) put back from the remote database", n)
+            return True
         tmp = board_path.with_name(board_path.name + ".remote")
         tmp.unlink(missing_ok=True)
         meta = fetch_snapshot(db, tmp)
         n = _apply_remote_cards(db, tmp)
+        for side in ("-wal", "-shm"):
+            board_path.with_name(board_path.name + side).unlink(missing_ok=True)
         os.replace(tmp, board_path)
+        _set_restore_owed(False)
         logger.info("board restored from the remote database: snapshot %s "
                     "(%s) and %d newer card(s)", meta["id"], meta["day"], n)
         return True
     except Exception as exc:
+        # A database that never held a board owes nothing.
+        _set_restore_owed(not (isinstance(exc, NoSnapshot)
+                               or "does not exist" in str(exc)))
         logger.warning("could not restore the board from the remote "
                        "database: %s", exc)
         return False
+
+
+def _set_restore_owed(owed: bool) -> None:
+    state = _load_state()
+    if bool(state.get("restore_owed")) == owed:
+        return
+    state["restore_owed"] = owed
+    try:
+        _save_state(state)
+    except OSError as exc:
+        logger.warning("could not note the owed restore: %s", exc)
 
 
 def _apply_remote_cards(db: Neon, board_file: Path) -> int:
@@ -762,6 +809,10 @@ def restore_missing_files(db: Neon, cards: dict) -> int:
 # ---------------------------------------------------------------- getting it back
 
 
+class NoSnapshot(RuntimeError):
+    """The server holds no such complete snapshot."""
+
+
 def fetch_snapshot(db: Neon, out: Path, snapshot_id: Optional[int] = None
                    ) -> dict:
     """Write a snapshot's board file (decompressed) to ``out``."""
@@ -772,7 +823,7 @@ def fetch_snapshot(db: Neon, out: Path, snapshot_id: Optional[int] = None
         rows = db.query("SELECT * FROM da_snapshots WHERE id = $1 AND "
                         "complete", [snapshot_id])
     if not rows:
-        raise RuntimeError("no such complete snapshot")
+        raise NoSnapshot("no such complete snapshot")
     meta = rows[0]
     parts = []
     for n in range(int(meta["chunks"])):

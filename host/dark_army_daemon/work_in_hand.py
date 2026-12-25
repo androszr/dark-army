@@ -40,7 +40,6 @@ IMPLEMENTER = "bc-implementer"
 
 _CARD_REASONS = {
     "decision": "waiting on your decision",
-    "ended_work": "finished and wants a look",
     "manual_check": "needs a manual check",
     "awaiting_review": "finished, not merged or marked reviewed yet",
 }
@@ -114,7 +113,9 @@ def _needs_row(entry: dict, titles: dict) -> dict:
         kind = str(item.get("kind") or "")
         return _row(title=_text(entry.get("title")) or "a card",
                     card_id=str(item.get("card_id") or ""), session_id=sid,
-                    state="needs", note=_CARD_REASONS.get(kind, ""),
+                    state="needs",
+                    # A stopped card says its own words (`board_queue`).
+                    note=_text(entry.get("words")) or _CARD_REASONS.get(kind, ""),
                     project=_text(item.get("project")),
                     press="answer" if kind == "decision" else "open")
     card = titles.get(sid)

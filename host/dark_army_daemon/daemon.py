@@ -133,6 +133,7 @@ from . import trust_marks
 from .session_store import save_sessions, load_sessions, load_pending_questions
 from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
+from .daemon_card_size import CardSizeMixin
 from .daemon_work import WorkMixin
 from .daemon_issues import IssueVerbsMixin
 from .daemon_recovery import RecoveryMixin
@@ -164,6 +165,7 @@ from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
+from .daemon_fast_track import FastTrackMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
 from .daemon_handoff_verbs import HandoffVerbsMixin
@@ -1638,6 +1640,7 @@ CHANNEL_MESSAGE_TYPES = (
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
     "board_no_work_request", "board_run_step_request",
+    "board_split_request",
     # A goal's thread (`daemon_goal_thread.py`): a post and a read, both
     # answered, both attributed from the port alone.
     "goal_post_request", "goal_read_request",
@@ -1690,6 +1693,8 @@ CHANNEL_MESSAGE_TYPES = (
     # Every other press Lead Agents may make on a Chief Agent hand-off
     # (`HandoffVerbsMixin.handoff_action`).
     "handoff_action_request",
+    # A Lead's fast track: start, land, stop, take back (`FastTrackMixin`).
+    "fast_track_request",
     # The Chief Agent speeding a project up, or stopping it
     # (`SpeedUpMixin`, `docs/speed-up.md`); only he may ask.
     "speed_up_request",
@@ -2103,7 +2108,8 @@ class _HookStep(NamedTuple):
     own_prompt: bool = False
 
 
-class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
+class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
+                ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
@@ -2113,7 +2119,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
-                StandingRebuildMixin, RulesMixin,
+                StandingRebuildMixin, RulesMixin, FastTrackMixin,
                 ChiefWaitsMixin):
     def __init__(
         self,
@@ -2581,6 +2587,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # The person's switch for the Chief Agent's Rebuild & restart, fed by
         # the menu-bar app. The version this process runs is read in `run()`.
         self.chief_rebuilds_enabled: bool = True
+        # Fast track (`daemon_fast_track.py`): the person's switch, off until
+        # the menu-bar app pushes theirs, and the runs on record.
+        self.fast_track_enabled: bool = False
+        self._fast_tracks: dict = {}
         # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
         # the master switch (off until the person turns it on), the night
         # window's start hour and one switch per chore. The same
@@ -3277,7 +3287,14 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # on restart, because SSE attach calls state() immediately.
         if "_agents_snapshot_cache" in self.__dict__:
             store.prune(self._inbox_live_keys())
-        return {"available": True, "acks": store.records()}
+        acks = store.records()
+        # A phone that has not updated knows one mark per stopped card
+        # (`inbox_ack.LEGACY_ENDED_FP`): a second row, made here and never
+        # saved, takes the entry off it too.
+        acks += [dict(row, fp=inbox_ack.LEGACY_ENDED_FP) for row in acks
+                 if row["kind"] == "ended_work"
+                 and row["fp"] != inbox_ack.LEGACY_ENDED_FP]
+        return {"available": True, "acks": acks}
 
     def bearings_snapshot(self, since=None) -> dict:
         """The four-section Bearings digest, loop-side and I/O-free.
@@ -3476,6 +3493,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if live is None:
             return False, inbox_ack.INBOX_ACK_MISSING_REFUSAL
         live_kind, live_fp = live
+        # An old phone's one mark means "the current stop".
+        if (kind == live_kind == "ended_work"
+                and fingerprint == inbox_ack.LEGACY_ENDED_FP):
+            fingerprint = live_fp
         if live_kind != kind or live_fp != fingerprint:
             return False, inbox_ack.INBOX_ACK_STALE_REFUSAL
         if live_kind not in inbox_ack.ACK_KINDS:
@@ -3797,7 +3818,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_attach_request", "board_attach_report_request",
                         "board_manual_request", "board_decision_request",
                         "board_answer_request", "board_no_work_request",
-                        "board_run_step_request",
+                        "board_run_step_request", "board_split_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
@@ -3809,6 +3830,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "chief_queue_request", "chief_cancel_request",
                         "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
+                        "fast_track_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3862,6 +3884,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_no_work_request(msg)
         if msg.get("type") == "board_run_step_request":
             return await self._handle_board_run_step_request(msg)
+        if msg.get("type") == "board_split_request":
+            return await self._handle_board_split_request(msg)
         if msg.get("type") == "board_attach_report_request":
             return await self._handle_board_attach_report_request(msg)
         if msg.get("type") == "board_manual_request":
@@ -3916,6 +3940,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_speed_up_request(msg)
         if msg.get("type") == "handoff_action_request":
             return await self._handle_handoff_action_request(msg)
+        if msg.get("type") == "fast_track_request":
+            return await self._handle_fast_track_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -4905,6 +4931,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         back. Shared by the menu-bar banner's Dismiss, the API dismiss action,
         and the wrap-up / low-priority / close-terminal paths. Drops the card (so
         the panel row also disappears), then updates the observer and persists."""
+        self._turn_failed().discard(session_id)
         if session_id not in self._active_notifications:
             return
         self._active_notifications.pop(session_id, None)
@@ -5367,6 +5394,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         channel = self._channel_for_session(session_id)
         if channel is None:
             return False
+        if (meta or {}).get("kind") != "user":
+            # Dark Army's own words, not the person's (`_fast_typed`).
+            self._fast_wrote(session_id, pushed=True)
         return await self._send_to_channel(
             channel["port"], {"type": "event", "content": content,
                               "meta": meta or {}})
@@ -5759,6 +5789,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if not pid:
             return False, "No PID on record for this session."
 
+        self._fast_wrote(session_id)
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + WRAP_UP_COMMAND,
             still_clear=lambda: (session_id not in self._prompts_by_session()
@@ -6208,6 +6239,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         if not pid:
             return False, "No PID on record for this session."
 
+        self._fast_wrote(session_id)
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + LOW_PRIORITY_COMMAND)
         if not (result and result.get("sent")):
@@ -8040,6 +8072,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
     def _step_compact(self, session_id: str, step) -> None:
         self._touch_session(session_id, step.now)
 
+    def _turn_failed(self) -> set:
+        """Sessions whose last turn ended on a `StopFailure`, for
+        `waiting_reason` alone: no bucket, count or card reads it. Memory
+        only; a new prompt, a later `Stop`, a dismissal and `_forget_session`
+        take an id out."""
+        return self.__dict__.setdefault("_turn_failed_sessions", set())
+
     def _step_add(self, session_id: str, step) -> None:
         entry = self._session_states.setdefault(
             session_id, {"state": "idle", "last_event": step.now})
@@ -8052,6 +8091,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # non-parked stop takes it away.
         if not step.parked:
             self._drop_parked_turn(session_id)
+        if step.hook == "Stop":
+            # A later turn ended properly, parked or not.
+            self._turn_failed().discard(session_id)
         if step.parked:
             entry["turn_parked_at"] = step.now
         elif step.hook == "Stop" or step.quiet:
@@ -8069,6 +8111,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             entry.pop("turn_parked_at", None)
             already_failing = entry.get("state") == "error"
             entry["state"] = "error"
+            # Outlives the state and the card: Claude Code's idle Notification
+            # moves both on 60s later, and the turn still failed.
+            self._turn_failed().add(session_id)
             # One run-health step per failed turn, but one diary line per
             # fall into error: a flapping API retries into this every time.
             self._count_on_session(session_id, "stop_failures")
@@ -8086,6 +8131,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 session_id, machine, bool(getattr(step, "own_prompt", False)))
             self._step_prompt(session_id, step.now, machine=machine)
             self._lead_note_started(session_id, who)
+            if not machine:
+                self._fast_prompted(session_id, who)
         else:
             self._touch_session(session_id, step.now)
 
@@ -8116,6 +8163,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # over (`_turn_over`).
         entry.pop("turn_parked_at", None)
         getattr(self, "_parked_turns", {}).pop(session_id, None)
+        # A new turn, whoever started it, takes the card and the failure.
+        getattr(self, "_turn_failed_sessions", set()).discard(session_id)
         if machine:
             entry.update(state="thinking", last_event=now)
         else:
@@ -8317,6 +8366,35 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     changed = True
         if changed:
             self._notify_activity()
+
+    def _note_waiting_reasons(self, snapshot: dict) -> None:
+        """Count a wait when its published reason first appears or changes.
+
+        Loop only. A row that left its wait is forgotten, so its next wait
+        counts again. One the hysteresis alone is holding in `running` (the
+        idle Notification refreshes `last_event`) is still in it, and kept."""
+        seen = self.__dict__.setdefault("_waiting_reasons_seen", {})
+        current: dict[str, str] = {}
+        for row in snapshot.get("waiting") or []:
+            sid = str(row.get("session_id") or "")
+            reason = row.get("waiting_reason")
+            if not sid or not reason:
+                continue
+            current[sid] = reason
+            if seen.get(sid) != reason:
+                try:
+                    self.analytics().track("session_wait_started", {
+                        "reason": reason,
+                        "provider": row.get("provider") or "claude"})
+                except Exception:
+                    logger.debug("waiting reason count failed", exc_info=True)
+        for sid, reason in seen.items():
+            state = self._session_states.get(sid)
+            if sid not in current and state is not None and ss.categorize(
+                    state.get("state"), len(state.get("subagents") or ()),
+                    sid in self._active_notifications) == "waiting":
+                current[sid] = reason
+        self._waiting_reasons_seen = current
 
     def _apply_grok_finished_demote(self, snapshot: dict) -> None:
         """Idle hook state and drop leftover Stop cards for finished Grok.
@@ -10888,6 +10966,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 **{key: int(st.get(key) or 0) for key in run_health.COUNTER_KEYS},
                 # Survives onto the published row. Absent is not gone.
                 "tab_gone": bool(st.get("tab_gone")),
+                # Which hook raised the row's card, for `waiting_reason`: a
+                # StopFailure card outlives the `error` state.
+                "_card_hook": str((self._active_notifications.get(sid)
+                                   or {}).get("hook") or ""),
+                "_turn_failed": sid in self._turn_failed(),
                 "_category": categories.get(sid, "sleeping"),
             })
 
@@ -11634,7 +11717,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 if stamped_run.get("by") == "review":
                     name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
-                     if k not in ("_category", "_codex_stats",
+                     if k not in ("_category", "_codex_stats", "_card_hook",
+                                  "_turn_failed",
                                   "_codex_metrics", "origin", "launch_plan")}
             entry["name"] = name
             # The identity, as opposed to the description above. Held separately
@@ -11823,6 +11907,18 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     entry["_grok_finished_seen_event"] = (
                         (st.get("last_event") if st is not None else 0) or 0
                     )
+            # Why a waiting row waits, composed here because the bucket is
+            # final only after the Grok promote and demote above. Absent on
+            # every other bucket. A Codex record's `waiting` activity is an
+            # ended turn, not the hook stream's dialog state.
+            if stub.get("_category") == "waiting":
+                entry["waiting_reason"] = ss.waiting_reason(
+                    stub.get("state"),
+                    asking=(bool(question) or sid in open_prompt_sids
+                            or (stub.get("state") == "waiting"
+                                and stub.get("provider") != "codex")),
+                    card_hook=stub.get("_card_hook") or "",
+                    turn_failed=bool(stub.get("_turn_failed")))
             # And the answers it offered, if it offered any (`bob-actions`).
             # A surface may draw these as buttons; each one is sent back
             # verbatim as a reply. Empty means the agent proposed nothing to
@@ -12794,6 +12890,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             # the user never wrote (`please rewri/compact`). Ctrl-U is the
             # kill-line both harnesses honour, so the worst case becomes a
             # discarded draft rather than a submitted mangled one.
+            self._fast_wrote(sid)
             result = await session_io.send_text(pid, "", INPUT_LINE_CLEAR + text)
         ok = bool(result and result.get("sent"))
         await self._journal_result(compact_intent,
@@ -14651,6 +14748,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             )
             self._apply_grok_live_subagents(snapshot)
             self._apply_grok_finished_demote(snapshot)
+            try:
+                self._note_waiting_reasons(snapshot)
+            except Exception:
+                logger.debug("waiting reason memo failed", exc_info=True)
             # The first-run checklist's facts, off the same cycle. Its own
             # try: a failure here is a stale checklist, never a lost fleet.
             if full:
@@ -14894,6 +14995,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             await self._flush_review_merge_pending()
         except Exception:
             logger.debug("review+merge pending check failed", exc_info=True)
+        # And a fast track whose Lead tab has gone (`FastTrackMixin`).
+        try:
+            await self._flush_fast_tracks()
+        except Exception:
+            logger.debug("fast track sweep failed", exc_info=True)
         # And a Fix helper that has said `## Merge ready`: its terminal is
         # the only thing holding the card on FIXING….
         try:
@@ -16601,6 +16707,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._grok_origin_probed.pop(sid, None)
         self._lead_route_forget(sid)
         state = self._session_states.pop(sid, None)
+        self._turn_failed().discard(sid)
         # The repo economy's per-session memory (the stuck counter, the nudge
         # policy, the trail offset, the used tool servers), folded into the
         # project's tool usage on the way out.
@@ -18026,6 +18133,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 # saying it happened.
                 logger.info("filled expected stages on %d board card(s)",
                             filled)
+            # Open fast tracks settled before the first snapshot.
+            try:
+                await self._fast_restore()
+            except Exception:
+                logger.warning("fast tracks not restored", exc_info=True)
             await loop.run_in_executor(None, self._refresh_board_state)
             # Announce it once at startup. The reconcile only publishes when
             # something *changed*, so without this the menu bar's ready count

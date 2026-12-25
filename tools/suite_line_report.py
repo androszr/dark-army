@@ -4,6 +4,7 @@
     python3 tools/suite_line_report.py [--since ISO] [--builds 10]
         [--root PATH] [--record FILE] [--board FILE]
     python3 tools/suite_line_report.py --merges 10 --since ISO [--record FILE]
+    python3 tools/suite_line_report.py --cards [--since ISO] [--record FILE]
 
 Reads the line's record (`suite-runs.jsonl`, written by `tools/suite_lock.py`)
 and, read-only, the board's finished cards of one project. Prints one line a
@@ -19,6 +20,12 @@ With `--merges N` it reads the record alone and reports the first N merges
 since `--since` (the `front` rows `tools/landing_check.py` leaves, one merge a
 card folder while the next run starts within 120 s of the last one's end):
 `merges: MET` (exit 0), `NOT MET` (1) or `TOO FEW` (2).
+
+With `--cards` it reads the record and the grants beside it and prints, per card
+with a row since `--since`, the runs and phone tests it has used (over the whole
+record), stuck ends, refusals and added runs with who and why. It ends `card
+runs: MET` (exit 0), or `NOT MET` (1) naming each card with more ordinary runs
+(not a whole suite) than its allowance.
 
 Stdlib only and Python 3.9-compatible.
 """
@@ -37,6 +44,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Tuple
 from urllib.request import pathname2url
+
+import suite_lock  # beside this file: the allowance's own numbers and count
 
 MAX_MEDIAN_WAIT_MIN = 30.0
 MAX_MEDIAN_BUILD_MIN = 80.0
@@ -172,7 +181,7 @@ def report_merges(rows: List[dict], since: float, wanted: int) -> int:
                  waits[-1], len(group)))
     until = max((_end(r) for g in merges for r in g), default=since)
     ran = [r for r in rows if r.get("front") is not True
-           and r.get("ended") not in ("gave_up", "left")]
+           and r.get("ended") not in suite_lock.NOT_RUN]
     before = [_number(r.get("wait_s")) / 60.0 for r in ran if r["at"] < since]
     after = [r for r in ran if since <= r["at"] <= until]
 
@@ -197,6 +206,37 @@ def report_merges(rows: List[dict], since: float, wanted: int) -> int:
     return VERDICTS.index(verdict)
 
 
+def report_cards(rows: List[dict], folder: Path, since: float) -> int:
+    cards: dict = {}
+    for row in sorted(rows, key=lambda r: r["at"]):
+        card = suite_lock.card_of(str(row.get("cwd") or ""))
+        if card and row.get("front") is not True and _end(row) >= since:
+            cards.setdefault(card, None)
+    over = []
+    for card in cards:
+        mine = [r for r in rows
+                if suite_lock.card_of(str(r.get("cwd") or "")) == card
+                and r.get("front") is not True]
+        tally = suite_lock.card_tally(folder, card, rows=mine)
+        # The tally of the ordinary rows alone: whole suites may pass the limit.
+        plain = suite_lock.card_tally(folder, card, rows=[r for r in mine if not r.get("suite")])
+        grants = suite_lock.read_grants(folder, card)
+        allowed = suite_lock.CARD_RUNS + tally["added"]
+        phones = suite_lock.CARD_PHONE_RUNS + tally["added"]
+        why = "; ".join(suite_lock.one_line("%s: %s" % (g.get("by"), g.get("reason")))
+                        for g in grants)
+        print("%s  runs %d of %d  phone tests %d of %d  stuck %d  refused %d  added %d%s"
+              % (card, tally["runs"], allowed, tally["phone"], phones,
+                 sum(r.get("ended") == "stuck" for r in mine),
+                 sum(r.get("ended") == "refused" for r in mine),
+                 tally["added"], " (%s)" % why if why else ""))
+        if plain["runs"] > allowed or plain["phone"] > phones:
+            over.append("%s (%d ordinary runs of %d, %d phone of %d)"
+                        % (card, plain["runs"], allowed, plain["phone"], phones))
+    print("card runs: NOT MET \u2014 %s" % ", ".join(over) if over else "card runs: MET")
+    return 1 if over else 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="suite_line_report.py",
                                      description="What the test line cost the latest builds.")
@@ -204,6 +244,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--builds", type=int, default=10)
     parser.add_argument("--merges", type=int, default=None,
                         help="report the first N merges since --since instead")
+    parser.add_argument("--cards", action="store_true",
+                        help="report each card's test runs against its allowance instead")
     parser.add_argument("--root", type=Path, default=None, help="the project's folder")
     parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--board", type=Path, default=None)
@@ -213,6 +255,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     except ValueError:
         parser.error("--since is not an ISO time")
     record = args.record or default_record()
+    if args.cards:
+        return report_cards(read_record(record), record.parent, since)
     if args.merges is not None:
         return report_merges(read_record(record), since, max(1, args.merges))
     root = args.root or default_root()

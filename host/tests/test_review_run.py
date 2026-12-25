@@ -129,6 +129,14 @@ def test_a_steps_link_survives_the_clip():
     assert line["url"] == RUN_URL
 
 
+def test_a_step_may_say_it_is_waiting():
+    parsed = review_run.parse_steps(
+        f"STEP ci: waiting — waiting for a GitHub machine: Tests {RUN_URL}\n")
+    assert parsed["lines"] == [
+        {"id": "ci", "status": "waiting", "url": RUN_URL,
+         "words": f"waiting for a GitHub machine: Tests {RUN_URL}"}]
+
+
 def test_no_done_line_means_not_done():
     parsed = review_run.parse_steps("STEP commit: done — ok\n")
     assert parsed["done"] is False

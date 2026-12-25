@@ -38,8 +38,10 @@ def test_every_kind_has_a_sentence_case_here():
         "session_start", "session_end", "session_error", "permission_ask",
         "permission_resolved", "card_dispatched", "card_done", "card_manual",
         "card_manual_outcome", "card_decision", "card_decision_answered", "card_decisions", "card_decision_reopened",
+        "card_reopened",
         "card_dispatch_failed", "card_plan_attached", "card_plan_approved",
-        "card_no_work", "card_work_recorded", "access_burst", "card_merged",
+        "card_no_work", "card_split", "card_work_recorded", "access_burst",
+        "card_merged",
         "card_merge_blocked", "card_merge_check", "card_review_verdict",
         "card_cleanup_filed",
         "card_cleanup_skipped", "card_cleanup_failed", "action_interrupted",
@@ -65,7 +67,7 @@ def test_every_kind_has_a_sentence_case_here():
         "chief_card_done", "chief_delegated", "handoff_action",
             "chief_card_cancelled",
             "chief_waits_changed",
-        "mission_tab_opened", "app_rebuilt",
+        "mission_tab_opened", "app_rebuilt", "fast_track_asked",
     }
     assert covered == set(KINDS)
     for kind in KINDS:

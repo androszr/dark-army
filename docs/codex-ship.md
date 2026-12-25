@@ -28,8 +28,11 @@ stage and error when reporting a failure.
    question (Phase 6.5 — continue, stop or hand back) and the out-of-scope
    escalation (Phase 6.7 — a serious finding outside the plan, put in five
    parts with fix here, file it or stop); beside them, two failed verify cycles
-   (Phase 6f) stop the run and surface to the person. None is decided by the
-   run itself.
+   (Phase 6f) stop the run and surface to the person. A third stop is the test
+   queue's (`references/implement-questions.md`, *When the queue stops a card*):
+   `CARD RUNS USED` asks the card's Lead Agent, while `STUCK TWICE ON THIS CARD`
+   and phone tests that cannot start hand off with no question. None is decided
+   by the run itself.
 4. **Graph.** Bind the repository, check freshness, then query/context and
    upstream impact before changing existing symbols. Storage errors, `UNKNOWN`,
    partial or truncated results remain unresolved. The existing runner supports
@@ -78,7 +81,7 @@ linked long-form contracts are selected by the task's subject.
 Codex uses one-line stage announcements; banners are optional and unchanged
 ones are read once. The coordinator reports progress during bounded waits
 without pinging helpers. The generated pack no longer allows inline blind
-verification, and the fast lane can close a checked card without demanding a
+verification, and the short review can close a checked card without demanding a
 verdict from the audit it legitimately skipped. Direct user instructions take
 precedence over automatic skill routing. Models, sandboxes and the independent
 full test runs were preserved. See `docs/codex-setup-audit.md` for scope,

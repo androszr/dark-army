@@ -291,6 +291,54 @@ def test_an_exit_75_with_no_ids_is_not_an_attempt_either(run):
     assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
 
 
+@pytest.mark.parametrize("first", [
+    "CARD RUNS USED: 20 of 20 test runs; the build stops",
+    "STUCK TWICE ON THIS CARD: the queue ended two phone test runs",
+    "suite lock: CARD RUNS USED: 20 of 20 test runs; the build stops",
+], ids=["used", "stuck-twice", "prefixed"])
+@pytest.mark.parametrize("gate", ["pytest-targeted", "swift", "phone-targeted"])
+def test_card_runs_refusal_is_no_attempt_and_stops_the_dispatch(run, gate, first):
+    """Exit 77 from the card's run allowance: the log's pytest-like lines are
+    never read, no row is written, and the dispatch ends."""
+    repo, scratch = run
+    refused = ["sh", "-c", f'echo "card runs: 20 of 20"; echo "{first}"; '
+               'echo "FAILED tests/t.py::test_x - no"; exit 77']
+    words = ["AClass"] if gate == "phone-targeted" else refused
+    if gate == "phone-targeted":
+        # Its command is composed by the helper: stand in for the queue tool.
+        bin_dir = scratch / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "python3").write_text(
+            f'#!/bin/sh\ncase "$1" in *suite_lock.py) echo "{first}"; exit 77 ;; esac\n'
+            f'exec "{sys.executable}" "$@"\n', encoding="utf-8")
+        (bin_dir / "python3").chmod(0o755)
+        (repo / "ios/BobPhoneTests").mkdir(parents=True)
+        (repo / "ios/BobPhone.xcodeproj").mkdir()
+        (repo / "ios/BobPhone.xcodeproj/project.pbxproj").write_text(
+            "A = {isa = PBXNativeTarget; name = BobPhoneTests; };\n", encoding="utf-8")
+        (repo / "ios/BobPhoneTests/AClass.swift").write_text(
+            "final class AClass: XCTestCase {\n  func testA() {}\n}\n", encoding="utf-8")
+        done = _gate(repo, scratch, "run", gate, "1", "--on", "iPhone 17", "--", *words,
+                     extra_env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
+    else:
+        done = _gate(repo, scratch, "run", gate, "1", "--", *words)
+    assert done.returncode == 3, done.stdout + done.stderr
+    lines = done.stdout.splitlines()
+    assert lines.count(first) == 2, "the tool's own line, then the helper's repeat"
+    assert "not an attempt" in lines[-1]
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+def test_card_runs_leaves_a_not_queued_77_as_it_was(run):
+    repo, scratch = run
+    turned = ["sh", "-c", 'echo "suite lock: not queued: no such simulator; nothing ran — '
+              'not a test failure"; exit 77']
+    done = _gate(repo, scratch, "run", "swift", "1", "--", *turned)
+    assert done.returncode == 77, done.stdout + done.stderr
+    assert done.stdout.splitlines()[-1] == "NOT QUEUED: no such simulator; not an attempt"
+    assert not (scratch / "ship-attempts.json").exists()
+
+
 def test_a_non_pytest_gate_records_its_first_error_line(run):
     repo, scratch = run
     done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", 'echo "error: thing.swift:3: no"; exit 1')
@@ -745,6 +793,46 @@ def test_pytest_gates_run_from_host(run):
     assert done.returncode == 0, done.stderr + done.stdout
     log = (scratch / "gate-pytest-targeted-d1-a0.log").read_text(encoding="utf-8")
     assert f"cwd: {repo / 'host'}" in log
+
+
+@pytest.mark.parametrize("gate, ran_in", [
+    ("pytest-targeted", "host"), ("swift", "panel"), ("compileall", "ios"), ("bundle", "ios"),
+])
+def test_only_the_pytest_and_swift_gates_move_by_themselves(run, gate, ran_in):
+    repo, scratch = run
+    (repo / "ios").mkdir()
+    (repo / "panel").mkdir()
+    (repo / "panel/Package.swift").write_text("// pkg\n", encoding="utf-8")
+    done = _gate(repo, scratch, "run", gate, "1", "--", "sh", "-c", "echo ok", cwd=repo / "ios")
+    assert done.returncode == 0, done.stderr + done.stdout
+    log = (scratch / f"gate-{gate}-d1-a0.log").read_text(encoding="utf-8")
+    assert f"cwd: {repo / ran_in}\n" in log
+
+
+def test_the_gates_table_adds_no_cd_where_the_helper_moves():
+    text = IMPLEMENTER.read_text(encoding="utf-8")
+    rows = {}
+    for name in ("pytest-targeted", "pytest-full", "swift", "compileall", "bundle"):
+        (rows[name],) = [line for line in text.splitlines()
+                         if line.startswith("| ") and f"(`{name}`)" in line.split("|")[1]]
+    for name in ("pytest-targeted", "pytest-full", "swift"):
+        assert "`cd " not in rows[name], rows[name]
+    for name in ("compileall", "bundle"):
+        assert "`cd host && " in rows[name], rows[name]
+    flat = _flat(IMPLEMENTER)
+    assert "the `pytest-*` gates in `host/`, the swift gate in `panel/`" in flat
+    assert "cwd you are in" not in flat
+    assert "give it those commands without their `cd`" in _flat(IMPLEMENT)
+
+
+def test_the_usage_text_says_where_a_gate_runs_and_ends_at_the_header(tmp_path):
+    env = dict(os.environ, SCRATCH=str(tmp_path))
+    done = subprocess.run(["bash", str(GATE)], cwd=tmp_path, env=env,
+                          capture_output=True, text=True)
+    text = done.stdout + done.stderr
+    assert "goes into host/ by itself" in text
+    assert "end the dispatch (3)." in text
+    assert "set -u" not in text
 
 
 def test_unbuildable_baseline_with_dirty_ios_is_in_flight(run):
@@ -1242,11 +1330,79 @@ def test_reuse_refuses_a_renamed_untracked_file(reuse_env):
     assert _first(_reuse(repo, scratch, env)) == "RERUN files changed since the run"
 
 
-def test_reuse_refuses_a_new_commit(reuse_env):
+def _commit_all(repo, message="later"):
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", message, "--allow-empty")
+
+
+@pytest.mark.parametrize("gate, cmd", [("pytest-full", PYTEST_CANON), ("swift", SWIFT_CANON)])
+def test_reuse_survives_a_commit_of_the_same_tracked_files(reuse_env, gate, cmd):
+    repo, scratch, env = reuse_env
+    (repo / "host/tests/test_thing.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
+    assert _full(repo, scratch, env, cmd=cmd, gate=gate).returncode == 0
+    _commit_all(repo)
+    done = _reuse(repo, scratch, env, gate=gate)
+    assert done.returncode == 0 and _first(done).startswith("REUSE "), done.stdout
+
+
+def test_reuse_log_names_the_commit_of_its_run(reuse_env):
     repo, scratch, env = reuse_env
     _full(repo, scratch, env)
-    _git(repo, "commit", "-q", "--allow-empty", "-m", "another")
+    log = (scratch / "gate-pytest-full-d1-a0.log").read_text(encoding="utf-8")
+    assert f"head: {_git(repo, 'rev-parse', 'HEAD').strip()}" in log.splitlines()
+
+
+def test_reuse_refuses_a_log_that_names_no_commit(reuse_env):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    log = scratch / "gate-pytest-full-d1-a0.log"
+    text = log.read_text(encoding="utf-8")
+    log.write_text("".join(l + "\n" for l in text.splitlines() if not l.startswith("head: ")),
+                   encoding="utf-8")
+    assert _first(_reuse(repo, scratch, env)) == "RERUN log incomplete"
+
+
+@pytest.mark.parametrize("name", ["new.txt", "host/tests/test_thing.py"],
+                         ids=["adds-a-file", "changes-a-byte"])
+def test_reuse_refuses_a_commit_that_is_not_the_same_files(reuse_env, name):
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    with open(repo / name, "a", encoding="utf-8") as fh:
+        fh.write("\n")
+    _commit_all(repo)
     assert _first(_reuse(repo, scratch, env)) == "RERUN files changed since the run"
+
+
+def test_reuse_refuses_a_file_that_became_tracked(reuse_env):
+    """The bytes never move: only what `git ls-files` answers does."""
+    repo, scratch, env = reuse_env
+    (repo / "new.txt").write_text("x", encoding="utf-8")
+    _full(repo, scratch, env)
+    assert _first(_reuse(repo, scratch, env)).startswith("REUSE ")
+    _commit_all(repo)
+    assert _first(_reuse(repo, scratch, env)) == "RERUN files changed since the run"
+
+
+def test_reuse_refuses_a_commit_that_is_no_descendant(reuse_env):
+    """A sibling commit with the very same files."""
+    repo, scratch, env = reuse_env
+    _full(repo, scratch, env)
+    side = _git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD~1", "-m", "side").strip()
+    _git(repo, "checkout", "-q", "--detach", side)
+    done = _reuse(repo, scratch, env)
+    assert done.returncode == 1
+    assert _first(done) == "RERUN the run's commit is not in HEAD's history"
+
+
+def test_reuse_keeps_the_commit_in_the_flaky_fingerprint(reuse_env):
+    repo, scratch, env = reuse_env
+
+    def print_of():
+        return _gate(repo, scratch, "fingerprint", "flaky", extra_env=env).stdout.strip()
+
+    before = print_of()
+    _commit_all(repo)
+    assert print_of() != before
 
 
 def test_reuse_refuses_a_red_last_run_even_after_an_older_green_one(reuse_env):
@@ -1815,8 +1971,15 @@ def _new_commit(repo):
     _git(repo, "commit", "-qm", "later")
 
 
-@pytest.mark.parametrize("change", [_one_byte, _new_file, _new_commit],
-                         ids=["one-byte", "new-file", "new-commit"])
+def test_reuse_touched_survives_a_commit_of_the_same_files(touched_env):
+    repo, scratch, env = touched_env
+    assert _touched(repo, scratch, env).returncode == 0
+    _new_commit(repo)
+    done = _reuse(repo, scratch, env, gate="pytest-touched")
+    assert done.returncode == 0 and _first(done).startswith("REUSE "), done.stdout
+
+
+@pytest.mark.parametrize("change", [_one_byte, _new_file], ids=["one-byte", "new-file"])
 def test_reuse_touched_refuses_after_a_change(touched_env, change):
     repo, scratch, env = touched_env
     assert _touched(repo, scratch, env).returncode == 0
@@ -2070,15 +2233,20 @@ def _host_byte(repo):
         fh.write("\n")
 
 
-@pytest.mark.parametrize("change", [_ios_byte, _host_byte, _new_file, _new_commit],
-                         ids=["ios-byte", "host-byte", "new-file", "new-commit"])
+def test_reuse_phone_survives_a_commit_of_the_same_files(phone_env):
+    repo, scratch, env = phone_env
+    assert _phone_run(repo, scratch, env).returncode == 0
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "later")
+    done = _phone_reuse(repo, scratch, env)
+    assert done.returncode == 0 and _first(done).startswith("REUSE "), done.stdout
+
+
+@pytest.mark.parametrize("change", [_ios_byte, _host_byte, _new_file],
+                         ids=["ios-byte", "host-byte", "new-file"])
 def test_reuse_phone_refuses_after_a_change(phone_env, change):
     repo, scratch, env = phone_env
     assert _phone_run(repo, scratch, env).returncode == 0
-    if change is _new_commit:
-        _git(repo, "commit", "-q", "--allow-empty", "-m", "later")
-    else:
-        change(repo)
+    change(repo)
     done = _phone_reuse(repo, scratch, env)
     assert done.returncode == 1 and _first(done) == "RERUN files changed since the run", done.stdout
 
@@ -3166,3 +3334,131 @@ def test_more_than_twenty_unowned_reds_are_never_flaky(run, tmp_path):
     done = _gate(repo, scratch, "classify", *ids, script=_with_tool(tmp_path, _SAYS_FLAKY))
     assert done.stdout.count("YOURS ") == 21 and "FLAKY" not in done.stdout, done.stdout
     assert _asked(tmp_path) == []
+
+
+# --- the short command for a few phone tests -------------------------------------
+
+
+@pytest.fixture
+def targeted(phone_env):
+    repo, scratch, env = phone_env
+    ios = repo / "ios"
+    (ios / "BobPhone.xcodeproj").mkdir()
+    (ios / "BobPhone.xcodeproj/project.pbxproj").write_text(
+        "A = {isa = PBXNativeTarget; name = BobPhoneTests; };\n", encoding="utf-8")
+    (ios / "BobPhoneTests").mkdir()
+    (ios / "BobPhoneTests/ActionReplyTests.swift").write_text(
+        "final class ActionReplyTests: XCTestCase {\n  func testReply() {}\n}\n",
+        encoding="utf-8")
+    # No simulator folder: the check cannot judge a phone's name, on any Mac.
+    env = {**env, "HOME": str(scratch / "home")}
+    return repo, scratch, env
+
+
+def _targeted(repo, scratch, env, *words, on="iPhone 18 Pro", **more):
+    flags = ["--on", on] if on else []
+    return _gate(repo, scratch, "run", "phone-targeted", "1", *flags, "--", *words,
+                 extra_env={**env, **more})
+
+
+def test_phone_targeted_composes_queues_and_takes_the_iphones_lock(targeted):
+    repo, scratch, env = targeted
+    done = _targeted(repo, scratch, env, "ActionReplyTests")
+    assert done.returncode == 0, done.stdout + done.stderr
+    argv = _argv_line(scratch, "gate-phone-targeted-d1-a0.log")
+    assert "tools/suite_lock.py --label phone-targeted -- bash -c cd ios && xcodebuild test" in argv
+    assert '-destination "platform=iOS Simulator,name=iPhone 18 Pro"' in argv
+    assert '-derivedDataPath "$SCRATCH/build/phone"' in argv
+    assert "-only-testing:BobPhoneTests/ActionReplyTests" in argv
+    log = (scratch / "gate-phone-targeted-d1-a0.log").read_text(encoding="utf-8")
+    assert "simulator-lock: iPhone 18 Pro " in log
+    (row,) = [r for r in _ledger(scratch) if r["gate"] == "phone-targeted"]
+    assert row["exit"] == 0 and "ios_digest" not in row
+
+
+def test_phone_targeted_never_satisfies_reuse_phone(targeted):
+    repo, scratch, env = targeted
+    assert _targeted(repo, scratch, env, "ActionReplyTests").returncode == 0
+    done = _phone_reuse(repo, scratch, env)
+    assert done.returncode == 1 and _first(done).startswith("RERUN"), done.stdout
+
+
+def test_phone_targeted_green_runs_are_free(targeted):
+    repo, scratch, env = targeted
+    for _ in range(4):
+        done = _targeted(repo, scratch, env, "ActionReplyTests")
+        assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_phone_targeted_refuses_an_unknown_class_without_an_attempt(targeted):
+    repo, scratch, env = targeted
+    done = _targeted(repo, scratch, env, "ActionReplyTest")
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "ActionReplyTests" in done.stdout + done.stderr
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+def test_a_run_turned_away_before_the_line_is_not_an_attempt(targeted):
+    repo, scratch, env = targeted
+    said = 'echo "suite lock: not queued: no such thing; nothing ran — not a test failure"; exit 77'
+    done = _gate(repo, scratch, "run", "phone", "1", "--", "sh", "-c", said, extra_env=env)
+    assert done.returncode == 77, done.stdout + done.stderr
+    assert "NOT QUEUED: no such thing; not an attempt" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+def test_a_77_of_the_tests_own_is_counted(targeted):
+    repo, scratch, env = targeted
+    done = _gate(repo, scratch, "run", "phone", "1", "--", "sh", "-c", "exit 77", extra_env=env)
+    assert done.returncode == 77 and "NOT QUEUED" not in done.stdout
+    assert len(_ledger(scratch)) == 1
+
+
+# --- phone tests before any checker ------------------------------------------
+
+def _phone_rows(scratch: Path, *rows: dict) -> None:
+    with open(scratch / "ship-attempts.json", "w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps({"gate": "phone", "attempt": 0, "dispatch": 1, **row}) + "\n")
+
+
+_PHONE_RED = {"exit": 65, "failing_ids": ["testA()"], "all_failing_ids": ["testA()"]}
+_PHONE_GREEN = {"exit": 0, "failing_ids": []}
+
+
+def _ran(repo, scratch):
+    done = _gate(repo, scratch, "phone", "--ran")
+    return done.returncode, done.stdout.splitlines()[0]
+
+
+def test_phone_ran_skips_a_delta_with_no_ios_path(run):
+    repo, scratch = run
+    code, line = _ran(repo, scratch)
+    assert code == 0 and line.startswith("PHONE: skip")
+
+
+@pytest.mark.parametrize("rows, verdict", [
+    ([], (1, "PHONE: not run")),
+    ([{"gate": "phone-targeted", **_PHONE_GREEN}], (1, "PHONE: not run")),
+    ([_PHONE_GREEN], (0, "PHONE: ran")),
+    ([_PHONE_GREEN, _PHONE_RED], (1, "PHONE: red")),
+    ([_PHONE_RED, {**_PHONE_GREEN, "dispatch": 2}], (0, "PHONE: ran")),
+    ([{"exit": 65, "failing_ids": []}], (1, "PHONE: red")),
+], ids=["no-run", "targeted-only", "green", "newest-red", "newest-green", "red-unread"])
+def test_phone_ran_reads_the_newest_phone_row(run, rows, verdict):
+    repo, scratch = run
+    (scratch / "ship-delta-paths.txt").write_text("ios/BobPhone/X.swift\n", encoding="utf-8")
+    if rows:
+        _phone_rows(scratch, *rows)
+    assert _ran(repo, scratch) == verdict
+
+
+@pytest.mark.parametrize("listed", ["pre-existing.txt", "in-flight.txt"])
+def test_phone_ran_accepts_a_red_only_on_excluded_ids(run, listed):
+    repo, scratch = run
+    (scratch / "ship-delta-paths.txt").write_text("ios/BobPhone/X.swift\n", encoding="utf-8")
+    _phone_rows(scratch, {"exit": 65, "failing_ids": [], "all_failing_ids": ["testA()", "testB()"]})
+    (scratch / listed).write_text("testA()\n", encoding="utf-8")
+    assert _ran(repo, scratch) == (1, "PHONE: red")
+    (scratch / listed).write_text("testA()\ntestB()\n", encoding="utf-8")
+    assert _ran(repo, scratch) == (0, "PHONE: ran")

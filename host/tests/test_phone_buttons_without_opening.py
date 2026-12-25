@@ -218,9 +218,10 @@ def test_a_locked_phone_writes_nothing_and_only_a_landed_write_settles_the_tile(
     app = (IOS / "BobPhone" / "IntentWrite.swift").read_text()
     send = app.split("static func send(")[1].split("static func press")[0]
     assert "isProtectedDataAvailable" in app
-    assert "guard mayWrite(protectedDataAvailable: protectedDataAvailable())" in send
+    assert "if mayWrite(protectedDataAvailable: protectedDataAvailable())" in send
     assert send.index("mayWrite(") < send.index("LockScreenActions.perform(")
-    assert send.index("guard landed(result)") < send.index("settleTile(")
+    assert "sent = landed(result)" in send
+    assert "if sent { settleTile(" in send
 
 
 def test_the_verbs_are_the_banners_verbs():

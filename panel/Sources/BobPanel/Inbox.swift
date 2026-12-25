@@ -158,7 +158,11 @@ enum InboxFingerprint {
             return value(kind: name, material: material)
         case .settingProposed:
             return value(kind: name, material: material)
-        case .permission, .endedWork:
+        case .endedWork:
+            // The daemon's mark for this stop; empty from an older Mac,
+            // which is the one mark it knows.
+            return value(kind: name, material: card?.needsYouMark ?? "")
+        case .permission:
             return value(kind: name, material: "")
         }
     }
@@ -209,6 +213,8 @@ struct InboxItem: Identifiable, Hashable {
     /// What the entry's Dismiss fingerprint is made of, for the kinds whose
     /// subject is neither a session nor a card (a review run's picks).
     var material: String = ""
+    /// The Dismiss fingerprint of what is listed, set by `Inbox.items`.
+    var fp: String = ""
 
     var kind: InboxKind { wire.kind }
     var id: String { "\(target.key)#\(wire.rawValue)" }
@@ -352,11 +358,16 @@ enum Inbox {
                     : rows.first(where: { $0.agent.sessionId == card.sessionId })?.agent
                         ?? fleet.row(session: card.sessionId)?.0
                 let reported = ended?.workReport?.headline ?? ""
-                // A Prep card whose refinement found nothing to plan reads as
-                // its reason, never the card's summary (`no_work_note`).
-                let detail = card.noWorkDue
-                    ? Inbox.nothingToDoDetail(card.noWorkNote)
-                    : (reported.isEmpty ? card.summary : reported)
+                // The daemon's line says what happened and what to press,
+                // then the run's own headline. An older Mac sends none: a
+                // Prep card with nothing to plan reads as its reason, never
+                // the card's summary (`no_work_note`).
+                let detail = !card.needsYouLine.isEmpty
+                    ? [card.needsYouLine, reported].filter { !$0.isEmpty }
+                        .joined(separator: " ")
+                    : card.noWorkDue
+                        ? Inbox.nothingToDoDetail(card.noWorkNote)
+                        : (reported.isEmpty ? card.summary : reported)
                 out.append(InboxItem(wire: .endedWork, project: card.project,
                                      title: name,
                                      detail: detail,
@@ -417,22 +428,27 @@ enum Inbox {
                 since: proposal.askedAt, material: proposal.id))
         }
 
+        // The mark is read here, once, and rides the item: what a Dismiss
+        // sends is what was compared.
+        for index in out.indices {
+            let item = out[index]
+            out[index].fp = InboxFingerprint.value(
+                wire: item.wire,
+                questions: questions(for: item, rows: rows),
+                // Only a card entry names a card. A session entry's `""`
+                // used to walk every card on the board (each a large value
+                // copied into the predicate) and find none — per entry, per
+                // call, per snapshot.
+                card: item.cardId.isEmpty
+                    ? nil : cards.first { $0.id == item.cardId },
+                material: item.material)
+        }
         if !acks.isEmpty {
             out.removeAll { item in
-                let fp = InboxFingerprint.value(
-                    wire: item.wire,
-                    questions: questions(for: item, rows: rows),
-                    // Only a card entry names a card. A session entry's
-                    // `""` used to walk every card on the board (each a
-                    // large value copied into the predicate) and find
-                    // none — per entry, per call, per snapshot.
-                    card: item.cardId.isEmpty
-                        ? nil : cards.first { $0.id == item.cardId },
-                    material: item.material)
-                return acks.contains {
+                acks.contains {
                     $0.key == item.target.key
                         && $0.kind == item.wire.name
-                        && $0.fp == fp
+                        && $0.fp == item.fp
                 }
             }
         }

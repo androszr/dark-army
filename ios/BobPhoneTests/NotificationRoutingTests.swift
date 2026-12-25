@@ -139,7 +139,7 @@ final class NotificationRoutingTests: XCTestCase {
             ("fleet", .init(tab: "fleet")),
             ("needs", .init(tab: "dashboard")),
             ("usage", .init(tab: "dashboard")),
-            ("scouting", .init(menu: true, section: "scouting")),
+            ("scouting", .init(menu: true, section: "plans")),
             ("comm", .init(tab: "fleet", leads: true)),
             ("board", .init(tab: "board")),
         ]
@@ -216,5 +216,21 @@ final class NotificationRoutingTests: XCTestCase {
         // Acknowledge rides the question category too, and is still a dismiss.
         XCTAssertEqual(LockScreenActions.press(actionIdentifier: "bob.acknowledge.press", userInfo: info)?.action,
                        PhoneActions.dismiss)
+    }
+
+    /// The away reminder's tap lands on the Dashboard with the connection
+    /// panel asked for; the other landings ask for none.
+    @MainActor
+    func testTheReminderTapLandsOnTheConnectionPanel() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let router = PhoneRouter(storageURL: url)
+        router.pair(token: "a")
+        router.openConnection()
+        XCTAssertEqual(router.pendingTab, .dashboard)
+        let spot = PhoneLanding.link(router.takeWord() ?? "", sections: [])
+        XCTAssertEqual(spot?.connection, true)
+        XCTAssertNil(router.takeWord(), "consumed on read")
+        XCTAssertEqual(PhoneLanding.link("dashboard", sections: [])?.connection, false)
     }
 }

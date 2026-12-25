@@ -35,7 +35,13 @@ struct PanelView: View {
         self.focus = focus ?? FocusRouter()
         self.board = board
         _boardMirror = ObservedObject(wrappedValue: board.panelMirror)
+        _dismissals = StateObject(wrappedValue: NeedsYouDismiss { key, kind, fp in
+            await client.inboxAck(key: key, kind: kind, fingerprint: fp)
+        })
     }
+
+    /// Dismiss on Needs you: the held presses and Dismiss all's question.
+    @StateObject private var dismissals: NeedsYouDismiss
 
     /// Which view the panel is showing. A segmented head reusing the same frame
     /// and the same row furniture — a 50-row table does not justify a second
@@ -434,7 +440,8 @@ struct PanelView: View {
                        // unchanged fleet, so a fresher clock would freeze or
                        // slide every age.
                        now: snapshot.agentsStamp,
-                       acks: snapshot.inbox.available ? snapshot.inbox.acks : [],
+                       acks: snapshot.inbox.available
+                           ? snapshot.inbox.acks + dismissals.held : [],
                        fleet: snapshot.agents,
                        review: snapshot.review,
                        trips: snapshot.board.mergeTrips,
@@ -814,7 +821,8 @@ struct PanelView: View {
                         PanelUsage.shared.stamp(.inbox)
                         self.open(item: item)
                     },
-                    close: { needsShown = false }))
+                    close: { needsShown = false },
+                    dismiss: dismissals.controls(available: client.snapshot.inbox.available)))
             })
         .onChange(of: bands) { _, now in nav.bandsChanged(now) }
         // Escape closes the list before it goes anywhere.
@@ -948,7 +956,12 @@ struct PanelView: View {
             if missionPlace(for: id) == .leads { lastLeadTab = id }
             if terminalsMission { nav.follow(missionPlace(for: id)) }
         }
-        .onChange(of: snapshot.generatedAt) { old, _ in
+        .onChange(of: snapshot.generatedAt) { old, at in
+            // Every frame, not only a changed list: a held Dismiss also
+            // leaves on the first frame composed after it was accepted.
+            dismissals.settle(published: snapshot.inbox.acks, at: at)
+            // After the settle, so a row it just let back keeps its words.
+            if !dismissals.refusals.isEmpty { dismissals.keepRefusals(listed: needs.items) }
             publishCommandState()
             // The first live picture answers the opening's question again,
             // unless a person or a request has moved the window meanwhile.
@@ -1879,7 +1892,8 @@ struct PanelView: View {
                                    nickname: row.agent.nickname,
                                    bucket: row.category.rawValue,
                                    startedAt: row.agent.startedAt,
-                                   originBy: row.agent.originBy)
+                                   originBy: row.agent.originBy,
+                                   waitingReason: row.agent.waitingReason)
             },
             mission: snapshot.mission.sessionId,
             tabs: snapshot.mission.tabs.map(\.sessionId))
@@ -3517,6 +3531,7 @@ struct PanelView: View {
             live: liveRows,
             missions: missionLiveRows,
             onOpenItem: { item in PanelUsage.shared.stamp(.dashboard); open(item: item) },
+            dismiss: dismissals.controls(available: client.snapshot.inbox.available),
             onOpenAgent: { row in PanelUsage.shared.stamp(.dashboard); show(row) },
             onOpenTerminal: { row in
                 guard row.agent.ownTerminal else {

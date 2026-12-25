@@ -20,15 +20,19 @@
 #   gate.sh run pytest-touched|pytest-guard <dispatch>   no command: the pick (or the guard set) is computed; `full` (a failed picker) becomes pytest-full
 #   gate.sh run pytest-full <dispatch> --closing -- <cmd…>   the coordinator's one full run: its own budget, spent by red runs only
 #                                          (without --closing it is refused: exit 2, nothing runs)
+#   gate.sh run phone-targeted <dispatch> [--on <iPhone>] -- <Class | Class/testName | Target/Class>…   just those phone tests
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
 #   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT / FLAKY per id
 #   gate.sh lane                           fast (door: small | looks) or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift | phone); `ios` is ios/ alone; writes nothing
+#                                          (a commit of the same tracked files leaves those unchanged; `reuse` wants the run's commit in HEAD's history)
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may the last green pytest-full | pytest-touched | swift | phone run stand?
 #   gate.sh phone [--final]                run or skip the phone's simulator tests, from the delta; without --final also `later`
 #                                          (ios/ unchanged since the newest phone run, which was green: wait for the final run)
-#   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
+#   gate.sh phone --ran                    has this run's newest phone run passed? exit 0 `PHONE: skip` (no ios/ path) or `PHONE: ran`
+#                                          (green, or red only on excluded ids), else exit 1 `PHONE: not run` or `PHONE: red`
+#   gate.sh venv                           the venv the gates use, the path alone on stdout (notes on stderr); a card worktree with none borrows the main checkout's (exit 2: none)
 #   gate.sh simulator -- <cmd…>            run once the simulator the command names is free; needs no SCRATCH (`run` does this itself)
 #   gate.sh simulator-boot <device> -- <cmd…>   start that phone if off, wait for it, run; needs no SCRATCH
 #   gate.sh simulator-pick [--not <name>] [--booted]   the iPhone to test on (exit 2: none); needs no SCRATCH
@@ -40,6 +44,9 @@
 # folder (never inside an `sh -c` string), logs the command as given plus a
 # `venv:` line, and nothing is copied, linked or installed.
 #
+# `run` goes into host/ by itself for the pytest gates and into panel/ for
+# swift; any other gate runs in the folder the caller is in.
+#
 # Each gate row carries `cpu_s` and `wall_s` (the lock wait left out).
 # A red row's `failing_ids` are pytest's ids for a pytest gate; for any other
 # gate the failed test names, else compile errors or one error line, else
@@ -50,9 +57,14 @@
 # report `STATUS: partial`. A stopped gate whose tree changed since its red run
 # gets one confirming run (never pytest-full). Green pytest-targeted/-touched runs
 # and runs red only on PRE-EXISTING or FLAKY ids (two a gate) are not counted. `pytest-full`,
-# `pytest-fast`, `swift` and `phone` queue on the machine-wide suite lock
+# `pytest-fast`, `swift`, `phone` and `phone-targeted` queue on the machine-wide suite lock
 # (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
 # a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
+# Exit 77 is tools/suite_lock.py turning a command away, never an attempt, told
+# apart by what it prints: `suite lock: not queued: …` (it cannot start) is
+# reported as NOT QUEUED and stays 77; `CARD RUNS USED` or `STUCK TWICE ON THIS
+# CARD` (the card's run allowance) ends the dispatch: `run` repeats that line
+# and exits 3.
 set -u
 
 # --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
@@ -153,6 +165,7 @@ PY
 IFS= read -r -d '' SIMULATOR_PY <<'PY' || true
 import fcntl, json, os, re, select, signal, subprocess, sys, time
 
+STANDARD_IPHONE = "iPhone Air"  # what every full phone run tests on
 LOOP_SPAN = 60              # two crashes this close are a loop
 LOOPED_FOR = 12 * 3600      # how long `pick` leaves a looping phone out
 STOPS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
@@ -789,9 +802,40 @@ def own(args):
         os.close(record)
 
 
+def standard(keyed, booted):
+    """(True, "") when the standard iPhone is the one: in the newest plain iOS
+    runtime with an iPhone, not crashing lately, and on when `booted`. Off is
+    fine (`simulator-boot` starts it) and so is busy (phone runs take turns)."""
+    for key, devices in keyed:
+        if not re.search(r"SimRuntime\.iOS(-\d+)+$", key):
+            continue
+        phones = {}
+        for device in devices:
+            if str(device.get("name", "")).startswith("iPhone"):
+                phones.setdefault(device["name"], device)
+        if not phones:
+            continue
+        found = phones.get(STANDARD_IPHONE)
+        if found is None:
+            return False, "the newest iOS has none"
+        if looped_lately(found.get("udid")):
+            return False, "it kept crashing in the last 12 hours"
+        if booted and found.get("state") != "Booted":
+            return False, "it is off"
+        return True, ""
+    return False, "no iOS with an iPhone was found"
+
+
 def pick(args):
     left_out = args[args.index("--not") + 1] if "--not" in args else None
-    listing = runtimes(15) or []
+    keyed = keyed_runtimes(15) or []
+    listing = [devices for _, devices in keyed]
+    if left_out is None and listing:
+        chosen, why = standard(keyed, "--booted" in args)
+        if chosen:
+            print(STANDARD_IPHONE)
+            return
+        print("simulator-pick: not %s: %s" % (STANDARD_IPHONE, why), file=sys.stderr)
     if left_out is not None:
         listing = [d for d in listing if any(x.get("name") == left_out for x in d)][:1]
     # One entry a name: the newest, which is the one a `name=` destination gets.
@@ -1079,7 +1123,7 @@ FLAKY_BUDGET_S=300
 # A pytest run red only on PRE-EXISTING or FLAKY ids is not counted, this many per gate per dispatch.
 FREE_RUNS=2
 FAST_LINES="${SHIP_FAST_LINES:-150}"
-# The fast lane's second door: a change that only redraws a screen.
+# The short review's second door: a change that only redraws a screen.
 LOOKS_LINES=300
 # Binary artifacts a `git diff` cannot replay with `git apply` (no full
 # index line); a dirty packaged binary must not poison the baseline patch.
@@ -1097,7 +1141,7 @@ SNAPSHOT_EXCLUDES=(
 # The path and content floors the review phases grep for. Kept here so the
 # lane and `references/implement.md` cannot drift apart: the reference names
 # this script, this script holds the patterns.
-# Who is refused the fast lane, and nothing else: wider than the integration
+# Who is refused the short review, and nothing else: wider than the integration
 # review's floor, so a short change to these still meets the bug auditor.
 FULL_LANE_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
 # The integration review: installing and packaging (hooks and the pack),
@@ -1150,10 +1194,12 @@ delta_digest() {
         | shasum -a 256 | cut -c1-16)
 }
 
-# fingerprint <gate>: 16 hex over HEAD, every tracked-or-untracked-not-ignored
-# path with its mode and content bytes (or its absence, or its link target), and
-# the gate's toolchain. Stronger than delta_digest, which omits HEAD, untracked
-# names, modes and the toolchain. It writes nothing (no git add, no
+# fingerprint <gate>: 16 hex over every tracked-or-untracked-not-ignored
+# path with its mode and content bytes (or its absence, or its link target) and
+# whether git tracks it, and the gate's toolchain. No HEAD for the four reusable
+# gates, so a commit of the same tracked files keeps it (`reuse` checks the
+# commit itself); `flaky` and any other name keep HEAD. Stronger than
+# delta_digest, which omits untracked names, modes and the toolchain. It writes nothing (no git add, no
 # write-tree), so a read-only sandbox can run it. A SCRATCH inside the repo that
 # is not git-ignored changes the fingerprint on every log write: always RERUN,
 # which is safe.
@@ -1181,8 +1227,14 @@ def put(*parts):
         h.update(part if isinstance(part, bytes) else str(part).encode("utf-8", "surrogateescape"))
         h.update(b"\0")
 
-if gate != "ios":
+reusable = gate in ("pytest-full", "pytest-touched", "swift", "phone")
+if gate != "ios" and not reusable:
     put("head", out(["git", "rev-parse", "HEAD"]))
+tracked = set()
+if reusable:
+    cached = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "--cached"],
+                            cwd=repo, env=env, capture_output=True)
+    tracked = set(cached.stdout.split(b"\0"))
 done = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "-co", "--exclude-standard"]
                       + (["--", "ios"] if gate == "ios" else []), cwd=repo, env=env, capture_output=True)
 if gate == "ios" and done.returncode != 0:
@@ -1190,6 +1242,8 @@ if gate == "ios" and done.returncode != 0:
 listing = done.stdout
 for raw in sorted(set(p for p in listing.split(b"\0") if p)):
     path = os.path.join(repo.encode(), raw)
+    if reusable:
+        put("tracked" if raw in tracked else "untracked")
     if os.path.islink(path):
         put("path", raw, "L", os.readlink(path))
     elif os.path.isfile(path):
@@ -1226,7 +1280,7 @@ PY
 
 # ledger_field <gate> <dispatch> <what> [closing] [digest] [over]: `attempts`
 # (rows so far, names the log), `spent` (rows that count against the budget: a
-# green pytest-targeted or pytest-touched row is free, and so is a pytest row red
+# green pytest-targeted, pytest-touched or phone-targeted row is free, and so is a pytest row red
 # only on ids on pre-existing.txt as read now, the first FREE_RUNS per gate),
 # `confirm` (`ended` when a confirming run was red on more than those ids, `offer` when this gate is
 # stopped — `over` budget, or the same ids red twice — its last row is red and
@@ -1279,7 +1333,7 @@ if what == "confirm":
     if any(r.get("confirm") and r.get("exit") != 0 and not pre_only(r) for r in rows):
         print("ended")
         sys.exit(0)
-    if (gate not in ("pytest-targeted", "pytest-touched", "swift", "phone")
+    if (gate not in ("pytest-targeted", "pytest-touched", "swift", "phone", "phone-targeted")
             or not rows or any(r.get("confirm") for r in rows)
             or rows[-1].get("exit") == 0 or rows[-1].get("delta_digest") == digest):
         sys.exit(0)
@@ -1288,7 +1342,7 @@ if what == "confirm":
     if over or (len(red) == 2 and red[0] and red[0] == red[1]):
         print("offer")
 elif what == "spent":
-    if closing or gate in ("pytest-targeted", "pytest-touched"):
+    if closing or gate in ("pytest-targeted", "pytest-touched", "phone-targeted"):
         rows = [r for r in rows if r.get("exit") != 0]
     free = 0
     for row in rows:
@@ -1781,6 +1835,21 @@ stuck_logs() {
     echo "$n"
 }
 
+# targeted_command <iPhone, or ''> <name…>: the phone's canonical command with
+# one -only-testing word a name, into TARGETED. Exit 2: nothing was built.
+targeted_command() {
+    local on="$1" lines line only=""
+    local iphone='^iPhone[A-Za-z0-9 ().-]*$'
+    local nothing="gate.sh run phone-targeted: nothing was built, not an attempt"
+    shift
+    lines="$(python3 "$TOOLS_ROOT/tools/phone_run_check.py" classes --ios "$REPO/ios" -- "$@")" \
+        || { echo "$nothing" >&2; exit 2; }
+    [ -n "$on" ] || on="$(simulator_pick)" || { echo "$nothing" >&2; exit 2; }
+    [[ "$on" =~ $iphone ]] || { echo "gate.sh run phone-targeted: not an iPhone's name: $on" >&2; echo "$nothing" >&2; exit 2; }
+    while IFS= read -r line; do only="$only '$line'"; done <<< "$lines"
+    TARGETED=(bash -c "cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination \"platform=iOS Simulator,name=$on\" -skipPackagePluginValidation -derivedDataPath \"\$SCRATCH/build/phone\"$only")
+}
+
 cmd_run() {
     local gate="${1:?gate}" dispatch="${2:?dispatch}" budget=""
     shift 2
@@ -1797,7 +1866,17 @@ cmd_run() {
         echo "gate.sh run: the whole suite runs once, after the reviews (--closing); use \`gate.sh run pytest-touched <dispatch>\` now. Nothing ran, not an attempt." >&2
         exit 2
     fi
+    local on=""
+    if [ "$gate" = phone-targeted ] && [ "${1:-}" = "--on" ]; then
+        on="${2:-}"
+        shift 2
+    fi
     [ "${1:-}" = "--" ] && shift
+    if [ "$gate" = phone-targeted ]; then
+        local -a TARGETED=()
+        targeted_command "$on" "$@"
+        set -- "${TARGETED[@]}"
+    fi
     case "$gate" in
         pytest-touched|pytest-guard)
             if [ $# -gt 0 ]; then
@@ -1859,6 +1938,10 @@ cmd_run() {
     if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
     fi
+    # Its composed command says `cd ios`, from the checkout's root.
+    if [ "$gate" = phone-targeted ]; then
+        cd "$REPO" || exit 2
+    fi
     if [ "$gate" = swift ] && [ -d "$REPO/panel" ]; then
         cd "$REPO/panel" || exit 2
     fi
@@ -1867,7 +1950,7 @@ cmd_run() {
     # in the tests has no tools/), and skipped when it is not there or the
     # argv already goes through it.
     case "$gate" in
-        pytest-full|pytest-fast|swift|phone)
+        pytest-full|pytest-fast|swift|phone|phone-targeted)
             local suite_lock w named=""
             suite_lock="$TOOLS_ROOT/tools/suite_lock.py"
             for w in "$@"; do case "$w" in *suite_lock.py*) named=1 ;; esac; done
@@ -1937,6 +2020,7 @@ cmd_run() {
     echo "argv: $logged_argv" > "$log"
     echo "cwd: $(pwd)" >> "$log"
     [ -n "$venv_line" ] && echo "$venv_line" >> "$log"
+    [ -n "$fp0" ] && echo "head: $(git -C "$REPO" rev-parse HEAD 2>/dev/null)" >> "$log"
     [ -n "$fp0" ] && echo "fingerprint-start: $fp0" >> "$log"
     # `times` in this shell, never in a substitution: a subshell has no
     # children of its own yet.
@@ -1948,6 +2032,20 @@ cmd_run() {
     local code="${PIPESTATUS[0]}"
     # A run the helper ended on a looping phone: its 75 is no lock wait's.
     [ "$code" != 75 ] || ! grep -q '^simulator-looped: ' "$log" || code=70
+    # The card's run allowance turned the run away: no row, not an attempt, and
+    # nothing more to run in this dispatch.
+    local allowance=""
+    [ "$code" != 77 ] || allowance="$(grep -E -m1 '^(suite lock: )?(CARD RUNS USED|STUCK TWICE ON THIS CARD)' "$log")"
+    if [ -n "$allowance" ]; then
+        echo "$allowance"
+        echo "nothing ran — not an attempt; stop and report STATUS: partial"
+        exit 3
+    fi
+    # Turned away before the line: nothing was tested, so no row.
+    if [ "$code" = 77 ] && grep -q '^suite lock: not queued: ' "$log"; then
+        echo "NOT QUEUED: $(sed -n 's/^suite lock: not queued: \(.*\); nothing ran — not a test failure$/\1/p' "$log" | tail -n 1); not an attempt"
+        exit 77
+    fi
     local wall=$(( $(date +%s) - started ))
     # A red phone run waits for its reports to land before anything reads them.
     [ "$code" = 0 ] || [ -z "$sim_device" ] || sleep "${DARK_ARMY_CRASH_WAIT:-3}"
@@ -1970,7 +2068,7 @@ cmd_run() {
     if [ -n "$ios0" ] && [ "$ios0" = "$(fingerprint ios)" ]; then ios_digest="$ios0"; fi
     # Exit 76: the test line ended the run, so it proved nothing. Asked before
     # any failing id or error line is read, since a phone log always holds one.
-    if [ "$code" = "76" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [ "$gate" = "phone" ]; }; then
+    if [ "$code" = "76" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [[ "$gate" == phone* ]]; }; then
         local ended
         ended=$(( $(stuck_logs "$gate" "$dispatch") + 1 ))
         mv "$log" "${log%.log}.stuck$ended.log"
@@ -1984,7 +2082,7 @@ cmd_run() {
     if [ -n "$sim_wrapped" ] && simulator_timed_out "$log" "$code"; then
         local held
         held="$(sed -n 's/^simulator-lock: \([^/]*\) \/.*\.lock$/\1/p' "$log" | tail -n 1)"
-        echo "LOCK TIMEOUT: another run held the ${held:-$sim_device} simulator; nothing ran — not an attempt"
+        echo "LOCK TIMEOUT: another run held the ${held:-$sim_device} simulator; nothing ran — not an attempt; run it once more, never in a loop"
         exit 75
     fi
     # After exit 76 above: an ended run is never also a home screen crash.
@@ -2025,8 +2123,8 @@ cmd_run() {
         echo "OPERATOR: no failing ids parsed (exit $code) — cwd/argv, not a test failure; this run is not an attempt"
         exit "$code"
     fi
-    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [ "$gate" = "phone" ]; }; then
-        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt"
+    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [[ "$gate" == phone* ]]; }; then
+        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt; run it once more, never in a loop"
         exit 75
     fi
     local previous
@@ -2106,7 +2204,7 @@ cmd_reuse() {
         return 1
     fi
     python3 - "$LEDGER" "$SCRATCH" "$REPO" "$gate" "$now" "$canon" "$CANON_SWIFT" "$CANON_PHONE" <<'PY'
-import json, os, re, sys
+import json, os, re, subprocess, sys
 ledger, scratch, repo, gate, now, canon_pytest, canon_swift, canon_phone = sys.argv[1:9]
 
 def rerun(reason):
@@ -2148,9 +2246,9 @@ def final(prefix):
             return line[len(prefix):].strip()
     return None
 
-argv, cwd = first("argv: "), first("cwd: ")
+argv, cwd, head = first("argv: "), first("cwd: "), first("head: ")
 start, end, code = first("fingerprint-start: "), final("fingerprint-end: "), final("exit: ")
-if None in (argv, cwd, start, end, code):
+if None in (argv, cwd, head, start, end, code) or not re.fullmatch(r"[0-9a-f]{40,64}", head):
     rerun("log incomplete")
 if "unreadable" in (start, end):
     rerun("toolchain unreadable")
@@ -2180,6 +2278,10 @@ if start != end:
     rerun("files moved during the run")
 if now != end:
     rerun("files changed since the run")
+# The fingerprint holds no HEAD: the run's commit must still be in this history.
+if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", head, "HEAD"],
+                  capture_output=True).returncode != 0:
+    rerun("the run's commit is not in HEAD's history")
 passed = 0
 if pytest_gate:
     summary = None
@@ -2636,6 +2738,40 @@ print(int(last["dispatch"]))
 PY
 }
 
+# phone_newest: `ran` when this run's newest `phone` row is green, or red only
+# on ids now on pre-existing.txt or in-flight.txt; else `red`, or `not run` when
+# there is no row (an unreadable ledger included).
+phone_newest() {
+    python3 - "$LEDGER" "$PRE_EXISTING" "$IN_FLIGHT" <<'PY'
+import json, sys
+last = None
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("gate") == "phone" and row.get("attempt") is not None:
+                last = row
+except (OSError, ValueError):
+    last = None
+excluded = set()
+for path in sys.argv[2:]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            excluded.update(line.rstrip("\n") for line in fh if line.strip())
+    except (OSError, ValueError):
+        pass
+if last is None:
+    print("not run")
+    sys.exit(0)
+ids = last.get("all_failing_ids")
+only_excluded = isinstance(ids, list) and bool(ids) and all(i in excluded for i in ids)
+print("ran" if last.get("exit") == 0 or only_excluded else "red")
+PY
+}
+
 # cmd_phone: PHONE: run (exit 0) when the delta has an ios/ path, else
 # PHONE: skip (exit 1) — use it as `gate.sh phone && gate.sh run phone …`, never
 # inside `gate.sh run`, so a skip is not ledgered as a failure. The delta is
@@ -2646,10 +2782,11 @@ PY
 # unchanged reads as the person's and answers skip in the fallback; CI's phone
 # job and the always-on swiftc parse floor still cover it.
 cmd_phone() {
-    local final=""
+    local final="" ran=""
     case "${1:-}" in
         "") ;;
         --final) final=1 ;;
+        --ran) ran=1 ;;
         *) echo "gate.sh phone: unknown argument $1" >&2; exit 2 ;;
     esac
     local paths="$SCRATCH/ship-delta-paths.txt" snap="$SCRATCH/pre-ship-status.txt" lines matched
@@ -2663,6 +2800,17 @@ cmd_phone() {
         lines="$(printf '%s\n' "$lines" | sed -e 's/^...//' -e 's/^.* -> //')"
     fi
     matched="$(printf '%s\n' "$lines" | grep -E "$PHONE_PATHS" | tr '\n' ' ' | sed 's/ $//' || true)"
+    if [ -n "$ran" ]; then
+        if [ -z "$matched" ]; then
+            echo "PHONE: skip — no ios/ path in this delta"
+            return 0
+        fi
+        local newest
+        newest="$(phone_newest)"
+        echo "PHONE: ${newest:-not run}"
+        [ "$newest" = ran ]
+        return
+    fi
     if [ -n "$matched" ]; then
         local since
         if [ -z "$final" ] && since="$(phone_deferred)"; then
@@ -2678,6 +2826,8 @@ cmd_phone() {
 }
 
 # venv: print the venv the gates use. Writes nothing.
+# The answer on stdout is the path alone, because callers paste it into a
+# command; every note goes to stderr.
 cmd_venv() {
     if [ -z "$VENV" ]; then
         echo "gate.sh venv: no venv — checked $REPO/host/.venv and $MAIN/host/.venv (no bin/pytest); set it up with the line in CONTRIBUTING.md" >&2
@@ -2686,15 +2836,15 @@ cmd_venv() {
     echo "$VENV"
     [ -n "$VENV_BORROWED" ] || return 0
     if [ -L "$REPO/host/.venv" ]; then
-        echo "borrowed: this worktree's host/.venv is a link to the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it."
+        echo "borrowed: this worktree's host/.venv is a link to the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it." >&2
     else
-        echo "borrowed: this worktree has no host/.venv; using the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it."
+        echo "borrowed: this worktree has no host/.venv; using the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it." >&2
     fi
     local f
     for f in "$REPO"/host/requirements*.txt "$MAIN"/host/requirements*.txt; do
         [ -e "$f" ] || continue
         if ! cmp -s "$REPO/host/$(basename "$f")" "$MAIN/host/$(basename "$f")"; then
-            echo "warning: host/requirements*.txt differ from the main checkout's — a new dependency is not in the borrowed venv; report it, never install it."
+            echo "warning: host/requirements*.txt differ from the main checkout's — a new dependency is not in the borrowed venv; report it, never install it." >&2
             break
         fi
     done
@@ -2713,5 +2863,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) shift; cmd_phone "$@" ;;
     venv) cmd_venv ;;
-    *) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,/^set -u$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 2 ;;
 esac

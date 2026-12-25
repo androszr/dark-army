@@ -43,4 +43,15 @@ final class SettingsPressWatcherTests: XCTestCase {
             XCTAssertFalse(actions.pressRow(id: "toggle:set_chief_rebuilds", wanted: wanted))
         }
     }
+
+    /// A hand-off never turns fast track on or off.
+    @MainActor
+    func testTheFastTrackSwitchIsNeverPressed() {
+        let actions = SettingsActions(client: DaemonClient(), state: SettingsWindowState())
+        XCTAssertNotNil(SettingsLocator.hit(rowId: "toggle:set_fast_track",
+                                            rows: actions.rows()))
+        for wanted in [true, false, nil] as [Bool?] {
+            XCTAssertFalse(actions.pressRow(id: "toggle:set_fast_track", wanted: wanted))
+        }
+    }
 }

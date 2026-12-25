@@ -1054,7 +1054,7 @@ def test_duplicate_reads_the_payload_so_a_different_press_queues(queue_bin):
     body = _block(client, "    func enqueue(action: String", 4200)
     assert "fields: fields, in: receipts.receipts" in body
     # The queue controls surface the queue's answer rather than dropping it.
-    view = _text("PipelineView.swift")
+    view = _text("BoardView.swift")
     assert "_ = await client.enqueue(" not in view
     queue = _text("BoardQueueGroup.swift")
     assert "_ = await client.enqueue(" not in queue
@@ -1093,7 +1093,7 @@ def test_a_drawn_refusal_is_read_and_ages_off_the_queue_list(queue_bin):
     for name, scope in (("AgentDetailView.swift", "agent.sessionId"),
                         ("AnswerBox.swift", "agent.sessionId"),
                         ("NeedsYouView.swift", "scope(item)"),
-                        ("PipelineView.swift", "key")):
+                        ("BoardQueueGroup.swift", "key")):
         assert f"client.readQueueNote(for: {scope})" in _text(name), name
 
 
@@ -1137,7 +1137,8 @@ def test_the_scope_is_resolved_in_one_place_for_both_routes():
 
 def test_no_view_waits_on_a_refresh_after_a_press():
     for name in ("NeedsYouView.swift", "AnswerBox.swift",
-                 "AgentDetailView.swift", "PipelineView.swift"):
+                 "AgentDetailView.swift", "BoardView.swift",
+                 "BoardQueueGroup.swift", "ShipView.swift"):
         assert "refreshAfterWrite" not in _text(name), name
 
 
@@ -1187,7 +1188,7 @@ def test_a_delete_pops_its_screen_when_the_row_goes_not_when_the_press_is_writte
 def test_the_spoken_label_says_the_mark_that_is_drawn():
     """QUEUED is spoken "Queued", not "Sending"."""
     for name in ("AnswerBox.swift", "AgentDetailView.swift",
-                 "CardDetailView.swift", "PipelineView.swift"):
+                 "CardDetailView.swift", "BoardQueueGroup.swift"):
         text = _text(name)
         code = "\n".join(line for line in text.splitlines()
                          if not line.lstrip().startswith("//"))
@@ -1238,29 +1239,26 @@ def test_needs_you_queues_each_dismiss_under_its_own_subject():
         assert "client.post(" not in _text(name)
 
 
-def test_the_pipeline_screen_queues_its_presses_and_reads_the_queue_note():
-    """The two dials queue here, the queue's own presses in
-    `PhoneQueueGroup`. START PROJECT stays on the synchronous `post`:
-    its 200's `detail` is the Mac's report of what started and what was
-    left alone, which the screen draws, and a queue cannot carry a reply
-    body back (the plan's rule for Save, create and Clear done)."""
-    view = _text("PipelineView.swift")
-    assert view.count("client.enqueue(") == 2
+def test_the_queue_stage_queues_its_presses_and_reads_the_queue_note():
+    """The limit and the queue's own presses queue from `PhoneQueueGroup`, the
+    switch from the Board's menu. Start a whole project stays on the
+    synchronous `post`: its 200's `detail` is the Mac's report of what started
+    and what was left alone, which a queue cannot carry back."""
+    view = _text("BoardView.swift")
     group = _text("BoardQueueGroup.swift")
-    assert group.count("client.enqueue(") == 1
+    assert group.count("client.enqueue(") == 2
     assert "PhoneActions.boardQueueMove" in group
-    assert "PhoneActions.boardUnqueue" in group
+    assert "PhoneActions.setBoardParallelRoot" in group
+    assert "PhoneActions.boardUnqueue" in view
+    assert "PhoneActions.setBoardAutostart" in view
     assert "client.queueNote(for: key)?.text ?? client.pipelineNotices[key]" in group
-    assert view.count("client.post(") == 1
-    start = _block(view, "    private func startProjectButton(root: String)", 900)
+    start = _block(view, "    private func startProject(_ root: String)", 500)
     assert "client.post(" in start
     assert "action: PhoneActions.boardStartProject" in start
-    assert "client.notePipeline(root, result.detail)" in start
+    assert "result.detail" in start
     assert "client.writeInFlight(" not in view
-    assert "client.queueNote(for: key)" in view
     assert "client.beginSettlingPreference(key, want: want)" in view
-    # The Mac's words outrank the phone's "accepted, but…" backstop.
-    assert 'client.queueNote(for: key)?.text ?? client.pipelineNotices[key]' in view
+    assert "client.beginSettlingPreference(key, want: want)" in group
     client = _text("Client.swift")
     backstop = _block(client, "    func beginSettlingPreference(", 1400)
     assert "if self.queueNote(for: key) != nil {" in backstop

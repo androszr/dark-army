@@ -62,20 +62,23 @@ STOP_SIG = "func stop() {"
 
 
 def test_the_poll_cadence_is_unchanged():
+    """Live, 4 s at home and 8 s away, from `RetryPause`; only the pause
+    after a failed attempt is shorter."""
     text = _read(CLIENT)
-    assert text.count("8_000_000_000") == 1
-    # The pause itself, plus `start()`'s weak-self fallback.
-    assert text.count("4_000_000_000") == 2
     body = _body(text, NOTE_SIG)
-    assert "8_000_000_000" in body
-    assert re.search(r"\(via == \.relay\)\s*\n?\s*\?\s*8_000_000_000\s*:\s*"
-                     r"4_000_000_000", body), body
+    assert "RetryPause.pause(" in body
+    assert "live: status == .live, away: via == .relay" in body
+    rules = _read(CLIENT.with_name("AwayRules.swift"))
+    assert "let ordinary: TimeInterval = away ? 8 : 4" in rules
+    assert "if live { return ordinary }" in rules
+    # `start()`'s weak-self fallback is the only raw figure left here.
+    assert text.count("8_000_000_000") == 0
+    assert text.count("4_000_000_000") == 1
 
 
 def test_the_loop_sleeps_what_noteAttempt_returned():
     body = _body(_read(CLIENT), START_SIG)
-    assert body.count("Task.sleep(nanoseconds:") == 1
-    assert "Task.sleep(nanoseconds: pause)" in body
+    assert body.count("world.sleep(Double(pause) / 1_000_000_000)") == 1
     assert re.search(r"let pause = await self\?\.noteAttempt\(\)", body), body
 
 
@@ -141,8 +144,10 @@ def test_the_bar_invents_nothing():
 
 def test_the_failure_sentence_is_never_reworded():
     brand = _read(BRAND)
-    assert "let sentence: String" in brand
-    assert brand.count("let sentence: String") == 1
+    # The client's sentence is handed to the page whole, under the title.
+    view = _struct(brand, "ConnectingView")
+    assert 'var sentence: String = ""' in view
+    assert "detail: sentence.isEmpty ? ConnectingWords.keeps : sentence)" in view
     relay = _read(RELAY)
     trouble = relay[relay.index("enum Trouble {"):]
     trouble = trouble[:trouble.index("\n    init(")]
@@ -193,6 +198,11 @@ def test_the_first_connect_screen_shows_it_only_after_a_failure():
     assert "AgentChatterView(.line, wait: .connecting" in view
     assert "ReconnectBar(" in view
     assert "link.failures > 0" in view
+    # A failed attempt is named, and **Try again** stays the page's button.
+    assert "title: ConnectingWords.failed" in view
+    assert "title: ConnectingWords.tryAgain" in view
+    assert "link.failures == 0" not in view
+    assert "Theme." not in _struct(_read(BRAND), "ConnectingView")
 
 
 def test_the_status_bar_renders_the_bar_rather_than_a_bare_sentence():
@@ -237,7 +247,7 @@ def test_the_phase_is_written_in_one_place():
     # The declaration and `notePhase`'s one guarded write. Every rung goes
     # through `notePhase`, `stop()`'s reset too; nothing else assigns it.
     assert text.count("phase = ") == 2
-    assert 'if clock.phase != text { clock.phase = text }' in text
+    assert 'if clock.phase != shown { clock.phase = shown }' in text
     for path in (BRAND, APP, BACKGROUND, RELAY):
         assert "notePhase(" not in _read(path), path.name
 
@@ -260,7 +270,7 @@ def test_the_phase_is_stamped_at_every_rung():
     assert "channel?.onSent = {" in start
     sent = start[start.index("channel?.onSent = {"):]
     sent = sent[:sent.index("\n        }") + 1]
-    assert "notePhase(Phase.relayWaiting)" in sent
+    assert "notePhase(Phase.relayWaiting(rested:" in sent
     poll = _body(text, POLL_SIG)
     assert 'notePhase("")' in poll
     assert poll.index("await work.value") < poll.index('notePhase("")')
@@ -273,11 +283,11 @@ def test_the_relay_says_when_the_mailbox_took_the_request():
     relay = _read(RELAY)
     assert "var onSent: (() -> Void)?" in relay
     assert relay.count("onSent?()") == 1
-    send = _body(relay, "private func send(kind: String,")
-    assert "onSent?()" in send
-    assert send.index("guard code == 200") < send.index("onSent?()")
-    assert send.index("onSent?()") < send.index(
-        "let deadline = Date().addingTimeInterval(timeout)")
+    line = _read(RELAY.with_name("MailboxLine.swift"))
+    post = _body(line, "private func post(")
+    # Only for the check-in's own frame, and only once the mailbox took it.
+    assert "if question.turn == .checkIn { channel.tookFrame() }" in post
+    assert post.index("guard code == 200") < post.index("channel.tookFrame()")
     # The background path words nothing and therefore hooks nothing.
     assert "onSent" not in _read(BACKGROUND)
     background = _body(_read(CLIENT), "func backgroundRefresh(")
@@ -357,9 +367,9 @@ def test_no_new_theme_token():
 
 
 def test_every_link_state_draws_the_one_banner():
-    """Held, stale, reconnecting and unpaired share one component: an icon,
-    a line at `meta` (13pt, never the 11pt micro), a tinted fill and one
-    action — `Retry now` for the link, `Pair again` for a lost pairing."""
+    """The held picture's banner: an icon, a line at `meta` (13pt, never the
+    11pt micro), a tinted fill and one action, `Retry now`. The connecting
+    page draws its wait from the new look's parts instead."""
     brand = _read(BRAND)
     banner = _struct(brand, "ConnectivityBanner<Line: View>")
     assert "Image(systemName: icon)" in banner
@@ -372,12 +382,13 @@ def test_every_link_state_draws_the_one_banner():
     assert "PhoneAnalytics.shared.retryPressed()" in banner and "action()" in banner
     assert "@State" not in banner and "@ObservedObject" not in banner
     assert 'static let retryNow = "Retry now"' in brand
-    assert 'static let pairAgain = "Pair again"' in brand
-    for name in ("HeldPictureBanner", "ReconnectBar", "UnpairedBanner"):
-        body = _struct(brand, name)
-        assert "ConnectivityBanner(" in body, name
-        assert "Theme.Text.micro" not in body, name
-    assert "actionTitle: ConnectivityWords.pairAgain" in _struct(brand, "UnpairedBanner")
+    held = _struct(brand, "HeldPictureBanner")
+    assert "ConnectivityBanner(" in held
+    assert "Theme.Text.micro" not in held
+    # The wait is in the new look's inks, so it reads in light too.
+    bar = _struct(brand, "ReconnectBar")
+    assert "Look.warning" in bar
+    assert "Theme.amber" not in bar and "Theme.dim" not in bar
 
 
 def test_the_tab_root_hands_retry_and_pair_again_down():
@@ -387,8 +398,9 @@ def test_the_tab_root_hands_retry_and_pair_again_down():
     top = _read(TOP_BAR)
     assert 'label: "Check again", action: retry' in top
     assert "Task { await client.refreshNow() }" in top
-    assert "onPairAgain: onForget" in app
-    assert "UnpairedBanner(" in app
+    # The lost pairing is one sheet whose Connect again forgets the record.
+    assert "connectAgain: forget" in app
+    assert "UnpairedPresenter()" in app
     # The old bare red sentence is gone from the status bar.
     assert "Theme.danger.opacity(0.12)" not in app
 
