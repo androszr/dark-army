@@ -35,6 +35,7 @@ from . import card_source
 from . import enrollment
 from . import mission
 from . import session_io
+from . import steering
 from .daemon_board import _D
 
 logger = logging.getLogger("dark-army.analytics-review")
@@ -330,9 +331,12 @@ class AnalyticsReviewMixin:
             pid = self._roster_pid(session_id)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL
+        if not await self._input_line_ready(session_id):
+            return False, _D.TERMINAL_DRAFT_REFUSAL
         self._fast_wrote(session_id)
-        result = await session_io.send_text(
-            pid, "", _D.INPUT_LINE_CLEAR + text, still_clear=clear)
+        with steering.composing():
+            result = await session_io.send_text(
+                pid, "", _D.INPUT_LINE_CLEAR + text, still_clear=clear)
         if not (result and result.get("sent")):
             return False, (_D._typed_nothing_refusal(result)
                            or _D.NO_TYPING_WINDOW_REFUSAL)

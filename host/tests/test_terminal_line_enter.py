@@ -236,3 +236,48 @@ def test_a_multiline_line_is_retyped_unfenced(tmp_path, monkeypatch):
 
     asyncio.run(run())
     assert retyped == [("s-1", "one\ntwo", False)]
+
+
+# --- a person's draft (`docs/pty-broker-contract.md`, *A draft keeps apart*) --
+
+
+def test_a_bare_enter_still_submits_over_a_draft(tmp_path, monkeypatch):
+    d, _ = _daemon(tmp_path, monkeypatch)
+    monkeypatch.setattr(d, "_input_draft", lambda *a, **kw: True)
+    ok, _ = asyncio.run(d._terminal_line_input("h-1", ""))
+    assert ok
+    assert [e[1] for e in d._pty.events if e[0] == "write"] == ["\r"]
+
+
+def _retype(tmp_path, monkeypatch, drafts):
+    """A retype whose box holds a draft for the first `drafts` looks."""
+    d, slept = _daemon(tmp_path, monkeypatch)
+    looks, typed = [], []
+
+    def draft(*a, **kw):
+        looks.append(1)
+        return len(looks) <= drafts
+
+    async def terminal_input(sid, line, **kw):
+        typed.append(line)
+        return True, ""
+
+    lost = []
+    monkeypatch.setattr(d, "_input_draft", draft)
+    monkeypatch.setattr(d, "terminal_input", terminal_input)
+    monkeypatch.setattr(d, "_lead_line_lost", lost.append)
+    asyncio.run(d._retype_after_reload("s-1", "the line", False))
+    return slept, typed, lost
+
+
+def test_the_retype_waits_for_the_draft_and_types_once(tmp_path, monkeypatch):
+    slept, typed, lost = _retype(tmp_path, monkeypatch, 3)
+    assert typed == ["the line"] and lost == []
+    assert slept.count(dm.TYPED_LINE_RETYPE_AGAIN_SECONDS) == 3
+
+
+def test_the_retype_gives_up_at_its_limit(tmp_path, monkeypatch):
+    slept, typed, lost = _retype(tmp_path, monkeypatch, 10_000)
+    assert typed == [] and lost == ["s-1"]
+    assert sum(s for s in slept if s == dm.TYPED_LINE_RETYPE_AGAIN_SECONDS) \
+        == dm.TYPED_LINE_RETYPE_HOLD_SECONDS

@@ -46,6 +46,8 @@ def _held(d, *entries, why="turn", since=T0):
     (dict(clearing=True, gone=True, prompt=True), "clearing"),
     (dict(gone=True, prompt=True), "gone"),
     (dict(prompt=True, question=True), "prompt"),
+    (dict(question=True, draft=True), "question"),
+    (dict(draft=True, limit=True), "draft"),
     (dict(question=True, limit=True), "question"),
     (dict(limit=True, answer=True), "limit"),
     (dict(answer=True, loop=True), "answer"),
@@ -57,8 +59,8 @@ def test_the_first_reason_that_fits_is_named(flags, why):
 
 
 def test_every_reason_has_words():
-    for why in ("clearing", "gone", "prompt", "question", "limit", "answer",
-                "loop", "turn"):
+    for why in ("clearing", "gone", "prompt", "question", "draft", "limit",
+                "answer", "loop", "turn"):
         long, short = chief.HELD_WHY_WORDS[why]
         assert long and short
         line = chief.held_line("mission", "Charlie", why, 23, 23, 2, "do x")

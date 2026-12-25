@@ -17,7 +17,8 @@ program **once** and keeps it:
   run compiles again; a cache hit can never hide a red build.
 - **Workers build once.** A per-key ``fcntl.flock`` serialises the xdist
   worker processes; the second one in finds the binary the first one left.
-- **Outside the tree, per user**: ``$TMPDIR/dark-army-tests-swift``
+- **Outside the tree, per user**: ``dark-army-tests-swift`` in the shared
+  temporary folder, never a run's own, which is removed when the run ends
   (``conftest.py``'s ``dark-army-tests-pycache`` precedent), or
   ``$DARK_ARMY_SWIFT_TEST_CACHE``. Folders not used for 14 days are pruned.
 
@@ -33,6 +34,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import hashlib
+import importlib.util
 import os
 import pathlib
 import shutil
@@ -54,12 +56,22 @@ _identity: dict[str, str | None] = {}
 _pruned: set[str] = set()
 
 
+def _shared_tmp() -> str:
+    """The temporary folder every run shares (`tools/run_tmp.py`): under a
+    run's own folder the cache would start cold each time."""
+    spec = importlib.util.spec_from_file_location(
+        "dark_army_run_tmp", str(ROOT / "tools" / "run_tmp.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.shared()
+
+
 def cache_dir() -> pathlib.Path:
     """The cache's root: ``$DARK_ARMY_SWIFT_TEST_CACHE``, else
-    ``$TMPDIR/dark-army-tests-swift``. Created private (0700)."""
+    ``<shared temporary folder>/dark-army-tests-swift``. Created private (0700)."""
     override = os.environ.get("DARK_ARMY_SWIFT_TEST_CACHE")
     root = (pathlib.Path(override) if override
-            else pathlib.Path(tempfile.gettempdir()) / "dark-army-tests-swift")
+            else pathlib.Path(_shared_tmp()) / "dark-army-tests-swift")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     return root
 
