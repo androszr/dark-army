@@ -985,13 +985,12 @@ class PtyHost:
         else:
             outcome = "shared"
             reason = group if group in GROUP_REASONS else "launchctl_failed"
-            if reason != "old_keeper":
-                # Said here: the keeper's own output goes nowhere. An older
-                # keeper is said once, at the hello.
-                logger.warning(
-                    "a terminal could not get an app group of its own (%s); "
-                    "a Force Quit of an app it opens can end more than "
-                    "itself", reason)
+            # Said here: the keeper's own output goes nowhere. An older
+            # keeper is said once, at the hello.
+            logger.warning(
+                "a terminal could not get an app group of its own (%s); "
+                "a Force Quit of an app it opens can end more than "
+                "itself", reason)
         cb = self.on_started
         if cb is None:
             return

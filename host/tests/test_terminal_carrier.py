@@ -99,6 +99,12 @@ def folder(monkeypatch):
     # The job's interpreter has to find this package, as `_spawn_broker`
     # arranges for a real keeper.
     monkeypatch.setenv("PYTHONPATH", HOST_DIR)
+    # A busy runner is not what these tests measure: the shipped budgets are
+    # pinned by `test_the_budgets_fit_inside_one_request` alone.
+    monkeypatch.setattr(terminal_carrier, "START_BUDGET_SECONDS", 30.0)
+    monkeypatch.setattr(terminal_carrier, "REPLY_BUDGET_SECONDS", 15.0)
+    monkeypatch.setattr(terminal_carrier, "_BOOTOUT_SECONDS", 20.0)
+    monkeypatch.setattr(ptyhost, "BROKER_RPC_TIMEOUT", 75.0)
     yield path
     deadline = time.time() + 10.0
     while time.time() < deadline and (_labels() or _carrier_files(path)):
@@ -118,7 +124,11 @@ _KEEPER = (
     "import sys\n"
     "from dark_army_daemon import terminal_carrier as t\n"
     "t.LABEL_PREFIX = sys.argv[1]\n"
-    "from dark_army_daemon import pty_broker\n"
+    "t.START_BUDGET_SECONDS = 30.0\n"
+    "t.REPLY_BUDGET_SECONDS = 15.0\n"
+    "from dark_army_daemon import pty_broker, ptyhost\n"
+    # It clamps a close's grace to this.
+    "ptyhost.CLOSE_GRACE_SECONDS = 30.0\n"
     "sys.exit(pty_broker.main(sys.argv[2:]))\n")
 
 
@@ -153,7 +163,8 @@ class _Keeper:
                 self.proc.kill()
                 self.proc.wait(10)
         for pid in self.pids:  # only processes these tests started
-            if _alive(pid):
+            # Never 0: `os.kill(0, …)` signals this test run's own group.
+            if pid > 0 and _alive(pid):
                 try:
                     os.kill(pid, signal.SIGKILL)
                 except OSError:
@@ -181,6 +192,8 @@ async def _open(host, keeper, tmp_path, argv, name="t"):
     keeper.pids.append(pid)
     term = host.get(host.owns(pid) or "")
     assert term is not None
+    # 0 is a terminal that fell back to the old way; no test may signal it.
+    assert term.carrier_pid > 0, "the terminal got no carrier"
     keeper.pids.append(term.carrier_pid)
     return term
 
@@ -337,8 +350,9 @@ async def test_close_ends_on_the_hangup_within_the_grace(keeper, tmp_path):
     term = await _open(host, keeper, tmp_path, ["/bin/cat"])
     pid, carrier = term.pid, term.carrier_pid
     began = time.monotonic()
-    assert await host.close(term.handle)
-    assert time.monotonic() - began < ptyhost.CLOSE_GRACE_SECONDS
+    # A grace no busy runner reaches: only the hangup can end it this soon.
+    assert await host.close(term.handle, grace=30.0)
+    assert time.monotonic() - began < 20.0
     assert await _wait_for(lambda: not _alive(pid) and not _alive(carrier))
     await _finish(host)
 
@@ -453,23 +467,30 @@ _IMPOSTOR = _NOTE + (
     "        stderr=subprocess.DEVNULL)\n")
 
 
+def test_the_budgets_fit_inside_one_request():
+    """The daemon stops waiting for a start at `BROKER_RPC_TIMEOUT`; a start
+    still running then would open a terminal nobody was told about."""
+    assert (terminal_carrier.START_BUDGET_SECONDS
+            + terminal_carrier.REPLY_BUDGET_SECONDS
+            + terminal_carrier._BOOTOUT_SECONDS) < ptyhost.BROKER_RPC_TIMEOUT
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("body, reason", [
+@pytest.mark.parametrize("body, reason, budget", [
     (_NOTE + "sys.exit(5 if sys.argv[1] == 'bootstrap' else 0)\n",
-     "launchctl_failed"),
-    (_NOTE, "timed_out"),
-    (_IMPOSTOR, "bad_peer"),
+     "launchctl_failed", 30.0),
+    # These two wait the whole budget out.
+    (_NOTE, "timed_out", 5.0),
+    (_IMPOSTOR, "bad_peer", 8.0),
 ])
 async def test_a_refused_start_opens_the_old_way_exactly_once(
-        folder, tmp_path, monkeypatch, caplog, body, reason):
+        folder, tmp_path, monkeypatch, caplog, body, reason, budget):
     monkeypatch.setattr(terminal_carrier, "LAUNCHCTL", _stub(folder, body))
-    monkeypatch.setattr(terminal_carrier, "START_BUDGET_SECONDS", 1.5)
+    monkeypatch.setattr(terminal_carrier, "START_BUDGET_SECONDS", budget)
     host = PtyHost(own_groups=True, carrier_dir=folder)
-    began = time.monotonic()
     with caplog.at_level(logging.WARNING, logger="dark-army.ptyhost"):
         ok, detail, pid = await host.start(str(tmp_path), ["/bin/cat"], "cat")
     assert ok, detail
-    assert time.monotonic() - began < ptyhost.BROKER_RPC_TIMEOUT
     term = host.get(host.owns(pid))
     assert term.carrier_pid == 0 and term.group_reason == reason
     assert len(host.terminals()) == 1
