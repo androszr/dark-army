@@ -193,6 +193,11 @@ extension FleetSummary {
     /// The number a tile leads with.
     var leadingNumber: Int { heroIsNeedsYou ? needsYou : working }
 
+    /// The large tile's heading: nobody is counted as nobody, never "0".
+    var largeHead: String {
+        !heroIsNeedsYou && working <= 0 ? "Nobody is working" : heroLine
+    }
+
     /// The same numbers once they are old: said in the past.
     var oldLine: String {
         if needsYou > 0 { return "\(needsYou) needed you" }
@@ -387,7 +392,7 @@ struct LargeFleetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(stale ? summary.oldLine : summary.heroLine)
+                Text(stale ? summary.oldLine : summary.largeHead)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(WidgetTheme.text)
                     .privacySensitive()

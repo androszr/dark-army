@@ -194,6 +194,13 @@ final class WidgetTileTests: XCTestCase {
         XCTAssertEqual(busy.countsLine, "3 working \u{00B7} 418 to-do")
     }
 
+    func testTheLargeTileNamesAnEmptyFleetInWords() throws {
+        let empty = try summary(#"{"needsYou":0,"working":0,"todo":4}"#)
+        XCTAssertEqual(empty.largeHead, "Nobody is working")
+        XCTAssertEqual(try summary(#"{"needsYou":0,"working":3}"#).largeHead, "3 working")
+        XCTAssertEqual(try summary(#"{"needsYou":2,"working":0}"#).largeHead, "2 need you")
+    }
+
     func testTheTopItemCarriesTheWaiterAndAnOlderNoteHasNone() throws {
         let note = try summary("""
         {"needsYou":1,"top":{"kind":"permission","session_id":"s1","request_id":"r1",\

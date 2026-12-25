@@ -495,6 +495,11 @@ def test_the_client_opens_the_socket_on_screen_and_away_only():
     assert lock.index("line?.wanted = true") < lock.index("quietPost(")
     assert lock.index("quietPost(") < lock.index("line?.wanted = false")
     assert "line.ready(within: Self.lockScreenLineGrace)" in lock
+    # The whole press, the line's grace included, ends inside iOS's window:
+    # the "did not arrive" notice is posted only after it returns.
+    assert lock.index("answered(within: Self.lockScreenBudget)") < lock.index("line.ready(")
+    assert "deadline: deadline)" in lock
+    assert "static let lockScreenBudget: TimeInterval = 22" in client
     assert "static let lockScreenLineGrace: TimeInterval = 3" in client
     assert "channel?.socket?.wanted = via == .relay && departedAt == nil" in client
     suspend = client.split("func suspend()")[1].split("\n    func ")[0]

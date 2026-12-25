@@ -3089,7 +3089,10 @@ What the phone says before the app opens and while it is closed.
 - **An answer that did not arrive** (`AnswerNotice`): a banner button, widget
   or Lock Screen press that did not land, a locked phone's included, posts one
   local notice per session, "Your answer did not arrive" / "Tap to see what is
-  waiting." No ask words, no resend; a later landed press removes it. It is
+  waiting." No ask words, no resend; a later landed press removes it. The
+  whole send has 22 s (`PhoneClient.lockScreenBudget`), so the notice is
+  posted inside iOS's background window; a send given up there is cancelled,
+  and one already in the Mac's mailbox may still be taken. It is
   not banked in the list of notifications. A tap opens the exact question
   where the receipt is known, else the waiting agent.
 - **The away reminder** says "Away access ends today" or "tomorrow" from the

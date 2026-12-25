@@ -2111,8 +2111,8 @@ final class PhoneClient: ObservableObject {
         var body = fields
         body["action"] = action
         // With no deadline every timeout is exactly what it always was; the
-        // voice ask alone passes one, and each leg is then the lesser of its
-        // own timeout and what is left.
+        // voice ask and an outside-the-app press pass one, and each leg is
+        // then the lesser of its own timeout and what is left.
         func cap(_ seconds: TimeInterval) -> TimeInterval {
             guard let deadline else { return seconds }
             return min(seconds, max(0.5, deadline.timeIntervalSinceNow))
@@ -2171,6 +2171,10 @@ final class PhoneClient: ObservableObject {
     /// sleep and arms its held polls, so even the fallthrough is prompt.
     /// It is wanted for this one write only and closed before returning,
     /// so no background line is ever left for iOS to suspend.
+    ///
+    /// **The whole press has `lockScreenBudget`.** iOS gives a button about
+    /// 30 s, and the notice saying an answer did not arrive is posted only
+    /// after this returns.
     func lockScreenWrite(record: PairingRecord, action: String,
                          fields: [String: String]) async -> Bool {
         stop()
@@ -2187,11 +2191,14 @@ final class PhoneClient: ObservableObject {
         seedRouteFromLastPoll()
         let line = channel?.socket
         line?.wanted = true
-        if knowsItIsAway, let line {
-            _ = await line.ready(within: Self.lockScreenLineGrace)
+        let deadline = Date().addingTimeInterval(Self.lockScreenBudget)
+        let ok = await Self.answered(within: Self.lockScreenBudget) { [self] in
+            if knowsItIsAway, let line {
+                _ = await line.ready(within: Self.lockScreenLineGrace)
+            }
+            return await quietPost(record: record, channel: channel, home: home,
+                                   action: action, fields: fields, deadline: deadline)
         }
-        let ok = await quietPost(record: record, channel: channel, home: home,
-                                 action: action, fields: fields)
         line?.wanted = false
         flushCounters()
         flushHomeCounters()
@@ -2203,6 +2210,44 @@ final class PhoneClient: ObservableObject {
     /// more than `RelaySocket.readyGrace`, and the mailbox it would fall to
     /// can cost `relay_client.IDLE_GAP_MAX`.
     static let lockScreenLineGrace: TimeInterval = 3
+
+    /// Every leg of an outside-the-app press together, the line's grace
+    /// included: well inside iOS's background window.
+    static let lockScreenBudget: TimeInterval = 22
+
+    /// `walk`'s answer, or false once `budget` has passed. A leg's own
+    /// timeout cannot promise that (the line's deadline, the mailbox's clock
+    /// that starts after its POST, a home address that trickles), so the
+    /// wait itself ends here and the walk is cancelled, never awaited:
+    /// nothing it had not sent yet is sent.
+    static func answered(within budget: TimeInterval,
+                         _ walk: @escaping @MainActor () async -> Bool) async -> Bool {
+        let race = PressRace()
+        return await withCheckedContinuation { continuation in
+            race.waiter = continuation
+            let work = Task { @MainActor in race.finish(await walk()) }
+            race.clock = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(budget * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                race.finish(false)
+                work.cancel()
+            }
+        }
+    }
+
+    /// The first of the walk and the clock to speak.
+    @MainActor
+    private final class PressRace {
+        var waiter: CheckedContinuation<Bool, Never>?
+        var clock: Task<Void, Never>?
+
+        func finish(_ landed: Bool) {
+            guard let waiter else { return }
+            self.waiter = nil
+            clock?.cancel()
+            waiter.resume(returning: landed)
+        }
+    }
 
     /// "Ask Dark Army" (`VoiceIntents.swift`): one check-in, then
     /// `VoiceAskFlow.run` over this client's own quiet walk — `lockScreenWrite`'s

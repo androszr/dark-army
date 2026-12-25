@@ -86,6 +86,22 @@ final class AnswerNoticeTests: XCTestCase {
         XCTAssertEqual(told, [false])
     }
 
+    /// iOS gives a button about 30 s, and the notice is posted after the
+    /// send returns: a walk that never answers is given up inside that.
+    @MainActor
+    func testASendThatNeverAnswersIsGivenUpInsideTheWindow() async {
+        XCTAssertLessThanOrEqual(PhoneClient.lockScreenBudget, 25)
+        var held: CheckedContinuation<Bool, Never>?
+        // A leg that ignores cancellation: the wait must still end.
+        let landed = await PhoneClient.answered(within: 0.2) {
+            await withCheckedContinuation { held = $0 }
+        }
+        XCTAssertFalse(landed)
+        held?.resume(returning: true)
+        let quick = await PhoneClient.answered(within: 5) { true }
+        XCTAssertTrue(quick)
+    }
+
     func testTheAwayReminderNamesTheDayAndOpensTheConnection() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
