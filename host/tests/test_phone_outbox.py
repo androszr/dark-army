@@ -50,13 +50,10 @@ def _swift_function(text: str, signature: str) -> str:
 #: The Save half of the old joined sentence — it is the fact that still
 #: applies when the Mac's card-writing helper is switched off and there is no
 #: Prepare button on the screen at all.
-EXPLAINER = (
-    "This card will be saved on your phone and sent "
-    "to the board when the Mac is back in reach."
-)
+EXPLAINER = "Saved here, sent when your Mac is back"
 
 #: The Prepare half, which travelled up under the button it is about.
-PREPARE_NEEDS_MAC = "Prepare needs the Mac, which is out of reach right now."
+PREPARE_NEEDS_MAC = "Planning needs your Mac. Save keeps your idea."
 
 #: The joined form the two were split out of. It must be gone.
 OLD_JOINED = "Prepare needs the Mac. This card"
@@ -148,11 +145,11 @@ def test_the_big_file_work_stays_off_the_main_actor():
 # --- the composer -------------------------------------------------------------
 
 
-def test_the_explainer_is_spelled_once_and_only_in_the_composer():
+def test_the_explainer_is_spelled_once_and_only_in_the_rule():
     for line in (EXPLAINER, PREPARE_NEEDS_MAC):
         named = [p.name for p in _swift_files() if line in p.read_text()]
-        assert named == [COMPOSER.name], (line, named)
-        assert _read(COMPOSER).count(line) == 1, line
+        assert named == ["IdeaRules.swift"], (line, named)
+        assert _read(PHONE / "IdeaRules.swift").count(line) == 1, line
 
 
 def test_the_joined_offline_sentence_is_gone():
@@ -249,7 +246,8 @@ def test_the_queue_is_shown_on_prep_and_on_the_no_board_screen():
     """An unsent idea is named on Prep and on the page without a board, and
     the row opens the page that lists them."""
     text = _read(BOARD_VIEW)
-    assert "if stage == .prep { unsentRow }" in text
+    prep = text[text.index("if stage == .prep {"):]
+    assert "unsentRow" in prep[:prep.index("}")]
     missing = text.split("private var unavailable: some View", 1)[1]
     assert "unsentRow" in missing.split("// MARK: - Pushed pages", 1)[0]
     assert "page = .unsent" in text

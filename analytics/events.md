@@ -27,6 +27,7 @@ anonymous `distinct_id`.
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `daemon_started` | the daemon's `run()` comes up | `security_scan` (`clean` / `not_installed` / `wrong_version` / `timed_out` / `failed` / `incomplete` / `unknown` / `source`) | How often is Dark Army (re)started; which versions are live; how often does it run from a build that was not scanned, and why? | live |
+| `terminal_host_stopped` | the process holding the hosted terminals stopped, once per recorded stop (diary) | `reason` (`idle` / `stranded` / `shutdown` / `kill_switch` / `crashed` / `force_quit` / `signal` / `exited` / `mac_restart` / `unknown`), `count` (terminals), `via` (`live` / `startup`) | How often does the terminal keeper stop with agents still in it, and why? | mapped |
 | `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
 | `panel_opened` | the panel process finishes launching | `ui_look` (`glass` \| `classic`) | How often is the panel opened? | live |
 | `preferences_guard_tripped` | a settings save is refused, or the file is found shrunk against its last-good copy | `guard` (refused_unreadable / refused_damaged / refused_not_an_object / shrank), `keys_dropped` | Are settings files being damaged or wiped in the field? | live |
@@ -38,6 +39,7 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `session_started` | a Claude, Codex or Grok session first appears | `provider`, `session_kind` | Which assistants are used, and how much? | mapped |
 | `session_model_checked` | a Dark Army-launched session's observed model is first known (once per session) | `role` (slot enum), `planned_family`, `observed_family` (`opus`/`sonnet`/`haiku`/`other`/`none`), `state` (`match`/`fallback`/`differs`), `picked` (`card`/`project`/`table`) | Does each role really run on its planned model, how often does an account fall back, and how often does a hand-picked model override the table? | live |
+| `terminal_group_set` | a hosted terminal opens through the terminal keeper (daemon) | `outcome` (`own` / `shared`), `reason` (`none` / `old_keeper` / `launchctl_failed` / `timed_out` / `bad_peer`) | Does every agent terminal really get its own macOS app group, and when does macOS refuse? | live |
 | `terminal_window_opened` | Dark Army opens a Terminal window for a sign-in (`open_account_login`) or a new terminal under the Terminal app launcher (`open_adhoc_terminal`) | `kind` (`sign_in` / `adhoc`), `receipt` (bool: the launch helper wrote its pid within `LAUNCH_RECEIPT_SECONDS`) | Does the agent in a Terminal window Dark Army opened actually start, or does the window die before it answers? | live |
 | `session_ended` | a logged session finishes | `provider`, `end_reason`, `duration_seconds` | How long do sessions run, and how do they end? | mapped |
 | `session_errored` | a session reports an error | `provider` | Which assistant fails most? | mapped |
@@ -87,7 +89,7 @@ anonymous `distinct_id`.
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
-| `deploy_closed_itself` | Dark Army closes a finished deploy's terminal unasked (daemon) | `outcome` (`clean` / `check_failed`) | How often does a deploy's terminal close by itself, and how often after a red check? | live |
+| `deploy_closed_itself` | Dark Army closes a finished deploy's terminal unasked (daemon) | `outcome` (`clean` / `check_failed` / `check_waiting`) | How often does a deploy's terminal close by itself, how often after a red check, and how often while GitHub still has no machine for its checks? | live |
 | `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
 | `card_size_checked` | once per start of Dark Army, after the first board pass | `total`, `over`, `excepted`, `unreadable` | How many planned cards that wait are too big? | live |
@@ -173,11 +175,11 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status`, `refusal_code` (the kind of a 409, `refusals.CODES`, else `none`) | Which phone verbs are used, at home or away, and do they work? | mapped |
 | `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
-| `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? (`screen` includes `new_look`, Profile's sample page of the redesign's parts, `search`, the Search tab, and the Board's `ship`, `epic` and `board_select` pages; `project`, a project's own page, and `library_reports` / `library_notes`, the Library's other two parts, the Library on Plans staying `menu_plans`) | live |
+| `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? (`screen` includes `menu_your_mac`, the Your Mac page, `new_look`, Profile's sample page of the redesign's parts, `search`, the Search tab, and the Board's `ship`, `epic` and `board_select` pages; `project`, a project's own page, and `library_reports` / `library_notes`, the Library's other two parts, the Library on Plans staying `menu_plans`) | live |
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
 | `phone_goal_thread_viewed` | a goal card's GOAL THREAD block first appears on the phone's card screen | `posts`, `more` | Do people follow a goal's conversation from the phone, and how long are the conversations they open there? | live |
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
-| `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
+| `phone_composer_closed` | the new-card composer closes | `outcome` (`saved`, `planned`, `kept_draft`, `discarded`, `left`), `step` (`idea`, `written`, `details`), `prepared`, `duration_seconds` | Now that a bare idea can be saved, does the person file ideas from the phone? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
 | `phone_undo_pressed` | Undo stops a press still held on the phone | `action` (`allow` \| `deny` \| `answer` \| `dismiss`, or a card's verb including `pause` and `promote`, the Board's `merge_all`, `merge_batch`, `start_batch`, `plan_batch`, `start_epic`, or `follow_up`, `plan_ideas`, `hide_project`, `other` for an unknown one) | Do people answer from the first page, and how often do they take an answer back? | live |
 | `phone_retry_pressed` | Retry or Retry now on the phone | `screen`, `refusal` (only a Retry under a refusal) | Where do people hit a failure and retry? | live |
@@ -287,6 +289,14 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `crew_grades_recorded` | a night's `grades.json` is ingested into the grades ledger | `runs`, `pass_efficiency`, `pass_tests`, `pass_verbosity`, `pass_procedure`, `groups`, `dropped`, `card_filed` (bool) | Does the efficiency pass rate rise over the weeks? | live |
 | `crew_card_settled` | a filed Crew card first reads merged or deleted | `state` (`merged` / `gone`), `days` | Are Crew cards merged rather than deleted? | live |
 
+### Fast track
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `fast_track_started` | a Lead Agents tab's fast track is accepted (`daemon_fast_track.py`) | `asked_by` (`person` / `hand_off`), `files` | Is the fast track used, and who asks for it? | live |
+| `fast_track_ended` | a fast track lands, goes back to Prep or is stopped | `outcome` (`landed` / `returned` / `stopped`), `reason` (`area` / `size` / `words` / `tests_weakened` / `file_kind` / `daily_cap` / `time` / `tests` / `reader` / `conflict` / `unsaved` / `waited` / `person` / `none`), `minutes`, `check_seconds`, `wait_seconds`, `product_lines`, `attempts` | Does a small change reach main in about 15 minutes, and why does one not? | live |
+| `fast_track_taken_back` | a take back lands or is refused | `outcome` (`landed` / `refused`), `hours_since` | How often is a fast change undone, and how soon? | live |
+
 ### Planned (from backlog plans)
 
 | Event | When it fires | Properties | Question it answers | Status |
@@ -347,9 +357,9 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `lead_question_settled` | a Lead's closing question goes to the Chief Agent instead of the person's queue (daemon) | `why` (`marked` / `permission` / `merge`) | Do renewal questions still happen? | live |
 | `chief_merge_ask_refused` | the Chief Agent's filing about a merge is turned away (daemon) | `how` (`question` / `ready`) | Does a merge question still reach for the person's queue (a session on an old brief)? | live |
 | `lead_coordination_routed` | a card a Lead Agents tab coordinates on the Chief Agent's hand-off reaches a milestone, and Dark Army hands it to that tab instead of the Chief Agent (daemon) | `kind` (`decision` / `planned` / `finished` / `stopped` / `merged` / `merge_stopped` / `cancelled` / `taken_back`) | How often does Lead Agents answer its cards' questions and carry them on, rather than the person? | live |
-| `lead_route_opened` | a card agent's question marked routine is sent to its Lead before anyone calls the person (daemon) | `kind` (`question` / `decision`), `pick` (`coordinator` / `known` / `free` / `line` / `none`) | Do Leads and the Chief Agent settle card questions, or do they still end up with the person? | live |
+| `lead_route_opened` | a card agent's question marked routine is sent to its Lead before anyone calls the person (daemon) | `kind` (`question` / `decision`), `pick` (`coordinator` / `known` / `free` / `line` / `none`), `run` (`build` / `plan`) | Do Leads and the Chief Agent settle card questions, or do they still end up with the person? | live |
 | `lead_route_climbed` | a routed question moves up a step (daemon) | `to` (`chief` / `person`), `why` (`asked` / `no_action` / `timeout` / `no_lead` / `undelivered` / `unmoved` / `rounds` / `chief_gone` / `backstop` / `restart` / `person_only`), `kind` (`question` / `decision`) | Which way up is taken, and do the clocks or the delivery need work? | live |
-| `lead_route_closed` | a routed question ends (daemon) | `stage` (`lead` / `chief` / `person`), `outcome` (`answered` / `moved` / `dismissed` / `ended`), `kind` (`question` / `decision`), `minutes` (number) | Where do card questions get settled, and how long do they take? | live |
+| `lead_route_closed` | a routed question ends (daemon) | `stage` (`lead` / `chief` / `person`), `outcome` (`answered` / `moved` / `dismissed` / `ended`), `kind` (`question` / `decision`), `run` (`build` / `plan`), `minutes` (number) | Where do card questions get settled, and how long do they take? | live |
 | `lead_words_dropped` | a Lead's words are refused at their turn to be typed, because something changed after the press (daemon) | `act` (`pick` / `answer` / `message`), `why` (`question_open` / `stopped` / `changed` / `unmarked` / `permission` / `unreadable`) | Do Leads' words often arrive too late to be safe? | live |
 | `chief_handoff_replaced` | a Chief Agent hand-off that replaces earlier ones is typed to its Lead or handed back (daemon) | `withdrawn` (number), `how` (`idle` / `mid_turn` / `returned`), `seconds` (whole seconds from the call) | Does a changed decision reach a working Lead at once? | live |
 | `lead_wait_nudged` | Dark Army types the end-your-turn line to a Lead waiting inside its turn (daemon) | `held` (number), `minutes` (how long the call had run), `nth` (1–3) | Do Leads stop waiting inside their turns? | live |

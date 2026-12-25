@@ -262,6 +262,9 @@ def deny_covers(rule, subject) -> bool:
             prefix = spec[:-2].strip()
             return bool(prefix) and (
                 subject == prefix or subject.startswith(prefix + " "))
+        # A trailing ` *` also bars the command with nothing after it.
+        if spec.endswith(" *") and subject == spec[:-2]:
+            return True
         return fnmatch.fnmatchcase(subject, spec)
     if tool in ("Read", "Edit", "Write"):
         if " " in subject or not spec:

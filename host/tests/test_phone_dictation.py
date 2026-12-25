@@ -19,6 +19,8 @@ import pytest
 from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
+from tests.composer_source import composer_text
+
 PHONE = ROOT / "ios" / "BobPhone"
 DICTATION = PHONE / "Dictation.swift"
 INFO_PLIST = PHONE / "Info.plist"
@@ -97,13 +99,14 @@ def test_both_writing_surfaces_offer_the_button():
     # The agent screen's reply moved wholesale into `AnswerBox`, which both
     # it and the "Needs you" tab draw — one decision site, one microphone.
     for name in ("ComposerView.swift", "AnswerBox.swift"):
-        source = _read(PHONE / name)
+        source = (composer_text() if name == "ComposerView.swift"
+                  else _read(PHONE / name))
         assert "MicButton" in source, f"{name} offers no microphone"
         assert "DictationEngine.shared" in source or "dictation.stop()" in source
 
 
 def test_every_composer_prose_field_is_dictatable():
-    source = _read(PHONE / "ComposerView.swift")
+    source = composer_text()
     for field in ("composer.title", "composer.summary", "composer.notes"):
         assert f'"{field}"' in source, f"{field} has no microphone"
 

@@ -374,3 +374,16 @@ def test_a_start_refused_for_an_occupied_folder_has_its_own_reason():
     from dark_army_daemon import dispatch
     assert analytics.refusal_reason(
         dispatch.FOLDER_OCCUPIED_REFUSAL) == "folder_occupied"
+
+
+@pytest.mark.parametrize("reason,sent", [
+    ("force_quit", "force_quit"), ("idle", "idle"),
+    ("At 00:24 Google Chrome was force-quit", "unknown"), (None, "unknown"),
+])
+def test_a_terminal_keeper_stop_sends_its_cause_and_nothing_private(reason, sent):
+    event, props = analytics.event_from_diary("terminal_host_stopped", {
+        "detail": {"reason": reason, "count": 10, "via": "live", "signal": 9,
+                   "exit_code": None, "app_name": "Google Chrome",
+                   "when": "00:24"}})
+    assert event == "terminal_host_stopped"
+    assert props == {"reason": sent, "count": 10, "via": "live"}

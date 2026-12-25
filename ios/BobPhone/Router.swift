@@ -63,6 +63,7 @@ final class PhoneRouter: ObservableObject {
         destination = DestinationState()
         try? FileManager.default.removeItem(at: savedURL)
         restored = true
+        forgetSheets()
     }
     private func persist() {
         guard restored, let data = try? JSONEncoder().encode(destination) else { return }
@@ -78,13 +79,16 @@ final class PhoneRouter: ObservableObject {
     @Published private(set) var pendingTab: PhoneTab?
     /// Bumped on every `go`, so two taps on the same destination still
     /// re-apply — equality on `pendingTab` alone would swallow the second.
-    @Published private(set) var signal = 0
+    @Published private(set) var signal = 0 {
+        didSet { arrivalIsCompose = false }
+    }
 
     func go(_ tab: PhoneTab) {
         restore()
         pendingTab = tab
         // A later destination retires a section an earlier link named.
         pendingSection = nil
+        pendingWord = nil
         boardStage = nil
         discardSavedDestination = !restored
         destination.pending = nil
@@ -220,12 +224,61 @@ final class PhoneRouter: ObservableObject {
     @Published private(set) var composeSignal = 0
     private var pendingCompose = false
 
+    static let sharedSheet = "shared"
+    static let ideaSheet = "idea"
+    static let usageSheet = "usage"
+    static let unsentSheet = "unsent"
+
+    /// The sheets on screen, each with its own closer: in from its content
+    /// appearing until its `onDismiss`, so one still sliding away counts.
+    private var sheetsUp: [String: () -> Void] = [:]
+    private var waiting: [(keeping: String?, open: () -> Void)] = []
+
+    func sheetUp(_ name: String, close: @escaping () -> Void) {
+        sheetsUp[name] = close
+    }
+
+    /// A sheet's own `onDismiss`.
+    func sheetGone(_ name: String) {
+        sheetsUp[name] = nil
+        let ready = waiting.filter { !covered($0.keeping) }
+        waiting.removeAll { !covered($0.keeping) }
+        ready.forEach { $0.open() }
+    }
+
+    private func covered(_ keeping: String?) -> Bool {
+        sheetsUp.keys.contains { $0 != keeping }
+    }
+
+    func closeSheet(_ name: String) { sheetsUp[name]?() }
+
+    /// The names on screen now.
+    var heldSheets: Set<String> { Set(sheetsUp.keys) }
+
+    /// Run `open` now, or close every sheet but `keeping` and run it once
+    /// they have gone: SwiftUI drops a sheet asked for over another.
+    func whenSheetGone(keeping: String? = nil, _ open: @escaping () -> Void) {
+        guard covered(keeping) else { open(); return }
+        waiting.append((keeping, open))
+        for (name, close) in sheetsUp where name != keeping { close() }
+    }
+
+    /// The lock takes every screen down and no `onDismiss` follows.
+    func forgetSheets() {
+        sheetsUp = [:]
+        waiting = []
+    }
+
+    /// Whether the newest `signal` is the compose link's own.
+    private(set) var arrivalIsCompose = false
+
     /// The new-card composer, from a control: the Board tab comes forward
     /// and its root opens the composer once it is in front.
     func openComposer() {
         pendingCompose = true
         composeSignal += 1
         go(Self.composeTab)
+        arrivalIsCompose = true
     }
 
     /// Whether `tab`'s root should open its composer now; consumed on read.
@@ -255,6 +308,40 @@ final class PhoneRouter: ObservableObject {
     func takeUsage(for tab: PhoneTab) -> Bool {
         guard pendingUsage, tab == usageTab else { return false }
         pendingUsage = false
+        return true
+    }
+
+    /// Bumped when the Dashboard's root should open its connection panel.
+    @Published private(set) var connectionSignal = 0
+    private var pendingConnection = false
+
+    /// The away reminder's tap: `PhoneLanding`'s `connection` word, applied by
+    /// `ContentView` behind the face check like every other landing.
+    func openConnection() {
+        go(.dashboard)
+        pendingWord = "connection"
+    }
+
+    /// The `PhoneLanding` word that stands for more than its tab. Memory only,
+    /// consumed with the tab.
+    private var pendingWord: String?
+
+    func takeWord() -> String? {
+        defer { pendingWord = nil }
+        return pendingWord
+    }
+
+    /// Asked by `ContentView` once the Dashboard is in front.
+    func showConnection() {
+        pendingConnection = true
+        connectionSignal += 1
+    }
+
+    /// Whether `tab`'s root should open its connection panel now; consumed on
+    /// read, and only by the Dashboard's.
+    func takeConnection(for tab: PhoneTab) -> Bool {
+        guard pendingConnection, tab == .dashboard else { return false }
+        pendingConnection = false
         return true
     }
 

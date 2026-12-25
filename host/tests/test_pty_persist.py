@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import json
 import os
 import signal
 import tempfile
@@ -91,7 +92,7 @@ def _brokers_on(sock: str) -> list:
 def _short_sock() -> str:
     # AF_UNIX paths are capped at 104 bytes on macOS; pytest's tmp_path is
     # longer than that.
-    return os.path.join(tempfile.mkdtemp(prefix="bobpty-", dir="/tmp"), "s.sock")
+    return os.path.join(tempfile.mkdtemp(prefix="bobpty-"), "s.sock")
 
 
 @pytest.fixture
@@ -753,8 +754,9 @@ def test_the_broker_takes_hook_sock_on_its_command_line(monkeypatch, tmp_path):
     class _Stop(Exception):
         pass
 
-    def _broker(port, sock, pidfile, hook_sock=""):
-        seen.update(port=port, sock=sock, hook_sock=hook_sock)
+    def _broker(port, sock, pidfile, hook_sock="", own_groups=False):
+        seen.update(port=port, sock=sock, hook_sock=hook_sock,
+                    own_groups=own_groups)
         raise _Stop()
 
     monkeypatch.setattr(pty_broker, "Broker", _broker)
@@ -765,6 +767,7 @@ def test_the_broker_takes_hook_sock_on_its_command_line(monkeypatch, tmp_path):
                          "--pidfile", str(tmp_path / "s.pid")])
     assert seen["hook_sock"] == "/tmp/h/hook.sock"
     assert seen["port"] == 4242
+    assert seen["own_groups"] is False
 
 
 async def _hello_host(hello: bytes, hook_sock):
@@ -931,3 +934,120 @@ async def test_a_broker_that_dies_sends_a_hangup_to_its_children(persist_host, t
     assert bpid in _brokers_on(str(PTY_SOCK_PATH))
     os.kill(bpid, signal.SIGTERM)
     assert await _wait_for(lambda: _gone(pid), 30.0)
+
+
+# ── terminals in their own app group: old and new keepers ────────────────
+
+async def _fake_keeper(sock: str, hello: dict):
+    async def _client(reader, writer):
+        writer.write((json.dumps(hello) + "\n").encode())
+        while True:
+            line = await reader.readline()
+            if not line:
+                break
+            msg = json.loads(line)
+            reply = {"id": msg.get("id"), "ok": True, "pid": 4343,
+                     "handle": "pty-new", "detail": "x",
+                     "group": hello.get("group", "own")}
+            writer.write((json.dumps(reply) + "\n").encode())
+        writer.close()
+
+    return await asyncio.start_unix_server(_client, path=sock)
+
+
+def _old_group_warnings(caplog) -> list:
+    return [r for r in caplog.records
+            if "predates separate app groups" in r.getMessage()]
+
+
+@pytest.mark.asyncio
+async def test_an_older_keeper_is_kept_and_said_once_per_pid(
+        monkeypatch, caplog):
+    sock = _short_sock()
+    hello = {"hello": True, "pid": 4141, "hook_sock": "", "terminals": [
+        {"handle": "pty-old", "pid": 4242, "name": "a"}]}
+    server = await _fake_keeper(sock, hello)
+    spawned = []
+    host = PtyHost(persist=True, sock_path=sock, own_groups=True)
+    host._swept = True
+    monkeypatch.setattr(host, "_spawn_broker", lambda: spawned.append(1))
+    outcomes = []
+    host.on_started = lambda outcome, reason: outcomes.append((outcome, reason))
+    try:
+        with caplog.at_level("WARNING", logger="dark-army.ptyhost"):
+            for _ in range(2):
+                assert await host.attach()
+                assert host.owns(4242) == "pty-old"
+                assert host.get("pty-old").carrier_pid == 0
+                assert host.carrier_pids() == []
+                await host.disconnect()
+            assert await host.attach()
+            ok, detail, _pid = await host.start("/tmp", ["/bin/cat"], "cat")
+            assert ok, detail
+    finally:
+        await host.disconnect()
+        server.close()
+    assert len(_old_group_warnings(caplog)) == 1
+    assert spawned == []
+    assert outcomes == [("shared", "old_keeper")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("group, expected", [
+    ("own", ("own", "none")),
+    ("timed_out", ("shared", "timed_out")),
+    ("something_newer", ("shared", "launchctl_failed")),
+])
+async def test_a_new_keepers_carriers_and_groups_are_read(
+        monkeypatch, caplog, group, expected):
+    sock = _short_sock()
+    hello = {"hello": True, "pid": 4141, "hook_sock": "", "own_groups": True,
+             "group": group, "terminals": [
+                 {"handle": "pty-old", "pid": 4242, "name": "a",
+                  "carrier": 4240},
+                 {"handle": "pty-gone", "pid": 4343, "name": "b",
+                  "carrier": 4341, "exited": True}]}
+    server = await _fake_keeper(sock, hello)
+    host = PtyHost(persist=True, sock_path=sock, own_groups=True)
+    host._swept = True
+    outcomes = []
+    host.on_started = lambda outcome, reason: outcomes.append((outcome, reason))
+    try:
+        with caplog.at_level("WARNING", logger="dark-army.ptyhost"):
+            assert await host.attach()
+            assert host.carrier_pids() == [4240]
+            ok, detail, _pid = await host.start("/tmp", ["/bin/cat"], "cat")
+            assert ok, detail
+    finally:
+        await host.disconnect()
+        server.close()
+    assert _old_group_warnings(caplog) == []
+    assert outcomes == [expected]
+    said = [r.getMessage() for r in caplog.records
+            if "could not get an app group of its own" in r.getMessage()]
+    if expected[0] == "own":
+        assert said == []
+    else:
+        assert len(said) == 1 and f"({expected[1]})" in said[0]
+
+
+def test_the_daemon_asks_for_own_groups_and_counts_each_terminal(monkeypatch):
+    from dark_army_daemon.daemon import BobDaemon
+    daemon = BobDaemon()
+    try:
+        assert daemon._pty.own_groups is True
+        sent = []
+        monkeypatch.setattr(
+            daemon, "track_event",
+            lambda name, props=None, **kw: sent.append((name, props)))
+        daemon._pty.on_started("shared", "timed_out")
+        assert sent == [("terminal_group_set",
+                         {"outcome": "shared", "reason": "timed_out"})]
+        monkeypatch.setattr(daemon._pty, "carrier_pids", lambda: [777])
+        roots = []
+        daemon.__dict__["_process_census"] = SimpleNamespace(
+            read=lambda sessions, own: roots.append(list(own)) or {})
+        daemon.process_census_snapshot()
+        assert roots == [[os.getpid(), 777]]
+    finally:
+        ptyhost.install(None)

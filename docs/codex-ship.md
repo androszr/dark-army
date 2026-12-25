@@ -81,7 +81,7 @@ linked long-form contracts are selected by the task's subject.
 Codex uses one-line stage announcements; banners are optional and unchanged
 ones are read once. The coordinator reports progress during bounded waits
 without pinging helpers. The generated pack no longer allows inline blind
-verification, and the fast lane can close a checked card without demanding a
+verification, and the short review can close a checked card without demanding a
 verdict from the audit it legitimately skipped. Direct user instructions take
 precedence over automatic skill routing. Models, sandboxes and the independent
 full test runs were preserved. See `docs/codex-setup-audit.md` for scope,

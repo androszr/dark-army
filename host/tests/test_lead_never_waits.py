@@ -128,6 +128,20 @@ async def test_a_waiting_lead_is_told_once_per_call(daemon, monkeypatch,
 
 
 @pytest.mark.asyncio
+async def test_the_nudge_is_not_the_persons_request_to_a_fast_track(
+        daemon, monkeypatch, tmp_path):
+    d, _ = daemon
+    _, typed, _, look = _nudging(d, monkeypatch, tmp_path)
+    d._fast_prompted("l1", "person")
+    assert "l1" in d._fast_person
+    await look()
+    assert typed.await_count == 1
+    assert "l1" not in d._fast_person
+    d._fast_prompted("l1", "person")        # the nudge's own hook
+    assert "l1" not in d._fast_person
+
+
+@pytest.mark.asyncio
 async def test_three_nudges_at_most(daemon, monkeypatch, tmp_path):
     d, _ = daemon
     _, typed, _, look = _nudging(d, monkeypatch, tmp_path)

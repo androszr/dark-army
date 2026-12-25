@@ -61,10 +61,9 @@ def _gate(cwd: Path, scratch: Path, node: Path, *args: str) -> subprocess.Comple
 def test_worktree_venv_is_the_main_checkouts(world):
     main, wt, scratch, _, node = world
     done = _gate(wt, scratch, node, "venv")
-    lines = done.stdout.splitlines()
     assert done.returncode == 0
-    assert lines[0] == str(main / "host/.venv")
-    assert lines[1].startswith("borrowed:")
+    assert done.stdout == f"{main / 'host/.venv'}\n"
+    assert done.stderr.startswith("borrowed:")
 
 
 def test_a_link_to_mains_venv_still_counts_as_borrowed(world):
@@ -74,18 +73,19 @@ def test_a_link_to_mains_venv_still_counts_as_borrowed(world):
     (wt / "host/.venv").symlink_to(main / "host/.venv")
     (wt / "host/requirements-dev.txt").write_text("pytest\nnew-dep\n", encoding="utf-8")
     done = _gate(wt, scratch, node, "venv")
-    lines = done.stdout.splitlines()
+    notes = done.stderr.splitlines()
     assert done.returncode == 0
-    assert lines[0] == str(wt / "host/.venv")
-    assert lines[1].startswith("borrowed:") and "is a link" in lines[1]
-    assert "warning: host/requirements*.txt differ" in done.stdout
+    assert done.stdout == f"{wt / 'host/.venv'}\n"
+    assert notes[0].startswith("borrowed:") and "is a link" in notes[0]
+    assert notes[1].startswith("warning: host/requirements*.txt differ")
 
 
 def test_main_checkout_venv_is_its_own(world):
     main, _, scratch, _, node = world
     done = _gate(main, scratch, node, "venv")
     assert done.returncode == 0
-    assert done.stdout.splitlines() == [str(main / "host/.venv")]
+    assert done.stdout == f"{main / 'host/.venv'}\n"
+    assert done.stderr == ""
 
 
 def test_no_venv_anywhere_exits_2(world):
@@ -97,9 +97,25 @@ def test_no_venv_anywhere_exits_2(world):
 
 
 def test_differing_requirements_warn(world):
-    _, wt, scratch, _, node = world
+    main, wt, scratch, _, node = world
     (wt / "host/requirements-dev.txt").write_text("pytest\nnew-dep\n", encoding="utf-8")
-    assert "warning: host/requirements*.txt differ" in _gate(wt, scratch, node, "venv").stdout
+    done = _gate(wt, scratch, node, "venv")
+    assert done.stdout == f"{main / 'host/.venv'}\n"
+    assert "warning: host/requirements*.txt differ" in done.stderr
+
+
+@pytest.mark.parametrize("link", [False, True], ids=["no-link", "link"])
+def test_the_venv_answer_pastes_into_a_command(world, link):
+    """What agents do: take the answer and run the tests with it."""
+    main, wt, scratch, _, _ = world
+    if link:
+        (wt / "host/.venv").symlink_to(main / "host/.venv")
+    env = dict(os.environ, SCRATCH=str(scratch))
+    done = subprocess.run(
+        ["/bin/bash", "-c", f'"$(bash "{GATE}" venv)/bin/pytest" tests/test_x.py'],
+        cwd=wt, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert "PASSED tests/test_x.py" in done.stdout
 
 
 def test_run_borrows_and_logs_the_command_as_given(world):

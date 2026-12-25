@@ -102,7 +102,7 @@ Any runtime read of a repo-relative path that is not under `resources` in
 cd host && .venv/bin/python - <<'PY'
 import ast
 from dark_army_menubar.hooks import NOTIFY_SCRIPT
-allowed = {"json","os","socket","sys","time","subprocess","pathlib","re","uuid","hashlib","urllib"}
+allowed = {"json","os","socket","sys","time","subprocess","pathlib","re","uuid","hashlib","urllib","ctypes"}
 bad = set()
 for node in ast.walk(ast.parse(NOTIFY_SCRIPT)):
     if isinstance(node, ast.Import):
@@ -161,7 +161,7 @@ that could reach a transcript or a parent directory is `BLOCK`.
 ### 6. Persisted state
 
 ```bash
-cd host && grep -rn "os\.replace\|\.rename(" dark_army_daemon/session_store.py \
+cd host && grep -rn "os\.replace\|\.rename(\|atomic_write_json(" dark_army_daemon/session_store.py \
   dark_army_daemon/jobs_store.py dark_army_menubar/preferences.py
 grep -rn "\.get(" dark_army_daemon/session_store.py | wc -l   # defaults on read
 grep -rn "settings.json" -B2 -A8 dark_army_menubar/hooks.py | grep -nE "read|update|json\.load|\.get\("
@@ -171,12 +171,14 @@ Writes must be temp-file + `os.replace`. Anything writing `~/.claude/settings.js
 must read-modify-write, never overwrite — it is the user's file and it holds
 things Dark Army knows nothing about.
 
-**Known baseline, so it is not re-reported every run:** only `session_store.py`
-writes atomically today. `preferences.py` uses a plain `write_text()`, and
-`jobs_store.py` writes nothing. That is a real gap worth filing **once** — it is
-not a fresh finding of the diff under review. Report it as `NOTE (pre-existing)`
-unless the diff makes it worse, and raise it to a finding the moment a change
-starts writing preferences from more than one thread or path.
+**Known baseline:** both writers are atomic today. `session_store.py` saves
+through `paths.atomic_write_json`, `preferences.py` through its own temp file
+and `os.replace`, and `jobs_store.py` writes nothing. So a plain `write_text()`
+of a persisted file in any of the three is a fresh finding, never a known gap.
+One thing is known: `save_preferences` merges without a lock, and both the app
+and the daemon's backup worker call it, so two saves at once can lose a key,
+never damage the file. Report that as `NOTE (pre-existing)` unless the diff adds
+another thread or process that writes preferences.
 
 ### 7. Platform and deleted layers
 
@@ -203,10 +205,11 @@ grep -rniE "LVGL|SDL2|RGB565|ESP32|bluetooth" \
 Any output is a finding — both layers were deliberately removed. A *warning* on
 stderr is also a finding: it means the paths were wrong and nothing was scanned.
 
-**One known baseline hit:** `session_stats.py:64` carries `"Verify LVGL clone and
-version"` as an example description in a comment. It is not a finding; if it is
-the only hit, the check passed. Anything else, or that string appearing in real
-code rather than a comment, is real.
+**One known baseline hit:** the comment on `AgentInfo.description` in
+`session_stats.py` carries `"Verify LVGL clone and version"` as an example
+description. It is not a finding; if it is the only hit, the check passed.
+Anything else, or that string appearing in real code rather than a comment, is
+real.
 
 ### 8. Cast parity
 

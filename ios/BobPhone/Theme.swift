@@ -509,6 +509,9 @@ struct FieldWell: ViewModifier {
     /// Glass only where asked: a search field on a list. Inside a glass bar
     /// or a system glass sheet the well stays the opaque Signal well.
     var glass: Bool = false
+    /// The new look's filled card, which also reads in light
+    /// (`PhoneLook.generated.swift`): the pages before the app.
+    var look: Bool = false
     /// Called for a tap that lands on the padding ring rather than on the
     /// text itself. The gesture sits on the *padded* view, so the field keeps
     /// its own cursor placement — never wrap this in a `Button`, which would
@@ -528,7 +531,16 @@ struct FieldWell: ViewModifier {
                 .hidesKeyboard(when: focused)
                 .padding(.horizontal, FieldWell.hPad)
                 .padding(.vertical, multiline ? FieldWell.vPadTall : FieldWell.vPad)
-            if glass {
+            if look {
+                let shape = RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
+                padded
+                    .padding(.horizontal, FieldWell.hPad)
+                    .background(shape.fill(Look.card))
+                    .lookContrastEdge(shape)
+                    .overlay(focusEdge(shape))
+                    .contentShape(Rectangle())
+                    .onTapGesture { onTap?() }
+            } else if glass {
                 // Liquid Glass: a one-line field is a capsule, a multi-line
                 // one a rounded bar; the focused edge keeps its phosphor.
                 if multiline {
@@ -566,8 +578,9 @@ struct FieldWell: ViewModifier {
 
 extension View {
     func fieldWell(focused: Bool, multiline: Bool = false, glass: Bool = false,
-                   onTap: (() -> Void)? = nil) -> some View {
-        modifier(FieldWell(focused: focused, multiline: multiline, glass: glass, onTap: onTap))
+                   look: Bool = false, onTap: (() -> Void)? = nil) -> some View {
+        modifier(FieldWell(focused: focused, multiline: multiline, glass: glass, look: look,
+                           onTap: onTap))
     }
 }
 

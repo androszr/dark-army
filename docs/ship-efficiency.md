@@ -1135,7 +1135,7 @@ What changed, and what it measured:
 - **The lane.** `gate.sh lane` reads the delta and prints `fast` through one of
   two doors (Phases 6.7–6.9 skipped, said so in the handoff), else `full`. Both
   need no security match, no integration match and no path on
-  `FULL_LANE_PATHS` (the old integration list, which refuses the fast lane and
+  `FULL_LANE_PATHS` (the old integration list, which refuses the short review and
   nothing else). *small*: at or under 150 changed lines. *looks* (23 Dec 2026):
   at least one drawing file (`.swift` directly in `panel/Sources/BobPanel/` or
   `ios/BobPhone/` whose name ends in a drawing word such as `View`, `Card`,
@@ -1147,7 +1147,7 @@ What changed, and what it measured:
   transport or actions value, `PhoneActions.`, `enqueue(`, a method handed
   `client:` a client, the write verbs on any receiver, the bare `send(` /
   `post(` / `press…(` calls and the listed view helpers that send (`merge(`,
-  `deploy(`, `start(`, `delete(` and the rest) (`SENDING_CALLS`). The judgment floors still apply on a fast lane.
+  `deploy(`, `start(`, `delete(` and the rest) (`SENDING_CALLS`). The judgment floors still apply on a short review.
 - **The security path floor names the phone's doors**, not every phone file.
 
 **21 Sep 2026 — wall time, second cut.** Classify: `docs/` sibling is
@@ -1326,7 +1326,7 @@ runs of 153 to 273 s over about 20,680 tests.
 of 22 Dec: 66 `pytest-full` runs in 30 builds (2.2 a card, 12 with exactly one);
 in 13 builds `run pytest-touched` became `pytest-full` 42 times, 29 of the 36
 extra runs; two builds ran `pytest-full` by hand. The integration review ran on
-47 of the last 75 merged cards; the fast lane took 4 of 75. Where each kind of integration finding is caught now:
+47 of the last 75 merged cards; the short review took 4 of 75. Where each kind of integration finding is caught now:
 
 | Kind | Cards | Caught by |
 |---|---|---|
@@ -1340,7 +1340,7 @@ extra runs; two builds ran `pytest-full` by hand. The integration review ran on
 Replayed over the last 75 merged cards, the two new floors match 41 (the plan
 estimated 33): **55%, over the half target**, before any review spawned on
 judgment. The extra matches are content words such as a saved-data write. The
-fast lane takes 4 of the same 75 (3 *small*, 1 *looks*: dcb14a8f), against 3
+short review takes 4 of the same 75 (3 *small*, 1 *looks*: dcb14a8f), against 3
 for the old gate on those cards: **a net gain of one card**, not the two the
 plan estimated (b77b4aa0 changes `ChiefTeam.swift` and `ColumnText.swift`,
 whose names the drawing list does not hold).

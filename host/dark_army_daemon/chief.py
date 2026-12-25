@@ -415,14 +415,15 @@ _COORDINATION_WHAT = {
 
 def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
                        brief: str = "", *, own: bool = True,
-                      routed: bool = False) -> str:
+                      routed: bool = False, planning: bool = False) -> str:
     """The words a coordinating Lead Agents tab receives when its card
     reaches a milestone. Dark Army's own: the card's title and id, what
     happened, the next step, and the rule that a question is answered here
     to the tab's best knowledge and only a critical one goes to Bob.
 
     `routed` is a question Dark Army sends before anyone calls the person
-    (`lead_route.py`); `own` false is a card this tab does not coordinate."""
+    (`lead_route.py`); `own` false is a card this tab does not coordinate;
+    `planning` is a question of the card's planning run."""
     what = _COORDINATION_WHAT.get(kind, "{ask}").format(
         ask=_one_line(ask, 700) or "(no text)")
     who = ("for the card you coordinate on the Chief Agent's hand-off" if own
@@ -444,6 +445,9 @@ def coordination_text(kind: str, title: str, card_id: str, ask: str = "",
     if routed:
         rule = (" Nobody has been called yet: before this turn ends, settle "
                 "it (this card only) or send it up." + rule)
+    if planning:
+        rule = (" Its card is still being planned: there is no plan yet, so "
+                "read its notes." + rule)
     # A cancelled card has no question left to answer.
     if kind in ("cancelled", "taken_back"):
         rule = " End with a one-line report either way, then end the turn."

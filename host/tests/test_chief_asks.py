@@ -200,3 +200,13 @@ def test_match_question_tries_the_stored_words_then_the_words_shown():
     assert chief.match_question([stored, plain], "So \"Queue card\"") is None
     assert chief.match_question([stored, dict(stored)], "So 3751", shown) is None
     assert chief.match_question([stored, dict(stored)], 'So "Queue', shown) is None
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_the_planning_question_line_fits_the_terminal(own):
+    text = chief.coordination_text(
+        "question", "T" * 200, "a" * 32, ask="q" * 1000, brief="b" * 1000,
+        own=own, routed=True, planning=True)
+    assert len(text) <= chief.DELIVERY_CHARS
+    assert ("Its card is still being planned: there is no plan yet, so read "
+            "its notes.") in text

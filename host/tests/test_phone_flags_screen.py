@@ -44,11 +44,10 @@ def _read(name: str) -> str:
 def test_the_menu_lights_and_opens_the_flags_tile():
     menu = _read("MenuView.swift")
     for needle in ("case .flags: return flags", 'return "Flags"',
-                   'return "flag"',
-                   "flags: FlagsScreen.published(client.snapshot.flags)",
-                   "FlagsView(client: client)", '.navigationTitle("flags")'):
+                   'return "flag"', "case .yourMac, .accounts, .rebuild, .maintenance, .flags:"):
         assert needle in menu, needle
-    assert menu.count("FlagsScreen.published") >= 2
+    assert "FlagRows(client: client)" in _read("YourMacView.swift")
+    assert "FlagsScreen.published(section)" in _read("FlagsView.swift")
     assert ("case usage, history, scouting, checks, plans, rebuild, "
             "designSystem, terminals, files, flags") in menu
 
@@ -56,9 +55,11 @@ def test_the_menu_lights_and_opens_the_flags_tile():
 def test_the_screen_reads_the_poll_and_draws_the_macs_words():
     view = _read("FlagsView.swift")
     for needle in ("client.snapshot.flags", "FlagsScreen.places(",
-                   "flag.summary", "FlagsScreen.readOnlyLine",
-                   ".refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }"):
+                   "flag.summary", "FlagsScreen.readOnlyLine"):
         assert needle in view, needle
+    # The pull is the page's that holds the rows.
+    assert (".refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }"
+            in _read("YourMacView.swift"))
 
 
 def test_the_screen_cannot_change_a_flag():

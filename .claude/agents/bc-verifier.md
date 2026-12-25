@@ -6,6 +6,8 @@ description: Checks the finished work against the plan's promises, one at a
   time, without reading the builder's own account of it. Runs straight after
   the build. Reads only.
 tools: Read, Glob, Grep, Bash
+experimental:
+  cacheTtl: 1h
 ---
 
 > **What I do:** Answer one question — did it do what the plan said. Check every

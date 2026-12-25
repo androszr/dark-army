@@ -37,7 +37,7 @@ PHONE_SCREENS = (
     "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
-    "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
+    "menu_autopilot", "menu_map", "menu_your_mac", "usage", "profile", "needs_you", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
     "sheet_work_file", "sheet_notification", "new_look", "search", "ship",
     "epic", "board_select", "project", "library_reports", "library_notes",
@@ -98,7 +98,8 @@ PHONE_EVENTS: dict = {
                            "work_file", "notification"}),
         "acted": bool, "duration_seconds": (0, 3600)},
     "phone_composer_closed": {
-        "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
+        "outcome": frozenset({"saved", "planned", "kept_draft", "discarded", "left"}),
+        "step": frozenset({"idea", "written", "details"}),
         "prepared": bool, "duration_seconds": (0, 3600)},
     "phone_refreshed": {"screen": _SCREENS},
     "phone_retry_pressed": {"screen": _SCREENS,

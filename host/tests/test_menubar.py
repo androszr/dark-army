@@ -228,6 +228,18 @@ def _strip_instance():
     return instance, button
 
 
+def test_the_plan_check_quotes_the_strip_budget():
+    """The width a plan is warned about is the width the app measures against."""
+    import re
+    from dark_army_menubar.app import STRIP_BUDGET_PT
+
+    checklist = (Path(__file__).resolve().parents[2]
+                 / ".claude/skills/buildidea/PREFLIGHT-CHECKLIST.md")
+    quoted = [float(n) for n in re.findall(
+        r"the strip has a (\d+)pt budget", checklist.read_text())]
+    assert quoted == [STRIP_BUDGET_PT]
+
+
 def test_animate_icon_passes_the_rungs_usage_flag():
     """The rung's own usage flag reaches the render, at the rung it settled on.
 
@@ -4251,6 +4263,18 @@ def test_the_chiefs_rebuild_switch_is_saved_and_fed(monkeypatch):
     assert saved == {"chief_rebuilds": False}
     assert app._daemon.chief_rebuilds_enabled is False
     assert A.preferences.DEFAULTS["chief_rebuilds"] is True
+
+
+def test_the_fast_track_switch_is_off_until_pressed_saved_and_fed(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = {}
+    monkeypatch.setattr(A, "save_preferences",
+                        lambda updates=None, **kw: saved.update(updates))
+    app = _context_app(_daemon=_StandingDaemon())
+    app.PANEL_ACTIONS["set_fast_track"](app, True)
+    assert saved == {"fast_track": True}
+    assert app._daemon.fast_track_enabled is True
+    assert A.preferences.DEFAULTS["fast_track"] is False
 
 
 def test_the_switch_turned_off_at_the_last_moment_installs_nothing(monkeypatch):

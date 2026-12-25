@@ -12,6 +12,9 @@ built directly at the person's word).
 
 ## Not a column
 
+A fast track's commit is listed like any merge, and a deploy is refused while
+one is landing (`docs/fast-track.md`).
+
 No card moves into Deploy and nothing is stored about it. A merged card stays
 in Done (`merge_state == "merged"`) and is listed in Deploy too while its
 merge commit is not on the remote. The group is the daemon's reading, drawn
@@ -140,22 +143,35 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    runs the pushed commit started (`gh run list --commit`, `gh run watch`)
    to their end. A run that failed before any of its own steps ran — no
    runner acquired, runner lost, cancelled or timed out while queued — is
-   infrastructure, not the code, and is tried again — a fresh run of the same
-   workflow (`gh workflow run <file> --ref <branch>`) when it has
-   `workflow_dispatch`, since a workflow may refuse a re-run (stockHODL's
-   TestFlight build number refuses `run_attempt` above 1), else
-   `gh run rerun --failed` — at
-   most `deploy_ci_reruns` times — the preference behind Settings → Pipeline
-   → *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
-   `deploys.CI_RERUNS`, 2; clamped by `DeployVerbsMixin.set_deploy_ci_reruns`).
-   A repository that starts such a run again by itself (Dark Army's
-   `rerun-dropped.yml`, *When GitHub goes red*) is waited for first: the run
-   counts that second attempt as one of its tries, so TestFlight never
-   uploads twice.
+   dropped: infrastructure, not the code. **A repository that has
+   `rerun-dropped.yml`** (Dark Army's, *When GitHub goes red*) starts it
+   again by itself, so the run never starts, re-runs or dispatches a dropped
+   run there, whatever the Settings count says: it reads the status lines
+   once and follows the other runs to their end; a `RUNNING` line is followed
+   to that run's end and a `PASSED` or `FAILED` one has ended. When a followed
+   `RUNNING` run ends red, and only then, it reads the status lines again and
+   applies the same rule. Only for a
+   `WAITING FOR A GITHUB MACHINE` line does it write `STEP ci: waiting —
+   waiting for a GitHub machine: <workflow>, tried again by itself until
+   <time> <run URL>`, leaving the time out when the line names none. A run that failed by itself, or a `GAVE UP` line, still
+   makes the step `failed`. **Every other repository** keeps the count: the
+   run is tried again — a fresh run of the same workflow (`gh workflow run
+   <file> --ref <branch>`) when it has `workflow_dispatch`, since a workflow
+   may refuse a re-run (stockHODL's TestFlight build number refuses
+   `run_attempt` above 1), else `gh run rerun --failed` — at most
+   `deploy_ci_reruns` times — the preference behind Settings → Pipeline →
+   *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
+   `deploys.CI_RERUNS`, 2; clamped by
+   `DeployVerbsMixin.set_deploy_ci_reruns`). A repository that re-runs such a
+   run some other way is waited for first and that attempt counts as one of
+   the tries, so nothing uploads twice.
    Dark Army's own review run's TestFlight step (`review_run.OWN_STEPS`)
-   follows the same rule (`deploys.rerun_rule`): it starts the workflow,
-   follows it to its end and re-runs it the same way; a run that failed in its own steps is
-   named, never re-run. No workflow is edited, started or cancelled. No
+   follows the same rule (`deploys.rerun_rule`). It reads the status lines
+   first: it starts no build beside a running or waiting one, and on
+   `UNKNOWN` or exit 1 starts none and reports the step failed, saying why.
+   Otherwise it starts the workflow and follows it to its end; a dropped run
+   is left to `rerun-dropped.yml`, never re-run by the step, and a run that
+   failed in its own steps is named. No workflow is edited, started or cancelled. No
    workflows, no working `gh` or no push is `STEP ci: skipped`. (Added 8 Dec
    2026 after a TestFlight build sat unrun because GitHub gave it no
    runner.) A deploy's run that failed in its own steps gets **one repair
@@ -183,6 +199,16 @@ them when the finished failed-check project has something new
 (`DeployRules.versionLine`). A card
 listed afterwards was not that run's deploy, so its rail does not show it
 as pushed.
+
+**A check still waiting for a machine is not a failure.** With `ci`
+`waiting` the line reads *Pushed — waiting for a GitHub machine when last
+checked; it is tried again by itself for up to a day*, in the quiet tone, with
+**Open the GitHub run** under it (`DeployRules.checkLinkLabel`; the same
+link rule) and *next vX* named as for a failed check. Such a run closes its
+own terminal like a failed check and keeps its row for
+`SHOW_WAITING_CHECK_SECONDS` (24 hours). Dark Army does not ask GitHub again,
+so the line says when it was last true. An older client draws the unknown
+word as the plain *Deployed* line.
 
 A project whose own review steps leave the push out (the pack's
 `after_steps`; `review_offer`'s `push_allowed`) is refused
@@ -233,7 +259,7 @@ stays as strict as before; nothing here skips or loosens one.
 | What failed | Cause | What covers it |
 |---|---|---|
 | TestFlight 51001987667, 51008985301: Archive | Swift 6.4.2 (Xcode 27.2) crashed in its `CopyPropagation` pass; 6.4.4 here built the same commit | The gap is named before the push; the fallback machine tries |
-| TestFlight 50365411498, 49921347378, 49913964168 and Tests 51001987722: job cancelled after about 15 min with no steps | "The job was not acquired by Runner": no machine, **not the time limit** | Two machine kinds, then one automatic re-run |
+| TestFlight 50365411498, 49921347378, 49913964168 and Tests 51001987722: job cancelled after about 15 min with no steps | "The job was not acquired by Runner": no machine, **not the time limit** | Two machine kinds, then a dropped run keeps trying |
 | TestFlight 49006677040, 49120963559: Archive | Xcode 26 could not type-check an expression the Debug tests passed | The release build before the push |
 | Tests 50540165159 | The runner's older SQLite; no log named its version | `tests.yml`'s Install step prints the Python and SQLite versions |
 | Tests 49862720618 | A repository-wide guard the covering tests never ran | A deploy runs whole suites |
@@ -266,30 +292,83 @@ fallback could build, the verdict job says so in a warning; keep it, or a
 broken first machine hides behind a green run. From April 2027 that machine's
 older Xcode is refused by the existing guard.
 
-### One automatic re-run
+### A dropped run keeps trying
 
-`rerun-dropped.yml` runs `tools/ci_rerun_dropped.py` from the default branch
-when Tests or TestFlight ends red. It starts the run again only when it is the
-first attempt, a job was dropped for want of a machine, no other job failed
-(TestFlight's verdict job aside), no build was uploaded and the commit is
-still the branch's newest (`tests.yml` cancels an older run on the same
-branch). Tests re-runs its failed jobs; TestFlight re-runs whole, with the
-same build number, since nothing went up. Its token's
-`actions: write` is more than re-running: it also allows dispatching,
-cancelling and disabling workflows and deleting caches and logs. The
-protection is that only the default branch's code runs, never the finished
-run's, and the script only re-runs. `workflow_run` fires only from the default
-branch, so it works once it is on `main`. A tag push or a deleted branch has
-no newest commit to compare with, so it is left alone.
+`rerun-dropped.yml` runs `tools/ci_rerun_dropped.py --sweep` from the default
+branch, both when Tests or TestFlight ends red and on a schedule at minutes 7
+and 37 of each hour, one at a time (`concurrency` group `rerun-dropped`,
+never cancelling). The sweep is needed because GitHub limits chained
+`workflow_run` events and may delay or drop either kind; nothing from the
+event reaches the script. It reads the Tests and TestFlight runs of the last
+24 hours and decides each finished red one. An error on one does not stop the
+others.
 
-Its own runs attach to the default branch's newest commit and show in the
-deploy's `gh run list --commit`, usually as `skipped`. They are not checks: a
-skipped or failed one is never a red check and is not watched with
-`--exit-status`. The deploy's wait for the second attempt is bounded: still on
-attempt 1 a few minutes after the "Re-run dropped runs" run finished, or none
-appearing, and the run carries on with its own re-run rule. With re-runs off
-it still checks the attempt before reporting, since the repository may try
-once on its own.
+**What is started again.** Only a run with a job dropped for want of a
+machine, no other job failed (TestFlight's verdict job aside) and no build
+uploaded. A cancel without GitHub's "was not acquired by Runner" note stops.
+Tests re-runs its failed jobs. TestFlight re-runs whole when the gate or the
+phone job was dropped (nothing ran after them); when only an upload was
+dropped it re-runs that one job (`actions/jobs/{id}/rerun`, so the phone pass
+is kept; not `rerun-failed-jobs`, since `upload` carries
+`continue-on-error`); when only the verdict job was dropped it stops, as a
+build may have gone up.
+
+**Which run.** Tests: its commit is still the branch's newest (`tests.yml`
+cancels an older run on the same branch). TestFlight: it is the newest
+TestFlight run on its branch and its commit is still on that branch, so a
+docs-only push does not end the retries and a build started by hand ends the
+older run's. An unreadable answer stops.
+
+**When.** The first three attempts restart at once; later ones wait 28
+minutes (`SPACING_SECONDS`, 1680) from the attempt's start. **The hard end:**
+24 hours from the run's first start (`created_at`) or 48 restarts, whichever
+comes first, leaving two of GitHub's 50 re-runs for a person. An attempt
+number or time that cannot be read, or a start more than five minutes ahead
+of the clock, stops too. The tool never sleeps, and one pass sends at most one
+restart per run; a refused one is reported, not repeated.
+
+**Reading it.** `tools/ci_rerun_dropped.py --status --commit <full 40-character
+sha>` prints one line for Tests and one for TestFlight, from the newest run of
+each on that commit, and never starts anything:
+`<name>: PASSED | FAILED | RUNNING | WAITING FOR A GITHUB MACHINE | GAVE UP |
+NOT RUN — <words> <run URL>`. A waiting line names the try and the time it
+gives up; an unfinished run whose open jobs are all still queued is waiting
+too, and its line names that time only when the sweep would try it again (not
+a tag's, a superseded or an expired run). A fork's run is never read or
+restarted by `--status` or `--sweep`. Exit 0 when GitHub answered, 1 when it did not, and that line then says
+`UNKNOWN`, which is not a pass. Once a commit is tagged its newest Tests run is
+the tag's, which is never restarted, so read the lines before the tag. A release reads these
+lines before the tag (`releasing` skill), and Dark Army's own TestFlight step
+starts no build beside one that is running or waiting, or when the lines
+could not be read.
+
+**The phone tests' pass.** TestFlight's `gate` job
+(`tools/ci_phone_gate.py --commit SHA`) asks whether the phone job passed in
+Tests for exactly this commit, before running the tests itself. It trusts
+only a `tests.yml` run of a `push` to `main`, with this full SHA, in this
+repository for both `repository` and `head_repository`, so a pull request, a
+fork or another branch cannot supply a pass. `passed` needs exactly one phone
+job that completed `success` on a runner with steps; the Tests run's own
+conclusion is never read. A phone job that ran and failed or timed out ships
+nothing. Skipped, cancelled, dropped, missing, incomplete or still unfinished
+after 50 minutes means TestFlight runs the phone tests itself. The gate holds
+`actions: read` and `contents: read`, no secret and no environment.
+
+**`macos-26` for the phone tests** is left out: nothing in the source needs
+iOS 27 (the target is iOS 17), but today's code has not been built with
+Xcode 26 since 18 Dec 2026 and no such Xcode is here to prove it. A failure
+there would count as ran and failed and end the retries. The `major < 27`
+guard in `phone-tests.yml` stays until a trial on GitHub passes.
+
+**Limits.** The token's `actions: write` is more than re-running: it also
+allows dispatching, cancelling and disabling workflows and deleting caches and
+logs. The protection is that only the default branch's code runs, never the
+finished run's, and the script only re-runs. Both triggers work only from the
+default branch. A drop is recognised by GitHub's own words (`NOT_ACQUIRED`);
+if they change, nothing restarts. The workflow's own runs attach to the
+default branch's newest commit and show in `gh run list --commit`, usually as
+`skipped`: they are not checks, so a skipped or failed one is never a red
+check and is not watched with `--exit-status`.
 
 ## Deploy all
 

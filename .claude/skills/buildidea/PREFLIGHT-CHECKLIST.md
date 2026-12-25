@@ -117,8 +117,8 @@ fi
 
 ```bash
 if grep -qiE 'menu ?bar (strip|title)|status item title|_render_strip|_compose_strip|add .* to the strip' "$PLAN"; then
-  grep -qiE 'STRIP_LADDER|STRIP_BUDGET|collapse|drop(ped|s)? first|280' "$PLAN" \
-    || echo "WARN: the strip has a 280pt budget and a collapse ladder — say where this sits and what is given up first"
+  grep -qiE 'STRIP_LADDER|STRIP_BUDGET|collapse|drop(ped|s)? first|310' "$PLAN" \
+    || echo "WARN: the strip has a 310pt budget and a collapse ladder — say where this sits and what is given up first"
 fi
 ```
 

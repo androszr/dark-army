@@ -4,10 +4,11 @@ name: Phone tests
 # (`BobPhoneTests` and `BobPhoneWidgetTests`) on an iOS Simulator. One copy,
 # called by two workflows: `tests.yml`'s `phone` job (gated on a push that
 # touches `ios/**` or a workflow it depends on) and `testflight.yml`'s
-# `phone` job, whose `upload` job `needs:` it, so a build reaches TestFlight
-# only after the phone tests passed on that same commit. `needs:` cannot
-# reach across workflows, which is why the steps live here and not in either
-# caller. `host/tests/test_ci_phone_job.py` pins this file and both callers.
+# `phone` job, which runs only when `tests.yml` has no phone pass for that
+# exact commit (`tools/ci_phone_gate.py`). Either pass lets a build reach
+# TestFlight. `needs:` cannot reach across workflows, which is why the steps
+# live here and not in either caller. `host/tests/test_ci_phone_job.py` pins
+# this file and both callers.
 
 on:
   workflow_call:

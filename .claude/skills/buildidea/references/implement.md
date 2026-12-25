@@ -102,7 +102,7 @@ went. Word it only from the list; there is no free text.
 | Bug scan (6.7) | SHIP / ITERATE | `audit` · `pass` / `block` |
 | Integration, security (6.8, 6.9) | CLEAN / WARN / BLOCK | `integration` / `security` · `pass` / `warn` / `block` |
 
-- The 6.6 fast lane reports `audit`, `integration` and `security` as
+- The 6.6 short review reports `audit`, `integration` and `security` as
   `skipped` with `reason: "fast_lane"`; a door review whose floor did not
   match reports `skipped` with `reason: "not_triggered"`.
 - At every non-initial `gate.sh dispatch`, copy its `REPORT:` line into one
@@ -180,7 +180,7 @@ match and no file on `FULL_LANE_PATHS`. *small*: at or under 150 changed lines.
 no listed send.
 
 - **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10; the handoff says
-  `Lane: fast (<n> lines; no door, no packaging)`. A fast lane is not a blind
+  `Lane: fast (<n> lines; no door, no packaging)`. A short review is not a blind
   one: when the delta does work 6.8 or 6.9 below names — packaging, saved data,
   an ending or deleting press, a new action in a tuple, a new place a header is
   trusted — spawn that reviewer anyway and say why.
@@ -352,6 +352,9 @@ Run gates reached by the final delta:
 `.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
 person's switch, never set by an agent. Priority is no part of a command's
 identity: a comparison of commands strips the helper.
+
+`gate.sh run` goes into `host/` for the pytest gates and `panel/` for swift by itself, so
+give it those commands without their `cd`.
 
 Development packaging uses `--allow-untagged` for the version gate alone;
 panel and extension freshness stay strict. Never use `--dev` or `--install`

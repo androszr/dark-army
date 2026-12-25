@@ -18,7 +18,6 @@ final class Arm: ObservableObject {
     enum Slot: Equatable {
         case start
         case startHere
-        case refine
         case stop
         case deleteCard
         case deleteAgent
@@ -68,7 +67,6 @@ final class Arm: ObservableObject {
 
     @Published private(set) var start: String?
     @Published private(set) var startHere: String?
-    @Published private(set) var refine: String?
     @Published private(set) var stop: String?
     @Published private(set) var deleteCard: String?
     @Published private(set) var deleteAgent: String?
@@ -103,7 +101,6 @@ final class Arm: ObservableObject {
         timeoutTask?.cancel()
         start = nil
         startHere = nil
-        refine = nil
         stop = nil
         deleteCard = nil
         deleteAgent = nil
@@ -129,7 +126,6 @@ final class Arm: ObservableObject {
         switch slot {
         case .start: start = id
         case .startHere: startHere = id
-        case .refine: refine = id
         case .stop: stop = id
         case .deleteCard: deleteCard = id
         case .deleteAgent: deleteAgent = id
@@ -176,7 +172,6 @@ final class Arm: ObservableObject {
         switch slot {
         case .start: armed = start
         case .startHere: armed = startHere
-        case .refine: armed = refine
         case .stop: armed = stop
         case .deleteCard: armed = deleteCard
         case .deleteAgent: armed = deleteAgent
@@ -213,7 +208,6 @@ final class Arm: ObservableObject {
         timeoutTask = nil
         start = nil
         startHere = nil
-        refine = nil
         stop = nil
         deleteCard = nil
         deleteAgent = nil

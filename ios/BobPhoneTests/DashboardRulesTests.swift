@@ -34,6 +34,23 @@ final class DashboardRulesTests: XCTestCase {
         }
     }
 
+    /// Through `PhoneRouter.open`, which keeps only the section of a moved
+    /// word: the page it names has to reach the spot all the same.
+    @MainActor
+    func testAMovedLinkKeepsItsPageThroughTheRouter() throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let router = PhoneRouter(storageURL: file)
+        for (link, part) in [("maintenance", "maintenance"), ("flags", "advanced"),
+                             ("accounts", ""), ("rebuild", "")] {
+            router.open(try XCTUnwrap(URL(string: "bobphone://" + link)))
+            let spot = router.takeLanding(for: try XCTUnwrap(router.take()))
+            XCTAssertEqual(spot?.section, "yourMac", link)
+            XCTAssertEqual(spot?.part, part, link)
+        }
+    }
+
     func testTheChiefAgentsIconIsABriefcaseThatExists() {
         XCTAssertEqual(ChiefAgent.tabSymbol, "briefcase")
         XCTAssertNotNil(UIImage(systemName: ChiefAgent.tabSymbol))

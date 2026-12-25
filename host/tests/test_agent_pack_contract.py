@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests.test_destructive_git_rows import DESTRUCTIVE_GIT_ROWS
+
 REPO = Path(__file__).resolve().parents[2]
 HOST = REPO / "host"
 RENDER = HOST / "dark_army_menubar" / "pack_render.py"
@@ -161,7 +163,7 @@ def test_the_guard_rows_are_pinned_in_the_template_and_this_checkout():
         "{{ALLOW_ROWS}}", ""))["permissions"]["deny"]
     own_deny = json.loads((REPO / ".claude" / "settings.json").read_text(
         encoding="utf-8"))["permissions"]["deny"]
-    for row in GUARD_ROWS:
+    for row in GUARD_ROWS + DESTRUCTIVE_GIT_ROWS:
         assert row in template_deny
         assert row in own_deny
 

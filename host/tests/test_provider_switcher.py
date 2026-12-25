@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 RULE = PANEL / "ProviderSwitch.swift"
+from tests.composer_source import composer_text
+
 PHONE_RULE = PHONE / "ComposerView.swift"
 CARD_SHEET = PANEL / "BoardCardSheet.swift"
 ADHOC = PANEL / "AdhocTerminal.swift"
@@ -159,7 +161,7 @@ def test_the_phone_card_screen_assistant_is_no_menu():
 
 
 def test_the_phone_composer_menu_helper_is_gone():
-    text = _read(PHONE_RULE)
+    text = composer_text()
     assert "func picker(_ label: String" not in text
     assert 'picker("assistant"' not in text
     assert "PhoneProviderSwitch(tools: ProviderChoice.offered(" in text

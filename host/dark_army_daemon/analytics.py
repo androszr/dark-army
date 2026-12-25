@@ -57,6 +57,7 @@ SOURCES = ("daemon", "panel", "phone_home", "phone_away", "menubar")
 #: Diary kind (`event_log.KINDS`) → analytics event. A kind not listed is
 #: not sent.
 DIARY_EVENTS = {
+    "terminal_host_stopped": "terminal_host_stopped",
     "session_start": "session_started",
     "session_end": "session_ended",
     "session_error": "session_errored",
@@ -121,6 +122,9 @@ DIARY_EVENTS = {
     # `action` enum (`daemon_handoff_verbs`), so the diary line sends nothing
     # (`SENT_AT_SOURCE`).
     "handoff_action": "handoff_action_used",
+    # A fast track's verbs send their own events (`daemon_fast_track`); the
+    # line holds the person's word and sends nothing (`SENT_AT_SOURCE`).
+    "fast_track_asked": "fast_track_started",
     # Sent by `daemon_rebuild` with the outcome and the wait.
     "app_rebuilt": "app_rebuild_ended",
     "local_speed_tested": "local_speed_tested",
@@ -220,7 +224,8 @@ def clean_props(props: Optional[dict]) -> dict:
 #: Diary kinds whose event their own verb sends, with properties the diary
 #: line does not carry; mapped above for the catalogue, never sent from here.
 SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled",
-                            "chief_waits_changed", "app_rebuilt"})
+                            "chief_waits_changed", "app_rebuilt",
+                            "fast_track_asked"})
 
 
 #: Diary kinds sent with no properties at all.
@@ -275,6 +280,12 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         # Two words (`merge_cleanup.already_waiting`); anything else dropped.
         if props.get("reason") not in ("run_filed", "same_title"):
             props.pop("reason", None)
+    elif kind == "terminal_host_stopped":
+        # The stop record's closed set (`broker_stop.CAUSES`).
+        from . import broker_stop
+        props["reason"] = (props.get("reason")
+                           if props.get("reason") in broker_stop.CAUSES
+                           else "unknown")
     elif kind != "card_dispatch_failed":
         # `reason` is a refusal's or a hand-off's alone; another kind's
         # `reason` may be a sentence, never sent.
