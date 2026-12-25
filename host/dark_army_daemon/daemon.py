@@ -97,6 +97,7 @@ from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
 from .daemon_rebuild import StandingRebuildMixin
+from .daemon_broker_stop import BrokerStopMixin
 from . import relay_client
 from . import relay_ws
 from . import review_run
@@ -2120,7 +2121,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
-                ChiefWaitsMixin):
+                ChiefWaitsMixin, BrokerStopMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3072,7 +3073,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             port=HOOK_IPC_PORT,
             persist="pytest" not in sys.modules,
             sock_path=str(PTY_SOCK_PATH),
-            pid_path=str(PTY_PID_PATH))
+            pid_path=str(PTY_PID_PATH),
+            own_groups=True)
+        self._pty.on_started = self._note_terminal_group
+        self._pty.on_broker_stop = self._on_broker_stop
         ptyhost.install(self._pty)
         # The rest of a bounded away paint, one entry per hosted terminal
         # per viewer: `(handle, viewer)` → `(anchor_cursor, stamped_at,
@@ -11407,7 +11411,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if pid > 0 and sid:
                 roots[str(sid)] = pid
         try:
-            return census.read(roots, [os.getpid()])
+            # A terminal's carrier is Dark Army's own; the agent below it
+            # is a root of its own, and the nearest root wins.
+            return census.read(
+                roots, [os.getpid(), *self._pty.carrier_pids()])
         except Exception:
             logger.debug("process census failed", exc_info=True)
             return process_census.unavailable()
@@ -16163,6 +16170,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         phone event happened. Never raises."""
         return self.analytics().track(event, props, source=source, at=at)
 
+    def _note_terminal_group(self, outcome: str, reason: str) -> None:
+        """One hosted terminal opened: whether it has an app group of its
+        own (`terminal_carrier`)."""
+        self.track_event("terminal_group_set",
+                         {"outcome": outcome, "reason": reason})
+
     def phone_analytics_collecting(self) -> bool:
         """Whether the Mac wants the phone's usage notes: `Analytics.active()`
         alone (the Settings switch, `DARK_ARMY_ANALYTICS`, the key). The
@@ -17868,6 +17881,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # cancelled leg writes nothing.
         await self._cancel_phone_legs()
         await self._cancel_issue_tasks()
+        await self._cancel_broker_stop_tasks()
         # The steering lanes, before any store closes: the entry typing now
         # gets a moment to finish, a queued one stays on disk.
         await self._stop_steering()
@@ -17982,6 +17996,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         logging.basicConfig(
             format="%(asctime)s [%(name)s] %(levelname)s: %(message)s", level=logging.INFO)
         self._lock = _acquire_lock(takeover=not self._headless)
+        # A clean quit removes the pid file, so a leftover one means the last
+        # daemon was cut off (`daemon_broker_stop`).
+        cut_off = PID_PATH.exists()
         self._write_pid()
         self._loop = asyncio.get_running_loop()
         # Split traffic's listener, when the person's mode asks for it.
@@ -17991,6 +18008,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         await self._socket.start()
         self._hand_terminals_the_hook_door()
+        # Before the attach, which starts a broker that overwrites the pid
+        # file the last one left.
+        if self._pty.persist:
+            await self._look_for_missed_stops(cut_off)
         try:
             await self._pty.attach()
         except Exception:
@@ -18012,6 +18033,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Before anything below records a line: `_log_event` is a no-op
         # until the diary is open, and the rebuild's own entry is one-off.
         self._open_diary()
+        self._report_missed_stops()
         # The version this process runs, read now: a read after an install
         # would answer the new bundle's. Then what became of the last Rebuild
         # & restart, and its owed line.

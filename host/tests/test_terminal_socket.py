@@ -267,7 +267,7 @@ def test_a_repeated_size_is_not_a_line_to_the_broker():
 
 def test_slow_broker_ops_are_named():
     from dark_army_daemon import pty_broker
-    assert pty_broker._SLOW_OPS == {"drain", "close", "close_all"}
+    assert pty_broker._SLOW_OPS == {"start", "drain", "close", "close_all"}
 
 
 # --- the desk types straight through -------------------------------------------

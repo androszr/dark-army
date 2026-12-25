@@ -27,6 +27,7 @@ anonymous `distinct_id`.
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `daemon_started` | the daemon's `run()` comes up | `security_scan` (`clean` / `not_installed` / `wrong_version` / `timed_out` / `failed` / `incomplete` / `unknown` / `source`) | How often is Dark Army (re)started; which versions are live; how often does it run from a build that was not scanned, and why? | live |
+| `terminal_host_stopped` | the process holding the hosted terminals stopped, once per recorded stop (diary) | `reason` (`idle` / `stranded` / `shutdown` / `kill_switch` / `crashed` / `force_quit` / `signal` / `exited` / `mac_restart` / `unknown`), `count` (terminals), `via` (`live` / `startup`) | How often does the terminal keeper stop with agents still in it, and why? | mapped |
 | `daemon_stopped` | `_shutdown` begins | — | Do sessions end in a clean quit or a crash? | live |
 | `panel_opened` | the panel process finishes launching | `ui_look` (`glass` \| `classic`) | How often is the panel opened? | live |
 | `preferences_guard_tripped` | a settings save is refused, or the file is found shrunk against its last-good copy | `guard` (refused_unreadable / refused_damaged / refused_not_an_object / shrank), `keys_dropped` | Are settings files being damaged or wiped in the field? | live |
@@ -38,6 +39,7 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `session_started` | a Claude, Codex or Grok session first appears | `provider`, `session_kind` | Which assistants are used, and how much? | mapped |
 | `session_model_checked` | a Dark Army-launched session's observed model is first known (once per session) | `role` (slot enum), `planned_family`, `observed_family` (`opus`/`sonnet`/`haiku`/`other`/`none`), `state` (`match`/`fallback`/`differs`), `picked` (`card`/`project`/`table`) | Does each role really run on its planned model, how often does an account fall back, and how often does a hand-picked model override the table? | live |
+| `terminal_group_set` | a hosted terminal opens through the terminal keeper (daemon) | `outcome` (`own` / `shared`), `reason` (`none` / `old_keeper` / `launchctl_failed` / `timed_out` / `bad_peer`) | Does every agent terminal really get its own macOS app group, and when does macOS refuse? | live |
 | `terminal_window_opened` | Dark Army opens a Terminal window for a sign-in (`open_account_login`) or a new terminal under the Terminal app launcher (`open_adhoc_terminal`) | `kind` (`sign_in` / `adhoc`), `receipt` (bool: the launch helper wrote its pid within `LAUNCH_RECEIPT_SECONDS`) | Does the agent in a Terminal window Dark Army opened actually start, or does the window die before it answers? | live |
 | `session_ended` | a logged session finishes | `provider`, `end_reason`, `duration_seconds` | How long do sessions run, and how do they end? | mapped |
 | `session_errored` | a session reports an error | `provider` | Which assistant fails most? | mapped |

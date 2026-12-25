@@ -30,6 +30,7 @@ from dark_army_daemon import maintenance
 from dark_army_daemon import rebuild_state
 from dark_army_daemon import buzz_ledger
 from dark_army_daemon import chief_rebuild
+from dark_army_daemon import broker_stop, paths, ptyhost
 from dark_army_daemon.daemon import BobDaemon, DaemonObserver
 from dark_army_daemon.subprocess_env import clean_env
 from . import (
@@ -730,6 +731,30 @@ def _load_ceiling(value) -> int:
         return max(0, min(100, int(value)))
     except (TypeError, ValueError, OverflowError):
         return 50
+
+
+def _note_broker_kill(victims) -> None:
+    """Write down that the kill switch is about to end the terminal keeper, so
+    its stop is not read as something that happened to the person. On the kill
+    worker thread, never through the daemon loop (which may be wedged), and
+    never able to delay or stop the press."""
+    try:
+        pid = int(paths.PTY_PID_PATH.read_text().strip())
+        if pid not in {proc.pid for proc in victims}:
+            return
+        count = None
+        try:
+            host = ptyhost.current()
+            if host is not None:
+                count = sum(1 for t in host.terminals() if not t.exited)
+        except Exception:
+            logger.debug("kill switch: terminals not counted", exc_info=True)
+        broker_stop.record(broker_stop.beside(paths.PTY_PID_PATH), {
+            "pid": pid, "at": time.time(), "via": "kill_switch",
+            "cause": "kill_switch", "terminals": count, "noted": False})
+    except Exception:
+        logger.debug("kill switch: the terminal host's stop was not noted",
+                     exc_info=True)
 
 
 class BobCompanionApp(rumps.App, DaemonObserver):
@@ -5675,6 +5700,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     len(plan.victims),
                     ", ".join("%d (%s)" % (proc.pid, plan.reasons.get(proc.pid, "?"))
                               for proc in plan.victims))
+                _note_broker_kill(plan.victims)
                 kill_switch.terminate(plan.victims)
             else:
                 logger.warning("Kill switch: nothing else of Dark Army's was running")
