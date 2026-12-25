@@ -39,7 +39,7 @@ folder `paths.REVIEW_RUNS_DIR/<run id>/` (0700):
 | `run.json` | Dark Army, at Start | the run id, the ticked step ids, the scope line — the authorisation, nothing else |
 | `findings.md` | the assistant | `/review`'s own report: `VERDICT:` first, then the graded findings |
 | `picks.json` | Dark Army, at Continue | `{"version": 1, "fix": [...], "skip": [...], "fixes": [{index, grade, line}], "decided_at": ...}`; the assistant matches the picks on the grade and line text, not the number alone |
-| `steps.md` | the assistant | one `STEP <id>: done\|failed\|skipped\|started — <words>` per step, `DONE` last |
+| `steps.md` | the assistant | one `STEP <id>: done\|failed\|skipped\|started\|waiting — <words>` per step, `DONE` last |
 
 **Nothing is ever written under a project.** Only `pack_install` writes into a
 project root (`docs/agent-pack.md`); no path crosses the wire, so
@@ -112,7 +112,10 @@ older ones and removes their folders.
   `closed_itself` on the record (default false; a person's End never sets
   it), which keeps the failure on the Deploy row (`docs/deploy.md`); so does
   the close `start_review` makes of such a run's idle terminal before
-  another run starts, which is not counted as `deploy_closed_itself`. Each
+  another run starts, which is not counted as `deploy_closed_itself`. A check
+  still waiting for a GitHub machine (`ci` `waiting`,
+  `review_run.finished_check_waiting`) closes and is kept in the same way,
+  counted with the outcome `check_waiting`, and its row lasts a day. Each
   ledger row also carries `url`, the last GitHub Actions run link in the
   step's words, read before they are clipped (`review_run.step_url`). Any
   other failed, unfinished or missing step or a skipped push, and every
