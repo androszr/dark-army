@@ -116,7 +116,7 @@ def test_step_label_words():
     assert crs.step_label(_row("verify", "pass")) == "Blind verify: PASS"
     assert crs.step_label(_row("preflight", "warn")) == "Plan check: WARN"
     assert crs.step_label(_row("security", "skipped", reason="fast_lane")) \
-        == "Security review: skipped (fast lane)"
+        == "Security review: skipped (short review)"
     assert crs.step_label(_row("repair", "", rnd=2, cause="audit")) \
         == "Repair round 2 (after bug scan)"
     assert crs.step_label(_row("handoff", "pass", repairs=1, gate_attempts=7)) \

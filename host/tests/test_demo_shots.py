@@ -102,6 +102,17 @@ def test_the_pid_watch_names_only_long_lived_processes(tool):
     assert not any(name in channel for name in watched)
 
 
+def test_the_pid_watch_leaves_out_each_terminals_carrier(tool, monkeypatch):
+    """A carrier ends with its terminal, so an agent that finishes during
+    `all` must not read as the running app being gone."""
+    ps = (" 10 01:00:00 /x/python -m dark_army_daemon.pty_broker --port 1\n"
+          " 11 01:00:00 /x/python -m dark_army_daemon.terminal_carrier "
+          "--sock /y/carrier-ab.sock\n")
+    monkeypatch.setattr(tool.subprocess, "run", lambda *a, **kw:
+                        tool.subprocess.CompletedProcess(a, 0, stdout=ps))
+    assert set(tool.live_components()) == {10}
+
+
 def test_a_project_outside_the_story_is_a_finding(tool, day):
     day["frames"]["main"]["agents"]["running"][0]["project"] = "payroll"
     assert any("not a demo project" in f for f in tool.fixture_findings(day, []))

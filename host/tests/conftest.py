@@ -4,14 +4,46 @@ import os
 import sys
 import tempfile
 
+# --- the run's own temporary folder (docs/machine-load.md) -------------------
+# Before any `dark_army_*` import: a pytest run outside the queue gets a small
+# temporary folder of its own, removed at the end; one inside reuses the outer
+# run's. `test_run_tmp.py` copies this block into a throwaway project.
+import atexit
+import importlib.util
+
+
+def _load_run_tmp():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        os.pardir, os.pardir, "tools", "run_tmp.py")
+    spec = importlib.util.spec_from_file_location("dark_army_run_tmp", path)
+    module = importlib.util.module_from_spec(spec)
+    wrote = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True  # the redirect below is not set yet
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = wrote
+    return module
+
+
+_run_tmp = _load_run_tmp()
+
 # Bytecode for anything a test imports goes to a temp folder, never beside the
 # source. Tests load the agent pack's shunt wrappers straight from the vendored
 # template (`test_work_record._wrapper_module`), and a `__pycache__` left there
 # carries this checkout's absolute path — which `test_agent_pack_contract`
-# then finds in the vendored tree. Set before the imports below.
+# then finds in the vendored tree. Set before the imports below, and from the
+# shared folder: from the run's own, every run would compile from cold.
 if not sys.pycache_prefix:
-    sys.pycache_prefix = os.path.join(tempfile.gettempdir(),
+    sys.pycache_prefix = os.path.join(_run_tmp.shared(),
                                       "dark-army-tests-pycache")
+
+_run_folder = None if _run_tmp.inherited() else _run_tmp.make()
+if _run_folder is not None:
+    os.environ.update(_run_folder.env())
+    tempfile.tempdir = _run_folder.path  # pytest's capture cached the old one
+    atexit.register(_run_folder.remove)
+# --- end of the run's own folder ---------------------------------------------
 
 # A suite started inside a terminal Dark Army hosts inherits the live hook
 # door's address, and every client reads it as its one address — at import
@@ -96,6 +128,14 @@ def pytest_testnodedown(node, error):
 def enforce_relay_address(monkeypatch):
     """The shipped address rule: the loopback test seam off."""
     monkeypatch.setattr(relay, "ALLOW_LOOPBACK", False)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_system_log(monkeypatch):
+    """No test reads this Mac's system log; the stop record's reader gets no
+    tool to run (`broker_stop.LOG_TOOL`)."""
+    from dark_army_daemon import broker_stop
+    monkeypatch.setattr(broker_stop, "LOG_TOOL", "")
 
 
 @pytest.fixture(autouse=True)

@@ -79,7 +79,12 @@ def test_every_app_owned_button_uses_semantic_wrapper():
     for path in PHONE.glob("*.swift"):
         if path.name == "DecryptFeedback.swift":
             continue
-        assert not re.search(r"\bButton\s*[(\{]", _code(path.read_text())), path.name
+        code = _code(path.read_text())
+        if path.name == "VoiceIntents.swift":
+            # Siri's snippet is drawn by iOS, which runs only its own intent
+            # buttons there: no wrapper can reach it.
+            code = code.replace('Button("Open Needs you", intent:', "", 1)
+        assert not re.search(r"\bButton\s*[(\{]", code), path.name
     wrapper = (PHONE / "DecryptFeedback.swift").read_text()
     assert "Button(role: role)" in wrapper
     assert "feedback.activate(enabled: enabled, action: action)" in wrapper
@@ -88,7 +93,7 @@ def test_every_app_owned_button_uses_semantic_wrapper():
 
 def test_explicit_refresh_inventory_and_automatic_silence():
     # Needs you: the list and its empty page (23 Dec 2026).
-    expected = {"AccountsView.swift": 1, "NeedsYouView.swift": 2, "FleetView.swift": 1, "BoardView.swift": 1,
+    expected = {"YourMacView.swift": 2, "NeedsYouView.swift": 2, "FleetView.swift": 1, "BoardView.swift": 1,
                 "UsageView.swift": 1, "CatchUpView.swift": 1,
                 "AgentReportView.swift": 1, "LifecycleReportView.swift": 1,
                 "HistoryWeekView.swift": 1,
@@ -101,9 +106,9 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 "PlansView.swift": 1, "ScoutReportsView.swift": 1,
                 # 5 Dec 2026, R5: the reader reads its report again.
                 "ScoutReportReaderView.swift": 1,
-                "KnowledgeView.swift": 1, "RebuildView.swift": 1,
-                # 8 Dec 2026: the Flags screen pulls like every Menu screen.
-                "FlagsView.swift": 1,
+                "KnowledgeView.swift": 1,
+                # 25 Dec 2026: Your Mac and its Advanced page pull for what
+                # the Accounts, Rebuild and Flags pages did.
                 "CardDetailView.swift": 1, "AgentDetailView.swift": 2,
                 # 12 Dec 2026: the dashboard pulls like every other tab.
                 "DashboardView.swift": 1,

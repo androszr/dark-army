@@ -133,9 +133,11 @@ class FleetLoad:
             return
         self._last, self._last_wall, self.owners = last, wall, owners
 
-    def read(self, roots) -> dict:
+    def read(self, roots, own_pids: Iterable[int] = ()) -> dict:
         """`roots` is the session pids — a plain iterable, or a mapping
-        `{session_id: pid}`, which also fills `owners` per session."""
+        `{session_id: pid}`, which also fills `owners` per session.
+        `own_pids` are further processes of Dark Army's own that are not in
+        its tree (a terminal's carrier, whose parent is launchd)."""
         if psutil is None:
             return self.reading
         try:
@@ -145,8 +147,8 @@ class FleetLoad:
             return self.reading
         named = dict(roots) if isinstance(roots, Mapping) else {}
         root_pids = set(named.values()) if named else set(roots)
-        own = os.getpid()
-        pids = tree_pids(root_pids | {own}, parent_of)
+        own = {os.getpid(), *own_pids}
+        pids = tree_pids(root_pids | own, parent_of)
         # Each pid's owner: every session's tree first, in a stable order
         # with the first claim kept — a hosted session may sit under Dark
         # Army's own tree, and is still its own row — then whatever is left
@@ -155,7 +157,7 @@ class FleetLoad:
         for sid in sorted(named):
             for pid in tree_pids({named[sid]}, parent_of):
                 owner_of.setdefault(pid, sid)
-        for pid in tree_pids({own}, parent_of):
+        for pid in tree_pids(own, parent_of):
             owner_of.setdefault(pid, OWN_ROW)
         now = time.time()
         sample: dict = {}

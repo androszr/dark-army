@@ -445,12 +445,15 @@ def group_machine(rows: list[tuple[int, int, float, str]],
     command = {pid: cmd for pid, _, _, cmd in rows}
     broker = next((pid for pid, _, _, cmd in rows
                    if "pty_broker" in cmd and "dark_army" in cmd), None)
+    # One per terminal from a newer keeper, each the parent of its agent.
+    carriers = {pid for pid, _, _, cmd in rows
+                if "-m dark_army_daemon.terminal_carrier" in cmd}
 
     def group_of(pid: int) -> str:
         cmd = command.get(pid, "")
         if pid == self_pid:
             return "dark-army: host (menu bar + daemon)"
-        if pid == broker:
+        if pid == broker or pid in carriers:
             return "dark-army: pty broker"
         if "Dark Army.app" in cmd and "--hidden" in cmd:
             return "dark-army: panel"
@@ -461,7 +464,7 @@ def group_machine(rows: list[tuple[int, int, float, str]],
             up = parent.get(cur)
             if up is None or up <= 1:
                 break
-            if up == broker:
+            if up == broker or up in carriers:
                 label = labels.get(cur) or program_name(command.get(cur, ""))
                 return f"session: {label}"
             if up == self_pid:

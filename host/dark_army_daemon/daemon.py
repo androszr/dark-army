@@ -97,6 +97,7 @@ from . import paths as paths_mod
 from . import relay
 from . import rebuild_state
 from .daemon_rebuild import StandingRebuildMixin
+from .daemon_broker_stop import BrokerStopMixin
 from . import relay_client
 from . import relay_ws
 from . import review_run
@@ -165,6 +166,7 @@ from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
+from .daemon_fast_track import FastTrackMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
 from .daemon_handoff_verbs import HandoffVerbsMixin
@@ -1692,6 +1694,8 @@ CHANNEL_MESSAGE_TYPES = (
     # Every other press Lead Agents may make on a Chief Agent hand-off
     # (`HandoffVerbsMixin.handoff_action`).
     "handoff_action_request",
+    # A Lead's fast track: start, land, stop, take back (`FastTrackMixin`).
+    "fast_track_request",
     # The Chief Agent speeding a project up, or stopping it
     # (`SpeedUpMixin`, `docs/speed-up.md`); only he may ask.
     "speed_up_request",
@@ -2116,8 +2120,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
-                StandingRebuildMixin, RulesMixin,
-                ChiefWaitsMixin):
+                StandingRebuildMixin, RulesMixin, FastTrackMixin,
+                ChiefWaitsMixin, BrokerStopMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2584,6 +2588,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The person's switch for the Chief Agent's Rebuild & restart, fed by
         # the menu-bar app. The version this process runs is read in `run()`.
         self.chief_rebuilds_enabled: bool = True
+        # Fast track (`daemon_fast_track.py`): the person's switch, off until
+        # the menu-bar app pushes theirs, and the runs on record.
+        self.fast_track_enabled: bool = False
+        self._fast_tracks: dict = {}
         # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
         # the master switch (off until the person turns it on), the night
         # window's start hour and one switch per chore. The same
@@ -3065,7 +3073,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             port=HOOK_IPC_PORT,
             persist="pytest" not in sys.modules,
             sock_path=str(PTY_SOCK_PATH),
-            pid_path=str(PTY_PID_PATH))
+            pid_path=str(PTY_PID_PATH),
+            own_groups=True)
+        self._pty.on_started = self._note_terminal_group
+        self._pty.on_broker_stop = self._on_broker_stop
         ptyhost.install(self._pty)
         # The rest of a bounded away paint, one entry per hosted terminal
         # per viewer: `(handle, viewer)` → `(anchor_cursor, stamped_at,
@@ -3823,6 +3834,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         "chief_queue_request", "chief_cancel_request",
                         "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
+                        "fast_track_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3932,6 +3944,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return await self._handle_speed_up_request(msg)
         if msg.get("type") == "handoff_action_request":
             return await self._handle_handoff_action_request(msg)
+        if msg.get("type") == "fast_track_request":
+            return await self._handle_fast_track_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -5384,6 +5398,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         channel = self._channel_for_session(session_id)
         if channel is None:
             return False
+        if (meta or {}).get("kind") != "user":
+            # Dark Army's own words, not the person's (`_fast_typed`).
+            self._fast_wrote(session_id, pushed=True)
         return await self._send_to_channel(
             channel["port"], {"type": "event", "content": content,
                               "meta": meta or {}})
@@ -5776,6 +5793,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if not pid:
             return False, "No PID on record for this session."
 
+        self._fast_wrote(session_id)
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + WRAP_UP_COMMAND,
             still_clear=lambda: (session_id not in self._prompts_by_session()
@@ -6225,6 +6243,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if not pid:
             return False, "No PID on record for this session."
 
+        self._fast_wrote(session_id)
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + LOW_PRIORITY_COMMAND)
         if not (result and result.get("sent")):
@@ -8116,6 +8135,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 session_id, machine, bool(getattr(step, "own_prompt", False)))
             self._step_prompt(session_id, step.now, machine=machine)
             self._lead_note_started(session_id, who)
+            if not machine:
+                self._fast_prompted(session_id, who)
         else:
             self._touch_session(session_id, step.now)
 
@@ -11390,7 +11411,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if pid > 0 and sid:
                 roots[str(sid)] = pid
         try:
-            return census.read(roots, [os.getpid()])
+            # A terminal's carrier is Dark Army's own; the agent below it
+            # is a root of its own, and the nearest root wins.
+            return census.read(
+                roots, [os.getpid(), *self._pty.carrier_pids()])
         except Exception:
             logger.debug("process census failed", exc_info=True)
             return process_census.unavailable()
@@ -12873,6 +12897,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # the user never wrote (`please rewri/compact`). Ctrl-U is the
             # kill-line both harnesses honour, so the worst case becomes a
             # discarded draft rather than a submitted mangled one.
+            self._fast_wrote(sid)
             result = await session_io.send_text(pid, "", INPUT_LINE_CLEAR + text)
         ok = bool(result and result.get("sent"))
         await self._journal_result(compact_intent,
@@ -14977,6 +15002,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._flush_review_merge_pending()
         except Exception:
             logger.debug("review+merge pending check failed", exc_info=True)
+        # And a fast track whose Lead tab has gone (`FastTrackMixin`).
+        try:
+            await self._flush_fast_tracks()
+        except Exception:
+            logger.debug("fast track sweep failed", exc_info=True)
         # And a Fix helper that has said `## Merge ready`: its terminal is
         # the only thing holding the card on FIXING….
         try:
@@ -16139,6 +16169,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         door's presses and its usage bundles). `at` is the epoch moment a
         phone event happened. Never raises."""
         return self.analytics().track(event, props, source=source, at=at)
+
+    def _note_terminal_group(self, outcome: str, reason: str) -> None:
+        """One hosted terminal opened: whether it has an app group of its
+        own (`terminal_carrier`)."""
+        self.track_event("terminal_group_set",
+                         {"outcome": outcome, "reason": reason})
 
     def phone_analytics_collecting(self) -> bool:
         """Whether the Mac wants the phone's usage notes: `Analytics.active()`
@@ -17845,6 +17881,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # cancelled leg writes nothing.
         await self._cancel_phone_legs()
         await self._cancel_issue_tasks()
+        await self._cancel_broker_stop_tasks()
         # The steering lanes, before any store closes: the entry typing now
         # gets a moment to finish, a queued one stays on disk.
         await self._stop_steering()
@@ -17959,6 +17996,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         logging.basicConfig(
             format="%(asctime)s [%(name)s] %(levelname)s: %(message)s", level=logging.INFO)
         self._lock = _acquire_lock(takeover=not self._headless)
+        # A clean quit removes the pid file, so a leftover one means the last
+        # daemon was cut off (`daemon_broker_stop`).
+        cut_off = PID_PATH.exists()
         self._write_pid()
         self._loop = asyncio.get_running_loop()
         # Split traffic's listener, when the person's mode asks for it.
@@ -17968,6 +18008,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         await self._socket.start()
         self._hand_terminals_the_hook_door()
+        # Before the attach, which starts a broker that overwrites the pid
+        # file the last one left.
+        if self._pty.persist:
+            await self._look_for_missed_stops(cut_off)
         try:
             await self._pty.attach()
         except Exception:
@@ -17989,6 +18033,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Before anything below records a line: `_log_event` is a no-op
         # until the diary is open, and the rebuild's own entry is one-off.
         self._open_diary()
+        self._report_missed_stops()
         # The version this process runs, read now: a read after an install
         # would answer the new bundle's. Then what became of the last Rebuild
         # & restart, and its owed line.
@@ -18110,6 +18155,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # saying it happened.
                 logger.info("filled expected stages on %d board card(s)",
                             filled)
+            # Open fast tracks settled before the first snapshot.
+            try:
+                await self._fast_restore()
+            except Exception:
+                logger.warning("fast tracks not restored", exc_info=True)
             await loop.run_in_executor(None, self._refresh_board_state)
             # Announce it once at startup. The reconcile only publishes when
             # something *changed*, so without this the menu bar's ready count

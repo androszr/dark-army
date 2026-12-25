@@ -42,9 +42,11 @@ def test_the_expiry_is_read_in_exactly_four_places():
     named = {p.name for p in _swift_files()
              if "leaseExpiresAt" in p.read_text()}
     # `BrandBar.swift` is `AwaySpan` itself; the top bar's link panel and
-    # the profile draw it.
+    # the profile draw it. Your Mac only says "away access on" while the
+    # mirrored expiry lies ahead, and grants nothing by it.
     assert named == {"Models.swift", "Client.swift", "BrandBar.swift",
-                     "PhoneTopBar.swift", "ProfileView.swift"}
+                     "PhoneTopBar.swift", "ProfileView.swift",
+                     "YourMacView.swift"}
 
 
 def test_both_away_surfaces_go_through_one_formatter():

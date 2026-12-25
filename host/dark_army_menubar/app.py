@@ -30,6 +30,7 @@ from dark_army_daemon import maintenance
 from dark_army_daemon import rebuild_state
 from dark_army_daemon import buzz_ledger
 from dark_army_daemon import chief_rebuild
+from dark_army_daemon import broker_stop, paths, ptyhost
 from dark_army_daemon.daemon import BobDaemon, DaemonObserver
 from dark_army_daemon.subprocess_env import clean_env
 from . import (
@@ -732,6 +733,30 @@ def _load_ceiling(value) -> int:
         return 50
 
 
+def _note_broker_kill(victims) -> None:
+    """Write down that the kill switch is about to end the terminal keeper, so
+    its stop is not read as something that happened to the person. On the kill
+    worker thread, never through the daemon loop (which may be wedged), and
+    never able to delay or stop the press."""
+    try:
+        pid = int(paths.PTY_PID_PATH.read_text().strip())
+        if pid not in {proc.pid for proc in victims}:
+            return
+        count = None
+        try:
+            host = ptyhost.current()
+            if host is not None:
+                count = sum(1 for t in host.terminals() if not t.exited)
+        except Exception:
+            logger.debug("kill switch: terminals not counted", exc_info=True)
+        broker_stop.record(broker_stop.beside(paths.PTY_PID_PATH), {
+            "pid": pid, "at": time.time(), "via": "kill_switch",
+            "cause": "kill_switch", "terminals": count, "noted": False})
+    except Exception:
+        logger.debug("kill switch: the terminal host's stop was not noted",
+                     exc_info=True)
+
+
 class BobCompanionApp(rumps.App, DaemonObserver):
     # Immutable fallbacks for the account state `__init__` sets: every
     # writer replaces these whole, so a class-level default is never
@@ -905,6 +930,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "limit_resume": bool(prefs.get("limit_resume", True)),
             # The Chief Agent's Rebuild & restart (daemon_rebuild.py).
             "chief_rebuilds": bool(prefs.get("chief_rebuilds", True)),
+            # A Lead's fast track (daemon_fast_track.py). Off until pressed.
+            "fast_track": bool(prefs.get("fast_track", False)),
             # The repo-economy switches: learned command facts, the stuck-turn
             # watch, unused-tool-server suggestions (all on) and the nudge
             # (off until the person turns it on).
@@ -1215,6 +1242,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("limit_resume", True))
         self._daemon.chief_rebuilds_enabled = bool(
             self._settings.get("chief_rebuilds", True))
+        self._daemon.fast_track_enabled = bool(
+            self._settings.get("fast_track", False))
         self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
@@ -2503,6 +2532,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"chief_rebuilds": enabled})
         if self._daemon:
             self._daemon.chief_rebuilds_enabled = enabled
+
+    def _set_fast_track(self, enabled: bool) -> None:
+        """Whether a Lead may run a fast track. The daemon reads the flag at
+        every step, so turning it off stops a landing that has not moved
+        main."""
+        self._settings["fast_track"] = enabled
+        save_preferences(updates={"fast_track": enabled})
+        if self._daemon:
+            self._daemon.fast_track_enabled = enabled
 
     def _feed_maintenance(self) -> None:
         """Hand the daemon the maintenance schedule's three facts from
@@ -4594,6 +4632,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_auto_compact":           lambda app, v: app._set_auto_compact(bool(v)),
         "set_limit_resume":           lambda app, v: app._set_limit_resume(bool(v)),
         "set_chief_rebuilds":         lambda app, v: app._set_chief_rebuilds(bool(v)),
+        "set_fast_track":             lambda app, v: app._set_fast_track(bool(v)),
         "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
         "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
@@ -5661,6 +5700,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     len(plan.victims),
                     ", ".join("%d (%s)" % (proc.pid, plan.reasons.get(proc.pid, "?"))
                               for proc in plan.victims))
+                _note_broker_kill(plan.victims)
                 kill_switch.terminate(plan.victims)
             else:
                 logger.warning("Kill switch: nothing else of Dark Army's was running")

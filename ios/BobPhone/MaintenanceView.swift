@@ -1,40 +1,48 @@
 import SwiftUI
 
-/// The Menu tab's Maintenance screen: scheduled maintenance's master switch,
-/// one switch per chore and each chore's line, drawn verbatim from the Mac's
+/// Night maintenance, under Your Mac: the schedule's master switch, one switch
+/// per chore and each chore's title and line, drawn verbatim from the Mac's
 /// `maintenance` section. A press is held as `settlingPreferences` until a
 /// snapshot reports it, following the autostart switch's shape
 /// (`BoardQueueGroup`): it does not flick back for one poll after a 200. The
 /// start hour stays at the desk, so there is no control for it here.
 struct MaintenanceView: View {
     @ObservedObject var client: PhoneClient
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var section: MaintenanceSection { client.snapshot.maintenance }
     private var writable: Bool { client.snapshot.board.maintenanceWritable }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                PromptLine(path: "~/maintenance")
-                masterSwitch
-                ForEach(section.chores) { chore in
-                    choreRow(chore)
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                LookCard { masterSwitch }
+                MacHeading(words: "What it does")
+                LookCard {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(section.chores) { chore in
+                            if chore.id != section.chores.first?.id { MacDivider() }
+                            choreRow(chore)
+                        }
+                    }
                 }
                 Text(writable ? MaintenanceRules.deskLine
                               : MaintenanceRules.readOnlyLine)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.phosphor)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Look.Size.edge)
+            .containerRelativeFrame(.horizontal, alignment: .leading)
         }
-        .background(Theme.bg)
-        .navigationTitle("maintenance")
-        .decryptSurface("MaintenanceView")
-        .navigationBarTitleDisplayMode(.inline)
-        .tint(Theme.phosphor)
+        .background(Look.canvas)
+        .lookBars(top: {
+            LookTopBar(lead: .back { dismiss() }, title: "Night maintenance")
+        }, bottom: { EmptyView() })
+        .toolbar(.hidden, for: .navigationBar)
+        .background(SwipeBackKeeper())
     }
 
     // MARK: - The master switch
@@ -47,11 +55,12 @@ struct MaintenanceView: View {
     }
 
     private var masterSwitch: some View {
-        switchRow(label: MaintenanceRules.masterLabel, on: masterShown,
-                  key: MaintenanceSection.masterKey) {
+        switchRow(symbol: "moon.stars", title: MaintenanceRules.masterLabel,
+                  line: client.queueMark(for: MaintenanceSection.masterKey) ?? "",
+                  on: masterShown, key: MaintenanceSection.masterKey) { on in
             send(action: PhoneActions.setMaintenance,
-                 fields: ["enabled": masterShown ? "off" : "on"],
-                 key: MaintenanceSection.masterKey, on: !masterShown)
+                 fields: ["enabled": on ? "on" : "off"],
+                 key: MaintenanceSection.masterKey, on: on)
         }
     }
 
@@ -67,60 +76,33 @@ struct MaintenanceView: View {
     private func choreRow(_ chore: MaintenanceChore) -> some View {
         let key = MaintenanceSection.choreKey(chore.id)
         let shown = choreShown(chore)
-        return VStack(alignment: .leading, spacing: 4) {
-            switchRow(label: chore.title, on: shown, key: key) {
-                send(action: PhoneActions.setMaintenanceChore,
-                     fields: ["chore": chore.id, "enabled": shown ? "off" : "on"],
-                     key: key, on: !shown)
-            }
-            Text(chore.line)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.phosphor)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 28)
+        // While a press waits the title stays and the waiting word goes on
+        // the second line.
+        return switchRow(symbol: shown ? "checkmark.circle" : "circle",
+                         title: chore.title,
+                         line: client.queueMark(for: key) ?? chore.line,
+                         on: shown, key: key) { on in
+            send(action: PhoneActions.setMaintenanceChore,
+                 fields: ["chore": chore.id, "enabled": on ? "on" : "off"],
+                 key: key, on: on)
         }
     }
 
     // MARK: - The shared face
 
-    private func switchRow(label: String, on: Bool, key: String,
-                           press: @escaping () -> Void) -> some View {
+    private func switchRow(symbol: String, title: String, line: String, on: Bool,
+                           key: String, press: @escaping (Bool) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            DecryptButton {
-                if writable { press() }
-            } label: {
-                HStack(spacing: 10) {
-                    Text(on ? "[x]" : "[ ]")
-                        .font(Theme.mono(13))
-                        .foregroundStyle(Theme.phosphor)
-                    Text(client.queueMark(for: key) ?? label)
-                        .font(Theme.mono(13))
-                        .foregroundStyle(Theme.phosphorBright)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize,
+                          spacing: Look.Size.gap) {
+                MacRowFace(symbol: symbol, title: title, detail: line)
+                Toggle(title, isOn: Binding(get: { on }, set: { press($0) }))
+                    .labelsHidden()
+                    .accessibilityLabel(title)
+                    .tint(Look.accent)
+                    .disabled(!writable)
             }
-            .buttonStyle(.plain)
-            .disabled(!writable)
-            .accessibilityLabel(label)
-            .accessibilityValue(on ? "on" : "off")
-            .accessibilityAddTraits(on ? .isSelected : [])
-            notice(for: key)
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
-    }
-
-    @ViewBuilder
-    private func notice(for key: String) -> some View {
-        if let text = client.queueNote(for: key)?.text ?? client.pipelineNotices[key],
-           !text.isEmpty {
-            Text(text)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.attention)
-                .onAppear { client.readQueueNote(for: key) }
-                .onChange(of: text) { _, _ in client.readQueueNote(for: key) }
+            MacPressNote(client: client, key: key)
         }
     }
 

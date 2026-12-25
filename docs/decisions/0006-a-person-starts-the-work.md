@@ -14,6 +14,10 @@ hand-off does. The standing gestures the invariant names (goals, maintenance
 schedules, the daily review) are bounded exceptions, each behind its own
 switch.
 
+A fast track is one more, bounded: behind a switch only the person turns on, a
+Lead Agents tab may make a small change the person asked for and Dark Army puts
+it on main and closes the card (`docs/fast-track.md`).
+
 ## Why
 
 A card that starts itself spends money and machine time nobody chose to

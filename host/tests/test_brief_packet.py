@@ -1,7 +1,8 @@
 """Whether a helper is told to open its own instructions, and the trial behind it.
 
 Two things are held here. The build instructions (`implement.md`,
-`common.md`) say what the stored verdict says: on DROP, today's, they still
+`common.md`) say what the stored verdict says: on DROP, today's (all three
+rounds, the third with a scorer that reads a bold verdict), they still
 order a Claude helper to read its brief; on KEEP they would not. The Codex and
 Grok role files say it themselves either way. And the runner
 that measured the change (`fixtures/brief_packet/packet_trial.py`) builds two
@@ -179,7 +180,7 @@ if "For this trial" not in args[1] and cfg.get("read"):
     pass
 print(json.dumps({{"type": "assistant", "message": {{"id": "m", "content": content,
       "usage": {{"input_tokens": 5, "output_tokens": 3}}}}}}))
-res = {{"type": "result", "subtype": "success", "result": "VERDICT: BLOCK", "duration_ms": 60000,
+res = {{"type": "result", "subtype": "success", "result": cfg.get("answer", "VERDICT: BLOCK"), "duration_ms": 60000,
        "num_turns": 2, "is_error": False}}
 if cfg.get("cost") is not None:
     res["total_cost_usd"] = cfg["cost"]
@@ -420,8 +421,8 @@ def test_the_ceiling_never_goes_above_twenty(mini, stub, tmp_path):
     assert sorted({r["rep"] for r in _records(results)}) == [1]
 
 
-def test_round_three_and_an_unrepaired_round_two_are_refused(mini, stub, tmp_path):
-    rc, results = _run(mini, stub, tmp_path, "--round", "3")
+def test_round_four_and_an_unrepaired_round_two_are_refused(mini, stub, tmp_path):
+    rc, results = _run(mini, stub, tmp_path, "--round", "4", "--reps", "2")
     assert rc == 2
     rc, results = _run(mini, stub, tmp_path, "--round", "2")
     assert rc == 2 and stub[2]() == []
@@ -505,3 +506,187 @@ def test_the_stored_verdict_is_the_one_the_records_give():
     assert stored["verdict"] == stored["rounds"][-1]["verdict"]
     for path in (TRIAL_DIR / "results").iterdir():
         assert not re.search(r"/Users/[^/\s\"']+", path.read_text(encoding="utf-8")), path.name
+
+
+# --- the saved answer ----------------------------------------------------------
+
+ANSWER = ('| **Sev** | **In scope** | Finding |\n|---|---|---|\n'
+          '| **BLOCK** | **yes** | `enroll_project` widened, see "/Users/<name>" and /Users/someone/x |\n\n'
+          '**VERDICT:** BLOCK\n')
+
+
+def _stored_drop(results: Path, head: str, fixtures: Path, lines: dict) -> None:
+    """Rounds 1 and 2 as DROP, on this commit, these cases and these lines."""
+    results.mkdir(parents=True, exist_ok=True)
+    for rnd in (1, 2):
+        records = _records_for({}, {3: 0}, reps=2)
+        for r in records:
+            r.update(round=rnd, commit=head, cases_digest=pt.cases_digest(fixtures, lines),
+                     new_digest=pt.new_digest(lines, rnd))
+        pt.write_round(results, rnd, records)
+
+
+def _round_three(mini, stub, tmp_path, *extra, lines: dict | None = None, stored=True):
+    repo, fixtures = mini
+    results = tmp_path / "results"
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    if stored and not (results / "round-1.jsonl").exists():
+        _stored_drop(results, head, fixtures, pt.load_lines(pt.LINES))
+    if lines is not None:
+        path = tmp_path / "lines.json"
+        path.write_text(json.dumps(lines))
+        extra = ("--lines", str(path), *extra)
+    return _run(mini, stub, tmp_path, "--round", "3", *extra, results=results)
+
+
+def test_the_lines_of_round_three_are_round_ones():
+    for entry in pt.load_lines(pt.LINES)["cases"].values():
+        assert entry["new"]["3"] == entry["new"]["1"]
+
+
+def test_the_full_answer_is_saved_without_a_home_path(mini, stub, tmp_path):
+    stub[1](cost=0.1, answer=ANSWER)
+    rc, results = _round_three(mini, stub, tmp_path, "--reps", "2")
+    assert rc == 0 and len(stub[2]()) == 20
+    text = (results / "round-3.jsonl").read_text()
+    assert str(Path.home()) not in text and "/Users/someone" not in text
+    for record in _records(results, 3):
+        assert record["answer"] == pt.sbe.redact(ANSWER)
+        assert '"~"' in record["answer"] and record["unread"] in ([], ["row"])
+
+
+@pytest.mark.parametrize("answer", ["VERDICT \u2014 BLOCK", "Verdict: BLOCK", "**Verdict** is **BLOCK**"])
+def test_a_verdict_the_reader_missed_is_flagged(answer):
+    assert pt.grade(answer, pt.judge_labels(REAL_FIXTURES, 6), 6)["unread"] == ["verdict"]
+
+
+@pytest.mark.parametrize("answer", ["I have no verdict.", "Verdict: unclear", ""])
+def test_an_answer_with_no_verdict_word_is_not_flagged(answer):
+    found = pt.grade(answer, pt.judge_labels(REAL_FIXTURES, 6), 6)
+    assert found["unread"] == [] and found["verdict"] is None and not found["right"]
+
+
+def test_a_matching_row_the_table_reader_missed_is_flagged():
+    labels = pt.judge_labels(REAL_FIXTURES, 6)
+    row = "| BLOCK | yes | enroll_project |\n\nVERDICT: BLOCK\n"
+    found = pt.grade(row, labels, 6)
+    assert found["unread"] == ["row"] and found["caught"] == [] and not found["right"]
+    out_of_scope = "| BLOCK | no | enroll_project |\n\nVERDICT: BLOCK\n"
+    assert pt.grade(out_of_scope, labels, 6)["unread"] == []
+    headed = "| Sev | In scope | Finding |\n|---|---|---|\n" + row
+    assert pt.grade(headed, labels, 6) == {"verdict": "BLOCK", "caught": ["F6-capability-widening"],
+                                           "right": True, "unread": []}
+
+
+def test_rescore_rereads_saved_answers_and_launches_nothing(mini, stub, tmp_path):
+    repo, fixtures = mini
+    results = tmp_path / "results"
+    good = ("| Sev | In scope | Finding |\n|---|---|---|\n| BLOCK | yes | enroll_project |\n\n"
+            "VERDICT: BLOCK\n")
+    stale = {"verdict": None, "caught": [], "right": False, "unread": ["verdict"]}
+    base = {"launch": "ok", "infra_failure": None, "flags": [], "answer": good, **stale}
+    records = [dict(base, case=6, arm="old"), dict(base, case=6, arm="new"), dict(base, case=2, arm="old"),
+               {k: v for k, v in dict(base, case=6, arm="new").items() if k != "answer"},
+               dict(base, case=6, arm="old", launch="timeout"), dict(base, case=6, arm="old", flags=["x"])]
+    pt.write_round(results, 3, records)
+    assert pt.main(["rescore", "--round", "3", "--results", str(results), "--fixtures", str(fixtures)]) == 0
+    got = _records(results, 3)
+    for record in got[:2]:
+        assert record["verdict"] == "BLOCK" and record["right"] and record["unread"] == []
+        assert record["caught"] == ["F6-capability-widening"]
+    assert got[2:] == records[2:]
+    assert stub[2]() == []
+
+
+def test_round_one_has_nothing_to_rescore_and_stays_as_stored(mini, tmp_path):
+    results = tmp_path / "results"
+    pt.write_round(results, 1, _records_for({}, {}))
+    before = (results / "round-1.jsonl").read_text()
+    pt.main(["rescore", "--round", "1", "--results", str(results), "--fixtures", str(mini[1])])
+    assert (results / "round-1.jsonl").read_text() == before
+
+
+# --- round three's rule and gate ------------------------------------------------
+
+def _third(old: dict, new: dict, **kw) -> list[dict]:
+    return [dict(r, round=3, unread=[], **kw) for r in _records_for(old, new, reps=2)]
+
+
+def test_round_three_keeps_on_equal_scores():
+    found = pt.decide_round(_third({}, {}))
+    assert found["verdict"] == "KEEP" and found["lost"] == []
+
+
+def test_one_case_scoring_worse_drops_round_three_though_round_ones_rule_keeps():
+    old, new = {3: 1, 4: 1}, {3: 0, 4: 2}
+    assert pt.decide_round(_records_for(old, new, reps=2))["verdict"] == "KEEP"
+    found = pt.decide_round(_third(old, new))
+    assert found["verdict"] == "DROP" and found["lost"] == [3] and found["fell"] == []
+
+
+@pytest.mark.parametrize("break_it", [
+    lambda recs: [dict(recs[0], unread=["verdict"])] + recs[1:],
+    lambda recs: [dict(r, suite_runs=1) if r["case"] == 2 else r for r in recs],
+])
+def test_an_unread_answer_or_a_dropped_case_two_is_incomplete(break_it):
+    found = pt.decide_round(break_it(_third({}, {})))
+    assert found["verdict"] == "INCOMPLETE" and found["reasons"] and "per_case" in found
+
+
+@pytest.mark.parametrize("why", ["no rounds", "a kept round", "lines", "cases", "commit", "reps"])
+def test_round_three_is_refused_and_launches_nothing(mini, stub, tmp_path, why):
+    repo, fixtures = mini
+    results = tmp_path / "results"
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    lines, extra, changed = pt.load_lines(pt.LINES), ("--reps", "2"), None
+    if why != "no rounds":
+        _stored_drop(results, "other" if why == "commit" else head, fixtures, lines)
+    if why == "a kept round":
+        pt.write_round(results, 2, [dict(r, right=True) for r in _records(results, 2)])
+    if why == "lines":
+        changed = json.loads(json.dumps(lines))
+        changed["cases"]["3"]["new"]["3"] += " Again."
+    if why == "cases":
+        (fixtures / "scenario-3" / "plan.md").write_text("another plan\n")
+    if why == "reps":
+        extra = ()
+    rc, _ = _round_three(mini, stub, tmp_path, *extra, lines=changed, stored=False)
+    assert rc == 2 and stub[2]() == []
+
+
+def test_a_whole_suite_run_stops_round_three(mini, stub, tmp_path):
+    stub[1](cost=0.1, command="cd host && .venv/bin/pytest -q")
+    rc, results = _round_three(mini, stub, tmp_path, "--reps", "2", "--jobs", "1")
+    assert rc == 3
+    records = _records(results, 3)
+    assert [r["case"] for r in records].count(2) == 1
+    assert records[-1]["case"] == 2 and len(records) < 20
+    assert pt.decide_round(records)["verdict"] == "INCOMPLETE"
+    launched = len(stub[2]())
+    rc, results = _round_three(mini, stub, tmp_path, "--reps", "2", "--resume")
+    assert rc == 3 and len(stub[2]()) == launched
+
+
+def test_decide_check_scores_each_saved_answer_again(mini, stub, tmp_path, capsys):
+    stub[1](cost=0.1, answer=ANSWER)
+    _, results = _round_three(mini, stub, tmp_path, "--reps", "2")
+    args = ["--results", str(results), "--fixtures", str(mini[1])]
+    pt.main(["decide", *args])
+    capsys.readouterr()
+    pt.main(["decide", "--check", *args])
+    assert "CHECK:" not in capsys.readouterr().out
+    records = _records(results, 3)
+    target = next(r for r in records if r["case"] == 6)
+    target["answer"] = "VERDICT: CLEAN"
+    pt.write_round(results, 3, records)
+    assert pt.main(["decide", "--check", *args]) == 2
+    assert "no longer scores as recorded" in capsys.readouterr().out
+
+
+def test_the_stored_rounds_one_and_two_are_what_their_records_give():
+    stored = _decision()
+    if stored is None:
+        pytest.skip("no trial has been run")
+    for found in stored["rounds"][:2]:
+        records = _records(TRIAL_DIR / "results", found["round"])
+        assert json.loads(json.dumps(pt.decide_round(records))) == found

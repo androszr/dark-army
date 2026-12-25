@@ -149,6 +149,9 @@ SAFETY: frozenset[str] = frozenset({
     "test_terminal_app.py",
     "test_quit_worker.py",
     "test_daemon_hardening.py",
+    # A fast track commits on main by itself (docs/fast-track.md).
+    "test_fast_track.py",
+    "test_fast_track_daemon.py",
 })
 
 #: A safety word in the name, and not a safety test: the reason why.

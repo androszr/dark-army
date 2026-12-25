@@ -168,6 +168,13 @@ final class SettingsSectionsTests: XCTestCase {
             .entries.map(\.id).contains("toggle:set_chief_rebuilds"))
     }
 
+    func testTheFastTrackSwitchSitsUnderBoard() {
+        let (pages, _) = layout(rows())
+        let board = pages.first { $0.id == .board }!
+        XCTAssertTrue(board.groups.first { $0.id == "loose:Board" }!
+            .entries.map(\.id).contains("toggle:set_fast_track"))
+    }
+
     func testTheFootIsTheKillSwitchRestartAndQuit() {
         let (_, footer) = layout(rows())
         XCTAssertEqual(footer.map(\.id),

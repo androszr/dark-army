@@ -73,7 +73,7 @@ def test_the_menu_tile_opens_the_screen_only_against_a_mac_that_serves_it():
     assert "manualChecks: client.snapshot.board.manualChecksSupported" in menu
     assert "if client.snapshot.board.manualChecksSupported {" in menu
     assert "ManualChecksView(client: client)" in menu
-    assert 'MenuNotYet(path: "~/checks"' in menu
+    assert 'FetchedNotYet(title: "Manual checks"' in menu
 
 
 def test_mark_checked_steps_aside_for_a_card_with_a_check_file():

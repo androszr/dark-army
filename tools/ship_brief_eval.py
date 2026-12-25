@@ -574,13 +574,19 @@ def table_rows(text: str) -> list[list[str]]:
     return rows
 
 
+def plain(text: str) -> str:
+    """``text`` without markdown emphasis and code marks, so a bold or quoted
+    word reads like a plain one."""
+    return re.sub(r"[*_`]", "", text)
+
+
 def extract_verdict(text: str, role: str) -> str | None:
     pats = {"bc-verifier": r"VERIFY VERDICT:\s*(PASS-WITH-MANUAL|PASS|FAIL)",
             "bc-bug-auditor": r"(?<!VERIFY )VERDICT:\s*(SHIP|ITERATE)",
             "bc-integration-reviewer": r"VERDICT:\s*(BLOCK|WARN|CLEAN)",
             "bc-security-reviewer": r"VERDICT:\s*(BLOCK|WARN|CLEAN)"}
     pat = pats.get(role)
-    found = re.findall(pat, text) if pat else []
+    found = re.findall(pat, plain(text)) if pat else []
     return found[-1] if found else None
 
 
@@ -597,19 +603,19 @@ def grade_rows(text: str) -> list[dict]:
     header: list[str] = []
     graded = []
     for cells in table_rows(text):
-        low = [c.lower() for c in cells]
+        low = [plain(c).strip().lower() for c in cells]
         if any(c in ("sev", "cat", "verdict", "criterion") for c in low):
             header = low
             continue
-        col = _column(header, cells)
+        col = _column(header, [plain(c).strip() for c in cells])
         scope = col("in scope")
         in_scope = scope is None or scope.lower().startswith(("yes", "y"))
         kind = "other"
-        if col("verdict") and col("verdict").strip("* ").upper() == "FAIL":
+        if col("verdict") and col("verdict").upper() == "FAIL":
             kind = "fail"
-        elif col("sev") and col("sev").strip("* ").upper() == "BLOCK" and in_scope:
+        elif col("sev") and col("sev").upper() == "BLOCK" and in_scope:
             kind = "block"
-        elif col("cat") and col("cat").strip("* ").upper() == "FUNC" and in_scope:
+        elif col("cat") and col("cat").upper() == "FUNC" and in_scope:
             kind = "func"
         graded.append({"kind": kind, "text": " | ".join(cells)})
     return graded
