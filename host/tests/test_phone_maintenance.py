@@ -117,14 +117,15 @@ def test_the_daemon_passes_only_its_two_preferences_to_the_app():
 # --- the Swift half ---------------------------------------------------------
 
 
-def test_the_tile_is_appended_after_files_and_flags_and_lit_by_the_marker():
+def test_the_section_is_appended_and_the_page_is_lit_by_the_marker():
     menu = _read("MenuView.swift")
     enum = re.search(r"enum MenuSection\b.*?\n\}\n", menu, re.S).group(0)
     assert "designSystem, terminals, files, flags" in enum
     assert enum.index("case maintenance") > enum.index("files, flags")
     assert 'case .maintenance: return "Maintenance"' in enum
-    assert "client.snapshot.board.maintenanceSupported" in menu
-    assert "MaintenanceView(client: client)" in menu
+    page = _read("YourMacView.swift")
+    assert "client.snapshot.board.maintenanceSupported" in page
+    assert "MaintenanceView(client: client)" in page
 
 
 def test_the_actions_constants_are_the_wire_names():
@@ -135,13 +136,12 @@ def test_the_actions_constants_are_the_wire_names():
 
 def test_the_view_draws_the_daemons_line_verbatim_and_holds_a_press():
     view = _read("MaintenanceView.swift")
-    assert ".navigationTitle(\"maintenance\")" in view
-    assert "Text(chore.line)" in view
+    assert 'title: "Night maintenance"' in view
+    assert "client.queueMark(for: key) ?? chore.line" in view
     assert "PhoneActions.setMaintenance" in view
     assert "PhoneActions.setMaintenanceChore" in view
     assert "client.settlingPreferences[" in view
     assert "client.beginSettlingPreference(key, want: want)" in view
-    assert ".decryptSurface(\"MaintenanceView\")" in view
     # The start hour stays at the desk: no control for it on the phone.
     code = re.sub(r"//[^\n]*", "", view)
     assert "hour" not in code.lower()

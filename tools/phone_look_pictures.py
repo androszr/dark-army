@@ -192,7 +192,27 @@ IDEA_DRAWINGS = {
     "leave": ("chat-new-card-leave",),
 }
 
+#: The same for `MenuPicturesTests`, step 10a's Menu and Your Mac.
+MENU_DRAWINGS = {
+    "menu": ("menu-grid",),
+    "menu-older-mac": ("menu-grid",),
+    "your-mac": ("your-mac",),
+    "your-mac-away": ("your-mac",),
+    "your-mac-silent": ("your-mac",),
+    "your-mac-one-account": ("your-mac",),
+    "mac-now": (),
+    "rebuild-question": ("menu-rebuild-confirm",),
+    "rebuild-progress": ("menu-rebuild-running",),
+    "rebuild-failed": ("menu-rebuild-running",),
+    "maintenance": ("menu-maintenance",),
+    "maintenance-read-only": ("menu-maintenance",),
+    "advanced": ("menu-flags",),
+    "flag": ("menu-flags",),
+    "not-yet": ("menu-not-yet",),
+}
+
 TESTS = {
+    "MenuPicturesTests": (MENU_DRAWINGS, "The Menu and Your Mac, step 10a"),
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),

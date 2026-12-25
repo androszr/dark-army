@@ -201,7 +201,7 @@ struct PhoneTopBar: ViewModifier {
             // publishes nothing.
             TimelineView(.periodic(from: .now, by: 2)) { context in
                 let state = state(at: context.date)
-                LookTopBar(lead: .menu(onMask),
+                LookTopBar(lead: pushes == .menu ? .menuOpen(onMask) : .menu(onMask),
                            pill: LookPill(kind: kind(state, at: context.date)) { press(state) },
                            buttons: buttons(state))
             }

@@ -4,6 +4,24 @@ import Foundation
 /// them): when the tile is lit, the badge's tone, the bar, and the choice
 /// rows. Nothing here reads a folder — the section never carries one.
 enum AccountsScreen {
+    /// Whether the Mac lists accounts at all: the heading stands on Your Mac
+    /// even where only Main is switched on.
+    static func listed(_ section: AccountsSection) -> Bool {
+        section.available && section.enabled && !section.accounts.isEmpty
+    }
+
+    /// The share of the five-hour limit a tile's bar fills; `nil`, no bar.
+    static func share(_ tile: AccountTile) -> Double? {
+        tile.fiveHourPct.map { min(1.0, max(0.0, $0 / 100.0)) }
+    }
+
+    /// The words under a pressed row: the Mac's, off the press's own record
+    /// first, else what the screen noted.
+    static func notice(queue: String?, local: String?) -> String? {
+        let words = queue ?? local
+        return words?.isEmpty == false ? words : nil
+    }
+
     /// A colour-free tone, so the rule is testable without SwiftUI.
     enum Tone: Equatable { case accent, attention, muted }
 
@@ -31,22 +49,6 @@ enum AccountsScreen {
 
     static func sevenDayChips(_ section: AccountsSection) -> [Int] {
         section.sevenDayChoices
-    }
-
-    /// The Mac's refusal of one of this page's own presses. The notes are
-    /// shared with the Board and the Queue, whose words are not about accounts.
-    static func note(in notices: [String: String]) -> String? {
-        notices.filter { $0.key.hasPrefix("accounts:") && !$0.value.isEmpty }
-            .min { $0.key < $1.key }?.value
-    }
-
-    /// Ten cells, filled in proportion; no reading is an em dash.
-    static func bar(_ pct: Double?) -> String {
-        guard let pct else { return "—" }
-        let clamped = min(100.0, max(0.0, pct))
-        let filled = Int((clamped / 10.0).rounded())
-        return String(repeating: "▰", count: filled)
-            + String(repeating: "▱", count: 10 - filled)
     }
 
     /// One row of "Sessions start on".
