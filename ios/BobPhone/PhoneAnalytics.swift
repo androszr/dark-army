@@ -499,12 +499,13 @@ final class PhoneAnalytics {
     // MARK: The composer
 
     /// How the new-card composer ended.
-    func composerClosed(_ outcome: String, prepared: Bool) {
+    func composerClosed(_ outcome: String, prepared: Bool, step: String = "idea") {
         guard foreground else { return }
         let seconds = composerOpenedAt.map { now().timeIntervalSince($0) } ?? 0
         track("phone_composer_closed", [
             "outcome": .word(outcome),
             "prepared": .flag(prepared),
+            "step": .word(step),
             "duration_seconds": .number(PhoneAnalyticsRules.clampSeconds(seconds)),
         ])
     }

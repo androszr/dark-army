@@ -34,7 +34,7 @@ BRAND = PHONE / "BrandBar.swift"
 
 # "through the relay" left the sentence on 25 Sep 2026: plain words
 # (`plans/2026-09-25-usability-accessibility-pass.md`, V4).
-AWAY_LINE = "Writing from away — this can take up to two minutes."
+AWAY_LINE = "Writing from away. This can take two minutes."
 
 
 def _read(path: Path) -> str:
@@ -248,9 +248,10 @@ def test_the_composer_says_it_is_writing_from_away():
     """WRITING… from away is a two-minute wait by design. Gated on
     `client.via`, never on `offline`, which is false from away whenever the
     relay is up."""
-    text = _read(COMPOSER)
-    assert text.count(AWAY_LINE) == 1
-    assert "preparing && !offline && client.via == .relay" in text
+    rules = _read(COMPOSER.with_name("IdeaRules.swift"))
+    assert rules.count(AWAY_LINE) == 1
+    assert "case .writing where !facts.offline && facts.away:" in rules
+    assert "facts.away = client.via == .relay" in _read(COMPOSER)
 
 
 # --- PREPARE asks again for a lost reply (21 Sep 2026) ----------------------------

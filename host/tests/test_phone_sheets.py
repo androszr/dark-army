@@ -61,11 +61,12 @@ def test_one_sheet_and_one_full_screen_terminal():
         links.extend([path.name] * code.count("NavigationLink"))
     # Two in the app file: the shared sheet router's, and the usage sheet,
     # which every tab root presents. One in `PhoneTopBar.swift`: the presses
-    # not sent yet. One in
+    # not sent yet, and the new idea's sheet. One in
     # `LookPress.swift`: the new look's one question before something final
     # (`lookAsk`, 22 Dec 2026), a half-height sheet that is not a route.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
-                              "LookPress.swift", "PhoneTopBar.swift"]
+                              "LookPress.swift", "PhoneTopBar.swift",
+                              "PhoneTopBar.swift"]
     # Two covers. The terminal: the agent sheet's, opened with the Terminal
     # button. And Profile's *New look* sample page (22 Dec 2026): its own
     # presentation, so its Light switch stays inside it. The Comm tab has

@@ -29,6 +29,8 @@ PHONE_SPECIALISTS = ROOT / "ios" / "BobPhone" / "Specialists.swift"
 PANEL_WORK_REPORT = ROOT / "panel" / "Sources" / "BobPanel" / "WorkReport.swift"
 PHONE_WORK_REPORT = ROOT / "ios" / "BobPhone" / "WorkReport.swift"
 PANEL_CARD_SHEET = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
+from tests.composer_source import composer_text
+
 PHONE_COMPOSER = ROOT / "ios" / "BobPhone" / "ComposerView.swift"
 PANEL_BOARD = ROOT / "panel" / "Sources" / "BobPanel" / "BoardLanes.swift"
 PHONE_BOARD = ROOT / "ios" / "BobPhone" / "BoardStage.swift"
@@ -321,7 +323,7 @@ def test_both_composers_draw_the_grid():
     assert "AreaGrid(selected: $editor.draft.area)" in panel
     # Composer only: a face on a real card would read as a stage that ran.
     assert "if isComposer {" in panel
-    phone = _read(PHONE_COMPOSER)
+    phone = composer_text()
     assert "AreaGrid(selected: $area)" in phone
 
 

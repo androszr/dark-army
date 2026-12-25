@@ -161,7 +161,7 @@ PHONE_FIXED_SIZE_FLOOR = {
 #: Every `.navigationTitle` argument on the phone, as written
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
-    '"new card"', '"profile"', '"agents"', '"timing"',
+    '"profile"', '"agents"', '"timing"',
     '"access log"', '"usage"', '"ideas"', '"manual checks"',
     '"Design system"', '"history"', '"rebuild"', '"terminals"', '"changes"',
     '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',

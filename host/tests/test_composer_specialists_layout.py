@@ -18,6 +18,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
+from tests.composer_source import composer_text
+
 PHONE = ROOT / "ios" / "BobPhone" / "ComposerView.swift"
 PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 DRAFTS = ROOT / "panel" / "Sources" / "BobPanel" / "Drafts.swift"
@@ -39,28 +41,27 @@ def test_phone_composer_has_no_specialists_box():
     assert '"composer.specialists"' not in phone
 
 
-def test_phone_grid_sits_between_notes_and_photos():
-    phone = _read(PHONE)
-    i_photos = phone.index("photosRow")
-    i_notes = phone.index('dictation: "composer.notes")')
+def test_phone_grid_sits_after_the_instructions():
+    phone = composer_text()
+    i_notes = phone.index('mic: "composer.notes")')
     i_grid = phone.index(PHONE_GRID)
-    assert i_photos < i_notes < i_grid
+    assert i_notes < i_grid
 
 
 def test_phone_grid_has_a_caption():
-    phone = _read(PHONE)
-    i_notes = phone.index('dictation: "composer.notes")')
+    phone = composer_text()
+    i_notes = phone.index('mic: "composer.notes")')
     i_grid = phone.index(PHONE_GRID)
-    i_caption = phone.index('Text("Area")')
+    i_caption = phone.index('label("Area")')
     assert i_notes < i_caption < i_grid
 
 
 def test_phone_grid_is_guarded_on_the_same_empty_test_as_the_grid():
     """A caption that is always drawn would be a lone heading over nothing on
     an unprepared composer."""
-    phone = _read(PHONE)
+    phone = composer_text()
     i_grid = phone.index(PHONE_GRID)
-    i_caption = phone.index('Text("Area")')
+    i_caption = phone.index('label("Area")')
     i_guard = phone.rindex("if board.areasSupported {", 0, i_caption)
     assert i_guard < i_caption < i_grid
 
@@ -88,7 +89,7 @@ def test_panel_grid_between_prompt_and_observation():
 
 def test_workflow_still_rides_the_card():
     """Saving is untouched: the list Prepare produced still travels."""
-    phone = _read(PHONE)
+    phone = composer_text()
     assert 'fields["workflow"] = workflow' in phone
     assert "workflow: workflow" in phone
     panel = _read(PANEL)

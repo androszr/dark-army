@@ -161,6 +161,9 @@ struct ComposerDraft: Identifiable, Codable, Equatable {
     /// The one-box idea Prepare writes the other fields from. Composer
     /// scratch: a card has no idea field, so this never leaves the draft.
     var idea: String = ""
+    /// The thought as the write-up read it; `""` (and on an older row) where
+    /// none did, so the thought is sent along with the instructions.
+    var writtenFrom: String = ""
     /// The objective typed before the card exists, banked with the rest.
     var beneficiary: String = ""
     var intendedBenefit: String = ""
@@ -189,7 +192,7 @@ struct ComposerDraft: Identifiable, Codable, Equatable {
         case workflow, idea, staged, localPhotos, open, updatedAt
         case beneficiary, intendedBenefit, successCriterion
         case priority, area, kind
-        case expanded, blockedBy, effort
+        case expanded, blockedBy, effort, writtenFrom
     }
 
     init(id: String, tab: String, title: String, summary: String,
@@ -200,9 +203,10 @@ struct ComposerDraft: Identifiable, Codable, Equatable {
          intendedBenefit: String = "", successCriterion: String = "",
          priority: String = "", area: String = "", kind: String = "",
          expanded: Bool = false, blockedBy: String = "",
-         effort: String = "") {
+         effort: String = "", writtenFrom: String = "") {
         self.id = id
         self.effort = effort
+        self.writtenFrom = writtenFrom
         self.tab = tab
         self.title = title
         self.summary = summary
@@ -254,6 +258,7 @@ struct ComposerDraft: Identifiable, Codable, Equatable {
         expanded = c.value(.expanded, false)
         blockedBy = c.value(.blockedBy, "")
         idea = c.value(.idea, "")
+        writtenFrom = c.value(.writtenFrom, "")
         staged = c.value(.staged, [])
         localPhotos = c.value(.localPhotos, [])
         open = c.value(.open, false)
@@ -413,10 +418,41 @@ final class OutboxStore: ObservableObject {
     private var composerHolders: [String: Int] = [:]
     private static let draftDebounce: Duration = .seconds(2)
 
+    // --- the new idea's sheet --------------------------------------------
+
+    /// The draft id of a planned idea the Mac now has, so the open sheet
+    /// closes on it. Memory only.
+    @Published private(set) var landedId = ""
+    /// Raised beside each `lock.lock()` and lowered by `load()`: a lock that
+    /// takes the sheet down must leave the draft `open`, which is what brings
+    /// the page back.
+    var locking = false
+    /// The draft whose sheet was just closed: a late stash (dictation, a last
+    /// change) must not reopen it.
+    private var closedId = ""
+    /// A Plan it now not yet reported: sent, taken back or refused.
+    private var pendingPlan: (id: String, prepared: Bool, step: String)?
+    /// Whether the page that pressed it has been closed.
+    private var pendingPlanClosed = false
+    /// What the open composer says about itself, for the report at close.
+    var composerFacts: (prepared: Bool, step: String) = (false, "idea")
+    /// Set by a composer that closes itself (saved, sent, deleted), read once
+    /// by the sheet's owner.
+    private var closingNote: IdeaNote?
+    private var closedItself = false
+
+    private let rootOverride: URL?
+
+    /// `root` is a test's or a picture's own folder.
+    init(root: URL? = nil) {
+        rootOverride = root
+    }
+
     // --- where it lives -------------------------------------------------
 
     private var support: URL? {
-        try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+        if let rootOverride { return rootOverride }
+        return try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                     appropriateFor: nil, create: true)
     }
 
@@ -435,6 +471,7 @@ final class OutboxStore: ObservableObject {
     /// Read behind the Face ID gate, never before it: the file holds the
     /// person's own words and is written with `.completeFileProtection`.
     func load() {
+        locking = false
         if let url = entriesURL, let data = try? Data(contentsOf: url) {
             let tolerated = (try? JSONDecoder().decode([Tolerated].self, from: data)) ?? []
             entries = tolerated.compactMap(\.entry).sorted { $0.createdAt < $1.createdAt }
@@ -537,6 +574,8 @@ final class OutboxStore: ObservableObject {
     /// durability across the app's own lock is `flushDraftNow()`'s job, not
     /// this timer's.
     func stashDraft(_ d: ComposerDraft) {
+        var d = d
+        if d.id == closedId { d.open = false }
         draft = d.worthKeeping ? d : nil
         draftWrite?.cancel()
         draftWrite = Task { [weak self] in
@@ -586,6 +625,114 @@ final class OutboxStore: ObservableObject {
            let dir = folder(for: id) {
             try? fm.removeItem(at: dir)
         }
+    }
+
+    // --- closing the sheet -----------------------------------------------
+
+    /// A composer on screen for this id: a stash may raise `open` again.
+    func composerOpened(_ id: String) {
+        if closedId == id { closedId = "" }
+        closingNote = nil
+        closedItself = false
+        pendingPlanClosed = false
+    }
+
+    /// The composer closed itself, with the word the sheet's owner shows.
+    func composerFinished(_ note: IdeaNote?) {
+        closingNote = note
+        closedItself = true
+    }
+
+    /// Read once by the sheet's owner as the sheet goes.
+    func takeClosing() -> (closedItself: Bool, note: IdeaNote?) {
+        defer {
+            closedItself = false
+            closingNote = nil
+        }
+        return (closedItself, closingNote)
+    }
+
+    /// The person closed the sheet: the draft stays, no longer `open`, and is
+    /// written now. True when something worth keeping is left. A lock that
+    /// takes the sheet down changes nothing.
+    @discardableResult
+    func closeDraft() -> Bool {
+        if locking { return draft != nil }
+        DictationEngine.shared.stop()
+        guard var d = draft else {
+            flushDraftNow()
+            return false
+        }
+        d.open = false
+        closedId = d.id
+        draft = d
+        flushDraftNow()
+        if pendingPlan?.id == d.id { pendingPlanClosed = true }
+        return true
+    }
+
+    /// The draft that stands at the top of Prep: kept and closed.
+    var keptDraft: ComposerDraft? {
+        guard let draft, !draft.open, draft.worthKeeping else { return nil }
+        return draft
+    }
+
+    /// Where `id`'s planned idea stands: its newest create press, a card with
+    /// its token and the press still held.
+    static func landing(of id: String, receipts: [Receipt], cards: [BoardCard],
+                        held: Bool) -> IdeaLanding {
+        guard !id.isEmpty else { return .none }
+        let newest = receipts
+            .filter { $0.action == PhoneActions.boardCreate && $0.scope == id }
+            .max { $0.createdAt < $1.createdAt }
+        return IdeaLanding.of(
+            held: held,
+            press: newest.map {
+                IdeaPress(state: $0.state.rawValue, word: $0.statusWord,
+                          error: $0.lastError)
+            },
+            onBoard: cards.contains { $0.createToken == id })
+    }
+
+    /// A Plan it now was pressed; it is reported once it is settled.
+    func planPressed(id: String, prepared: Bool, step: String) {
+        pendingPlan = (id, prepared, step)
+        pendingPlanClosed = false
+    }
+
+    /// Undone on the page it was pressed on: nothing to report.
+    func planTakenBack() {
+        if !pendingPlanClosed { pendingPlan = nil }
+    }
+
+    /// Run on every live check-in: clears the draft once the Mac has the
+    /// card, and reports a press that was settled after its page closed.
+    @discardableResult
+    func settleDraft(receipts: [Receipt], cards: [BoardCard]) -> Bool {
+        let id = draft?.id ?? pendingPlan?.id ?? ""
+        guard !id.isEmpty else { return false }
+        let landing = Self.landing(of: id, receipts: receipts, cards: cards,
+                                   held: CardPress.held(card: id) != nil)
+        switch landing {
+        case .landed:
+            reportPlan(id, outcome: "planned")
+            guard draft?.id == id else { return false }
+            clearDraft(deletingPhotos: false)
+            landedId = id
+            return true
+        case .none, .refused:
+            if pendingPlanClosed { reportPlan(id, outcome: "kept_draft") }
+            return false
+        case .held, .waiting:
+            return false
+        }
+    }
+
+    private func reportPlan(_ id: String, outcome: String) {
+        guard let plan = pendingPlan, plan.id == id else { return }
+        pendingPlan = nil
+        PhoneAnalytics.shared.composerClosed(outcome, prepared: plan.prepared,
+                                             step: plan.step)
     }
 
     // --- reopening it ---------------------------------------------------

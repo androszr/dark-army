@@ -1,115 +1,119 @@
 import PhotosUI
 import SwiftUI
 
-/// Small new-card form. Lands in Prep. Tool required. Project is a pick
-/// from the Mac's list — no typed path. Closing discards.
+/// The new idea: one writing page, saved as it stands, and behind it the
+/// written-up page with its rows. The pages are drawn in `IdeaPages.swift`;
+/// this file holds the state, the draft, the Mac's verbs and the photo legs.
+/// Lands in Prep. Closing keeps the draft.
 struct ComposerView: View {
-    @Environment(\.decryptFeedback) private var decryptFeedback
+    @Environment(\.decryptFeedback) var decryptFeedback
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
     @ObservedObject var client: PhoneClient
     @ObservedObject var outbox: OutboxStore
     /// The tab hosting this composer, stamped onto every stash so a resumed
     /// draft reopens where it was last written.
     let tab: PhoneTab
     /// What the profile screen needs, handed through from the tab root so
-    /// the "Add a key under Profile" link under PREPARE can push it.
+    /// the "Add a key" link can push it.
     let pairing: PairingStore?
     let onForget: (() -> Void)?
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var title = ""
-    @State private var summary = ""
-    @State private var prompt = ""
-    @State private var tool = ""
+    @Environment(\.dismiss) var dismiss
+    @State var title = ""
+    @State var summary = ""
+    @State var prompt = ""
+    @State var tool = ""
     /// `""` means Default — let the assistant decide. Unsent draft state, so
     /// the `.onChange` reset below is the sheet's own precedent rather than a
     /// second copy of the store's clear-on-retool rule.
-    @State private var model = ""
+    @State var model = ""
     /// `""` means Default — no effort flag. Draft state like `model`: the
     /// `.onChange` resets below mirror the store's clears, they are not the rule.
-    @State private var effort = ""
-    @State private var projectRoot = ""
+    @State var effort = ""
+    @State var projectRoot = ""
     /// The card's expected stages. Written by Prepare, drawn as faces under
     /// a caption rather than as a typed box, and restored from the draft.
     /// Sent only when non-empty, so a card saved without it carries no
     /// `workflow` field at all.
-    @State private var workflow = ""
+    @State var workflow = ""
     /// "Start the work by itself the moment the plan lands", ticked before
     /// the card exists. Rides `board_create` on the live path only —
     /// `refine`'s stated rule, for the same reason: a banked draft carries no
     /// intent about starting anything. View state: on no card, no store
     /// column, no snapshot and in no banked draft.
-    @State private var startWhenPlanned = false
-    @State private var area = ""
+    @State var startWhenPlanned = false
+    @State var area = ""
     /// The cards this draft waits on, newline-joined ids — the store's own
     /// shape. Drawn and sent only against a Mac that said it takes the link
     /// (`dependencies_supported`); Prepare fills it only while empty.
-    @State private var blockedBy = ""
+    @State var blockedBy = ""
     /// Build (`""`) or Scout (`"scout"`) — the Mac composer's Kind chips.
     /// A scout investigates and writes a report instead of code; it has no
     /// plan to refine, so Save & Refine and start-when-planned are absent
     /// for it. Sent on create only when scout, so an older Mac's door
     /// never meets the key; drawn only against a Mac that said it takes it.
-    @State private var kind = ""
+    @State var kind = ""
     /// The whole thought in one box, which Prepare writes the other four
     /// fields from. Composer scratch: a card has no idea field, so this is
     /// never sent with `save()` and lives only in the draft slot.
-    @State private var idea = ""
+    @State var idea = ""
     /// The objective, typed before the card exists: who benefits, the
     /// intended benefit, the success criterion. Drawn only against a Mac
     /// that takes them on create (`objectiveOnCreateSupported`), banked
     /// with the draft, and filled by Prepare only where a box is empty.
-    @State private var beneficiary = ""
-    @State private var intendedBenefit = ""
-    @State private var successCriterion = ""
+    @State var beneficiary = ""
+    @State var intendedBenefit = ""
+    @State var successCriterion = ""
     /// The importance number typed before the card exists, `""` for no
     /// opinion. A string all the way to the wire (the Mac's `_board_fields`
     /// turns a JSON `0` into `""`); drawn only against a Mac that knows the
     /// column (`prioritySupported`), banked with the draft.
-    @State private var draftPriority = ""
-    @State private var expanded = false
-    @State private var revealReason: ComposerPhase.Reveal = .resumed
-    @AppStorage("composer.lastRoot") private var lastRoot = ""
+    @State var draftPriority = ""
+    @State var expanded = false
+    @AppStorage("composer.lastRoot") var lastRoot = ""
     /// The root Prepare last suggested, or `""` for "no question on screen".
     /// `@State`, deliberately not a draft field: it is on no card, no store
     /// column, no snapshot and not in the banked draft, so a resumed draft
     /// never carries a stale opinion.
-    @State private var suggestedRoot = ""
+    @State var suggestedRoot = ""
     /// The root the picker held before the Mac's pick was applied, so the
     /// line under it can offer one way back. View state only, like
     /// `suggestedRoot`: on no card and in no banked draft.
-    @State private var revertRoot = ""
-    @State private var note = ""
-    @State private var saving = false
-    /// Which of the two save buttons reads "SAVING…" — `CardDetailView`'s
-    /// `Pressed` marker, reduced to the one pair this form has.
-    @State private var refinePressed = false
-    /// SAVE & REFINE arms then confirms, the phone's own Refine restated;
-    /// the id is `stagingId` so a confirm cannot match a slot armed for
-    /// nothing in particular.
-    @StateObject private var arm = Arm()
-    @State private var preparing = false
-    /// Which side wrote the fields last, drawn under PREPARE. Cleared on
-    /// every press and when the composer is cleared.
-    @State private var preparedVia: PrepareRoute?
+    @State var revertRoot = ""
+    @State var note = ""
+    @State var saving = false
+    @State var preparing = false
+    /// Which side wrote the fields last, drawn on the card. Cleared on
+    /// every press.
+    @State var preparedVia: PrepareRoute?
     /// The staging folder this composer owns, minted once and lowercased —
     /// the desktop's contract, and inside `[a-z0-9-]{8,40}`. Nothing removes
     /// it: a composer abandoned mid-compose ages out of the Mac's 24 h
     /// orphan sweep, which is exactly what the desktop relies on too.
-    @State private var stagingId = UUID().uuidString.lowercased()
+    @State var stagingId = UUID().uuidString.lowercased()
     /// Stored relative paths the Mac wrote back, `<folder>/<name>`. The
     /// *returned* path, never the name we asked for — the Mac dedupes.
-    @State private var staged: [String] = []
-    @State private var picked: [PhotosPickerItem] = []
-    @State private var showingPhotos = false
-    @State private var uploading = false
+    @State var staged: [String] = []
+    @State var picked: [PhotosPickerItem] = []
+    @State var showingPhotos = false
+    @State var uploading = false
     /// Photo names copied into this card's folder on the phone, still to be
     /// uploaded. A different wait from `uploading`, and it says so.
-    @State private var localPhotos: [String] = []
-    @State private var staging = false
-    /// The three-answer question, up only when leaving would lose words.
-    @State private var leaving = false
-    @FocusState private var focusedField: String?
-    @ObservedObject private var dictation = DictationEngine.shared
+    @State var localPhotos: [String] = []
+    @State var staging = false
+    /// The thought as the last write-up read it, `""` where none did.
+    @State var writtenFrom = ""
+    /// The person went back to the thought from the written-up page.
+    @State var backToIdea = false
+    /// The page on top of the written-up one, if any.
+    @State var sub: IdeaPage?
+    @State var ask: LookAsk?
+    /// The small copy of each picture, made as it was picked.
+    @State var thumbs: [String: UIImage] = [:]
+    /// Saved, sent or deleted: nothing is stashed after that.
+    @State private var finished = false
+    @ObservedObject var presses = CardPress.presses
+    @FocusState var focusedField: String?
+    @ObservedObject var dictation = DictationEngine.shared
 
     /// Seeded in `init`, never `.onAppear`: `State(initialValue:)` is applied
     /// once per view identity, while an `.onAppear` assignment refires on
@@ -135,6 +139,7 @@ struct ComposerView: View {
         _projectRoot = State(initialValue: d?.projectRoot ?? "")
         _workflow = State(initialValue: d?.workflow ?? "")
         _idea = State(initialValue: d?.idea ?? "")
+        _writtenFrom = State(initialValue: d?.writtenFrom ?? "")
         _beneficiary = State(initialValue: d?.beneficiary ?? "")
         _intendedBenefit = State(initialValue: d?.intendedBenefit ?? "")
         _successCriterion = State(initialValue: d?.successCriterion ?? "")
@@ -155,7 +160,7 @@ struct ComposerView: View {
     /// not — one property, so every picker below is offline-capable without
     /// knowing it. A phone that has never seen a board has no lists to
     /// remember and the pickers stay empty.
-    private var board: Board {
+    var board: Board {
         let live = client.snapshot.board
         return live.available ? live : outbox.catalogueBoard()
     }
@@ -163,314 +168,170 @@ struct ComposerView: View {
     /// The Mac is not in reach right now. Everything the Mac itself has to do
     /// — Prepare, and the upload leg of a photo — is held; everything the
     /// phone can do alone still works.
-    private var offline: Bool { client.status != .live }
+    var offline: Bool { client.status != .live }
 
     /// Prepare can run on this phone: the Mac is out of reach and a key is
     /// saved. Decided per press from the poll loop's own verdict; nothing
     /// new reads `via`.
-    private var phoneRoute: Bool { offline && AnthropicKeyStore.hasKey }
+    var phoneRoute: Bool { offline && AnthropicKeyStore.hasKey }
 
     /// Somebody can write the card's fields — the Mac, or this phone.
-    private var prepareRouteAvailable: Bool { !offline || phoneRoute }
+    var prepareRouteAvailable: Bool { !offline || phoneRoute }
 
-    private var selectedProject: BoardProject? {
+    var selectedProject: BoardProject? {
         board.projects.first { $0.root == projectRoot }
     }
 
-    private var phaseTwoVisible: Bool {
+    var phaseTwoVisible: Bool {
         ComposerPhase.expanded(flag: expanded, fields: [
             title, summary, prompt, workflow, beneficiary,
             intendedBenefit, successCriterion, draftPriority, model, effort, area,
             blockedBy])
     }
 
+    var showsWritten: Bool { phaseTwoVisible && !backToIdea && !onlyIdea }
+
+    /// A thought and nothing else: a page opened off it wrote nothing, so it
+    /// reopens on the thought.
+    private var onlyIdea: Bool {
+        !idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && [title, summary, prompt, writtenFrom, workflow, beneficiary,
+                intendedBenefit, successCriterion, draftPriority, model, effort,
+                area, blockedBy].allSatisfy(\.isEmpty)
+    }
+
+    var page: IdeaPage { showsWritten ? .written : .idea }
+
+    /// Which page the person is on, for the usage note.
+    var step: String {
+        if sub == .details { return "details" }
+        return showsWritten ? "written" : "idea"
+    }
+
+    /// The title and instructions as they would be sent now.
+    var cardWords: (title: String, prompt: String) {
+        IdeaCard.words(title: title, prompt: prompt, idea: idea,
+                       writtenFrom: writtenFrom)
+    }
+
+    var busy: IdeaBusy? {
+        if preparing { return .writing }
+        if saving { return .saving }
+        if uploading { return .sendingPictures }
+        if staging { return .keepingPictures }
+        return nil
+    }
+
+    var facts: IdeaFacts {
+        var facts = IdeaFacts()
+        facts.hasWords = !cardWords.title
+            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        facts.hasTool = !tool.isEmpty
+        facts.hasProject = !projectRoot.isEmpty
+        facts.offline = offline
+        facts.away = client.via == .relay
+        facts.phoneCanWrite = phoneRoute
+        facts.writeUpOffered = board.prepareEnabled
+        facts.launcherOn = board.dispatchEnabled
+        facts.scout = kind == "scout"
+        facts.pictureOnPhone = !localPhotos.isEmpty
+        facts.busy = busy
+        return facts
+    }
+
+    /// Where this draft's Plan it now stands.
+    var landing: IdeaLanding {
+        OutboxStore.landing(of: stagingId, receipts: client.receipts.receipts,
+                            cards: client.snapshot.board.cards,
+                            held: CardPress.held(card: stagingId) != nil)
+    }
+
     var body: some View {
-        decorated(ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                field("your idea", text: $idea, axis: .vertical,
-                      hint: "the whole thought — PREPARE writes the rest",
-                      multiline: true, dictation: "composer.idea")
-                prepareBlock
-                if !phaseTwoVisible {
-                    DecryptButton(ComposerPhase.fillMyselfLabel) {
-                        revealReason = .manual
-                        expanded = true
-                    }
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.faint)
-                    .accessibilityLabel("Fill the card in yourself")
-                }
-                photosRow
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("assistant")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                        // The group below is named Assistant; a caption that
-                        // is its own element makes VoiceOver say it twice.
-                        .accessibilityHidden(true)
-                    // `fills`: the tiles share the width equally, so the
-                    // usage columns beneath sit under their own tile.
-                    // Local beside Claude: Claude on a `local:<tag>` model,
-                    // drawn as its own tile (`ProviderChoice.shown`).
-                    PhoneProviderSwitch(tools: ProviderChoice.offered(
-                                            tools: board.tools,
-                                            localModels: board.localModels,
-                                            model: model),
-                                        installed: board.installed,
-                                        selected: ProviderChoice.shown(tool: tool, model: model),
-                                        fills: true,
-                                        pick: { picked in
-                                            if let write = ProviderChoice.write(
-                                                picked: picked, tool: tool, model: model,
-                                                localModels: board.localModels) {
-                                                tool = write.tool
-                                                model = write.model
-                                            }
-                                        })
-                    if ProviderChoice.shown(tool: tool, model: model) == ProviderChoice.local {
-                        modelPicker
-                    }
-                    if !board.tools.isEmpty {
-                        ComposerUsageRow(tools: board.tools, selected: tool, bars: client.usage)
-                    }
-                }
-                if phaseTwoVisible {
-                    phaseTwo
-                }
+        decorated(Group {
+            switch sub {
+            case .assistant: assistantPage
+            case .pictures: picturesPage
+            case .details: detailsPage
+            default:
+                if showsWritten { writtenPage } else { ideaPage }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Behind the form, never over it: `.background` hit-tests only
-            // where no foreground view covers the point, so the wells' own
-            // taps, the mic, the pickers' menus, PREPARE, the photo controls
-            // and the save buttons all keep their first press. The gaps, the
-            // margins and the space beside a short label are what is left,
-            // and that is exactly "outside any input field".
-            //
-            // Not the two obvious alternatives:
-            // - A plain tap gesture on the `ScrollView` puts a tap region
-            //   *over* every control in the form: the swallowed-first-tap bug.
-            // - A simultaneous tap gesture on the `ScrollView` is non-blocking
-            //   but still fires on taps that landed on a control, racing
-            //   `FieldWell`'s own `onTap` (which sets the focus to the well's
-            //   key while this clears it, with no defined ordering), so
-            //   tapping a well's padding ring would intermittently fail to
-            //   focus it.
-            // The background layer arbitrates with nothing at all, and the
-            // greps in `test_phone_composer_attach_prepare.py` keep it here.
-            //
-            // One accepted limit: `.background` is exactly as tall as the
-            // `VStack`, so a form shorter than the screen has no target in the
-            // empty space below the last control. Not worth a
-            // `GeometryReader`-driven `minHeight` — with the keyboard up the
-            // form always overflows, which is the only case this is about.
-            .background(
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { focusedField = nil }
-                    .accessibilityHidden(true)
-            )
         })
     }
 
-    /// The second phase of the form, split out of `body` so the type
-    /// checker takes each part in reasonable time on Xcode 27.
-    @ViewBuilder private var phaseTwo: some View {
-        if let words = ComposerPhase.caption(for: revealReason) {
-            Text(words)
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        projectPicker
-        if board.scoutSupported {
-            kindControl
-        }
-        field("title", text: $title, hint: "one line naming the card",
-              dictation: "composer.title")
-        field("summary", text: $summary, axis: .vertical,
-              hint: "a sentence or two on what this is",
-              multiline: true, dictation: "composer.summary")
-        if ProviderChoice.shown(tool: tool, model: model) != ProviderChoice.local,
-           !composerModels.isEmpty {
-            modelPicker
-        }
-        if !board.effortOptions(for: tool, model: model).isEmpty {
-            effortPicker
-        }
-        field("notes", text: $prompt, axis: .vertical,
-              hint: "what the assistant should do",
-              multiline: true, dictation: "composer.notes")
-        if !Specialists.parse(workflow).isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("expected specialists")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
+    /// The whole thought, in one growing box on the plain canvas. The drag
+    /// lowers the keyboard: a hide button beside the words would narrow them.
+    var ideaField: some View {
+        TextField("", text: $idea,
+                  prompt: Text("What is the idea?").foregroundStyle(Look.subtle),
+                  axis: .vertical)
+            .lookFont(.lead)
+            .foregroundStyle(Look.text)
+            // Prose, so it types like prose.
+            .textInputAutocapitalization(.sentences)
+            .focused($focusedField, equals: "composer.idea")
+            .lineLimit(5...)
+            .frame(maxWidth: .infinity, minHeight: Look.Size.row, alignment: .topLeading)
+            .accessibilityLabel("Your idea")
+    }
+
+    /// Behind the page, never over it: a press on a gap lowers the keyboard
+    /// and every control keeps its first tap.
+    var tapAway: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { focusedField = nil }
+            .accessibilityHidden(true)
+    }
+
+    private var shownNote: String {
+        if note.isEmpty, case .refused(let words) = landing { return words }
+        return note
+    }
+
+    /// The one status line, with the way to a key where planning needs one.
+    @ViewBuilder var statusLine: some View {
+        // The Mac's own words for a press it did not take stand here until
+        // the next one.
+        if let status = IdeaBarRule.status(page, facts, note: shownNote) {
+            VStack(spacing: 4) {
+                Text(status.text)
+                    .lookFont(.detail)
+                    .foregroundStyle(status.warning ? Look.warning : Look.muted)
+                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132),
-                                             spacing: 8)],
-                          alignment: .leading, spacing: 8) {
-                    ForEach(Specialists.parse(workflow), id: \.self) { stage in
-                        HStack(alignment: .top, spacing: 6) {
-                            if Specialists.face(for: stage).isEmpty {
-                                StageMark(name: stage, active: false)
-                            } else {
-                                PixelMark(character: Specialists.face(for: stage),
-                                          state: .sleep, size: 22)
-                            }
-                            Text(stage)
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.phosphor)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                        }
+                if status.addKey, let pairing, let onForget {
+                    NavigationLink {
+                        ProfileView(client: client, pairing: pairing,
+                                    receipts: client.receipts, onForget: onForget)
+                    } label: {
+                        Text("Add a key")
+                            .lookFont(.detail, .semibold)
+                            .foregroundStyle(Look.accent)
+                            .frame(minHeight: Look.Size.target)
                     }
+                    .accessibilityLabel("Add an Anthropic key under Profile")
                 }
             }
-        }
-        // The objective stays independent of the chosen delivery area.
-        if board.objectiveOnCreateSupported {
-            field("who benefits", text: $beneficiary,
-                  hint: "who this work is for",
-                  dictation: "composer.beneficiary")
-            field("intended benefit", text: $intendedBenefit,
-                  axis: .vertical,
-                  hint: "what good it should do for them",
-                  multiline: true, dictation: "composer.benefit")
-            field("success criterion", text: $successCriterion,
-                  axis: .vertical,
-                  hint: "one sentence you could check",
-                  multiline: true, dictation: "composer.criterion")
-        }
-        // The importance number. **Absent, never inert** against an
-        // older Mac (the editor's rule): a number typed here is
-        // stored from the start and the Mac's scorer leaves the
-        // card alone. Not `field(...)`: that helper capitalises
-        // sentences and this is a number.
-        if board.areasSupported {
-            Text("Area").font(Theme.mono(11)).foregroundStyle(Theme.faint)
-            AreaGrid(selected: $area)
-        }
-        // The waits-on box, only against a Mac that takes the link
-        // and only once a project is chosen: the choices are that
-        // project's unfinished cards.
-        if board.dependenciesSupported, !projectRoot.isEmpty {
-            Text("waits on").font(Theme.mono(11)).foregroundStyle(Theme.faint)
-            ComposerDependencyPicker(selected: $blockedBy,
-                                     root: projectRoot, cards: board.cards)
-        }
-        if board.prioritySupported {
-            Text("priority (0–100, empty for no opinion)")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-            TextField("", text: $draftPriority)
-                .font(Theme.mono(13))
-                .foregroundStyle(Theme.phosphorBright)
-                .textFieldStyle(.plain)
-                .keyboardType(.numberPad)
-                // The number pad has no return key, so without a focus
-                // binding the background tap has nothing to clear and
-                // this is the one keyboard with no way down.
-                .focused($focusedField, equals: "composer.priority")
-                .hidesKeyboard(when: focusedField == "composer.priority")
-                .padding(6)
-                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                .accessibilityLabel("Priority, 0 to 100, empty for no opinion")
-        }
-        if !note.isEmpty {
-            Text(note)
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.attention)
-        }
-        saveFooter
-    }
-
-    /// The save buttons and the holds that explain them, split out of
-    /// `phaseTwo` so the type checker takes each part in reasonable time
-    /// on Xcode 27.
-    @ViewBuilder private var saveFooter: some View {
-        // A photo still on the wire is not yet a stored path, so
-        // both verbs are held until the batch lands — and the hold
-        // says so, because a button that is merely dim reads as a
-        // missing field rather than as a wait.
-        if uploading {
-            Text("photos are still sending…")
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.faint)
-        } else if staging {
-            Text("photos are being saved on this phone…")
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.faint)
-        }
-        DecryptButton(saving && !refinePressed ? "SAVING…" : "Save") {
-            // An armed refine must not outlive a plain save.
-            arm.disarm()
-            Task { await save() }
-        }
-        .disabled(tool.isEmpty || saving || preparing || uploading || staging)
-        .buttonStyle(AlarmOutline())
-        // The same create with the Mac's Refine on the end of it.
-        // Absent while the Mac is out of reach: SAVE keeps banking
-        // the card, and the outbox carries no refine intent. A Mac
-        // that vanishes between this draw and the tap lands in
-        // `save`'s "Could not reach the Mac." branch, which banks
-        // the card without the flag — the person gets the card and
-        // not the refinement, and nothing is queued to refine later
-        // without a press. Absent too when Dark Army may not start
-        // sessions, like the board's own Refine.
-        // A scout has no plan to refine, so neither Save & Refine
-        // nor the start-when-planned tick — Start is its Prep verb.
-        if board.dispatchEnabled && !offline && kind != "scout" {
-            DecryptButton(saveRefineLabel) {
-                if arm.confirm(.refine, id: stagingId) {
-                    Task { await save(refine: true) }
-                } else {
-                    arm.arm(.refine, id: stagingId)
-                }
-            }
-            .disabled(tool.isEmpty || saving || preparing || uploading || staging)
-            .buttonStyle(AlarmOutline())
-            // Absent, never present and refused, against a Mac that
-            // predates the column — the marker's own argument.
-            if board.startWhenPlannedSupported {
-                DecryptButton(startWhenPlanned
-                       ? "[x] START WHEN PLANNED"
-                       : "[ ] START WHEN PLANNED") {
-                    startWhenPlanned.toggle()
-                }
-                .buttonStyle(AlarmOutline())
-                .accessibilityLabel(startWhenPlanned
-                    ? "Start the work when the plan lands, on. Press to turn off."
-                    : "Start the work when the plan lands, off. Press to turn on.")
-            }
-        }
-        // Greyed is not an explanation: the card itself is not lost,
-        // which is the half a dim button never says. Outside the
-        // helper's switch, because Save is there either way.
-        if offline {
-            Text("This card will be saved on your phone and sent to the board when the Mac is back in reach.")
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.faint)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Look.Size.edge)
+            .padding(.vertical, 4)
+            // Its own ground: words scrolled under it are never read through it.
+            .background(Look.canvas)
         }
     }
 
-    /// The form's modifiers, applied outside `body`: the form and this
-    /// chain as one expression were past the Swift type checker's time
-    /// budget (`PanelView.watchOpening`'s shape).
+    /// The sheet's modifiers, applied outside `body`: the pages and this
+    /// chain as one expression are past the type checker's time budget.
     private func decorated<V: View>(_ base: V) -> some View {
         base
         // A drag lowers it straight away; `.interactively` would tie the
         // keyboard to the finger and read as sluggish on a flick.
         .scrollDismissesKeyboard(.immediately)
-        .background(Theme.bg)
-        .overlay(ScanlineOverlay())
-        .navigationTitle("new card")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Look.canvas)
         .decryptSurface("ComposerView")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbarBackground(Theme.bar, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
+        .lookAsk($ask)
         .onChange(of: tool) {
             // A Local pick names Claude and a local model together: a model
             // the new assistant does offer is the pick's own, never stale.
@@ -486,12 +347,9 @@ struct ComposerView: View {
             }
         }
         // The faces Prepare drew were computed against the project the picker
-        // held when it ran — including the moment Prepare's own folder
-        // suggestion moves it. A move makes them another project's staff, and
+        // held when it ran. A move makes them another project's staff, and
         // the Mac drops them at the write, so they must not sit here looking
-        // like a promise. Only a *change away from a chosen* project clears:
-        // `onAppear`'s first fill of an empty picker keeps a resumed draft's
-        // faces.
+        // like a promise. Only a *change away from a chosen* project clears.
         .onChange(of: projectRoot) { previous, current in
             if !previous.isEmpty && previous != current {
                 workflow = ""
@@ -502,29 +360,43 @@ struct ComposerView: View {
         }
         // Every persisted field, quietly banked as it is typed.
         .onChange(of: draftKey) { stash() }
-        // Deliberately **not** `.onDisappear`: the lock's teardown fires it
-        // after the flush, so lowering `open` there would overwrite the
-        // saved `open: true` and kill the auto-reopen.
+        .onChange(of: step) { _, now in outbox.composerFacts.step = now }
+        .onChange(of: preparedVia) { _, now in
+            outbox.composerFacts.prepared = now != nil
+        }
+        .onChange(of: landing) { old, now in
+            if now == .landed {
+                outbox.settleDraft(receipts: client.receipts.receipts,
+                                   cards: client.snapshot.board.cards)
+            } else if old == .held, now == .none {
+                // Taken back from somewhere else: the draft is open again.
+                stash()
+            }
+        }
+        .onChange(of: outbox.landedId) { _, id in
+            if id == stagingId { finish(.saved) }
+        }
+        // Deliberately **not** `.onDisappear` for `open`: the lock's teardown
+        // fires it after the flush, so lowering it there would overwrite the
+        // saved `open: true` and kill the auto-reopen. The sheet's owner
+        // lowers it (`OutboxStore.closeDraft`).
         //
-        // The hold is a different matter and does belong on the pair: it says
-        // "a form is on screen filling this staging folder", so Discard in a
-        // second tab's composer cannot delete the photos out from under this
-        // one. `open` is about the draft; this is about the folder.
+        // The hold says "a form is on screen filling this staging folder";
+        // `open` is about the draft, this is about the folder.
         .onAppear {
+            outbox.composerOpened(stagingId)
             outbox.holdComposer(stagingId)
-            PhoneAnalytics.shared.pushOverlay("composer")
+            outbox.composerFacts = (preparedVia != nil, step)
         }
         .onDisappear {
             dictation.stop()
-            arm.disarm()
             outbox.releaseComposer(stagingId)
-            PhoneAnalytics.shared.popOverlay("composer")
         }
-        .navigationBarBackButtonHidden(true)
-        .toolbar { backItem }
-        .confirmationDialog("This card has not been saved.",
-                            isPresented: $leaving, titleVisibility: .visible) {
-            leaveAnswers
+        // The writing page has the keyboard as soon as it is up.
+        .task {
+            if !showsWritten && sub == nil && !landing.locksThePage {
+                focusedField = "composer.idea"
+            }
         }
         .onChange(of: focusedField) { _, field in
             // Thumbs and voice never share a sentence: taking the keyboard
@@ -535,18 +407,38 @@ struct ComposerView: View {
         // The lists arrive whenever the Mac does — the first poll of a fresh
         // install, or a relay round trip seconds after the form opened — so
         // the defaults are re-applied when they land, not only on appear.
-        // Before this, a composer opened ahead of the first snapshot kept an
-        // empty project for good: the picker is hidden until Prepare has
-        // run, and PREPARE is held while no project is chosen, so the form
-        // was stuck with nothing on screen saying why.
         .onChange(of: board.projects.map(\.root)) { _, _ in adoptDefaults() }
         .onChange(of: board.tools) { _, _ in adoptDefaults() }
+        .task(id: localPhotos) { await fillThumbs() }
+        .photosPicker(isPresented: $showingPhotos, selection: $picked,
+                      maxSelectionCount: remainingSlots, matching: .images)
+        .onChange(of: showingPhotos) { _, presented in
+            if !presented { decryptFeedback?.returnedFromPresentation() }
+        }
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            Task { await sendPicked(items) }
+        }
+    }
+
+    /// The small copies of the pictures kept on this phone, decoded once and
+    /// off the main thread; the pages draw from `thumbs` alone.
+    private func fillThumbs() async {
+        guard let folder = outbox.folder(for: stagingId) else { return }
+        for name in localPhotos where thumbs[name] == nil {
+            let path = folder.appendingPathComponent(name).path
+            let small = await Task.detached {
+                UIImage(contentsOfFile: path)?
+                    .preparingThumbnail(of: CGSize(width: 160, height: 160))
+            }.value
+            thumbs[name] = small
+        }
     }
 
     /// Fill the assistant and the project where nothing has been chosen
     /// yet. Never overwrites a choice: `ComposerDefaults` answers `nil`
     /// for a field that already holds one.
-    private func adoptDefaults() {
+    func adoptDefaults() {
         if let pick = ComposerDefaults.tool(current: tool, tools: board.tools) {
             tool = pick
         }
@@ -557,46 +449,11 @@ struct ComposerView: View {
         }
     }
 
-    /// Hiding the system back item also disarms the interactive edge-swipe
-    /// pop — the gesture belongs to that button — so there is no way out of
-    /// the form that dodges the question.
-    @ToolbarContentBuilder
-    private var backItem: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            DecryptButton {
-                attemptLeave()
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "chevron.left")
-                    Text("back").font(Theme.mono(13))
-                }
-                .foregroundStyle(Theme.phosphor)
-            }
-            .accessibilityLabel("Back")
-        }
-    }
-
-    @ViewBuilder
-    private var leaveAnswers: some View {
-        DecryptButton("Keep draft") {
-            PhoneAnalytics.shared.composerClosed("kept_draft", prepared: preparedVia != nil)
-            outbox.stashDraft(currentDraft(open: false))
-            outbox.flushDraftNow()
-            leave()
-        }
-        DecryptButton("Discard", role: .destructive) {
-            PhoneAnalytics.shared.composerClosed("discarded", prepared: preparedVia != nil)
-            outbox.clearDraft(deletingPhotos: true)
-            leave()
-        }
-        DecryptButton("Cancel", role: .cancel) {}
-    }
-
     // --- the draft slot -------------------------------------------------
 
-    /// This composer's state as a draft. `open` says the form was on screen,
-    /// and is lowered only by the four deliberate exits — Keep draft,
-    /// Discard, a successful `save()`, and `bank()`.
+    /// This composer's state as a draft. `open` says the sheet was on screen,
+    /// and is lowered only by the deliberate exits — closing the sheet,
+    /// Delete, Plan it now, a successful `save()`, and `bank()`.
     private func currentDraft(open: Bool) -> ComposerDraft {
         ComposerDraft(id: stagingId, tab: tab.rawValue, title: title,
                       summary: summary, prompt: prompt, tool: tool,
@@ -608,7 +465,7 @@ struct ComposerView: View {
                       successCriterion: successCriterion,
                       priority: draftPriority, area: area, kind: kind,
                       expanded: expanded, blockedBy: blockedBy,
-                      effort: effort)
+                      effort: effort, writtenFrom: writtenFrom)
     }
 
     /// Everything persisted, as one comparable value. `updatedAt` moves on
@@ -617,206 +474,34 @@ struct ComposerView: View {
     private var draftKey: [String] {
         [title, summary, prompt, tool, model, projectRoot, workflow, idea,
          draftPriority, area, kind, blockedBy, effort,
-         beneficiary, intendedBenefit, successCriterion, expanded ? "1" : "", "\u{0}"]
+         writtenFrom, beneficiary, intendedBenefit, successCriterion, expanded ? "1" : "", "\u{0}"]
             + staged + ["\u{0}"] + localPhotos
     }
 
-    private func stash() {
-        outbox.stashDraft(currentDraft(open: true))
+    func stash() {
+        guard !finished else { return }
+        outbox.stashDraft(currentDraft(open: !landing.locksThePage))
     }
 
-    /// Leaving with nothing worth keeping goes silently; leaving with words
-    /// in the form asks the one three-answer question.
-    private func attemptLeave() {
-        if currentDraft(open: false).worthKeeping {
-            leaving = true
-            return
-        }
-        PhoneAnalytics.shared.composerClosed("left", prepared: preparedVia != nil)
-        outbox.clearDraft(deletingPhotos: false)
-        leave()
-    }
-
-    private func leave() {
+    /// Saved or sent: the sheet closes, and says so on the page behind it.
+    private func finish(_ note: IdeaNote?) {
+        guard !finished else { return }
+        finished = true
         dictation.stop()
+        outbox.composerFinished(note)
         dismiss()
     }
 
-    /// One labelled input. `multiline` is the only difference between a title
-    /// and a notes box: it opens the well with five lines of room and lets it
-    /// grow. The `MicButton` stays in the *label* row, so a growing well never
-    /// pushes it down the screen.
-    private func field(_ label: String, text: Binding<String>,
-                       axis: Axis = .horizontal,
-                       hint: String = "",
-                       multiline: Bool = false,
-                       dictation id: String? = nil) -> some View {
-        let key = id ?? label
-        let input = TextField("", text: text,
-                              prompt: Text(hint).foregroundStyle(Theme.faint),
-                              axis: axis)
-            .font(Theme.prose(17))
-            .foregroundStyle(Theme.text)
-            // Prose, so it types like prose: the keyboard fixes typos and
-            // starts a sentence with a capital. The pairing screen's host,
-            // port and code are identifiers and deliberately keep neither.
-            .textInputAutocapitalization(.sentences)
-            .focused($focusedField, equals: key)
-
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(label)
-                    .font(Theme.prose(14, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                Spacer(minLength: 0)
-                if let id {
-                    MicButton(id: id, text: text)
-                }
-            }
-            Group {
-                if multiline {
-                    input.lineLimit(5...)
-                } else {
-                    input.lineLimit(1)
-                }
-            }
-            .fieldWell(focused: focusedField == key, multiline: multiline,
-                       onTap: { focusedField = key })
-            if let id, dictation.noteField == id, !dictation.note.isEmpty {
-                Text(dictation.note)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.attention)
-            }
-        }
-    }
-
-    /// Default first, then whatever the chosen assistant offers. Absent
-    /// entirely when it offers none — a chooser whose only row is Default is
-    /// a promise with nothing behind it.
-    /// Two-state text control, the Mac composer's `kindControl`: Build
-    /// (`""`) / Scout (`"scout"`). Selection is never colour-alone — the
-    /// chosen chip carries the selected trait and a brighter border.
-    private var kindControl: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("kind")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-                .accessibilityHidden(true)
-            HStack(spacing: 0) {
-                kindChip("Build", selected: kind != "scout") { kind = "" }
-                kindChip("Scout", selected: kind == "scout") { kind = "scout" }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Kind")
-            .accessibilityValue(kind == "scout" ? "Scout" : "Build")
-            Text(kind == "scout"
-                 ? "Scout investigates and writes a report; nothing is built."
-                 : "Build writes code; Scout investigates and writes a report.")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func kindChip(_ title: String, selected: Bool,
-                          _ action: @escaping () -> Void) -> some View {
-        DecryptButton(action: action) {
-            Text(title)
-                .font(Theme.mono(13))
-                .foregroundStyle(selected ? Theme.phosphorBright : Theme.faint)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .overlay(Rectangle().stroke(selected ? Theme.phosphor : Theme.hair,
-                                            lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// The models the chooser offers under the chosen tile.
-    private var composerModels: [String] {
-        ProviderChoice.models(shown: ProviderChoice.shown(tool: tool, model: model),
-                              options: board.modelOptions(for: tool))
-    }
-
-    private var modelPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("model")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-            Menu {
-                // Under Local a card always names one of its models, and
-                // under every other tile the local ones are Local's.
-                if ProviderChoice.shown(tool: tool, model: model) != ProviderChoice.local {
-                    DecryptButton("Default") { model = "" }
-                }
-                ForEach(composerModels, id: \.self) { name in
-                    DecryptButton(Board.modelLabel(name)) { model = name }
-                }
-            } label: {
-                Text(model.isEmpty ? "Default" : Board.modelLabel(model))
-                    .font(Theme.mono(13))
-                    .foregroundStyle(Theme.phosphor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-            }
-            // The Mac's caveat under a local choice (`docs/local-model.md`).
-            if board.isLocal(model), !board.localNote.isEmpty {
-                Text(board.localNote)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var effortPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("effort")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-            Menu {
-                DecryptButton("Default") { effort = "" }
-                ForEach(board.effortOptions(for: tool, model: model), id: \.self) { level in
-                    DecryptButton(level) { effort = level }
-                }
-            } label: {
-                Text(effort.isEmpty ? "Default" : effort)
-                    .font(Theme.mono(13))
-                    .foregroundStyle(Theme.phosphor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-            }
-        }
-    }
-
-    private var projectPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("project")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-            Menu {
-                ForEach(board.projects) { project in
-                    DecryptButton(project.name.isEmpty ? project.root : project.name) {
-                        projectRoot = project.root
-                        // Choosing for yourself answers the question too.
-                        suggestedRoot = ""
-                        revertRoot = ""
-                    }
-                }
-            } label: {
-                let name = selectedProject?.name ?? ""
-                Text(name.isEmpty ? (projectRoot.isEmpty ? "choose…" : projectRoot) : name)
-                    .font(Theme.mono(13))
-                    .foregroundStyle(Theme.phosphor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-            }
-            if let previous = revertProject { suggestionRow(previous) }
+    /// Delete this draft, asked once.
+    func askToDelete() {
+        ask = LookAsk(id: stagingId, title: "Delete this draft?",
+                      detail: "The words and pictures on this phone are thrown away.",
+                      act: "Delete", keep: "Keep it") {
+            PhoneAnalytics.shared.composerClosed("discarded",
+                                                 prepared: preparedVia != nil,
+                                                 step: step)
+            outbox.clearDraft(deletingPhotos: true)
+            finish(nil)
         }
     }
 
@@ -824,7 +509,7 @@ struct ComposerView: View {
     /// applied: only while both the pick and the previous root still name a
     /// project this phone can select, re-resolved at draw time so a window
     /// closed on the Mac since the press draws no button rather than a bad one.
-    private var revertProject: BoardProject? {
+    var revertProject: BoardProject? {
         guard !revertRoot.isEmpty, !suggestedRoot.isEmpty,
               board.projects.contains(where: { $0.root == suggestedRoot })
         else { return nil }
@@ -834,20 +519,21 @@ struct ComposerView: View {
     /// The Mac's pick, already applied, with one way back: plain faint text
     /// and a single button naming the project the picker held. Pressing it
     /// puts that project back and the line goes away.
-    private func suggestionRow(_ previous: BoardProject) -> some View {
+    func suggestionRow(_ previous: BoardProject) -> some View {
         let picked = board.projects.first { $0.root == suggestedRoot }
         let pickedName = picked.map { $0.name.isEmpty ? $0.root : $0.name }
             ?? suggestedRoot
         return HStack(spacing: 10) {
             Text("Dark Army picked \(pickedName)")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
             DecryptButton("Use \(previous.name.isEmpty ? previous.root : previous.name) instead") {
                 projectRoot = previous.root
                 suggestedRoot = ""
                 revertRoot = ""
             }
-            .font(Theme.mono(11))
+            .buttonStyle(.look(.plain, .small))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -855,168 +541,20 @@ struct ComposerView: View {
     /// How many more photos this card may take. Eight is the Mac's own
     /// ceiling; the picker is capped at what is left rather than refusing
     /// after the fact.
-    private var remainingSlots: Int {
+    var remainingSlots: Int {
         max(0, 8 - staged.count - localPhotos.count)
     }
 
     /// The desktop composer's `canPrepare`: there has to be something to
     /// prepare *from*, and somewhere to prepare it for.
-    private var canPrepare: Bool {
+    var canPrepare: Bool {
         !prepareInputEmpty && !tool.isEmpty && !projectRoot.isEmpty
     }
 
     /// Either box will do — the idea, or the description typed the old way.
-    private var prepareInputEmpty: Bool {
+    var prepareInputEmpty: Bool {
         idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    /// PREPARE and everything that is about PREPARE, drawn directly under
-    /// the box it reads. Absent, never inert: with the Mac's card-writing
-    /// helper switched off there is nothing behind this button, so nothing
-    /// here is drawn at all.
-    @ViewBuilder
-    private var prepareBlock: some View {
-        if board.prepareEnabled {
-            VStack(alignment: .leading, spacing: 6) {
-                DecryptButton(preparing ? "WRITING…" : "Prepare") {
-                    Task { await prepare() }
-                }
-                .disabled(!canPrepare || preparing || saving || uploading || staging || !prepareRouteAvailable)
-                .buttonStyle(AlarmOutline())
-                // WRITING… from away is a two-minute wait by design, not a
-                // hang: the relay's own pickup rides on top of the helper's
-                // patience. Gated on `client.via`, never on `offline` —
-                // `offline` is false from away whenever the relay is up.
-                // A held PREPARE says why. The project picker only appears
-                // once the form is open, so a missing project was the one
-                // hold with no words on screen.
-                if let reason = ComposerDefaults.holdReason(
-                    projectRoot: projectRoot, tool: tool) {
-                    Text(reason)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if preparing && !offline && client.via == .relay {
-                    Text("Writing from away — this can take up to two minutes.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                // Out of reach: the phone's own key steps in, or the line
-                // says why nothing is behind the button and where the key
-                // goes.
-                if phoneRoute {
-                    Text("The Mac is out of reach — Prepare will run on this phone.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if offline {
-                    Text("Prepare needs the Mac, which is out of reach right now.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let pairing, let onForget {
-                        NavigationLink {
-                            ProfileView(client: client, pairing: pairing,
-                                        receipts: client.receipts, onForget: onForget)
-                        } label: {
-                            Text("Add a key under Profile")
-                                .font(Theme.mono(12))
-                                .foregroundStyle(Theme.phosphor)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .accessibilityLabel("Add an Anthropic key under Profile")
-                    }
-                }
-                if let preparedVia, !preparing {
-                    Text(preparedVia.sentence)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var photosRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("photos")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
-            if remainingSlots > 0 {
-                DecryptButton { showingPhotos = true } label: {
-                    Text(uploading ? "SENDING…" : (staging ? "SAVING…" : "Add photos"))
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.phosphor)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 6)
-                        .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                }
-                .disabled(uploading || staging)
-                // Mid-press the words on it are "SENDING…" alone.
-                .accessibilityLabel(uploading ? "Sending"
-                                    : (staging ? "Saving" : "Add photos"))
-            }
-            ForEach(localPhotos, id: \.self) { name in
-                HStack(spacing: 8) {
-                    Text("\(name) · on this phone, sent from home Wi-Fi")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    DecryptButton("Remove") {
-                        localPhotos.removeAll { $0 == name }
-                        outbox.dropPhoto(stagingId: stagingId, name: name)
-                    }
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    // Names its file: a list of attachments is a list of
-                    // identical REMOVE buttons otherwise.
-                    .accessibilityLabel("Remove \(name)")
-                    // A 44pt target under 11pt ink: this row's only control
-                    // is a discard, and it sat at its own glyph height.
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(.plain)
-                }
-            }
-            ForEach(staged, id: \.self) { path in
-                HStack(spacing: 8) {
-                    Text(path.split(separator: "/").last.map(String.init) ?? path)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.phosphor)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    DecryptButton("Remove") {
-                        // List-local. The Mac's copy is referenced by no card
-                        // and ages out of the orphan sweep; there is
-                        // deliberately no LAN verb for deleting a staged file.
-                        staged.removeAll { $0 == path }
-                    }
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .accessibilityLabel(
-                        "Remove \(path.split(separator: "/").last.map(String.init) ?? path)")
-                    // A 44pt target under 11pt ink: this row's only control
-                    // is a discard, and it sat at its own glyph height.
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .photosPicker(isPresented: $showingPhotos, selection: $picked,
-                      maxSelectionCount: remainingSlots, matching: .images)
-        .onChange(of: showingPhotos) { _, presented in
-            if !presented { decryptFeedback?.returnedFromPresentation() }
-        }
-        .onChange(of: picked) { _, items in
-            guard !items.isEmpty else { return }
-            Task { await sendPicked(items) }
-        }
     }
 
     /// Each photo travels the moment it is picked, into the same staging
@@ -1060,10 +598,15 @@ struct ComposerView: View {
             index += 1
             let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
             let name = "photo-\(index).\(ext)"
+            let small = await Task.detached {
+                UIImage(data: data)?
+                    .preparingThumbnail(of: CGSize(width: 160, height: 160))
+            }.value
             if local {
                 if await outbox.stagePhoto(stagingId: stagingId, name: name,
                                            data: data) {
                     localPhotos.append(name)
+                    thumbs[name] = small
                 } else {
                     note = "that photo could not be saved on this phone"
                 }
@@ -1074,6 +617,7 @@ struct ComposerView: View {
                                              data: data)
             if result.ok, !result.detail.isEmpty {
                 staged.append(result.detail)
+                thumbs[result.detail] = small
             } else if !result.detail.isEmpty {
                 note = result.detail
             } else {
@@ -1089,13 +633,14 @@ struct ComposerView: View {
     /// Ask the Mac to write the instructions. Single-flight — a second press
     /// while one is in the air is refused by the daemon in its own words, and
     /// the button is disabled for the same reason.
-    private func prepare() async {
+    func prepare() async {
         dictation.stop()
         guard canPrepare, !preparing, !saving, !uploading, !staging,
               prepareRouteAvailable else { return }
         preparing = true
         defer { preparing = false }
         preparedVia = nil
+        note = ""
         suggestedRoot = ""
         revertRoot = ""
         let thought = idea.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1133,11 +678,14 @@ struct ComposerView: View {
                 attachments: staged.joined(separator: "\n"),
                 idea: thought)
         }
-        revealReason = result.ok ? .prepared : .manual
-        expanded = true
         if result.ok {
+            // Written up: the card and its rows take the page's place.
+            expanded = true
+            backToIdea = false
+            focusedField = nil
             preparedVia = result.preparedVia
             prompt = result.prompt
+            writtenFrom = thought
             workflow = result.workflow
             // Non-empty only: an older Mac answers without these two, and
             // blanking a typed title on a key that was never sent is the one
@@ -1190,49 +738,28 @@ struct ComposerView: View {
         }
     }
 
-    private var saveRefineLabel: String {
-        if saving && refinePressed { return "SAVING…" }
-        return arm.refine != nil ? "Really refine?" : "Save & refine"
+    /// Every check a create passes before it leaves the page: a number the
+    /// store would refuse, then the store's own sentences. Refused here, on
+    /// the page, before either `bank()` can carry it into the outbox, whose
+    /// row can retry or discard an entry but never correct it.
+    private var refusal: String? {
+        if !priorityAcceptable(draftPriority) {
+            return "priority must be a whole number from 0 to 100, or empty"
+        }
+        let words = cardWords
+        return IdeaCard.refusal(title: words.title, prompt: words.prompt,
+                                summary: summary)
     }
 
-    /// `refine` asks the Mac to open a planning session on the card it has
-    /// just written — the envelope flag on `board_create`. It is sent only
-    /// on the live path: every banked card is a plain save.
-    private func save(refine: Bool = false) async {
-        // The microphone is never left running behind a sent card.
-        dictation.stop()
-        // `uploading` is load-bearing, not belt-and-braces: a card created
-        // while a photo is still climbing the wire is written with an empty
-        // `attachments` field, and the copy that lands a second later is
-        // referenced by nothing and ages out of the Mac's orphan sweep. The
-        // photo is not lost late — it was never on the card.
-        guard !tool.isEmpty, !saving, !uploading, !staging else { return }
-        saving = true
-        refinePressed = refine
-        defer {
-            saving = false
-            refinePressed = false
-        }
-        // A bad number is refused here, on the form, in the store's own
-        // sentence — before either bank() below can carry it into the
-        // outbox, whose row can retry or discard an entry but never
-        // correct it.
-        if !priorityAcceptable(draftPriority) {
-            note = "priority must be a whole number from 0 to 100, or empty"
-            return
-        }
-        // Offline, the flag is dropped: the outbox gains no refine intent.
-        // A card holding a photo on this phone is banked too, whatever the
-        // route: the live create carries `attachments` the Mac already has,
-        // and a local photo would otherwise be left behind.
-        if offline || !localPhotos.isEmpty {
-            bank()
-            return
-        }
+    /// The one reader of the form: what a create sends. `refine` asks the Mac
+    /// to open a planning session on the card it has just written — the
+    /// envelope flag on `board_create`, sent only by Plan it now.
+    func createFields(refine: Bool) -> [String: String] {
+        let words = cardWords
         var fields = [
-            "title": title,
+            "title": words.title,
             "summary": summary,
-            "prompt": prompt,
+            "prompt": words.prompt,
             "tool": tool,
             "model": model,
             "column_name": "prep",
@@ -1283,21 +810,109 @@ struct ComposerView: View {
         if startWhenPlanned && kind != "scout" {
             fields["start_when_planned"] = "1"
         }
+        return fields
+    }
+
+    /// Save: the card as it stands, into Prep. It starts nothing, so it goes
+    /// at once, and the draft is cleared only after the Mac's yes —
+    /// `create_token` stops a copy.
+    private func save() async {
+        // The microphone is never left running behind a sent card.
+        dictation.stop()
+        // `uploading` is load-bearing, not belt-and-braces: a card created
+        // while a photo is still climbing the wire is written with an empty
+        // `attachments` field, and the copy that lands a second later is
+        // referenced by nothing and ages out of the Mac's orphan sweep. The
+        // photo is not lost late — it was never on the card.
+        guard !tool.isEmpty, !saving, !uploading, !staging else { return }
+        saving = true
+        defer { saving = false }
+        note = ""
+        if let refusal {
+            note = refusal
+            return
+        }
+        // Offline the card is banked. A card holding a photo on this phone is
+        // banked too, whatever the route: the live create carries
+        // `attachments` the Mac already has, and a local photo would
+        // otherwise be left behind.
+        if offline || !localPhotos.isEmpty {
+            bank()
+            return
+        }
+        let fields = createFields(refine: false)
         let result = await client.post(action: PhoneActions.boardCreate, fields: fields)
         if result.ok {
             // The Mac owns the card now. The phone-side folder, if any,
             // becomes an orphan and the next `load()` sweep takes it.
-            PhoneAnalytics.shared.composerClosed("saved", prepared: preparedVia != nil)
+            PhoneAnalytics.shared.composerClosed("saved", prepared: preparedVia != nil,
+                                                 step: step)
             outbox.clearDraft(deletingPhotos: false)
-            dismiss()
+            finish(.saved)
         } else if result.detail == "Could not reach the Mac." {
             // The Mac vanished between the last poll and this press. That is
             // the offline case one frame late, and the answer is the same
-            // one: keep the card, send it silently later — without the
-            // refine flag, which `bank()` never carries.
+            // one: keep the card, send it silently later.
             bank()
         } else if !result.detail.isEmpty {
             note = result.detail
+        }
+    }
+
+    /// Plan it now: held five seconds with Undo, then queued as one press.
+    /// The held closure carries only the fields and the client, so it
+    /// outlives the page, and the draft file stays until the Mac has the card.
+    private func planNow() async {
+        dictation.stop()
+        guard !tool.isEmpty, !saving, !uploading, !staging, facts.canPlanNow,
+              !landing.locksThePage else { return }
+        saving = true
+        defer { saving = false }
+        note = ""
+        if let refusal {
+            note = refusal
+            return
+        }
+        let words = cardWords
+        let fields = createFields(refine: true)
+        let draftID = stagingId
+        let client = client
+        focusedField = nil
+        outbox.stashDraft(currentDraft(open: false))
+        outbox.flushDraftNow()
+        let held = await CardPress.hold(.refine, card: draftID, title: words.title,
+                                        client: client) {
+            _ = client.enqueueHeld(action: PhoneActions.boardCreate, fields: fields,
+                                   scope: draftID)
+        }
+        if held {
+            outbox.planPressed(id: draftID, prepared: preparedVia != nil, step: step)
+        } else {
+            stash()
+            note = ReceiptLedger.faceNeededLine
+        }
+    }
+
+    /// Undo on the held press: nothing is sent and the page is as it was.
+    func undoPlan() {
+        PhoneAnalytics.shared.undoPressed(.refine)
+        outbox.planTakenBack()
+        CardPress.undo(card: stagingId)
+        stash()
+    }
+
+    /// The bar's press.
+    func press(_ verb: IdeaVerb) {
+        switch verb {
+        case .save: Task { await save() }
+        case .planNow: Task { await planNow() }
+        case .writeUp:
+            guard facts.canWriteUp else {
+                note = facts.hasProject ? IdeaBarRule.needsMac
+                                        : IdeaBarRule.waitingForProjects
+                return
+            }
+            Task { await prepare() }
         }
     }
 
@@ -1316,8 +931,9 @@ struct ComposerView: View {
     /// travels with it, so a photo already stored on the Mac and one still on
     /// the phone end up in the same folder.
     private func bank() {
-        outbox.enqueue(id: stagingId, title: title, summary: summary,
-                       prompt: prompt, tool: tool, model: model,
+        let words = cardWords
+        outbox.enqueue(id: stagingId, title: words.title, summary: summary,
+                       prompt: words.prompt, tool: tool, model: model,
                        project: selectedProject?.name ?? "",
                        root: projectRoot, workflow: workflow,
                        remotePaths: staged, localPhotos: localPhotos,
@@ -1328,9 +944,10 @@ struct ComposerView: View {
                        priority: draftPriority, area: area, kind: kind)
         // `enqueue` first: the entry now owns the folder and the id, and
         // `load()`'s entry-wins rule covers a crash between the two.
-        PhoneAnalytics.shared.composerClosed("saved", prepared: preparedVia != nil)
+        PhoneAnalytics.shared.composerClosed("saved", prepared: preparedVia != nil,
+                                             step: step)
         outbox.clearDraft(deletingPhotos: false)
-        dismiss()
+        finish(.savedHere)
         // A race where reach returned mid-compose resolves itself.
         Task { await outbox.sync(using: client) }
     }
@@ -1433,6 +1050,8 @@ struct PhoneProviderSwitch: View {
                                          showsNobody: false),
                     id: \.provider) { tile in
                 let name = PhoneProviderMark.label(for: tile.provider)
+                let shape = RoundedRectangle(cornerRadius: Look.Radius.option,
+                                             style: .continuous)
                 DecryptButton {
                     if tile.installed { pick(tile.provider) }
                 } label: {
@@ -1443,27 +1062,32 @@ struct PhoneProviderSwitch: View {
                                 // the fact and the tile speaks it once.
                                 .accessibilityHidden(true)
                             Text(name)
-                                .font(Theme.mono(13))
-                                .foregroundStyle(tile.selected ? Theme.phosphorBright : Theme.phosphor)
+                                .lookFont(.detail, .semibold)
+                                .foregroundStyle(Look.text)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         if !tile.installed {
                             Text(ProviderChoice.missingNote)
-                                .font(Theme.mono(9))
-                                .foregroundStyle(Theme.faint)
+                                .lookFont(.fine)
+                                .foregroundStyle(Look.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         // Reserved under every tile, so choosing another one
                         // moves nothing. Selection is never colour-alone.
                         Rectangle()
-                            .fill(tile.selected ? Theme.phosphor : Color.clear)
-                            .frame(height: 2)
+                            .fill(tile.selected ? AnyShapeStyle(Look.accent)
+                                                : AnyShapeStyle(Color.clear))
+                            .frame(height: 3)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
                     .frame(maxWidth: fills ? .infinity : nil)
-                    .frame(minHeight: tileHeight)
-                    .overlay(Rectangle().stroke(tile.selected ? Theme.phosphor : Theme.hair, lineWidth: 1))
-                    .contentShape(Rectangle())
+                    .frame(minHeight: tileHeight ?? Look.Size.target)
+                    .background(shape.fill(tile.selected ? Look.accentSoft : Look.card))
+                    .lookContrastEdge(shape)
+                    .contentShape(shape)
                 }
+                .buttonStyle(.plain)
                 .opacity(tile.installed ? 1 : 0.45)
                 // Inert, like the panel's: no press animation or haptic for
                 // a tile that cannot be chosen.
@@ -1687,7 +1311,7 @@ enum ProviderChoice {
 /// the store's eight (`BoardCard.dependencyChoices`' rule, the saved card's
 /// picker in `CardDetailView`). Bound to newline-joined ids; the Mac still
 /// refuses a loop or another project in words at create.
-private struct ComposerDependencyPicker: View {
+struct ComposerDependencyPicker: View {
     @Binding var selected: String
     let root: String
     let cards: [BoardCard]
@@ -1716,18 +1340,19 @@ private struct ComposerDependencyPicker: View {
             ForEach(chosen) { card in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(card.title.isEmpty ? "untitled" : card.title)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.phosphor)
+                        .lookFont(.body)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     DecryptButton {
                         write(chosen.map(\.id).filter { $0 != card.id })
                     } label: {
                         Text("\u{2715}")
-                            .font(Theme.mono(13))
+                            .lookFont(.strong)
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Theme.phosphor)
+                    .foregroundStyle(Look.muted)
                     .accessibilityLabel("Stop waiting on \(card.title.isEmpty ? "untitled" : card.title)")
                 }
             }
@@ -1739,9 +1364,9 @@ private struct ComposerDependencyPicker: View {
                         }
                     }
                 } label: {
-                    Text("WAITS ON \u{00b7} Add\u{2026}")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.phosphor)
+                    Text("Waits on \u{00b7} Add\u{2026}")
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.accent)
                         .frame(minHeight: 44, alignment: .leading)
                 }
                 .accessibilityLabel("Add a card this one waits on")
