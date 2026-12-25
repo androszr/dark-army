@@ -387,6 +387,9 @@ struct ComposerView: View {
             outbox.composerOpened(stagingId)
             outbox.holdComposer(stagingId)
             outbox.composerFacts = (preparedVia != nil, step)
+            // A kept draft opened again is open before a word is changed, so
+            // a lock brings it back.
+            stash()
         }
         .onDisappear {
             dictation.stop()
@@ -910,6 +913,12 @@ struct ComposerView: View {
             guard facts.canWriteUp else {
                 note = facts.hasProject ? IdeaBarRule.needsMac
                                         : IdeaBarRule.waitingForProjects
+                return
+            }
+            // A title or instructions alone light the button; the write-up
+            // reads the thought or the description.
+            guard !prepareInputEmpty else {
+                note = IdeaBarRule.needsThought
                 return
             }
             Task { await prepare() }

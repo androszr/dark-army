@@ -316,6 +316,34 @@ final class IdeaFlowTests: XCTestCase {
         XCTAssertTrue(draft.open)
     }
 
+    /// Finish on a kept draft, then a lock before a word is changed.
+    func testAReopenedDraftIsOpenBeforeAnythingIsTyped() throws {
+        stash { $0.open = false }
+        XCTAssertNotNil(outbox.keptDraft)
+        try composer()
+        XCTAssertNil(outbox.keptDraft)
+        XCTAssertTrue(try draftFile().open)
+    }
+
+    /// Add details, a title and nothing else, Back: Plan it says what it needs.
+    func testPlanItWithoutAThoughtSaysSo() throws {
+        client.standForTests(record: try record())
+        client.snapshot.board = board()
+        client.status = .live
+        try composer()
+        try press("Add details")
+        let title = try XCTUnwrap(field(named: "Title"))
+        XCTAssertTrue(title.becomeFirstResponder())
+        spin(0.5)
+        try type("Only a title")
+        try press("Back")
+        // The stand-in Mac has no port to answer on: it is back for this look.
+        client.status = .live
+        spin(0.3)
+        try press("Plan it")
+        XCTAssertTrue(said().contains(IdeaBarRule.needsThought), "\(said())")
+    }
+
     // MARK: - Plan it now
 
     private func planning() throws {

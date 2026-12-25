@@ -172,6 +172,7 @@ enum IdeaBarRule {
     static let savedHere = "Saved here, sent when your Mac is back"
     static let waitingForProjects = "Waiting for your Mac's list of projects"
     static let needsMac = "Planning needs your Mac. Save keeps your idea."
+    static let needsThought = "Write the idea first, then plan it."
     static let waitingForMac = "Waiting for your Mac"
 
     /// The queue's word for a press still out, as this page says it. "SENT"
