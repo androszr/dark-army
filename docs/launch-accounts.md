@@ -419,13 +419,13 @@ and recovery never asks, spawns or closes again.
 
 ## The phone's Accounts page
 
-Menu ▸ Accounts (`AccountsView.swift`), lit when the Mac publishes the
-`accounts` section with the switch on and more than Main registered
-(`AccountsScreen.published`). It draws three rounded `Theme.card` blocks:
-Sessions start on, Switch accounts at (both limits as chips from the
-section's own `five_hour_choices` / `seven_day_choices`, and the hand-off
-switch), and one tile per account by name with an outlined badge, the two
-readings and the sessions line. Every word is the daemon's
+Menu ▸ Your Mac (`AccountsView.swift`), which the word `accounts` opens too.
+`AccountsCard` is drawn when the Mac publishes the `accounts` section with the
+switch on (`AccountsScreen.listed`): which account sessions start on, each
+account by name with its state word, its reading, a five-hour bar and the
+sessions line. With more than Main registered (`AccountsScreen.published`)
+`AccountDials`, under Advanced, holds both limits (from the section's own
+`five_hour_choices` / `seven_day_choices`) and the hand-off switch. Every word is the daemon's
 (`accounts_section`). A press posts one of three verbs, on both
 `LAN_ACTIONS` and `REMOTE_ACTIONS` and in `BOT_NEVER_ACTIONS`:
 `set_launch_account_choice` (`choice`: `auto`, `main` or an id),

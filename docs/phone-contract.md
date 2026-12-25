@@ -883,7 +883,7 @@ directly after the cost-and-time line: faint, wrapping, no `.lineLimit`. The
 phone never composes the sentence from `run_account`. Absent or empty means
 nothing to draw (a Main run, a card from before accounts, an older Mac), so
 the line needs no `*_supported` marker. It is read-only: no verb, no press,
-and the choice stays on Menu > Accounts. The board line deliberately does not
+and the choice stays on Your Mac. The board line deliberately does not
 carry it. The label is the only account fact that reaches the phone, never a
 folder, an email or a sign-in. Tests: `DecodeToleranceTests`,
 `test_phone_card_account_line.py`, `test_launch_accounts.py`.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Menu tab's Accounts page, as pure rules (`AccountsView.swift` draws
+/// The accounts on Your Mac, as pure rules (`AccountsView.swift` draws
 /// them): when the tile is lit, the badge's tone, the bar, and the choice
 /// rows. Nothing here reads a folder — the section never carries one.
 enum AccountsScreen {
