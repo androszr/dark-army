@@ -21,10 +21,11 @@ selectors that take blocks, so their signatures are declared by hand below.
 
 **Signing.** A Developer ID is *not* required: an ad-hoc signature is enough for
 the authorization prompt and for banners — verified on this machine, which has no
-signing identity at all. Action buttons (the category registered below) are the
-part reported to fail silently without a real identity, so nothing here depends
+signing identity at all. Action buttons (the categories registered below) are
+the part reported to fail silently without a real identity, so nothing here depends
 on them: the body click opens Dark Army's panel on that agent, and everything the
-buttons offer — the editor, dismissing the card, muting — is a press away there.
+buttons offer — answering, allowing, muting — is a press away there. No button
+and no close here ends a card (`banner_answers.py` holds what each one does).
 
 Everything is best-effort. A Mac that refuses notifications, a framework that
 will not load, a user who said no — none of it may take the menu bar down, and
@@ -54,9 +55,14 @@ AVATAR_PT = 256.0
 # composited over whatever the system's material happens to be that year.
 _DISC_WHITE = 0.94
 
-# The one category, carrying the verbs an alert can offer. Its identifier is
-# stored on every request; macOS matches them by string.
+# The categories, one per set of buttons. An identifier is stored on every
+# request and macOS matches them by string. `bob.alert` keeps its name, so a
+# notification already in Notification Centre loses the old buttons too.
 CATEGORY_ID = "bob.alert"
+CATEGORY_QUESTION = "bob.question"
+CATEGORY_ALLOW = "bob.permission"
+CATEGORY_UNDO = "bob.undo"
+CATEGORY_FAILED = "bob.failed"
 # Which banners hang a portrait. The same three words as `alerts.FACE_KINDS`,
 # restated here so this process does not import the daemon. Attention and
 # security stay faceless; `post_notice` never reaches `_attach_avatar`.
@@ -76,9 +82,27 @@ STAFF_FACE_FILES = {
 # that answer it without typing. The editor is one press away from there (Enter,
 # or the ↗ chip), where from a banner in the editor the panel is not.
 ACTION_OPEN = "open"
+# Posted by no category since the buttons changed: an old notification may
+# still send it, and it opens the agent.
 ACTION_REVEAL = "reveal"
-ACTION_DISMISS = "dismiss"
 ACTION_MUTE = "mute"
+ACTION_ANSWER = "answer"
+ACTION_ALLOW = "allow"
+ACTION_DENY = "deny"
+ACTION_UNDO = "undo"
+
+REPLY_SEND_TITLE = "Send"
+REPLY_PLACEHOLDER = "Type a number or a sentence"
+UNDO_BODY = "Undo within five seconds."
+FAILED_TITLE = "Your answer did not arrive"
+FAILED_TAIL = "Click to see what is waiting."
+# How many sessions' faces are remembered for an Undo notification.
+_FACES_KEPT = 64
+
+
+def failed_ident(session_id: str) -> str:
+    """One lost-answer notification per session: a second replaces the first."""
+    return f"{CATEGORY_FAILED}:{session_id}"
 
 # UNAuthorizationOptions. Declared rather than imported for the usual reason:
 # dynamic loading gives us classes, not constants.
@@ -139,10 +163,11 @@ def authorization_status_name(raw) -> str:
     return STATUS_ERROR
 
 
-# UNNotificationActionOptions.foreground — bring the app forward when tapped.
+# UNNotificationActionOptions: `authenticationRequired` asks for an unlocked
+# Mac, `foreground` brings the app forward when tapped. No button here is
+# destructive: nothing on a notification ends a card.
+_ACTION_AUTH = 1 << 0
 _ACTION_FOREGROUND = 1 << 2
-# .destructive, for Dismiss: it ends the card.
-_ACTION_DESTRUCTIVE = 1 << 1
 
 
 def _load_framework() -> Optional[dict]:
@@ -357,10 +382,14 @@ class Notifier:
     AppKit until `start()`.
     """
 
-    def __init__(self, on_action: Optional[Callable[[str, str], None]] = None,
+    def __init__(self, on_action: Optional[Callable[..., None]] = None,
                  on_status: Optional[Callable[[str], None]] = None):
-        #: called with (action, session_id) when the user taps something
+        #: called with (action, info, text) when the user taps something:
+        #: the notification's `userInfo` plus its own identifier, and what was
+        #: typed into a reply field.
         self._on_action = on_action
+        #: session id -> the face its last alert wore, for the Undo.
+        self._faces: dict = {}
         #: called with one of `STATUSES` whenever an explicit settings read
         #: answers — from the framework's thread, so the receiver hops.
         self._on_status = on_status
@@ -509,25 +538,41 @@ class Notifier:
                          exc_info=True)
 
     def _register_category(self) -> None:
-        """The three buttons. Best-effort by design — see the module docstring:
-        categories are the part that goes quiet without a real signing identity,
-        and a banner with no buttons is still the notification."""
+        """The five sets of buttons. Best-effort by design — see the module
+        docstring: categories are the part that goes quiet without a real
+        signing identity, and a banner with no buttons is still the
+        notification. Object and integer arguments only: these selectors have
+        no metadata, and a wrong signature crashes only in the bundled app."""
         try:
             Action = self._ns["UNNotificationAction"]
+            Reply = self._ns["UNTextInputNotificationAction"]
             Category = self._ns["UNNotificationCategory"]
-            actions = [
-                Action.actionWithIdentifier_title_options_(
-                    ACTION_REVEAL, "Open terminal", _ACTION_FOREGROUND),
-                Action.actionWithIdentifier_title_options_(
-                    ACTION_DISMISS, "Dismiss", _ACTION_DESTRUCTIVE),
-                Action.actionWithIdentifier_title_options_(
-                    ACTION_MUTE, "Mute", 0),
-            ]
-            category = Category.categoryWithIdentifier_actions_intentIdentifiers_options_(
-                CATEGORY_ID, actions, [], 0)
-            self._center.setNotificationCategories_({category})
+
+            def button(ident, title, options=0):
+                return Action.actionWithIdentifier_title_options_(
+                    ident, title, options)
+
+            answer = Reply.actionWithIdentifier_title_options_textInputButtonTitle_textInputPlaceholder_(
+                ACTION_ANSWER, "Answer\u2026", _ACTION_AUTH,
+                REPLY_SEND_TITLE, REPLY_PLACEHOLDER)
+            allow = button(ACTION_ALLOW, "Allow", _ACTION_AUTH)
+            deny = button(ACTION_DENY, "Deny")
+            open_ = button(ACTION_OPEN, "Open", _ACTION_FOREGROUND)
+            mute = button(ACTION_MUTE, "Mute this agent")
+            sets = (
+                (CATEGORY_QUESTION, [answer, open_, mute]),
+                (CATEGORY_ALLOW, [allow, deny, open_, mute]),
+                (CATEGORY_ID, [open_, mute]),
+                (CATEGORY_UNDO, [button(ACTION_UNDO, "Undo")]),
+                (CATEGORY_FAILED, [open_]),
+            )
+            self._center.setNotificationCategories_({
+                Category.categoryWithIdentifier_actions_intentIdentifiers_options_(
+                    ident, actions, [], 0)
+                for ident, actions in sets})
         except Exception:
-            logger.debug("Could not register the alert category", exc_info=True)
+            logger.debug("Could not register the alert categories",
+                         exc_info=True)
 
     def _install_delegate(self) -> None:
         """Route taps back to us. Without a delegate a click just opens the app."""
@@ -562,7 +607,8 @@ class Notifier:
             if subtitle:
                 content.setSubtitle_(subtitle)
             content.setBody_(body)
-            content.setCategoryIdentifier_(CATEGORY_ID)
+            content.setCategoryIdentifier_(
+                str(alert.get("category") or CATEGORY_ID))
             # Group by agent, so a session that interrupts twice stacks under
             # itself instead of pushing the other agents' banners out of the way.
             if session:
@@ -571,7 +617,10 @@ class Notifier:
             # back out of the request identifier, which is a composite
             # (`<sid>:<rule>:<n>`) and would have to be split on a character
             # session ids are not guaranteed to lack.
-            content.setUserInfo_({"session_id": session})
+            content.setUserInfo_(alert.get("user_info")
+                                 or {"session_id": session})
+            if session and alert.get("character"):
+                self._remember_face(session, str(alert["character"]))
             # A finished run is news, not a summons: its banner arrives
             # silently (`alerts.REPORT_RULE`, and the older tldr-plus-report
             # card of the same kind). Every other kind keeps the sound.
@@ -674,22 +723,100 @@ class Notifier:
             logger.debug("Could not post a notice", exc_info=True)
             return False
 
+    # ── answering from a notification ────────────────────────────────────────
+    def _remember_face(self, session_id: str, character: str) -> None:
+        faces = getattr(self, "_faces", None)
+        if faces is None:
+            faces = self._faces = {}
+        faces.pop(session_id, None)
+        faces[session_id] = character
+        while len(faces) > _FACES_KEPT:
+            faces.pop(next(iter(faces)))
+
+    def _post_answer_notice(self, ident: str, title: str, body: str,
+                            category: str, info: dict, session_id: str,
+                            sound: bool, face: bool) -> bool:
+        """One notification about an answer. Nothing here is logged: an
+        Undo's title carries what the person typed."""
+        if not self.available or self._authorized is False:
+            return False
+        try:
+            content = self._ns["UNMutableNotificationContent"].alloc().init()
+            content.setTitle_(title)
+            content.setBody_(body)
+            content.setCategoryIdentifier_(category)
+            content.setUserInfo_(info)
+            if session_id:
+                content.setThreadIdentifier_(session_id)
+            if sound:
+                content.setSound_(self._ns["UNNotificationSound"].defaultSound())
+            if face:
+                character = getattr(self, "_faces", {}).get(session_id, "")
+                self._attach_avatar(content, {"kind": "question",
+                                              "character": character})
+            request = self._ns["UNNotificationRequest"] \
+                .requestWithIdentifier_content_trigger_(ident, content, None)
+            self._center.addNotificationRequest_withCompletionHandler_(
+                request, self._added_cb)
+            return True
+        except Exception:
+            logger.debug("Could not post an answer notification", exc_info=True)
+            return False
+
+    def post_undo(self, ident: str, title: str, session_id: str) -> bool:
+        """The five-second Undo. Silent, with the agent's face. False where
+        macOS would not show it."""
+        posted = self._post_answer_notice(
+            str(ident), str(title), UNDO_BODY, CATEGORY_UNDO,
+            {"session_id": str(session_id), "held": str(ident)},
+            str(session_id), sound=False, face=True)
+        if posted:
+            logger.info("Undo banner posted")
+        return posted
+
+    def post_failed(self, session_id: str, sentence: str,
+                    title: str = FAILED_TITLE) -> bool:
+        """An answer that did not arrive, and why. Keeps the sound."""
+        sid = str(session_id)
+        body = f"{sentence} {FAILED_TAIL}".strip()
+        posted = self._post_answer_notice(
+            failed_ident(sid), str(title), body, CATEGORY_FAILED,
+            {"session_id": sid}, sid, sound=True, face=False)
+        if posted:
+            # Not the body: a refusal quotes the number the person typed.
+            logger.info("Banner: %r", title)
+        return posted
+
+    def remove(self, ident: str) -> None:
+        """Take one notification down, delivered or still pending."""
+        if not self.available or not ident:
+            return
+        try:
+            self._center.removePendingNotificationRequestsWithIdentifiers_(
+                [str(ident)])
+            self._center.removeDeliveredNotificationsWithIdentifiers_(
+                [str(ident)])
+        except Exception:
+            logger.debug("Could not remove a notification", exc_info=True)
+
     def _added_cb(self, error) -> None:
         if error is not None:
             logger.debug("Notification rejected: %s", error)
 
     # ── taps ─────────────────────────────────────────────────────────────────
-    def _handle_response(self, action: str, session_id: str) -> None:
-        """Called from the delegate. Runs on the main thread."""
-        if not session_id or self._on_action is None:
+    def _handle_response(self, action: str, info: dict,
+                         text: str = "") -> None:
+        """Called from the delegate. Runs on the main thread. `text` is the
+        person's words and is never logged."""
+        if not info.get("session_id") or self._on_action is None:
             return
         try:
-            self._on_action(action, session_id)
+            self._on_action(action, info, text)
         except Exception:
             logger.warning("Notification action %r failed", action, exc_info=True)
 
 
-def _make_delegate(handler: Callable[[str, str], None]):
+def _make_delegate(handler: Callable[..., None]):
     """Build the UNUserNotificationCenterDelegate.
 
     Defined in a function rather than at module scope so that importing this
@@ -702,7 +829,8 @@ def _make_delegate(handler: Callable[[str, str], None]):
     block.
     """
     import objc
-    from Foundation import NSObject
+    from Foundation import NSObject, NSThread
+    from PyObjCTools import AppHelper
 
     DEFAULT_ACTION = "com.apple.UNNotificationDefaultActionIdentifier"
     DISMISS_ACTION = "com.apple.UNNotificationDismissActionIdentifier"
@@ -712,19 +840,28 @@ def _make_delegate(handler: Callable[[str, str], None]):
                 self, center, response, completion):
             try:
                 action = str(response.actionIdentifier())
-                info = response.notification().request().content().userInfo()
-                session = str(info.get("session_id") or "")
-                if action == DEFAULT_ACTION:
-                    # Clicking the body means "take me there", and *there* is
-                    # Dark Army's panel on that agent — see ACTION_OPEN. The Reveal
-                    # button still goes to the terminal for anyone who wants it.
-                    handler(ACTION_OPEN, session)
-                elif action == DISMISS_ACTION:
-                    # Swiping the banner away is not an instruction about the
-                    # session, only about the banner. Deliberately nothing.
-                    pass
-                else:
-                    handler(action, session)
+                if action != DISMISS_ACTION:
+                    request = response.notification().request()
+                    raw = request.content().userInfo()
+                    # Every key is read with a default: an old notification
+                    # carries only `session_id`.
+                    info = {str(k): raw[k] for k in raw} if raw else {}
+                    info["ident"] = str(request.identifier())
+                    # Only a reply field's response has `userText`.
+                    typed = getattr(response, "userText", None)
+                    text = str(typed() or "") if callable(typed) else ""
+                    if action == DEFAULT_ACTION:
+                        # Clicking the body means "take me there", and *there*
+                        # is Dark Army's panel on that agent — see ACTION_OPEN.
+                        action = ACTION_OPEN
+                    # The holds and their timer live on the main thread.
+                    # Posted to it where this is not it, never waited on.
+                    if NSThread.isMainThread():
+                        handler(action, info, text)
+                    else:
+                        AppHelper.callAfter(handler, action, info, text)
+                # Swiping or closing a banner is not an instruction about the
+                # session, only about the banner. Deliberately nothing.
             except Exception:
                 logger.warning("Notification response failed", exc_info=True)
             _call_block(completion)
@@ -764,5 +901,7 @@ def _call_block(block, *args) -> None:
                      exc_info=True)
 
 
-__all__ = ["Notifier", "bundle_identity", "CATEGORY_ID",
-           "ACTION_OPEN", "ACTION_REVEAL", "ACTION_DISMISS", "ACTION_MUTE"]
+__all__ = ["Notifier", "bundle_identity", "failed_ident", "CATEGORY_ID",
+           "CATEGORY_QUESTION", "CATEGORY_ALLOW", "CATEGORY_UNDO",
+           "CATEGORY_FAILED", "ACTION_OPEN", "ACTION_REVEAL", "ACTION_MUTE",
+           "ACTION_ANSWER", "ACTION_ALLOW", "ACTION_DENY", "ACTION_UNDO"]

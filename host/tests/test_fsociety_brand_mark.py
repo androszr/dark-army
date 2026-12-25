@@ -92,7 +92,8 @@ def test_both_bundle_copies_are_the_master():
 
 def test_phone_top_bar_wears_the_mask():
     # The shared bar's Menu button is the mark, and the tabs' bar uses it.
-    assert "LookTopBar(lead: .menu(onMask)," in PHONE_BAR.with_name("PhoneTopBar.swift").read_text()
+    assert ("LookTopBar(lead: pushes == .menu ? .menuOpen(onMask) : .menu(onMask),"
+            in PHONE_BAR.with_name("PhoneTopBar.swift").read_text())
     region = _region(PHONE_BAR.with_name("LookBars.swift"), "LookRoundFace")
     assert "BrandMark(size: 30)" in region
     assert "PixelMark" not in region
@@ -100,16 +101,16 @@ def test_phone_top_bar_wears_the_mask():
     assert "faceState" not in region
 
 
-def test_connecting_screen_wears_the_mask():
+def test_connecting_screen_says_it_is_looking_for_the_mac():
     region = _region(PHONE_BAR, "ConnectingView")
-    assert "BrandMark(size: 40)" in region
+    assert 'symbol: "desktopcomputer"' in region
     assert "PixelMark" not in region
     assert "elliot" not in region
 
 
 def test_lock_screen_wears_the_mask():
     region = _region(PHONE_APP, "LockedView")
-    assert "BrandMark(size: 48)" in region
+    assert "BrandMark(size: 92)" in region
     assert "PixelMark" not in region
     assert "elliot" not in region
 

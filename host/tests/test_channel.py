@@ -796,14 +796,14 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_thirty_six_verbs():
-    """Thirty-six — the board verbs, the goal thread's post and read, the two
+def test_tools_list_names_exactly_the_thirty_seven_verbs():
+    """Thirty-seven — the board verbs, the goal thread's post and read, the two
     knowledge ones, Lead Agents' ask to start a card, a batch session's
     move to its next card, Lead Agents' new project and its daily-review
     card, the pilot's route, the tidy verb and Lead Agents' two Settings
     verbs (propose a switch, open a row) and the two pilot-lessons ones — and the list is exhaustive on
     purpose: every name here is something an agent can do to Dark Army, and a
-    thirty-seventh arriving unnoticed is the thing this assertion exists to
+    thirty-eighth arriving unnoticed is the thing this assertion exists to
     prevent."""
     reply = _run(_server(), [{"jsonrpc": "2.0", "id": 2,
                               "method": "tools/list"}])[0]
@@ -829,6 +829,8 @@ def test_tools_list_names_exactly_the_thirty_six_verbs():
         "dark_army_done_card",
         # Every other press on a Chief Agent hand-off.
         "dark_army_handoff_action",
+        # A Lead Agents tab's fast track (`daemon_fast_track.py`).
+        "dark_army_fast_track",
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
         # The Chief Agent's change of waits (`daemon_chief_waits.py`).

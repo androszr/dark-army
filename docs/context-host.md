@@ -60,7 +60,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
 
 - **Action journal** — `docs/action-journal.md`.
 
-- **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; at the desk a person may cancel a waiting message of their own or send an undelivered one again (`cancel_waiting_message` / `resend_waiting_message`); `docs/steering-queue.md`.
+- **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; at the desk a person may cancel a waiting message of their own or send an undelivered one again (`cancel_waiting_message` / `resend_waiting_message`); `docs/steering-queue.md`. Nothing of Dark Army's is typed over a person's unsent draft (`input_draft.py`; `docs/pty-broker-contract.md`, *A draft keeps apart*).
 
 - **dark_army_daemon/** — Async Python daemon (asyncio): session state
   tracking with staleness eviction and subagent lifecycle tracking. The board
@@ -93,6 +93,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   restart**, stated in `docs/pty-broker-contract.md`; what must hold: **a child
   on Dark Army's pty inherits no session identity** (`subprocess_env.clean_env`'s
   `SESSION_ENV_VARS`; `PtyHost.start` puts back the caller's stamp alone);
+  the daemon's keeper starts each in an app group of its own
+  (`terminal_carrier`);
   `data`
   frames slice at `DATA_FRAME_BYTES` in order from one coroutine and
   `attach()` spawns **only on `_broker_connect`'s `refused`**; the broker
@@ -106,6 +108,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   first attach that connects, off the loop, `SIGTERM` at one pid, never a
   group, on `stray_broker_pids`' exact argv match, never the connected or
   pid-file broker, and **nothing at all** when it cannot name the live one.
+  Every broker stop is written down (`broker_stop.py`, `daemon_broker_stop.py`;
+  the contract's *When it stops*).
 
   **`channel_server.py`** is the one route that reaches *into* a session: an
   MCP server Claude Code spawns over stdio, declaring `claude/channel` (push
@@ -145,7 +149,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   (`listChanged: true` on that copy only). The install writes the copy by
   rename, never in place (`tests/test_channel_reload.py`).
 
-  **Thirty-six tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
+  **Thirty-seven tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -736,11 +740,13 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     every failure ends in silence and a log line. `title` is "<nickname>
     needs you", `subtitle` is `project · branch`, `body` is the card's
     question and **never empty**; `threadIdentifier` is the session. Taps
-    route through `_on_notification_action` to `reveal` / `dismiss` / `mute`,
-    plus `open` — **a click on the banner's body** opens Dark Army's panel on that
-    agent (`_open_panel_on` → `PanelProcess.show(..., focus=sid)` →
-    `FocusRouter`; `show` rather than `toggle`); the button is **Open in
-    Editor**. `Notification Settings…` deep-links to this app's row in
+    route through `_on_notification_action` to `answer` / `allow` / `deny` /
+    `undo` / `mute`, plus `open` — the **Open** button and **a click on the
+    banner's body** open Dark Army's panel on that agent (`_open_panel_on` →
+    `PanelProcess.show(..., focus=sid)` → `FocusRouter`; `show` rather than
+    `toggle`). Answering from a notification, the five-second hold and the lost
+    answer are `banner_answers.py` and `docs/session-state-contract.md`, *What
+    a notification offers*. `Notification Settings…` deep-links to this app's row in
     System Settings.
   - **`build_check.py`**, **`logsetup.py`**, **`dev_build.py`** — the build's
     decisions, the day-long log and the rebuild: `docs/menubar-app-contract.md`.

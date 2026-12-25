@@ -42,7 +42,7 @@
    "PASS": "pass"
   },
   "any": {
-   "stage skipped by the fast lane or an unmatched floor": "skipped"
+   "stage skipped by the short review or an unmatched floor": "skipped"
   }
  },
  "modes": {

@@ -1114,7 +1114,7 @@ What changed, and what it measured:
   error line, else nothing (the failure reader both helpers share,
   `docs/agent-pack.md`), so two different failures no longer compare equal.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
-- **Four failure classes.** `YOURS` (the delta touches the test or its
+- **Three failure classes.** `YOURS` (the delta touches the test or its
   module, or a tree the test greps *and* the id is green at the baseline,
   or the id is green at the baseline),
   `PRE-EXISTING` (red at the baseline too — never fixed in the run) and
@@ -1123,8 +1123,7 @@ What changed, and what it measured:
   `.claude/agents/`, `.codex/agents/`, `.grok/agents/` for tests that read
   them). Two cards building in one
   tree stop sorting each other's red tests. An unbuildable baseline still
-  classifies those dirty sources as `IN-FLIGHT`, not `YOURS`. `FLAKY` is the
-  fourth, below (*24 Dec 2026*).
+  classifies those dirty sources as `IN-FLIGHT`, not `YOURS`.
 - **The full suite runs once per clean run when the tree is unchanged** — the
   implementer's, which the verifier's own `gate.sh reuse` re-proves — and
   twice when it answers `RERUN`; after a fix only the failing ids and the
@@ -1133,7 +1132,7 @@ What changed, and what it measured:
 - **The lane.** `gate.sh lane` reads the delta and prints `fast` through one of
   two doors (Phases 6.7–6.9 skipped, said so in the handoff), else `full`. Both
   need no security match, no integration match and no path on
-  `FULL_LANE_PATHS` (the old integration list, which refuses the fast lane and
+  `FULL_LANE_PATHS` (the old integration list, which refuses the short review and
   nothing else). *small*: at or under 150 changed lines. *looks* (23 Dec 2026):
   at least one drawing file (`.swift` directly in `panel/Sources/BobPanel/` or
   `ios/BobPhone/` whose name ends in a drawing word such as `View`, `Card`,
@@ -1145,7 +1144,7 @@ What changed, and what it measured:
   transport or actions value, `PhoneActions.`, `enqueue(`, a method handed
   `client:` a client, the write verbs on any receiver, the bare `send(` /
   `post(` / `press…(` calls and the listed view helpers that send (`merge(`,
-  `deploy(`, `start(`, `delete(` and the rest) (`SENDING_CALLS`). The judgment floors still apply on a fast lane.
+  `deploy(`, `start(`, `delete(` and the rest) (`SENDING_CALLS`). The judgment floors still apply on a short review.
 - **The security path floor names the phone's doors**, not every phone file.
 
 **21 Sep 2026 — wall time, second cut.** Classify: `docs/` sibling is
@@ -1172,24 +1171,15 @@ parenthesis). The test's own file and its module still own at once, with no
 replay. A `docs/` delta had made an inventory failure that predated the card
 `YOURS`.
 
-**24 Dec 2026 — the answer FLAKY, only with proof.** An id no file name owns,
-green at the baseline and not in flight, goes to `tools/flaky_tests.py check`
-(at most 20 such ids a call). It says `FLAKY` only when the whole change is
-known (the delta list, the tree against the baseline head and against the merge
-base with main), every changed path is a plain file that exists, no name leads
-from a changed path to the test, the test passes alone under `sandbox-exec`
-with every changed file, an added file's folder listing and git's folders
-killing whoever opens them, a control read in the same fence shows in the
-system log with nothing else beside it, changed test files do not break it in
-one process, and the row is written. Every doubt is `YOURS`. The excuse is kept
-in `$SCRATCH/flaky.txt` with `gate.sh fingerprint flaky` (HEAD, every path's
-mode and bytes), so an edit, a commit or a rename means judging again; the
-checks of one classify share 300 s, after which the answer is `YOURS`;
-a run red only on such ids is free like a pre-existing one. The merge check
-does not know the word. `conftest.py` imports the daemon, so over the last 120
-merged cards only 14 (12 %) left any test out of reach: an ordinary daemon card
-never gets this answer. `python3 tools/flaky_tests.py list` prints the tests
-named most often; one on three or more cards is a fault to file.
+**24 to 25 Dec 2026 — a fourth answer, tried and dropped.** An id green at the
+baseline and owned by nobody could be called flaky when it passed alone in a
+kernel sandbox that refused every changed file. The sandbox ended each process
+it refused, and macOS opened a crash window for each one, in every full suite.
+Without the kill the system log was the only proof against a test that hid the
+refusal, and 5 of 189 tries excused a guilty test: nothing was logged and no
+loss was reported. It had excused no test in real use. The person chose that
+such an id is always `YOURS`, so the answer must not come back; a test that
+fails by chance is fixed at its cause.
 
 **7 Dec 2026 — the fast tier in fix loops.** The fix loop after a red final
 run is the failing ids plus the targeted files (`pytest-targeted`), then the
@@ -1324,7 +1314,7 @@ runs of 153 to 273 s over about 20,680 tests.
 of 22 Dec: 66 `pytest-full` runs in 30 builds (2.2 a card, 12 with exactly one);
 in 13 builds `run pytest-touched` became `pytest-full` 42 times, 29 of the 36
 extra runs; two builds ran `pytest-full` by hand. The integration review ran on
-47 of the last 75 merged cards; the fast lane took 4 of 75. Where each kind of integration finding is caught now:
+47 of the last 75 merged cards; the short review took 4 of 75. Where each kind of integration finding is caught now:
 
 | Kind | Cards | Caught by |
 |---|---|---|
@@ -1338,7 +1328,7 @@ extra runs; two builds ran `pytest-full` by hand. The integration review ran on
 Replayed over the last 75 merged cards, the two new floors match 41 (the plan
 estimated 33): **55%, over the half target**, before any review spawned on
 judgment. The extra matches are content words such as a saved-data write. The
-fast lane takes 4 of the same 75 (3 *small*, 1 *looks*: dcb14a8f), against 3
+short review takes 4 of the same 75 (3 *small*, 1 *looks*: dcb14a8f), against 3
 for the old gate on those cards: **a net gain of one card**, not the two the
 plan estimated (b77b4aa0 changes `ChiefTeam.swift` and `ColumnText.swift`,
 whose names the drawing list does not hold).

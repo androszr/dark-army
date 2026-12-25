@@ -37,6 +37,67 @@ the upgrade keeps children that ignore it until the broker is replaced, which
 only its own exit or the kill switch may do. Pinned by `test_ptyhost.py` and
 `test_pty_persist.py`.
 
+## Each terminal is its own app group
+
+On 25 Dec 2026 at 00:24 a Force Quit of a Chrome that an agent's browser test
+had started closed the keeper and ten agents. macOS's Force Quit window ends
+a whole **coalition**, a coalition is inherited from the parent, and Dark
+Army, the keeper, every agent and everything an agent started were in one.
+Only launchd can make a new one: `coalition_create` and a spawn that names a
+coalition both answer `EPERM` for an ordinary process.
+
+So a keeper started with `--own-groups` (the daemon's `PtyHost(own_groups=
+True)`; off for every other caller) starts each terminal through
+`terminal_carrier`: a one-terminal launchd job (`com.dark-army.terminal.<token>`,
+`RunAtLoad`, `LaunchOnlyOnce`, `ProcessType=Interactive`) running the keeper's
+own interpreter. The keeper listens on `carrier-<token>.sock` beside its own
+socket (0600, folder 0700), checks that the peer is this user's process running
+that module with that socket, unlinks the socket and plist, and sends
+`{argv, cwd, env}` with the pty's slave side as `SCM_RIGHTS`. The carrier
+checks the keeper's uid, forks, and the child takes the terminal (`setsid`,
+default signals, controlling tty) and execs. The agent's environment and argv
+cross that socket only, never the plist, the job's argv or the log; the plist
+names only `PYTHONHOME`, `PYTHONPATH`, `RESOURCEPATH` and
+`PYTHONDONTWRITEBYTECODE`, which launchd would not pass on.
+
+- **The keeper-carrier exchange only ever gains keys**: a live older keeper
+  runs the carrier from whatever bundle is on disk, so no key is renamed,
+  removed or newly required.
+- **The peer check filters a wrong peer; it is not authentication** against
+  another process of the same user.
+- **The agent is unchanged to everything else**: the reported pid is its own,
+  it leads its session, and typing, resize, Ctrl-C, Close and exit statuses
+  are as before. Only its parent is the carrier rather than the keeper
+  (`cpu_watch.group_machine`, the process list and the kill switch know it).
+  The status comes back over the carrier's socket, so a carried terminal is
+  marked exited by that, not by the pty's end of output. A carrier that dies
+  alone leaves its agent running; the keeper then watches the agent's pid and
+  never calls a live one exited.
+- **The keeper still holds the terminal**, so a restart of Dark Army keeps it,
+  and a keeper that goes hangs the agent up by closing the master.
+- **The fallback**: a refused, silent (`START_BUDGET_SECONDS`) or impostor job
+  is booted out, its files removed, and the terminal starts the old way, once.
+  Dark Army's log gets a WARNING naming the reason, written by the daemon from
+  the keeper's reply: the keeper's own output is discarded. After the hand-over there is no second attempt: two agents
+  must never start for one press. `start` is a slow op, so other terminals'
+  keystrokes do not wait on launchd.
+- **The agent that started the app still shares its group** and ends with it,
+  helpers included: a program cannot put what it starts outside its own group.
+- **A keeper from before this** sends no `own_groups` in its hello. The daemon
+  attaches as ever, warns once per keeper pid and **never replaces it**. The
+  protection starts only when the person replaces the keeper (a Mac restart,
+  or the kill switch then opening Dark Army); no build, install or agent does.
+  An older Dark Army ignores the new keys a newer keeper sends.
+- **Permissions** (read on 25 Dec, no prompt raised): macOS attributes a
+  carried agent to the same identity as before, so what was allowed for
+  folders stays allowed and the microphone answer is unchanged. Notifications
+  are posted by the app process, which does not move; that was not tested with
+  a new notification.
+
+Each job's outcome is counted as `terminal_group_set`. `tools/force_quit_test_app.py`
+is the harmless window for the one check by hand. Pinned by
+`test_terminal_carrier.py`.
+
 ## Connecting, and never doubling up
 
 `_broker_connect()` answers `connected` / `refused` / `unreadable`, and
@@ -44,7 +105,8 @@ only its own exit or the kill switch may do. Pinned by `test_ptyhost.py` and
 unlinks its path and strands its terminals. The broker itself probes before
 unlinking and exits 3 when somebody answers.
 
-A link that drops mid-run is a WARNING and `_reconnect_loop`
+A link that drops mid-run is a WARNING (`pty broker link dropped (pid N, M
+terminal(s)); reconnecting`) and `_reconnect_loop`
 (`RECONNECT_FIRST_SECONDS` doubling to `RECONNECT_MAX_SECONDS`), which
 `disconnect()` alone ends (`_closing`); a reattach carries each terminal's
 subscribers over and feeds the gap, so the panel's open socket keeps drawing.
@@ -122,6 +184,64 @@ by `_pty_name_is_stale`. That happens only when a bindable snapshot row
 whose pid **is** the terminal's own child asks for it, so a descendant or
 background agent can never take the pane. Pinned by
 `test_pty_clear_successor.py`.
+
+## When it stops, it is written down
+
+On 25 Dec 2026 the broker ended with ten agents and nothing said why: the
+Force Quit told under *Each terminal is its own app group*. A keeper from
+before that section, or a terminal that fell back to the old way, still shares
+its group with what its agents open, and the app can be in it too. A keeper
+can also crash, be signalled or close itself, so every stop is recorded.
+
+**The file.** `pty-stops.json` beside the pid file (`broker_stop.py`,
+`paths.PTY_STOPS_PATH`, private), the last 20 stops: `pid`, `at`, `via`,
+`cause`, `signal`, `exit_code`, `terminals`, `app`, `noted`. An entry whose
+`noted` is false and has the same pid **is the same stop** and is merged;
+the keeper's or the kill switch's cause, count and time win over what the
+daemon read off a status. A noted one with that pid was an earlier process.
+A missing or damaged file reads as empty.
+
+**Three writers.** The broker leaves a last word before its idle, stranded
+and `shutdown` exits, and records `crashed` for an exception after it bound
+(nothing before binding). The kill switch notes the press before it signals.
+The daemon records the rest: `PtyHost` watches the hello's pid with
+`kqueue` (`NOTE_EXITSTATUS`, which reads a reparented non-child's wait
+status) and, on a dropped link that neither `disconnect()` nor
+`stop_broker()` asked for, takes the pid and count before the reconnect and
+waits up to `EXIT_WAIT_SECONDS` in its own task. A broker still alive means
+only the link dropped, and nothing is recorded.
+
+**Seen at the next start.** Before the first attach (a new broker overwrites
+the pid file) the daemon looks for un-noted entries and for a gone pid-file
+broker nobody recorded. A pid file older than the boot is `mac_restart`. The
+count is then the `hosted` rows last saved, so it counts agents, and can be
+low.
+
+**Causes.** `idle`, `stranded`, `shutdown`, `kill_switch`, `crashed`,
+`force_quit`, `signal`, `exited`, `mac_restart`, `unknown`. For a SIGKILL or
+`unknown` one bounded `log show --info` of loginwindow's lines names a Force
+Quit, only after `Forcequit confirmed`: either `NAME [pid] calling back to
+client to terminate`, or `_LSForceQuitApplication(asn=… "NAME" (pid)
+options={…PresentFirstForceQuitDialogKey = 1…})`. The same call with that key
+at 0 is a process taken along, and is ignored. At most three names, each once.
+It is best effort, the wording is Apple's private text. At startup it is read
+only when the daemon's own pid file was left behind (it was cut off too).
+
+**Its own exits** (idle, stranded, `shutdown`) end with status 0. A broker
+from before this change ends them with 1 and leaves no word, so `exited`
+states the status and calls nothing an error.
+
+**Who is told.** Each stop is one diary line (`terminal_host_stopped`) and
+one log line. The line and the notice give the clock time, and the day too
+when the stop was not today. A notice goes only when live terminals were lost and the cause
+is not `idle`, `shutdown`, `kill_switch` or `mac_restart`.
+
+**What cannot be told apart.** A SIGKILL with no Force Quit line is
+"something outside Dark Army"; a Force Quit from the Dock may not go through
+loginwindow. An older broker found at startup is `unknown`, `mac_restart` or
+`force_quit`. A keeper older than this change that idle-exits while Dark Army
+is closed leaves no word, so it can be reported as `unknown`. A stop in the last seconds of a quit can be lost. Pinned by
+`test_broker_stop.py`.
 
 ## The daemon's backstop sweep
 
@@ -242,3 +362,59 @@ confirmed by it (`TERMINAL_TYPED_NOT_SENT_REFUSAL`). After either that or a
 drain that runs out (the busy refusal) the words sit in the input box unsent
 and the Enter is never sent; both refusals say so, since a blind retry would
 submit the words twice. Pinned by `test_terminal_line_enter.py`.
+
+**A draft keeps apart** (`input_draft.py`, 25 Dec 2026). Dark Army's line was
+appended to whatever a person had half typed, and its Enter submitted both.
+Now nothing of Dark Army's is typed into a box holding words that are not its
+own: it waits, or a person's message is refused (`PTY_DRAFT_REFUSAL`) with
+nothing typed. Nothing erases or puts back a draft. A bare Enter from the
+desk (an empty line) is the person sending their box and is let through.
+
+*How the box is read*, off the `Screen` the daemon already keeps (measured on
+Claude Code 2.1.352), on the loop only since reading parses: from the cursor,
+a rule of `─` below and one above (the upper may carry a label), `❯` or `!`
+plus a no-break space on the first row, two blanks on every following row.
+Content is any cell from column 2 that is neither blank nor dim; the inverse
+cell under the cursor does not count where the box also holds dim cells (a
+greyed-out hint's first letter). The suggested next prompt and a fresh
+session's placeholder are drawn wholly dim, cursor at column 2 and no
+inverse cell, so they read as empty (measured on 2.1.352 at 100 columns).
+`!` is always a draft. With the upper rule
+scrolled off, indented rows with content are a draft. Anything else is
+unread (a picker, history search).
+
+*Which way it fails.* A sure draft holds; a sure empty box types; an unread
+box types as before, unless the person's keys say words are open (a printable
+key or a paste since the last Enter, Ctrl-U or Ctrl-C; terminal reports are
+not keys). A key under `KEYS_FRESH_SECONDS` (2) old holds too, since the echo
+may trail. Codex and Grok terminals are not judged. `input_box_unread` counts
+boxes that could not be read; `typed_line_held` counts lines held.
+
+*Its own words.* `session_io` remembers, in memory, the last line Dark Army
+composed and typed, per handle. A line is remembered only where its composer
+marked it (`steering.composing`); any other line, a person's Comm, phone or
+typed reply among them, drops the handle's memory, so one left unsent is never
+cleared. The one exception: a retype after a reload that finds exactly its own
+words in the box, with no key since, clears and types them again; where a key
+has followed, the person has taken the line over and it is not retyped. Words
+in the box that are those (ignoring wrapping, or a piece of 40
+characters or more of them), with no key of the person's since, are Dark
+Army's (a key pressed while a permission prompt or a question was open on the
+session answers the dialog and does not count): a dialog left them unsent. It looks again up to 20 times at 0.05 s,
+then clears them with at most 80 single Ctrl-U writes, stopping on a dialog,
+a key or an empty box. After a daemon restart they are not remembered and
+read as a draft.
+
+*Where.* The hosted line leg (`_terminal_line_input`) gates under the pty
+lock and holds back its Enter if a key got in between. The kill-line routes
+(typed reply, Dark Army's own `/clear`, auto-compact, limit resume, the
+account hand-off's ask, the analytics review) ask `_input_line_ready` before
+their journal intent. A line retyped after a reload waits up to
+`TYPED_LINE_RETYPE_HOLD_SECONDS` (600) for an empty box.
+
+*Ctrl-U removes one drawn row, not the draft* (2,000 characters on 100
+columns took 22 presses). The kill-line in front of a slash command therefore
+never made a draft safe: it submitted the rest of it with the command. Still
+open: Dark Army's lines into a card's own terminal and a person's own Wrap up
+or Low priority press start with one Ctrl-U. Pinned by `test_input_draft.py`
+and `test_draft_keeps_apart.py`.

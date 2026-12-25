@@ -73,7 +73,7 @@ def test_the_bar_has_the_mask_one_label_and_one_button():
     # The mask, the label and a plus, or a refresh while the Mac is silent.
     # Settings moved behind the mask and usage into the Dashboard.
     text = _read(TOP_BAR)
-    assert "LookTopBar(lead: .menu(onMask)," in text
+    assert "LookTopBar(lead: pushes == .menu ? .menuOpen(onMask) : .menu(onMask)," in text
     assert "pill: LookPill(kind:" in text
     assert text.count('symbol: "plus"') == 1
     assert text.count('symbol: "arrow.clockwise"') >= 1
@@ -237,9 +237,11 @@ def test_no_manual_poll_button_appeared():
     # its not-answering card, and Needs you's empty page pulls like its list.
     # Twenty-six since the redesign's step 6: the Board's list and its two
     # `Try again` buttons; the pipeline page and its pull are gone.
+    # Twenty-five since the redesign's step 10a: the Accounts, Rebuild and
+    # Flags pulls are Your Mac's and Advanced's two.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 26, f"refreshNow appears {count} times; the frozen count is 26"
+    assert count == 25, f"refreshNow appears {count} times; the frozen count is 25"

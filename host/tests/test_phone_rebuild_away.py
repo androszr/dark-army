@@ -1,6 +1,6 @@
 """Rebuild & restart from away: the phone's one rule, run under `swiftc`.
 
-`RebuildRules.swift` is compiled against a harness `RebuildSection` (the seven
+`RebuildRules.swift` is compiled against a harness `RebuildSection` (the eight
 fields the rules read) and a table of cases printed as JSON, the
 `test_phone_batch_start.py` seam; the XCTest twin is
 `ios/BobPhoneTests/RebuildRulesTests.swift`. The wiring (every surface reads
@@ -34,6 +34,7 @@ struct RebuildSection {
     var rebuilding = false
     var restarting = false
     var lastOutcome = ""
+    var startedAt: Double? = nil
     var lastFinishedAt: Double? = nil
     var lastError = ""
 }
@@ -127,15 +128,18 @@ def test_the_away_warning_says_the_link_drops(table):
 
 
 def test_every_surface_reads_the_one_rule():
-    for name in ("MenuView.swift", "RebuildView.swift", "AgentDetailView.swift"):
-        assert "RebuildRules.offered(" in _read(PHONE / name), name
     for name in ("RebuildView.swift", "AgentDetailView.swift"):
         text = _read(PHONE / name)
+        assert "RebuildRules.offered(" in text, name
         assert "awayAllowed: awayAllowed" in text, name
-        assert "RebuildRules.awayArmedWarning" in text, name
         assert text.count("client.post(action: PhoneActions.rebuildApp)") == 1, name
         assert "enqueue(action: PhoneActions.rebuildApp" not in text, name
-    assert "rebuildAwaySupported" in _read(PHONE / "MenuView.swift")
+    assert "rebuildAwaySupported" in _read(PHONE / "RebuildView.swift")
+    # The away risk is said before the press: the agent sheet's armed line,
+    # and the question's words on Your Mac.
+    assert "RebuildRules.awayArmedWarning" in _read(PHONE / "AgentDetailView.swift")
+    assert "RebuildRules.ask(" in _read(PHONE / "RebuildView.swift")
+    assert "away ? awayArmedWarning" in _read(RULES)
 
 
 def test_the_marker_decodes_tolerantly_and_the_panel_knows_nothing():

@@ -54,17 +54,33 @@ final class AccountsRulesTests: XCTestCase {
         XCTAssertEqual(rows.last?.title, "Work")
     }
 
-    func testAnotherPagesRefusalIsNeverDrawnHere() {
-        XCTAssertNil(AccountsScreen.note(in: ["a1": "The queue is full",
-                                              "board:project": "Started 3"]))
-        XCTAssertEqual(AccountsScreen.note(in: ["a1": "The queue is full",
-                                                PhoneClient.accountsFiveKey: "Not now",
-                                                PhoneClient.accountsChoiceKey: ""]), "Not now")
+    func testOneAccountIsListedAndNoneIsNot() throws {
+        XCTAssertTrue(AccountsScreen.listed(
+            try section(#"{"available": true, "enabled": true, "accounts": [{"id": "main"}]}"#)))
+        XCTAssertFalse(AccountsScreen.listed(AccountsSection()))
+        XCTAssertFalse(AccountsScreen.listed(
+            try section(#"{"available": true, "enabled": true, "accounts": []}"#)))
     }
 
-    func testTheBarIsTenCellsAndNoReadingIsADash() {
-        XCTAssertEqual(AccountsScreen.bar(82), "▰▰▰▰▰▰▰▰▱▱")
-        XCTAssertEqual(AccountsScreen.bar(0), "▱▱▱▱▱▱▱▱▱▱")
-        XCTAssertEqual(AccountsScreen.bar(nil), "—")
+    func testNoReadingIsNoBar() throws {
+        let tiles = try section(on).accounts
+        XCTAssertNil(AccountsScreen.share(tiles[0]))
+        var read = tiles[0]
+        read.fiveHourPct = 34
+        XCTAssertEqual(AccountsScreen.share(read) ?? 0, 0.34, accuracy: 0.001)
+        read.fiveHourPct = 120
+        XCTAssertEqual(AccountsScreen.share(read), 1.0)
+    }
+
+    @MainActor
+    func testAMacsRefusalShowsAndTheNextPressClearsIt() {
+        let client = PhoneClient()
+        let key = PhoneClient.accountsChoiceKey
+        client.notePipeline(key, "Not now")
+        XCTAssertEqual(AccountsScreen.notice(queue: nil, local: client.pipelineNotices[key]),
+                       "Not now")
+        XCTAssertEqual(AccountsScreen.notice(queue: "Refused", local: "Not now"), "Refused")
+        client.beginSettlingPreference(key, want: "main")
+        XCTAssertNil(AccountsScreen.notice(queue: nil, local: client.pipelineNotices[key]))
     }
 }

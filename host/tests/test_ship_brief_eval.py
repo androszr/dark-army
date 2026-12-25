@@ -604,6 +604,55 @@ def test_a_fail_row_catches_in_the_verifier_table_and_a_func_row_in_the_auditors
     assert sbe.score_record(_rec(4, "ITERATE"), _labels(4), ux)["caught"] == []
 
 
+VERDICT_FORMS = (
+    "{label}: {word}",
+    "{label}: **{word}**",
+    "**{label}:** {word}",
+    "**{label}**: {word}",
+    "**{label}: {word}**",
+    "{label}: `{word}`",
+    "`{label}: {word}`",
+    "## {label}: {word}",
+    "__{label}:__ _{word}_",
+)
+VERDICT_WORDS = (("bc-verifier", "VERIFY VERDICT", "PASS-WITH-MANUAL"), ("bc-verifier", "VERIFY VERDICT", "PASS"),
+                 ("bc-verifier", "VERIFY VERDICT", "FAIL"), ("bc-bug-auditor", "VERDICT", "SHIP"),
+                 ("bc-bug-auditor", "VERDICT", "ITERATE"), ("bc-integration-reviewer", "VERDICT", "BLOCK"),
+                 ("bc-integration-reviewer", "VERDICT", "WARN"), ("bc-security-reviewer", "VERDICT", "CLEAN"))
+
+
+@pytest.mark.parametrize("form", VERDICT_FORMS)
+def test_a_verdict_is_read_with_or_without_markdown_around_it(form):
+    for role, label, word in VERDICT_WORDS:
+        text = "Findings above.\n\n" + form.format(label=label, word=word) + "\n"
+        assert sbe.extract_verdict(text, role) == word, (role, text)
+
+
+def test_the_last_formatted_verdict_wins_and_nothing_stays_nothing():
+    assert sbe.extract_verdict("VERDICT: WARN\n\n**VERDICT:** BLOCK\n", "bc-security-reviewer") == "BLOCK"
+    assert sbe.extract_verdict("**VERIFY VERDICT:** SHIP", "bc-bug-auditor") is None
+    assert sbe.extract_verdict("I found **nothing** to say.", "bc-bug-auditor") is None
+
+
+TABLE_FORMS = ("{}", "**{}**", "`{}`")
+
+
+@pytest.mark.parametrize("form", TABLE_FORMS)
+def test_formatted_headers_and_cells_grade_like_plain_ones(form):
+    cases = (("Sev", "BLOCK", "block"), ("Verdict", "FAIL", "fail"), ("Cat", "FUNC", "func"))
+    for header, word, kind in cases:
+        table = (f"| {form.format(header)} | {form.format('In scope')} | Finding |\n|---|---|---|\n"
+                 f"| {form.format(word)} | {form.format('yes')} | the `needle` here |\n")
+        rows = sbe.grade_rows(table)
+        assert [r["kind"] for r in rows] == [kind], table
+        assert rows[0]["text"] == f"{form.format(word)} | {form.format('yes')} | the `needle` here"
+
+
+def test_a_bold_no_stays_out_of_scope():
+    table = "| **Sev** | **In scope** | Finding |\n|---|---|---|\n| **BLOCK** | **no** | needle |\n"
+    assert [r["kind"] for r in sbe.grade_rows(table)] == ["other"]
+
+
 @pytest.mark.parametrize("raw, mapped", [("CLEAN", "SHIP"), ("WARN", "SHIP"), ("PASS-WITH-MANUAL", "PASS"),
                                          ("BLOCK", "BLOCK"), ("FAIL", "FAIL"), (None, None)])
 def test_verdicts_map_onto_the_evaluation_vocabulary(raw, mapped):

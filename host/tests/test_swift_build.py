@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -186,6 +187,17 @@ def test_the_default_cache_is_outside_the_tree(monkeypatch):
     root = swift_build.cache_dir()
     assert root.name == "dark-army-tests-swift"
     assert swift_build.ROOT not in root.parents
+
+
+def test_the_default_cache_stays_in_the_shared_folder(tmp_path, monkeypatch):
+    """A run has its own temporary folder, removed at the end; the cache must
+    not go with it."""
+    for name in ("shared", "run"):
+        (tmp_path / name).mkdir()
+    monkeypatch.delenv("DARK_ARMY_SWIFT_TEST_CACHE", raising=False)
+    monkeypatch.setenv("DARK_ARMY_SHARED_TMPDIR", str(tmp_path / "shared"))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "run"))
+    assert swift_build.cache_dir() == tmp_path / "shared" / "dark-army-tests-swift"
 
 
 def test_old_key_folders_are_pruned(stub, sources, tmp_path, monkeypatch):

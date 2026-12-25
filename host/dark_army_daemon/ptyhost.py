@@ -46,7 +46,7 @@ from typing import Optional
 
 import psutil
 
-from . import origin, subprocess_env
+from . import broker_stop, origin, subprocess_env, terminal_carrier
 from .vtgrid import MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, Screen
 
 logger = logging.getLogger("dark-army.ptyhost")
@@ -85,6 +85,13 @@ CONNECT_UNREADABLE = "unreadable"
 #: How long one request to the broker may wait for its reply.
 BROKER_RPC_TIMEOUT = 8.0
 BROKER_TIMEOUT_DETAIL = "the terminal host did not answer in time"
+#: How long a dropped link's broker is waited on to end before it is taken
+#: to be alive (only the link dropped), and how often it is looked at.
+EXIT_WAIT_SECONDS = 5.0
+EXIT_POLL_SECONDS = 0.05
+#: A terminal that exited this close to the drop went with the broker: in a
+#: Force Quit the children can die an instant before it.
+JUST_GONE_SECONDS = 3.0
 BROKER_LOST_DETAIL = "the terminal host connection was lost"
 #: How long SIGHUP gets before SIGKILL on `close()`: the wait is for a child
 #: that ignores SIGHUP on purpose (`nohup`, `trap '' HUP`).
@@ -106,6 +113,9 @@ BROKER_MODULE = "dark_army_daemon.pty_broker"
 #: The most brokers one sweep will ever signal, so a pathological machine
 #: cannot turn a single attach into a hundred signals.
 MAX_STRAY_SWEEP = 8
+#: Why a hosted terminal can be left in the keeper's app group, as the
+#: keeper states it; anything else reads as `launchctl_failed`.
+GROUP_REASONS = ("launchctl_failed", "timed_out", "bad_peer")
 
 
 def stray_broker_pids(entries, sock_path: str, live) -> list:
@@ -187,6 +197,10 @@ class PtyTerminal:
     #: `None` once when it exits — the panel's stream (`terminal_stream`)
     #: is one. Loop thread only.
     subscribers: list = field(default_factory=list)
+    #: The job that started this child in an app group of its own, 0 for a
+    #: child this process started itself; `group_reason` says why.
+    carrier_pid: int = 0
+    group_reason: str = ""
 
     @property
     def exited(self) -> bool:
@@ -201,7 +215,20 @@ class PtyHost:
                  port: Optional[int] = None, persist: bool = False,
                  sock_path: Optional[str] = None,
                  pid_path: Optional[str] = None,
-                 hook_sock: Optional[str] = None):
+                 hook_sock: Optional[str] = None,
+                 own_groups: bool = False, carrier_dir: str = ""):
+        #: Each terminal in a macOS app group of its own
+        #: (`terminal_carrier`): the keeper's engine needs `carrier_dir`
+        #: too; the daemon's host passes the wish on to the keeper it spawns.
+        #: Off unless asked, so nothing registers a launchd job by accident.
+        self.own_groups = bool(own_groups)
+        self.carrier_dir = carrier_dir or ""
+        #: `(outcome, reason)` for each terminal opened through the keeper.
+        self.on_started = None
+        #: What the connected keeper's hello said, and the keeper pids whose
+        #: silence has been said once already.
+        self._broker_own_groups = False
+        self._groups_warned: set = set()
         self.ring_bytes = max(1024, int(ring_bytes))
         self.default_cols = max(MIN_COLS, min(MAX_COLS, int(cols)))
         self.default_rows = max(MIN_ROWS, min(MAX_ROWS, int(rows)))
@@ -238,6 +265,16 @@ class PtyHost:
         self._reconnect_task = None
         #: The pid the broker announced in its hello, 0 until one does.
         self._broker_pid = 0
+        #: The broker this host spawned, kept so its status can be reaped,
+        #: and the watch on whichever broker the last hello named.
+        self._broker_proc = None
+        self._exit_watch = None
+        #: `stop_broker` asked: the drop that follows is not a stop to report.
+        self._asked_stop = False
+        #: Called on the loop with `{pid, at, terminals, signal, exit_code}`
+        #: when the broker is proven gone.
+        self.on_broker_stop = None
+        self._loss_tasks: set = set()
         #: The stray sweep is one shot per host, set before it runs.
         self._swept = False
         #: The `hook_sock` the connected broker's hello named (`""` from a
@@ -309,12 +346,26 @@ class PtyHost:
             except OSError:
                 pass
 
+        proc = None
+        group_reason = ""
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *[str(a) for a in argv], cwd=root, env=child_env,
-                stdin=slave, stdout=slave, stderr=slave,
-                start_new_session=True, preexec_fn=_controlling_tty,
-                close_fds=True)
+            if self.own_groups and self.carrier_dir:
+                try:
+                    proc = await terminal_carrier.start(
+                        [str(a) for a in argv], str(root), child_env, slave,
+                        self.carrier_dir)
+                except terminal_carrier.CarrierUnavailable as exc:
+                    group_reason = exc.reason
+                    logger.warning(
+                        "a terminal could not get an app group of its own "
+                        "(%s); it starts the old way and a Force Quit of an "
+                        "app it opens can end more than itself", exc.reason)
+            if proc is None:
+                proc = await asyncio.create_subprocess_exec(
+                    *[str(a) for a in argv], cwd=root, env=child_env,
+                    stdin=slave, stdout=slave, stderr=slave,
+                    start_new_session=True, preexec_fn=_controlling_tty,
+                    close_fds=True)
         except (OSError, ValueError) as exc:
             os.close(master)
             os.close(slave)
@@ -325,7 +376,9 @@ class PtyHost:
         term = PtyTerminal(
             handle=handle, name=str(name or "agent")[:80], root=str(root),
             pid=int(proc.pid), master=master, proc=proc,
-            screen=Screen(cols, rows), cols=cols, rows=rows)
+            screen=Screen(cols, rows), cols=cols, rows=rows,
+            carrier_pid=int(getattr(proc, "carrier_pid", 0)),
+            group_reason=group_reason)
         self._terms[handle] = term
         self._by_pid[term.pid] = handle
         loop = asyncio.get_running_loop()
@@ -344,12 +397,10 @@ class PtyHost:
             return
         except OSError:
             # EIO: the slave side is gone, the child has exited.
-            self._detach(term)
-            self._mark_exited(term)
+            self._end_of_output(term)
             return
         if not data:
-            self._detach(term)
-            self._mark_exited(term)
+            self._end_of_output(term)
             return
         self._ingest(term, data)
         cb = self.on_data
@@ -358,6 +409,13 @@ class PtyHost:
                 cb(term.handle, data)
             except Exception:
                 logger.debug("pty %s: on_data failed", term.handle, exc_info=True)
+
+    def _end_of_output(self, term: PtyTerminal) -> None:
+        self._detach(term)
+        # A carried child's status arrives after its end of output, over the
+        # carrier's socket: `_await_exit` marks it, so the exit says it.
+        if not term.carrier_pid:
+            self._mark_exited(term)
 
     def _ingest(self, term: PtyTerminal, data: bytes) -> None:
         """Every byte the terminal printed, whichever side read it: the
@@ -874,6 +932,14 @@ class PtyHost:
         self._listen_task = None
         if task is not None:
             task.cancel()
+        losses = list(self._loss_tasks)
+        for loss in losses:
+            loss.cancel()
+        if losses:
+            await asyncio.gather(*losses, return_exceptions=True)
+        watch, self._exit_watch = self._exit_watch, None
+        if watch is not None:
+            watch.close()
         writer = self._writer
         self._writer = self._reader = None
         if writer is not None:
@@ -890,6 +956,7 @@ class PtyHost:
         """Tell the broker to SIGHUP everyone and exit. Not the restart path."""
         if not self.persist:
             return
+        self._asked_stop = True
         try:
             await self._rpc("shutdown")
         except Exception:
@@ -926,12 +993,42 @@ class PtyHost:
         desc = reply.get("terminal") or {}
         handle = str(reply.get("handle") or desc.get("handle") or "")
         pid = reply.get("pid")
+        if self.own_groups:
+            self._note_group(str(reply.get("group") or ""))
         if handle:
             self._adopt(desc if desc else {
                 "handle": handle, "pid": pid, "name": name, "root": root,
                 "cols": cols or self.default_cols,
                 "rows": rows or self.default_rows})
         return True, str(reply.get("detail") or name), pid
+
+    def _note_group(self, group: str) -> None:
+        """Hand `on_started` how the terminal just opened is grouped."""
+        if not self._broker_own_groups:
+            outcome, reason = "shared", "old_keeper"
+        elif group == "own":
+            outcome, reason = "own", "none"
+        else:
+            outcome = "shared"
+            reason = group if group in GROUP_REASONS else "launchctl_failed"
+            # Said here: the keeper's own output goes nowhere. An older
+            # keeper is said once, at the hello.
+            logger.warning(
+                "a terminal could not get an app group of its own (%s); "
+                "a Force Quit of an app it opens can end more than "
+                "itself", reason)
+        cb = self.on_started
+        if cb is None:
+            return
+        try:
+            cb(outcome, reason)
+        except Exception:
+            logger.debug("on_started failed", exc_info=True)
+
+    def carrier_pids(self) -> list:
+        """The live carriers: Dark Army's own processes, not a session's."""
+        return [t.carrier_pid for t in list(self._terms.values())
+                if t.carrier_pid > 0 and not t.exited]
 
     def _login_path_argv(self, argv) -> list:
         """``argv`` as sent to the broker: unchanged for a broker that
@@ -970,6 +1067,10 @@ class PtyHost:
             handle=handle, name=str(desc.get("name") or "agent")[:80],
             root=str(desc.get("root") or ""), pid=pid, master=-1, proc=None,
             screen=screen, cols=cols, rows=rows)
+        try:
+            term.carrier_pid = max(0, int(desc.get("carrier") or 0))
+        except (TypeError, ValueError):
+            pass
         try:
             term.bytes_read = int(desc.get("bytes_read") or 0)
         except (TypeError, ValueError):
@@ -1027,6 +1128,12 @@ class PtyHost:
             self._broker_pid = int(hello.get("pid") or 0)
         except (TypeError, ValueError):
             self._broker_pid = 0
+        # Watched while it is alive: only then can its end be read.
+        if self._exit_watch is not None:
+            self._exit_watch.close()
+        self._exit_watch = None
+        if self._broker_pid > 0 and self._broker_pid != os.getpid():
+            self._exit_watch = broker_stop.ExitWatch(self._broker_pid)
         #: What the broker says it tells its terminals. Empty from a broker
         #: older than the private hook socket: those terminals are on the
         #: port for their whole life, and the broker outlives the app on
@@ -1044,6 +1151,15 @@ class PtyHost:
             logger.warning(
                 "the pty broker predates the private hook socket; terminals "
                 "it opens report over the network port until it is replaced")
+        self._broker_own_groups = isinstance(hello, dict) \
+            and hello.get("own_groups") is True
+        if (self.own_groups and not self._broker_own_groups
+                and self._broker_pid not in self._groups_warned):
+            self._groups_warned.add(self._broker_pid)
+            logger.warning(
+                "the pty broker predates separate app groups; a Force Quit "
+                "of an app an agent opened can still end every terminal until "
+                "it is replaced")
         # The old terminals are kept just long enough to carry the panel's
         # open sockets across the reattach.
         old_terms = dict(self._terms)
@@ -1192,6 +1308,8 @@ class PtyHost:
             argv.extend(["--port", str(self.port)])
         if self.hook_sock:
             argv.extend(["--hook-sock", self.hook_sock])
+        if self.own_groups:
+            argv.append("--own-groups")
         # Both paths are always stated. `paths._home()` is per-pid under
         # pytest, so a broker left to derive its own would write its pid
         # file into a folder nobody can find — and an argument-less broker
@@ -1199,8 +1317,9 @@ class PtyHost:
         argv.extend(["--sock", self.sock_path])
         argv.extend(["--pidfile", self.pid_path or os.path.join(
             os.path.dirname(self.sock_path) or ".", "pty.pid")])
+        self._asked_stop = False
         try:
-            subprocess.Popen(
+            self._broker_proc = subprocess.Popen(
                 argv, start_new_session=True, stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                 close_fds=True)
@@ -1210,6 +1329,8 @@ class PtyHost:
     async def _broker_listen(self) -> None:
         reader = self._reader
         writer = self._writer
+        # This link's broker: a later hello names another one.
+        pid = self._broker_pid
         if reader is None:
             return
         try:
@@ -1233,7 +1354,8 @@ class PtyHost:
                 "pty broker sent a line over %d bytes; reconnecting (%d byte(s)"
                 " read)", BROKER_LINE_LIMIT, len(partial))
         finally:
-            if self._writer is writer:
+            superseded = self._writer is not writer
+            if not superseded:
                 self._writer = self._reader = None
             # A half-open socket left behind is a fd the broker still sees a
             # client on, so its idle rule would never fire.
@@ -1246,7 +1368,80 @@ class PtyHost:
             for fut in pending:
                 if not fut.done():
                     fut.set_result({"ok": False, "detail": BROKER_LOST_DETAIL})
+            # Before the reconnect: a new broker clears the terminals and
+            # replaces the pid and the watch.
+            if not self._closing and not self._asked_stop:
+                self._note_link_lost(pid, superseded)
             self._schedule_reconnect()
+
+    def _note_link_lost(self, pid: int, superseded: bool) -> None:
+        """Take what the reconnect would overwrite, say the link dropped, and
+        start finding out whether the broker is gone. Never waits."""
+        at = time.time()
+        # A replaced link's watch is already closed; the current one belongs
+        # to the new link.
+        watch = None
+        if not superseded:
+            watch, self._exit_watch = self._exit_watch, None
+        proc = self._broker_proc
+        if proc is not None and proc.pid != pid:
+            proc = None
+        # A link already replaced says nothing about the old one's terminals.
+        count = None if superseded else sum(
+            1 for t in self._terms.values()
+            if not t.exited or at - t.exited_at <= JUST_GONE_SECONDS)
+        logger.warning("pty broker link dropped (pid %d, %d terminal(s)); "
+                       "reconnecting", pid, count or 0)
+        if pid <= 0 or pid == os.getpid():
+            if watch is not None:
+                watch.close()
+            return
+        task = asyncio.get_running_loop().create_task(
+            self._report_loss(pid, at, count, watch, proc))
+        self._loss_tasks.add(task)
+        task.add_done_callback(self._loss_tasks.discard)
+
+    async def _report_loss(self, pid, at, count, watch, proc) -> None:
+        """Read how the broker ended; a live one means only the link did."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + EXIT_WAIT_SECONDS
+        signal_number = exit_code = None
+        gone = False
+        try:
+            while True:
+                if proc is not None:
+                    code = proc.poll()
+                    if code is not None:
+                        gone = True
+                        if code < 0:
+                            signal_number = -code
+                        else:
+                            exit_code = code
+                elif watch is not None and not (watch.refused or watch.closed):
+                    status = watch.poll()
+                    gone = watch.gone or status is not None
+                    signal_number, exit_code = broker_stop.decode_status(status)
+                else:
+                    gone = not psutil.pid_exists(pid)
+                if gone or loop.time() >= deadline:
+                    break
+                await asyncio.sleep(EXIT_POLL_SECONDS)
+        finally:
+            if watch is not None:
+                watch.close()
+        if not gone:
+            logger.info("pty broker %d is still running; only the link "
+                        "dropped", pid)
+            return
+        if self.on_broker_stop is None:
+            return
+        try:
+            self.on_broker_stop({
+                "pid": pid, "at": at, "terminals": count,
+                "signal": signal_number, "exit_code": exit_code})
+        except Exception:
+            logger.warning("could not record the pty broker's stop",
+                           exc_info=True)
 
     def _schedule_reconnect(self) -> None:
         """One reconnect task at a time, and none once `disconnect()` has
