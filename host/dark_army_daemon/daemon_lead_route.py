@@ -90,14 +90,14 @@ class LeadRouteMixin:
                 getattr(self, "_lead_quiet_cards", None) or frozenset())
 
     def _lead_board_card(self, session_id: str, card_id: str = ""):
-        """The In progress card this session is working, or `None`."""
+        """The card this session is planning, or the In progress card it is
+        working, or `None`."""
         from .daemon import _ACTIVE_CARD_LINKS
-        for card in (getattr(self, "_board_state", None) or {}).get(
-                "cards") or ():
-            if (isinstance(card, dict)
-                    and str(card.get("session_id") or "") == session_id
-                    and (not card_id or str(card.get("id")) == card_id)
-                    and card.get("column_name") == "in_progress"
+        for card in self._lead_session_cards(session_id):
+            if card_id and str(card.get("id")) != card_id:
+                continue
+            if lr.card_session(card)[1] == lr.RUN_PLAN or (
+                    card.get("column_name") == "in_progress"
                     and card.get("link_state") in _ACTIVE_CARD_LINKS
                     and str(card.get("kind") or "") != goals.KIND_GOAL):
                 return card
@@ -112,7 +112,7 @@ class LeadRouteMixin:
         """Every card the published board links to this session."""
         return [c for c in (getattr(self, "_board_state", None) or {}).get(
             "cards") or () if isinstance(c, dict) and session_id
-                and str(c.get("session_id") or "") == session_id]
+                and lr.card_session(c)[0] == session_id]
 
     def _lead_unmarked_pending(self, session_id: str, card=None) -> bool:
         """Whether **any** card of this session holds a parked question that
@@ -145,6 +145,12 @@ class LeadRouteMixin:
             if not dialog or self._lead_dialog_id(session_id) != dialog:
                 return "changed"
             if self._lead_dialogs.get(session_id) != (dialog, True):
+                return "unmarked"
+            # One pop-up of a session planning several cards covers them all:
+            # it is the person's.
+            planning = [c for c in self._lead_session_cards(session_id)
+                        if lr.card_session(c)[1] == lr.RUN_PLAN]
+            if len(planning) > 1 or any(c.get("batch_id") for c in planning):
                 return "unmarked"
             return "unmarked" if self._lead_unmarked_pending(session_id) else ""
         except Exception:
@@ -234,7 +240,7 @@ class LeadRouteMixin:
                      args: dict) -> dict:
         """What one Lead act is bound to, as read at the press. It travels
         with the words and is saved with them."""
-        sid = str((card or {}).get("session_id") or "")
+        sid = lr.card_session(card)[0]
         state = self._session_states.get(sid) or {}
         lead = self._lead_of(lead_sid)
         quote = str(args.get("persons_word") or "").strip()[:300]
@@ -274,8 +280,13 @@ class LeadRouteMixin:
         if card is None:
             card = next((c for c in cards if isinstance(c, dict)
                          and str(c.get("id")) == act["card_id"]), None)
-        if card is None or str(card.get("session_id") or "") != sid:
+        if card is None:
             return "changed"
+        session, run = lr.card_session(card)
+        if session != sid:
+            return "changed"
+        if run == lr.RUN_PLAN and kind != "pick":
+            return "unreadable"               # only `pick` reaches a planner
         if (self._session_provider(sid) in ("grok", "codex")
                 or sid.startswith("codex:")):
             return "unmarked"
@@ -626,7 +637,7 @@ class LeadRouteMixin:
             route.lead_sid = entry["session_id"]
         self._lead_routes[route.card_id] = route
         self._lead_route_count("lead_route_opened", {
-            "kind": route.kind, "pick": pick})
+            "kind": route.kind, "pick": pick, "run": route.run})
         if entry is None:
             self._lead_route_to_chief(route, "rounds" if rounds else "no_lead")
         else:
@@ -675,6 +686,7 @@ class LeadRouteMixin:
             return False
         self._lead_route_start(lr.Route(
             card_id=str(cards[0]["id"]), session_id=session_id,
+            run=lr.card_session(cards[0])[1],
             kind="question", dialog=dialog, card=dict(cards[0]),
             ask=chief.question_words(reading)))
         return True
@@ -986,10 +998,10 @@ class LeadRouteMixin:
         route = self._lead_card_route(card_id, lead[0])
         if route is not None and route.stage != lr.STAGE_LEAD:
             route = None
-        card_sid = route.session_id if route else str(next(
-            (c.get("session_id") for c in
+        card_sid = route.session_id if route else lr.card_session(next(
+            (c for c in
              (getattr(self, "_board_state", None) or {}).get("cards") or ()
-             if isinstance(c, dict) and str(c.get("id")) == card_id), "") or "")
+             if isinstance(c, dict) and str(c.get("id")) == card_id), None))[0]
         if not card_sid:
             return None
         before = self._lead_acts.get(card_sid)
@@ -1056,7 +1068,7 @@ class LeadRouteMixin:
             self._chief_ask_settle(ask_id=route.ask_id)
         self._lead_route_count("lead_route_closed", {
             "stage": route.stage, "outcome": outcome, "kind": route.kind,
-            "minutes": max(0, int((time.time() - route.raised_at) / 60))})
+            "run": route.run, "minutes": max(0, int((time.time() - route.raised_at) / 60))})
         self._lead_publish()
 
     def _lead_route_answered_decision(self, card_id: str,
@@ -1160,7 +1172,8 @@ class LeadRouteMixin:
         text = chief.coordination_text(
             route.kind, str(card.get("title") or ""), route.card_id,
             route.ask, str(rec.get("brief") or ""),
-            own=rec.get("tab") == route.tab, routed=True)
+            own=rec.get("tab") == route.tab, routed=True,
+            planning=route.run == lr.RUN_PLAN)
         ok, _ = self._delegate_queue(
             bob, "mission", route.tab, text, entry["label"], tied=True,
             kind="milestone", card=route.card_id, route=route.card_id)
@@ -1172,23 +1185,24 @@ class LeadRouteMixin:
         self._lead_quiet(route)
 
     def _lead_route_links(self) -> None:
-        """A card whose link ended closes its route. One still in work is
-        the person's first: its question was never settled."""
+        """A card whose link ended closes its route. One still in work, or
+        a planning session's pop-up still standing, is the person's first:
+        its question was never settled."""
         board = getattr(self, "_board_state", None) or {}
         if "cards" not in board or board.get("available") is False:
             return
-        from .daemon import _ACTIVE_CARD_LINKS
         cards = {str(c.get("id")): c for c in board["cards"]
                  if isinstance(c, dict)}
         for route in list(self._lead_routes.values()):
             card = cards.get(route.card_id)
-            if (card is not None
-                    and card.get("column_name") == "in_progress"
-                    and card.get("link_state") in _ACTIVE_CARD_LINKS
-                    and str(card.get("session_id") or "") == route.session_id):
+            if self._lead_board_card(route.session_id,
+                                     route.card_id) is not None:
                 continue
-            if (card is not None and card.get("column_name") == "in_progress"
-                    and route.stage in lr.QUIET_STAGES):
+            unsettled = card is not None and (
+                self._lead_dialog_id(route.session_id) == route.dialog
+                if route.run == lr.RUN_PLAN
+                else card.get("column_name") == "in_progress")
+            if unsettled and route.stage in lr.QUIET_STAGES:
                 self._lead_route_to_person(route, "backstop")
                 continue
             self._lead_route_close(route, "ended")
