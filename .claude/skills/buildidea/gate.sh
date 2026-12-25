@@ -26,9 +26,12 @@
 #   gate.sh lane                           fast (door: small | looks) or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift | phone); `ios` is ios/ alone; writes nothing
+#                                          (a commit of the same tracked files leaves those unchanged; `reuse` wants the run's commit in HEAD's history)
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may the last green pytest-full | pytest-touched | swift | phone run stand?
 #   gate.sh phone [--final]                run or skip the phone's simulator tests, from the delta; without --final also `later`
 #                                          (ios/ unchanged since the newest phone run, which was green: wait for the final run)
+#   gate.sh phone --ran                    has this run's newest phone run passed? exit 0 `PHONE: skip` (no ios/ path) or `PHONE: ran`
+#                                          (green, or red only on excluded ids), else exit 1 `PHONE: not run` or `PHONE: red`
 #   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
 #   gate.sh simulator -- <cmd…>            run once the simulator the command names is free; needs no SCRATCH (`run` does this itself)
 #   gate.sh simulator-boot <device> -- <cmd…>   start that phone if off, wait for it, run; needs no SCRATCH
@@ -54,7 +57,11 @@
 # `pytest-fast`, `swift`, `phone` and `phone-targeted` queue on the machine-wide suite lock
 # (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
 # a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
-# So is exit 77, a command turned away before the line because it cannot start.
+# Exit 77 is tools/suite_lock.py turning a command away, never an attempt, told
+# apart by what it prints: `suite lock: not queued: …` (it cannot start) is
+# reported as NOT QUEUED and stays 77; `CARD RUNS USED` or `STUCK TWICE ON THIS
+# CARD` (the card's run allowance) ends the dispatch: `run` repeats that line
+# and exits 3.
 set -u
 
 # --- gitnexus route (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
@@ -1184,10 +1191,12 @@ delta_digest() {
         | shasum -a 256 | cut -c1-16)
 }
 
-# fingerprint <gate>: 16 hex over HEAD, every tracked-or-untracked-not-ignored
-# path with its mode and content bytes (or its absence, or its link target), and
-# the gate's toolchain. Stronger than delta_digest, which omits HEAD, untracked
-# names, modes and the toolchain. It writes nothing (no git add, no
+# fingerprint <gate>: 16 hex over every tracked-or-untracked-not-ignored
+# path with its mode and content bytes (or its absence, or its link target) and
+# whether git tracks it, and the gate's toolchain. No HEAD for the four reusable
+# gates, so a commit of the same tracked files keeps it (`reuse` checks the
+# commit itself); `flaky` and any other name keep HEAD. Stronger than
+# delta_digest, which omits untracked names, modes and the toolchain. It writes nothing (no git add, no
 # write-tree), so a read-only sandbox can run it. A SCRATCH inside the repo that
 # is not git-ignored changes the fingerprint on every log write: always RERUN,
 # which is safe.
@@ -1215,8 +1224,14 @@ def put(*parts):
         h.update(part if isinstance(part, bytes) else str(part).encode("utf-8", "surrogateescape"))
         h.update(b"\0")
 
-if gate != "ios":
+reusable = gate in ("pytest-full", "pytest-touched", "swift", "phone")
+if gate != "ios" and not reusable:
     put("head", out(["git", "rev-parse", "HEAD"]))
+tracked = set()
+if reusable:
+    cached = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "--cached"],
+                            cwd=repo, env=env, capture_output=True)
+    tracked = set(cached.stdout.split(b"\0"))
 done = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z", "-co", "--exclude-standard"]
                       + (["--", "ios"] if gate == "ios" else []), cwd=repo, env=env, capture_output=True)
 if gate == "ios" and done.returncode != 0:
@@ -1224,6 +1239,8 @@ if gate == "ios" and done.returncode != 0:
 listing = done.stdout
 for raw in sorted(set(p for p in listing.split(b"\0") if p)):
     path = os.path.join(repo.encode(), raw)
+    if reusable:
+        put("tracked" if raw in tracked else "untracked")
     if os.path.islink(path):
         put("path", raw, "L", os.readlink(path))
     elif os.path.isfile(path):
@@ -2000,6 +2017,7 @@ cmd_run() {
     echo "argv: $logged_argv" > "$log"
     echo "cwd: $(pwd)" >> "$log"
     [ -n "$venv_line" ] && echo "$venv_line" >> "$log"
+    [ -n "$fp0" ] && echo "head: $(git -C "$REPO" rev-parse HEAD 2>/dev/null)" >> "$log"
     [ -n "$fp0" ] && echo "fingerprint-start: $fp0" >> "$log"
     # `times` in this shell, never in a substitution: a subshell has no
     # children of its own yet.
@@ -2011,6 +2029,15 @@ cmd_run() {
     local code="${PIPESTATUS[0]}"
     # A run the helper ended on a looping phone: its 75 is no lock wait's.
     [ "$code" != 75 ] || ! grep -q '^simulator-looped: ' "$log" || code=70
+    # The card's run allowance turned the run away: no row, not an attempt, and
+    # nothing more to run in this dispatch.
+    local allowance=""
+    [ "$code" != 77 ] || allowance="$(grep -E -m1 '^(suite lock: )?(CARD RUNS USED|STUCK TWICE ON THIS CARD)' "$log")"
+    if [ -n "$allowance" ]; then
+        echo "$allowance"
+        echo "nothing ran — not an attempt; stop and report STATUS: partial"
+        exit 3
+    fi
     # Turned away before the line: nothing was tested, so no row.
     if [ "$code" = 77 ] && grep -q '^suite lock: not queued: ' "$log"; then
         echo "NOT QUEUED: $(sed -n 's/^suite lock: not queued: \(.*\); nothing ran — not a test failure$/\1/p' "$log" | tail -n 1); not an attempt"
@@ -2174,7 +2201,7 @@ cmd_reuse() {
         return 1
     fi
     python3 - "$LEDGER" "$SCRATCH" "$REPO" "$gate" "$now" "$canon" "$CANON_SWIFT" "$CANON_PHONE" <<'PY'
-import json, os, re, sys
+import json, os, re, subprocess, sys
 ledger, scratch, repo, gate, now, canon_pytest, canon_swift, canon_phone = sys.argv[1:9]
 
 def rerun(reason):
@@ -2216,9 +2243,9 @@ def final(prefix):
             return line[len(prefix):].strip()
     return None
 
-argv, cwd = first("argv: "), first("cwd: ")
+argv, cwd, head = first("argv: "), first("cwd: "), first("head: ")
 start, end, code = first("fingerprint-start: "), final("fingerprint-end: "), final("exit: ")
-if None in (argv, cwd, start, end, code):
+if None in (argv, cwd, head, start, end, code) or not re.fullmatch(r"[0-9a-f]{40,64}", head):
     rerun("log incomplete")
 if "unreadable" in (start, end):
     rerun("toolchain unreadable")
@@ -2248,6 +2275,10 @@ if start != end:
     rerun("files moved during the run")
 if now != end:
     rerun("files changed since the run")
+# The fingerprint holds no HEAD: the run's commit must still be in this history.
+if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", head, "HEAD"],
+                  capture_output=True).returncode != 0:
+    rerun("the run's commit is not in HEAD's history")
 passed = 0
 if pytest_gate:
     summary = None
@@ -2704,6 +2735,40 @@ print(int(last["dispatch"]))
 PY
 }
 
+# phone_newest: `ran` when this run's newest `phone` row is green, or red only
+# on ids now on pre-existing.txt or in-flight.txt; else `red`, or `not run` when
+# there is no row (an unreadable ledger included).
+phone_newest() {
+    python3 - "$LEDGER" "$PRE_EXISTING" "$IN_FLIGHT" <<'PY'
+import json, sys
+last = None
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("gate") == "phone" and row.get("attempt") is not None:
+                last = row
+except (OSError, ValueError):
+    last = None
+excluded = set()
+for path in sys.argv[2:]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            excluded.update(line.rstrip("\n") for line in fh if line.strip())
+    except (OSError, ValueError):
+        pass
+if last is None:
+    print("not run")
+    sys.exit(0)
+ids = last.get("all_failing_ids")
+only_excluded = isinstance(ids, list) and bool(ids) and all(i in excluded for i in ids)
+print("ran" if last.get("exit") == 0 or only_excluded else "red")
+PY
+}
+
 # cmd_phone: PHONE: run (exit 0) when the delta has an ios/ path, else
 # PHONE: skip (exit 1) — use it as `gate.sh phone && gate.sh run phone …`, never
 # inside `gate.sh run`, so a skip is not ledgered as a failure. The delta is
@@ -2714,10 +2779,11 @@ PY
 # unchanged reads as the person's and answers skip in the fallback; CI's phone
 # job and the always-on swiftc parse floor still cover it.
 cmd_phone() {
-    local final=""
+    local final="" ran=""
     case "${1:-}" in
         "") ;;
         --final) final=1 ;;
+        --ran) ran=1 ;;
         *) echo "gate.sh phone: unknown argument $1" >&2; exit 2 ;;
     esac
     local paths="$SCRATCH/ship-delta-paths.txt" snap="$SCRATCH/pre-ship-status.txt" lines matched
@@ -2731,6 +2797,17 @@ cmd_phone() {
         lines="$(printf '%s\n' "$lines" | sed -e 's/^...//' -e 's/^.* -> //')"
     fi
     matched="$(printf '%s\n' "$lines" | grep -E "$PHONE_PATHS" | tr '\n' ' ' | sed 's/ $//' || true)"
+    if [ -n "$ran" ]; then
+        if [ -z "$matched" ]; then
+            echo "PHONE: skip — no ios/ path in this delta"
+            return 0
+        fi
+        local newest
+        newest="$(phone_newest)"
+        echo "PHONE: ${newest:-not run}"
+        [ "$newest" = ran ]
+        return
+    fi
     if [ -n "$matched" ]; then
         local since
         if [ -z "$final" ] && since="$(phone_deferred)"; then
@@ -2781,5 +2858,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) shift; cmd_phone "$@" ;;
     venv) cmd_venv ;;
-    *) sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,64p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

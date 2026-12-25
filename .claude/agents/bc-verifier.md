@@ -57,6 +57,12 @@ the touched row where its argv holds them, else runs them.
 `AT THE FULL RUN` row, give the final verdict. On `RERUN` run the Tests command
 and quote `gate.sh fingerprint pytest-full` from before and after.
 
+**App builds wait too.** A criterion that builds the app (`xcodebuild build`)
+reads `AT THE FULL RUN`: build once, at the closing pass. Your own green build
+stands while `gate.sh fingerprint ios` and `xcodebuild -version` print the
+same. Never run `build-for-testing` in place of phone tests that did not run:
+say they did not run.
+
 ## Method
 
 1. Read the plan's `## Acceptance criteria` section.

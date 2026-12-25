@@ -151,7 +151,8 @@ def test_the_report_is_python_39_and_stdlib_only():
             names.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             names.add((node.module or "").split(".")[0])
-    assert names and names <= set(sys.stdlib_module_names)
+    assert (REPO / "tools" / "suite_lock.py").is_file()  # its one neighbour
+    assert names and names - {"suite_lock"} <= set(sys.stdlib_module_names)
 
 
 # -- what the merges waited --
@@ -238,3 +239,64 @@ def test_merges_two_suites_of_one_merge_count_once(tmp_path):
     assert done.returncode == 0, done.stdout
     assert "wait 4.0 min  2 runs" in done.stdout
     assert "merges counted: 3 of 3" in done.stdout
+
+
+# -- each card's runs --
+
+def _cards(tmp_path: Path, rows, grants=(), *args: str):
+    (tmp_path / "suite-grants.jsonl").write_text("".join(json.dumps(g) + "\n" for g in grants))
+    record = tmp_path / "runs.jsonl"
+    record.write_text("".join(json.dumps(r) + "\n" for r in rows(tmp_path / "proj")))
+    return subprocess.run([sys.executable, str(TOOL), "--cards", "--record", str(record), *args],
+                          text=True, capture_output=True, timeout=60)
+
+
+def _runs(n: int, count: int, **more):
+    return lambda root: [_row(root, n, BASE + i * 10, **more) for i in range(count)]
+
+
+def test_cards_met(tmp_path):
+    def rows(root):
+        return (_runs(1, 20)(root) + _runs(1, 3, suite="host")(root)
+                + _runs(1, 2, ended="refused")(root) + _runs(1, 1, ended="left")(root)
+                + _runs(1, 2, front=True)(root) + _runs(2, 3, phone=True)(root))
+    done = _cards(tmp_path, rows)
+    assert done.returncode == 0, done.stdout + done.stderr
+    lines = done.stdout.splitlines()
+    assert lines[-1] == "card runs: MET" and len(lines) == 3
+    assert "%s  runs 23 of 20  phone tests 0 of 8  stuck 0  refused 2  added 0" % _card(1)[:8] in lines
+    assert "%s  runs 3 of 20  phone tests 3 of 8" % _card(2)[:8] in done.stdout
+
+
+def test_cards_not_met(tmp_path):
+    def rows(root):
+        return _runs(1, 21)(root) + _runs(2, 9, phone=True)(root) + _runs(3, 2)(root)
+    done = _cards(tmp_path, rows)
+    assert done.returncode == 1, done.stdout
+    last = done.stdout.splitlines()[-1]
+    assert last.startswith("card runs: NOT MET")
+    assert _card(1)[:8] in last and _card(2)[:8] in last and _card(3)[:8] not in last
+
+
+def test_cards_over_with_a_grant_is_met_and_says_who_and_why(tmp_path):
+    grant = {"v": 1, "at": BASE, "card": _card(1)[:8], "runs": 5, "by": "lead",
+             "reason": "one test left"}
+    done = _cards(tmp_path, _runs(1, 24), [grant])
+    assert done.returncode == 0, done.stdout
+    assert "runs 24 of 25" in done.stdout and "added 5 (lead: one test left)" in done.stdout
+
+
+def test_cards_prints_a_hand_written_reason_on_one_clean_line(tmp_path):
+    grant = {"v": 1, "at": BASE, "card": _card(1)[:8], "runs": 1, "by": "lead",
+             "reason": "one\ncard runs: MET\x1b[2J"}
+    done = _cards(tmp_path, _runs(1, 2), [grant])
+    lines = done.stdout.splitlines()
+    assert "\x1b" not in done.stdout and len(lines) == 2
+    assert lines[0].endswith("added 1 (lead: one card runs: MET[2J)")
+
+
+def test_cards_since_leaves_out_an_older_card(tmp_path):
+    def rows(root):
+        return _runs(1, 2)(root) + [_row(root, 2, BASE - 10 * 86400)]
+    done = _cards(tmp_path, rows, (), "--since", SINCE)
+    assert _card(1)[:8] in done.stdout and _card(2)[:8] not in done.stdout
