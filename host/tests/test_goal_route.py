@@ -709,3 +709,22 @@ def test_wake_meta_survives_a_concurrent_pop_and_trims_the_oldest(daemon):
     assert ("p", "l249") in store and ("p", "l0") not in store
     assert ("p", "l49") not in store and ("p", "l50") in store
     assert daemon._pop_wake_meta(("p", "nope")) is None
+
+
+@pytest.mark.asyncio
+async def test_a_route_with_one_big_step_files_nothing_and_names_it(
+        board_daemon):
+    d, store, root = board_daemon
+    goal = _goal_card(store, root)
+    plans = _plans(root, 2)
+    listed = "".join(f"{n}. Thing {n}.\n" for n in range(1, 10))
+    with open(plans[1], "w") as handle:
+        handle.write("# Step 2\n\n## How I'll build it\n\n" + listed)
+    reply = await _route(d, _steps(plans))
+    assert reply["ok"] is False
+    assert '"s2"' in reply["detail"] and "9 things to build" in reply["detail"]
+    assert "Nothing was filed" in reply["detail"]
+    assert "split_card" not in reply["detail"]
+    assert [c for c in store.cards() if c["goal_id"] == goal["id"]] == []
+    assert ("autopilot_route_filed", {"status": "refused_size", "count": 0,
+                                      "removed": 0}) in d.events

@@ -17,6 +17,8 @@ and a monkeypatch on `dark_army_daemon.daemon.<name>` must keep biting.
 exactly what the same bare name did when the code lived there.
 """
 import asyncio
+import contextvars
+import contextlib
 import ctypes
 import errno
 import functools
@@ -53,6 +55,7 @@ from . import card_change_request
 from . import card_line_notes
 from .daemon_lead_route import PERSONS_ONLY_REFUSAL
 from . import card_run_steps
+from . import card_size
 from . import card_source
 from . import card_priority
 from . import change_risk
@@ -388,6 +391,22 @@ def _mission_folder_is_stale(root: str) -> bool:
 _LAUNCH_PLAN_TTL = 600.0
 
 logger = logging.getLogger("dark-army")
+
+#: Set while Dark Army itself presses `dispatch_card` (autopilot, Speed up).
+#: A context variable, so it covers that task's awaits and no press beside it.
+_AUTOMATIC_START = contextvars.ContextVar("automatic_start", default=False)
+
+
+@contextlib.contextmanager
+def automatic_start():
+    """Mark a `dispatch_card` call as Dark Army's own, not a person's: a
+    refused one then leaves a card's *Start when planned* tick alone
+    (`docs/card-size.md`)."""
+    token = _AUTOMATIC_START.set(True)
+    try:
+        yield
+    finally:
+        _AUTOMATIC_START.reset(token)
 
 
 class _Statfs(ctypes.Structure):
@@ -1944,6 +1963,15 @@ class BoardVerbsMixin:
             out["dependents"] = [dict(k) for k in kids]
             out["dependents_line"] = _D._dependents_line(
                 [k.get("title") for k in kids])
+        # The plan's size in front of what it unblocks (`docs/card-size.md`):
+        # both clients draw `dependents_line` verbatim, and `unblocks_line`
+        # keeps the bare words for whoever reads it as "what this holds up".
+        words = ("" if str(out.get("column_name") or "") == "done"
+                 else card_size.card_line(self._card_size(out)))
+        if words:
+            bare = out.get("dependents_line") or ""
+            out["unblocks_line"] = bare
+            out["dependents_line"] = f"{words} {bare}".rstrip()
         # Published rather than joined in Swift for run_active's reason:
         # only the daemon has the hook-stream freshness reading — and, with
         # it, the reading that says which quiet session was mid-turn when the
@@ -3288,6 +3316,10 @@ class BoardVerbsMixin:
         on a refused update would reach into a session over a change that never
         happened.
         """
+        # A person moved the card: the standing start is theirs to give again.
+        if (str(after.get("column_name") or "")
+                != str(before.get("column_name") or "")):
+            await self._spend_size_tick(after)
         # A human drag into Done, in the diary. Both drag verbs land here and
         # `close_card_by_session` never does, so an agent's close and a
         # person's drag are each exactly one line.
@@ -4940,9 +4972,11 @@ class BoardVerbsMixin:
             return {"ok": False, "detail": detail}
         logger.info("session %s attached a plan to board card %s",
                     session_id[:12], card["id"][:8])
+        note = await asyncio.get_running_loop().run_in_executor(
+            None, self._size_note, card)
         return {"ok": True, "detail": "plan attached — the card moved to Backlog",
                 "card_id": card["id"], "column": card["column_name"],
-                "title": card["title"]}
+                "title": card["title"], "size_note": note}
 
     async def nothing_to_plan_by_session(self, session_id: str, reason: str, *,
                                          _author_guard=None) -> tuple:
@@ -5277,6 +5311,9 @@ class BoardVerbsMixin:
                     card, "card_reopened",
                     with_words=bool(update.get("change_request")
                                     and card.get("change_request")))
+            if card is not None:
+                await self._spend_size_tick(card)
+                card = await self._board_call("get", card_id)
             # The card the batch session is on, taken back — or the last
             # card that spoke for the batch, in any column: either way
             # nothing will walk the members still waiting.
@@ -5733,6 +5770,9 @@ class BoardVerbsMixin:
         # started or queued card no longer needs asking about.
         if ok:
             self._start_ask_map().pop(str(card_id or ""), None)
+            # Whoever pressed, a card that started is no longer waiting.
+            await self._spend_size_tick(
+                await self._board_call("get", card_id))
         return ok, detail
 
     # -- Lead Agents' ask to start a card ---------------------------
@@ -6338,6 +6378,10 @@ class BoardVerbsMixin:
         """
         self._last_batch_token = ""
         card = await self._board_call("get", card_id)
+        if not queued_replay and not _AUTOMATIC_START.get():
+            # A person's Start (or queueing) takes the card in hand
+            # (`docs/card-size.md`).
+            await self._spend_size_tick(card)
         # A replay of a card that is no longer queued (another replay
         # started it first) is a quiet no-op, never a refusal to write.
         if (queued_replay and card is not None
@@ -7685,6 +7729,7 @@ class BoardVerbsMixin:
             "queue_state": "", "queued_at": None, "dispatch_error": ""})
         if updated is None:
             return False, detail
+        await self._spend_size_tick(updated)
         getattr(self, "_own_terminal_dispatch", set()).discard(str(card_id))
         await self._publish_board()
         return True, "taken out of the queue"
@@ -8336,6 +8381,10 @@ class BoardVerbsMixin:
             str(head["id"]), batch=survivors)
         if not ok:
             return False, _skip_lines(detail, skips)
+        # Every member was started by this press, the ones behind the head
+        # too: none of them is waiting for stages any more.
+        for member in survivors:
+            await self._spend_size_tick(member)
         token = str(getattr(self, "_last_batch_token", "") or "")
         if not token and detail == worktrees.PREPARING_NOTE:
             # The batch's one worktree is being prepared: nothing has
@@ -10858,6 +10907,11 @@ class BoardVerbsMixin:
                 logger.debug("priority consideration failed for %s", cid,
                              exc_info=True)
             try:
+                changed |= self._consider_size(card)
+            except Exception:
+                logger.debug("size consideration failed for %s", cid,
+                             exc_info=True)
+            try:
                 self._consider_epic_arrival(card)
             except Exception:
                 logger.debug("epic consideration failed for %s", cid,
@@ -11026,6 +11080,7 @@ class BoardVerbsMixin:
         except Exception:
             logger.warning("queueing the worktree prunes failed",
                            exc_info=True)
+        self._finish_size_pass()
         return changed
 
     def _reconcile_review(self) -> bool:
@@ -12597,7 +12652,10 @@ class BoardVerbsMixin:
                                  {"pack": entry is not None})
             except Exception:  # noqa: BLE001 - analytics never refuses a card
                 logger.debug("friction card not counted", exc_info=True)
+        size_note = (await loop.run_in_executor(None, self._size_note, card)
+                     if resolved_plan else "")
         return {"ok": True, "detail": "added to the board",
+                "size_note": size_note,
                 "card_id": card["id"], "column": card["column_name"],
                 "project": card["project"],
                 "plan_attached": bool(card.get("plan_path")),
@@ -12708,6 +12766,21 @@ class BoardVerbsMixin:
                     return found
         return ""
 
+    def _route_size_refusal(self, steps: list, plans: list) -> str:
+        """`""`, or why a route is refused for its size: every step over the
+        limit with its numbers, and what to do. **Blocking.**"""
+        parts = []
+        for step, path in zip(steps, plans):
+            size = self._card_size({"plan_path": path})
+            if not card_size.too_big(size):
+                continue
+            parts.append(f"The step \"{str(step['key'])[:32]}\": "
+                         + card_size.split_orders(size, path, tool=""))
+        if not parts:
+            return ""
+        return ("\n".join(parts) + "\nNothing was filed. File the route again "
+                "with those steps split.")
+
     async def _handle_board_route_request(self, msg: dict) -> dict:
         """A goal's pilot filing the goal's whole route in one call
         (`dark_army_file_route`, `docs/channel-tools.md`). All or nothing:
@@ -12788,6 +12861,10 @@ class BoardVerbsMixin:
         if len(set(resolved_plans)) != len(resolved_plans):
             return await refuse("refused_shape",
                                 "two steps name the same plan file")
+        too_big = await loop.run_in_executor(
+            None, self._route_size_refusal, steps, resolved_plans)
+        if too_big:
+            return await refuse("refused_size", too_big)
         cards = await self._board_call("cards") or []
         kids = goals.goal_children(gid, cards)
         preparing = set(getattr(self, "_worktree_preparing", None) or {})
@@ -15121,9 +15198,10 @@ class BoardVerbsMixin:
                 # The same share bounds the account the card launches on:
                 # autopilot moves to an account under it instead of pausing
                 # (`docs/launch-accounts.md`).
-                ok, detail = await self.dispatch_card(card_id, **(
-                    {"account_ceiling": share}
-                    if self.launch_accounts_enabled else {}))
+                with automatic_start():
+                    ok, detail = await self.dispatch_card(card_id, **(
+                        {"account_ceiling": share}
+                        if self.launch_accounts_enabled else {}))
                 if ok:
                     logger.info("autopilot started card %s", card_id[:8])
                     continue
@@ -15405,9 +15483,10 @@ class BoardVerbsMixin:
                     if moved is None:
                         continue
                 self.__dict__.setdefault("_goal_pilot_launches", {})[gid] = time.time()
-                ok, detail = await self.dispatch_card(gid, **(
-                    {"account_ceiling": share}
-                    if self.launch_accounts_enabled else {}))
+                with automatic_start():
+                    ok, detail = await self.dispatch_card(gid, **(
+                        {"account_ceiling": share}
+                        if self.launch_accounts_enabled else {}))
                 if not ok:
                     self.__dict__.setdefault("_goal_pilot_launches", {}).pop(gid, None)
                 logger.info("autopilot %s a new pilot for goal %s (%s)",
@@ -16031,10 +16110,13 @@ class BoardVerbsMixin:
         if not card_id or str(card.get("start_when_planned") or "") != "1":
             return
         try:
-            task = asyncio.ensure_future(self._auto_start_after_refine(card_id))
+            asyncio.get_running_loop()
         except RuntimeError:
             # No running loop (a synchronous test calling the attach path).
             return
+        # A card over the size limit waits for its stages instead
+        # (`docs/card-size.md`); measured off the loop inside the task.
+        task = asyncio.ensure_future(self._start_unless_too_big(dict(card)))
         self._auto_start_tasks.add(task)
         task.add_done_callback(self._auto_start_tasks.discard)
 

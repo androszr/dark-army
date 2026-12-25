@@ -756,11 +756,12 @@ the footer's `dispatchError`, once. Pinned by
 **The Terminals view** (the brand bar's *terminals* segment,
 `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
 the board's place, the rail kept — project tabs on top, one tab per session
-under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal
-with the phone's `TerminalsView`, `test_terminal_tabs.py`) beside a mark in
-the tab's colour — `!`, `▸`, `◦` (`TerminalTabs.State.glyph`, which is
-`AgentStateMark`'s, the bucket's own, on Lead Agents' tabs too; the
-word and `TerminalsPane.colour` are its too) — the chosen
+under them saying *needs you*, *failed*, *working* or *idle* (`TerminalTabs`,
+byte-equal with `ios/BobPhone/TerminalTabs.swift`, `test_terminal_tabs.py`)
+beside a mark in the tab's colour — `!`, `✗`, `▸`, `◦`
+(`TerminalTabs.Entry.mark`, which is `AgentStateMark`'s, from the bucket and
+the daemon's `waiting_reason`, on Lead Agents' tabs too; the word is its
+too, and `TerminalsPane.colour` follows `Entry.state`) — the chosen
 session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
 draws `ProjectGitPane`: the project checkout's branch, upstream counts,
 operation in progress, changed files and one file's diff against `HEAD`
@@ -836,6 +837,14 @@ BrandBar count of agents that need you is unchanged. The colours are
 each surface's spoken sentence already names the state, and no glyph is
 spoken.
 
+**The fourth mark.** **`✗`** / *failed*, in `Theme.needsYou`, is the waiting
+bucket wearing the daemon's `waiting_reason: failure`
+(`docs/session-state-contract.md`, *The waiting row says why*). Only
+`AgentStateMark(bucket:waitingReason:)` yields it; `AgentStateMark(bucket:)`
+does not, so the row still counts and sorts as needing you. The Mac's
+terminal tabs and Lead Agents' tabs draw it. The rule ships to the phone,
+and none of the phone's screens draws it yet.
+
 **Where it is drawn.** Mac: `ProcessRow` (a fixed 10pt slot before the
 STATE word, the header reserving the same), the project tab strip and the
 Terminals project tab (`!` when a tab holds an agent that needs you), the
@@ -866,8 +875,8 @@ three-state mark cannot say it and the row's STATE keeps telling the truth.
 The 3pt red edge on every Inbox entry and the 2pt one on every Needs you row:
 there the red marks membership of the list, not one agent's state. The
 portrait's `StateRule` (a pinned, glyph-less line under a face). The BrandBar
-count. `CrewBand`, whose helpers have no bucket. A failed turn gets its own
-glyph later, in `AgentStateMark`, never in a view.
+count. `CrewBand`, whose helpers have no bucket. A failed turn's own
+glyph lives in `AgentStateMark`, never in a view.
 
 **The rule for the next change:** no surface spells a glyph, a state word or
 a state colour, and none re-derives a state; it builds an `AgentStateMark`

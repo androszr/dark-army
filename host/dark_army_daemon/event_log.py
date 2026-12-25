@@ -91,6 +91,9 @@ KINDS = (
     # A refinement found nothing to plan and left its reason on the card
     # (`flag_no_work`) — the card only, never the reason.
     "card_no_work",
+    # A too-big card split into stages, or a split refused
+    # (`docs/card-size.md`): a status, a count and a bool, never a path.
+    "card_split",
     "card_work_recorded",
     # A burst of refused knocks at the phone doors (`access_log.py`). The
     # access log holds the whole record; this is the diary's one line so
@@ -500,6 +503,12 @@ def sentence(kind: str, **fields) -> str:
         return f"{_who(merged, use_title=False)} attached a plan to {title or 'a card'}"
     if kind == "card_no_work":
         return f"{_who(merged, use_title=False)} found nothing to plan for {title or 'a card'}"
+    if kind == "card_split":
+        if str(merged.get("status") or "") == "split":
+            count = merged.get("count")
+            many = f"{count} stages" if isinstance(count, int) else "stages"
+            return f"{title or 'a card'} was split into {many}"
+        return f"A split of {title or 'a card'} was refused"
     if kind == "card_plan_approved":
         return f"somebody approved the plan on {title or 'a card'}"
     if kind == "card_work_recorded":

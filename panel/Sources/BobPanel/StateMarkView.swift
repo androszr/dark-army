@@ -23,6 +23,7 @@ struct StateMarkView: View {
         case .waiting: return Theme.needsYou
         case .working: return Theme.phosphor
         case .idle: return Theme.faint
+        case .failed: return Theme.needsYou
         }
     }
 }

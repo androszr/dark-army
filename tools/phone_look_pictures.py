@@ -8,7 +8,8 @@ once, runs one pictures test class for each variant (`--test`:
 the Menu and Search, is named) and writes `index.html` with each picture
 beside its drawing. The `contrast` and `text` variants are set on the
 simulator itself and put back afterwards. `--device` names the model to copy
-(default `iPhone 17`); that phone is not touched.
+(default `iPhone 17`); that phone is not touched. Never make a phone for this
+tool with `simctl create`: it brings its own.
 
     python3 tools/suite_lock.py -- python3 tools/phone_look_pictures.py \\
         --device 'iPhone 17' --derived-data <dir> --drawings <dir> --out <dir>

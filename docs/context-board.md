@@ -16,6 +16,8 @@ phone's board — and always on the conservative fallback
 
 **The board's two write paths**, both from a person:
 
+- **Size:** a Backlog card whose plan is over the limit says so and is split
+  into ordered stages by the session that wrote it: `docs/card-size.md`.
 - **Refine** (a Prep card) → `refine_card` → `dispatch.spawn_local` or
   `dispatch.spawn_terminal_app`, chosen by `_launcher_for` alone (no per-press HERE) (the card's named assistant, `/buildidea <idea>`). The card *stays in Prep* under `refine_state` /
   `refine_session_id`, never `session_id` / `link_state`, until that session's

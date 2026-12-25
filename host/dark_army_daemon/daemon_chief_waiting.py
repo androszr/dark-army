@@ -75,8 +75,13 @@ class ChiefWaitingMixin:
         card_id = entry.get("card_id")
         if card_id:
             for card in self._board_cards():
-                if card.get("id") == card_id and card.get("dependents_line"):
-                    return str(card["dependents_line"])
+                if card.get("id") != card_id:
+                    continue
+                # The bare "Unblocks" words: `dependents_line` may open with
+                # the plan's size, and then they are kept beside it.
+                line = card.get("unblocks_line", card.get("dependents_line"))
+                if line:
+                    return str(line)
         return f"{entry.get('who') or 'An agent'} waits for this"
 
     def _chief_waiting_entry(self, entry: dict, stored: dict) -> dict:
