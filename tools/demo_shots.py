@@ -83,10 +83,12 @@ KEEP_CHUNKS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"sRGB"}
 # The long-lived processes the pid comparison watches: the app bundle, the
 # panel's bundle, the pty broker and the host packages run as modules.
 # Deliberately not the per-session helpers (the hook handler, each session's
-# channel server, the editor bridge): those come and go with Claude sessions
-# and would fail the check with nothing wrong.
+# channel server, the editor bridge, each terminal's carrier): those come and
+# go with Claude sessions and would fail the check with nothing wrong.
 COMPONENTS = ("Dark Army.app", "BobPanel.app", "pty_broker",
               "dark_army_daemon", "dark_army_menubar")
+# Named by a component's package, but one per terminal rather than long-lived.
+PER_SESSION = ("dark_army_daemon.terminal_carrier",)
 # A process younger than this is somebody's passing command (a grep, a test
 # worker), not the running app; it may come and go without meaning anything.
 SETTLED_SECONDS = 120
@@ -665,6 +667,7 @@ def live_components() -> dict[int, str]:
         if str(os.getpid()) == pid:
             continue
         if any(name in command for name in COMPONENTS) \
+                and not any(name in command for name in PER_SESSION) \
                 and _etime_seconds(etime) >= SETTLED_SECONDS:
             found[int(pid)] = command[:120]
     return found

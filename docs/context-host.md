@@ -93,6 +93,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   restart**, stated in `docs/pty-broker-contract.md`; what must hold: **a child
   on Dark Army's pty inherits no session identity** (`subprocess_env.clean_env`'s
   `SESSION_ENV_VARS`; `PtyHost.start` puts back the caller's stamp alone);
+  the daemon's keeper starts each in an app group of its own
+  (`terminal_carrier`);
   `data`
   frames slice at `DATA_FRAME_BYTES` in order from one coroutine and
   `attach()` spawns **only on `_broker_connect`'s `refused`**; the broker

@@ -65,6 +65,27 @@ def test_group_machine_folds_descendants_into_their_session():
     assert by["session: dark-army · Plan"]["programs"][0][0] == "python -m pytest"
 
 
+def test_group_machine_counts_a_session_under_a_carrier():
+    """Each hosted terminal is started by a carrier of its own; the carrier
+    is Dark Army's and its child is the session."""
+    host, broker, carrier, sess, tool = 100, 50, 51, 60, 61
+    rows = [
+        (host, 1, 0, "/Applications/Dark Army.app/Contents/MacOS/Dark Army"),
+        (broker, 1, 0, "/x/python -m dark_army_daemon.pty_broker --port 1"),
+        (carrier, 1, 0, "/x/python -m dark_army_daemon.terminal_carrier "
+                        "--sock /y/carrier-ab.sock"),
+        (sess, carrier, 0, "/Users/u/.local/bin/claude --name x"),
+        (tool, sess, 0, "git status"),
+    ]
+    deltas = {broker: 1, carrier: 2, sess: 3, tool: 4}
+    by = {g["group"]: g["cpu_s"] for g in
+          cpu_watch.group_machine(rows, deltas, host, {sess: "Plan"})}
+    assert by == {"session: Plan": 7, "dark-army: pty broker": 3}
+    # Unlabelled, the carrier's child still names the session.
+    groups = cpu_watch.group_machine(rows, deltas, host, {})
+    assert "session: claude" in {g["group"] for g in groups}
+
+
 def test_mach_threads_reads_this_process():
     reading = cpu_watch.MachThreads().read()
     assert reading, "Mach thread readings unavailable on this Mac"

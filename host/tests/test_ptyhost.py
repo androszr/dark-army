@@ -606,3 +606,38 @@ async def test_a_child_that_ignores_hangup_itself_is_still_killed_after_the_grac
     assert await _wait_for(lambda: b"ready" in term.ring, 5.0)
     assert await host.close(handle, grace=0.3) is True
     assert term.proc.returncode == -signal.SIGKILL
+
+
+@pytest.mark.parametrize("own_groups", [True, False])
+def test_the_keeper_is_told_to_give_terminals_their_own_groups_only_when_asked(
+        monkeypatch, tmp_path, own_groups):
+    host = PtyHost(persist=True, sock_path=str(tmp_path / "s.sock"),
+                   own_groups=own_groups)
+    seen = []
+
+    def _popen(argv, **kw):
+        seen.append(list(argv))
+        raise OSError("not really spawning")
+
+    monkeypatch.setattr(ptyhost.subprocess, "Popen", _popen)
+    host._spawn_broker()
+    assert ("--own-groups" in seen[0]) is own_groups
+
+
+@pytest.mark.asyncio
+async def test_own_groups_is_off_unless_asked_and_needs_a_folder(
+        monkeypatch, tmp_path):
+    """No test registers a launchd job by accident."""
+    called = []
+
+    async def _start(*a):
+        called.append(a)
+
+    monkeypatch.setattr(ptyhost.terminal_carrier, "start", _start)
+    for host in (PtyHost(), PtyHost(own_groups=True)):
+        ok, detail, pid = await host.start(str(tmp_path), ["/bin/cat"], "cat")
+        assert ok, detail
+        assert host.get(host.owns(pid)).carrier_pid == 0
+        await host.close_all()
+    assert called == []
+    assert PtyHost().own_groups is False

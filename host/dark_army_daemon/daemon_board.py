@@ -23659,7 +23659,9 @@ class BoardVerbsMixin:
                     continue
                 if pid > 0 and sid:
                     roots[str(sid)] = pid
-            return meter.read(roots)
+            pty = getattr(self, "_pty", None)
+            return meter.read(
+                roots, pty.carrier_pids() if pty is not None else ())
         except Exception:
             logger.debug("fleet load read failed", exc_info=True)
             return meter.reading
