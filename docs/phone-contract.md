@@ -1928,7 +1928,7 @@ last successful poll travelled by relay (`PhoneClient.knowsItIsAway`,
 derivation): `post`, `quietPost` and `prepareCard` run the sealed leg
 *before* the home walk, `upload` refuses in `photosNeedHome`'s words at
 once, and the away `poll` probes the address on file first for
-`awayHomeFirstProbe` (2 s) and asks the relay only on a miss, walking
+`AwayRules.awayHomeFirstProbe` (2 s) and asks the relay only on a miss, walking
 every address beside it once a minute — which is what turns AWAY off
 again by itself, within one poll of coming home rather than after a
 whole relay round (8 Dec 2026). **PREPARE's reply can go

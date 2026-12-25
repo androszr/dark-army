@@ -127,6 +127,12 @@ def test_the_limits_are_the_plans(rules):
     assert [rules[n] for n in ("openLimit", "pongLimit", "ctrReserve")] == ["4", "5", "64"]
 
 
+def test_the_streamed_reader_never_reserves_what_the_server_claims():
+    world = RULES.with_name("LinkWorld.swift").read_text()
+    reserve = world[world.index("data.reserveCapacity("):]
+    assert "RelayTransport.frameMaxBytes" in reserve[:reserve.index("for try await")]
+
+
 def test_the_figures_match_the_macs_own(rules):
     assert int(rules["awakeWindow"]) == 540 < relay_client.ACTIVE_WINDOW_SECONDS
     pretend = PRETEND.read_text()

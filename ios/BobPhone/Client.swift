@@ -626,7 +626,7 @@ final class PhoneClient: ObservableObject {
     /// were the wake. The socket is coming up alongside, so a miss here
     /// costs about this much before the relay answers, and the loop's next
     /// poll probes home again with the usual patience.
-    static let wakeProbe: TimeInterval = 1
+    static let wakeProbe = AwayRules.homeLook
     /// The away deadline for PREPARE, and it is arithmetic rather than a
     /// guess: `card_prepare.TIMEOUT_WITH_ATTACHMENTS_SECONDS` (120) +
     /// `relay_client.IDLE_GAP_MAX` (30, the connector's idle pickup) +
@@ -655,10 +655,6 @@ final class PhoneClient: ObservableObject {
     /// probes only the address on file, so coming home costs one short
     /// probe per poll and turns the AWAY badge off within a minute.
     static let homeRediscoveryInterval: TimeInterval = 60
-    /// An away poll's first rung: the address on file, before the relay.
-    /// At home the Mac answers in milliseconds; away this is the whole cost
-    /// of asking, paid once per poll.
-    static let awayHomeFirstProbe: TimeInterval = 2
     /// When the last full home walk ran. Main-actor only, like everything
     /// else on this client.
     private var lastFullDirectWalk = Date.distantPast

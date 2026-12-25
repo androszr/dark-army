@@ -171,9 +171,11 @@ def test_the_away_poll_probes_home_briefly_before_the_relay():
     assert "via == .lan {\n                    return" in away, (
         "a home answer must skip the relay round")
     rules = _read(CLIENT.with_name("AwayRules.swift"))
-    assert "return .liveAway(homeFirst: probeHome ? 2 : nil)" in rules
-    assert client.count(
+    assert "return .liveAway(homeFirst: probeHome ? AwayRules.awayHomeFirstProbe : nil)" \
+        in rules
+    assert rules.count(
         "static let awayHomeFirstProbe: TimeInterval = 2") == 1
+    assert "awayHomeFirstProbe" not in client, "one limit, one home"
     assert client.count(
         "static let homeRediscoveryInterval: TimeInterval = 60") == 1
     walk = _body(client, "private func startHomeWalk(")

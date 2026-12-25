@@ -47,7 +47,10 @@ private enum LinkFetch {
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         await began()
         var data = Data()
-        data.reserveCapacity(max(0, Int(response.expectedContentLength)))
+        // The length is the server's word (-1 when unsaid): never reserve
+        // more than a frame can be.
+        data.reserveCapacity(min(max(0, Int(response.expectedContentLength)),
+                                 RelayTransport.frameMaxBytes))
         for try await byte in bytes { data.append(byte) }
         return (data, response)
     }

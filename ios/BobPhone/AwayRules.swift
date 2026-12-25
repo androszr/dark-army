@@ -15,6 +15,9 @@ enum AwayRules {
     static let liveFailureCost: TimeInterval = 3
     /// The address on file, on any check-in that is not live yet.
     static let homeLook: TimeInterval = 1
+    /// The same address first on a live away check-in: milliseconds at home,
+    /// the whole cost of asking when away.
+    static let awayHomeFirstProbe: TimeInterval = 2
     /// A waited-on check-in unanswered on the line is asked in the mailbox too.
     static let lineHedge: TimeInterval = 2
     /// After a failed attempt.
@@ -99,7 +102,7 @@ enum CheckInRoute: Equatable {
         guard hasChannel else { return .walkHome }
         guard live, !waitedOn else { return .seek }
         guard away else { return .walkHome }
-        return .liveAway(homeFirst: probeHome ? 2 : nil)
+        return .liveAway(homeFirst: probeHome ? AwayRules.awayHomeFirstProbe : nil)
     }
 }
 

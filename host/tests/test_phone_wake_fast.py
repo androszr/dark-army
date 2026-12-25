@@ -69,7 +69,8 @@ def test_a_failed_unlock_closes_the_prewarmed_line():
 
 def test_the_waited_on_check_in_gives_home_one_second():
     client = _read("Client.swift")
-    assert "static let wakeProbe: TimeInterval = 1\n" in client
+    assert "static let wakeProbe = AwayRules.homeLook\n" in client
+    assert "static let homeLook: TimeInterval = 1\n" in _read("AwayRules.swift")
     poll = client.split("private func pollOnce(")[1].split("\n    private func ")[0]
     assert poll.index("let waking = wakeCheckIn") < poll.index("CheckInRoute.decide(")
     assert "wakeCheckIn = false" in poll
