@@ -1,16 +1,18 @@
 import Foundation
 
 /// The one mark an agent wears wherever it appears: `!` needs you, `▸`
-/// working, `◦` idle. Foundation only, and copied **byte-equal** into
+/// working, `◦` idle, `✗` failed. Foundation only, and copied **byte-equal** into
 /// `ios/BobPhone/AgentStateMark.swift` (`test_agent_state_mark.py`), so the
 /// Mac and the phone cannot disagree about its shape or its word.
 ///
 /// It is the fleet's own bucket drawn, never a second reading of the
 /// session: the three live buckets `categorize()` files a row under. A
 /// finished or abandoned row is a record, not a live state, and has no mark.
-/// The colour is `StateMarkView.colour`'s alone.
+/// The fourth mark, `failed`, is the waiting bucket wearing the daemon's
+/// `waiting_reason`, never judged on the client. The colour is
+/// `StateMarkView.colour`'s alone.
 enum AgentStateMark: String, Equatable, CaseIterable {
-    case waiting, working, idle
+    case waiting, working, idle, failed
 
     /// The bucket name the snapshot files a row under; nil for any bucket
     /// that is not one of the three live ones.
@@ -23,12 +25,23 @@ enum AgentStateMark: String, Equatable, CaseIterable {
         }
     }
 
+    /// The bucket plus the daemon's reason for a waiting row: a failed turn
+    /// wears its own mark, everything else is the bucket's.
+    init?(bucket: String, waitingReason: String) {
+        if bucket == "waiting" && waitingReason == "failure" {
+            self = .failed
+        } else {
+            self.init(bucket: bucket)
+        }
+    }
+
     /// The shape: drawn beside the word, never instead of it.
     var glyph: String {
         switch self {
         case .waiting: return "!"
         case .working: return "▸"
         case .idle: return "◦"
+        case .failed: return "✗"
         }
     }
 
@@ -38,6 +51,7 @@ enum AgentStateMark: String, Equatable, CaseIterable {
         case .waiting: return "needs you"
         case .working: return "working"
         case .idle: return "idle"
+        case .failed: return "failed"
         }
     }
 
