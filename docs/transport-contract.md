@@ -308,7 +308,7 @@ taken; a withheld card still opens in full through the `card` kind. `relay.seal_
 whose plain size reaches the cap, not only its deflated wire, so anything
 still too large becomes the sealed `err` the phone words. Pinned by
 `test_phone_picture_budget.py`.
-An agent row may carry `message_queue`, the daemon's composed list of that session's waiting and undelivered messages, with at most an 80-character excerpt of the person's own message for three kinds and no id, digest, mark or source token (`docs/steering-queue.md`, *What the agent detail shows*).
+An agent row may carry `message_queue`, the daemon's composed list of that session's waiting and undelivered messages, with at most an 80-character excerpt of the person's own message for three kinds and no row id, digest, phone mark or source token (`docs/steering-queue.md`, *What the agent detail shows*). Each item also carries `message_id` (a random mark, `""` where neither act is offered), `can_cancel` and `can_resend`; they ride the sealed doors as part of the row and open nothing there. Their two verbs, `waiting_message_cancel` and `waiting_message_resend`, are **desk only**: `POST /api/action` with `session_id` and `message_id` behind the desk token and Origin, on neither `LAN_ACTIONS`, `REMOTE_ACTIONS` nor `SESSION_ACTIONS` (*Taking a message back, and sending it again*, there).
 
 **A board card's `lead_label` rides both sealed doors** (the name of the Lead
 Agents tab following the card, `docs/chief-agent.md`), as an ordinary card
@@ -1009,9 +1009,10 @@ folder verbs and the master switch stay off both tuples.
 not a copy of the dials above). Of the three it alone licenses an act: with
 it on, Dark Army may replace a running session on a limit-struck account with
 a fresh one on another account the person already signed in and enabled.
-Away stays acceptable because the reach is bounded by things a lease cannot
-change: `board_dispatch` and the master accounts switch are desk-only and must
-both be on, the paired bot is refused (`BOT_NEVER_ACTIONS`), each session gets
+Away stays acceptable because the reach is bounded: `board_dispatch` and the
+master accounts switch must both be on and neither has a phone verb (a change
+asked of the Chief Agent from a phone is still pressed for the person,
+`docs/chief-agent.md`, *A setting the person asked for*), the paired bot is refused (`BOT_NEVER_ACTIONS`), each session gets
 one try, a lineage is not moved again for 30 minutes, nothing moves while a
 permission or question waits or once the person types, and it never starts a
 card, moves a column or pushes, so a stolen lease only shuffles work between

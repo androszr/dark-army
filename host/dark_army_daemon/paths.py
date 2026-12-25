@@ -299,6 +299,11 @@ PILOT_LESSONS_PATH = STATE_DIR / PILOT_LESSONS_NAME
 # ensure_state_dir() and **not** in _PRIVATE_FILES (that tuple chmods to 0600,
 # which would make a directory unusable); every file inside is written 0600.
 BACKUPS_DIR = STATE_DIR / "backups"
+# The off-machine copy (offsite.py, docs/backups.md, *The off-machine copy*):
+# the remote database's connection string, and what the server last
+# acknowledged. Both 0600 and in _PRIVATE_FILES.
+OFFSITE_ENV_PATH = STATE_DIR / "offsite.env"
+OFFSITE_STATE_PATH = STATE_DIR / "offsite-state.json"
 # The account hand-off's briefs (account_handoff.py, `docs/launch-accounts.md`):
 # one Markdown file per hand-off, written 0600. A directory, so narrowed to
 # 0700 in ensure_state_dir() and **not** in _PRIVATE_FILES.
@@ -407,6 +412,10 @@ ACCESS_LOG_NAME = "access-log.jsonl"
 # line per finished build run, holding project roots and card titles, so it is
 # in `_PRIVATE_FILES`. Same one-name rule as the diary above.
 SHIP_RUNS_NAME = "ship-runs.jsonl"
+# Every test the build helper called flaky (tools/flaky_tests.py writes it,
+# never the daemon): test names, card ids and failure text, so it is in
+# `_PRIVATE_FILES`.
+FLAKY_TESTS_NAME = "flaky-tests.jsonl"
 # The buzz ledger (buzz_ledger.py): one line per alert the daemon handed to
 # the phone leg — session ids, kinds, counts and clock readings, never a word
 # of a question, a summary or a banner. Same one-name rule as the diary.
@@ -434,6 +443,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name,
+                  OFFSITE_ENV_PATH.name, OFFSITE_STATE_PATH.name,
                   SPEND_LAST_PATH.name,
                   LOCAL_USAGE_PATH.name,
                   ROUTER_SETTINGS_PATH.name,
@@ -555,6 +565,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # And the buzz ledger: which session was buzzed about, when
                   # and why — session ids, kinds, counts and clocks, no words.
                   BUZZ_LEDGER_NAME,
+                  # The flaky-test record: test names, card ids and
+                  # failure text.
+                  FLAKY_TESTS_NAME,
                   # And the CPU ledger: session titles and program names.
                   CPU_WATCH_NAME,
                   # The dashboard's meters: session ids.
@@ -578,6 +591,9 @@ ACCESS_LOG_PATH = STATE_DIR / ACCESS_LOG_NAME
 #: The buzz ledger (`buzz_ledger.py`): one JSON line per alert handed to the
 #: phone leg, ≤ 2000 lines, ≤ 30 days.
 BUZZ_LEDGER_PATH = STATE_DIR / BUZZ_LEDGER_NAME
+#: The flaky-test record (`tools/flaky_tests.py`): one JSON line per FLAKY
+#: answer, ≤ 5000 lines trimmed to 4000.
+FLAKY_TESTS_PATH = STATE_DIR / FLAKY_TESTS_NAME
 #: The CPU ledger (`cpu_watch.py`): one JSON line per minute, ≤ 1440 lines.
 CPU_WATCH_PATH = STATE_DIR / CPU_WATCH_NAME
 #: Present = the CPU watch pauses (checked once a window).

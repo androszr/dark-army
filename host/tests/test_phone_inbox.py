@@ -335,6 +335,8 @@ struct BoardCard {
     var summary = ""
     var project = ""
     var needsYou = false
+    var needsYouMark = ""
+    var needsYouLine = ""
     var manualCheckDue = false
     var awaitsReview = false
     var planPath = ""
@@ -422,12 +424,13 @@ struct Fixture: Decodable {
         var startAskId = ""
         var decisionDue = false
         var decisionQuestion = ""
+        var needsYouMark = ""
 
         enum CodingKeys: String, CodingKey {
             case id, title, project, needsYou, manualCheckDue, closedBy
             case closeNote, column, planPath, sessionId, refineState
             case refineSessionId, manualSteps, summary, startAskId
-            case decisionDue, decisionQuestion
+            case decisionDue, decisionQuestion, needsYouMark
         }
 
         init(from decoder: Decoder) throws {
@@ -449,6 +452,7 @@ struct Fixture: Decodable {
             startAskId = (try? c.decode(String.self, forKey: .startAskId)) ?? ""
             decisionDue = (try? c.decode(Bool.self, forKey: .decisionDue)) ?? false
             decisionQuestion = (try? c.decode(String.self, forKey: .decisionQuestion)) ?? ""
+            needsYouMark = (try? c.decode(String.self, forKey: .needsYouMark)) ?? ""
         }
     }
 }
@@ -482,6 +486,7 @@ enum Runner {
             card.title = c.title
             card.project = c.project
             card.needsYou = c.needsYou
+            card.needsYouMark = c.needsYouMark
             card.manualCheckDue = c.manualCheckDue
             card.awaitsReview = !(c.closedBy ?? "").isEmpty
             card.planPath = c.planPath
@@ -569,6 +574,7 @@ def _phone_snapshot(payload: dict) -> dict:
             "start_ask_id": card.get("startAskId", ""),
             "decision_due": card.get("decisionDue", False),
             "decision_question": card.get("decisionQuestion", ""),
+            "needs_you_mark": card.get("needsYouMark", ""),
         }
         cards.append(row)
     out = {
@@ -785,6 +791,26 @@ def test_an_ended_card_can_be_dismissed_on_both_reducers(binaries):
     }
     assert _run(desktop_bin, plan) == []
     assert _run(phone_bin, _phone_snapshot(plan)) == []
+
+
+@pytest.mark.parametrize("mark", ["", "s1:1000", "no_work:0123456789abcdef"])
+def test_the_daemons_mark_hides_the_same_entry_on_both(binaries, mark):
+    """The daemon, the Mac and the phone hash one published mark; an empty one
+    (an older Mac) is the one mark every stop used to wear."""
+    from dark_army_daemon.inbox_ack import (LEGACY_ENDED_FP,
+                                            card_kind_and_fp)
+    desktop_bin, phone_bin = binaries
+    kind, fp = card_kind_and_fp({"needs_you": True, "needs_you_mark": mark})
+    assert (fp == LEGACY_ENDED_FP) == (mark == "")
+    card = {"id": "e1", "title": "Ended", "project": "P", "needsYou": True,
+            "needsYouMark": mark}
+    base = {"rows": [], "prompts": [], "cards": [card]}
+    hidden = dict(base, acks=[{"key": "c:e1", "kind": kind, "fp": fp}])
+    other = dict(base, acks=[{"key": "c:e1", "kind": kind,
+                              "fp": fp + "0"}])
+    for payload, expected in ((hidden, 0), (other, 1)):
+        assert len(_run(desktop_bin, payload)) == expected
+        assert len(_run(phone_bin, _phone_snapshot(payload))) == expected
 
 
 def test_inbox_ack_is_a_chosen_phone_verb_and_swipe_exists():

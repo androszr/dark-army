@@ -98,6 +98,37 @@ struct LookVerb: Identifiable {
     }
 }
 
+/// Where a bar, a button or a page was laid out, told to a test that asks
+/// (`CardPicturesTests`). Nil in the app, which then draws nothing extra.
+private struct LookProbeKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String, CGRect) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var lookProbe: (@MainActor (String, CGRect) -> Void)? {
+        get { self[LookProbeKey.self] }
+        set { self[LookProbeKey.self] = newValue }
+    }
+}
+
+private struct LookProbe: ViewModifier {
+    let part: String
+    @Environment(\.lookProbe) private var probe
+
+    func body(content: Content) -> some View {
+        if let probe {
+            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) }
+                action: { probe(part, $0) }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func lookProbe(_ part: String) -> some View { modifier(LookProbe(part: part)) }
+}
+
 /// A `LookVerb` as its button.
 struct LookVerbButton: View {
     let verb: LookVerb
@@ -123,20 +154,35 @@ struct LookVerbButton: View {
 struct LookSegments: View {
     let items: [(id: String, title: String)]
     @Binding var choice: String
+    /// A number under each name, by id; empty draws the names alone.
+    var counts: [String: String]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var scheme
 
-    init(items: [(id: String, title: String)], choice: Binding<String>) {
+    init(items: [(id: String, title: String)], choice: Binding<String>,
+         counts: [String: String] = [:]) {
         self.items = items
         self._choice = choice
+        self.counts = counts
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: (Look.Size.target + 8) / 2,
                                      style: .continuous)
-        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 4) {
-            ForEach(items, id: \.id) { item in
-                segment(item.id, item.title)
+        Group {
+            if counts.isEmpty {
+                AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 4) {
+                    segments
+                }
+            } else {
+                // Counted segments are as wide as their words, and stack
+                // where the names do not fit on one line. Never squeezed
+                // shorter than they are.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) { segments }
+                    VStack(spacing: 4) { segments }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(4)
@@ -144,26 +190,48 @@ struct LookSegments: View {
         .lookContrastEdge(shape)
     }
 
+    private var segments: some View {
+        ForEach(items, id: \.id) { item in
+            segment(item.id, item.title)
+        }
+    }
+
     private func segment(_ id: String, _ title: String) -> some View {
         let on = choice == id
         let shape = RoundedRectangle(cornerRadius: Look.Size.target / 2, style: .continuous)
-        return DecryptButton {
+        let count = counts[id]
+        let button = DecryptButton {
             choice = id
         } label: {
-            Text(title)
-                .lookFont(.detail, .semibold)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(on ? Look.text : Look.muted)
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, minHeight: Look.Size.target)
-                .background {
-                    // Light: a white chip. Dark: a lighter wash.
-                    if on { shape.fill(scheme == .light ? Look.card : Look.glassFill) }
+            VStack(spacing: 0) {
+                Text(title)
+                    .lookFont(.detail, .semibold)
+                    .fixedSize(horizontal: count != nil, vertical: true)
+                if let count {
+                    Text(count).lookFont(.fine, .semibold)
                 }
-                .contentShape(shape)
+            }
+            .multilineTextAlignment(.center)
+            .foregroundStyle(on ? Look.text : Look.muted)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: Look.Size.target)
+            .background {
+                // Light: a white chip. Dark: a lighter wash.
+                if on { shape.fill(scheme == .light ? Look.card : Look.glassFill) }
+            }
+            .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        return Group {
+            // Counted segments stand in a list row, where a plain button's
+            // tap would reach every one of them.
+            if counts.isEmpty {
+                button.buttonStyle(.plain)
+            } else {
+                button.buttonStyle(.borderless)
+            }
+        }
+        .accessibilityLabel(count.flatMap { Int($0) }
+            .map { "\(title), \(BoardStage.spokenCount($0))" } ?? title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

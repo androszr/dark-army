@@ -192,17 +192,6 @@ struct ProfileView: View {
 
             prepareSection
 
-            if client.snapshot.board.knowledgeSupported {
-                PhoneSectionHeader(title: "KNOWLEDGE")
-                    .profileRow()
-                NavigationLink {
-                    KnowledgeView(client: client)
-                } label: {
-                    row(label: "knowledge", value: "project notes")
-                }
-                .profileRow()
-            }
-
             if client.snapshot.board.accessLogSupported {
                 PhoneSectionHeader(title: "SECURITY")
                     .profileRow()

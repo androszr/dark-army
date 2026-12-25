@@ -86,24 +86,23 @@ def test_the_phone_decodes_board_live():
 
 def test_the_phone_offers_done_per_project_and_no_live_clear():
     src = (PHONE / "BoardView.swift").read_text()
-    assert "Clear done in every project" in src
-    assert "Clear done in one project" in src
     assert "board.clearDoneProjectWritable" in src
-    assert "clear-done:" in src
+    assert "board.doneScopes" in src
+    words = (PHONE / "BoardStage.swift").read_text()
+    assert "Clear \\(count) finished cards in \\(name)" in words
     assert "live_clear" not in (PHONE / "Actions.swift").read_text()
     models = (PHONE / "Models.swift").read_text()
     assert "clearDoneProjectWritable = c.value(.clearDoneProjectWritable, false)" \
         in models
 
 
-def test_the_board_tab_draws_live_and_leaves_it_off_done():
+def test_the_board_draws_live_on_ship_and_leaves_it_off_done():
     src = (PHONE / "BoardView.swift").read_text()
-    assert "PhoneLiveGroupView(client: client, activeProject: activeProject," in src
-    # Done's rows, its count and the partition read the shown list.
+    assert "ShipView(client: client, activeProject: activeProject)" in src
+    # Done's rows and its count read the shown list.
     assert "cards: { board.shownCards(in: $0) }," in src
-    assert "let cards = board.shownCards(in: id)" in src
-    assert 'id == "done" ? board.doneShownCount' in src
-    view = (PHONE / "PhoneDeployGroupView.swift").read_text()
-    assert "struct PhoneLiveGroupView: View" in view
-    assert "LiveRules.phoneCaption(days: live.days)" in view
+    assert 'if id == "done" { return board.doneShownCount }' in src
+    view = (PHONE / "ShipView.swift").read_text()
+    assert "Self.live(board, project: activeProject)" in view
+    assert "head(LiveRules.title)" in view
     assert "clearLive" not in view

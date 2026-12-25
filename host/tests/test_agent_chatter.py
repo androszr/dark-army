@@ -290,16 +290,18 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
             continue
         # The redesigned pages draw no typed line: the system's spinner only.
         if path.name in ("DashboardView.swift", "NeedsYouView.swift",
-                         "UsageView.swift"):
+                         "UsageView.swift", "BoardView.swift", "AutopilotView.swift",
+                         "KnowledgeView.swift", "OutcomeScreens.swift",
+                         "PlansView.swift", "ProjectGitView.swift",
+                         "ProjectScreen.swift", "ScoutReportReaderView.swift",
+                         "ScoutReportsView.swift", "ScoutingScreen.swift"):
             continue
         found += 1
         assert ".tint(Theme.phosphor)" in text, f"{path.name}: the pull indicator is not phosphor"
         assert ("wait: .refreshing" in text
                 or "refreshing ? .refreshing : .readingHistory" in text), (
             f"{path.name}: nothing says .refreshing while the pull is out")
-    # Seven closures across six files: BoardView carries two (`unavailable`
-    # and `page(for:)`).
-    assert found >= 6, f"only {found} refreshable screens found; the sweep is not looking"
+    assert found >= 14, f"only {found} refreshable screens found; the sweep is not looking"
 
 
 def test_the_refresh_flag_is_published_and_write_refresh_never_raises_it():
@@ -330,8 +332,8 @@ def test_the_captions_that_are_facts_survive():
     # The queue's own mark while the press is in play; the literal only
     # once the Mac accepted the Delete and the card is on its way out.
     card = _read(PHONE_DIR / "CardDetailView.swift")
-    assert 'if pressed == .delete { return mark }' in card
-    assert 'if settlingHere { return "SENDING…" }' in card
-    assert "Text(PhoneClient.cardLeavingLine)" in _read(PHONE_DIR / "BoardView.swift")
+    assert 'spoken: "Deleting this card"' in card
+    assert 'words: "Removing"' in _read(PHONE_DIR / "CardBarRule.swift")
+    assert "? PhoneClient.cardLeavingLine" in _read(PHONE_DIR / "BoardView.swift")
     assert ("ReconnectBar(sentence: sentence, link: link, phase: phase,\n"
             "                             onRetry: onRetry)") in _read(PHONE_DIR / "BrandBar.swift")

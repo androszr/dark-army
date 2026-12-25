@@ -1,16 +1,15 @@
 """Several Prep cards are refined from the phone at once.
 
-The phone's Board tab puts its Prep row into select mode: a tick on every
-card that could be refined now, and one armed-then-confirmed press that
-sends `board_refine_batch` through the phone's press queue. The tick rule
+The phone's Board pushes a page of its own with a tick on every Prep card
+that could be planned now, and one press, held with Undo, that sends
+`board_refine_batch` through the phone's press queue. The tick rule
 (`PhoneRowSelection`, `ios/BobPhone/RowSelection.swift`) is the card
 screen's own Refine rule and is run here under `swiftc` beside
 `Receipts.swift`, whose `.cardsRefining` judge says when the press landed;
 the XCTest twin is `ios/BobPhoneTests/RowSelectionTests.swift`. The wiring
 is pinned by source greps, and the daemon half — the verb on both phone
 tuples behind `refine_batch_supported` — by the tuples themselves.
-Contract: `docs/phone-contract.md`, *Several Prep cards are refined from
-the phone at once*; `docs/transport-contract.md`, *The LAN door is sealed*.
+Contract: `docs/phone-contract.md`, *Several cards are chosen on a page of their own*; `docs/transport-contract.md`, *The LAN door is sealed*.
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 RULE = PHONE / "RowSelection.swift"
 BOARD = PHONE / "BoardView.swift"
+SELECT = PHONE / "BoardSelectView.swift"
 CARD = PHONE / "CardDetailView.swift"
 ARM = PHONE / "Arm.swift"
 MODELS = PHONE / "Models.swift"
@@ -213,8 +213,8 @@ def test_admits_refuses_a_second_root_and_accepts_the_same_one(rule_bin):
 
 def test_the_verb_and_the_armed_verb_carry_the_count(rule_bin):
     out = _run(rule_bin, {"selected": ["a", "b", "c"]})
-    assert out["VERB"] == "Refine 3 together"
-    assert out["ARMED"] == "Refine 3 cards?"
+    assert out["VERB"] == "Plan 3 together"
+    assert out["ARMED"] == "Plan 3 cards?"
     assert out["MINIMUM"] == "2"
     assert out["SCOPE"] == "batch:refine"
 
@@ -294,97 +294,64 @@ def test_the_verb_is_on_both_phone_tuples():
 
 
 def test_the_board_sends_the_batch_through_the_queue_under_one_scope():
-    board = _read(BOARD)
-    assert board.count("client.enqueue(action: PhoneActions.boardRefineBatch") == 1
-    assert "client.post(action: PhoneActions.boardRefineBatch" not in board
-    send = board.split("private func sendBatch(", 1)[1].split("\n    }\n", 1)[0]
+    page = _read(SELECT)
+    assert page.count("client.enqueueHeld(action: PhoneActions.boardRefineBatch") == 1
+    assert "client.post(action: PhoneActions.boardRefineBatch" not in page
+    send = page.split("static func plan(", 1)[1].split("\n    }\n", 1)[0]
     assert "scope: PhoneRowSelection.scope" in send
-    assert '"card_ids": ids.joined(separator: ",")' in send
-    # The mark and the note are keyed on the same scope, the note drawn and
-    # read (`readQueueNote`), and the ticks kept on a refusal.
-    assert "client.queueMark(for: PhoneRowSelection.scope)" in board
-    assert "client.queueNote(for: PhoneRowSelection.scope)" in board
-    assert "client.readQueueNote(for: PhoneRowSelection.scope)" in board
-
-
-def test_the_batch_is_armed_then_confirmed_on_the_joined_ids():
+    assert '"card_ids": joined' in send
+    assert 'let joined = ids.joined(separator: ",")' in send
+    # The note is keyed on the same scope, drawn and read on the Board.
+    assert "client.notePipeline(PhoneRowSelection.scope" in send
     board = _read(BOARD)
-    press = board.split("private func pressBatch()", 1)[1].split("\n    }\n", 1)[0]
-    assert "PhoneRowSelection.orderedIds(selected: selection" in board
-    assert "arm.confirm(.refineBatch, id: key)" in press
-    assert "arm.arm(.refineBatch, id: key)" in press
-    assert 'let key = ids.joined(separator: ",")' in press
-    arm = _read(ARM)
-    assert "case refineBatch" in arm
-    assert "@Published private(set) var refineBatch: String?" in arm
-    assert "case .refineBatch: refineBatch = id" in arm
-    assert "case .refineBatch: armed = refineBatch" in arm
-    assert arm.count("refineBatch = nil") == 2
+    assert "case .prep: return [PhoneRowSelection.scope]" in board
+    assert "client.readQueueNote(for: key)" in board
+
+
+def test_the_batch_is_held_with_undo_on_the_joined_ids():
+    page = _read(SELECT)
+    send = page.split("static func plan(", 1)[1].split("\n    }\n", 1)[0]
+    assert '"board:plan:\\(ids.sorted().joined(separator: ","))"' in page
+    assert send.index("await hold(id") < send.index("client.enqueueHeld(")
+    assert "PhoneRowSelection.acting(column, selected: selection" in page
+    assert "refineBatch" not in _read(ARM)
 
 
 def test_select_is_drawn_only_where_the_mac_says_so():
     board = _read(BOARD)
-    control = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
-        "private var batchButton", 1)[0]
-    # UI audit B6: Select… is the heading's `⋯`, gated by `offersSelect`;
-    # the row's control keeps Cancel alone.
-    offers = board.split("private func offersSelect(_ id: String", 1)[1].split("\n    }\n", 1)[0]
-    assert "board.refineBatchSupported" in offers
-    assert 'PhoneRowSelection.offersSelect("prep", cards: all.visible(in: "prep")' in offers
-    menu = board.split("private func rowMenu(for id: String", 1)[1].split("\n    }\n", 1)[0]
-    assert 'DecryptButton("Select…") { enterSelect(id) }' in menu
-    assert 'DecryptButton("SELECT")' not in board
-    assert 'DecryptButton("Cancel")' in control
-    # The assistant row moved to the bar above the tab bar.
-    assert "batchAssistantRow" not in control
-    # Pruned against the whole row — a search or a project filter hides a
-    # ticked card, never unticks it — and never while a press is out.
-    prune = board.split("private func pruneSelection()", 1)[1].split("\n    }\n", 1)[0]
-    assert "batchMark == nil" in prune
-    assert 'in: board.cards(in: "prep")' in prune
-    assert "visibleCards" not in prune
+    menu = board.split("private func menuFacts(", 1)[1].split("\n    }\n", 1)[0]
+    assert "board.refineBatchSupported" in menu
+    assert "PhoneRowSelection.offersSelect(" in menu
+    # Pruned against the whole stage, so a project choice never unticks.
+    prune = _read(SELECT).split("private func prune()", 1)[1].split("\n    }\n", 1)[0]
+    assert "in: board.cards(in: column)" in prune
+    assert "shownCards" not in prune
 
 
-def test_cancel_stays_enabled_while_the_press_is_out_and_select_hides():
-    """A press queued offline must not lock the Prep row in select mode:
-    CANCEL leaves select mode (the queued press stays on the QUEUE list),
-    and SELECT is absent while the press is out."""
-    board = _read(BOARD)
-    control = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
-        "private var batchButton", 1)[0]
-    offers = board.split("private func offersSelect(_ id: String", 1)[1].split("\n    }\n", 1)[0]
-    assert "batchMark == nil" in offers
-    cancel = control.split('DecryptButton("Cancel")', 1)[1].split(
-        ".accessibilityLabel(", 1)[0]
-    assert ".disabled(" not in cancel
-    assert '{ leaveSelectMode() }' in control
-    leave = board.split("private func leaveSelectMode()", 1)[1].split("\n    }\n", 1)[0]
-    for step in ("selectingRow = nil", "selection = []", 'batchRefusal = ""'):
-        assert step in leave, step
-    # Leaving never touches the queue.
-    assert "receipts" not in leave and "discard" not in leave.lower()
+def test_leaving_the_page_never_touches_the_queue():
+    """The page has the back button and nothing to lock: a press queued
+    offline stays on the queue list."""
+    page = _read(SELECT)
+    assert "lead: .back { dismiss() }" in page
+    own = page[page.index("struct BoardSelectView"):]
+    assert "receipts" not in own and "discard" not in own.lower()
 
 
 def test_a_barred_box_differs_in_shape_not_colour_alone():
-    board = _read(BOARD)
-    glyph = board.split("static func tickGlyph(", 1)[1].split("\n    }\n", 1)[0]
-    assert 'case .ticked: return "[x]"' in glyph
-    assert 'case .open: return "[ ]"' in glyph
-    assert 'case .barred: return "[-]"' in glyph
-    assert "Text(Self.tickGlyph(tick))" in board
+    tile = _read(PHONE / "BoardTiles.swift")
+    assert ('tick == .ticked ? "checkmark.circle.fill"\n'
+            '                              : (tick == .open ? "circle" '
+            ': "minus.circle")') in tile
 
 
-def test_a_tick_is_drawn_and_spoken_only_in_select_mode():
-    board = _read(BOARD)
-    assert "var tick: PhoneRowSelection.Tick? = nil" in board
-    link = board.split("private func cardLink(_ card: BoardCard,", 1)[1].split(
-        "// MARK: - Select mode", 1)[0]
-    assert 'if selectingRow == "prep" && card.column == "prep"' in link
-    # Outside select mode the tile opens the card, as before.
-    assert "sheets.show(.card(card))" in link
-    for word in ('"ticked"', '"not ticked"', '"cannot be ticked"'):
-        assert word in board, word
-    assert ".lineLimit(" not in _code(board)
+def test_a_tick_is_drawn_and_spoken_only_on_the_select_page():
+    assert "var tick: PhoneRowSelection.Tick? = nil" in _read(
+        PHONE / "BoardTiles.swift")
+    assert "tick: " not in _read(BOARD)
+    page = _read(SELECT)
+    for word in ('"chosen"', '"not chosen"', '"cannot be chosen"'):
+        assert word in page, word
+    assert ".lineLimit(" not in _code(page)
 
 
 def test_the_rule_file_is_foundation_only():
@@ -424,22 +391,6 @@ def test_xctest_names_the_same_cases():
 
 
 def test_the_contract_names_the_section():
-    assert "## Several Prep cards are refined from the phone at once" in _read(CONTRACT)
+    assert "## Several cards are chosen on a page of their own" in _read(CONTRACT)
 
 
-def test_ticks_outlive_leaving_the_tab_a_filter_and_a_fold():
-    """Leaving the Board tab, a search, a project change or a fold keeps
-    select mode and its ticks; the selecting row draws its ticks first."""
-    board = _read(BOARD)
-    gone = board.split(".onDisappear {", 1)[1].split("}", 1)[0]
-    assert "leaveSelectMode()" not in gone
-    assert "arm.disarm()" in gone
-    assert ".onChange(of: query) { _, _ in disarmBatch() }" in board
-    assert ".onChange(of: choice.name) { _, _ in disarmBatch() }" in board
-    # The ticks survive a fold: the bar is a bottom inset, always on screen,
-    # so the folded heading no longer carries a copy of the controls.
-    assert ".safeAreaInset(edge: .bottom, spacing: 0) { selectionBar }" in board
-    assert 'if item.id == "prep" { prepBatchControl }' not in board
-    assert "cardsStack(tickedFirst(visible, in: id), all)" in board
-    first = board.split("private func tickedFirst(", 1)[1].split("\n    }\n", 1)[0]
-    assert "guard selectingRow == id" in first

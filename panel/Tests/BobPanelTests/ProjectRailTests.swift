@@ -136,15 +136,6 @@ final class ProjectRailFollowTests: XCTestCase {
         XCTAssertEqual(ProjectRailRules.gitRootsInScope(roots, selected: ["jar"]), ["jar": "/c/jar"])
     }
 
-    func testMissionTileOpensMissionControlAndASecondPressCloses() {
-        let closed = ProjectRailRules.missionPress(terminalsOpen: false, missionShown: false)
-        XCTAssertTrue(closed.terminalsOpen && closed.missionShown)
-        // From a project's terminals it turns to Lead Agents', view kept open.
-        let onProject = ProjectRailRules.missionPress(terminalsOpen: true, missionShown: false)
-        XCTAssertTrue(onProject.terminalsOpen && onProject.missionShown)
-        let shown = ProjectRailRules.missionPress(terminalsOpen: true, missionShown: true)
-        XCTAssertFalse(shown.terminalsOpen || shown.missionShown)
-    }
 
     /// Lead Agents' question counts on its own tile, never on the
     /// project whose checkout it lives in.

@@ -1193,3 +1193,12 @@ def test_a_prompt_withheld_while_quiet_is_not_bannered_when_sound_returns():
     assert policy.evaluate(state, {}, now=101, prompts={"s1": prompt()}) == []
     assert len(policy.evaluate(state, {}, now=102,
                                prompts={"s1": prompt(rid="req-2")})) == 1
+
+
+def test_a_routed_question_that_climbed_interrupts_as_a_question():
+    """`lead_route.py`: the Stop card raised at the person's step is not a
+    finished run."""
+    cards = {"s1": {"hook": "Stop", "climbed": True,
+                    "message": "Waiting for input"}}
+    out = AlertPolicy().evaluate(snap(waiting=[agent()]), cards, now=100)
+    assert [a.kind for a in out] == ["question"]

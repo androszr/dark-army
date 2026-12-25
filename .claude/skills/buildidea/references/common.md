@@ -42,6 +42,10 @@ never send a status ping to a working helper. Banners are presentation, not evid
 In Codex a one-line announcement replaces the ASCII banner; where a banner
 is used, read it once and reuse it while unchanged.
 
+Head every question of a pop-up `Routine` only when all are cheap to change
+later, spend no money, delete and publish nothing and touch no security; when in
+doubt, leave it off.
+
 An async question is pending until answered; continue independent work meanwhile.
 Never turn a workflow default into a new approval request when the person
 already authorized the action. A missing capability is reported once.
@@ -87,11 +91,10 @@ Pass the same rule to every helper you spawn, in the packet.
 ## Phase 0: preconditions
 
 An adapter may show steps 1, 3, 4 and 5 and the banner already answered at
-load; a filled value counts as run, and an unfilled one is run as written.
-A step 4 that shows the test environment present counts; a missing one is
-confirmed after step 2, because in a card's own folder the snapshot links it.
-Step 2 may run in the same turn as the first reads, because it writes only to
-scratch and, in a card's own folder, the one git-ignored link.
+load; a filled value counts as run, an unfilled one is run as written. A step 4
+showing the test environment counts; confirm a missing one after step 2, where a
+card folder's snapshot links it. Step 2 may share a turn with the first reads:
+it writes only scratch and that one git-ignored link.
 
 0. Announce the mode. Codex uses one line; other assistants may show `intro.txt`.
 1. `git rev-parse --abbrev-ref HEAD`. If `main`: **this user works directly on
@@ -117,12 +120,11 @@ scratch and, in a card's own folder, the one git-ignored link.
    hunk (no full index line) and one dirty packaged binary would mark
    the whole baseline unbuildable.
 
-   In a card's own folder under `.worktrees/` with no `host/.venv`, the
-   snapshot also links the main checkout's test environment there and says so
-   in one line. Git ignores the link; nothing existing is ever replaced; it
-   refuses in one line when the main environment holds an editable install
-   pointing at the main checkout, or when the folder's ignore rules would not
-   hide the link. Step 4 is therefore asked after it.
+   In a `.worktrees/` card folder with no `host/.venv`, the snapshot also links
+   the main checkout's test environment and says so in one line. Git ignores the
+   link and nothing existing is replaced; it refuses in one line when that
+   environment holds an editable install of the main checkout, or the folder's
+   ignore rules would not hide the link. Step 4 is therefore asked after it.
 
    A **path** list cannot express "this file, but only those hunks", so a plan
    that touches an already-dirty file — the normal case — would put the
@@ -239,7 +241,7 @@ Each row points at the reference section that states the rule in full; that sect
 | Preflight BLOCK (plan.md, Phase 4) | Iterate the plan. If the same check BLOCKs after two rounds, show the raw matched lines and offer the explicit override. |
 | Attach refuses, or replies with something unknown (plan.md, Phase 5) | Report it and leave the existing card alone. Never create a duplicate. |
 | `close-out.sh` prints a `close-out:` line (plan.md, Phase 5b) | End the turn on that line, verbatim. Never `/clear`, and never repeat a refused close. |
-| A gate is red on an id outside the delta (implement.md, Gates) | Run `gate.sh classify` once: the answer is `PRE-EXISTING`, `IN-FLIGHT` or `YOURS`. |
+| A gate is red on an id outside the delta (implement.md, Gates) | Run `gate.sh classify` once: the answer is `PRE-EXISTING`, `IN-FLIGHT`, `FLAKY` or `YOURS`. |
 | The suite lock times out (exit 75) | Not an attempt; nor is exit 76 (a stuck run the line ended). Run it through `gate.sh run` once more; `STUCK TWICE` is `partial`. |
 | The verifier says `FAIL` (implement.md, Phase 6f) | Re-dispatch the implementer with the FAIL list as gaps. After two verify cycles, surface it to the person. |
 | The full run is red after the reviews (Phase 6.10) | `gate.sh classify`; a `YOURS` id is a verify `FAIL`. |

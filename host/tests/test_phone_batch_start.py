@@ -34,6 +34,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 RULE = PHONE / "RowSelection.swift"
 BOARD = PHONE / "BoardView.swift"
+SELECT = PHONE / "BoardSelectView.swift"
 CARD = PHONE / "CardDetailView.swift"
 ARM = PHONE / "Arm.swift"
 MODELS = PHONE / "Models.swift"
@@ -210,8 +211,8 @@ def test_the_start_verb_and_armed_verb_carry_the_count(rule_bin):
     assert out["MINIMUM"] == "2"
     assert out["START_SCOPE"] == "batch:start"
     prep = _run(rule_bin, {"selected": ["a", "b", "c"], "column": "prep"})
-    assert prep["VERB"] == "Refine 3 together"
-    assert prep["ARMED"] == "Refine 3 cards?"
+    assert prep["VERB"] == "Plan 3 together"
+    assert prep["ARMED"] == "Plan 3 cards?"
 
 
 def test_offers_select_on_backlog_needs_two_startable_cards(rule_bin):
@@ -330,76 +331,45 @@ def test_a_sealed_press_reaches_start_cards_with_the_ids():
 
 
 def test_the_press_is_synchronous_and_never_banked():
-    board = _read(BOARD)
-    send = _slice(board, "private func sendStartBatch(")
+    page = _read(SELECT)
+    send = page.split("static func start(", 1)[1].split("\n    }\n", 1)[0]
     assert "client.post(action: PhoneActions.boardStartBatch" in send
     assert "scope: PhoneRowSelection.startScope" in send
-    assert '"card_ids": ids.joined(separator: ",")' in send
+    assert '"card_ids": joined' in send
     for banned in ("enqueue(", "OutboxStore", "refreshNow("):
         assert banned not in send, banned
-    assert "enqueue(action: PhoneActions.boardStartBatch" not in board
+    assert "enqueue(action: PhoneActions.boardStartBatch" not in page
     for path in (OUTBOX, RECEIPTS):
         text = _read(path)
         assert "boardStartBatch" not in text and VERB not in text, path.name
 
 
-def test_the_batch_is_armed_then_confirmed_on_the_joined_ids():
+def test_the_batch_is_held_with_undo_on_the_joined_ids():
+    page = _read(SELECT)
+    send = page.split("static func start(", 1)[1].split("\n    }\n", 1)[0]
+    assert '"board:start:\\(ids.sorted().joined(separator: ","))"' in page
+    assert send.index("await hold(id") < send.index("client.post(")
+    assert "startBatch" not in _read(ARM).replace("boardStartBatch", "")
+
+
+def test_select_is_drawn_only_where_the_mac_says_so():
     board = _read(BOARD)
-    press = _slice(board, "private func pressStartBatch()")
-    assert "arm.confirm(.startBatch, id: key)" in press
-    assert "arm.arm(.startBatch, id: key)" in press
-    assert 'let key = ids.joined(separator: ",")' in press
-    arm = _read(ARM)
-    assert "case startBatch" in arm
-    assert "@Published private(set) var startBatch: String?" in arm
-    assert "case .startBatch: startBatch = id" in arm
-    assert "case .startBatch: armed = startBatch" in arm
-    assert arm.count("startBatch = nil") == 2
+    menu = board.split("private func menuFacts(", 1)[1].split("\n    }\n", 1)[0]
+    for term in ("board.startBatchSupported", "PhoneRowSelection.offersSelect("):
+        assert term in menu, term
+    # One stage's page at a time, so two selections never meet.
+    assert "BoardSelectView(client: client, stage: stage" in board
 
 
-def test_select_is_drawn_only_where_the_mac_says_so_and_one_row_at_a_time():
-    board = _read(BOARD)
-    control = board.split("private func backlogBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
-        "private var startBatchButton", 1)[0]
-    # UI audit B6: Select… is the heading's `⋯`, gated by `offersSelect`.
-    offers = board.split("private func offersSelect(_ id: String", 1)[1].split("\n    }\n", 1)[0]
-    for term in ("board.startBatchSupported", "guard selectingRow == nil",
-                 'PhoneRowSelection.offersSelect("backlog", cards: all.visible(in: "backlog")'):
-        assert term in offers, term
-    for term in ('DecryptButton("Cancel")', "{ leaveSelectMode() }"):
-        assert term in control, term
-    # The assistant row is drawn in the bar, not under the heading.
-    assert "batchAssistantRow" not in control
-    bar = board.split("private var selectionBar: some View", 1)[1].split(
-        "private var batchAssistantRow", 1)[0]
-    assert "batchAssistantRow" in bar
-    prep = board.split("private func prepBatchControl(_ all: BoardVisibleCards<BoardCard>) -> some View", 1)[1].split(
-        "private var batchButton", 1)[0]
-    assert 'if selectingRow != "prep" {' in prep
-    link = board.split("private func cardLink(_ card: BoardCard,", 1)[1].split(
-        "// MARK: - Select mode", 1)[0]
-    assert 'else if selectingRow == "backlog" && card.column == "backlog"' in link
-    # A Refine receipt leaving the queue never ends a Backlog selection.
-    mark = board.split(".onChange(of: client.queueMark(for: PhoneRowSelection.scope))",
-                       1)[1].split("leaveSelectMode()", 1)[0]
-    assert 'guard selectingRow == "prep"' in mark
-
-
-def test_the_tile_and_the_card_screen_draw_the_batch_line():
-    board = _read(BOARD)
-    assert board.count("card.batchLine") >= 2
-    spoken = _slice(board, "private var spoken: String {")
-    assert "card.batchLine" in spoken
+def test_the_card_screen_draws_the_batch_line():
     card = _read(CARD)
     # The gate moved to `PhoneCardSwipe.canStart` (3 Oct 2026), which the
     # card screen and the Board's swipe both read.
-    can_start = _slice(card, "private var canStart: Bool {")
+    can_start = _slice(card, "var canStart: Bool {")
     assert "PhoneCardSwipe.canStart(" in can_start
     moved = _slice(_read(PHONE / "CardSwipe.swift"), "static func canStart(")
     assert "!card.holdsBatchMark" in moved
-    status = card.split("private var statusSection: some View {", 1)[1].split(
-        "liveState", 1)[0]
-    assert "card.batchLine" in status
+    assert "card.batchLine" in _read(PHONE / "CardDetailsPage.swift")
 
 
 def test_both_clients_spell_the_batch_line_the_same_way():
@@ -433,7 +403,7 @@ def test_xctest_names_the_same_cases():
 
 def test_the_contract_names_the_section():
     contract = _read(CONTRACT)
-    assert "## Several planned cards are started from the phone at once" in contract
+    assert "## Several cards are chosen on a page of their own" in contract
     assert "Six presses keep the synchronous" in contract
     assert "start_batch_supported" in _read(TRANSPORT)
     assert "start_batch_supported" in _read(CONTEXT_BOARD)

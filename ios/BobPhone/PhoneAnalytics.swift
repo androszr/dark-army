@@ -313,6 +313,9 @@ final class PhoneAnalytics {
 
     // MARK: How the app was opened
 
+    /// Whether the Board's stage was changed since the app opened.
+    private var stageChanged = false
+
     /// A link carried a label (`FleetLinks.entry(of:)`), or a notification
     /// was tapped. Read by the next `appOpened()` and by the arrival of the
     /// screen it asked for.
@@ -324,6 +327,7 @@ final class PhoneAnalytics {
     /// The app is in front and unlocked. One note per opening from the
     /// background (or a cold start), never per glance.
     func appOpened() {
+        stageChanged = false
         guard wantsOpenNote else { return }
         wantsOpenNote = false
         track("phone_app_opened", [
@@ -521,7 +525,8 @@ final class PhoneAnalytics {
         track("phone_retry_pressed", props)
     }
 
-    /// Undo stopped a held press: `allow`, `deny`, `answer` or `dismiss`.
+    /// Undo stopped a held press: `allow`, `deny`, `answer`, `dismiss`, or a
+    /// card's verb.
     func undoPressed(_ action: String) {
         guard foreground else { return }
         track("phone_undo_pressed", ["action": .word(action)])
@@ -542,13 +547,20 @@ final class PhoneAnalytics {
         ])
     }
 
-    /// A facet value was toggled in the Board tab's Filter, or the filters
-    /// were cleared. The words are `BoardFacets`' closed lists, never a
-    /// title, a project or anything typed.
-    func boardFilterChanged(facet: String, value: String, on: Bool, active: Int) {
-        track("phone_board_filter_changed", [
-            "facet": .word(facet), "value": .word(value), "on": .flag(on),
-            "active": .number(max(0, min(20, active))),
+    /// Another stage of the Board pressed. `first` is the first change
+    /// since the app opened, so a visit that needed no change is countable.
+    func boardStageChosen(_ stage: BoardStage, previous: BoardStage) {
+        track("phone_board_stage_chosen", [
+            "stage": .word(stage.rawValue), "previous": .word(previous.rawValue),
+            "first": .flag(!stageChanged),
+        ])
+        stageChanged = true
+    }
+
+    /// A verb behind a swipe was pressed. Never a card's name or title.
+    func boardCardSwiped(stage: BoardStage, side: String, verb: String) {
+        track("phone_board_card_swiped", [
+            "stage": .word(stage.rawValue), "side": .word(side), "verb": .word(verb),
         ])
     }
 
@@ -626,6 +638,19 @@ final class PhoneAnalytics {
             "kind": .word(word), "door": .word(door), "reason": .word(reason),
             "refusal": .word(split),
         ])
+    }
+
+    /// A card verb pressed: which one, from where, and what the card was
+    /// doing. Closed words only, never a title.
+    func cardVerbPressed(_ verb: CardVerb, from: String, state: CardStateKind) {
+        guard foreground else { return }
+        track("phone_card_verb_pressed", [
+            "verb": .word(verb.rawValue), "from": .word(from),
+            "state": .word(state.rawValue)])
+    }
+
+    func undoPressed(_ verb: CardVerb?) {
+        undoPressed(verb?.rawValue ?? "other")
     }
 
     /// A guarded Save met a concurrent change and the phone tried to merge it:

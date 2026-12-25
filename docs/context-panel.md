@@ -20,17 +20,18 @@ with a per-agent face from `assets/cast`. Launched and driven over stdin by the
 menu bar (`panel_process.py`), not respawned per click.
 
 **The right side is the Chief column** (`ChiefColumn.swift`; no Inbox / Agents /
-Map / Chief tab strip) on every top view: his face and mood, the counts,
-his question queue (one scroll), then his chat; no Needs you list (the bar's waiting
-tally opens the top entry, `docs/panel-window-contract.md`). His question shows once, in the
-dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 400pt by default, dragged 360–640. No
-agents table: agents open from the Map, the waiting tally or a banner tap;
+Map / Chief tab strip), open on the Dashboard and per place elsewhere
+(`ChiefColumnState`): his face and mood,
+his question queue (one scroll), then his chat; no Needs you list (the toolbar's
+coral label lists it, `docs/panel-window-contract.md`). His question shows once, in the
+dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). No
+agents table: agents open from the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
-⌃Tab walks the board and the tucked pages (`Tab` stays, always `.agents`).
+⌃Tab walks the seven views (`Tab` stays, always `.agents`).
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
-`DashboardModels.swift`; the column stays usable): the bar's first
-segment draws `LivePulse`, the five-cell strip, the **Map** (`FleetMapPane`,
+`DashboardModels.swift`; the column stays usable): the sidebar's first
+row draws `LivePulse`, the five-cell strip, the **Map** (`FleetMapPane`,
 **expand**; `fleet_map_portrait_pressed` `where` = `dashboard` /
 `map_full`) beside Needs you / Under way / Recently landed / limits, then machine
 (`GET /api/vitals-history` every 15 s while shown) and using this Mac, and below
@@ -40,8 +41,7 @@ the strip, the Map and the lists keep (`DashboardRules.inScope`); the
 prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
-navigation and leaves a ‹ at the bar's leading edge
-(`BrandBarRules.showsBackToDashboard`). The wide pane stays mounted beneath
+navigation (`WindowNav`), so the toolbar's Back returns to it. The wide pane stays mounted beneath
 (opacity 0, no hits, no VoiceOver); long form `docs/panel-window-contract.md`.
 Two Claude accounts draw one limits run each (`UsageAccountRules`;
 `docs/transport-contract.md`, *Usage bars name their account, never its
@@ -49,11 +49,12 @@ email*). Page
 links: `PageCopies.swift`, `docs/launch-accounts.md`.
 
 **The workspace is a wide pane beside a rail, in one window** (`PanelView.body`):
-a `BrandBar` in the window's hidden title row (`BrandBarRules`), then an `HStack` of the
-project rail (`ProjectRail.swift`), a hairline, the wide pane taking every
-point that is left, a hairline, and the fleet rail on the right (360–640pt,
-⌥⌘0 hides it). The wide pane is `BoardView` **or the selected agent's
-detail** (`AgentDetailPane`), decided by `RailLayout.leftPane(tab:selected:)`
+`WindowScaffold` puts the glass sidebar (`WindowSidebar`: places, projects,
+agents) on the left, the toolbar row (`WindowToolbar`) and the banners over the
+wide pane, which takes every point that is left, and the Chief column on the
+right (300–560pt, ⌥⌘0). The wide pane is `BoardView` **or the selected agent's
+detail** (`AgentDetailPane`), decided by `RailLayout.pane(for:)` (beside the
+board where both fit: `docs/panel-window-contract.md`, *The window's frame*)
 — the detail whenever a row is selected (the rail's tab is always `.agents`);
 nothing selected shows the board. Three routes bring the board back, and all three
 unselect the row (`deselect()`): a second click on the selected row
@@ -91,7 +92,7 @@ shutdown is the panel's problem (`Lifecycle.swift`).
 **Inside the rail, projects are tabs and the fleet is an htop table.**
 `ProjectTabStrip` is the first grouping (`resolvedTab`, counts and the `!` state mark
 per tab from `tabFlags`, `Other` last); under it `ProcessTableHeader` + one
-`ProcessRow` per session. Columns: face / NAME / STATE / AGE / CMD / `⌗` `↗` /
+`ProcessRow` per session. Columns: face / NAME / STATE (or `with`) / AGE / CMD / `⌗` `↗` /
 CTX. AGE is compact (`12s` / `5m` / `1h`) from `started_at`, never
 `duration_seconds`; an undated row shows a dash. The two chips are the
 detail header's, reachable from the list: `⌗` reveals the session's card on
@@ -166,7 +167,7 @@ or ends; an undated row sorts last, and the session id breaks ties.
 **"Needs you" is a property carried on the row, not a place above it.**
 `attentionRows` — the `waiting` bucket plus any row carrying a notification
 card or an open permission prompt — is ranked prompts → cards → plain waiting
-→ held-by-dwell, and drives the BrandBar count, the tab's `!` mark and, on a row that is not `waiting` but holds an open ask,
+→ held-by-dwell, and drives the one coral count (`NeedsYou`), the tab's `!` mark and, on a row that is not `waiting` but holds an open ask,
 the red edge on `ProcessRow` (STATE keeps telling the truth — `run` stays `run`
 on a prompt-blocked row), and `selectTopAttentionIfNeeded` on open. It does
 not *move* the row: a waiter is listed where it lives, once (`visibleRows`
@@ -250,7 +251,9 @@ rule: **a judgment goes into the daemon exactly when it needs evidence the
 panel does not have on the wire.** `needs_you` asks a second thing — that
 the last state Dark Army saw *ended a turn* (`_mid_turn_quiet_ids()`,
 `docs/session-state-contract.md`): silence inside one long tool call is a
-working agent, not a lost session.
+working agent, not a lost session. A card that waits to start (queued, or its
+folder being prepared) is never in it, and the daemon publishes `needs_you_mark`
+(the Dismiss material) and `needs_you_line` (the entry's words) beside it.
 
 **A turn that ends on a work report is waiting on nobody, and the daemon
 says so at the Stop** (`docs/session-state-contract.md`):
@@ -278,8 +281,8 @@ is one press: a session entry calls `show(_ row:)`, a card entry
 `showCard(card:)`; the phone opens the agent or card sheet. Every board
 verb, the answer box and the Mac's permission verdict live on the destination;
 only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
-one meaning: Dismiss.** A row's Dismiss (a swipe on
-the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
+one meaning: Dismiss.** A row's Dismiss (a 24pt × on the Mac, 5 s Undo; a swipe on
+the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list; on the Mac in the toolbar's list and the Dashboard's, `NeedsYouDismiss`, whose held rows join `NeedsYou.build`'s `acks`)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
 session subject also drops its card and demotes `confused`/`error` to
 `idle`** (`_settle_acknowledged_session`), so the strip, widget and row go
@@ -449,7 +452,7 @@ or drop; the person's own cards follow under `Your cards`, or under their
 epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb and a quiet "In progress"), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **The board draws one line per card** (`BoardRowDensity`; the
-phone's is `PhoneCardLine`, with no choice), in the tile rows: importance, title, the summary's start, marks
+phone's is `BoardTile`, with no choice), in the tile rows: importance, title, the summary's start, marks
 (DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
 (`change_risk`, a label only), NEEDS YOU, ENDED,
 REFUSED, ATTENTION, STARTING, REFINING,
@@ -465,30 +468,21 @@ whole board**, Settings ▸ Board ▸ Compact cards: `board_compact` (on, never
 renamed, panel-only, off `PHONE_PREFERENCES`), carried to
 `BoardState.compactCards` by `PanelView`.
 
-**The phone's Prep row has a select mode too**: SELECT, a
-tick on every card whose own screen offers Refine (`PhoneRowSelection`),
-one armed-then-confirmed press sending
-`board_refine_batch` through the press queue, drawn only where the board
-says `refine_batch_supported`. In full, batch planning session too: `docs/phone-contract.md`.
-
-**The phone's Backlog row selects too**: the same ticks,
-judged by the Start rule, and one armed-then-confirmed press sending
-`board_start_batch` synchronously, never queued, behind
-`start_batch_supported`. In full in `docs/phone-contract.md`.
+**The phone chooses several cards on a page of its own** (Prep,
+Backlog, Done; `board_refine_batch`, `board_start_batch`,
+`board_review_merge`), and a refining member says its batch planning session: `docs/phone-contract.md`.
 
 **The agent sheet swipes to the next agent in Needs you** and **The card sheet swipes to the next In progress card** (28 Sep 2026): `docs/phone-contract.md`.
 
-**A Prep or Backlog card swipes on the phone too**, with the "2 of 5"
-mark: `docs/phone-contract.md`.
-
-**A held phone card opens the batch bar** (3 Oct 2026): a half-second hold on a Prep or Backlog card enters that row's select mode with the card ticked, and the verb, CANCEL and the assistant row sit in a bar above the tab bar; in full in `docs/phone-contract.md`.
+**The phone's Board shows one stage at a time**, a card swiping
+both ways: `docs/phone-contract.md`.
 
 **The Mac board's ticks outlive looking away too**: a
 search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
 
-**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips, on the Mac and the phone; `docs/card-sources.md`.
+**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
 
 **Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
 
@@ -508,7 +502,7 @@ confirmation on its route: the inline pair asks **"Start without a plan?"**.
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to
 change` table as an iconed list; either half absent is omitted) above the
-document rendered by `MarkdownText`, both read through `BoardDocuments`'
+document rendered by `DocumentProseView`, both read through `BoardDocuments`'
 containment. A missing plan file is one orange line plus the path.
 
 **A card leads with its summary.** `summary` is its own field end to end
@@ -627,14 +621,13 @@ is never called. **A saved card's sections follow `CardSections`** (Foundation
 only; `stage` over `column`, `link_state`, `manual_check_due`, `run_active`
 (bound, not running: `ended`), never the tool): **five tabs** —
 Summary, Work, Plan, Messages, Edit (`CardSections.tabs(for:)`,
-`tab(for:)`; the timeline is part of Work) — in a bar **fixed under the
+`tab(for:)`; the timeline is part of Work; the phone groups them in three, `PhoneCardLayout`) — in a bar **fixed under the
 header, never in the scroll**; Summary opens with the name, the assistant
 row and `summaryHead` (status, the message box, queued) in a raised panel,
-and a tab change starts at the top (`.id(shownTab)`); no chevrons. A tab with nothing to show is
+and a tab change starts at the top (`.id(shownTab)`); no chevrons. An empty tab is
 not drawn; the picked tab is `@State` cleared on card swap and stage change;
 the header is the column chip, the one verb and `⋯`, each `fixedSize`; the lead's assistant row writes at once, like the
-tile's; `closeEditor()` disarms. Phone copy byte-equal
-(`test_card_sections.py`). **A scout's report is its own `REPORT` section**
+tile's; `closeEditor()` disarms. Phone copy byte-equal. **A scout's report is its own `REPORT` section**
 (`reportSection`; `docs/context-board.md`). A card flagged with a check file
 draws the file in its manual-check section with **Passed** / **Failed** and
 **Open in Checks** (the Checks window, `ManualChecksWindow.swift`, from
@@ -671,7 +664,7 @@ open in the default browser; any other scheme becomes its label; only `.md` is r
 hanging indents fold into the item; a single newline is not a line break.
 `Markdown.tableAlignments` obeys a table's `:--` marks, else trails all-figure columns, in a
 `MarkdownTableLayout`; code spans are tinted. The phone copy from `enum Markdown {` down is
-byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised. `chart`/`compare`/`checklist` fences: `MarkdownBlocks`, pinned by `test_markdown_blocks.py` (`docs/agent-pack.md`, *Native blocks*).
+byte-pinned by `test_phone_theme_drift.py`: edit both copies together. Memoised; the Mac's long-document readers select across paragraphs (`DocumentProseView`, `docs/comm-composer.md`, *Selecting, Mac*). `chart`/`compare`/`checklist` fences: `MarkdownBlocks`, pinned by `test_markdown_blocks.py` (`docs/agent-pack.md`, *Native blocks*).
 
 **An agent banner is a monitor, and a burst of them is one row** (the
 control room, `AgentBanner` / `MarkdownPiece` / `AgentBannerWall` in the same

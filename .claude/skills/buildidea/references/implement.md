@@ -164,16 +164,17 @@ neither `PASS` nor `FAIL`, and Phase 6.10 settles it.
 
 After the verifier's `PASS`, run `SCRATCH="$SCRATCH" bash
 .claude/skills/buildidea/gate.sh lane` against the refreshed delta identity. It
-prints `LANE: fast` when the delta is at or under 150 added-plus-deleted
-lines, touches no integration path and matches neither security floor (the
-patterns live in `gate.sh`, the one copy); otherwise `LANE: full`.
+prints `LANE: fast` through one of two doors, else `LANE: full` (the patterns
+live in `gate.sh`, the one copy). Both doors need no security or integration
+match and no file on `FULL_LANE_PATHS`. *small*: at or under 150 changed lines.
+*looks*: drawing files with their tests and docs, at most 300 product lines,
+no listed send.
 
 - **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10; the handoff says
   `Lane: fast (<n> lines; no door, no packaging)`. A fast lane is not a blind
-  one: when the delta does a thing the *floor* paragraphs of 6.8 and 6.9 below
-  name — a new file read off disk, a new thread or subprocess, a new action in
-  a tuple, a new place a header is trusted — spawn that reviewer anyway and
-  say why.
+  one: when the delta does work 6.8 or 6.9 below names — packaging, saved data,
+  an ending or deleting press, a new action in a tuple, a new place a header is
+  trusted — spawn that reviewer anyway and say why.
 - **full** → Phases 6.7, 6.8 and 6.9 **together**, next heading.
 
 ### Phases 6.7–6.9: one parallel panel
@@ -244,37 +245,27 @@ dropped** and never becomes a fix round.
 
 Both conditional review stages below run independently, each reviewer reading
 its authoritative `.claude/agents/<role>.md` brief and remaining read-only.
-Packaging, hooks, API/auth, persistence, dependencies, panel launch,
-destructive actions and installed-runtime behavior require integration review.
-Access and secrets require security review.
+Packaging, saved data and destructive presses require integration review;
+access and secrets require security review.
 
 ### Phase 6.8: conditional integration review
 
-Run against this run's baseline delta, including staged and new content:
-`gate.sh lane` (Phase 6.6) printed `integration:` — `no`, or the paths in
-`$SCRATCH/ship-delta-paths.txt` that match `INTEGRATION_PATHS` in
-`.claude/skills/buildidea/gate.sh`, the executable copy of the pattern: `host/setup.py`,
-`host/build.sh`, `host/requirements*`, the menu bar's `hooks`, `first_run`,
-`preferences`, `notifier` and `panel_process`, the daemon's `api_server`,
-`session_store`, `jobs_store` and `signals`, the panel's `Package.swift`,
-`Lifecycle.swift` and its API layer (`Models`,
-`BoardModels`, `EnrollmentModels`, `TerminalModels`, `ActionModels`,
-`DaemonClient`, `BoardClient`, `Fetchers`, `OutcomeClient`).
+Three triggers, over this run's baseline delta: packaging (installing, hooks
+and the agent pack), saved data (what is written and what comes back after a
+restart) and a press that ends or deletes something. `gate.sh lane` (Phase
+6.6) printed `integration:` — `no`, or the matches of two floors in
+`.claude/skills/buildidea/gate.sh`, the executable copy: `INTEGRATION_PATHS`
+over `$SCRATCH/ship-delta-paths.txt`, and `content:` words of
+`INTEGRATION_CONTENT` over the delta's product lines.
 
-If it names a path, show the **bc-integration-reviewer** banner (`banners/integration.txt`) and
+If it names a match, show the **bc-integration-reviewer** banner (`banners/integration.txt`) and
 spawn `bc-integration-reviewer`. Window open first (`exempt.py on`).
 
-**This path grep is a floor, not a ceiling.** It is file-path based and misses
-integration-relevant work that touches none of those files — a module that starts
-**reading a new file off disk** (invisible until the bundle is built), a new
-**thread, timer or subprocess**, a new **shell-out** (`afplay`, `swift`,
-`osascript`, `claude agents --json`), or new **parsing of output we do not own**
-(the transcript JSONL, `~/.claude.json`), or a **reference a rendered or
-packaged copy has to reach** (a new file under the agent pack template, a
-resource the frozen bundle must carry). When the diff does any of those, spawn
-the reviewer on judgment and say why. Its verdicts follow **Door verdicts** under *Phases 6.7–6.9*. The two door
-triggers are independent; security may already have been spawned beside
-this one.
+**These greps are a floor, not a ceiling.** When the diff does work of one of
+those three kinds and names none of the patterns, spawn the reviewer on
+judgment and say why. Its verdicts follow **Door verdicts** under *Phases
+6.7–6.9*. The two door triggers are independent; security may already have
+been spawned beside this one.
 
 ### Phase 6.9: conditional security review
 
@@ -330,8 +321,8 @@ here.
    `gate.sh reuse pytest-full` itself, settles every `AT THE FULL RUN` row and
    gives the final verdict.
 
-**Red there:** `gate.sh classify`. Only `PRE-EXISTING` or `IN-FLIGHT` ids
-follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
+**Red there:** `gate.sh classify`. Only `PRE-EXISTING` or `IN-FLIGHT` ids,
+or `FLAKY` ones, follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
 `verify` · `block`; dispatch reason `verify`, counted in the two verify
 cycles): repair, then the affected verification, the bug auditor in delta mode
 over the repair (unless the lane is still `fast`), every door reviewer whose
@@ -341,7 +332,7 @@ floor matches, and this phase again.
 
 Run gates reached by the final delta:
 
-- While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched and guard tests; a `full` pick becomes `pytest-full`)
+- While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched and guard tests; `full` means the picker failed and becomes `pytest-full`)
 - Once, at Phase 6.10: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core
 - Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
 - Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
@@ -390,6 +381,7 @@ or do (mirror the plan's `## What this does` register), then report:
 - the lane (`Lane: fast|full`, with the line count) and which phases it skipped
 - the `PRE-EXISTING:` and `IN-FLIGHT:` ids with the helper's line for each;
   an in-flight id names the other run's file, and it is that run's to fix
+- as `FLAKY:`, every id in `$SCRATCH/flaky.txt`, whole
 - files changed (`git diff --stat`), with the Phase 0 out-of-scope paths excluded
   from the count so the number means something
 - gate results, one plain line ("the whole test suite passes") with the raw
@@ -408,7 +400,7 @@ or do (mirror the plan's `## What this does` register), then report:
 
 **A card that closes to Done commits its work, manual check or not.** After
 `dark_army_close_card` succeeds (Phase 7b), and after the GitNexus change check
-below, commit with a real message — what changed and why. On a `card/` or
+above, commit with a real message — what changed and why. On a `card/` or
 `batch/` branch inside a `.worktrees/` folder (Phase 0 step 1), `git add -A`.
 Anywhere else, `main` included, stage **by path** only this run's delta —
 `$SCRATCH/ship-delta-paths.txt`, never the plan or the check file (both are git-ignored and never committed), and never `-A`:
@@ -505,7 +497,7 @@ Reviewed, and nobody has to drag it across on trust.
 - no required capability or review remains incomplete
 - `gate.sh reuse pytest-full` still answers `REUSE` as the last command before
   the close. Where it cannot (`RERUN the gate helper itself changed`, or a red
-  run whose ids are all `PRE-EXISTING` / `IN-FLIGHT`), `gate.sh fingerprint
+  run whose ids are all `PRE-EXISTING` / `IN-FLIGHT` / `FLAKY`), `gate.sh fingerprint
   pytest-full` equals the closing run's. Otherwise Phase 6.10 again; for
   `ios/`, `phone` too
 

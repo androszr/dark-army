@@ -17,6 +17,23 @@ The daemon tracks per-session state.
 
 `registered` → `thinking` → `working` → `idle` → `confused` / `error`
 
+## A question with a Lead or the Chief Agent
+
+Only a question its agent marked routine gets there, parked or a pop-up.
+`categorize(..., with_who=True)` is `sleeping` unless the session is working
+(`docs/chief-agent.md`, *A card's question goes to its Lead first*); a
+permission prompt always wins, the 2-minute promotion to *finished* and the
+compactor skip the row, and `_waiting_on_human` answers True so it is never
+evicted. **Who started the turn** is `state["turn_by"]`, set at
+`UserPromptSubmit` and after words Dark Army sends (`machine`, `launch`,
+`lead`, `own`, `person`); absent reads as `person`. `own` is also a line of
+Dark Army's typing, stamped where it is typed; a `person` turn, or a reply
+from the reply box, moves quiet question routes to the person. `with_who` is saved with
+the session while the route record is memory only, so after a restart the tick
+raises the card. **What the agent has asked** is saved the same way:
+`open_ask` (absent reads as open), `asked_since` (absent reads as asked) and
+`turn_no`, the turn stamp a Lead's words are bound to.
+
 ## Category breakdown
 
 `BobDaemon._activity_counts()` buckets every session into working / idle / attention via `session_stats.categorize()` — the single source of truth for the menu-bar strip (`on_activity_change`) and the panel. A session parked on a "Waiting for input" card animates as idle but belongs in attention. A `confused` session banks under attention only beside a notification card; a snag or a dismissed idle reminder with no card sleeps (22 Sep 2026) — so it is counted in no buzz's badge, raises no 30-minute `waiting` signal, admits no Live Activity and is exempt from neither staleness eviction nor the pidless grace (`test_session_stats.py`, `test_session_state.py`).
@@ -158,6 +175,8 @@ Agents are told to keep build output in their own scratch `build/` folder (`BUIL
 `board_queue.needs_you` is the daemon's own "this card lost its assistant" bit — the Inbox's `endedWork`, and on the phone the *CARDS WITHOUT A SESSION* band with **Mark done** and **Send back** beside it. Its quiet-live rung asks `_claiming_session_ids()`, whose only evidence is hook-stream freshness, and a session emits no hook for the whole of one long tool call: five quiet minutes inside a build or a test run evicts it while its terminal, its process and its work stand exactly where they were. The queue can afford that reading (a wrong "gone" frees a slot early); this cannot, because what it publishes invites a person to bury work still being done. Measured 7 Sep 2026: a dispatched implementation session went quiet at 08:56, was evicted at 09:01:50, its card appeared under Needs you, and it left again on the next hook.
 
 So the rung asks one more thing: that the last state Dark Army saw was the **end** of a turn. `_mid_turn_quiet_ids()` reads the tombstones `_forget_session` leaves and keeps those whose `end_reason` is **`evicted`** alone — wall-clock staleness, the removal this file already calls a statement about Dark Army's bookkeeping rather than about the tab, and never `no process`, which is a real end — and whose frozen state is in `board_queue.MID_TURN_STATES` (`working`, `thinking`). One reading per frame beside `active`, passed into both `_decorate_card_for_snapshot` and `_needs_you_drifted` so the published bit and the frame it buys cannot disagree. The intended case is untouched: a session that finished its turn and went quiet with its terminal open was last seen `idle`, so its card still asks for a person, and the tombstone's own 30-minute retention is the bound past which silence alone is answer enough. Pinned by `host/tests/test_needs_you_cards.py`.
+
+**A card that waits to start is not in Needs you.** Ahead of the link rungs, `needs_you` answers no for an In progress card that is queued or whose folder is being prepared (`board_queue.waits_to_start`: the card's `queue_state` and `_worktree_preparing`, nothing wider); a lost place or a refused start brings it back, and Bearings counts it as queued, never stuck. **Each stop has its own mark** (`needs_you_mark`: the session and the whole second it ended, 0 while quiet, or a digest of `no_work_note`), so a Dismiss hides that stop alone; `InboxAckStore.settle_ended` drops it with the stop, once the first agents snapshot exists, and carries a quiet card's hide over to its ended mark. Pinned by `host/tests/test_needs_you_queued.py`.
 
 `being_worked` (`board_queue.being_worked`) asks whether a turn is still open, and `confused` alone cannot say: a failed tool marks the entry `tool_snag` (the turn goes on), and an idle reminder or a settled held turn pops it. It is saved with the session, read only beside `confused`, and absent means the turn is over. A `SessionStart` from a resume, or from compacting a session whose turn was over, marks its `registered` entry `turn_closed` so it does not read as open. A usage limit whose `continue` is in flight still counts.
 

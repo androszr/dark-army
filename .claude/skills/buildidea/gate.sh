@@ -17,11 +17,12 @@
 #   gate.sh dispatch <n> <reason>          the orchestrator's row at every spawn
 #   gate.sh run <gate> <dispatch> -- <cmd…> run a gate, log it, count it, stop it
 #   gate.sh touched                        the tests this change touches, and why (tools/touched_tests.py); runs nothing
-#   gate.sh run pytest-touched|pytest-guard <dispatch>   no command: the pick (or the guard set) is computed; `full` becomes pytest-full
+#   gate.sh run pytest-touched|pytest-guard <dispatch>   no command: the pick (or the guard set) is computed; `full` (a failed picker) becomes pytest-full
 #   gate.sh run pytest-full <dispatch> --closing -- <cmd…>   the coordinator's one full run: its own budget, spent by red runs only
+#                                          (without --closing it is refused: exit 2, nothing runs)
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
-#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
-#   gate.sh lane                           fast or full, from the delta alone
+#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT / FLAKY per id
+#   gate.sh lane                           fast (door: small | looks) or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift | phone); `ios` is ios/ alone; writes nothing
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may the last green pytest-full | pytest-touched | swift | phone run stand?
@@ -40,12 +41,15 @@
 # `venv:` line, and nothing is copied, linked or installed.
 #
 # Each gate row carries `cpu_s` and `wall_s` (the lock wait left out).
+# A red row's `failing_ids` are pytest's ids for a pytest gate; for any other
+# gate the failed test names, else compile errors or one error line, else
+# nothing (the shared failure reader below). Empty lists never stop a run.
 #
 # Exit codes of `run`: the gate's own; 3 when the budget is spent and nothing ran,
 # or a confirming run was red; 4 when the same ids failed twice running — stop,
 # report `STATUS: partial`. A stopped gate whose tree changed since its red run
 # gets one confirming run (never pytest-full). Green pytest-targeted/-touched runs
-# and runs red only on PRE-EXISTING ids (two a gate) are not counted. `pytest-full`,
+# and runs red only on PRE-EXISTING or FLAKY ids (two a gate) are not counted. `pytest-full`,
 # `pytest-fast`, `swift` and `phone` queue on the machine-wide suite lock
 # (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
 # a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
@@ -1063,9 +1067,20 @@ TOOLS_ROOT="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd)"
 LOW_PRIORITY="$SCRIPT_DIR/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
-# A pytest run red only on PRE-EXISTING ids is not counted, this many per gate per dispatch.
+# `<tree key><TAB><id>`: an id is excused only for the tree it was judged on. The
+# key is `fingerprint flaky`: HEAD and every tracked or untracked path with its
+# mode and bytes, so a commit, a merge or a rename ends the excuse.
+FLAKY="$SCRATCH/flaky.txt"
+# More unowned reds at once than this are not chance: none is called FLAKY.
+FLAKY_MOST=20
+# Seconds all the flaky checks of one classify share, after the baseline
+# replays: under the 600 s an agent's own call may last.
+FLAKY_BUDGET_S=300
+# A pytest run red only on PRE-EXISTING or FLAKY ids is not counted, this many per gate per dispatch.
 FREE_RUNS=2
 FAST_LINES="${SHIP_FAST_LINES:-150}"
+# The fast lane's second door: a change that only redraws a screen.
+LOOKS_LINES=300
 # Binary artifacts a `git diff` cannot replay with `git apply` (no full
 # index line); a dirty packaged binary must not poison the baseline patch.
 SNAPSHOT_EXCLUDES=(
@@ -1082,7 +1097,36 @@ SNAPSHOT_EXCLUDES=(
 # The path and content floors the review phases grep for. Kept here so the
 # lane and `references/implement.md` cannot drift apart: the reference names
 # this script, this script holds the patterns.
-INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
+# Who is refused the fast lane, and nothing else: wider than the integration
+# review's floor, so a short change to these still meets the bug auditor.
+FULL_LANE_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process)\.py|dark_army_daemon/(api_server|session_store|jobs_store|signals)\.py|panel/(Package\.swift|Sources/BobPanel/(BoardModels|EnrollmentModels|TerminalModels|ActionModels|BoardClient|Fetchers|OutcomeClient|Lifecycle|Models|DaemonClient)\.swift)'
+# The integration review: installing and packaging (hooks and the pack),
+# saved data and what comes back after a restart, and a press that ends or
+# deletes something.
+INTEGRATION_PATHS='host/setup\.py|host/build\.sh|host/requirements|dark_army_menubar/(hooks|first_run|preferences|notifier|panel_process|pack_[A-Za-z0-9_]*)\.py|dark_army_menubar/agent_pack/|dark_army_daemon/(paths|board|[A-Za-z0-9_]*_store)\.py|panel/(Package\.swift|Sources/BobPanel/Lifecycle\.swift)|ios/BobPhone/(Receipts|Outbox)\.swift'
+# Read on product lines only (`product_lines`). A whole word is spelled with
+# bracket classes, which macOS grep -E reads.
+INTEGRATION_CONTENT='atomic_write|os\.replace|(CREATE|ALTER) TABLE|_PRIVATE_FILES|save_[A-Za-z0-9_]*\(|_[A-Za-z0-9_]*save\(|\.save\(|restoreHeld|UserDefaults|@AppStorage|close_terminal|stop_session|delete_[A-Za-z0-9_]*|board_delete|clear_done|press(Done|Stop|Close|Delete)|rmtree|unlink\(|removeItem|SIGTERM|SIGKILL|(^|[^A-Za-z0-9_])kill\('
+# The same kind in the apps' camel case.
+INTEGRATION_CONTENT="$INTEGRATION_CONTENT"'|(^|[^A-Za-z0-9_])delete[A-Z][A-Za-z0-9_]*\(|[A-Za-z0-9_]*[a-z0-9]Delete[A-Za-z0-9_]*\(|\.delete\(|[A-Za-z0-9_]*[cC]lear[A-Za-z]*Done[A-Za-z0-9_]*\(|boardReset|boardManualClear|(close|forceClose|dismiss)Terminal|closeTab|missionEnd|missionTabClose|stopSession|unpair[A-Za-z]*\(|unenrol[A-Za-z]*\(|forget(Pairing|PairedState)|revoke[A-Za-z]*\(|dismissAll\(|discard(Edits|StagedAttachments)|abandon\(|([Cc]lient|actions)[?!]?\.(stop|end)[A-Za-z]*\(|[Oo]utbox[?!]?\.(remove|clearDraft)\('
+# The phone passes the verb as a value.
+INTEGRATION_CONTENT="$INTEGRATION_CONTENT"'|PhoneActions\.([A-Za-z]*(Delete|ClearDone|ManualClear|End|Stop|Close)|delete|stop|close|end)[A-Za-z]*'
+# The looks door: drawing files, told by how they are named (anything else is
+# not one), the tests and docs beside them, and no line holding a listed
+# sending spelling (SENDING_CALLS; a view helper outside the list still passes).
+DRAWING_PATHS='^(panel/Sources/BobPanel|ios/BobPhone)/[^/]*(View|Views|Screen|Sheet|Pane|Rail|Bar|Bars|Card|Cards|Row|Rows|Banner|Tile|Tiles|Page|Pages|Tabs|Ring|Pill|Glass|Theme|Look|LookControls|Motion|Column|Header|Heading|Stack|Dense|Layout|Window)\.swift$'
+BESIDE_PATHS='^(host/tests/(test_[^/]*|ui_counts|slow_tier|swift_pin_keep)\.py|panel/Tests/.*|ios/BobPhoneTests/.*|docs/.*\.md)$'
+# Fails closed on the receiver: any method on something that talks to the Mac,
+# then the write verbs and bare calls the apps spell without one.
+SENDING_CALLS='(^|[^A-Za-z0-9_])[A-Za-z0-9_]*([Cc]lient|[Hh]ome|[Oo]utbox|[Tt]ransport|[Aa]ctions)(\(\))?[?!]?\.[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[({]'
+SENDING_CALLS="$SENDING_CALLS"'|(action|perform|on[A-Z][A-Za-z]*):[[:space:]]*[A-Za-z0-9_.?!]*([Cc]lient|[Aa]ctions)[?!]?\.|PhoneActions\.|enqueue\('
+SENDING_CALLS="$SENDING_CALLS"'|\.(act|post|send|perform|dispatch|press[A-Z]|start[A-Z]|stop|answer|approve|save|delete|unpairDevice|enroll|unenroll|setAway|terminalInput|outcomeWrite|scoutingDelete|upload|mergeAll|reviewMerge|reviewAndMerge|flagDelete|clearDone|closeTerminal|moveCard|refine|retry|createEpic|renameEpic|enrol|dismiss|lowPriority|switchLocal|wrapUp|reply|board(Delete|Update|Reorder|Reset|Review|Merge|Start|Create|Promote|Unqueue|Manual|SetProjectShown|ClearDone|EpicDelete|Dispatch))[A-Za-z0-9_]*[[:space:]]*[({]'
+SENDING_CALLS="$SENDING_CALLS"'|(^|[^A-Za-z0-9_.])(send|post|approve|answer[A-Z]|press[A-Z]|delete[A-Z]|dispatch[A-Z]|startCard)[A-Za-z0-9_]*\(|URLSession|URLRequest|httpMethod|\.resume\(\)'
+# The client handed to another object's method (the leading dot leaves a view's
+# constructor alone), and the listed sending helpers of a view.
+SENDING_CALLS="$SENDING_CALLS"'|\.[a-z][A-Za-z0-9_]*\(.*client:[[:space:]]*[A-Za-z0-9_.]*[Cc]lient'
+SENDING_HELPERS='(deploy|deployAll|endHeld|merge|mergeAll|mergeAllStop|reviewAndMerge|runReview|fixMerge|unqueue|promote|start|delete)'
+SENDING_CALLS="$SENDING_CALLS"'|(^|[^A-Za-z0-9_.])'"$SENDING_HELPERS"'\(|self\??\.'"$SENDING_HELPERS"'\(|(action|perform):[[:space:]]*(self\.)?'"$SENDING_HELPERS"'([^A-Za-z0-9_(:.]|$)'
 SECURITY_PATHS='ios/BobPhone/(Client|Pairing|Push|RelayTransport|RemoteAuth|HomeTransport|HostAddress|Outbox|LeaseReminder|BobPhoneApp)\.swift|ios/BobPhoneWidget/|dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py|panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift'
 SECURITY_CONTENT='LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token'
 # The phone's simulator tests run on this Mac only for a phone change. CI's
@@ -1192,9 +1236,9 @@ PY
 # of run, the closing ones (`closing` non-empty) or the others, never both;
 # `spent` counts a closing run only when it was red.
 ledger_field() {
-    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" <<'PY'
+    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" "$FLAKY" <<'PY'
 import json, sys
-path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over = sys.argv[1:]
+path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over, flaky_path = sys.argv[1:]
 def read_ids(p):
     try:
         with open(p, encoding="utf-8") as fh:
@@ -1221,10 +1265,16 @@ if what == "attempts":
     sys.exit(0)
 rows = [r for r in rows if bool(r.get("closing")) == bool(closing)]
 pre = read_ids(pre_path)
+flaky_lines = read_ids(flaky_path)
+def flaky(row, ident):
+    return bool(row.get("tree")) and "%s\t%s" % (row.get("tree"), ident) in flaky_lines
 def pre_only(row):
     ids = row.get("all_failing_ids")
     return (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
-            and isinstance(ids, list) and bool(ids) and all(i in pre for i in ids))
+            and isinstance(ids, list) and bool(ids)
+            and all(i in pre or flaky(row, i) for i in ids))
+def still_red(row, skip):
+    return [i for i in (row.get("failing_ids") or []) if i not in skip and not flaky(row, i)]
 if what == "confirm":
     if any(r.get("confirm") and r.get("exit") != 0 and not pre_only(r) for r in rows):
         print("ended")
@@ -1234,8 +1284,7 @@ if what == "confirm":
             or rows[-1].get("exit") == 0 or rows[-1].get("delta_digest") == digest):
         sys.exit(0)
     skip = pre | read_ids(fly_path)
-    red = [sorted(i for i in (r.get("failing_ids") or []) if i not in skip)
-           for r in rows[-2:] if r.get("exit") != 0]
+    red = [sorted(still_red(r, skip)) for r in rows[-2:] if r.get("exit") != 0]
     if over or (len(red) == 2 and red[0] and red[0] == red[1]):
         print("offer")
 elif what == "spent":
@@ -1248,7 +1297,7 @@ elif what == "spent":
     print(len(rows) - free)
 elif rows:
     skip = pre | read_ids(fly_path)
-    print("\n".join(i for i in (rows[-1].get("failing_ids") or []) if i not in skip))
+    print("\n".join(still_red(rows[-1], skip)))
 PY
 }
 
@@ -1276,6 +1325,8 @@ if os.environ.get("ROW_CLOSING"):
     row["closing"] = True
 if os.environ.get("ROW_CONFIRM"):
     row["confirm"] = True
+if os.environ.get("ROW_TREE"):
+    row["tree"] = os.environ["ROW_TREE"]
 if os.environ.get("ROW_IOS_DIGEST"):
     row["ios_digest"] = os.environ["ROW_IOS_DIGEST"]
 with open(path, "a", encoding="utf-8") as fh:
@@ -1332,11 +1383,184 @@ if ids:
 PY
 }
 
-# excluded <id>: an id already classed PRE-EXISTING or IN-FLIGHT never lands
-# in `failing_ids`, so it cannot trip the same-failure stop.
+# --- failure reader (shared with the pack's gate.sh; test_agent_pack_gate.py pins it) ---
+# What a red gate's ledger row names, read only from lines where a runner says
+# "this test failed". A guessed id makes two unrelated failures look the same
+# and stops a run for nothing; an empty list never does.
+#   failed_tests <log>  the failed test names, distinct, in the order printed:
+#                       pytest, XCTest, Swift Testing, Xcode's `Failing
+#                       tests:` list, Node (spec and TAP), Jest, Vitest, plain
+#                       scripts and SHIP_FAIL_REGEX (a pattern with no group
+#                       names the whole line). A trailing duration is no part
+#                       of a name. No name or error line passes 500 characters.
+#   error_lines <log>   only when no test was named: the compile errors, else
+#                       one careful error line, else nothing.
+read_failures() {
+    python3 - "$1" "$2" "${SHIP_FAIL_REGEX:-}" <<'PY'
+import re, sys
+
+what, path, extra = sys.argv[1:4]
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# The helper's own lines, after the two header lines (argv, cwd).
+OWN = re.compile(r"(?:venv|fingerprint-[a-z]+|suite lock|priority|exit):")
+lines = []
+with open(path, encoding="utf-8", errors="replace") as fh:
+    for n, line in enumerate(fh):
+        line = ANSI.sub("", line.rstrip("\r\n"))
+        if n >= 2 and not OWN.match(line):
+            lines.append(line)
+
+# A parameter may hold spaces: `t.py::t[a b] - message` is read to its bracket.
+PYTEST_FAILED = re.compile(r"^FAILED (\S+?\[.*?\](?= - |\s*$)|\S+)")
+PYTEST_ERROR = re.compile(
+    r"^ERROR (\S*(?:::|\.py)\S*?\[.*?\](?= - |\s*$)|\S*(?:::|\.py)\S*)")
+CASE_RED = re.compile(r"Test [Cc]ase '(.+?)' (?:failed|errored)")
+CASE_STARTED = re.compile(r"Test [Cc]ase '(.+?)' started")
+CASE_ENDED = re.compile(r"Test [Cc]ase '(.+?)' (?:passed|failed|errored|skipped)")
+CRASHED = re.compile(r"unexpected signal code|Restarting after unexpected exit")
+SWIFT_TOTAL = re.compile(r"^\s*✘ (?:Suite |Test run with \d)")
+SWIFT_TESTING = re.compile(
+    r"^\s*✘ Test (.+?) (?:recorded an issue|failed after|with \d+ test cases? failed after)")
+NODE = re.compile(r"^\s*✖ (.+) \(\d+(?:\.\d+)?ms\)$")
+TAP = re.compile(r"^\s*not ok \d+ - (.+)$")
+TAP_NOT_RED = re.compile(r"(?<!\\)#\s*(?:TODO|SKIP)\b", re.I)
+DURATION = r"(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]])?\s*$"
+# Vitest and Jest may print the time bare: `× adds numbers 5ms`. One time is
+# cut, bracketed or else bare `ms`: `retries after 1s (3 ms)` keeps its `1s`.
+MARKED = re.compile(
+    r"^\s*[✘✕×] (.+?)(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]]|\s+\d+(?:\.\d+)?ms)?\s*$")
+# A whole line named by the project's own pattern (Go prints `0.123s` bare).
+LINE_TIME = re.compile(
+    r"(?:\s*[(\[]\d+(?:\.\d+)? ?m?s[)\]]|\s+\d+(?:\.\d+)?m?s)?\s*$")
+FAIL_FILE = re.compile(r"^ ?FAIL {1,2}(.+?)" + DURATION)
+LISTED = re.compile(r"^[ \t]+([^\s/][^()]*\([^()]*\))\s*$")
+
+
+def named_tests():
+    found = []      # (line number, name)
+    listed = []     # (line number, entry) from Xcode's `Failing tests:`
+    started, ended = [], {}
+    crashed = listing = False
+    for n, line in enumerate(lines):
+        if CRASHED.search(line):
+            crashed = True
+        m = CASE_STARTED.search(line)
+        if m:
+            started.append((n, m.group(1)))
+        m = CASE_ENDED.search(line)
+        if m:
+            ended[m.group(1)] = True
+        if line.strip() == "Failing tests:":
+            listing = True
+            continue
+        if listing:
+            m = LISTED.match(line)
+            if m:
+                listed.append((n, m.group(1).strip()))
+                continue
+            # Xcode interleaves its result-bundle lines into the list.
+            if line.strip() and not line[0].isspace() and not line.startswith("Test session results"):
+                listing = False
+        name = None
+        taken = False
+        m = PYTEST_FAILED.match(line) or PYTEST_ERROR.match(line) or CASE_RED.search(line)
+        if m:
+            name, taken = m.group(1), True
+        elif SWIFT_TOTAL.match(line):
+            taken = True
+        else:
+            m = SWIFT_TESTING.match(line) or NODE.match(line)
+            if m:
+                name, taken = m.group(1), True
+            else:
+                m = TAP.match(line)
+                if m:
+                    taken = True
+                    if not TAP_NOT_RED.search(m.group(1)):
+                        name = re.sub(r"\\([#\\])", r"\1", m.group(1))
+                else:
+                    m = MARKED.match(line) or FAIL_FILE.match(line)
+                    if m:
+                        name, taken = m.group(1), True
+        if not taken and extra:
+            m = re.search(extra, line)
+            if m:
+                # With no group the match is often a constant (`^--- FAIL`).
+                name = m.group(1) if m.re.groups else LINE_TIME.sub("", line, count=1)
+        if name and name.strip():
+            found.append((n, name.strip()))
+    if crashed:
+        found += [(n, name) for n, name in started if name not in ended]
+    words = [set(re.findall(r"\w+", name)) for _, name in found]
+    for n, entry in listed:
+        parts = re.findall(r"\w+", entry.split("(", 1)[0])[-2:]
+        if parts and not any(set(parts) <= have for have in words):
+            found.append((n, entry))
+    out = []
+    for _, name in sorted(found, key=lambda pair: pair[0]):
+        if name not in out:
+            out.append(name)
+    return out
+
+
+COMPILE = [re.compile(p) for p in (
+    r"^(?!\s)[^:]+:\d+(?::\d+)?: (?:fatal )?error: ",
+    r"^(?:[\w.+-]+: )?(?:fatal )?error: ",
+    r"\berror TS\d+:",
+    r"^\s*\d+:\d+\s+error\s",
+)]
+# Says that something failed, not what.
+ONLY_FAILED = re.compile(
+    r"Build failed|Testing failed|[Tt]he following (?:build )?commands? failed"
+    r"|failed with a nonzero exit code|[Cc]ommand failed with exit code"
+    r"|^npm (?:error|ERR!) "
+    r"|^g?make(?:\[\d+\])?: \*\*\* .*\bError \d+"
+    r"|Process '.*' exited with|^error: fatalError$")
+OWN_TOOLS = ("Command line invocation:", "Test Suite '", "Building for ")
+ERROR_WORD = re.compile(r"\b[Ee][Rr][Rr][Oo][Rr]\b|\b\w+Error\b")
+NOT_AN_ERROR = re.compile(
+    r"^\s*(?:✔|✓|ok\b|PASS\b)|^\s*(?:export \w+|[A-Za-z_]\w*\s+=(?:\s|$))"
+    r"|^\s*[$>+] |warning:|\b(?:[Nn]o|0) errors?\b")
+
+
+def error_lines():
+    said = [line for line in lines if not ONLY_FAILED.search(line)]
+    compiled = sorted({line.strip() for line in said
+                       if any(p.search(line) for p in COMPILE)})
+    if compiled:
+        return compiled[:50]
+    # Xcode and SwiftPM print their real errors as `error:`; the rest is noise.
+    if any(line.startswith(OWN_TOOLS) for line in lines):
+        return []
+    for line in said:
+        if ERROR_WORD.search(line) and not NOT_AN_ERROR.search(line):
+            return [line.strip()]
+    return []
+
+
+out = named_tests() if what == "tests" else error_lines()
+if out:
+    print("\n".join(dict.fromkeys(name[:500] for name in out)))
+PY
+}
+
+failed_tests() { read_failures tests "$1"; }
+
+error_lines() { read_failures errors "$1"; }
+# --- end failure reader ---
+
+# flaky_now <id> <tree key>: classed FLAKY on exactly this tree.
+flaky_now() {
+    [ -n "$2" ] && [ -f "$FLAKY" ] && grep -qxF -- "$2"$'\t'"$1" "$FLAKY"
+}
+
+# excluded <id> [tree key]: an id already classed PRE-EXISTING or IN-FLIGHT, or
+# FLAKY for this tree, never lands in `failing_ids`, so it cannot trip the
+# same-failure stop.
 excluded() {
     { [ -f "$PRE_EXISTING" ] && grep -qxF -- "$1" "$PRE_EXISTING"; } ||
-    { [ -f "$IN_FLIGHT" ] && grep -qxF -- "$1" "$IN_FLIGHT"; }
+    { [ -f "$IN_FLIGHT" ] && grep -qxF -- "$1" "$IN_FLIGHT"; } ||
+    flaky_now "$1" "${2:-}"
 }
 
 # prune_stale_worktrees: forget git's registrations whose folders are gone
@@ -1534,9 +1758,10 @@ pick_tests() {
 }
 
 # cpu_seconds <times-file>: the children's user + system seconds off the
-# shell's own `times` (its second line).
+# shell's own `times` (its second line). In the C locale: under one that writes
+# `0,1` the ledger row could not be read back, and no attempt was ever recorded.
 cpu_seconds() {
-    awk 'NR == 2 { gsub(",", "."); n = 0
+    LC_ALL=C awk 'NR == 2 { gsub(",", "."); n = 0
                    for (i = 1; i <= NF; i++) { split($i, p, /[ms]/); n += p[1] * 60 + p[2] }
                    printf "%.3f", n }' "$1"
 }
@@ -1565,6 +1790,12 @@ cmd_run() {
         [ "$gate" = pytest-full ] || { echo "gate.sh run: --closing is for pytest-full only" >&2; exit 2; }
         closing=1
         shift
+    fi
+    # A whole suite runs once a stage: after the reviews, with --closing. A
+    # failed picker sets the gate further down, so it still gets its run.
+    if [ "$gate" = pytest-full ] && [ -z "$closing" ]; then
+        echo "gate.sh run: the whole suite runs once, after the reviews (--closing); use \`gate.sh run pytest-touched <dispatch>\` now. Nothing ran, not an attempt." >&2
+        exit 2
     fi
     [ "${1:-}" = "--" ] && shift
     case "$gate" in
@@ -1728,7 +1959,7 @@ cmd_run() {
     wall=$(( wall - $(lock_wait "$log") ))
     [ "$wall" -ge 0 ] || wall=0
     local cpu
-    cpu="$(awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
+    cpu="$(LC_ALL=C awk -v a="$cpu0" -v b="$cpu1" 'BEGIN { d = b - a; printf "%.1f", (d > 0 ? d : 0) }')"
     echo "priority: ${SHIP_PRIORITY:-low}" >> "$log"
     if [ -n "$fp0" ]; then
         fp1="$(fingerprint "$gate")"
@@ -1760,21 +1991,28 @@ cmd_run() {
     if simulator_spoiled "$started" "$code" "$sim_device" "$log" "$gate" "$dispatch"; then
         exit 75
     fi
-    local ids="" id raw=""
+    local ids="" id raw="" digest tree=""
+    digest="$(delta_digest)"
+    [[ "$gate" != pytest* ]] || tree="$(fingerprint flaky)"
     case "$gate" in
         pytest*)
             while IFS= read -r id; do
                 [ -n "$id" ] || continue
                 raw="${raw}${id}"$'\n'
-                excluded "$id" && continue
+                excluded "$id" "$tree" && continue
                 ids="${ids}${id}"$'\n'
             done < <(failing_ids "$log")
             ;;
         *)
             if [ "$code" != "0" ]; then
-                # Past the header lines (argv, cwd, fingerprint-start), which
-                # name the command and never an error.
-                ids="$(tail -n +3 "$log" | grep -v '^fingerprint-start: ' | grep -m1 -iE 'error' || true)"
+                while IFS= read -r id; do
+                    [ -n "$id" ] || continue
+                    raw="${raw}${id}"$'\n'
+                    excluded "$id" && continue
+                    ids="${ids}${id}"$'\n'
+                done < <(failed_tests "$log")
+                # Only excluded tests is not this case: no error line replaces them.
+                [ -n "$raw" ] || ids="$(error_lines "$log")"
             fi
             ;;
     esac
@@ -1793,24 +2031,31 @@ cmd_run() {
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last "$closing")"
-    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" append_row "$gate" "$attempt" "$(delta_digest)" "$code" "$dispatch" "$ids"
+    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" ROW_TREE="$tree" append_row "$gate" "$attempt" "$digest" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
-    local all_pre=""
-    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
+    local all_pre="" any_flaky=""
+    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ]; then
         all_pre=1
         while IFS= read -r id; do
             [ -n "$id" ] || continue
-            grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
+            if [ -f "$PRE_EXISTING" ] && grep -qxF -- "$id" "$PRE_EXISTING"; then continue; fi
+            if flaky_now "$id" "$tree"; then any_flaky=1; else all_pre=""; fi
         done <<< "$raw"
         if [ -n "$all_pre" ]; then
-            if [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -le "$spent" ]; then
+            local free=""
+            [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -gt "$spent" ] || free=1
+            if [ -z "$any_flaky" ] && [ -n "$free" ]; then
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); list them under PRE-EXISTING: and carry on"
-            else
+            elif [ -z "$any_flaky" ]; then
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
+            elif [ -n "$free" ]; then
+                echo "KNOWN REDS ONLY: every red id is PRE-EXISTING or FLAKY — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); name them in the report and carry on"
+            else
+                echo "KNOWN REDS ONLY: every red id is PRE-EXISTING or FLAKY, but the $FREE_RUNS free runs are used — this run is counted"
             fi
         fi
     fi
-    # A confirming run red only on PRE-EXISTING ids proved the fix.
+    # A confirming run red only on PRE-EXISTING or FLAKY ids proved the fix.
     if [ -n "$confirm" ] && [ "$code" != "0" ] && [ -z "$all_pre" ]; then
         echo "CONFIRMING RUN RED: $gate is still red after the fix — stop and report STATUS: partial"
         exit 3
@@ -2149,6 +2394,33 @@ sys.exit(0 if needle in lines else 1)
 PY
 }
 
+# flaky_verdict <id>: the one line for an unowned id that is green at the
+# baseline. tools/flaky_tests.py may answer FLAKY, with proof; a missing tool,
+# a non-zero exit or a line that is not about this id is the YOURS it always
+# was.
+flaky_verdict() {
+    local id="$1" tool="$TOOLS_ROOT/tools/flaky_tests.py" tree answer="" left
+    [ -n "$FLAKY_DEADLINE" ] || FLAKY_DEADLINE=$(( $(date +%s) + FLAKY_BUDGET_S ))
+    left=$(( FLAKY_DEADLINE - $(date +%s) ))
+    if [ "$left" -le 0 ]; then
+        echo "YOURS $id (green at baseline) — the time for flaky checks in this classify is spent"
+        return 0
+    fi
+    tree="$(fingerprint flaky)"
+    if [ -n "$tree" ] && [ -f "$tool" ]; then
+        answer="$(python3 "$tool" check --root "$REPO" --scratch "$SCRATCH" --pytest "$PYTEST" \
+            --digest "$(delta_digest)" --within "$left" "$id" 2>/dev/null)" || answer=""
+    fi
+    case "$answer" in
+        *$'\n'*) echo "YOURS $id (green at baseline)" ;;
+        "FLAKY $id "*)
+            flaky_now "$id" "$tree" || printf '%s\t%s\n' "$tree" "$id" >> "$FLAKY"
+            printf '%s\n' "$answer" ;;
+        "YOURS $id "*) printf '%s\n' "$answer" ;;
+        *) echo "YOURS $id (green at baseline)" ;;
+    esac
+}
+
 # first_flight: a candidate dirty now, clean at baseline, absent from delta.
 # Candidates arrive on stdin; the Python program is a -c string so stdin
 # stays the pipe (a heredoc would swallow it).
@@ -2192,7 +2464,9 @@ sys.exit(1)
 # baseline is YOURS too (the rule fails toward fixing). The note goes after
 # the closing parenthesis. Before any of that, a candidate dirty now, clean
 # at baseline and absent from the delta is IN-FLIGHT (another run's work),
-# and an id with no owner at all is replayed and then checked the same way.
+# and an id with no owner at all is replayed and then checked the same way;
+# green at the baseline and not in flight, it may still be FLAKY
+# (`flaky_verdict`, at most $FLAKY_MOST such ids in a call).
 # A file dirty at baseline and changed again stays YOURS.
 cmd_classify() {
     [ $# -gt 0 ] || { echo "gate.sh classify: no test ids" >&2; exit 2; }
@@ -2246,6 +2520,7 @@ cmd_classify() {
     [ ${#pending[@]} -eq 0 ] || all+=("${pending[@]}")
     [ ${#replay[@]} -eq 0 ] || all+=("${replay[@]}")
     local verdicts line i
+    FLAKY_DEADLINE=""
     verdicts="$(cmd_baseline "${all[@]}")"
     if [ ${#replay[@]} -gt 0 ]; then
         for i in "${!replay[@]}"; do
@@ -2269,9 +2544,33 @@ cmd_classify() {
             echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
             grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || printf '%s\n' "$id" >> "$IN_FLIGHT"
         else
-            echo "YOURS $id ${line#* $id }"
+            if [[ "$line" == "YOURS $id (green at baseline)"* ]] && [ "${#pending[@]}" -le "$FLAKY_MOST" ]; then
+                flaky_verdict "$id"
+            else
+                echo "YOURS $id ${line#*"$id" }"
+            fi
         fi
     done
+}
+
+# product_lines <patch>: the changed lines outside test folders, docs/ and
+# .md files, told by the `diff --git` header above them. A line under no
+# header counts.
+product_lines() {
+    LC_ALL=C awk '
+        /^diff --git / {
+            path = $0
+            sub(/^.* "?b\//, "", path)
+            sub(/"$/, "", path)
+            skip = (path ~ /(^|\/)(tests|Tests|BobPhoneTests)\// || path ~ /^docs\// || path ~ /\.md$/)
+            headed = 1
+            body = 0
+            next
+        }
+        /^@@/ { body = 1; next }
+        headed && !body { next }
+        !skip && /^[+-]/ && (body || !/^(\+\+\+|---) /) { print }
+    ' "$1"
 }
 
 cmd_lane() {
@@ -2280,18 +2579,38 @@ cmd_lane() {
         echo "LANE: full (no delta identity under $SCRATCH — refresh it first)"
         return 0
     fi
-    local lines integration security content
+    # Bytes, not characters: a patch holding a byte that is not UTF-8 must be
+    # read whole, and one that cannot be read is the full lane.
+    local LC_ALL=C
+    export LC_ALL
+    local lines product count integration words security content refused
+    if ! product="$(product_lines "$patch")"; then
+        echo "LANE: full (the delta patch cannot be read)"
+        return 0
+    fi
     lines="$(grep -cE '^[+-][^+-]' "$patch" || true)"
+    count="$(printf '%s' "$product" | grep -c '' || true)"
     integration="$(grep -E "$INTEGRATION_PATHS" "$paths" | tr '\n' ' ')"
+    words="$(printf '%s\n' "$product" | sed 's/^[+-]//' | grep -oE "$INTEGRATION_CONTENT" | sed 's/^[^A-Za-z0-9_@.]*//' | sort -u | tr '\n' ' ')"
     security="$(grep -E "$SECURITY_PATHS" "$paths" | tr '\n' ' ')"
-    content="$(grep -oE "$SECURITY_CONTENT" "$patch" | sort -u | tr '\n' ' ')"
-    local lane="fast"
-    [ "$lines" -le "$FAST_LINES" ] || lane="full"
-    [ -z "$integration" ] || lane="full"
-    [ -z "$security$content" ] || lane="full"
+    content="$(grep -aoE "$SECURITY_CONTENT" "$patch" | sort -u | tr '\n' ' ')"
+    refused="$integration$words$security$content$(grep -E "$FULL_LANE_PATHS" "$paths" | tr '\n' ' ' || true)"
+    local lane="full" door="none"
+    if [ -z "$refused" ]; then
+        if [ "$lines" -le "$FAST_LINES" ]; then
+            door="small"
+        elif [ "$count" -le "$LOOKS_LINES" ] \
+            && grep -qE "$DRAWING_PATHS" "$paths" \
+            && ! grep -vE "$BESIDE_PATHS" "$paths" | grep . | grep -E -v "$DRAWING_PATHS" | grep -q . \
+            && ! printf '%s\n' "$product" | grep -qE "$SENDING_CALLS"; then
+            door="looks"
+        fi
+    fi
+    [ "$door" = none ] || lane="fast"
     echo "LANE: $lane"
     echo "lines: $lines (fast at or under $FAST_LINES)"
-    echo "integration: ${integration:-no}"
+    echo "door: $door (product lines: $count)"
+    echo "integration: ${integration:-$([ -n "$words" ] || echo no)}${words:+content: $words}"
     echo "security: ${security:-no}${content:+ content: $content}"
 }
 

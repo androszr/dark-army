@@ -16,11 +16,11 @@ enum PhoneSheetKind: String, CaseIterable {
     }
 
     static func initialDetent(_ kind: PhoneSheetKind, column: String?, accessibility: Bool) -> SheetDetent {
-        accessibility || !answers(kind, column: column) ? .large : .medium
+        accessibility || kind == .card || !answers(kind, column: column) ? .large : .medium
     }
 
     static func detents(_ kind: PhoneSheetKind, column: String?, accessibility: Bool) -> [SheetDetent] {
-        initialDetent(kind, column: column, accessibility: accessibility) == .medium ? [.medium, .large] : [.large]
+        !accessibility && answers(kind, column: column) ? [.medium, .large] : [.large]
     }
 
     /// Growing is one-way: hiding a keyboard must not collapse a typed answer.

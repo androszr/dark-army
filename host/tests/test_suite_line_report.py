@@ -11,6 +11,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "tools" / "suite_line_report.py"
 BASE = datetime(2026, 12, 23, 9, 0).timestamp()
@@ -150,3 +152,80 @@ def test_the_report_is_python_39_and_stdlib_only():
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             names.add((node.module or "").split(".")[0])
     assert names and names <= set(sys.stdlib_module_names)
+
+
+# -- what the merges waited --
+
+def _front(root, n, at, wait_min=0, held_min=3, **more):
+    return _row(root, n, at, wait_min, held_min, front=True, **more)
+
+
+def _merges(count, wait, *, before=10, since=10, extra=None):
+    """`count` merges after --since, one a card, and ordinary runs either side."""
+    def rows(root):
+        out = [_row(root, 50 + i, BASE - 86400 + i * 1000, before, 3) for i in range(3)]
+        out += [_row(root, 60 + i, BASE + i * 1000, since, 3) for i in range(3)]
+        out += [_front(root, n, BASE + 2000 + n * 20000, wait) for n in range(count)]
+        out += extra(root) if extra else []
+        return out
+    return rows
+
+
+def _merge_report(tmp_path, rows, wanted="3"):
+    return _report(tmp_path, [], rows, "--merges", wanted)
+
+
+def test_merges_met(tmp_path):
+    done = _merge_report(tmp_path, _merges(3, 4))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.strip().splitlines()[-1] == "merges: MET"
+    assert "median wait: 4.0 min" in done.stdout
+    assert "SECRET-TITLE" not in done.stdout
+
+
+def test_merges_not_met_by_the_merges_own_wait(tmp_path):
+    done = _merge_report(tmp_path, _merges(3, 6))
+    assert done.returncode == 1 and done.stdout.strip().endswith("merges: NOT MET")
+
+
+def test_merges_not_met_by_one_that_gave_up(tmp_path):
+    def extra(root):
+        return [_front(root, 1, BASE + 22000 + 4 * 60 + 3 * 60 + 30, 1, 0,
+                       ended="gave_up", code=75)]
+    done = _merge_report(tmp_path, _merges(3, 4, extra=extra))
+    assert done.returncode == 1, done.stdout
+    assert "gave up: 1" in done.stdout
+
+
+def test_merges_not_met_by_the_builders_growth(tmp_path):
+    done = _merge_report(tmp_path, _merges(3, 1, before=10, since=13.1))
+    assert done.returncode == 1, done.stdout
+    assert done.stdout.strip().endswith("merges: NOT MET")
+    grown_by_one_run = _merge_report(tmp_path, _merges(3, 1, before=10, since=13))
+    assert grown_by_one_run.returncode == 0, grown_by_one_run.stdout
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"count": 2}, {"count": 3, "before": None}], ids=["too-few-merges", "no-runs-before"])
+def test_merges_too_few(tmp_path, kwargs):
+    def rows(root):
+        made = _merges(kwargs["count"], 1)(root)
+        if kwargs.get("before", 1) is None:
+            made = [r for r in made if r["at"] >= BASE]
+        return made
+    done = _merge_report(tmp_path, rows)
+    assert done.returncode == 2 and done.stdout.strip().endswith("merges: TOO FEW")
+
+
+def test_merges_two_suites_of_one_merge_count_once(tmp_path):
+    def rows(root):
+        first_end = BASE + 2000 + 2 * 60 + 3 * 60
+        return _merges(0, 0)(root) + [
+            _front(root, 0, BASE + 2000, 2),
+            _front(root, 0, first_end + 119, 2),
+            _front(root, 0, first_end + 119 + 5 * 60 + 121, 1),
+            _front(root, 1, BASE + 40000, 1)]
+    done = _merge_report(tmp_path, rows)
+    assert done.returncode == 0, done.stdout
+    assert "wait 4.0 min  2 runs" in done.stdout
+    assert "merges counted: 3 of 3" in done.stdout

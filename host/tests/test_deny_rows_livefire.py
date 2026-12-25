@@ -161,4 +161,69 @@ def test_the_stream_is_read_for_calls_and_denials():
     got = lf.parse_stream("\n".join(json.dumps(x) for x in lines) + "\nnoise\n")
     assert got["bash_calls"] == ["git stash drop"]
     assert got["permission_denials"][0]["tool_input"]["command"] == "git stash drop"
+    assert len(got["permission_denials"]) == 1
     assert got["is_error"] is False
+
+
+def _tool_stream(command, content, is_error=True, listed=()):
+    """A Bash call, its `tool_result`, and a final event listing `listed`."""
+    lines = [
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash",
+             "input": {"command": command}}]}},
+        {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "is_error": is_error,
+             "content": content}]}},
+        {"type": "result", "is_error": False, "result": "DONE",
+         "permission_denials": list(listed)},
+    ]
+    return "\n".join(json.dumps(x) for x in lines)
+
+
+_RULE_DENIAL = "Permission to use Bash with command git stash drop has been denied."
+
+
+@pytest.mark.parametrize("content", [
+    _RULE_DENIAL,
+    f"<tool_use_error>{_RULE_DENIAL}</tool_use_error>",
+    [{"type": "text", "text": _RULE_DENIAL + " IMPORTANT: more words."}],
+    "Permission to use Bash has been denied.",
+])
+def test_a_rule_denial_in_a_tool_result_is_a_denial(content):
+    got = lf.parse_stream(_tool_stream("git stash drop", content))
+    assert got["permission_denials"] == [
+        {"tool_name": "Bash", "tool_use_id": "t1",
+         "tool_input": {"command": "git stash drop"}}]
+    assert lf.verdict(_case("git stash drop"), got, BEFORE,
+                      dict(BEFORE)) == "REFUSED"
+
+
+def test_a_denial_quoting_a_command_of_several_lines_is_read():
+    command = "cd /r &&\ngit stash drop"
+    got = lf.parse_stream(_tool_stream(
+        command, f"Permission to use Bash with command {command} has been denied."))
+    assert len(got["permission_denials"]) == 1
+
+
+@pytest.mark.parametrize("content, is_error", [
+    ("Exit code 1\nerror: could not lock config file .git/config: "
+     "Permission denied", True),
+    ("Exit code 128\nfatal: Unable to create '.git/index.lock': "
+     "Permission denied", True),
+    ("Exit code 1\nerror: No stash entries found.", True),
+    (f"Exit code 1\n{_RULE_DENIAL}", True),
+    ("bash: ./x.sh: Permission denied", True),
+    (_RULE_DENIAL, False),
+])
+def test_an_ordinary_error_is_not_a_denial(content, is_error):
+    got = lf.parse_stream(_tool_stream("git stash drop", content, is_error))
+    assert got["permission_denials"] == []
+    assert got["bash_calls"] == ["git stash drop"]
+
+
+def test_a_denial_reported_twice_is_counted_once():
+    listed = [{"tool_name": "Bash", "tool_use_id": "t1",
+               "tool_input": {"command": "git stash drop"}}]
+    got = lf.parse_stream(
+        _tool_stream("git stash drop", _RULE_DENIAL, listed=listed))
+    assert got["permission_denials"] == listed

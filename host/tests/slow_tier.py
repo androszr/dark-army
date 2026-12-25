@@ -40,16 +40,20 @@ import pytest
 #: Whole files: every test in them is slow.
 SLOW_MODULES: frozenset[str] = frozenset({
     "test_agent_pack_commit.py",
+    "test_agent_pack_keeps_edits.py",
     "test_landing_check.py",
     "test_merge_lanes.py",
     "test_merge_overlap.py",
     "test_chief_agent.py",
+    "test_checks_report.py",
     "test_preflight_moving_main.py",
     "test_chief_rebuild_daemon.py",
     "test_scouting_ocr_vision.py",
     "test_agent_pack_gate.py",
+    "test_gate_failing_names.py",
     "test_agent_pack_gitignore.py",
     "test_board_batch_start.py",
+    "test_brief_packet.py",
     "test_board_queue.py",
     "test_branch_merges.py",
     "test_review_timing.py",
@@ -101,6 +105,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_ship_close_out.py",
     "test_ship_close_out_plan_mode.py",
     "test_ship_close_out_done_mode.py",
+    "test_flaky_tests.py",
     "test_ship_gate.py",
     "test_simulator_lock.py",
     "test_ship_gate_worktree.py",
@@ -109,6 +114,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_shunt_research.py",
     "test_shunt_wrappers.py",
     "test_queue_open_link.py",
+    "test_semgrep_gate.py",
     "test_shunt_account.py",
     "test_skill_lint.py",
     "test_skill_lint_reference_files.py",
@@ -134,6 +140,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
 #: closure reaches one of these is slow.
 SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     # Fixtures whose tests spawn git, a shell or an interpreter.
+    ("test_phone_library.py", "library_out"),
     ("conftest.py", "enforce_enrolment"),
     ("test_channel_reload.py", "rig"),
     ("test_build_check.py", "fake_repo"),

@@ -1,927 +1,385 @@
 import SwiftUI
 
-/// The Menu's Autopilot screen: every goal the Mac's Autopilot ran or runs,
-/// newest first, each with its state and a progress bar; a tapped goal
-/// pushes its page — progress, what needs you (each with a button that
-/// opens the card), the cards in the order they were filed, what went wrong
-/// and the charter's outcomes. **Every word is the Mac's**
-/// (`autopilot_view.py`, `AutopilotModels.swift`); this file draws them
-/// verbatim. Asked when the screen appears and re-read while it shows
-/// (`rereadWhileShowing`) — never on the poll or the background refresh —
-/// over the sealed door, `scoutReportsIndex`' route.
+/// The Menu's **Goals**: the running and waiting ones first, then the paused,
+/// then the finished; a pressed goal pushes its page (`GoalPageBody`). Every
+/// word is the Mac's (`autopilot_view.py`, `AutopilotModels.swift`). Read
+/// when the screen appears and re-read while it shows — never on the poll or
+/// the background refresh. *Go on* is the card's Start, held with Undo.
 struct AutopilotView: View {
     @ObservedObject var client: PhoneClient
-    @State private var list = AutopilotList()
-    @State private var loaded = false
-    @State private var failed = false
+    @ObservedObject private var presses = LookPresses.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var fetch: Fetched<AutopilotList>
+    /// The pages behind the first five unfinished goals: days and budget, kept
+    /// for the tap.
+    @State private var pages: [String: AutopilotPage]
     @State private var opened: String?
-    /// True while a pull-to-refresh is out.
-    @State private var pulling = false
+    @State private var refused = ""
+    /// Each kept page's goal as it stood when the page was read.
+    @State private var stamps: [String: String] = [:]
+    private let handed: Bool
 
-    var body: some View {
-        List {
-            if pulling {
-                AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                 spoken: "Checking with the Mac")
-                    .id("refresh")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            if failed {
-                Text("The Mac did not answer.")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.amber)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-                RetryButton { Task { await load() } }
-                    .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 6, trailing: 14))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            if loaded, list.goals.isEmpty, !failed {
-                CommentLine(text: "no goals yet — file a goal card and press START")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            } else if !loaded, !failed {
-                CommentLine(text: "reading the goals…")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            ForEach(list.goals) { goal in
-                AutopilotGoalListRow(goal: goal) { opened = goal.id }
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle("autopilot")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.bar, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .decryptSurface("AutopilotView")
-        .navigationDestination(item: $opened) { id in
-            AutopilotGoalView(client: client, goalId: id,
-                              row: list.goals.first { $0.id == id })
-        }
-        .task { await load() }
-        .rereadWhileShowing { await load() }
-        .refreshable {
-            PhoneAnalytics.shared.pulled()
-            pulling = true
-            await load()
-            pulling = false
-        }
-        .tint(Theme.phosphor)
+    static let pagesRead = 5
+
+    init(client: PhoneClient, list: AutopilotList? = nil,
+         pages: [String: AutopilotPage] = [:]) {
+        self.client = client
+        handed = list != nil
+        _fetch = State(initialValue: list.map {
+            Fetched(state: $0.goals.isEmpty ? .empty : .shown($0, old: nil))
+        } ?? Fetched())
+        _pages = State(initialValue: pages)
     }
 
-    private func load() async {
-        let fetched = await client.autopilotList()
-        guard !Task.isCancelled else { return }
-        if let fetched {
-            list = fetched
-            failed = false
-        } else if !loaded {
-            failed = true
-        }
-        loaded = true
-    }
-}
-
-/// Tone to colour, the phone's: one place a key becomes a colour.
-enum AutopilotColors {
-    static func color(_ tone: AutopilotTone) -> Color {
-        switch tone {
-        case .good: return Theme.phosphor
-        case .active: return Theme.phosphorBright
-        case .waiting: return Theme.amber
-        case .bad: return Theme.alarm
-        case .neutral: return Theme.faint
-        }
-    }
-}
-
-struct AutopilotChipView: View {
-    let words: String
-    let tone: AutopilotTone
-
-    var body: some View {
-        if !words.isEmpty {
-            Text(words.uppercased())
-                .font(Theme.mono(10, weight: .semibold))
-                .foregroundStyle(AutopilotColors.color(tone))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .overlay(Rectangle().strokeBorder(AutopilotColors.color(tone), lineWidth: 1))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-struct AutopilotBarView: View {
-    let fraction: Double
-    var tone: AutopilotTone = .good
-    var height: CGFloat = 6
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Theme.control)
-                Rectangle()
-                    .fill(AutopilotColors.color(tone == .neutral ? .good : tone))
-                    .frame(width: geometry.size.width * CGFloat(min(1, max(0, fraction))))
+    /// Running and waiting first, then paused, then finished.
+    static func ordered(_ goals: [AutopilotGoalRow]) -> [AutopilotGoalRow] {
+        let rank = { (state: String) -> Int in
+            switch state {
+            case "running", "waiting": return 0
+            case "paused", "lapsed": return 1
+            case "finished": return 3
+            default: return 2
             }
         }
-        .frame(height: height)
-        .accessibilityHidden(true)
+        return goals.enumerated().sorted {
+            rank($0.element.state) != rank($1.element.state)
+                ? rank($0.element.state) < rank($1.element.state) : $0.offset < $1.offset
+        }.map(\.element)
     }
-}
 
-struct AutopilotGoalListRow: View {
-    let goal: AutopilotGoalRow
-    let onOpen: () -> Void
-
-    var body: some View {
-        DecryptButton(action: onOpen) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(goal.displayTitle)
-                        .font(Theme.mono(12, weight: .semibold))
-                        .foregroundStyle(Theme.phosphorBright)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        AutopilotChipView(words: goal.stateWords,
-                                          tone: AutopilotTone.state(goal.state))
-                        if !goal.project.isEmpty {
-                            Text(goal.project)
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.faint)
-                        }
-                    }
-                    AutopilotBarView(
-                        fraction: AutopilotProgress.fraction(done: goal.done, total: goal.total),
-                        tone: AutopilotTone.state(goal.state))
-                    Text(AutopilotProgress.words(done: goal.done, total: goal.total))
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                    if !goal.goalLine.isEmpty {
-                        Text(goal.goalLine)
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 4)
-                Text("›")
-                    .font(Theme.mono(14))
-                    .foregroundStyle(Theme.faint)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(goal.displayTitle), \(goal.stateWords), "
-                            + AutopilotProgress.words(done: goal.done, total: goal.total))
-        .accessibilityHint("Opens the goal")
-    }
-}
-
-/// One goal's page.
-struct AutopilotGoalView: View {
-    @ObservedObject var client: PhoneClient
-    @EnvironmentObject private var sheets: PhoneSheetRouter
-    let goalId: String
-    let row: AutopilotGoalRow?
-    @State private var page = AutopilotPage()
-    @State private var loaded = false
-    @State private var failed = false
-    @State private var note = ""
-    /// True while a pull-to-refresh is out.
-    @State private var pulling = false
-    /// Fix with an agent: armed then confirmed, like + Terminal.
-    @StateObject private var arm = Arm()
-    @State private var fixWorking = false
-    @State private var fixWords = ""
-    @State private var fixTask: Task<Void, Never>?
-
-    private var detail: AutopilotDetail { page.detail }
+    private static func isEmpty(_ list: AutopilotList) -> Bool { list.goals.isEmpty }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if pulling {
-                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                     spoken: "Checking with the Mac")
-                        .id("refresh")
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                if !refused.isEmpty {
+                    Text(refused)
+                        .lookFont(.body)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                header
-                if failed {
-                    Text("The Mac did not answer.")
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.amber)
-                    RetryButton { Task { await load() } }
-                }
-                if loaded, !page.available, !page.reason.isEmpty {
-                    Text(page.reason)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.amber)
-                }
-                if !note.isEmpty {
-                    Text(note)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.amber)
-                }
-                needsYou
-                cards
-                trouble
-                charter
+                FetchedPage(
+                    thing: "The goals", state: fetch,
+                    empty: LookEmptyPage(
+                        symbol: "flag", title: "No goals yet",
+                        detail: "Write one with your Mac's assistant, then press Start "
+                            + "on its card."),
+                    retry: { fetch.retrying(); Task { await load() } }) { list in
+                        ForEach(Self.ordered(list.goals)) { goal in row(goal) }
+                    }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Look.Size.edge)
         }
-        .background(Theme.bg)
-        .navigationTitle("goal")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.bar, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .decryptSurface("AutopilotGoalView")
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "Goals") },
+                  bottom: { undoBar })
+        .toolbar(.hidden, for: .navigationBar)
+        .decryptSurface("AutopilotView")
+        .navigationDestination(item: $opened) { id in
+            AutopilotGoalView(client: client, goalId: id,
+                              row: fetch.value?.goals.first { $0.id == id },
+                              page: pages[id], handed: handed)
+        }
+        // The Mac's words for a *Go on* it did not take; the goal's own page
+        // reads its own while it is open.
+        .onChange(of: refusedGoal) { _, id in
+            guard let id, let queued = client.queueNote(for: id) else { return }
+            refused = queued.text
+            client.readQueueNote(for: id)
+        }
         .task { await load() }
         .rereadWhileShowing { await load() }
         .refreshable {
             PhoneAnalytics.shared.pulled()
-            pulling = true
-            await load()
-            pulling = false
-        }
-        .tint(Theme.phosphor)
-        .onDisappear {
-            arm.disarm()
-            fixTask?.cancel()
+            await load(pulled: true)
         }
     }
 
-    private var fixArmed: Bool { arm.autopilotFix == goalId }
+    private var refusedGoal: String? {
+        guard opened == nil else { return nil }
+        return fetch.value?.goals.first { client.queueNote(for: $0.id) != nil }?.id
+    }
 
-    /// One button, shown while the Trouble list is not empty. The wire
-    /// carries the goal's id only; the Mac composes the prompt and picks the
-    /// folder, and its words come back verbatim.
-    private var fixControl: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            DecryptButton(fixWorking ? "STARTING…"
-                          : fixArmed ? "Really start an agent?" : "Fix with an agent") { pressFix() }
-                .buttonStyle(AlarmOutline(color: fixArmed ? Theme.alarm : Theme.phosphor, size: 12))
-                .disabled(fixWorking)
-                .accessibilityLabel(fixArmed ? "Confirm fixing with an agent, step two of two"
-                                    : "Fix with an agent, step one of two")
-            if fixArmed {
-                Text("Starts an assistant on the Mac, in this goal's project, to work out why this went wrong.")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
+    private func card(_ id: String) -> BoardCard? {
+        client.snapshot.board.cards.first { $0.id == id }
+    }
+
+    private func row(_ goal: AutopilotGoalRow) -> some View {
+        let header = pages[goal.id]?.detail.header
+        let paused = goal.state == "paused"
+        let words = goal.total > 0 ? "\(goal.done) of \(goal.total) steps done"
+            : "No steps filed yet"
+        let line = [goal.project, header?.daysWords ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        let face = card(goal.id).flatMap { client.fleetRow(session: $0.sessionId)?.0 }
+        return LookCard(needsYou: goal.state == "waiting") {
+            VStack(alignment: .leading, spacing: 8) {
+                DecryptButton { opened = goal.id } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: Look.Size.gap) {
+                            if let face {
+                                LookFace(slug: Cast.character(for: face), state: .working,
+                                         size: 36)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(goal.displayTitle)
+                                    .lookFont(.strong)
+                                    .foregroundStyle(Look.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if !line.isEmpty {
+                                    Text(line)
+                                        .lookFont(.detail)
+                                        .foregroundStyle(Look.muted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        LookProgressBar(
+                            value: AutopilotProgress.fraction(done: goal.done,
+                                                              total: goal.total),
+                            spoken: words, fill: paused ? Look.warning : Look.accent)
+                        if paused { LookTag(words: "Paused", tone: .warning) }
+                        ForEach([words, header?.budgetWords ?? ""].filter { !$0.isEmpty },
+                                id: \.self) { fact in
+                            Text(fact)
+                                .lookFont(.detail)
+                                .foregroundStyle(Look.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens the goal")
+                if goal.state == "lapsed" {
+                    Text("Renew it on your Mac")
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if paused, card(goal.id) != nil {
+                    DecryptButton("Go on") { goOn(goal.id) }
+                        .buttonStyle(.look(.main, .small))
+                }
             }
-            if !fixWords.isEmpty {
-                Text(fixWords)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func goOn(_ id: String) {
+        guard let card = card(id) else { return }
+        let client = client, why = $refused
+        refused = ""
+        Task {
+            let held = await CardPress.hold(.start, card: id, title: card.title,
+                                            client: client) {
+                let result = client.enqueueHeld(action: PhoneActions.boardDispatch,
+                                                fields: ["card_id": id], scope: id)
+                if !result.ok { why.wrappedValue = result.detail }
             }
+            if !held { refused = ReceiptLedger.faceNeededLine }
         }
     }
 
-    private func pressFix() {
-        guard !fixWorking else { return }
-        guard arm.confirm(.autopilotFix, id: goalId) else {
-            fixWords = ""
-            arm.arm(.autopilotFix, id: goalId)
-            return
-        }
-        fixWorking = true
-        fixWords = ""
-        fixTask?.cancel()
-        fixTask = Task { @MainActor in
-            let result = await client.post(
-                action: PhoneActions.autopilotFix,
-                fields: ["goal": goalId])
-            guard !Task.isCancelled else { return }
-            fixWorking = false
-            fixWords = result.ok
-                ? "An agent is starting on the Mac."
-                : result.detail
+    @ViewBuilder
+    private var undoBar: some View {
+        if let goal = fetch.value?.goals.first(where: { CardPress.held(card: $0.id) != nil }),
+           let press = CardPress.held(card: goal.id) {
+            let id = goal.id
+            LookActionBar(state: .holding(words: press.words, since: press.since) {
+                PhoneAnalytics.shared.undoPressed(CardPress.verb(of: press)?.rawValue ?? "other")
+                CardPress.undo(card: id)
+            })
         }
     }
 
-    private func load() async {
-        let fetched = await client.autopilotPage(goal: goalId)
+    private func load(pulled: Bool = false) async {
+        guard !handed else { return }
+        let fetched = await client.autopilotList()
         guard !Task.isCancelled else { return }
-        if let fetched {
-            page = fetched
-            failed = false
-        } else if !loaded {
-            failed = true
-        }
-        loaded = true
-    }
-
-    private func heading(_ words: String, count: Int? = nil) -> some View {
-        HStack(spacing: 8) {
-            Text(words.uppercased())
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-            if let count, count > 0 {
-                Text("\(count)")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-            }
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
-    }
-
-    /// The card screen the phone already has; a card the board no longer
-    /// carries says so rather than opening nothing.
-    private func open(_ cardId: String) {
-        guard let card = client.snapshot.board.cards.first(where: { $0.id == cardId }) else {
-            note = "That card is not on the board right now."
-            return
-        }
-        note = ""
-        sheets.show(.card(card))
-    }
-
-    private func openButton(_ title: String, id: String) -> some View {
-        DecryptButton(action: { open(id) }) {
-            Text(title)
-                .font(Theme.mono(12, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
-                .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-    }
-
-    private var header: some View {
-        let h = detail.header
-        let title = h.title.isEmpty ? (row?.displayTitle ?? "") : h.title
-        let state = h.state.isEmpty ? (row?.state ?? "") : h.state
-        let stateWords = h.stateWords.isEmpty ? (row?.stateWords ?? "") : h.stateWords
-        let total = h.total > 0 ? h.total : (row?.total ?? 0)
-        let done = h.total > 0 ? h.done : (row?.done ?? 0)
-        let line = h.goalLine.isEmpty ? (row?.goalLine ?? "") : h.goalLine
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(Theme.Text.heading.prose(.semibold))
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                AutopilotChipView(words: stateWords, tone: AutopilotTone.state(state))
-                let project = h.project.isEmpty ? (row?.project ?? "") : h.project
-                if !project.isEmpty {
-                    Text(project).font(Theme.mono(11)).foregroundStyle(Theme.faint)
-                }
-            }
-            if !h.goalFor.isEmpty {
-                Text(h.goalFor)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(alignment: .firstTextBaseline) {
-                Text(AutopilotProgress.words(done: done, total: total))
-                    .font(Theme.mono(13, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                if h.running > 0 {
-                    Text("\(h.running) building")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                }
-                Spacer()
-                if total > 0 {
-                    Text("\(Int((AutopilotProgress.fraction(done: done, total: total) * 100).rounded()))%")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                }
-            }
-            AutopilotBarView(fraction: AutopilotProgress.fraction(done: done, total: total),
-                             tone: AutopilotTone.state(state), height: 10)
-            ForEach([h.deadlineWords, h.daysWords, h.budgetWords].filter { !$0.isEmpty },
-                    id: \.self) { words in
-                Text(words).font(Theme.mono(11)).foregroundStyle(Theme.faint)
-            }
-            if !line.isEmpty {
-                Text(line)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !h.routeWords.isEmpty {
-                Text(h.routeWords)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var needsYou: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            heading("Needs you", count: detail.needsYou.count)
-            if loaded, detail.needsYou.isEmpty {
-                Text("Nothing needs you.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-            }
-            ForEach(detail.needsYou) { item in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .top, spacing: 10) {
-                        Rectangle()
-                            .fill(AutopilotColors.color(AutopilotTone.need(item.kind)))
-                            .frame(width: 3)
-                        Text(item.words)
-                            .font(Theme.Text.body.prose())
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    if !item.cardId.isEmpty {
-                        openButton(item.buttonTitle, id: item.cardId)
-                    }
-                }
-            }
-        }
-    }
-
-    private var cards: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            heading(detail.header.routeWords.isEmpty ? "Cards" : "Route",
-                    count: detail.cards.filter { $0.chip != "replaced" }.count)
-            if loaded, detail.cards.isEmpty {
-                Text("The pilot has not filed any cards yet.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-            }
-            ForEach(detail.cards) { card in cardRow(card) }
-            if detail.cardsHidden > 0 {
-                Text("+\(detail.cardsHidden) more cards not shown")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-            }
-        }
-    }
-
-    private func cardRow(_ card: AutopilotCardRow) -> some View {
-        DecryptButton(action: { if !card.cardId.isEmpty { open(card.cardId) } }) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(String(format: "%02d", card.number))
-                        .font(Theme.mono(12, weight: .semibold))
-                        .foregroundStyle(Theme.faint)
-                    Text(card.title)
-                        .font(Theme.Text.body.prose(.medium))
-                        .foregroundStyle(Theme.text)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: 6) {
-                    AutopilotChipView(words: card.chipWords, tone: AutopilotTone.chip(card.chip))
-                    if !card.verdict.isEmpty {
-                        AutopilotChipView(words: "review " + card.verdict,
-                                          tone: card.verdict == "SHIP" ? .good : .bad)
-                    }
-                    if !card.door.isEmpty {
-                        AutopilotChipView(words: card.door,
-                                          tone: card.door == "one-way" ? .waiting : .neutral)
-                    }
-                }
-                if !card.routeWords.isEmpty {
-                    Text(card.routeWords)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(card.routeState == "held" ? Theme.amber : Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                let meta = [card.runHealth, card.figures].filter { !$0.isEmpty }
-                if !meta.isEmpty {
-                    Text(meta.joined(separator: " · "))
-                        .font(Theme.mono(11))
-                        .foregroundStyle(card.attention ? Theme.amber : Theme.faint)
-                }
-                if !card.risk.isEmpty { labelled("Risk", card.risk) }
-                if !card.recap.isEmpty { labelled("What it did", card.recap) }
-                if !card.note.isEmpty { labelled("Note", card.note) }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Card \(card.number), \(card.title), \(card.chipWords)"
-            + (card.routeWords.isEmpty ? "" : ", \(card.routeWords)"))
-        .accessibilityHint("Opens the card")
-    }
-
-    private func labelled(_ label: String, _ words: String) -> some View {
-        (Text(label + "  ").font(Theme.mono(11, weight: .semibold)).foregroundColor(Theme.faint)
-            + Text(words).font(Theme.Text.meta.prose()).foregroundColor(Theme.dim))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var trouble: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            heading("Trouble", count: detail.trouble.filter { $0.severity != "note" }.count)
-            if loaded, detail.trouble.isEmpty {
-                Text("No trouble so far.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-            }
-            if !detail.trouble.isEmpty, client.snapshot.board.parityVerbsWritable {
-                fixControl
-            }
-            ForEach(detail.trouble) { item in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.whenWords)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                    Text(item.words)
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(item.severity == "note" ? Theme.dim : Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let held = item.heldMinutes, held > 0 {
-                        Text("held the goal up about \(held) min")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.amber)
-                    }
-                    if !item.cardId.isEmpty {
-                        openButton("Open card", id: item.cardId)
-                    }
-                }
-            }
-        }
-    }
-
-    private var charter: some View {
-        let c = detail.charter
-        return VStack(alignment: .leading, spacing: 8) {
-            heading("Charter")
-            if loaded, c.outcomes.isEmpty, c.next.isEmpty {
-                Text("The charter could not be read.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-            }
-            if !c.outcomes.isEmpty {
-                Text("Done when")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-                ForEach(c.outcomes) { outcome in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(outcome.met == true ? "✓" : "○")
-                            .font(Theme.mono(13, weight: .semibold))
-                            .foregroundStyle(outcome.met == true ? Theme.phosphor : Theme.faint)
-                            .accessibilityLabel(outcome.met == true ? "met" : "open")
-                        Text(outcome.words)
-                            .font(Theme.Text.body.prose())
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            if !c.next.isEmpty {
-                Text("Next")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-                    .padding(.top, 4)
-                ForEach(Array(c.next.enumerated()), id: \.offset) { _, line in
-                    Text("· " + line)
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        let good = fetched?.available == true
+        // An answer without the goals is not silence from the Mac.
+        fetch.take(good ? fetched : nil,
+                   reason: good || fetched == nil ? "" : "Your Mac could not read the goals.",
+                   isEmpty: Self.isEmpty)
+        guard let list = fetch.value else { return }
+        let unfinished = Self.ordered(list.goals).filter { $0.state != "finished" }
+        for goal in unfinished.prefix(Self.pagesRead) {
+            // Read again on a pull, or once the goal's state or steps moved.
+            let stamp = "\(goal.state):\(goal.done)"
+            guard pulled || pages[goal.id] == nil || stamps[goal.id] != stamp else { continue }
+            let page = await client.autopilotPage(goal: goal.id)
+            guard !Task.isCancelled else { return }
+            if page?.available == true {
+                pages[goal.id] = page
+                stamps[goal.id] = stamp
             }
         }
     }
 }
 
-/// A goal card's mission map on the phone (19 Dec 2026) — the Mac's
-/// `GoalMissionBand` laid out for a narrow screen: state and progress, the
-/// route as a sideways line of numbered stops, then Now, Ahead, Done and
-/// *Done when* stacked. Drawn on a goal card's agent and card screens in
-/// place of the five-stage journey. Every word is the Mac's Autopilot read
-/// (`autopilot_view.py`); `GoalMap` only sorts it. A step row opens its
-/// card. Re-read every `GoalMap.pollSeconds` while on screen.
-struct GoalMissionTile: View {
+/// One goal's page: `GoalPageBody`, and the bar that pauses it, lets it go on
+/// or opens the card to write to it.
+struct AutopilotGoalView: View {
     @ObservedObject var client: PhoneClient
     let goalId: String
-    /// Opens a step's card; `nil` draws the rows as plain text.
-    var onOpen: ((String) -> Void)? = nil
+    let row: AutopilotGoalRow?
 
-    @State private var page = AutopilotPage()
-    @State private var pageGoal = ""
-    @State private var loaded = false
-    @State private var showAllDone = false
+    @EnvironmentObject private var sheets: PhoneSheetRouter
+    @ObservedObject private var presses = LookPresses.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var page: AutopilotPage?
+    @State private var refused = ""
+    @State private var pulls = 0
+    private let handed: Bool
 
-    static let aheadLimit = 4
-    static let doneLimit = 3
+    static let pauseSentence = "What is being built is finished; nothing new starts."
+
+    init(client: PhoneClient, goalId: String, row: AutopilotGoalRow?,
+         page: AutopilotPage? = nil, handed: Bool = false) {
+        self.client = client
+        self.goalId = goalId
+        self.row = row
+        self.handed = handed && page != nil
+        _page = State(initialValue: page)
+    }
+
+    private var card: BoardCard? {
+        client.snapshot.board.cards.first { $0.id == goalId }
+    }
+
+    private var title: String {
+        let header = page?.detail.header.title ?? ""
+        return header.isEmpty ? (row?.displayTitle ?? card?.title ?? "Goal") : header
+    }
+
+    private var state: String {
+        let header = page?.detail.header.state ?? ""
+        return header.isEmpty ? (row?.state ?? "") : header
+    }
 
     var body: some View {
-        let detail = pageGoal == goalId ? page.detail : AutopilotDetail()
-        let stops = GoalMap.stops(detail.cards)
-        VStack(alignment: .leading, spacing: 14) {
-            header(detail, stops: stops)
-            if !loaded || pageGoal != goalId {
-                Text("Reading the goal's route…")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.faint)
-            } else if !page.available {
-                Text(page.reason.isEmpty ? "The Mac could not read this goal." : page.reason)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.amber)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                Text(title)
+                    .lookFont(.lead)
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if stops.isEmpty {
-                Text("No steps filed yet. The pilot reads the charter and files the whole route first; the map fills in as it does.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                PhoneGoalRouteLine(stops: stops)
-                needs(detail)
-                nowBlock(stops)
-                section("Ahead", GoalMap.head(GoalMap.ahead(stops), limit: Self.aheadLimit).shown,
-                        hidden: GoalMap.head(GoalMap.ahead(stops), limit: Self.aheadLimit).hidden,
-                        empty: "Nothing left to start.")
-                doneSection(GoalMap.done(stops))
-                outcomes(detail.charter)
+                    .accessibilityAddTraits(.isHeader)
+                GoalPageBody(client: client, goalId: goalId, page: handed ? page : nil,
+                             kept: page, pulls: pulls, open: open, onPage: { page = $0 })
             }
+            .padding(Look.Size.edge)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: goalId) { await keepReading(goalId) }
-    }
-
-    private func keepReading(_ goal: String) async {
-        while !Task.isCancelled {
-            if let fetched = await client.autopilotPage(goal: goal), !Task.isCancelled {
-                page = fetched
-                pageGoal = goal
-                loaded = true
-            }
-            try? await Task.sleep(nanoseconds: GoalMap.pollSeconds * 1_000_000_000)
+        .background(Look.canvas)
+        .lookBars(top: { LookTopBar(lead: .back { dismiss() }, title: "Goal") },
+                  bottom: { bar })
+        .toolbar(.hidden, for: .navigationBar)
+        .decryptSurface("AutopilotGoalView")
+        .refreshable {
+            PhoneAnalytics.shared.pulled()
+            pulls += 1
+        }
+        // A pause or a *Go on* moved the card: the page is read again.
+        .onChange(of: card?.column) { _, _ in pulls += 1 }
+        .onChange(of: client.queueNote(for: goalId), initial: true) { _, queued in
+            guard let queued else { return }
+            refused = queued.text
+            client.readQueueNote(for: goalId)
         }
     }
 
-    private func label(_ words: String, _ color: Color = Theme.faint) -> some View {
-        Text(words.uppercased())
-            .font(Theme.mono(11, weight: .semibold))
-            .foregroundStyle(color)
+    private func open(_ cardId: String) -> Bool {
+        guard let step = client.snapshot.board.cards.first(where: { $0.id == cardId }) else {
+            return false
+        }
+        sheets.show(.card(step))
+        return true
     }
 
-    private func header(_ detail: AutopilotDetail, stops: [GoalMap.Stop]) -> some View {
-        let h = detail.header
-        let done = GoalMap.done(stops).count
-        let facts = [h.daysWords, h.deadlineWords].filter { !$0.isEmpty }
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 8) {
-                label("Mission", Theme.phosphor)
-                AutopilotChipView(words: h.stateWords, tone: AutopilotTone.state(h.state))
-                Spacer(minLength: 4)
-                if !stops.isEmpty {
-                    Text("\(done)/\(stops.count) done")
-                        .font(Theme.mono(12, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                }
-            }
-            if !stops.isEmpty {
-                AutopilotBarView(fraction: AutopilotProgress.fraction(done: done, total: stops.count),
-                                 tone: AutopilotTone.state(h.state), height: 5)
-            }
-            if !facts.isEmpty {
-                Text(facts.joined(separator: " · "))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !h.goalLine.isEmpty {
-                Text(h.goalLine)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+    private var canMessage: Bool {
+        guard let card, client.snapshot.board.cardMessageWritable,
+              card.linkState == "live", !card.sessionId.isEmpty,
+              let (agent, _) = client.fleetRow(session: card.sessionId) else { return false }
+        return agent.canMessage
     }
 
-    @ViewBuilder private func needs(_ detail: AutopilotDetail) -> some View {
-        if let first = detail.needsYou.first {
-            VStack(alignment: .leading, spacing: 4) {
-                label(detail.needsYou.count > 1 ? "Needs you · \(detail.needsYou.count)" : "Needs you",
-                      Theme.amber)
-                Text(first.words)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(Rectangle().strokeBorder(Theme.amber.opacity(0.6), lineWidth: 1))
-        }
-    }
+    // MARK: the bar
 
-    @ViewBuilder private func nowBlock(_ stops: [GoalMap.Stop]) -> some View {
-        let running = GoalMap.now(stops) + GoalMap.held(stops)
-        let rows = running.isEmpty ? Array(GoalMap.ahead(stops).prefix(1)) : running
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                label(running.isEmpty ? "Up next" : "Now")
-                ForEach(rows) { stop in
-                    row(stop, big: true)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.well)
-            .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
-        }
-    }
-
-    private func section(_ title: String, _ shown: [GoalMap.Stop], hidden: Int,
-                         empty: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            label(title)
-            if shown.isEmpty {
-                Text(empty)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.faint)
-            }
-            ForEach(shown) { stop in row(stop, big: false) }
-            if hidden > 0 {
-                Text("+ \(hidden) more")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-            }
-        }
-    }
-
-    private func doneSection(_ done: [GoalMap.Stop]) -> some View {
-        let list = showAllDone ? (shown: done, hidden: 0)
-            : GoalMap.tail(done, limit: Self.doneLimit)
-        return VStack(alignment: .leading, spacing: 8) {
-            label(done.isEmpty ? "Done" : "Done · \(done.count)")
-            if done.isEmpty {
-                Text("Nothing merged yet.")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.faint)
-            }
-            if list.hidden > 0 {
-                DecryptButton("Show \(list.hidden) earlier") { showAllDone = true }
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.phosphor)
-                    .frame(minHeight: 44, alignment: .leading)
-            }
-            ForEach(list.shown) { stop in row(stop, big: false) }
-        }
-    }
-
-    @ViewBuilder private func row(_ stop: GoalMap.Stop, big: Bool) -> some View {
-        let content = HStack(alignment: .top, spacing: 10) {
-            PhoneGoalStopDot(stop: stop, size: big ? 18 : 14)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(stop.title)
-                    .font(big ? Theme.Text.body.prose(.semibold) : Theme.Text.body.prose())
-                    .foregroundStyle(stop.mark == .done ? Theme.dim : Theme.text)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                let sub = stop.mark == .done && !stop.recap.isEmpty ? stop.recap
-                    : [stop.words, big ? stop.figures : ""].filter { !$0.isEmpty }
-                        .joined(separator: " · ")
-                if !sub.isEmpty {
-                    Text(sub)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(stop.mark == .held ? Theme.amber
-                                         : stop.mark == .next ? Theme.phosphor : Theme.faint)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        if let onOpen, !stop.cardId.isEmpty {
-            DecryptButton(action: { onOpen(stop.cardId) }) { content }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens this step's card")
-        } else {
-            content
-        }
-    }
-
-    @ViewBuilder private func outcomes(_ charter: AutopilotCharter) -> some View {
-        if !charter.outcomes.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                label("Done when")
-                ForEach(charter.outcomes) { outcome in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(outcome.met == true ? "✓" : "○")
-                            .font(Theme.mono(13, weight: .semibold))
-                            .foregroundStyle(outcome.met == true ? Theme.phosphor : Theme.faint)
-                            .accessibilityLabel(outcome.met == true ? "met" : "open")
-                        Text(outcome.words)
-                            .font(Theme.Text.body.prose())
-                            .foregroundStyle(outcome.met == true ? Theme.dim : Theme.text)
+    @ViewBuilder
+    private var bar: some View {
+        if let press = CardPress.held(card: goalId) {
+            let pausing = CardPress.verb(of: press) == .pause
+            LookBarShell {
+                VStack(spacing: 6) {
+                    LookUndoBar(words: CardPress.verb(of: press).map(CardVerbWords.held)
+                                    ?? press.words,
+                                since: press.since) {
+                        PhoneAnalytics.shared.undoPressed(
+                            CardPress.verb(of: press)?.rawValue ?? "other")
+                        CardPress.undo(card: goalId)
+                    }
+                    if pausing {
+                        Text(Self.pauseSentence)
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                            .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-        }
-    }
-}
-
-/// The route as a sideways line of numbered stops, scrolled to the stop
-/// the map centres on.
-struct PhoneGoalRouteLine: View {
-    let stops: [GoalMap.Stop]
-
-    var body: some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
-                        if index > 0 {
-                            Rectangle()
-                                .fill(stops[index - 1].mark == .done ? Theme.phosphor : Theme.control)
-                                .frame(width: 16, height: 2)
-                        }
-                        PhoneGoalStopDot(stop: stop, size: 24, numbered: true)
-                            .id(stop.id)
-                    }
-                }
-                .padding(.vertical, 5)
-                .padding(.horizontal, 4)
-            }
-            .onAppear {
-                if let focus = GoalMap.focus(stops) { reader.scrollTo(focus.id, anchor: .center) }
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Route: \(GoalMap.done(stops).count) of \(stops.count) steps done. "
-                            + GoalMap.place(stops))
-    }
-}
-
-/// One stop's mark — the Mac's `GoalStopDot` in the phone's ink.
-struct PhoneGoalStopDot: View {
-    let stop: GoalMap.Stop
-    var size: CGFloat = 14
-    var numbered = false
-
-    static func color(_ mark: GoalMap.Mark) -> Color {
-        switch mark {
-        case .done, .next: return Theme.phosphor
-        case .now: return Theme.phosphorBright
-        case .held: return Theme.amber
-        case .ahead: return Theme.faint
+        } else if let barState {
+            LookActionBar(state: barState)
         }
     }
 
-    var body: some View {
-        let color = Self.color(stop.mark)
-        ZStack {
-            if stop.mark == .done {
-                Circle().fill(color)
-            } else if stop.mark == .now {
-                Circle().fill(Theme.well)
-                Circle().strokeBorder(color, lineWidth: 2.5)
-                Circle().strokeBorder(Theme.phosphor.opacity(0.45), lineWidth: 1)
-                    .padding(-3)
-            } else {
-                Circle().fill(Theme.well)
-                Circle().strokeBorder(color, style: StrokeStyle(
-                    lineWidth: stop.mark == .next || stop.mark == .held ? 1.5 : 1,
-                    dash: stop.mark == .ahead ? [2, 2] : []))
-            }
-            if numbered {
-                Text("\(stop.number)")
-                    .font(Theme.mono(size * 0.45, weight: .semibold))
-                    .foregroundStyle(stop.mark == .done ? Theme.bg : color)
-            } else if stop.mark == .done {
-                Text("✓")
-                    .font(Theme.mono(size * 0.55, weight: .bold))
-                    .foregroundStyle(Theme.bg)
-            }
+    private var barState: LookBarState? {
+        if state == "finished" { return .waiting(words: "Finished") }
+        if state == "lapsed" { return .waiting(words: "Renew it on your Mac") }
+        if !refused.isEmpty {
+            return .refused(words: "Not done", detail: refused,
+                            verb: LookVerb(id: "close", title: "Close", role: .plain) {
+                                refused = ""
+                            })
         }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        guard let card else { return nil }
+        if let mark = client.queueMark(for: goalId) {
+            return .waiting(words: Receipt.spoken(mark: mark))
+        }
+        if card.column == "in_progress" {
+            let pause = LookVerb(id: "pause", title: CardVerbWords.title(.pause),
+                                 symbol: CardVerbWords.symbol(.pause),
+                                 role: .plain) { press(.pause, card: card) }
+            guard canMessage else { return .verbs(main: pause) }
+            // As drawn: Pause, then Message filled.
+            return .verbs(main: LookVerb(id: "message", title: "Message",
+                                         symbol: "text.bubble", role: .main) {
+                sheets.show(.card(card))
+            }, second: pause)
+        }
+        if state == "paused" {
+            return .verbs(main: LookVerb(id: "go", title: "Go on",
+                                         symbol: CardVerbWords.symbol(.start),
+                                         role: .main) { press(.start, card: card) })
+        }
+        return nil
+    }
+
+    /// Pause is the board's move back to Backlog; Go on is Start. Both are
+    /// held with Undo and every guard on the Mac runs again.
+    private func press(_ verb: CardVerb, card: BoardCard) {
+        let client = client, id = card.id, why = $refused
+        refused = ""
+        let action = verb == .pause ? PhoneActions.boardReset : PhoneActions.boardDispatch
+        var fields = ["card_id": id]
+        if verb == .pause { fields["column_name"] = "backlog" }
+        Task {
+            let held = await CardPress.hold(verb, card: id, title: card.title, client: client) {
+                let result = client.enqueueHeld(action: action, fields: fields, scope: id)
+                if !result.ok { why.wrappedValue = result.detail }
+            }
+            if !held { refused = ReceiptLedger.faceNeededLine }
+        }
     }
 }

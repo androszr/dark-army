@@ -63,7 +63,10 @@ private file): `id, action_id, session_id, kind, source, dedupe, payload,
 created_at, state, ok, detail, resolved_at`. `steer_enqueue` refuses a
 `FORBIDDEN_KEYS` name at any depth. `steer_resolve` is guarded
 `WHERE state = 'queued'` and **blanks `payload` in the same statement**, so the
-words are on disk only while the message waits. A `queued` row is never pruned;
+words are on disk only while the message waits. The states are `typed`,
+`refused`, `failed`, `not_delivered`, `interrupted` and `cancelled` (taken back
+by a person); every reader treats anything but `queued` as resolved. A `queued`
+row is never pruned;
 resolved rows go after `STEER_RETENTION_SECONDS` (900) or beyond
 `MAX_STEER_ROWS`. The words are never in a journal payload, a diary line, a log
 line or a snapshot; a card's not-delivered note carries an 80-character
@@ -116,13 +119,16 @@ Each agent row may carry **`message_queue`**, composed once per push on the loop
 by `SteeringMixin._message_queue_details` inside `_collect_agent_stubs` (so
 `Lanes` is never read from the executor) from `steering.compose_detail`:
 exactly `{"headline", "items", "more_line"}`, items exactly `{"group"
-("waiting" | "undelivered"), "label", "status", "excerpt", "why"}`. The daemon
+("waiting" | "undelivered"), "label", "status", "excerpt", "why",
+"message_id", "can_cancel", "can_resend"}`. The daemon
 writes every word; the Mac's `MessageQueueBand` and the phone's
 `messageQueueBlock` draw it verbatim and derive nothing, so there is no byte-pinned
 twin (`test_message_queue_surfaces.py` pins placement and the absence of any
 client literal). The key is **absent** when there is nothing to show, an older
 client decodes it as `nil`, and a raising composition costs the field, never
-the fleet. Read-only: no cancel, retry or discard.
+the fleet. The last three keys say what a person may do (*Taking a message
+back, and sending it again*, below); no client of today reads them, and an
+absent key means no button.
 
 - **Waiting** entries come off the lane (`Lanes.views`) in lane order: the head
   being typed reads "being typed now", the rest "waiting its turn". A lane is
@@ -138,12 +144,15 @@ the fleet. Read-only: no cancel, retry or discard.
   per session and sixty-four sessions. The note is made **before**
   `steer_resolve` blanks the stored words. `_forget_session` does not clear it,
   so a tombstone row keeps it; a restart loses it (the diary line is the durable
-  record).
+  record). Each is kept as its time, the composed item, its mark, its kind and,
+  only where it may be sent again, the full payload (in memory, never on the
+  snapshot, in a log or on disk).
 - **Words.** A clamped excerpt (80 characters, one line) rides only for
   `reply`, `card_message` and `card_ask`. A `terminal_line` can land in a
   password prompt, so it and every other kind show the label alone ("A line from
-  the phone, 14:03"). No id, digest, mark, source token, `created_at` or full
-  text is on the field (`test_message_queue_detail.py`'s privacy walk), and
+  the phone, 14:03"). No row id, digest, phone mark, source token, `created_at`
+  or full text is on the field; the one name an item carries, `message_id`, is
+  a random mark made in memory (`""` where neither act is offered) (`test_message_queue_detail.py`'s privacy walk), and
   `message_queue` and `excerpt` sit in `buzz_ledger.FORBIDDEN_KEYS`.
 - **Amendment.** *The words are never in a snapshot* above is amended for
   exactly this excerpt: it is the person's own message, in memory, the same
@@ -153,6 +162,55 @@ the fleet. Read-only: no cancel, retry or discard.
   signature moved. The field holds no clock (`HH:MM` text), so it is neither a
   `_CLOCK_FIELDS` nor a `_POLL_ECHO_FIELDS` member. Expiry of an undelivered
   entry shows on the next push of anything, not by itself.
+
+## Taking a message back, and sending it again
+
+Two presses at the desk, `waiting_message_cancel` and `waiting_message_resend`,
+each with `session_id` and `message_id` (16 hex digits). They are on the
+loopback door behind the desk token and Origin alone: on no `LAN_ACTIONS`,
+`REMOTE_ACTIONS` or `SESSION_ACTIONS` list, so no iPhone, paired bot, agent or
+on-disk token can call them, and there is no channel tool.
+
+**Whose message.** Only a person's own words sent through the app: the reply,
+terminal-line, card-message, card-question and line-note doors of `ApiServer`
+set `Caller.from_door`, which the first lane entry spends and the stored
+payload keeps as `"from_door": true` for a replay. The paired bot goes through
+the same doors and is never marked (`Caller.bot`, set from the verified
+sender in `_sealed_run`), so its messages offer neither. Dark Army's own replies
+(the Chief Agent's hand-offs and queue answers, a Lead's `message_card`, a
+decision's push) offer neither: it keeps its own books on whether they arrived.
+
+**Cancel** (`can_cancel`: waiting, not being typed, a `MESSAGE_KINDS` member,
+`from_door`). The entry must be the session's own or in the lane the session
+types into (a `/clear`'d session shares its terminal's lane).
+`Lanes.cancel` finds and removes it with nothing awaited, so the worker can
+never meet it halfway; one being typed is refused. Its row is resolved
+`cancelled` (words blanked) **before** the answer is yes, so a restart types
+nothing; where that write fails the answer is no, in words saying it may still
+be sent after a restart in the next two minutes. Whoever sent it and is still
+waiting is told "Cancelled before it was sent.", a phone's resend of the same
+press gets the same answer, and nothing is added to the not-delivered list or
+a card's thread. While the lanes are stopping it is refused.
+
+**Send again** (`can_resend`: not delivered, an `EXCERPT_KINDS` member,
+`from_door`, never `interrupted`, and never `touched`). `mark_touched()` is
+called before the first byte of a write towards a session (pty, typed line,
+channel after the connection opens, Grok leader, Codex server): from then on
+the words may have arrived, so a later refusal does not offer them again. A
+`terminal_line` can hold a password and is never kept. The full words stay in
+memory only, with the same limits as the list (8 a session, 64 sessions,
+`UNDELIVERED_SECONDS`, gone at a restart). The record is taken out with nothing
+awaited, so two presses send once. It goes to the end of the lane as a new
+entry with a new row, every check of its verb made at its turn; it never joins
+a finished replay of the same words, never carries the old phone mark and never
+starts a helper. A `reply` sent again that lands, or is left on the input line,
+marks the tab as written to by the person, as the reply door does. A card whose
+session moved, a full lane or a stopping daemon
+puts the record back with its own time. Refused again, it is listed with a new
+mark.
+
+The diary says `steer_cancelled` / `steer_resent` with kind, source and age,
+never the words or the mark.
 
 ## Deliberately not queued
 

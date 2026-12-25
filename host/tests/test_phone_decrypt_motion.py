@@ -86,8 +86,8 @@ def test_every_app_owned_button_uses_semantic_wrapper():
 
 def test_explicit_refresh_inventory_and_automatic_silence():
     # Needs you: the list and its empty page (23 Dec 2026).
-    expected = {"AccountsView.swift": 1, "NeedsYouView.swift": 2, "FleetView.swift": 1, "BoardView.swift": 2,
-                "UsageView.swift": 1, "PipelineView.swift": 1, "CatchUpView.swift": 1,
+    expected = {"AccountsView.swift": 1, "NeedsYouView.swift": 2, "FleetView.swift": 1, "BoardView.swift": 1,
+                "UsageView.swift": 1, "CatchUpView.swift": 1,
                 "AgentReportView.swift": 1, "LifecycleReportView.swift": 1,
                 "HistoryWeekView.swift": 1,
                 "ProjectGitView.swift": 1, "ProjectScreen.swift": 1,
@@ -107,8 +107,9 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 "DashboardView.swift": 1,
                 # 13 Dec 2026: the Autopilot list and a goal's page.
                 "AutopilotView.swift": 2,
-                # 16 Dec 2026: the Scouting ideas list pulls like its siblings.
-                "ScoutingScreen.swift": 1}
+                # 16 Dec 2026: the Scouting ideas list pulls like its siblings;
+                # 23 Dec 2026: an article's own page too, and Results.
+                "ScoutingScreen.swift": 2, "OutcomeScreens.swift": 1}
     actual = {}
     begins = 0
     for path in PHONE.glob("*.swift"):
@@ -128,7 +129,7 @@ def test_explicit_refresh_inventory_and_automatic_silence():
 
 def test_destinations_and_control_bindings_inventory():
     for name in ["BobPhoneApp", "AgentDetailView", "CardDetailView", "ComposerView", "ProfileView",
-                 "PipelineView", "WorkRecordView", "CatchUpView", "Pairing",
+                 "WorkRecordView", "CatchUpView", "Pairing",
                  "AgentReportView", "LifecycleReportView", "KnowledgeView",
                  "AccessLogView", "MenuView"]:
         assert ".decryptSurface(" in (PHONE / f"{name}.swift").read_text(), name
@@ -157,7 +158,9 @@ def test_sheet_stills_and_arrivals_only_chrome():
     # follows the sheet's height (`AgentSheetLead.stillSize`).
     assert "static let leadPhotoSize: CGFloat = 96" in agent
     assert "size: leadStill" in agent
-    assert "PixelMark.sheetSize" in card
+    # The card's face is the new look's, at its own size.
+    assert "LookFace(slug: face, state: faceState, size: Self.faceSize)" in (
+        PHONE / "CardStateViews.swift").read_text()
     assert agent.count("size: 40") == 1
     identity = agent.split("private var identity: some View", 1)[1].split(
         "private var hostedIdentity", 1)[0]
@@ -241,7 +244,7 @@ def test_every_navigation_link_has_an_inventoried_destination():
     # MenuSectionScreen: Profile's ABOUT row, the bundled Design system,
     # moved off the Menu grid (UI audit Q11) — the same screen the Menu's
     # own navigation destination pushes, inventoried with `MenuView`.
-    allowed = {"PipelineView", "PhoneAgentReport", "PhoneLifecycleReport",
+    allowed = {"PhoneAgentReport", "PhoneLifecycleReport",
                "KnowledgeView", "AccessLogView", "ProfileView",
                "MenuSectionScreen"}
     count = 0
@@ -252,7 +255,7 @@ def test_every_navigation_link_has_an_inventoried_destination():
         for link in links:
             assert link.group(1) in allowed, (path.name, link.group(1))
             count += 1
-    assert count == 7
+    assert count == 5
 
 
 def test_native_picker_launch_and_cancel_return_are_explicit():
@@ -263,22 +266,17 @@ def test_native_picker_launch_and_cancel_return_are_explicit():
     assert ".onChange(of: picked)" in text and "Task { await sendPicked(items) }" in text
 
 
-def test_board_rows_fold_on_an_ordinary_button_press_and_no_pager_remains():
-    """`plans/2026-09-12-board-rows-instead-of-columns.md`: the paged
-    `TabView` and its chip strip are gone, so there is no column selection
-    to feed a screen episode. A row's heading is an ordinary `DecryptButton`
-    whose only action is the fold, spelled through `BoardRowFold` so the
-    phone and the Mac keep one rule."""
+def test_the_board_changes_stage_on_an_ordinary_button_press_and_no_pager_remains():
+    """One stage is drawn at a time, chosen on `LookSegments`, whose segment
+    is an ordinary `DecryptButton`; no paged `TabView`."""
     text = (PHONE / "BoardView.swift").read_text()
     assert "TabView(" not in text
-    assert "columnSelectionChanged" not in text
-    assert '"board.column"' not in text
-    heading = text.split("private func rowHeading(for item:", 1)[1].split(
-        "private func rowBody(for id: String)", 1)[0]
-    assert "DecryptButton {" in heading
-    assert ("rowFlipsJoined = BoardRowFold.encode(joined: "
-            "BoardRowFold.toggled(item.id, flipped: rowFlips))") in heading
+    assert "LookSegments(" in text
+    controls = (PHONE / "LookControls.swift").read_text()
+    segments = controls.split("struct LookSegments", 1)[1]
+    assert "= DecryptButton {" in segments
     assert "feedback?.begin(kind: .screen)" not in text
+
 
 def test_the_answer_box_can_never_paint_over_the_tabs():
     """An interview's option cards once took their whole ideal height and

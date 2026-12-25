@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -131,9 +132,30 @@ def overall(verdicts: list[tuple[str, str]]) -> tuple[str, int]:
     return "PASS", 0
 
 
+#: The CLI's own refusal of a Bash call, as CLI 2.1.352 words it. Anchored at
+#: the start: a command that ran reports `Exit code N` first, so a filesystem
+#: `Permission denied` or a git error never matches.
+_DENIAL = re.compile(
+    r"\A\s*(?:<tool_use_error>\s*)?"
+    r"Permission to use Bash(?: with command .*?)? has been denied\.", re.DOTALL)
+
+
+def _result_text(content) -> str:
+    if isinstance(content, list):
+        return "".join(str(part.get("text") or "") for part in content
+                       if isinstance(part, dict))
+    return str(content or "")
+
+
 def parse_stream(text: str) -> dict:
-    """`--output-format stream-json` into the calls and the denials."""
+    """`--output-format stream-json` into the calls and the denials.
+
+    A denial is read from the final event's `permission_denials` and from a
+    Bash call's own `tool_result`: either one is the CLI refusing.
+    """
     calls: list[str] = []
+    asked: dict[str, str] = {}
+    refused: list[str] = []
     denials: list[dict] = []
     out = {"is_error": True, "result": ""}
     for line in text.splitlines():
@@ -148,10 +170,23 @@ def parse_stream(text: str) -> dict:
                 if (isinstance(block, dict) and block.get("type") == "tool_use"
                         and block.get("name") == "Bash"):
                     calls.append(str((block.get("input") or {}).get("command", "")))
+                    asked[str(block.get("id"))] = calls[-1]
+        elif event.get("type") == "user":
+            content = (event.get("message") or {}).get("content")
+            for block in content if isinstance(content, list) else []:
+                if (isinstance(block, dict) and block.get("type") == "tool_result"
+                        and block.get("is_error") is True
+                        and str(block.get("tool_use_id")) in asked
+                        and _DENIAL.match(_result_text(block.get("content")))):
+                    refused.append(str(block.get("tool_use_id")))
         elif event.get("type") == "result":
             denials = list(event.get("permission_denials") or [])
             out = {"is_error": bool(event.get("is_error")),
                    "result": str(event.get("result") or "")}
+    listed = {d.get("tool_use_id") for d in denials}
+    denials += [{"tool_name": "Bash", "tool_use_id": call,
+                 "tool_input": {"command": asked[call]}}
+                for call in refused if call not in listed]
     return {"bash_calls": calls, "permission_denials": denials, **out}
 
 
