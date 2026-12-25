@@ -795,6 +795,45 @@ def test_pytest_gates_run_from_host(run):
     assert f"cwd: {repo / 'host'}" in log
 
 
+@pytest.mark.parametrize("gate, ran_in", [
+    ("pytest-targeted", "host"), ("swift", "panel"), ("compileall", "ios"), ("bundle", "ios"),
+])
+def test_only_the_pytest_and_swift_gates_move_by_themselves(run, gate, ran_in):
+    repo, scratch = run
+    (repo / "ios").mkdir()
+    (repo / "panel").mkdir()
+    (repo / "panel/Package.swift").write_text("// pkg\n", encoding="utf-8")
+    done = _gate(repo, scratch, "run", gate, "1", "--", "sh", "-c", "echo ok", cwd=repo / "ios")
+    assert done.returncode == 0, done.stderr + done.stdout
+    log = (scratch / f"gate-{gate}-d1-a0.log").read_text(encoding="utf-8")
+    assert f"cwd: {repo / ran_in}\n" in log
+
+
+def test_the_gates_table_adds_no_cd_where_the_helper_moves():
+    text = IMPLEMENTER.read_text(encoding="utf-8")
+    rows = {}
+    for name in ("pytest-targeted", "pytest-full", "swift", "compileall", "bundle"):
+        (rows[name],) = [line for line in text.splitlines()
+                         if line.startswith("| ") and f"(`{name}`)" in line.split("|")[1]]
+    for name in ("pytest-targeted", "pytest-full", "swift"):
+        assert "`cd " not in rows[name], rows[name]
+    for name in ("compileall", "bundle"):
+        assert "`cd host && " in rows[name], rows[name]
+    flat = _flat(IMPLEMENTER)
+    assert "the `pytest-*` gates in `host/`, the swift gate in `panel/`" in flat
+    assert "cwd you are in" not in flat
+
+
+def test_the_usage_text_says_where_a_gate_runs_and_ends_at_the_header(tmp_path):
+    env = dict(os.environ, SCRATCH=str(tmp_path))
+    done = subprocess.run(["bash", str(GATE)], cwd=tmp_path, env=env,
+                          capture_output=True, text=True)
+    text = done.stdout + done.stderr
+    assert "goes into host/ by itself" in text
+    assert "end the dispatch (3)." in text
+    assert "set -u" not in text
+
+
 def test_unbuildable_baseline_with_dirty_ios_is_in_flight(run):
     repo, scratch = run
     (repo / "host/tests/test_agent_chatter.py").write_text(

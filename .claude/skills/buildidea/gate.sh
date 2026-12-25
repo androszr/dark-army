@@ -32,7 +32,7 @@
 #                                          (ios/ unchanged since the newest phone run, which was green: wait for the final run)
 #   gate.sh phone --ran                    has this run's newest phone run passed? exit 0 `PHONE: skip` (no ios/ path) or `PHONE: ran`
 #                                          (green, or red only on excluded ids), else exit 1 `PHONE: not run` or `PHONE: red`
-#   gate.sh venv                           the venv the gates use; a card worktree with none borrows the main checkout's (exit 2: none)
+#   gate.sh venv                           the venv the gates use, the path alone on stdout (notes on stderr); a card worktree with none borrows the main checkout's (exit 2: none)
 #   gate.sh simulator -- <cmd…>            run once the simulator the command names is free; needs no SCRATCH (`run` does this itself)
 #   gate.sh simulator-boot <device> -- <cmd…>   start that phone if off, wait for it, run; needs no SCRATCH
 #   gate.sh simulator-pick [--not <name>] [--booted]   the iPhone to test on (exit 2: none); needs no SCRATCH
@@ -43,6 +43,9 @@
 # read-only: `run` rewrites argv words that begin `.venv/bin/` to the borrowed
 # folder (never inside an `sh -c` string), logs the command as given plus a
 # `venv:` line, and nothing is copied, linked or installed.
+#
+# `run` goes into host/ by itself for the pytest gates and into panel/ for
+# swift; any other gate runs in the folder the caller is in.
 #
 # Each gate row carries `cpu_s` and `wall_s` (the lock wait left out).
 # A red row's `failing_ids` are pytest's ids for a pytest gate; for any other
@@ -2823,6 +2826,8 @@ cmd_phone() {
 }
 
 # venv: print the venv the gates use. Writes nothing.
+# The answer on stdout is the path alone, because callers paste it into a
+# command; every note goes to stderr.
 cmd_venv() {
     if [ -z "$VENV" ]; then
         echo "gate.sh venv: no venv — checked $REPO/host/.venv and $MAIN/host/.venv (no bin/pytest); set it up with the line in CONTRIBUTING.md" >&2
@@ -2831,15 +2836,15 @@ cmd_venv() {
     echo "$VENV"
     [ -n "$VENV_BORROWED" ] || return 0
     if [ -L "$REPO/host/.venv" ]; then
-        echo "borrowed: this worktree's host/.venv is a link to the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it."
+        echo "borrowed: this worktree's host/.venv is a link to the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it." >&2
     else
-        echo "borrowed: this worktree has no host/.venv; using the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it."
+        echo "borrowed: this worktree has no host/.venv; using the main checkout's ($MAIN). Tests import this worktree's host/ code. Never pip install through it." >&2
     fi
     local f
     for f in "$REPO"/host/requirements*.txt "$MAIN"/host/requirements*.txt; do
         [ -e "$f" ] || continue
         if ! cmp -s "$REPO/host/$(basename "$f")" "$MAIN/host/$(basename "$f")"; then
-            echo "warning: host/requirements*.txt differ from the main checkout's — a new dependency is not in the borrowed venv; report it, never install it."
+            echo "warning: host/requirements*.txt differ from the main checkout's — a new dependency is not in the borrowed venv; report it, never install it." >&2
             break
         fi
     done
@@ -2858,5 +2863,5 @@ case "${1:-}" in
     reuse) shift; cmd_reuse "$@" ;;
     phone) shift; cmd_phone "$@" ;;
     venv) cmd_venv ;;
-    *) sed -n '2,64p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,/^set -u$/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 2 ;;
 esac
