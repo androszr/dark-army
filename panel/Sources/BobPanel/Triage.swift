@@ -26,8 +26,6 @@ enum TriageIntent: Equatable {
     case deselect
     /// Close the list under the toolbar's coral label.
     case closeList
-    /// Close the report the Reports tab has open; the list comes back.
-    case closeReport
     /// Escape's last rung: go Back from the place on show.
     case leavePlace
     /// Show the agent detail's Summary, Card or Terminal tab — ⌥⌘1, ⌥⌘2
@@ -79,8 +77,6 @@ final class KeyRouter: ObservableObject {
     var detailOpen = false { willSet { announce(detailOpen, newValue) } }
     /// The list under the toolbar's coral label is open.
     var listOpen = false { willSet { announce(listOpen, newValue) } }
-    /// A report is open inside the Library: one Escape rung.
-    var reportOpen = false { willSet { announce(reportOpen, newValue) } }
     /// An agent detail with two tabs is on show, in the Agents pane or the
     /// Terminals view, so ⌥⌘1 / ⌥⌘2 have something to switch.
     var detailTabsShown = false { willSet { announce(detailTabsShown, newValue) } }
@@ -106,6 +102,14 @@ final class KeyRouter: ObservableObject {
     /// switcher.
     @Published var controlFocused = false
     private var seq = 0
+
+    /// Escape on a text box or a live search: **one intent for one press**.
+    /// `event` holds one value and the view reads it once a turn, so two
+    /// sends in one turn deliver only the last. The first press ends typing,
+    /// the next clears the search.
+    func escapeText() {
+        send(editing ? .endEditing : .clearFilter)
+    }
 
     /// A menu press is no keyboard shortcut: it only says how the move that
     /// follows was asked for.

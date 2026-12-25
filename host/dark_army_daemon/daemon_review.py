@@ -37,6 +37,7 @@ from . import enrollment
 from . import origin
 from . import paths
 from . import review_run
+from . import steering
 from . import scout_report
 from . import work_record
 
@@ -555,10 +556,11 @@ class ReviewVerbsMixin:
             # Typed by the handle it recorded, in that terminal's steering
             # lane and memory-only: a Continue is never replayed after a
             # restart (`docs/steering-queue.md`).
-            ok, why = await self._steer(
-                "terminal_line", session_id, {}, key="pty:" + handle,
-                work=lambda: self._terminal_line_input(
-                    handle, line, session_id))
+            with steering.composing():
+                ok, why = await self._steer(
+                    "terminal_line", session_id, {}, key="pty:" + handle,
+                    work=lambda: self._terminal_line_input(
+                        handle, line, session_id))
             if not ok:
                 return False, why
             if not self._review_set(run_id, expect_state="picks",

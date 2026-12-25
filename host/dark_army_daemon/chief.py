@@ -729,6 +729,8 @@ HELD_WHY_WORDS = {
     "fresh": ("it is not ready to start afresh yet", "waiting to start afresh"),
     "prompt": ("it is waiting on a permission prompt", "permission prompt"),
     "question": ("it is waiting on an open question", "open question"),
+    "draft": ("somebody has unsent words in its input box",
+              "unsent words in its input box"),
     "limit": ("it is stopped on its usage limit", "usage limit"),
     "answer": ("its last answer has not been taken yet", "answer not taken"),
     "loop": ("its turn has not ended for {n} min (waiting in a shell loop)",
@@ -741,13 +743,13 @@ _HELD_REPLACEABLE = ("loop", "turn")
 
 def held_why(*, clearing: bool = False, gone: bool = False,
              prompt: bool = False, question: bool = False,
-             limit: bool = False, answer: bool = False,
-             loop: bool = False) -> str:
+             draft: bool = False, limit: bool = False,
+             answer: bool = False, loop: bool = False) -> str:
     """Why a waiting line is not being typed: the first that fits, else the
     tab's turn has not ended. Pure."""
     for why, holds in (("clearing", clearing), ("gone", gone),
                        ("prompt", prompt), ("question", question),
-                       ("limit", limit), ("answer", answer),
+                       ("draft", draft), ("limit", limit), ("answer", answer),
                        ("loop", loop)):
         if holds:
             return why
@@ -2685,6 +2687,8 @@ _HELD_WHY = {
     "cleared": "chat was cleared before {n} waiting hand-off{s} reached it",
     "gone": "tab closed before {n} waiting hand-off{s} reached it",
     "stayed_busy": "tab stayed busy, so it did not get {n} waiting hand-off{s}",
+    "draft": ("input box held unsent words, so it did not get {n} waiting "
+              "hand-off{s}"),
 }
 
 

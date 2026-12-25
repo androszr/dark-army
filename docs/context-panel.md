@@ -189,18 +189,10 @@ The view switch, on the bar's left between mask and prompt, decides the left sid
 the **Lead Agents** tile at the foot of the project rail (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
-`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Reports is the scout-report list in the board's place
-(`RailLayout.LeftPane.reports`, `ScoutReportsPane`), the rail its search and
-project rows (`ScoutReportsRail`); Escape closes a report, then the tab
-(`closeReport`, `leaveReports`); `docs/sealed-reads-contract.md` holds
-the two reads. The column opens with the shared `PageColumnHeader` (`# reports`,
-freshness, Refresh, ‹ Board), then `Search reports`, a newest / oldest / verdict switch
-(`ScoutReportSort`, `UserDefaults` `scoutReportsSort`) and project rows with
-counts; a row draws confidence and checked badges when sent (`ScoutReportBadges`, byte-pinned with the
-phone); the reader's Card line opens the card window (`onOpenCard`) and each
-Follow-up files a Prep card through `board_create`, the second press confirming
-(`ScoutFollowUp`); the keyboard walk is `ScoutReportListNav` over
-`ScoutReportsPane.shown`. History is the desk-only
+`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). The Library (`Tab.reports`, `RailLayout.LeftPane.reports`,
+`LibraryView`) is plans and scout reports in one page, the waiting plans on
+top (`docs/panel-window-contract.md`, *The Library*;
+`docs/sealed-reads-contract.md` holds the report reads). History is the desk-only
 full-width page in the board's place (`RailLayout.LeftPane.history`), no page column. It opens on **insights the daemon composes**
 (`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): a
 headline naming where cards lose time, three figures with their change on the
