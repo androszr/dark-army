@@ -5,8 +5,11 @@ it and SIGHUPs every hosted agent. This helper is a sibling process: it
 opens the ptys, keeps the emulator grid in memory, and speaks a JSON-line
 protocol over `paths.PTY_SOCK_PATH`. A new daemon connects, takes a
 snapshot of every live terminal, and keeps reading. Nothing is written to
-disk except the socket and a pid file — the ring never reaches
-`_PRIVATE_FILES`.
+disk except the socket, a pid file and `pty-stops.json`, the last word it
+leaves before it closes itself (`broker_stop.py`: why, and how many
+terminals) — the ring never reaches disk.
+
+Its own exits (idle, stranded, `shutdown`) end with status 0.
 
 Quit of Dark Army leaves this process up while any terminal is still
 live. Close terminal still kills that child. A `shutdown` op (unused on
@@ -26,7 +29,7 @@ import socket
 import sys
 import time
 
-from . import origin, ptyhost
+from . import broker_stop, origin, ptyhost
 from .paths import PTY_PID_PATH, PTY_SOCK_PATH, ensure_state_dir
 from .socket_server import HOOK_IPC_PORT
 
@@ -93,6 +96,23 @@ class Broker:
         #: One log line per process for a stat that could not answer, so a
         #: sick volume does not write a line every `ORPHAN_CHECK_SECONDS`.
         self._stat_warned = False
+        #: The cause this process left before closing itself, if it did.
+        self.left = ""
+
+    def _leave(self, cause: str, exit_code=None) -> None:
+        """The last word, written before anything closes: why, and how many
+        terminals are live. Never stops the exit it describes."""
+        self.left = cause
+        try:
+            broker_stop.record(broker_stop.beside(self.pidfile), {
+                "pid": os.getpid(), "at": time.time(), "via": "self",
+                "cause": cause, "exit_code": exit_code,
+                "terminals": sum(1 for t in self.engine.terminals()
+                                 if not t.exited),
+                "noted": False})
+        except Exception:
+            logger.debug("pty broker could not leave its last word",
+                         exc_info=True)
 
     async def start(self) -> None:
         ensure_state_dir()
@@ -161,7 +181,8 @@ class Broker:
             try:
                 await asyncio.sleep(ORPHAN_CHECK_SECONDS)
                 if self._should_exit():
-                    if self._stranded():
+                    stranded = self._stranded()
+                    if stranded:
                         logger.info(
                             "pty broker: nobody can reach %s any more; "
                             "closing %d terminal(s) and exiting",
@@ -169,6 +190,7 @@ class Broker:
                     else:
                         logger.info("pty broker: nothing live and nobody "
                                     "connected; exiting")
+                    self._leave("stranded" if stranded else "idle")
                     await self.engine.close_all()
                     asyncio.get_running_loop().stop()
                     return
@@ -351,6 +373,7 @@ class Broker:
                 engine.reap()
                 reply["terminals"] = [_describe(t) for t in engine.terminals()]
             elif op == "shutdown":
+                self._leave("shutdown")
                 await engine.close_all()
                 await self._send({**reply, "ok": True})
                 asyncio.get_running_loop().stop()
@@ -429,17 +452,36 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, OSError):
         pass
 
+    made: list = []
+
     async def _run():
         broker = Broker(args.port, sock, pidfile, args.hook_sock)
+        made.append(broker)
         await broker.start()
         assert broker._server is not None
         async with broker._server:
             await broker._server.serve_forever()
 
+    def _crashed() -> None:
+        # Only once the socket was bound: before that this was never anybody's
+        # terminal host.
+        if made and made[0]._server is not None:
+            made[0]._leave("crashed", exit_code=1)
+
     try:
         asyncio.run(_run())
     except KeyboardInterrupt:
         return 0
+    except RuntimeError:
+        # Its own exits end in `loop.stop()`, which `asyncio.run` reports as
+        # a RuntimeError; with a last word left, that is a clean exit.
+        if made and made[0].left:
+            return 0
+        _crashed()
+        raise
+    except Exception:
+        _crashed()
+        raise
     return 0
 
 

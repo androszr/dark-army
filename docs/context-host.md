@@ -106,6 +106,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   first attach that connects, off the loop, `SIGTERM` at one pid, never a
   group, on `stray_broker_pids`' exact argv match, never the connected or
   pid-file broker, and **nothing at all** when it cannot name the live one.
+  Every broker stop is written down (`broker_stop.py`, `daemon_broker_stop.py`;
+  the contract's *When it stops*).
 
   **`channel_server.py`** is the one route that reaches *into* a session: an
   MCP server Claude Code spawns over stdio, declaring `claude/channel` (push

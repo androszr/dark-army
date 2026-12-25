@@ -46,7 +46,7 @@ from typing import Optional
 
 import psutil
 
-from . import origin, subprocess_env
+from . import broker_stop, origin, subprocess_env
 from .vtgrid import MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, Screen
 
 logger = logging.getLogger("dark-army.ptyhost")
@@ -85,6 +85,13 @@ CONNECT_UNREADABLE = "unreadable"
 #: How long one request to the broker may wait for its reply.
 BROKER_RPC_TIMEOUT = 8.0
 BROKER_TIMEOUT_DETAIL = "the terminal host did not answer in time"
+#: How long a dropped link's broker is waited on to end before it is taken
+#: to be alive (only the link dropped), and how often it is looked at.
+EXIT_WAIT_SECONDS = 5.0
+EXIT_POLL_SECONDS = 0.05
+#: A terminal that exited this close to the drop went with the broker: in a
+#: Force Quit the children can die an instant before it.
+JUST_GONE_SECONDS = 3.0
 BROKER_LOST_DETAIL = "the terminal host connection was lost"
 #: How long SIGHUP gets before SIGKILL on `close()`: the wait is for a child
 #: that ignores SIGHUP on purpose (`nohup`, `trap '' HUP`).
@@ -238,6 +245,16 @@ class PtyHost:
         self._reconnect_task = None
         #: The pid the broker announced in its hello, 0 until one does.
         self._broker_pid = 0
+        #: The broker this host spawned, kept so its status can be reaped,
+        #: and the watch on whichever broker the last hello named.
+        self._broker_proc = None
+        self._exit_watch = None
+        #: `stop_broker` asked: the drop that follows is not a stop to report.
+        self._asked_stop = False
+        #: Called on the loop with `{pid, at, terminals, signal, exit_code}`
+        #: when the broker is proven gone.
+        self.on_broker_stop = None
+        self._loss_tasks: set = set()
         #: The stray sweep is one shot per host, set before it runs.
         self._swept = False
         #: The `hook_sock` the connected broker's hello named (`""` from a
@@ -874,6 +891,14 @@ class PtyHost:
         self._listen_task = None
         if task is not None:
             task.cancel()
+        losses = list(self._loss_tasks)
+        for loss in losses:
+            loss.cancel()
+        if losses:
+            await asyncio.gather(*losses, return_exceptions=True)
+        watch, self._exit_watch = self._exit_watch, None
+        if watch is not None:
+            watch.close()
         writer = self._writer
         self._writer = self._reader = None
         if writer is not None:
@@ -890,6 +915,7 @@ class PtyHost:
         """Tell the broker to SIGHUP everyone and exit. Not the restart path."""
         if not self.persist:
             return
+        self._asked_stop = True
         try:
             await self._rpc("shutdown")
         except Exception:
@@ -1027,6 +1053,12 @@ class PtyHost:
             self._broker_pid = int(hello.get("pid") or 0)
         except (TypeError, ValueError):
             self._broker_pid = 0
+        # Watched while it is alive: only then can its end be read.
+        if self._exit_watch is not None:
+            self._exit_watch.close()
+        self._exit_watch = None
+        if self._broker_pid > 0 and self._broker_pid != os.getpid():
+            self._exit_watch = broker_stop.ExitWatch(self._broker_pid)
         #: What the broker says it tells its terminals. Empty from a broker
         #: older than the private hook socket: those terminals are on the
         #: port for their whole life, and the broker outlives the app on
@@ -1199,8 +1231,9 @@ class PtyHost:
         argv.extend(["--sock", self.sock_path])
         argv.extend(["--pidfile", self.pid_path or os.path.join(
             os.path.dirname(self.sock_path) or ".", "pty.pid")])
+        self._asked_stop = False
         try:
-            subprocess.Popen(
+            self._broker_proc = subprocess.Popen(
                 argv, start_new_session=True, stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                 close_fds=True)
@@ -1210,6 +1243,8 @@ class PtyHost:
     async def _broker_listen(self) -> None:
         reader = self._reader
         writer = self._writer
+        # This link's broker: a later hello names another one.
+        pid = self._broker_pid
         if reader is None:
             return
         try:
@@ -1233,7 +1268,8 @@ class PtyHost:
                 "pty broker sent a line over %d bytes; reconnecting (%d byte(s)"
                 " read)", BROKER_LINE_LIMIT, len(partial))
         finally:
-            if self._writer is writer:
+            superseded = self._writer is not writer
+            if not superseded:
                 self._writer = self._reader = None
             # A half-open socket left behind is a fd the broker still sees a
             # client on, so its idle rule would never fire.
@@ -1246,7 +1282,80 @@ class PtyHost:
             for fut in pending:
                 if not fut.done():
                     fut.set_result({"ok": False, "detail": BROKER_LOST_DETAIL})
+            # Before the reconnect: a new broker clears the terminals and
+            # replaces the pid and the watch.
+            if not self._closing and not self._asked_stop:
+                self._note_link_lost(pid, superseded)
             self._schedule_reconnect()
+
+    def _note_link_lost(self, pid: int, superseded: bool) -> None:
+        """Take what the reconnect would overwrite, say the link dropped, and
+        start finding out whether the broker is gone. Never waits."""
+        at = time.time()
+        # A replaced link's watch is already closed; the current one belongs
+        # to the new link.
+        watch = None
+        if not superseded:
+            watch, self._exit_watch = self._exit_watch, None
+        proc = self._broker_proc
+        if proc is not None and proc.pid != pid:
+            proc = None
+        # A link already replaced says nothing about the old one's terminals.
+        count = None if superseded else sum(
+            1 for t in self._terms.values()
+            if not t.exited or at - t.exited_at <= JUST_GONE_SECONDS)
+        logger.warning("pty broker link dropped (pid %d, %d terminal(s)); "
+                       "reconnecting", pid, count or 0)
+        if pid <= 0 or pid == os.getpid():
+            if watch is not None:
+                watch.close()
+            return
+        task = asyncio.get_running_loop().create_task(
+            self._report_loss(pid, at, count, watch, proc))
+        self._loss_tasks.add(task)
+        task.add_done_callback(self._loss_tasks.discard)
+
+    async def _report_loss(self, pid, at, count, watch, proc) -> None:
+        """Read how the broker ended; a live one means only the link did."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + EXIT_WAIT_SECONDS
+        signal_number = exit_code = None
+        gone = False
+        try:
+            while True:
+                if proc is not None:
+                    code = proc.poll()
+                    if code is not None:
+                        gone = True
+                        if code < 0:
+                            signal_number = -code
+                        else:
+                            exit_code = code
+                elif watch is not None and not (watch.refused or watch.closed):
+                    status = watch.poll()
+                    gone = watch.gone or status is not None
+                    signal_number, exit_code = broker_stop.decode_status(status)
+                else:
+                    gone = not psutil.pid_exists(pid)
+                if gone or loop.time() >= deadline:
+                    break
+                await asyncio.sleep(EXIT_POLL_SECONDS)
+        finally:
+            if watch is not None:
+                watch.close()
+        if not gone:
+            logger.info("pty broker %d is still running; only the link "
+                        "dropped", pid)
+            return
+        if self.on_broker_stop is None:
+            return
+        try:
+            self.on_broker_stop({
+                "pid": pid, "at": at, "terminals": count,
+                "signal": signal_number, "exit_code": exit_code})
+        except Exception:
+            logger.warning("could not record the pty broker's stop",
+                           exc_info=True)
 
     def _schedule_reconnect(self) -> None:
         """One reconnect task at a time, and none once `disconnect()` has

@@ -229,6 +229,10 @@ KINDS = (
     "mission_tab_opened",
     # One per Rebuild & restart, saying whose decision it was.
     "app_rebuilt",
+    # The terminal keeper (`pty_broker`) stopped, one per stop
+    # (`daemon_broker_stop.py`). A cause, a count, the clock time and a
+    # force-quit app's name; never a path.
+    "terminal_host_stopped",
 )
 
 #: Every key an entry may carry. The phone's `LogEntry` decodes exactly these
@@ -406,6 +410,51 @@ def _chief_sentence(kind: str, merged: dict, title: str) -> str:
     return f"{tab} was opened"
 
 
+def _terminal_host_sentence(merged: dict) -> str:
+    """Why the terminal keeper stopped, in fixed words: the cause, the clock
+    time, a force-quit app's name and the count. Every detail may be absent."""
+    reason = str(merged.get("reason") or "unknown")
+    when = str(merged.get("when") or "")
+    app = str(merged.get("app_name") or "") or "an app"
+    count = merged.get("count")
+    host = "Dark Army's terminal host"
+    if reason == "force_quit":
+        text = (f"{app} was force-quit, and macOS closed everything started "
+                "alongside it")
+    elif reason == "signal":
+        number = merged.get("signal")
+        said = f" (signal {number})" if number else ""
+        text = f"something outside Dark Army ended its terminal host{said}"
+    elif reason == "idle":
+        text = f"{host} closed by itself: nothing was using it"
+    elif reason == "stranded":
+        text = f"{host} closed by itself: nothing could reach it any more"
+    elif reason == "shutdown":
+        text = f"{host} was told to stop"
+    elif reason == "kill_switch":
+        text = "you pressed the kill switch, which ended " + host
+    elif reason == "crashed":
+        text = f"{host} crashed"
+    elif reason == "exited":
+        status = merged.get("exit_code")
+        said = f" with exit status {status}" if status is not None else ""
+        text = f"{host} ended{said}"
+    elif reason == "mac_restart":
+        text = f"{host} stopped when the Mac restarted"
+    elif str(merged.get("via") or "") == "startup":
+        text = (f"{host} stopped while Dark Army was not running, and left "
+                "no reason")
+    else:
+        text = f"{host} stopped and left no reason"
+    text = f"At {when} {text}" if when else text[:1].upper() + text[1:]
+    if reason == "idle" or not isinstance(count, int):
+        return text
+    if count <= 0:
+        return f"{text}: no agent terminal was open"
+    plural = "" if count == 1 else "s"
+    return f"{text}: {count} agent terminal{plural} ended"
+
+
 def sentence(kind: str, **fields) -> str:
     """The one human line about an event. Detail keys may ride either at the
     top level or inside ``detail``; the top level wins on a clash."""
@@ -414,6 +463,8 @@ def sentence(kind: str, **fields) -> str:
     project = merged.get("project", "")
     title = str(merged.get("title") or "").strip()
 
+    if kind == "terminal_host_stopped":
+        return _terminal_host_sentence(merged)
     if kind == "app_rebuilt":
         by = {"chief": "the Chief Agent's decision",
               "person_word": "on your word"}.get(
