@@ -432,8 +432,8 @@ sessions line. With more than Main registered (`AccountsScreen.published`)
 `set_account_thresholds` (`five_hour` and/or `seven_day`, digits from the
 closed lists) and `set_account_handoff` (`enabled`: `on` / `off`). Each goes
 through `request_preference` to the menu-bar app's setters; a 200 means
-accepted and the phone holds its value until a snapshot shows it. A Mac that
-sends no section keeps the page that says so. Adding, removing, repairing,
+accepted and the phone holds its value until a snapshot shows it. With no
+section from the Mac, Your Mac draws no accounts. Adding, removing, repairing,
 signing in and the master switch stay at the desk; "Hand off running
 sessions now" is a Mac button (`account_handoff_now`).
 
