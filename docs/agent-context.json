@@ -14,6 +14,8 @@
         "host/dark_army_daemon/daemon_board.py",
         "host/dark_army_daemon/dispatch.py",
         "host/dark_army_daemon/card_*.py",
+        "host/dark_army_daemon/daemon_card_size.py",
+        "docs/card-size.md",
         "host/dark_army_daemon/workspace.py",
         "host/dark_army_daemon/work_record.py",
         "host/dark_army_daemon/areas.py",

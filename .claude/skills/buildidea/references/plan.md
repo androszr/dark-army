@@ -176,6 +176,10 @@ is a card on Dark Army's Kanban board.
      that attach is missing and name the plan path as the handoff. Never send
      the person to Refine as the repair (it writes a second plan), and never
      bypass missing attribution through a generic board API write.
+   A reply saying the plan is too big is followed at once: write the stage
+   plans and call the split tool, or write the reason to keep it whole into
+   the plan (`docs/card-size.md`).
+
 3. File it:
 
    ```

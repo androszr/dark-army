@@ -3166,3 +3166,81 @@ def test_more_than_twenty_unowned_reds_are_never_flaky(run, tmp_path):
     done = _gate(repo, scratch, "classify", *ids, script=_with_tool(tmp_path, _SAYS_FLAKY))
     assert done.stdout.count("YOURS ") == 21 and "FLAKY" not in done.stdout, done.stdout
     assert _asked(tmp_path) == []
+
+
+# --- the short command for a few phone tests -------------------------------------
+
+
+@pytest.fixture
+def targeted(phone_env):
+    repo, scratch, env = phone_env
+    ios = repo / "ios"
+    (ios / "BobPhone.xcodeproj").mkdir()
+    (ios / "BobPhone.xcodeproj/project.pbxproj").write_text(
+        "A = {isa = PBXNativeTarget; name = BobPhoneTests; };\n", encoding="utf-8")
+    (ios / "BobPhoneTests").mkdir()
+    (ios / "BobPhoneTests/ActionReplyTests.swift").write_text(
+        "final class ActionReplyTests: XCTestCase {\n  func testReply() {}\n}\n",
+        encoding="utf-8")
+    # No simulator folder: the check cannot judge a phone's name, on any Mac.
+    env = {**env, "HOME": str(scratch / "home")}
+    return repo, scratch, env
+
+
+def _targeted(repo, scratch, env, *words, on="iPhone 18 Pro", **more):
+    flags = ["--on", on] if on else []
+    return _gate(repo, scratch, "run", "phone-targeted", "1", *flags, "--", *words,
+                 extra_env={**env, **more})
+
+
+def test_phone_targeted_composes_queues_and_takes_the_iphones_lock(targeted):
+    repo, scratch, env = targeted
+    done = _targeted(repo, scratch, env, "ActionReplyTests")
+    assert done.returncode == 0, done.stdout + done.stderr
+    argv = _argv_line(scratch, "gate-phone-targeted-d1-a0.log")
+    assert "tools/suite_lock.py --label phone-targeted -- bash -c cd ios && xcodebuild test" in argv
+    assert '-destination "platform=iOS Simulator,name=iPhone 18 Pro"' in argv
+    assert '-derivedDataPath "$SCRATCH/build/phone"' in argv
+    assert "-only-testing:BobPhoneTests/ActionReplyTests" in argv
+    log = (scratch / "gate-phone-targeted-d1-a0.log").read_text(encoding="utf-8")
+    assert "simulator-lock: iPhone 18 Pro " in log
+    (row,) = [r for r in _ledger(scratch) if r["gate"] == "phone-targeted"]
+    assert row["exit"] == 0 and "ios_digest" not in row
+
+
+def test_phone_targeted_never_satisfies_reuse_phone(targeted):
+    repo, scratch, env = targeted
+    assert _targeted(repo, scratch, env, "ActionReplyTests").returncode == 0
+    done = _phone_reuse(repo, scratch, env)
+    assert done.returncode == 1 and _first(done).startswith("RERUN"), done.stdout
+
+
+def test_phone_targeted_green_runs_are_free(targeted):
+    repo, scratch, env = targeted
+    for _ in range(4):
+        done = _targeted(repo, scratch, env, "ActionReplyTests")
+        assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_phone_targeted_refuses_an_unknown_class_without_an_attempt(targeted):
+    repo, scratch, env = targeted
+    done = _targeted(repo, scratch, env, "ActionReplyTest")
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "ActionReplyTests" in done.stdout + done.stderr
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+def test_a_run_turned_away_before_the_line_is_not_an_attempt(targeted):
+    repo, scratch, env = targeted
+    said = 'echo "suite lock: not queued: no such thing; nothing ran — not a test failure"; exit 77'
+    done = _gate(repo, scratch, "run", "phone", "1", "--", "sh", "-c", said, extra_env=env)
+    assert done.returncode == 77, done.stdout + done.stderr
+    assert "NOT QUEUED: no such thing; not an attempt" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+def test_a_77_of_the_tests_own_is_counted(targeted):
+    repo, scratch, env = targeted
+    done = _gate(repo, scratch, "run", "phone", "1", "--", "sh", "-c", "exit 77", extra_env=env)
+    assert done.returncode == 77 and "NOT QUEUED" not in done.stdout
+    assert len(_ledger(scratch)) == 1
