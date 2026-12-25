@@ -63,6 +63,7 @@ final class PhoneRouter: ObservableObject {
         destination = DestinationState()
         try? FileManager.default.removeItem(at: savedURL)
         restored = true
+        forgetSheets()
     }
     private func persist() {
         guard restored, let data = try? JSONEncoder().encode(destination) else { return }
@@ -78,13 +79,16 @@ final class PhoneRouter: ObservableObject {
     @Published private(set) var pendingTab: PhoneTab?
     /// Bumped on every `go`, so two taps on the same destination still
     /// re-apply — equality on `pendingTab` alone would swallow the second.
-    @Published private(set) var signal = 0
+    @Published private(set) var signal = 0 {
+        didSet { arrivalIsCompose = false }
+    }
 
     func go(_ tab: PhoneTab) {
         restore()
         pendingTab = tab
         // A later destination retires a section an earlier link named.
         pendingSection = nil
+        boardStage = nil
         discardSavedDestination = !restored
         destination.pending = nil
         persist()
@@ -138,6 +142,43 @@ final class PhoneRouter: ObservableObject {
         // After `go`, which clears it.
         pendingSection = spot?.menu == true
             ? MenuSection(rawValue: spot?.section ?? "") : nil
+        // `plans` names the Library's first part, so one already open on
+        // another moves back to it.
+        var named = spot?.part ?? ""
+        if named.isEmpty, spot?.section == "plans" { named = "plans" }
+        if !named.isEmpty {
+            libraryPart = named
+            libraryAsk += 1
+        } else {
+            libraryPart = ""
+        }
+    }
+
+    /// Bumped by a link that names a Library part; an open Library listens.
+    @Published private(set) var libraryAsk = 0
+    private var libraryPart = ""
+
+    /// The part a link named, consumed once.
+    func takeLibraryPart() -> String? {
+        defer { libraryPart = "" }
+        return libraryPart.isEmpty ? nil : libraryPart
+    }
+
+    /// Bumped by a press that names a Board stage; the Board listens.
+    @Published private(set) var boardAsk = 0
+    private var boardStage: BoardStage?
+
+    /// The Board tab with that stage chosen.
+    func openBoard(_ stage: BoardStage) {
+        go(.board)
+        boardStage = stage
+        boardAsk += 1
+    }
+
+    /// The stage a press named, consumed once.
+    func takeBoardStage() -> BoardStage? {
+        defer { boardStage = nil }
+        return boardStage
     }
 
     /// Bumped by a talk link; the Chief Agent's chat listens for it.
@@ -182,12 +223,61 @@ final class PhoneRouter: ObservableObject {
     @Published private(set) var composeSignal = 0
     private var pendingCompose = false
 
+    static let sharedSheet = "shared"
+    static let ideaSheet = "idea"
+    static let usageSheet = "usage"
+    static let unsentSheet = "unsent"
+
+    /// The sheets on screen, each with its own closer: in from its content
+    /// appearing until its `onDismiss`, so one still sliding away counts.
+    private var sheetsUp: [String: () -> Void] = [:]
+    private var waiting: [(keeping: String?, open: () -> Void)] = []
+
+    func sheetUp(_ name: String, close: @escaping () -> Void) {
+        sheetsUp[name] = close
+    }
+
+    /// A sheet's own `onDismiss`.
+    func sheetGone(_ name: String) {
+        sheetsUp[name] = nil
+        let ready = waiting.filter { !covered($0.keeping) }
+        waiting.removeAll { !covered($0.keeping) }
+        ready.forEach { $0.open() }
+    }
+
+    private func covered(_ keeping: String?) -> Bool {
+        sheetsUp.keys.contains { $0 != keeping }
+    }
+
+    func closeSheet(_ name: String) { sheetsUp[name]?() }
+
+    /// The names on screen now.
+    var heldSheets: Set<String> { Set(sheetsUp.keys) }
+
+    /// Run `open` now, or close every sheet but `keeping` and run it once
+    /// they have gone: SwiftUI drops a sheet asked for over another.
+    func whenSheetGone(keeping: String? = nil, _ open: @escaping () -> Void) {
+        guard covered(keeping) else { open(); return }
+        waiting.append((keeping, open))
+        for (name, close) in sheetsUp where name != keeping { close() }
+    }
+
+    /// The lock takes every screen down and no `onDismiss` follows.
+    func forgetSheets() {
+        sheetsUp = [:]
+        waiting = []
+    }
+
+    /// Whether the newest `signal` is the compose link's own.
+    private(set) var arrivalIsCompose = false
+
     /// The new-card composer, from a control: the Board tab comes forward
     /// and its root opens the composer once it is in front.
     func openComposer() {
         pendingCompose = true
         composeSignal += 1
         go(Self.composeTab)
+        arrivalIsCompose = true
     }
 
     /// Whether `tab`'s root should open its composer now; consumed on read.

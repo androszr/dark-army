@@ -242,7 +242,7 @@ struct DeployGroupView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let url = DeployRules.checkURL(project.run) {
-                Link(DeployRules.checkLinkLabel, destination: url)
+                Link(DeployRules.checkLinkLabel(project.run), destination: url)
                     .font(Theme.mono(10, weight: .medium))
                     .foregroundStyle(Theme.phosphor)
                     .clickable()

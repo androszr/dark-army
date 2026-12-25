@@ -500,10 +500,23 @@ final class DashboardDenseTests: XCTestCase {
         XCTAssertEqual(DashboardDense.progress(card("2", "in_progress")).words, "")
     }
 
-    func testGoneIsEndedOrNeedsYou() {
+    func testAQueuedCardIsNeitherUnderWayNorGone() {
+        var queued = card("1", "in_progress")
+        queued.linkState = "ended"
+        queued.queueState = "queued"
+        var stopped = card("2", "in_progress")
+        stopped.linkState = "ended"
+        stopped.needsYou = true
+        XCTAssertEqual(DashboardDense.underWay([queued, stopped]).map(\.id), ["2"])
+        XCTAssertFalse(DashboardDense.progress(queued).gone)
+        XCTAssertTrue(DashboardDense.progress(stopped).gone)
+    }
+
+    /// The daemon's `needs_you` alone says gone; the link is not re-read.
+    func testGoneIsNeedsYou() {
         var ended = card("1", "in_progress")
         ended.linkState = "ended"
-        XCTAssertTrue(DashboardDense.progress(ended).gone)
+        XCTAssertFalse(DashboardDense.progress(ended).gone)
         var lost = card("2", "in_progress")
         lost.needsYou = true
         XCTAssertTrue(DashboardDense.progress(lost).gone)

@@ -8,7 +8,8 @@ once, runs one pictures test class for each variant (`--test`:
 the Menu and Search, is named) and writes `index.html` with each picture
 beside its drawing. The `contrast` and `text` variants are set on the
 simulator itself and put back afterwards. `--device` names the model to copy
-(default `iPhone 17`); that phone is not touched.
+(default `iPhone 17`); that phone is not touched. Never make a phone for this
+tool with `simctl create`: it brings its own.
 
     python3 tools/suite_lock.py -- python3 tools/phone_look_pictures.py \\
         --device 'iPhone 17' --derived-data <dir> --drawings <dir> --out <dir>
@@ -91,6 +92,9 @@ CARD_DRAWINGS = {
     "not-quite": ("agents-outcome-card",),
     "merged": ("board-card-merge",),
     "live": ("board-card-merge",),
+    "reopen": ("board-card-merge",),
+    "reopen-typed": ("board-card-merge",),
+    "waiting-words": ("board-card-summary",),
 }
 
 #: The same for `DashboardPicturesTests`.
@@ -141,11 +145,60 @@ BOARD_DRAWINGS = {
 }
 
 #: test class -> its shots and the index's heading.
+#: The same for `LibraryPicturesTests`.
+LIBRARY_DRAWINGS = {
+    "library-plans": ("board-plans",),
+    "library-reports": ("board-reports",),
+    "library-notes": ("board-knowledge",),
+    "library-empty": ("shared-empty",),
+    "library-failed": ("chat-loading-failed",),
+    "library-old": ("board-plans",),
+    "plan": ("board-plan-reader",),
+    "report": ("board-card-scout",),
+    "report-unclear": ("board-card-scout",),
+    "report-undo": ("undo-rule",),
+    "articles": ("menu-scouting-ideas",),
+    "ideas": ("menu-scouting-ideas",),
+    "ideas-chosen": ("menu-scouting-selection",),
+    "ideas-result": ("menu-scouting-selection",),
+    "project": ("board-project-page", "board-project-strip"),
+    "project-paused": ("board-project-page",),
+    "changes": ("board-files",),
+    "change": ("board-files",),
+    "notes": ("board-knowledge",),
+    "results": ("board-outcomes",),
+    "results-none": ("board-outcomes",),
+    "goals": ("board-autopilot",),
+    "goal": ("board-card-goal", "board-autopilot"),
+    "goal-paused": ("board-card-goal",),
+    "goal-failed": ("chat-loading-failed",),
+    "not-yet": ("menu-not-yet", "board-unavailable"),
+}
+
+#: The same for `IdeaPicturesTests`, step 8a's new idea.
+IDEA_DRAWINGS = {
+    "idea": ("chat-new-card",),
+    "idea-away": ("chat-new-card-offline",),
+    "idea-no-projects": ("chat-new-card",),
+    "write-up-failed": ("chat-new-card",),
+    "written": ("chat-new-card-full",),
+    "written-undo": ("chat-new-card-full",),
+    "written-queued": ("chat-new-card-full",),
+    "written-refused": ("chat-new-card-full",),
+    "details": ("chat-new-card-full",),
+    "details-older-mac": ("chat-new-card-full",),
+    "assistant": ("chat-new-card-full",),
+    "pictures": ("chat-new-card-full",),
+    "leave": ("chat-new-card-leave",),
+}
+
 TESTS = {
+    "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
     "CardPicturesTests": (CARD_DRAWINGS, "A card, its state first, step 5"),
     "DashboardPicturesTests": (DASHBOARD_DRAWINGS, "Dashboard and Needs you, step 3"),
+    "LibraryPicturesTests": (LIBRARY_DRAWINGS, "Library, projects and goals, step 9"),
     "BoardPicturesTests": (BOARD_DRAWINGS, "The Board, one stage at a time, step 6"),
 }
 

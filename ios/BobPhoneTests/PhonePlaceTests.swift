@@ -163,6 +163,30 @@ final class PhonePlaceTests: XCTestCase {
         XCTAssertEqual(place.trail.first?.cardDraft?.touched, true)
     }
 
+    /// A place saved by an older build on the Files page, which has no Menu
+    /// row any more, still lands on it (now the Changes).
+    func testASavedFilesPlaceFromAnOlderBuildLands() throws {
+        try assertOlderPlaceLands("files")
+    }
+
+    /// A saved `scouting` is the Menu's ideas, not the buzz's reports.
+    func testASavedScoutingPlaceFromAnOlderBuildLands() throws {
+        try assertOlderPlaceLands("scouting")
+    }
+
+    private func assertOlderPlaceLands(_ section: String) throws {
+        let data = Data("""
+        {"version": 1, "pairing": "p", "tab": "menu", "menuSection": "\(section)"}
+        """.utf8)
+        let place = try JSONDecoder().decode(PhonePlace.self, from: data)
+        let spot = PhoneLanding.place(
+            tab: place.tab, section: place.menuSection, push: place.push,
+            menuHost: place.menuHost,
+            sections: Set(MenuSection.allCases.map(\.rawValue)))
+        XCTAssertEqual(spot, PhoneLanding.Spot(tab: "dashboard", menu: true,
+                                               section: section))
+    }
+
     // --- the rules -----------------------------------------------------------
 
     private func entry(_ kind: String, _ key: String) -> PhonePlace.Entry {
@@ -397,6 +421,99 @@ final class PhonePlaceTests: XCTestCase {
         XCTAssertEqual(agent.replyDraft(for: "s1").text, "hi")
 
         XCTAssertEqual(PhoneSheetEntryState().agentScreen, AgentScreen.defaultScreen)
+    }
+
+    private func finishedCard(_ id: String) throws -> BoardCard {
+        try JSONDecoder().decode(BoardCard.self, from: Data(
+            #"{"id":"\#(id)","title":"Done card","column_name":"done"}"#.utf8))
+    }
+
+    /// Words typed into *What should change?* come back after the sheet is
+    /// closed, and after a restart through the saved place.
+    func testTheChangeWordsOutliveTheSheetAndTheSavedPlace() throws {
+        let id = "change-\(UUID().uuidString)"
+        let sheet = PhoneSheet.card(try finishedCard(id))
+        let router = PhoneSheetRouter()
+        router.show(sheet)
+        let held = try XCTUnwrap(router.topState?.cardDraft(for: id))
+        held.changeColumn = "backlog"
+        held.changeDraft = AnotherPass.Draft(text: "one line", over: "")
+        let entry = try XCTUnwrap(router.topState?.placeEntry(for: sheet))
+        let data = try JSONEncoder().encode(entry)
+        let restored = PhoneSheetEntryState(restoring: try JSONDecoder().decode(
+            PhonePlace.Entry.self, from: data)).cardDraft(for: id)
+        XCTAssertEqual(restored.changeColumn, "backlog")
+        XCTAssertEqual(restored.changeDraft, held.changeDraft)
+
+        router.close()
+        router.show(sheet)
+        let again = try XCTUnwrap(router.topState?.cardDraft(for: id))
+        XCTAssertFalse(again === held)
+        XCTAssertEqual(again.changeColumn, "backlog")
+        XCTAssertEqual(again.changeDraft?.text, "one line")
+        router.close()
+        _ = PhonePlaceStore.shared.takeChangeWords(card: id)
+    }
+
+    /// A card opened from a notification or Catch up keeps its words too, and
+    /// a route that replaces the sheets does not lose them.
+    func testEveryRungThatHoldsACardKeepsItsChangeWords() throws {
+        let id = "change-\(UUID().uuidString)"
+        let router = PhoneSheetRouter()
+        router.show(.catchUp())
+        let held = try XCTUnwrap(router.topState?.cardDraft(for: id))
+        held.changeColumn = "backlog"
+        held.changeDraft = AnotherPass.Draft(text: "one line", over: "")
+        router.route(PendingReceipt(receiptId: "r", sequence: 1, generation: "g"))
+        let again = try XCTUnwrap(router.topState?.cardDraft(for: id))
+        XCTAssertEqual(again.changeDraft?.text, "one line")
+        router.close()
+        _ = PhonePlaceStore.shared.takeChangeWords(card: id)
+    }
+
+    func testAnotherPairingDropsParkedWordsAndTheSameOneKeepsThem() {
+        let store = PhonePlaceStore(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString))
+        let words = PhonePlace.CardDraft(changeText: "one line")
+        store.adopt(identity: "mac-a")
+        store.keepChangeWords(words, card: "c1", pairing: "mac-a")
+        store.adopt(identity: "mac-a")
+        XCTAssertNotNil(store.takeChangeWords(card: "c1"))
+        store.keepChangeWords(words, card: "c1", pairing: "mac-a")
+        store.adopt(identity: "mac-b")
+        XCTAssertNil(store.takeChangeWords(card: "c1"))
+        store.forget()
+        store.keepChangeWords(words, card: "c1", pairing: "mac-b")
+        XCTAssertNil(store.takeChangeWords(card: "c1"))
+    }
+
+    /// A box left open over a reopen that landed meanwhile closes; a refused
+    /// one keeps its words.
+    func testABoxLeftOpenIsSettledWhenTheCardScreenReturns() {
+        let held = PhoneCardDraftState()
+        held.changeColumn = "backlog"
+        held.changeDraft = AnotherPass.Draft(text: "one line", over: "")
+        held.changeDoneAt = 10
+        held.settleChange(column: "done", stored: "", doneAt: 10)
+        XCTAssertEqual(held.changeDraft?.text, "one line")
+        held.settleChange(column: "backlog", stored: "one line", doneAt: 0)
+        XCTAssertNil(held.changeColumn)
+        XCTAssertNil(held.changeDraft)
+    }
+
+    /// Sent, closed, delivered to a run and finished again: the sentence is
+    /// not offered a second time. An edit of waiting words stays.
+    func testADeliveredSentenceDoesNotComeBackOnTheNextFinishedRound() {
+        let held = PhoneCardDraftState()
+        held.changeColumn = "backlog"
+        held.changeDraft = AnotherPass.Draft(text: "one line", over: "")
+        held.changeDoneAt = 10
+        held.settleChange(column: "done", stored: "", doneAt: 20)
+        XCTAssertNil(held.changeDraft)
+        held.changeColumn = "backlog"
+        held.changeDraft = AnotherPass.Draft(text: "typed", over: "waiting")
+        held.settleChange(column: "backlog", stored: "waiting", doneAt: 0)
+        XCTAssertEqual(held.changeDraft?.text, "typed")
     }
 
     /// The audit's case: a touched edit typed against revision 3, restored

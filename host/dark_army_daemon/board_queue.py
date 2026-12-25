@@ -310,9 +310,27 @@ def is_scout(card: Optional[Mapping]) -> bool:
 MID_TURN_STATES = ("working", "thinking")
 
 
+def waits_to_start(card: Optional[Mapping], starting=None) -> bool:
+    """Whether Dark Army will start this In progress card by itself.
+
+    Queued, or being started: its folder is being prepared (`starting`, the
+    ids in `_worktree_preparing`), which leaves the link `ended` and the queue
+    empty. Such a card asks nothing of the person. Read the card's own
+    `queue_state` and that map only: hiding a real stop fails silently. A
+    refused start clears the queue (`_queue_hard_refusal`, `_fail_prepare`),
+    so the card asks again with no extra write.
+    """
+    card = card or {}
+    if str(card.get("column_name") or "") != "in_progress":
+        return False
+    return (str(card.get("queue_state") or "") == "queued"
+            or str(card.get("id") or "") in (starting or ()))
+
+
 def needs_you(card: Optional[Mapping],
               active_sessions: Optional[Set[str]] = None,
-              mid_turn: Optional[Set[str]] = None) -> bool:
+              mid_turn: Optional[Set[str]] = None,
+              starting=None) -> bool:
     """The daemon's BoardCardView.endedBannerDrawn plus the roster-stub case.
 
     Dispatching never qualifies: a re-Start is the assistant coming back.
@@ -347,6 +365,8 @@ def needs_you(card: Optional[Mapping],
     # from the In-progress rule below, which is unchanged.
     if no_work_pending(card):
         return True
+    if waits_to_start(card, starting):
+        return False
     sid = str(card.get("session_id") or "")
     if (card.get("column_name") != "in_progress"
             or card.get("closed_by") or not sid):
@@ -356,6 +376,51 @@ def needs_you(card: Optional[Mapping],
             or (state == "live" and active_sessions is not None
                 and sid not in active_sessions
                 and sid not in (mid_turn or ())))
+
+
+def needs_you_mark(card: Optional[Mapping]) -> str:
+    """Which stop of this card the person is looking at: the Dismiss
+    fingerprint's material, published so no client builds it.
+
+    `<session_id>:<whole second the run ended, or 0 while quiet>`, or
+    `no_work:` and a digest of the planner's note. A card that runs again and
+    stops again carries a new mark, so an old hide does not cover it.
+    """
+    card = card or {}
+    if no_work_pending(card):
+        note = str(card.get("no_work_note") or "")
+        return "no_work:" + hashlib.sha256(
+            note.encode("utf-8")).hexdigest()[:16]
+    try:
+        ended = int(float(card.get("session_ended_at") or 0))
+    except (TypeError, ValueError, OverflowError):
+        ended = 0
+    return f"{card.get('session_id') or ''}:{ended}"
+
+
+def needs_you_words(card: Optional[Mapping]) -> str:
+    """The one table of words for a card in Needs you: what happened and what
+    to press, one clause with no capital and no full stop. Asked only of a
+    card `needs_you` answered True for."""
+    card = card or {}
+    if no_work_pending(card):
+        note = " ".join(str(card.get("no_work_note") or "").split())
+        return (f"nothing to do, {note.rstrip('.')}: "
+                "delete the card or refine it again")
+    if str(card.get("link_state") or "") == "ended":
+        # A batch member cannot be started again on its own
+        # (`dispatch.ended_run_restartable`).
+        again = "" if str(card.get("batch_id") or "") else "start it again, "
+        return ("the run stopped before the card was closed: "
+                f"{again}send it back or mark it done")
+    return ("its assistant went quiet without closing the card: "
+            "open its terminal, send it back or mark it done")
+
+
+def needs_you_line(card: Optional[Mapping]) -> str:
+    """`needs_you_words` as the sentence both clients draw."""
+    words = needs_you_words(card)
+    return words[:1].upper() + words[1:] + "."
 
 
 def slot_head(queued: Sequence[Mapping], running_count: int,

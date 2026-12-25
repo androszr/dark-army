@@ -625,3 +625,23 @@ async def test_a_route_to_the_coordinator_keeps_its_rights(daemon, monkeypatch):
     assert d._handoff_scope("lead-main") == "all"
     d._chief_state()["delegations"].pop("lead-main")
     assert d._handoff_scope("lead-main") == ""
+
+
+@pytest.mark.asyncio
+async def test_a_leads_attach_of_a_big_plan_carries_the_split_orders(
+        daemon, monkeypatch, tmp_path):
+    d, _store = daemon
+    root = tmp_path / "sized"
+    root.mkdir()
+    plan = root / "p.md"
+    plan.write_text("## How I'll build it\n\n"
+                    + "".join(f"{n}. Thing.\n" for n in range(1, 10)))
+    card = {"id": "c1", "root": str(root), "plan_path": str(plan.resolve())}
+    monkeypatch.setattr(d, "_board_call",
+                        AsyncMock(return_value=(card, "attached")))
+    monkeypatch.setattr(d, "_seed_from_plan", AsyncMock(return_value=card))
+    monkeypatch.setattr(d, "_publish_board", AsyncMock())
+    monkeypatch.setattr(d, "_log_card_event", MagicMock())
+    ok, detail = await d._handoff_attach(
+        card, {"path": str(plan)}, report=False, still=lambda: "")
+    assert ok and detail.startswith("plan attached. This plan is too big")

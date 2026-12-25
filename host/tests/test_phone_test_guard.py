@@ -96,6 +96,10 @@ def test_the_reason_says_first_that_this_is_no_ban_and_then_what_to_run():
     assert places == sorted(places)
 
 
+def test_the_reason_names_the_short_command_for_a_few_tests():
+    assert "gate.sh run phone-targeted <dispatch> -- <Class>" in guard.REASON
+
+
 def test_the_monitor_tool_is_judged_like_the_shell():
     assert _reason(RUN, tool="Monitor")
 

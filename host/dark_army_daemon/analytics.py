@@ -70,10 +70,12 @@ DIARY_EVENTS = {
     "card_decision_answered": "card_decision_answered",
     "card_decisions": "card_decisions_recorded",
     "card_decision_reopened": "card_decision_reopened",
+    "card_reopened": "card_reopened",
     "card_dispatch_failed": "card_start_failed",
     "card_plan_attached": "card_plan_attached",
     "card_plan_approved": "card_plan_approved",
     "card_no_work": "card_nothing_to_plan",
+    "card_split": "card_split",
     "card_work_recorded": "card_work_recorded",
     "access_burst": "access_alert_raised",
     "card_merged": "card_merged",
@@ -167,7 +169,8 @@ DIARY_DETAIL_KEYS = frozenset({
     "woken", "told", "unmatched", "capped", "poster", "running",
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
     "backend", "models", "source", "mirror", "assumed", "restart",
-    "beside", "rounds", "ready_seconds", "review_seconds",
+    "beside", "rounds", "ready_seconds", "review_seconds", "own_project",
+    "with_words", "another_pass",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The

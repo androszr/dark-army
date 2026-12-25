@@ -106,9 +106,9 @@ it writes only scratch and that one git-ignored link.
    Phase 7 — never to `main`, never a push. An earlier run's commits or edits
    may already be there; the baseline holds them.
 2. **Snapshot the tree as a baseline patch, not as a path list.** This tree is
-   habitually dirty — 79 entries at the time of writing, including `daemon.py`,
-   `app.py` and `Models.swift`, which are the centre of gravity of almost any
-   change. Do not ask whether to proceed. Run, before anything is written:
+   habitually dirty, often in `daemon.py`, `app.py` and `Models.swift`, which are
+   the centre of gravity of almost any change. Do not ask whether to proceed.
+   Run, before anything is written:
 
    ```bash
    SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh snapshot

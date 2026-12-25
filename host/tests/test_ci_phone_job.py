@@ -31,8 +31,8 @@ forty lines of YAML notices. They are the ways the configuration can be
 
 Since 6 Dec 2026 the phone job's steps live in one reusable workflow,
 ``phone-tests.yml`` (``on: workflow_call``), called by ``tests.yml``'s gated
-``phone`` job and by ``testflight.yml``'s ``phone`` job, which ``upload``
-``needs:``. The body pins below read the reusable file; the caller pins read
+``phone`` job and by ``testflight.yml``'s ``phone`` job, which runs when Tests
+has no phone pass for the commit (``tools/ci_phone_gate.py``). The body pins below read the reusable file; the caller pins read
 the callers.
 
 **No YAML parser is available here.** `yaml` imports in neither
@@ -180,10 +180,18 @@ def test_the_reusable_workflow_is_only_ever_called():
 
 
 def test_testflight_uploads_only_after_the_phone_tests():
+    # A pass for this exact commit: the gate's answer from Tests, or the phone
+    # job here. `test_ci_workflows_parse.py` evaluates the rule itself.
     text = TESTFLIGHT.read_text(encoding="utf-8")
-    assert USES in _job("phone", text)
+    phone = _job("phone", text)
+    assert USES in phone
+    assert re.search(r"(?m)^    needs: gate$", phone)
+    assert "if: needs.gate.outputs.tests == 'none'" in phone
+    assert "tools/ci_phone_gate.py" in _job("gate", text)
     upload = _job("upload", text)
-    assert re.search(r"(?m)^    needs: phone$", upload)
+    assert re.search(r"(?m)^    needs: \[gate, phone\]$", upload)
+    assert "needs.gate.outputs.tests == 'passed'" in upload
+    assert "needs.phone.result == 'success'" in upload
     assert USES not in upload
 
 

@@ -171,6 +171,12 @@ struct BoardView: View {
             dragged = ""
             PhoneAnalytics.shared.boardStageChosen(new, previous: old)
         }
+        // Another page asked for a stage: now, or as the Board is first drawn.
+        .onReceive(PhoneRouter.shared.$boardAsk) { _ in
+            guard let asked = PhoneRouter.shared.takeBoardStage() else { return }
+            page = nil
+            stage = asked
+        }
         .onChange(of: choice.name) { _, _ in
             opened = nil
             frozen = nil
@@ -494,7 +500,10 @@ struct BoardView: View {
             shipRow(project: project)
             mergeResult
         }
-        if stage == .prep { unsentRow }
+        if stage == .prep {
+            IdeaDraftRow(client: client, outbox: outbox, project: project)
+            unsentRow
+        }
         if cards.isEmpty {
             empty(stage, project: project)
             // An empty line still says how many agents each project runs.

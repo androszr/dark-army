@@ -739,6 +739,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// the whole close rather than just the column.
     var closedBy = ""
     var closeNote = ""
+    /// What the person wants changed, waiting for the next Start to carry
+    /// it (`AnotherPass`); empty on every other card.
+    var changeRequest = ""
     /// Nickname Dark Army already assigned the filing session. Empty on a human
     /// card (`author == "user"`) and on a daemon that has not been restarted
     /// after this field shipped — the board must still decode.
@@ -987,6 +990,11 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var manualCheckDue = false
     /// The daemon decides which cards have lost their session.
     var needsYou = false
+    /// Which stop this is (`needs_you_mark`), the Dismiss fingerprint's
+    /// material, and what the daemon says about it (`needs_you_line`). Both
+    /// empty from an older Mac, or on a card that needs nobody.
+    var needsYouMark = ""
+    var needsYouLine = ""
     /// Lead Agents asked for this card to be started (the daemon's
     /// `start_ask_id`, fresh and still startable). The ask starts nothing:
     /// it puts the card on Needs you, and the person's press on START is the
@@ -1250,6 +1258,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// band starts from before `runActive` splits it into working and over.
     var isInFlight: Bool { linkState == "live" || linkState == "dispatching" }
     var sessionEnded: Bool { linkState == "ended" }
+    /// Dark Army will start this card by itself (queued, its folder being
+    /// prepared, or starting), so an ended run on it is nothing to mark.
+    var waitsToStart: Bool { isQueued || isPreparingFolder || isDispatching }
     /// No run holds this card: it never had a session, or the one it had
     /// `ended`. Start is offered on such a card. The daemon decides at the
     /// press: it refuses when the recorded session is live again or the card
@@ -1302,6 +1313,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case summaryTruncated = "summary_truncated"
         case closedBy = "closed_by"
         case closeNote = "close_note"
+        case changeRequest = "change_request"
         case authorName = "author_name"
         case closedByName = "closed_by_name"
         case position
@@ -1352,6 +1364,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case manualCheckPath = "manual_check_path"
         case manualCheckDue = "manual_check_due"
         case needsYou = "needs_you"
+        case needsYouMark = "needs_you_mark"
+        case needsYouLine = "needs_you_line"
         case startAskId = "start_ask_id"
         case startAskedAt = "start_asked_at"
         case parallelLimit = "parallel_limit"
@@ -1428,6 +1442,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         // whole board.
         closedBy = c.value(.closedBy, "")
         closeNote = c.value(.closeNote, "")
+        changeRequest = c.value(.changeRequest, "")
         authorName = c.value(.authorName, "")
         closedByName = c.value(.closedByName, "")
         position = c.value(.position, 0)
@@ -1503,6 +1518,8 @@ struct BoardCard: Decodable, Identifiable, Equatable {
             && (c.maybe(.noWorkDue) ?? true)
         manualCheckPath = c.value(.manualCheckPath, "")
         needsYou = c.value(.needsYou, false)
+        needsYouMark = c.value(.needsYouMark, "")
+        needsYouLine = c.value(.needsYouLine, "")
         startAskId = c.value(.startAskId, "")
         startAskedAt = c.value(.startAskedAt, 0)
         // `maybe` with a sibling-shaped fallback, `runActive`'s documented

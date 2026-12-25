@@ -86,6 +86,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_no_changelog.py",
     "test_notify_script.py",
     "test_phone_archive_check.py",
+    "test_phone_run_check.py",
     "test_pre_deploy_review_fixes.py",
     "test_product_name.py",
     "test_project_git.py",
@@ -141,6 +142,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
 #: closure reaches one of these is slow.
 SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     # Fixtures whose tests spawn git, a shell or an interpreter.
+    ("test_phone_library.py", "library_out"),
     ("conftest.py", "enforce_enrolment"),
     ("test_channel_reload.py", "rig"),
     ("test_build_check.py", "fake_repo"),
@@ -181,6 +183,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_notification_face.py", "face_bin"),
     ("test_pake_pairing.py", "swift_client"),
     ("test_relay_pass.py", "swift_pass"),
+    ("test_phone_away_connect.py", "rules"),
     ("test_panel_keyboard_reach.py", "triage_probe"),
     ("test_phone_action_queue.py", "queue_bin"),
     ("test_phone_background_grace.py", "grace_bin"),

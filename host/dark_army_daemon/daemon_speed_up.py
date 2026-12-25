@@ -30,6 +30,7 @@ import time
 from typing import Optional
 
 from . import board_queue, dispatch, speed_up
+from .daemon_board import automatic_start
 from .daemon_chief import CHIEF_ONLY_REFUSAL
 
 logger = logging.getLogger("dark-army.speed-up")
@@ -450,7 +451,8 @@ class SpeedUpMixin:
                     self._speed_up or {}).get(root):
                 break
             try:
-                ok, detail = await self.dispatch_card(sid)
+                with automatic_start():
+                    ok, detail = await self.dispatch_card(sid)
                 logger.info("speed-up start of planned card %s: %s", sid[:8],
                             "started" if ok else str(detail)[:120])
             except Exception:

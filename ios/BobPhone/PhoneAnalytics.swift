@@ -499,13 +499,33 @@ final class PhoneAnalytics {
     // MARK: The composer
 
     /// How the new-card composer ended.
-    func composerClosed(_ outcome: String, prepared: Bool) {
+    func composerClosed(_ outcome: String, prepared: Bool, step: String = "idea") {
         guard foreground else { return }
         let seconds = composerOpenedAt.map { now().timeIntervalSince($0) } ?? 0
         track("phone_composer_closed", [
             "outcome": .word(outcome),
             "prepared": .flag(prepared),
+            "step": .word(step),
             "duration_seconds": .number(PhoneAnalyticsRules.clampSeconds(seconds)),
+        ])
+    }
+
+    // MARK: Openings
+
+    /// One note per opening, from a cold start or a return: how long it took,
+    /// by which way, and where it got stuck. Never an address or a network
+    /// name. It waits in the queue until the Mac is next reached.
+    func openingEnded(_ ended: OpeningRecord.Ended) {
+        track("phone_opening_ended", [
+            "outcome": .word(ended.outcome.rawValue),
+            "route": .word(ended.route),
+            "cold": .flag(ended.cold),
+            "seconds": .number(Int(ended.seconds)),
+            "attempts": .number(ended.attempts),
+            "last_step": .word(ended.step.rawValue),
+            "trouble": .word(ended.trouble.rawValue),
+            "network_changed": .flag(ended.networkChanged),
+            "line_held": .flag(ended.lineHeld),
         ])
     }
 

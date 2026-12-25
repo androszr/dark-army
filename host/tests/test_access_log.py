@@ -909,3 +909,7 @@ def test_no_platform_branch():
     from pathlib import Path
     src = Path(access_log.__file__).read_text()
     assert "sys.platform" not in src
+
+
+def test_a_row_naming_the_socket_address_is_refused(tmp_path):
+    assert "relay_ws_url" in FORBIDDEN_KEYS

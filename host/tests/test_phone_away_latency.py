@@ -34,7 +34,7 @@ BRAND = PHONE / "BrandBar.swift"
 
 # "through the relay" left the sentence on 25 Sep 2026: plain words
 # (`plans/2026-09-25-usability-accessibility-pass.md`, V4).
-AWAY_LINE = "Writing from away — this can take up to two minutes."
+AWAY_LINE = "Writing from away. This can take two minutes."
 
 
 def _read(path: Path) -> str:
@@ -158,28 +158,29 @@ def test_the_away_poll_probes_home_briefly_before_the_relay():
     address on file *first* (`awayHomeFirstProbe`), and only on a miss the
     relay round — several mailbox trips that left a phone at home reading
     AWAY for a minute when the probe waited behind them (8 Dec 2026). Once
-    a minute every address is walked behind the relay, in case the Mac's own
+    a minute every address is walked beside the relay, in case the Mac's own
     address changed. A 200 sets `via = .lan` through the existing
     assignment, and a hit skips the relay entirely."""
     client = _read(CLIENT)
     body = _body(client, "private func pollOnce(_ record: PairingRecord, "
                          "probeHome: Bool = true) async {")
-    assert "knowsItIsAway" in body
-    away = body[body.index("if knowsItIsAway"):]
-    assert away.index("pollDirect(") < away.index("pollViaRelay"), (
-        "the away branch must probe home before the relay round")
-    assert client.count(
-        "static let awayHomeFirstProbe: TimeInterval = 2") == 1
-    assert "firstTimeout: Self.awayHomeFirstProbe" in away
-    assert "let homeFirst = probeHome || waking" in away
-    first = away[:away.index("pollViaRelay")]
-    assert "via == .lan {\n                    return" in first, (
+    assert "away: knowsItIsAway" in body
+    away = body[body.index("case .liveAway"):body.index("case .seek:")]
+    assert away.index("pollDirect(") < away.index("relayBesideWalk(")
+    assert "firstTimeout: homeFirst" in away
+    assert "via == .lan {\n                    return" in away, (
         "a home answer must skip the relay round")
+    rules = _read(CLIENT.with_name("AwayRules.swift"))
+    assert "return .liveAway(homeFirst: probeHome ? AwayRules.awayHomeFirstProbe : nil)" \
+        in rules
+    assert rules.count(
+        "static let awayHomeFirstProbe: TimeInterval = 2") == 1
+    assert "awayHomeFirstProbe" not in client, "one limit, one home"
     assert client.count(
         "static let homeRediscoveryInterval: TimeInterval = 60") == 1
-    assert "Self.homeRediscoveryInterval" in body
-    assert "lastFullDirectWalk = Date()" in body
-    assert "Date().timeIntervalSince(lastFullDirectWalk)" in body
+    walk = _body(client, "private func startHomeWalk(")
+    assert "Self.homeRediscoveryInterval" in walk
+    assert "lastFullDirectWalk = world.now()" in walk
     # The probe is a probe: away, even the address on file gets `directProbe`.
     direct = _body(client, "private func pollDirect(")
     assert "(patientFirst && index == 0)" in direct
@@ -197,7 +198,8 @@ def test_a_refresh_a_person_is_waiting_on_skips_the_homecoming_probe():
     assert "await poll(record, probeHome: false)" in client
     body = _body(client, "private func pollOnce(_ record: PairingRecord, "
                          "probeHome: Bool = true) async {")
-    assert "guard probeHome else { return }" in body
+    # A refresh takes no home look and starts no walk: the relay alone.
+    assert "await pollViaRelay(channel, record: record)\n        case .seek:" in body
     # The timer's own poll takes the default and keeps probing.
     assert "await self?.poll(record)" in client
 
@@ -248,9 +250,10 @@ def test_the_composer_says_it_is_writing_from_away():
     """WRITING… from away is a two-minute wait by design. Gated on
     `client.via`, never on `offline`, which is false from away whenever the
     relay is up."""
-    text = _read(COMPOSER)
-    assert text.count(AWAY_LINE) == 1
-    assert "preparing && !offline && client.via == .relay" in text
+    rules = _read(COMPOSER.with_name("IdeaRules.swift"))
+    assert rules.count(AWAY_LINE) == 1
+    assert "case .writing where !facts.offline && facts.away:" in rules
+    assert "facts.away = client.via == .relay" in _read(COMPOSER)
 
 
 # --- PREPARE asks again for a lost reply (21 Sep 2026) ----------------------------

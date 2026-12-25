@@ -40,7 +40,8 @@ PHONE_SCREENS = (
     "menu_autopilot", "menu_map", "usage", "profile", "needs_you", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
     "sheet_work_file", "sheet_notification", "new_look", "search", "ship",
-    "epic", "board_select", "other",
+    "epic", "board_select", "project", "library_reports", "library_notes",
+    "other",
 )
 
 #: How the app was opened (`FleetLinks.Entry` raw values).
@@ -97,11 +98,20 @@ PHONE_EVENTS: dict = {
                            "work_file", "notification"}),
         "acted": bool, "duration_seconds": (0, 3600)},
     "phone_composer_closed": {
-        "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
+        "outcome": frozenset({"saved", "planned", "kept_draft", "discarded", "left"}),
+        "step": frozenset({"idea", "written", "details"}),
         "prepared": bool, "duration_seconds": (0, 3600)},
     "phone_refreshed": {"screen": _SCREENS},
     "phone_retry_pressed": {"screen": _SCREENS,
                             "refusal": frozenset(REFUSAL_CODES)},
+    "phone_opening_ended": {
+        "outcome": frozenset({"connected", "left", "gave_up"}),
+        "route": frozenset({"home", "away", "socket", "none"}),
+        "cold": bool, "seconds": (0, 600), "attempts": (0, 100),
+        "last_step": frozenset({"home", "asking", "waiting", "line", "none"}),
+        "trouble": frozenset({"none", "no_network", "relay", "mac_silent",
+                              "pass", "foreign_home", "other"}),
+        "network_changed": bool, "line_held": bool},
     "phone_connection_lost": {"door": _DOORS},
     "phone_connection_restored": {"door": _DOORS,
                                   "duration_seconds": (0, 86400),
@@ -114,7 +124,7 @@ PHONE_EVENTS: dict = {
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
-                       "startChanged", "remove"}),
+                       "startChanged", "remove", "pause"}),
         "from": frozenset({"bar", "menu", "refused", "plan_page"}),
         "state": frozenset({"idea", "planning", "planned", "nothingToDo", "waitsForCard",
                        "inLine", "starting", "building", "checking", "unattended",
@@ -128,7 +138,8 @@ PHONE_EVENTS: dict = {
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
-                       "startChanged", "remove", "merge_all", "merge_batch",
+                       "startChanged", "remove", "pause", "follow_up", "plan_ideas",
+                       "hide_project", "merge_all", "merge_batch",
                        "start_batch", "plan_batch", "start_epic", "other"})},
     "phone_save_merged": {
         "outcome": frozenset({"merged", "collided", "refused_again"})},

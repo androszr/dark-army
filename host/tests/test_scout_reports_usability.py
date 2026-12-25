@@ -81,24 +81,17 @@ def test_the_mac_column_opens_with_the_shared_header_and_the_pane_drops_its_head
 
 def test_the_phone_reader_opens_the_card_promotes_and_files_through_existing_verbs():
     reader = _read(PHONE / "ScoutReportReaderView.swift")
-    assert "PhoneCardDetailView(seed: card" in reader
+    assert "sheets.show(.card(card))" in reader
     assert "PhoneActions.boardPromote" in reader
     assert "PhoneActions.boardCreate" in reader
     assert '"column_name": "prep"' in reader
     assert ".refreshable" in reader
-    assert "ScoutFollowUp.press(" in reader
-    # UI audit B2: File as card arms, and an inline `[Cancel] [File]` pair
-    # under the line files it; the arming button goes inert meanwhile.
-    assert '"Press again to file"' not in reader
-    assert "|| armedFollowUp == line.value)" in reader
-    pair = reader.split("private func followUpConfirm(", 1)[1]
-    assert pair.index('DecryptButton("Cancel")') < pair.index('DecryptButton("File")')
+    # Both wait with Undo; neither is pressed twice to confirm.
+    assert "CardPress.hold(.promote" in reader
+    assert "HeldPress.hold(" in reader
+    assert "Press again" not in reader
     assert ".lineLimit(" not in reader
-    assert '.navigationTitle("report")' in reader
-    lst = _read(PHONE / "ScoutReportsView.swift")
-    assert "ScoutVerdictFilter" in lst and "index.projects" in lst
-    assert "ScoutReportBadges" in lst
-    assert ".lineLimit(" not in lst
+    assert ".lineLimit(" not in _read(PHONE / "ScoutReportsView.swift")
 
 
 def test_no_new_action_name_is_introduced():

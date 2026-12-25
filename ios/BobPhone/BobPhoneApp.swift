@@ -182,6 +182,8 @@ struct BobPhoneApp: App {
                             ChatAnswerHold.shared.flush()
                             LookPresses.shared.flush()
                         }
+                        outbox.locking = true
+                        PhoneRouter.shared.forgetSheets()
                         lock.lock()
                     }
                 case .background:
@@ -202,6 +204,8 @@ struct BobPhoneApp: App {
                     PhoneAnalytics.shared.setForeground(false)
                     PhoneAnalytics.shared.backgrounded()
                     DictationEngine.shared.stop(.system)
+                    outbox.locking = true
+                    PhoneRouter.shared.forgetSheets()
                     lock.lock()
                     // The lock is unconditional, as before. The poller is
                     // paused, not stopped: `suspend()` stamps the departure
@@ -234,6 +238,9 @@ struct BobPhoneApp: App {
                     // only for the cards whose change number moved. An
                     // unchanged board sends nothing at all.
                     client.cardCache.remember(board: client.snapshot.board)
+                    // A planned idea the Mac now has leaves its draft.
+                    outbox.settleDraft(receipts: client.receipts.receipts,
+                                       cards: client.snapshot.board.cards)
                     Task { await outbox.sync(using: client) }
                     // The cache's own sweep and the receipt flush ride the
                     // same trigger in their own task, so neither can hold
@@ -279,6 +286,11 @@ struct BobPhoneApp: App {
                     pairing.persistRelayPass(token: token, pass: pass)
                 }
                 client.storedRelayPass = { pairing.storedRelayPass() }
+                // The live line's address, collected the same way.
+                client.onSocketAddress = { token, address in
+                    pairing.persistSocketAddress(token: token, address: address)
+                }
+                client.storedSocketAddress = { pairing.storedSocketAddress() }
             }
             .onChange(of: lock.unlocked) { _, unlocked in
                 decryptFeedback.cancel()
@@ -395,8 +407,7 @@ extension PairingRecord {
         BackgroundGrace.PairingIdentity(
             token: token, host: host, hosts: hosts, port: port,
             deviceId: deviceId, relayKey: relayKey, relayURL: relayURL,
-            homeKey: homeKey, homeKeyCrossedInClear: homeKeyCrossedInClear,
-            relayWSURL: relayWSURL)
+            homeKey: homeKey, homeKeyCrossedInClear: homeKeyCrossedInClear)
     }
 }
 
@@ -603,10 +614,12 @@ struct ContentView: View {
     // stage to its budget, so the host suite fails before an archive does.
     var body: some View {
         placeWatchers
-            .sheet(item: sheetBinding) { _ in
+            .sheet(item: sheetBinding,
+                   onDismiss: { PhoneRouter.shared.sheetGone(PhoneRouter.sharedSheet) }) { _ in
                 PhoneSheetFrame(client: client, outbox: outbox)
                     .environmentObject(sheets)
                     .environmentObject(projectChoice)
+                    .onScreen(as: PhoneRouter.sharedSheet) { [sheets] in sheets.close() }
             }
             .environmentObject(sheets)
     }
@@ -938,6 +951,9 @@ struct ContentView: View {
             place.setAside()
             place.keepDrafts(of: pendingTrail ?? [])
             pendingTrail = nil
+            // The new idea's sheet would cover what was asked for; its
+            // words are kept.
+            if !router.arrivalIsCompose { router.closeSheet(PhoneRouter.ideaSheet) }
         }
         if let tab = router.take() {
             // A link or a notification asked for this tab; an in-app jump
@@ -952,7 +968,9 @@ struct ContentView: View {
         }
         if let route = router.pendingReceipt {
             PhoneAnalytics.shared.arrive(.notification)
-            sheets.route(route)
+            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+                sheets.route(route)
+            }
         }
         // The widget's face: open that agent where the fleet still lists
         // it. A session the fleet has forgotten opens nothing — the tab
@@ -961,7 +979,9 @@ struct ContentView: View {
         if !session.isEmpty,
            let (agent, category) = PhoneInbox.uniqueAgent(
                session: session, agents: client.snapshot.agents) {
-            sheets.show(.agent(agent, category))
+            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+                sheets.show(.agent(agent, category))
+            }
         }
     }
 
@@ -1066,8 +1086,10 @@ struct PhoneTabRoot<Content: View>: View {
         .navigationDestination(item: projectChoice.binding(for: tab)) { name in
             ProjectScreen(client: client, name: name)
         }
-        .sheet(isPresented: $showingUsage) {
+        .sheet(isPresented: $showingUsage,
+               onDismiss: { router.sheetGone(PhoneRouter.usageSheet) }) {
             UsageSheet(client: client)
+                .onScreen(as: PhoneRouter.usageSheet) { showingUsage = false }
         }
         .safeAreaInset(edge: .bottom) { statusBar }
         // `TabView` mounts a never-visited tab lazily, so a root the link
@@ -1077,7 +1099,9 @@ struct PhoneTabRoot<Content: View>: View {
     }
 
     private func applyUsage() {
-        if router.takeUsage(for: tab) { showingUsage = true }
+        if router.takeUsage(for: tab) {
+            router.whenSheetGone(keeping: PhoneRouter.usageSheet) { showingUsage = true }
+        }
     }
 
     /// A first connect, not a lost one: the status is still settling *and*

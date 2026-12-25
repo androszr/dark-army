@@ -18,16 +18,33 @@ ordinary waiter that joined first. The place is only a file name, so a copy of
 this tool that knows nothing of it honours it too
 (``docs/card-worktrees.md``, *Review and merge*).
 
-While the command runs its own programs are watched: a run doing no processor
+An app build with no tests takes a short lane by the same means: it goes next
+after the current run, and after a front or short run it stands behind the
+ordinary waiter that joined first, so at most one build goes ahead of a waiting
+test run each time. Nobody asks for the lane; the
+command is read (``tools/phone_run_check.py``). The same reading turns away,
+before the line, an ``xcodebuild`` command that cannot start.
+
+While the command runs its own programs are watched (and, while it tests a
+phone, the app on that simulator): a run doing no processor
 work, running too long or holding too much memory in one program is ended
 (only the programs it started, matched by pid and start time). A stuck
 ``xcodebuild test`` is tried once more on another booted iPhone. One line per
 run or wait goes to ``suite-runs.jsonl`` beside the lock.
 
+A run from a card's folder is counted against that card's run allowance: the
+record says how many it has used, every run prints the count, and past the limit
+(or after a second stuck end of one kind) an ordinary run is refused. The exact
+whole-suite commands are never refused for the count. The Lead Agent adds runs:
+
+    python3 tools/suite_lock.py --grant N --by lead|person --reason "<why>"
+
 Exit 75 means the wait ran out (default 3600 s) or the waiter was told to
-leave: nothing ran. Exit 76 means the run was ended: not a pass and not a
-failure. Neither is a test failure. A lock that cannot be opened at all runs
-the command unlocked.
+leave: nothing ran. Exit 77 means nothing ran either: the command was not queued,
+or the card's allowance refused it (`CARD RUNS USED`, `STUCK TWICE ON THIS
+CARD`). Exit 76 means the run was ended: not a pass and not a failure. None of
+them is a test failure. A lock that cannot be opened at all runs the command
+unlocked.
 
 Stdlib only and Python 3.9-compatible: it runs under whatever ``python3`` the
 agent's shell has. The contract is ``docs/machine-load.md``, *One suite at a
@@ -40,8 +57,10 @@ import argparse
 import collections
 import ctypes
 import fcntl
+import importlib.util
 import json
 import os
+import plistlib
 import re
 import signal
 import struct
@@ -57,10 +76,38 @@ HELD_ENV = "DARK_ARMY_SUITE_LOCK_HELD"
 TIMEOUT_ENV = "DARK_ARMY_SUITE_LOCK_TIMEOUT"
 EXIT_TIMEOUT = 75
 EXIT_STUCK = 76
+EXIT_REFUSED = 77
+#: A card's run allowance, counted over all its rounds and sessions.
+CARD_RUNS = 20
+CARD_PHONE_RUNS = 8
+CARD_RUNS_WARN = 12
+GRANT_NAME = "suite-grants.jsonl"
+GRANT_MOST = 5
+GRANT_BY = ("lead", "person")
+GRANT_REASON_MOST = 200
+#: Row endings where nothing ran, so nothing is counted.
+NOT_RUN = ("left", "gave_up", "refused")
+CARD_ID = re.compile(r"/\.worktrees/card-([0-9a-f]{8})(?:/|$)")
+#: The whole-suite commands, as `gate.sh`'s `CANON_*` texts have them.
+HOST_SUITE_ARGS = ["-q", "-n", "8", "-p", "no:cacheprovider"]
+PANEL_SUITE = "swift build --build-tests && swift test --skip-build"
+PHONE_SUITE = re.compile(
+    r'cd ios && xcodebuild test -project BobPhone\.xcodeproj -scheme BobPhone '
+    r'-destination "platform=iOS Simulator,name=iPhone[A-Za-z0-9 ().-]*" '
+    r'-skipPackagePluginValidation '
+    r'''-derivedDataPath (?:"[^"]*"|'[^']*'|[^\s;&|]+)''')
+NEXT_STEP = ("suite lock: run the same command once more; if that wait runs out too, stop and "
+             "report it. No retry loop: a call moved to the background keeps its place")
 REPEAT_EVERY = 60.0
 #: A front ticket standing first: ordinary names start "01", so it sorts before.
 FRONT_FIRST = "00-front-"
 FRONT_MARK = "-front-"
+#: An app build's ticket: after the front names, ahead of the ordinary ones.
+SHORT_FIRST = "00-short-"
+SHORT_MARK = "-short-"
+#: A card whose last app build held longer than this waits in the ordinary line.
+SHORT_HELD = 300.0
+CARD_FOLDER = re.compile(r"^(.*/\.worktrees/[^/]+)")
 ORDINARY_TICKET = re.compile(r"^\d{20}-\d+$")
 #: A ticket not touched for this long belongs to a suspended waiter.
 STALE_TICKET = 60.0
@@ -70,10 +117,14 @@ IDLE_LIMIT = 300.0
 IDLE_CPU = 1.0
 RUN_LIMIT = 900.0
 PYTEST_RUN_LIMIT = 1800.0
-#: Tools that build the phone app from nothing, or several times over. Past
+#: Tools that build the phone app from nothing. Past
 #: `phone_archive_check.BUILD_TIMEOUT`, so that tool's own limit speaks first.
 LONG_RUN_LIMIT = 3000.0
-LONG_TOOLS = ("phone_archive_check.py", "phone_look_pictures.py")
+LONG_TOOLS = ("phone_archive_check.py",)
+#: The look pictures build and test on a phone of their own: the longest of them
+#: on record held 627 s, and no run may hold the line long after its work ends.
+PICTURE_RUN_LIMIT = 1800.0
+PICTURE_TOOL = "phone_look_pictures.py"
 #: GB (1024**3) of physical footprint in one program, on two looks running.
 MEMORY_LIMIT = 12.0
 END_GRACE = 15.0
@@ -89,8 +140,20 @@ LEAVE_SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP")
 XCODEBUILD_TEST = re.compile(r"\bxcodebuild\b.*\btest\b", re.S)
 DESTINATION = "platform=iOS Simulator,"
 DESTINATION_NAME = re.compile(DESTINATION + r"""name=([^,"'\n]+)""")
+TEST_ACTIONS = ("test", "test-without-building")
+#: A destination's fields as `ps` shows them, unquoted: they end at the next
+#: option, at an action, at a `WORD=` build setting or at the end.
+PHONE_DESTINATION = re.compile(
+    re.escape(DESTINATION)
+    + r"(.*?)(?= -| (?:test|test-without-building|build|build-for-testing|clean)(?: |$)"
+    r"| \w+(?:\[[^\]]*\])?=|$)")
+#: An app's own program on a simulator. A widget (`PlugIns/…appex/`) is not one.
+SIMULATOR_APP = re.compile(
+    r"(?P<phone>.*/CoreSimulator/Devices/(?P<udid>[^/]+))"
+    r"/data/Containers/Bundle/Application/[^/]+/[^/]+\.app/[^/]+$")
 
-Table = Dict[int, Tuple[int, str, float]]
+#: pid -> (ppid, start time, processor seconds, program)
+Table = Dict[int, Tuple[int, str, float, str]]
 
 
 def lock_path() -> Path:
@@ -130,11 +193,13 @@ def holder(fd: int) -> dict:
         return {}
 
 
-def write_holder(fd: int, label: str, front: bool = False) -> None:
+def write_holder(fd: int, label: str, front: bool = False, short: bool = False) -> None:
     info = {"pid": os.getpid(), "label": label,
             "since": int(time.time()), "cwd": os.getcwd()}
     if front:
         info["front"] = True  # read by the next front waiter; absent is ordinary
+    if short:
+        info["short"] = True  # read by the next short waiter, the same way
     line = json.dumps(info) + "\n"
     try:
         os.ftruncate(fd, 0)
@@ -171,14 +236,16 @@ class _Left(Exception):
 class Ticket:
     """One waiter's place: a file it holds an exclusive flock on for as long
     as it waits. It is made under a dot name and renamed once locked, so
-    nobody ever sees a live ticket unlocked. A front ticket's name moves with
-    the last run's kind (`target`); its `stamp` never changes."""
+    nobody ever sees a live ticket unlocked. A front or short ticket's name
+    moves with the last run's kind (`target`); its `stamp` never changes."""
 
-    def __init__(self, folder: Path, front: bool = False) -> None:
+    def __init__(self, folder: Path, front: bool = False, short: bool = False) -> None:
         self.folder = folder
         self.front = front
+        self.short = short and not front
         self.stamp = "%020d-%d" % (time.time_ns(), os.getpid())
-        self.name = FRONT_FIRST + self.stamp if front else self.stamp
+        first = FRONT_FIRST if front else SHORT_FIRST if self.short else ""
+        self.name = first + self.stamp
         self.fd: Optional[int] = None
 
     def write(self) -> None:
@@ -235,17 +302,20 @@ class Ticket:
     def target(self, lock_fd: int) -> str:
         """Where a front ticket stands: first, unless the last run to hold the
         lock was a front run and an ordinary waiter is there, when it stands
-        right behind the one that joined first."""
-        if holder(lock_fd).get("front") is True:
+        right behind the one that joined first. A short ticket does the same,
+        after a front run or a short one."""
+        last = holder(lock_fd)
+        behind = last.get("front") is True or (self.short and last.get("short") is True)
+        if behind:
             for name in self._names():
                 if ORDINARY_TICKET.match(name) and self._live(name):
-                    return name + FRONT_MARK + self.stamp
-        return FRONT_FIRST + self.stamp
+                    return name + (FRONT_MARK if self.front else SHORT_MARK) + self.stamp
+        return (FRONT_FIRST if self.front else SHORT_FIRST) + self.stamp
 
     def place(self, lock_fd: int) -> None:
-        """Rename a front ticket to where it stands now. The rename keeps the
-        file's lock; one that fails keeps the old name."""
-        if not self.front:
+        """Rename a front or short ticket to where it stands now. The rename
+        keeps the file's lock; one that fails keeps the old name."""
+        if not (self.front or self.short):
             return
         wanted = self.target(lock_fd)
         if wanted == self.name:
@@ -258,14 +328,19 @@ class Ticket:
 
     def ahead(self) -> int:
         """Live waiters before this one: the names that sort lower. Between two
-        front tickets the one that joined first goes first, wherever each
-        stands, so a place not yet moved can never hold both."""
+        front tickets, or two short ones, the one that joined first goes first,
+        wherever each stands, so a place not yet moved can never hold both.
+        A short ticket also waits for every live front one: a front waiter that
+        has not yet moved from behind a run now over sorts after it."""
         count = 0
+        mark = FRONT_MARK if self.front else SHORT_MARK if self.short else None
         for name in self._names():
             if name == self.name:
                 continue
-            if self.front and FRONT_MARK in name:
-                earlier = name.rsplit(FRONT_MARK, 1)[1] < self.stamp
+            if self.short and FRONT_MARK in name:
+                earlier = True  # merges stay ahead, wherever their name stands
+            elif mark and mark in name:
+                earlier = name.rsplit(mark, 1)[1] < self.stamp
             else:
                 earlier = name < self.name
             if earlier and self._live(name):
@@ -285,13 +360,13 @@ class Ticket:
         self.close()
 
 
-def join_line(path: Path, front: bool = False,
-              lock_fd: "Optional[int]" = None) -> "Optional[Ticket]":
+def join_line(path: Path, front: bool = False, lock_fd: "Optional[int]" = None,
+              short: bool = False) -> "Optional[Ticket]":
     folder = Path(str(path) + ".queue")
     try:
         folder.mkdir(mode=0o700, exist_ok=True)
-        ticket = Ticket(folder, front)
-        if front and lock_fd is not None:
+        ticket = Ticket(folder, front, short)
+        if (ticket.front or ticket.short) and lock_fd is not None:
             ticket.name = ticket.target(lock_fd)
         ticket.write()
     except OSError as err:
@@ -302,7 +377,7 @@ def join_line(path: Path, front: bool = False,
 
 
 def acquire(fd: int, path: Path, timeout: float, label: str,
-            front: bool = False) -> "Optional[float]":
+            front: bool = False, short: bool = False) -> "Optional[float]":
     """Wait for this run's turn. Returns the seconds waited, or None on
     timeout; raises `_Left` when a signal tells the waiter to go."""
     started = time.monotonic()
@@ -320,7 +395,7 @@ def acquire(fd: int, path: Path, timeout: float, label: str,
             if signal.getsignal(signum) == signal.SIG_IGN:
                 continue  # started under `nohup`: it keeps its place
             previous[signum] = signal.signal(signum, leave)
-        ticket = join_line(path, front, fd)
+        ticket = join_line(path, front, fd, short)
         while True:
             ahead = 0
             if ticket is not None:
@@ -333,7 +408,7 @@ def acquire(fd: int, path: Path, timeout: float, label: str,
                 except OSError:
                     pass
                 else:
-                    if ticket is not None and ticket.front:
+                    if ticket is not None and (ticket.front or ticket.short):
                         # A short run may have ended between the look and the
                         # lock: the holder line is now the one that counts.
                         ticket.place(fd)
@@ -355,6 +430,7 @@ def acquire(fd: int, path: Path, timeout: float, label: str,
                       "not a test failure" % (_span(now - started), info.get("pid", "unknown"),
                                               info.get("label", "unknown")),
                       file=sys.stderr, flush=True)
+                print(NEXT_STEP, file=sys.stderr, flush=True)
                 return None
             time.sleep(1.0)
     finally:
@@ -376,24 +452,56 @@ def _cpu_seconds(text: str) -> float:
 
 
 def read_ps() -> "Optional[Table]":
-    """pid -> (ppid, start time, processor seconds), or None when `ps` is
-    refused."""
+    """pid -> (ppid, start time, processor seconds, program), or None when `ps`
+    is refused."""
     try:
-        done = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,lstart=,time="],
-                              capture_output=True, text=True, timeout=10,
-                              env=dict(os.environ, LC_ALL="C"))
+        done = subprocess.run(["/bin/ps", "-ww", "-axo", "pid=,ppid=,lstart=,time=,comm="],
+                              capture_output=True, text=True, errors="replace",
+                              timeout=10, env=dict(os.environ, LC_ALL="C"))
     except (OSError, subprocess.SubprocessError):
         return None
     table: Table = {}
     for line in done.stdout.splitlines():
-        words = line.split()
-        if len(words) != 8:
+        words = line.split(None, 8)  # the program comes last: it may hold spaces
+        if len(words) < 8:
             continue
         try:
-            table[int(words[0])] = (int(words[1]), " ".join(words[2:7]), _cpu_seconds(words[7]))
+            table[int(words[0])] = (int(words[1]), " ".join(words[2:7]), _cpu_seconds(words[7]),
+                                    words[8] if len(words) > 8 else "")
         except ValueError:
             continue
     return table if done.returncode == 0 and table else None
+
+
+def read_args(pid: int) -> "Optional[str]":
+    """One program's arguments, or None when they cannot be read."""
+    try:
+        done = subprocess.run(["/bin/ps", "-ww", "-o", "args=", "-p", str(pid)],
+                              capture_output=True, text=True, errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() or None if done.returncode == 0 else None
+
+
+def phones_in(args: "Optional[str]") -> "Optional[Tuple[set, set]]":
+    """The simulators an `xcodebuild` with these arguments tests, as (ids,
+    names); both empty when that cannot be told. None: it runs no test."""
+    if args is None:
+        return set(), set()
+    if not any(word in TEST_ACTIONS for word in args.split()):
+        return None
+    ids, names = set(), set()
+    for found in PHONE_DESTINATION.finditer(args):
+        fields = dict(f.partition("=")[::2] for f in found.group(1).split(","))
+        if fields.get("id"):
+            ids.add(fields["id"].strip())
+        elif fields.get("name"):
+            names.add(fields["name"].strip())
+    return ids, names
+
+
+def phones_of(pid: int) -> "Optional[Tuple[set, set]]":
+    return phones_in(read_args(pid))
 
 
 def footprint(pid: int) -> "Optional[int]":
@@ -429,6 +537,57 @@ class Watch:
         self._work = 0.0
         self._samples = collections.deque([(started if born is None else born, 0.0)])
         self._over: set = set()
+        #: What each `xcodebuild` member tests, asked once.
+        self._phones: "Dict[Tuple[int, str], Optional[Tuple[set, set]]]" = {}
+        self._app_seconds: Dict[Tuple[int, str], float] = {}
+        self._names: Dict[str, str] = {}
+
+    def _phone_name(self, folder: str) -> "Optional[str]":
+        if folder not in self._names:
+            try:
+                with open(os.path.join(folder, "device.plist"), "rb") as handle:
+                    self._names[folder] = str(plistlib.load(handle)["name"])
+            except Exception:  # unreadable or not a property list: unknown, so counted
+                return None
+        return self._names[folder]
+
+    def _on(self, phones: "Tuple[set, set]", udid: str, folder: str) -> bool:
+        """Whether that phone may be one the test names: left out only when it
+        is known to be another."""
+        ids, names = phones
+        if udid in ids or not (ids or names):
+            return True
+        if not names:
+            return False
+        name = self._phone_name(folder)
+        return name is None or name in names
+
+    def app_work(self, table: Table, members: "Dict[int, str]") -> float:
+        """What the app on the phone under test gained since the last look. A
+        test runs in an app the simulator starts, nobody's child here: without
+        it a long healthy run reads as stuck. The app is only counted, never a
+        member, so never signalled or measured; its first look is no work."""
+        testing = []
+        for pid, start in members.items():
+            if os.path.basename(table[pid][3]) != "xcodebuild":
+                continue
+            if (pid, start) not in self._phones:
+                self._phones[(pid, start)] = phones_of(pid)
+            if self._phones[(pid, start)] is not None:
+                testing.append(self._phones[(pid, start)])
+        if not testing:
+            return 0.0
+        gained = 0.0
+        for pid, row in table.items():
+            found = SIMULATOR_APP.match(row[3])
+            if pid in members or found is None:
+                continue
+            if not any(self._on(p, found.group("udid"), found.group("phone")) for p in testing):
+                continue
+            key = (pid, row[1])
+            gained += max(0.0, row[2] - self._app_seconds.get(key, row[2]))
+            self._app_seconds[key] = row[2]
+        return gained
 
     def members(self, table: Table, root_alive: bool = True) -> "Dict[int, str]":
         children: Dict[int, List[int]] = {}
@@ -457,7 +616,9 @@ class Watch:
             self._over = set()
             return "over_time" if over_time else None
         over = set()
-        for pid, start in self.members(table).items():
+        members = self.members(table)
+        self._work += self.app_work(table, members)
+        for pid, start in members.items():
             seconds = table[pid][2]
             self._work += max(0.0, seconds - self._seconds.get((pid, start), 0.0))
             self._seconds[(pid, start)] = seconds
@@ -589,6 +750,224 @@ def renamed(command: "List[str]", old: str, new: str) -> "List[str]":
     return [pattern.sub(lambda m: m.group(1) + new, word) for word in command]
 
 
+# --- a card's run allowance ------------------------------------------------------
+
+
+def card_of(cwd: str) -> str:
+    """The card whose folder `cwd` is in (8 hex), or "". No card, no limit."""
+    found = CARD_ID.search(cwd or "")
+    return found.group(1) if found else ""
+
+
+def _unwrapped(command: "List[str]") -> "List[str]":
+    """The command without the priority and simulator wrappers before it."""
+    words = list(command)
+    while words:
+        if os.path.basename(words[0]) == "low-priority.sh":
+            words = words[1:]
+        elif (len(words) > 4 and os.path.basename(words[0]) == "bash"
+              and os.path.basename(words[1]) == "gate.sh"
+              and words[2:4] == ["simulator", "--"]):
+            words = words[4:]
+        else:
+            break
+    return words
+
+
+def suite_of(command: "List[str]") -> str:
+    """`host`, `panel` or `phone` when the command is exactly that whole suite,
+    else "". One word added or changed is not a whole suite."""
+    words = _unwrapped(command)
+    if not words:
+        return ""
+    if words[0].endswith(".venv/bin/pytest") and words[1:] == HOST_SUITE_ARGS:
+        return "host"
+    if len(words) != 3 or words[1] != "-c" or os.path.basename(words[0]) not in ("sh", "bash"):
+        return ""
+    if words[2] == PANEL_SUITE:
+        return "panel"
+    return "phone" if PHONE_SUITE.fullmatch(words[2]) else ""
+
+
+def is_phone_test(command: "List[str]") -> bool:
+    return bool(XCODEBUILD_TEST.search(" ".join(command)))
+
+
+def _phone_row(row: dict) -> bool:
+    # A row without the key is an older tool's: its device says it.
+    return bool(row["phone"]) if "phone" in row else bool(row.get("device"))
+
+
+def _seconds(value) -> float:
+    return float(value) if isinstance(value, (int, float)) else 0.0
+
+
+def _lines(path: Path) -> "List[dict]":
+    """The JSON objects of a file, [] when there is none. Raises on a file that
+    cannot be read or a line that is not an object."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    if not all(isinstance(row, dict) for row in rows):
+        raise ValueError("not an object")
+    return rows
+
+
+def read_grants(folder: Path, card: str) -> "List[dict]":
+    """The card's grants. A missing or unreadable file means none; a bad line
+    is skipped on its own."""
+    try:
+        data = (folder / GRANT_NAME).read_bytes()
+    except OSError:
+        return []
+    grants = []
+    for line in data.splitlines():
+        try:
+            grant = json.loads(line.decode("utf-8"))
+        except ValueError:
+            continue
+        if (isinstance(grant, dict) and grant.get("card") == card
+                and isinstance(grant.get("runs"), int)):
+            grants.append(grant)
+    return grants
+
+
+def _empty_tally() -> dict:
+    return {"runs": 0, "phone": 0, "added": 0, "stuck": {"phone": 0, "other": 0},
+            "red": {"host": 0, "panel": 0, "phone": 0}}
+
+
+def _test_failure(row: dict) -> bool:
+    """Whether the run itself went red. A run the queue ended or turned back, a
+    command that could not start and a signal prove nothing about the code."""
+    code = row.get("code")
+    return (row.get("ended") == "own" and isinstance(code, int) and 0 < code < 128
+            and code not in (EXIT_TIMEOUT, EXIT_STUCK, 126, 127))
+
+
+def _turned_back(row: dict) -> bool:
+    # A phone run that waited for its simulator, or met a looping one, exits 75
+    # with nothing run. Its row ends `own`, and names a phone.
+    return row.get("code") == EXIT_TIMEOUT and bool(_phone_row(row) or row.get("device"))
+
+
+def card_tally(folder: Path, card: str, rows: "Optional[List[dict]]" = None) -> dict:
+    """What the card has used, from the record in `folder`: `runs` and `phone`
+    (rows that ran, not the merge check's), `added` by grants, the stuck ends of
+    each kind since the last grant, and per whole suite the test failures in a
+    row since then among runs started past the limit. A record that cannot be
+    read gives an empty tally marked `unread`, so the run goes ahead."""
+    tally = _empty_tally()
+    try:
+        if rows is None:
+            rows = _lines(folder / RECORD_NAME)
+        grants = read_grants(folder, card)
+        tally["added"] = sum(g["runs"] for g in grants)
+        since = max([_seconds(g.get("at")) for g in grants] or [0.0])
+        for row in rows:
+            if (card_of(str(row.get("cwd") or "")) != card or row.get("front") is True
+                    or row.get("ended") in NOT_RUN or _turned_back(row)):
+                continue
+            phone = _phone_row(row)
+            suite = row.get("suite")
+            past = (tally["runs"] >= CARD_RUNS + tally["added"]
+                    or (suite == "phone"
+                        and tally["phone"] >= CARD_PHONE_RUNS + tally["added"]))
+            tally["runs"] += 1
+            tally["phone"] += phone
+            ended = sum(_seconds(row.get(key)) for key in ("at", "wait_s", "held_s"))
+            if since and ended <= since:
+                continue
+            if row.get("ended") == "stuck":
+                tally["stuck"]["phone" if phone else "other"] += 1
+            elif suite in tally["red"]:
+                if row.get("code") == 0:
+                    tally["red"][suite] = 0
+                elif past and _test_failure(row):
+                    tally["red"][suite] += 1
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return dict(_empty_tally(), unread=True)
+    return tally
+
+
+def count_line(tally: dict, this_run: bool = False, phone: bool = False) -> str:
+    if tally.get("unread"):
+        return "card runs: unknown \u2014 the record cannot be read"
+    runs = tally["runs"] + this_run
+    line = "card runs: %d of %d, phone tests %d of %d" % (
+        runs, CARD_RUNS + tally["added"], tally["phone"] + (this_run and phone),
+        CARD_PHONE_RUNS + tally["added"])
+    if this_run and runs >= CARD_RUNS_WARN:
+        line += (" \u2014 more than most cards ever need; say what is still red before "
+                 "the next run")
+    return line
+
+
+def refusal(tally: dict, command: "List[str]") -> "Optional[str]":
+    """Why this run may not start, or None. The first line begins `CARD RUNS
+    USED` or `STUCK TWICE ON THIS CARD`."""
+    phone = is_phone_test(command)
+    suite = suite_of(command)
+    grant = ('the Lead Agent adds runs: python3 tools/suite_lock.py --grant %d --by lead '
+             '--reason "<why>"' % GRANT_MOST)
+    if tally["stuck"]["phone" if phone else "other"] >= 2:
+        return ("STUCK TWICE ON THIS CARD: the queue has ended two %s on this card, so no more "
+                "of them start.\nThe build stops here: report a fault in the tools and do not "
+                "look for the cause in the card. If the hang is the card's own, %s."
+                % ("phone tests" if phone else "runs of other kinds", grant))
+    used = count_line(tally)
+    if suite:
+        if tally["red"].get(suite, 0) < 2:
+            return None
+        return ("CARD RUNS USED: the whole %s suite has been red twice past the limit, so the "
+                "code is not final (%s).\nThe build stops here: ask the Lead Agent; %s."
+                % (suite, used, grant))
+    if tally["runs"] >= CARD_RUNS + tally["added"]:
+        what = "this card's test runs are used up"
+    elif phone and tally["phone"] >= CARD_PHONE_RUNS + tally["added"]:
+        what = "this card's phone test runs are used up"
+    else:
+        return None
+    return ("CARD RUNS USED: %s (%s).\nThe build stops here. Two ways on: %s; or, for finished "
+            "code only, run the exact whole-suite command, which is never refused for the count."
+            % (what, used, grant))
+
+
+def one_line(text: str) -> str:
+    """Typed words as one printable line: control characters dropped."""
+    return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())
+
+
+def add_grant(folder: Path, card: str, runs: int, by: str, reason: str) -> bool:
+    """One line in the grants file (0600). False when it could not be written or
+    does not read back."""
+    grant = {"v": 1, "at": round(time.time(), 1), "card": card, "runs": runs, "by": by,
+             "reason": reason[:GRANT_REASON_MOST]}
+    try:
+        fd = os.open(str(folder / GRANT_NAME), os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            line = (json.dumps(grant) + "\n").encode("utf-8")
+            size = os.fstat(fd).st_size
+            if size and os.pread(fd, 1, size - 1) != b"\n":
+                line = b"\n" + line  # a half-written line must not swallow this one
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    return grant in read_grants(folder, card)
+
+
+def _cwd() -> str:
+    try:
+        return os.getcwd()
+    except OSError:
+        return ""
+
+
 # --- the record ------------------------------------------------------------------
 
 
@@ -617,18 +996,77 @@ def record(lock: Path, row: dict, trim: bool = False) -> None:
 
 def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: float = 0.0,
          device: str = "", tries: int = 0, quiet_s: float = 0.0, peak_gb: float = 0.0,
-         front: bool = False) -> dict:
-    try:
-        cwd = os.getcwd()
-    except OSError:
-        cwd = ""
-    row = {"v": 1, "at": round(at, 1), "label": label, "cwd": cwd,
+         front: bool = False, build: str = "", command: "Tuple[str, ...]" = ()) -> dict:
+    row = {"v": 1, "at": round(at, 1), "label": label, "cwd": _cwd(),
            "wait_s": round(wait_s, 1), "held_s": round(held_s, 1), "device": device,
            "ended": ended, "tries": tries, "code": code,
            "quiet_s": round(quiet_s, 1), "peak_gb": peak_gb}
     if front:
         row["front"] = True
+    if build:
+        row["build"] = build  # an app build: `lane` or `line`
+    # What kind of run it was, never the command itself.
+    words = list(command)
+    suite = suite_of(words)
+    if suite:
+        row["suite"] = suite
+    if words and is_phone_test(words):
+        row["phone"] = True
+    elif words and iphone_of(words):
+        row["phone"] = False  # a build that names a phone is not a phone test
     return row
+
+
+# --- the check before the line, and the short lane -----------------------------
+
+
+def _run_check():
+    """`tools/phone_run_check.py` from beside this file, or None: a missing or
+    broken one means no check and no short lane."""
+    try:
+        path = Path(__file__).with_name("phone_run_check.py")
+        spec = importlib.util.spec_from_file_location("phone_run_check", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception:  # never the reason a run cannot happen
+        return None
+
+
+def why_not(command: "List[str]") -> "Optional[str]":
+    try:
+        return _run_check().why_not(command)
+    except Exception:  # no check, or one that failed: the run goes ahead
+        return None
+
+
+def only_builds(command: "List[str]") -> bool:
+    try:
+        return bool(_run_check().only_builds(command))
+    except Exception:  # unknown is not a build
+        return False
+
+
+def _card_folder(cwd: str) -> str:
+    found = CARD_FOLDER.match(cwd)
+    return found.group(1) if found else cwd
+
+
+def overran(lock: Path) -> bool:
+    """Whether this card folder's newest app build held past `SHORT_HELD`."""
+    try:
+        lines = (lock.parent / RECORD_NAME).read_bytes().splitlines()
+        mine = _card_folder(os.getcwd())
+    except OSError:
+        return False
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+            if "build" in row and _card_folder(row["cwd"]) == mine:
+                return float(row["held_s"]) > SHORT_HELD
+        except (ValueError, KeyError, TypeError):
+            continue
+    return False
 
 
 def child_argv(argv: List[str]) -> List[str]:
@@ -695,11 +1133,13 @@ def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
 def run_limit_for(command: "List[str]") -> float:
     if any(tool in word for word in command for tool in LONG_TOOLS):
         return LONG_RUN_LIMIT
+    if any(PICTURE_TOOL in word for word in command):
+        return PICTURE_RUN_LIMIT
     return PYTEST_RUN_LIMIT if any("pytest" in word for word in command) else RUN_LIMIT
 
 
 def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
-              path: Path, at: float, waited: float, locked: bool) -> int:
+              path: Path, at: float, waited: float, locked: bool, build: str = "") -> int:
     """Run the command under its turn: watched, tried once more when a phone
     test is stuck, and written down."""
     run_limit = run_limit_for(command) if args.run_limit is None else args.run_limit
@@ -726,8 +1166,47 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
               "start it again once", file=sys.stderr, flush=True)
         code = EXIT_STUCK
     record(path, _row(label, at, waited, reason or "own", code, time.monotonic() - started,
-                      device, tries, quiet, peak, args.front), trim=locked)
+                      device, tries, quiet, peak, args.front, build, command), trim=locked)
     return code
+
+
+def admitted(path: Path, command: "List[str]", label: str, at: float, waited: float,
+             announce: bool) -> bool:
+    """Ask the card's allowance. A refusal is printed and written down; with
+    `announce` an admitted run says the count. No card folder: always admitted."""
+    card = card_of(_cwd())
+    if not card:
+        return True
+    tally = card_tally(path.parent, card)
+    why = refusal(tally, command)
+    if why is None:
+        if announce:
+            print(count_line(tally, True, is_phone_test(command)), file=sys.stderr, flush=True)
+        return True
+    print(why, file=sys.stderr, flush=True)
+    record(path, _row(label, at, waited, "refused", EXIT_REFUSED, command=command))
+    return False
+
+
+def grant_runs(parser: argparse.ArgumentParser, args) -> int:
+    card = card_of(_cwd())
+    if args.command:
+        parser.error("--grant takes no command")
+    if not card:
+        parser.error("--grant is run in the card's own folder")
+    if not 1 <= args.grant <= GRANT_MOST:
+        parser.error("--grant takes 1 to %d runs" % GRANT_MOST)
+    if args.by is None:
+        parser.error("--grant needs --by %s" % " or ".join(GRANT_BY))
+    reason = one_line(args.reason or "")
+    if not reason:
+        parser.error("--grant needs a --reason")
+    folder = lock_path().parent
+    if not add_grant(folder, card, args.grant, args.by, reason):
+        print("suite lock: the grant could not be written", file=sys.stderr)
+        return 1
+    print(count_line(card_tally(folder, card)))
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -747,12 +1226,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--idle-limit", type=float, default=IDLE_LIMIT,
                         help="end a run with no processor work for this long (0: off)")
     parser.add_argument("--run-limit", type=float, default=None,
-                        help="end a run after this long (default 900, pytest 1800, "
-                             "a phone release build 3000; 0: off)")
+                        help="end a run after this long (default 900, pytest and the "
+                             "look pictures 1800, a phone release build 3000; 0: off)")
     parser.add_argument("--memory-limit", type=float, default=MEMORY_LIMIT,
                         help="end a run when one program holds this many GB (0: off)")
+    parser.add_argument("--grant", type=int, default=None,
+                        help="add this many runs (1 to 5) to the card whose folder this is")
+    parser.add_argument("--by", choices=GRANT_BY, default=None, help="who adds them")
+    parser.add_argument("--reason", default=None, help="why, written beside the grant")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    if args.grant is not None:
+        return grant_runs(parser, args)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("no command after --")
@@ -763,17 +1248,36 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     path = lock_path()
     at = time.time()
+    # The merge check writes its own command, so it is never read.
+    phone = not args.front and any("xcodebuild" in word for word in command)
+    why = why_not(command) if phone else None
+    if why is not None:
+        print("suite lock: not queued: %s; nothing ran — not a test failure" % why.rstrip("."),
+              file=sys.stderr, flush=True)
+        record(path, _row(label, at, 0.0, "refused", EXIT_REFUSED))
+        return EXIT_REFUSED
+    # The card's allowance. The merge check's `--front` is never asked; nor is a
+    # re-entrant run, which left above.
+    if not args.front and not admitted(path, command, label, at, 0.0, False):
+        return EXIT_REFUSED
+    build, short = "", False
+    if phone and only_builds(command):
+        short = not overran(path)
+        build = "lane" if short else "line"
     fd, writable = open_lock(path)
     if fd is None:
-        return take_turn(command, None, label, args, path, at, 0.0, False)
+        if not args.front and not admitted(path, command, label, at, 0.0, True):
+            return EXIT_REFUSED
+        return take_turn(command, None, label, args, path, at, 0.0, False, build)
     try:
         joined = time.monotonic()
         try:
-            waited = acquire(fd, path, args.timeout, label, args.front)
+            waited = acquire(fd, path, args.timeout, label, args.front, short)
         except _Left:
             gone = time.monotonic() - joined
             print("suite lock: left the line after %s; nothing ran — not a test failure"
                   % _span(gone), file=sys.stderr, flush=True)
+            print(NEXT_STEP, file=sys.stderr, flush=True)
             record(path, _row(label, at, gone, "left", EXIT_TIMEOUT, front=args.front))
             return EXIT_TIMEOUT
         if waited is None:
@@ -785,9 +1289,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         if waited >= 1.0 or args.front:
             print("suite lock: acquired (%s) after %s" % (label, _span(waited)),
                   file=sys.stderr, flush=True)
+        # Asked again: other runs of this card may have ended while it waited.
+        if not args.front and not admitted(path, command, label, at, waited, True):
+            return EXIT_REFUSED
         if writable:
-            write_holder(fd, label, args.front)
-        return take_turn(command, os.getpid(), label, args, path, at, waited, True)
+            write_holder(fd, label, args.front, short)
+        return take_turn(command, os.getpid(), label, args, path, at, waited, True, build)
     finally:
         os.close(fd)
 

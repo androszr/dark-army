@@ -719,7 +719,8 @@ Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by
   question, permission ask or start request; Review for finished work or a
   review report; Check for a manual check; Open otherwise), and Dismiss as
   a quiet × (`.help("Dismiss")`). **Dismiss all** is `.quiet`, `.danger`
-  once armed.
+  once armed. That row left with the Inbox page; the × and Dismiss all are
+  now on the two lists of `NeedsYou` (below, *Needs you lists*).
 - **The top bar's prompt is the path alone**, `~/board/<scope>`
   (`PromptLine(host: false)`, no `$`); the view switch's segments are 26pt
   at 12pt (`BrandBarRules.segmentHeight` / `segmentType`) and the settings
@@ -755,11 +756,12 @@ the footer's `dispatchError`, once. Pinned by
 **The Terminals view** (the brand bar's *terminals* segment,
 `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
 the board's place, the rail kept — project tabs on top, one tab per session
-under them saying *needs you*, *working* or *idle* (`TerminalTabs`, byte-equal
-with the phone's `TerminalsView`, `test_terminal_tabs.py`) beside a mark in
-the tab's colour — `!`, `▸`, `◦` (`TerminalTabs.State.glyph`, which is
-`AgentStateMark`'s, the bucket's own, on Lead Agents' tabs too; the
-word and `TerminalsPane.colour` are its too) — the chosen
+under them saying *needs you*, *failed*, *working* or *idle* (`TerminalTabs`,
+byte-equal with `ios/BobPhone/TerminalTabs.swift`, `test_terminal_tabs.py`)
+beside a mark in the tab's colour — `!`, `✗`, `▸`, `◦`
+(`TerminalTabs.Entry.mark`, which is `AgentStateMark`'s, from the bucket and
+the daemon's `waiting_reason`, on Lead Agents' tabs too; the word is its
+too, and `TerminalsPane.colour` follows `Entry.state`) — the chosen
 session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
 draws `ProjectGitPane`: the project checkout's branch, upstream counts,
 operation in progress, changed files and one file's diff against `HEAD`
@@ -835,6 +837,14 @@ BrandBar count of agents that need you is unchanged. The colours are
 each surface's spoken sentence already names the state, and no glyph is
 spoken.
 
+**The fourth mark.** **`✗`** / *failed*, in `Theme.needsYou`, is the waiting
+bucket wearing the daemon's `waiting_reason: failure`
+(`docs/session-state-contract.md`, *The waiting row says why*). Only
+`AgentStateMark(bucket:waitingReason:)` yields it; `AgentStateMark(bucket:)`
+does not, so the row still counts and sorts as needing you. The Mac's
+terminal tabs and Lead Agents' tabs draw it. The rule ships to the phone,
+and none of the phone's screens draws it yet.
+
 **Where it is drawn.** Mac: `ProcessRow` (a fixed 10pt slot before the
 STATE word, the header reserving the same), the project tab strip and the
 Terminals project tab (`!` when a tab holds an agent that needs you), the
@@ -865,8 +875,8 @@ three-state mark cannot say it and the row's STATE keeps telling the truth.
 The 3pt red edge on every Inbox entry and the 2pt one on every Needs you row:
 there the red marks membership of the list, not one agent's state. The
 portrait's `StateRule` (a pinned, glyph-less line under a face). The BrandBar
-count. `CrewBand`, whose helpers have no bucket. A failed turn gets its own
-glyph later, in `AgentStateMark`, never in a view.
+count. `CrewBand`, whose helpers have no bucket. A failed turn's own
+glyph lives in `AgentStateMark`, never in a view.
 
 **The rule for the next change:** no surface spells a glyph, a state word or
 a state colour, and none re-derives a state; it builds an `AgentStateMark`
@@ -921,13 +931,14 @@ come from `machine_sensors.py` through the vitals history alone, never the
 1440×900 window with the column at 400pt (`DashboardDense.foldBudget`); more
 than fits lengthens the page's one scroll. Needs you, Under way and Recently
 landed are back beside the Map (option A, 21 Dec 2026); the live fleet, Lead
-Agents, the pipeline and the jumps stay gone. Needs you lists the same
-`Inbox.items` the top bar counts, Under way the In-progress cards with the
+Agents, the pipeline and the jumps stay gone. **Needs you lists** the same
+`Inbox.items` the top bar counts, Under way the In-progress cards not queued, with the
 daemon's `run_estimate`, Recently landed at most four cards (finished ones
 awaiting review, then planned Backlog ones). Answer on the strip opens the
 ask that has waited longest (`DashboardDense.oldestAsk`). Every card verb
 opens the card window, armed where the board arms (`CardVerbRoute`,
-`PanelView.dashboardCardVerb`), and the dashboard never writes; a Done that
+`PanelView.dashboardCardVerb`), and the dashboard never writes (Dismiss on its
+Needs you box is closures the panel hands in); a Done that
 arms nothing is drawn in that window's header, and a Delete armed there is
 dropped. Recently landed offers Start only where the tile would
 (`DashboardDense.canStart`). **A row's verb is an outlined icon** (22 Dec
@@ -1031,8 +1042,14 @@ and the phone's byte-pins.
   first, then `open(item:)`) opens it, stamps `PanelVia.inbox`, and the tally
   is plain text, no button, when nothing waits. The palette's "Needs you"
   takes the same route.
-- **Dismiss and Dismiss all are phone-only** (`inbox_ack`); the Mac's
-  `inbox_dismiss*` verb values stay in `SessionVerb` and `SESSION_VERBS`.
+- **Dismiss and Dismiss all are on the Mac again** (`inbox_ack`, card
+  c00a7fec; they were phone-only from 21 Dec 2026): a 24pt × per entry
+  (`.help("Dismiss")`, spoken `Dismiss, <title>`, also a VoiceOver action),
+  5 s Undo (`LookPresses`), and **Dismiss all** reading `Dismiss N?` before it
+  acts, disarmed by a changed or closed list. Both lists under *Needs you
+  lists* draw them through `NeedsYouDismiss`; a permission ask has neither,
+  and an older Mac (`inbox.available` false) draws no control. The counted
+  values are `inbox_dismiss` / `inbox_dismiss_all`, `via` `inbox`.
 - Pinned by `test_chief_column_no_needs_you.py`.
 
 ## The chat holds still under a reader (22 Dec 2026)

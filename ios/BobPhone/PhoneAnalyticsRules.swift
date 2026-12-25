@@ -35,6 +35,9 @@ enum PhoneScreen: String, CaseIterable {
     case search
     case ship, epic
     case boardSelect = "board_select"
+    case project
+    case libraryReports = "library_reports"
+    case libraryNotes = "library_notes"
     case other
 }
 

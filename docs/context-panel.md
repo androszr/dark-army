@@ -225,7 +225,7 @@ down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`);
 `history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History (week, limit pressure) folds by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `LookRules` too (`test_mac_look.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `LookRules` too (`test_mac_look.py`), and `AnotherPass` (what a Reopen asks, `test_change_request.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
 session's record through `SessionRecord.swift`. All rail sections (Active, Recently
 finished, Abandoned) fold through one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project
@@ -251,7 +251,9 @@ rule: **a judgment goes into the daemon exactly when it needs evidence the
 panel does not have on the wire.** `needs_you` asks a second thing — that
 the last state Dark Army saw *ended a turn* (`_mid_turn_quiet_ids()`,
 `docs/session-state-contract.md`): silence inside one long tool call is a
-working agent, not a lost session.
+working agent, not a lost session. A card that waits to start (queued, or its
+folder being prepared) is never in it, and the daemon publishes `needs_you_mark`
+(the Dismiss material) and `needs_you_line` (the entry's words) beside it.
 
 **A turn that ends on a work report is waiting on nobody, and the daemon
 says so at the Stop** (`docs/session-state-contract.md`):
@@ -279,8 +281,8 @@ is one press: a session entry calls `show(_ row:)`, a card entry
 `showCard(card:)`; the phone opens the agent or card sheet. Every board
 verb, the answer box and the Mac's permission verdict live on the destination;
 only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
-one meaning: Dismiss.** A row's Dismiss (a swipe on
-the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list)
+one meaning: Dismiss.** A row's Dismiss (a 24pt × on the Mac, 5 s Undo; a swipe on
+the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list; on the Mac in the toolbar's list and the Dashboard's, `NeedsYouDismiss`, whose held rows join `NeedsYou.build`'s `acks`)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
 session subject also drops its card and demotes `confused`/`error` to
 `idle`** (`_settle_acknowledged_session`), so the strip, widget and row go

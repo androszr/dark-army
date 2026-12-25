@@ -52,8 +52,8 @@ for p in group.projects {
     print("VERSION " + DeployRules.versionLine(p))
     print("LINK " + (DeployRules.checkURL(p.run)?.absoluteString ?? "-"))
     print("BESIDE \\(DeployRules.deployBesideEnd(p))")
+    print("LINKLABEL " + DeployRules.checkLinkLabel(p.run))
 }
-print("LINKLABEL " + DeployRules.checkLinkLabel)
 print("END " + DeployRules.endHeldLabel(armed: false))
 print("ENDARMED " + DeployRules.endHeldLabel(armed: true))
 print("MERGE " + DeployRules.mergeLabel(armed: false))
@@ -234,6 +234,8 @@ def test_a_held_run_is_named_and_ended_by_words(rules_bin):
 
 
 CHECK_URL = "https://github.com/me/app/actions/runs/7"
+WAITING_LINE = ("Pushed — waiting for a GitHub machine when last checked; "
+                "it is tried again by itself for up to a day")
 
 
 def _ci_run(status, state="done", words="the macOS job went red",
@@ -253,6 +255,9 @@ def _ci_run(status, state="done", words="the macOS job went red",
     (_ci_run("started", state="fixing"),
      "Pushed — following the GitHub checks…", "working"),
     (_ci_run("done"), "Deployed — 1 commit", "good"),
+    (_ci_run("waiting"), WAITING_LINE, "quiet"),
+    (_ci_run("waiting", state="fixing"), WAITING_LINE, "quiet"),
+    (_ci_run("waiting", state="ended"), WAITING_LINE, "quiet"),
 ])
 def test_the_check_after_the_push(rules_bin, run, line, tone):
     got = _run(rules_bin, {"available": True, "projects": [_project(run=run)]})
@@ -268,11 +273,15 @@ def test_the_check_after_the_push(rules_bin, run, line, tone):
     (_ci_run("failed", url="https://u@github.com/a/b"), "-"),
     ({"id": "r", "state": "done", "steps": [
         {"id": "ci", "status": "failed"}]}, "-"),
+    (_ci_run("waiting"), CHECK_URL),
+    (_ci_run("waiting", url="https://github.com.evil.test/a/b"), "-"),
 ])
 def test_the_link_to_the_failed_check(rules_bin, run, link):
     got = _run(rules_bin, {"available": True, "projects": [_project(run=run)]})
     assert got["LINK"] == [link]
-    assert got["LINKLABEL"] == ["Open the failed check"]
+    waiting = run["steps"][-1]["status"] == "waiting"
+    assert got["LINKLABEL"] == [
+        "Open the GitHub run" if waiting else "Open the failed check"]
 
 
 @pytest.mark.parametrize("kw,beside", [
@@ -293,7 +302,7 @@ def test_both_views_place_the_press_and_the_link_by_the_shared_rule():
         text = path.read_text()
         assert "DeployRules.deployBesideEnd(project)" in text, path.name
         assert "DeployRules.checkURL(project.run)" in text, path.name
-        assert "DeployRules.checkLinkLabel" in text, path.name
+        assert "DeployRules.checkLinkLabel(project.run)" in text, path.name
 
 
 def _versioned(state, push, ci="", version="0.4.0"):
@@ -311,6 +320,8 @@ def _versioned(state, push, ci="", version="0.4.0"):
           ahead=0, changed=0), "released v0.4.0"),
     (dict(run=_versioned("ended", "done", "failed"), next_version="0.4.0",
           ahead=2), "released v0.4.0"),
+    (dict(run=_versioned("ended", "done", "waiting"), next_version="0.5.0",
+          ahead=2), "released v0.4.0 · next v0.5.0"),
     (dict(run=_versioned("fixing", "done", "started")), "released v0.4.0"),
     (dict(run=_versioned("fixing", "")), "releasing v0.4.0"),
     (dict(run=_versioned("done", "done"), next_version="0.5.0"),

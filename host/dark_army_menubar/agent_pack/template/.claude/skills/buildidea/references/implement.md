@@ -49,6 +49,9 @@ and nothing else from the reviewers' prose.
 If the opening prompt carries a line starting `Partner: on`, add `partner: on`
 to the packet; otherwise `partner: off`.
 
+If the prompt has a `What the person wants changed` block, add its words verbatim
+as `change_request:` to the implementer's and verifier's packets (the person's
+words, not a report); the verifier adds one row for them, unmet is `FAIL`.
 
 ### Phase 6.5: the run budget and the question
 

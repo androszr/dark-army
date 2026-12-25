@@ -16,6 +16,8 @@ phone's board — and always on the conservative fallback
 
 **The board's two write paths**, both from a person:
 
+- **Size:** a Backlog card whose plan is over the limit says so and is split
+  into ordered stages by the session that wrote it: `docs/card-size.md`.
 - **Refine** (a Prep card) → `refine_card` → `dispatch.spawn_local` or
   `dispatch.spawn_terminal_app`, chosen by `_launcher_for` alone (no per-press HERE) (the card's named assistant, `/buildidea <idea>`). The card *stays in Prep* under `refine_state` /
   `refine_session_id`, never `session_id` / `link_state`, until that session's
@@ -630,7 +632,7 @@ real columns and to what the prompt builders send.
 
   | Field | Written by | Why not wider |
   |---|---|---|
-  | `title`, `summary`, `prompt`, `workflow`, `tool`, `root`, `column_name`, `priority`, `area`, `kind` | any surface (`_WRITABLE` ∩ `ApiServer._BOARD_FIELDS`) | things a person states |
+  | `title`, `summary`, `prompt`, `workflow`, `tool`, `root`, `column_name`, `priority`, `area`, `kind`, `change_request` | any surface (`_WRITABLE` ∩ `ApiServer._BOARD_FIELDS`) | things a person states |
   | `session_id`, `link_state`, `refine_session_id`, `refine_state` | the daemon, through `update` (`_WRITABLE` only; the refine pair is `REFINE_STATES`-validated) | Dark Army's own bookkeeping; a surface may clear a dead link via `board_reset`, never set one |
   | `plan_path` | `attach_plan` (set) · `reopen_card_decision` (clear only) | a surface that could set it could stamp a card "planned" and walk it past the plan gate with no plan behind it |
   | `report_path` | `attach_report` alone | a surface that could set it could show a scout as reported against a file nobody wrote |
@@ -1164,6 +1166,7 @@ real columns and to what the prompt builders send.
   on main as one commit, never pushed, with no Review & merge:
   `docs/fast-track.md`.
   Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
+  A reopened card's asked-for change rides the next Start: *Reopening with what to change*, same file.
 
   Deliberately **not** passed: `--no-session-persistence`,
   `--setting-sources ""`, `--strict-mcp-config`, and

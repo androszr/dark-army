@@ -228,6 +228,18 @@ def _strip_instance():
     return instance, button
 
 
+def test_the_plan_check_quotes_the_strip_budget():
+    """The width a plan is warned about is the width the app measures against."""
+    import re
+    from dark_army_menubar.app import STRIP_BUDGET_PT
+
+    checklist = (Path(__file__).resolve().parents[2]
+                 / ".claude/skills/buildidea/PREFLIGHT-CHECKLIST.md")
+    quoted = [float(n) for n in re.findall(
+        r"the strip has a (\d+)pt budget", checklist.read_text())]
+    assert quoted == [STRIP_BUDGET_PT]
+
+
 def test_animate_icon_passes_the_rungs_usage_flag():
     """The rung's own usage flag reaches the render, at the rung it settled on.
 

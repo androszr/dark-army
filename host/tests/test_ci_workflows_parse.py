@@ -119,8 +119,66 @@ def test_the_fallback_runs_when_no_machine_came_or_the_archive_failed():
             "${{ steps.archive.outcome }}", name
     assert any(s.get("id") == "archive" and s.get("name") == "Archive"
                for s in jobs["upload"]["steps"])
-    assert "needs.phone.result == 'success'" in gate
+    assert PHONE_RULE in gate
     assert "github.repository == 'androszr/dark-army'" in gate
+
+
+#: A pass from one of the two places the phone tests can run, and nothing else.
+PHONE_RULE = ("((needs.gate.result == 'success' && "
+              "needs.gate.outputs.tests == 'passed') "
+              "|| needs.phone.result == 'success')")
+
+
+def _expression(job: dict) -> str:
+    return " ".join(job["if"].split())
+
+
+@pytest.mark.parametrize("name", ["upload", "upload_fallback", "shipped"])
+@pytest.mark.parametrize("gate", ["success", "failure", "cancelled", "skipped"])
+@pytest.mark.parametrize("answer", ["passed", "none", ""])
+@pytest.mark.parametrize("phone", ["success", "failure", "cancelled", "skipped"])
+def test_only_a_phone_pass_opens_the_upload_jobs(name, gate, answer, phone):
+    jobs = _testflight()
+    job = jobs[name]
+    assert {"gate", "phone"} <= set(_needs(job))
+    text = _expression(job)
+    assert text.count(PHONE_RULE) == 1, text
+    # The rule is its own clause: joined to the rest with `&&`, never `||`.
+    rest = text.replace(PHONE_RULE, "PHONE")
+    assert "&& PHONE" in rest and "|| PHONE" not in rest
+    assert "needs.phone.result" not in rest and "needs.gate" not in rest
+    assert "skipped" not in text
+    python = (PHONE_RULE.replace("needs.gate.result", repr(gate))
+              .replace("needs.gate.outputs.tests", repr(answer))
+              .replace("needs.phone.result", repr(phone))
+              .replace("&&", "and").replace("||", "or"))
+    opens = eval(python, {"__builtins__": {}})
+    assert opens == ((gate == "success" and answer == "passed")
+                     or phone == "success")
+
+
+def test_the_upload_runs_when_the_phone_job_was_not_needed():
+    text = _expression(_testflight()["upload"])
+    # A skipped `needs:` job would skip the upload without a status function.
+    assert text.startswith("!cancelled() && ")
+
+
+def test_the_gate_job_only_reads_and_holds_no_secret():
+    jobs = _testflight()
+    gate = jobs["gate"]
+    assert gate["runs-on"] == "ubuntu-latest" and gate["timeout-minutes"] == 60
+    assert gate["if"] == "github.repository == 'androszr/dark-army'"
+    assert gate["permissions"] == {"actions": "read", "contents": "read"}
+    assert "environment" not in gate and "needs" not in gate
+    assert "secrets." not in "\n".join(_strings(gate))
+    assert gate["outputs"] == {"tests": "${{ steps.ask.outputs.tests }}"}
+    checkout, ask = gate["steps"]
+    assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
+    assert ask["id"] == "ask" and "${{" not in ask["run"]
+    assert ask["env"]["SHA"] == "${{ github.sha }}"
+    assert "tools/ci_phone_gate.py" in ask["run"]
+    assert jobs["phone"]["needs"] == "gate"
+    assert jobs["phone"]["if"] == "needs.gate.outputs.tests == 'none'"
 
 
 def test_a_real_failure_still_turns_the_run_red():
@@ -129,7 +187,8 @@ def test_a_real_failure_still_turns_the_run_red():
     jobs = _testflight()
     assert jobs["upload"].get("continue-on-error") is True
     verdict = jobs["shipped"]
-    assert set(_needs(verdict)) == {"phone", "upload", "upload_fallback"}
+    assert set(_needs(verdict)) == {"gate", "phone", "upload",
+                                    "upload_fallback"}
     assert "always()" in verdict["if"]
     run = verdict["steps"][-1]["run"]
     assert "exit 1" in run and "exit 0" in run
@@ -179,14 +238,18 @@ def test_the_rerun_workflow_asks_for_these_three_permissions_only():
                                    "contents": "read"}
     assert data["on"]["workflow_run"] == {"workflows": ["Tests", "TestFlight"],
                                           "types": ["completed"]}
+    assert data["on"]["schedule"] == [{"cron": "7,37 * * * *"}]
+    assert sorted(data["on"]) == ["schedule", "workflow_run"]
+    assert data["concurrency"] == {"group": "rerun-dropped",
+                                   "cancel-in-progress": False}
     assert list(data["jobs"]) == ["rerun"]
     job = data["jobs"]["rerun"]
     assert "permissions" not in job and "environment" not in job
     assert job["runs-on"] == "ubuntu-latest" and job["timeout-minutes"] == 5
     gate = " ".join(job["if"].split())
     assert "github.repository == 'androszr/dark-army'" in gate
-    assert "github.event.workflow_run.run_attempt == 1" in gate
     assert "github.event.workflow_run.conclusion != 'success'" in gate
+    assert "run_attempt" not in gate
 
 
 def test_the_rerun_workflow_never_runs_the_finished_runs_code_or_text():
@@ -195,8 +258,10 @@ def test_the_rerun_workflow_never_runs_the_finished_runs_code_or_text():
     assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
     assert checkout["with"]["ref"] == \
         "${{ github.event.repository.default_branch }}"
+    assert steps[-1]["run"] == "python3 tools/ci_rerun_dropped.py --sweep"
     for step in steps:
         assert "${{" not in step.get("run", "")
+        assert "github.event.workflow_run" not in "\n".join(_strings(step))
     text = "\n".join(_strings(_rerunner()))
     assert "secrets." not in text
     for field in ("head_branch", "head_sha", "head_commit", "display_title"):

@@ -26,7 +26,6 @@ ABSENT = (
 ARM_SLOTS = (
     "start",
     "startHere",
-    "refine",
     "stop",
     "deleteCard",
     "deleteAgent",
@@ -53,17 +52,8 @@ ARM_SLOTS = (
     # Rebuild & restart (3 Oct 2026): its own slot, so nothing else armed can
     # confirm a restart of the Mac's Dark Army.
     "rebuild",
-    # Hide from the list on the project screen (1 Dec 2026): its own slot,
-    # armed on the project's root.
-    "projectHide",
     # The 3 Dec 2026 parity verbs: each its own slot.
     "spawnTerminal",
-    # Fix with an agent on an Autopilot goal's Trouble (13 Dec 2026): its own slot.
-    "autopilotFix",
-    # The Scouting screen's Create plans and Delete (16 Dec 2026): each its
-    # own slot, armed on the joined idea keys.
-    "scoutingPlan",
-    "scoutingDelete",
     "wrapUp",
     "acceptOutcome",
     "requestRevision",
@@ -163,8 +153,10 @@ def test_the_outbox_rows_controls_are_real_tap_targets():
     row = sheet[sheet.index("struct UnsentIdeaRow"):]
     row = row[:row.index(".lookAsk($ask)")]
     assert row.count(".buttonStyle(.look(") == 2
-    composer = _read(PHONE / "ComposerView.swift")
-    assert composer.count(".frame(minWidth: 44, minHeight: 44)") == 2
+    # A picture's Remove is the new look's button, 44 points by its style.
+    composer = _read(PHONE / "IdeaPages.swift")
+    assert ('DecryptButton("Remove") { remove(picture) }\n'
+            '                            .buttonStyle(.look(.plain, .small))') in composer
 
 
 def test_plan_gate_prefix_is_the_daemon_s_opening_words():

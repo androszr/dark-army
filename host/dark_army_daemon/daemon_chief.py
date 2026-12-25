@@ -2668,7 +2668,12 @@ class ChiefMixin:
         nothing."""
         column = str(card.get("column_name") or "")
         parts = []
-        if column == "in_progress" and card.get("link_state") == "ended":
+        # A card Dark Army will start again by itself has not stopped.
+        prep = card.get("worktree_prepare")
+        waits = (card.get("queue_state") == "queued"
+                 or (isinstance(prep, dict) and prep.get("state") == "running"))
+        if (column == "in_progress" and card.get("link_state") == "ended"
+                and not waits):
             parts.append("ended")
         error = str(card.get("dispatch_error") or "")
         if error and column != "done":

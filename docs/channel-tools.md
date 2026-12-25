@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The twenty-five tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The thirty-seven tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -24,9 +24,9 @@ socket under the developer's session id.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-twenty-five; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
-`dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_attach_report` + `dark_army_needs_manual_check`
-+ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` + `dark_army_report_step` — the fourteen that write a board row or Dark Army's own lessons file and type nothing, all
+thirty-seven; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+`dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_split_card` + `dark_army_attach_report` + `dark_army_needs_manual_check`
++ `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` + `dark_army_report_step` — the fifteen that write a board row or Dark Army's own lessons file and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
 registers Grok for none of them, so a Grok session reaches none.
 
@@ -81,6 +81,13 @@ they did not have:
   `BoardStore.flag_no_work` writes `no_work_note`, moving nothing. Liveness is
   not consulted. Rides `board_no_work_request`; sends `card_nothing_to_plan`.
   What the note does: `docs/context-board.md`.
+- `dark_army_split_card` — a planning run splitting a card Dark Army called
+  too big (`docs/card-size.md`). One property, `stages` (at most 6 of
+  `{title, summary, plan}`), no `card_id` or `session_id`: the stage plans
+  name the whole plan in `Split from:`, and the card acted on is the one
+  Backlog card holding it that the caller refined or may press as a Lead
+  (`split_card_by_session`). All or nothing (`BoardStore.split_card`). Rides
+  `board_split_request`; the diary kind `card_split` sends `card_split`.
 - `dark_army_report_step` — a build run saying a check finished, so the card's
   journey shows which way the run went (`card_run_steps.py`). Properties are
   enums and small integers only (`step`, `verdict`, `round`, `cause`, `reason`,
@@ -558,9 +565,9 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same twenty-five verbs, spelled for a session born before the rename:
+The same thirty-seven verbs, spelled for a session born before the rename:
 
-- legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_attach_report`;
+- legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_split_card`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`, `bob_goal_post`, `bob_goal_read`;
 - legacy `bob_request_start`, `bob_next_card`, `bob_create_project`, `bob_propose_card`, `bob_report_issue`, `bob_report_papercut`, `bob_file_route`, `bob_tidy_cards`;
 - legacy `bob_pilot_lessons_read`, `bob_pilot_lessons_write`,

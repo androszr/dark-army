@@ -1226,8 +1226,10 @@ the run and an `exit:` line, and `gate.sh reuse <gate>` (read-only) answers
 ledger row is exit 0 and its log agrees, the logged command is the canonical
 one (the suite-lock and low-priority wrappers stripped), the two fingerprints
 match each other and a fresh one taken now, and the summary shows a passing
-count. The fingerprint covers HEAD, every tracked or untracked-not-ignored path
-(name, mode, bytes) and the toolchain, which `delta_digest` does not. The
+count. The fingerprint covers every tracked or untracked-not-ignored path
+(name, mode, bytes, and whether git tracks it) and the toolchain, which
+`delta_digest` does not. It leaves the commit out: the log names it, and it must
+be `HEAD` or its ancestor. The
 verifier takes its own fingerprint and reads the log itself; it never reads the
 implementer's report. A forged log is not prevented, only made deliberate: the
 implementer can write `$SCRATCH`, and the briefs forbid a hand-written row.
@@ -1310,8 +1312,10 @@ runs of 153 to 273 s over about 20,680 tests.
   (`references/implement.md`, *Phase 6.10*). It is run with `--closing`, a
   budget of its own that only a red run spends (two a dispatch), so a builder
   that used both `pytest-full` attempts cannot leave it without one. `gate.sh reuse pytest-full` proves
-  it: same commit, every file's name, mode and bytes, toolchain, command, exit
-  0 and a passing summary. A red there is repaired, re-reviewed and run again.
+  it: the logged commit is `HEAD` or its ancestor, and every file's name, mode,
+  bytes and whether git tracks it, the toolchain and the command are the same,
+  with exit 0 and a passing summary, so a commit of the same files does not
+  repeat the run. A red there is repaired, re-reviewed and run again.
   Nothing is reused between sessions, and GitHub's checks are unchanged.
 - Each gate row carries `cpu_s` and `wall_s` (the lock wait left out), folded
   into `ship-runs.jsonl` as `gate_seconds`.

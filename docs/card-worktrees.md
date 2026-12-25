@@ -281,7 +281,7 @@ where no link could be made, the argv rewrite below.
   string) to the main checkout's folder, logs the command as given (so
   `gate.sh reuse` still matches the canonical text) plus a `venv:` line, and
   the fingerprint reads the borrowed folder. `gate.sh venv` prints the folder
-  and says when it is borrowed; exit 2 means neither exists. The venv has no
+  alone on stdout and says on stderr when it is borrowed; exit 2 means neither exists. The venv has no
   editable install, so the tests import the card's own `host/` code.
 - **Why not a copy.** A copied venv runs main's interpreter and `pip`
   writes into main's environment. A link is safe only because the tracked
@@ -291,7 +291,7 @@ where no link could be made, the argv rewrite below.
   card branch cut before that line has the old rule, and the snapshot refuses
   to link there.
 - **Never `pip install` through it.** A change to `host/requirements*.txt`
-  cannot be tested on the borrowed venv; `gate.sh venv` warns when the files
+  cannot be tested on the borrowed venv; `gate.sh venv` warns on stderr when the files
   differ, and the run reports the gap.
 - **The code graph.** `gate.sh gitnexus <command> …` runs main's
   `.gitnexus/run.cjs` with `--repo <main checkout>` (the registry has no entry
@@ -1110,8 +1110,19 @@ the run in progress. The rule:
    first. So a merge run and a waiting build take turns.
 3. Front tickets go in the order they joined.
 
+**App builds, the short lane** (24 Dec 2026,
+`plans/2026-12-24-test-queue-healthy-phone-runs.md`). A build with no test
+action (`docs/machine-load.md`, *One suite at a time*) stands first after the
+front names, `00-short-<stamp>`. If the last run to hold the lock was a front or
+a short one, it stands behind the live ordinary ticket that joined first,
+whether that one joined before or after it
+(`<that ticket's name>-short-<stamp>`), so at most one build goes ahead of a
+waiting test run each time. A short ticket waits for every live front ticket,
+even one not yet moved to its new place. Short tickets keep the order they joined in, the front
+rules are unchanged, and the holder line says `"short": true`.
+
 The place is only a file name, so a copy of the tool that knows nothing of it
-honours both: `00-front-<stamp>` sorts before every ordinary name, and
+honours all of them: `00-front-<stamp>` sorts before every ordinary name, and
 `<that ticket's name>-front-<stamp>` sorts right after it. A front waiter
 re-reads the holder line before every look, and once more after taking the
 lock, giving it back where rule 2 now applies. The holder line and the
@@ -1657,6 +1668,40 @@ holds it (`merge pending`), queued with the sentence that names Review &
 merge. A landed merge releases it at once; a merge done by hand is noticed by
 a once-a-minute containment look while some queued card is held by it
 (`docs/card-dependencies.md`, *What "met" means*).
+
+## Reopening with what to change
+
+Reopening a finished card asks **What should change?** — one optional box
+(1,000 characters, refused rather than cut; `card_change_request.py`). The
+words are `cards.change_request` (ring 1, `REVISED_COLUMNS`; no schema version
+of its own), so `board_reset` saves them **in the same write** that moves the
+card: a refused move, a merge in progress included, saves neither. Words are
+refused on a card that stays in Done; a column move never clears them. Skipping
+sends exactly the plain move. `board_update` edits or removes them.
+
+**Start says them last.** `_dispatch_card_locked` appends
+`card_change_request.block` after the resume note, so a queued card or one
+whose folder was prepared first carries the words as they are then. The block
+says they come before everything above: a planned card does not rebuild the
+plan, a scout answers them in a new report, a goal writes them into
+`progress.md` first. A batch carries each card's block under its own heading
+(`dispatch.batch_blocks`); the head settles at the spawn, a later member when
+`_advance_batch_locked` binds it, and one never reached keeps its words. Refine
+carries them and clears nothing. The `/buildidea` implement reference hands them
+to the implementer and the verifier.
+
+**They wait until a Start has taken them.** After a successful spawn
+`change_request_delivered` clears exactly the text carried (words edited during
+the launch stay) and the card's messages get
+`This run was asked to change: …`. A start that never appears puts them back
+beside its `dispatch_error`, unless new ones were typed. The memory of what was
+sent is in-process: after a restart a give-up cannot restore them (they are in
+the messages). A run that took them and later died does not carry them again.
+
+The words are never in the diary, a log or analytics: `card_reopened` carries
+`with_words` and `card_started` carries `another_pass`, both booleans. The Mac
+and the phone share every word and rule in `AnotherPass`; the phone asks only
+where `change_request_supported` is true. A drag out of Done asks nothing.
 
 ## Merges that keep stopping pause a project's automatic starts
 

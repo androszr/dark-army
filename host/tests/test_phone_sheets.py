@@ -61,21 +61,22 @@ def test_one_sheet_and_one_full_screen_terminal():
         links.extend([path.name] * code.count("NavigationLink"))
     # Two in the app file: the shared sheet router's, and the usage sheet,
     # which every tab root presents. One in `PhoneTopBar.swift`: the presses
-    # not sent yet. One in
+    # not sent yet, and the new idea's sheet. One in
     # `LookPress.swift`: the new look's one question before something final
     # (`lookAsk`, 22 Dec 2026), a half-height sheet that is not a route.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
-                              "LookPress.swift", "PhoneTopBar.swift"]
+                              "LookPress.swift", "PhoneTopBar.swift",
+                              "PhoneTopBar.swift"]
     # Two covers. The terminal: the agent sheet's, opened with the Terminal
     # button. And Profile's *New look* sample page (22 Dec 2026): its own
     # presentation, so its Light switch stays inside it. The Comm tab has
     # none since 1 Dec 2026: Lead Agents' terminal is the tab's main view.
     assert sorted(covers) == ["AgentDetailView.swift", "ProfileView.swift"]
-    # Profile links to the knowledge notes, to the phone doors' access log
+    # Profile links to the phone doors' access log
     # and to the bundled Design system (UI audit Q11, off the Menu grid).
     # The composer links to Profile ("Add a key under Profile").
     assert Counter(links) == Counter({"UsageView.swift": 2,
-                                      "ProfileView.swift": 3,
+                                      "ProfileView.swift": 2,
                                       "ComposerView.swift": 1})
 
 
