@@ -3065,7 +3065,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             port=HOOK_IPC_PORT,
             persist="pytest" not in sys.modules,
             sock_path=str(PTY_SOCK_PATH),
-            pid_path=str(PTY_PID_PATH))
+            pid_path=str(PTY_PID_PATH),
+            own_groups=True)
+        self._pty.on_started = self._note_terminal_group
         ptyhost.install(self._pty)
         # The rest of a bounded away paint, one entry per hosted terminal
         # per viewer: `(handle, viewer)` → `(anchor_cursor, stamped_at,
@@ -11390,7 +11392,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if pid > 0 and sid:
                 roots[str(sid)] = pid
         try:
-            return census.read(roots, [os.getpid()])
+            # A terminal's carrier is Dark Army's own; the agent below it
+            # is a root of its own, and the nearest root wins.
+            return census.read(
+                roots, [os.getpid(), *self._pty.carrier_pids()])
         except Exception:
             logger.debug("process census failed", exc_info=True)
             return process_census.unavailable()
@@ -16139,6 +16144,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         door's presses and its usage bundles). `at` is the epoch moment a
         phone event happened. Never raises."""
         return self.analytics().track(event, props, source=source, at=at)
+
+    def _note_terminal_group(self, outcome: str, reason: str) -> None:
+        """One hosted terminal opened: whether it has an app group of its
+        own (`terminal_carrier`)."""
+        self.track_event("terminal_group_set",
+                         {"outcome": outcome, "reason": reason})
 
     def phone_analytics_collecting(self) -> bool:
         """Whether the Mac wants the phone's usage notes: `Analytics.active()`
