@@ -295,6 +295,7 @@ class SteeringMixin:
                 {"entry_id": entry.id, "kind": entry.kind,
                  "source": entry.source})
         state = "typed"
+        marks = self._fast_marks(entry.session_id)
         self._steer_persons_words(entry)
         try:
             # Said per entry: the lane's worker carries another's context.
@@ -314,6 +315,10 @@ class SteeringMixin:
             state = "typed" if ok else "refused"
             if ok:
                 self._steer_persons_words(entry, arrived=True)
+        if (not ok and detail == session_io.PTY_DRAFT_REFUSAL
+                and not entry.from_door
+                and entry.kind in steering.MESSAGE_KINDS):
+            self._fast_unwrote(entry.session_id, marks)
         await self._journal_result(
             intent, "typed" if ok else "refused", detail)
         if not ok and not (detail == session_io.PTY_DRAFT_REFUSAL

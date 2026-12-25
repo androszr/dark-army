@@ -60,7 +60,7 @@ from typing import Optional
 from . import (background_watch, bearings, board_queue, chat_names, chief, identity,
                limit_resume, live_activity, mission, paths, session_io)
 from . import input_draft, lead_fresh, lead_permission, lead_route
-from . import session_io, steering
+from . import steering
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .daemon_handoff_verbs import MAX_WORD_CHARS
 from .work_record import argv_subjects, git_env
@@ -2029,8 +2029,7 @@ class ChiefMixin:
         # A dialog or an answer in flight refuses it below: no mark then.
         blocked = (sid in self._prompts_by_session()
                    or self._question_open(sid) or sid in self._answering)
-        person = sid in self.__dict__.get("_fast_person", ())
-        marked = sid in self.__dict__.get("_fast_lines", ())
+        marks = self._fast_marks(sid)
         if not blocked:
             self._fast_wrote(sid)
         with steering.composing():
@@ -2039,10 +2038,7 @@ class ChiefMixin:
         if not blocked and not ok and detail not in (
                 session_io.PTY_TYPED_NOT_SENT_REFUSAL,
                 session_io.PTY_BUSY_REFUSAL):
-            if not marked:
-                self.__dict__.get("_fast_lines", set()).discard(sid)
-            if person:
-                self.__dict__.setdefault("_fast_person", set()).add(sid)
+            self._fast_unwrote(sid, marks)
         return ok, detail
 
     async def _chief_line(self, kind: str, sid: str, text: str,

@@ -36,7 +36,6 @@ from .protocol import (
 from .session_stats import clamp_questions, clip, finished_quietly
 from . import session_stats as ss
 from . import chat_cards
-from . import input_draft
 from . import chief
 from . import work_report
 from .ai_title import first_user_prompt, session_display_name
@@ -14423,10 +14422,16 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if handle:
                 box = self._read_input_box(handle)
                 pressed = self.__dict__.get("_box_key_at", {}).get(handle, 0)
-                if (box.state == input_draft.DRAFT and pressed < armed
-                        # The whole line: a piece of it may be his.
-                        and "".join(box.text.split()) == "".join(line.split())):
-                    session_io.remember_typed(handle, line)
+                if (box.state == input_draft.DRAFT
+                        and input_draft.holds_line(box.text, line)):
+                    if pressed >= armed:
+                        # Somebody has taken the restored line over: typed
+                        # again after they send it, it would arrive twice.
+                        detail = "its words are back in the input box"
+                        break
+                    # The whole line only: a piece of it may be the person's.
+                    if "".join(box.text.split()) == "".join(line.split()):
+                        session_io.remember_typed(handle, line)
             if self._input_draft(session_id):
                 self._note_draft_held(session_id, route="other")
                 detail = TERMINAL_DRAFT_REFUSAL

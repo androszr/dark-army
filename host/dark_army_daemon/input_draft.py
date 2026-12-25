@@ -195,3 +195,13 @@ def same_words(box: str, own: str) -> bool:
     if not shown:
         return False
     return shown == words or (len(shown) >= OWN_PIECE_CHARS and shown in words)
+
+
+def holds_line(box: str, line: str) -> bool:
+    """Whether the box holds the whole of `line`: exactly it, or, where the
+    line is long enough to name itself, with other words around it."""
+    shown = "".join(str(box or "").split())
+    words = "".join(str(line or "").split())
+    if not words:
+        return False
+    return shown == words or (len(words) >= OWN_PIECE_CHARS and words in shown)

@@ -1011,3 +1011,72 @@ async def test_a_line_withdrawn_during_its_hand_over_is_not_read(
     await _until(lambda: looked or pty.writes)
     task.cancel()
     assert pty.writes == [] and state["queued"]["main"] == [other]
+
+
+@pytest.mark.asyncio
+async def test_a_restored_line_the_person_takes_over_is_not_typed_again(
+        daemon, monkeypatch):
+    """The reload put the line back, the person presses a key in it and sends
+    it themselves: typing it again would deliver it twice."""
+    d, pty = _lead(daemon, monkeypatch, {"main": "l1"})
+    pty.type_draft("l1", "my lost message")
+    _fast(monkeypatch)
+    monkeypatch.setattr(input_draft, "KEYS_FRESH_SECONDS", 0.0)
+    fast_sleep = asyncio.sleep
+    slept, lost = [], []
+
+    async def sleep(seconds):
+        slept.append(seconds)
+        if len(slept) == 1:
+            with monkeypatch.context() as quiet:     # an arrow: no echo
+                quiet.setattr(pty, "write", lambda *a, **k: True)
+                d._terminal_raw_input("h-l1", b"\x1b[D")
+        elif len(slept) == 2:
+            pty.write("h-l1", "\r")                  # sent by the person
+        await fast_sleep(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(d, "_lead_line_lost", lost.append)
+    await d._retype_after_reload("l1", "my lost message", True)
+    if pty.boxes["l1"]:                  # given up before they sent it
+        pty.write("h-l1", "\r")
+    assert [t for _s, t in pty.submitted] == ["my lost message"]
+    assert lost == []                    # the words were never lost
+
+
+def test_a_box_holds_a_line_whole_or_long_enough_to_name_itself():
+    line = "a long lost message that the person typed before the reload"
+    assert input_draft.holds_line("ok", "ok")
+    assert not input_draft.holds_line("looking into it", "ok")
+    assert input_draft.holds_line(line + " and more", line)
+    assert not input_draft.holds_line(line[:55], line)
+    assert not input_draft.holds_line("anything", "")
+
+
+@pytest.mark.asyncio
+async def test_a_reply_refused_for_a_draft_leaves_no_mark(daemon, monkeypatch):
+    d, pty = _lead(daemon, monkeypatch, {"main": "l1"})
+    monkeypatch.setattr(d, "_may_start_directly", lambda s: True)
+    pty.type_draft("l1", DRAFT)
+    ok, detail = await d.reply_to_session("l1", "a line of Dark Army's")
+    assert not ok and detail == session_io.PTY_DRAFT_REFUSAL
+    _person_prompt(d)          # the person sends the draft
+    assert d._fast_typed("l1")
+
+
+@pytest.mark.asyncio
+async def test_a_refused_job_goes_behind_a_replacing_hand_off(
+        daemon, monkeypatch):
+    d, _pty = _lead(daemon, monkeypatch, {"main": "l1"})
+    newer = {"text": "newer", "at": time.time(), "now": True}
+    item = {"text": "a job", "at": time.time(), "new_job": True}
+    line = [item]
+
+    async def send(*a, **kw):
+        line.insert(0, newer)            # arrived while the job was going out
+        return False, session_io.PTY_DRAFT_REFUSAL
+
+    monkeypatch.setattr(d, "_delegate_send", send)
+    await d._lead_job_send("bob", "main", "l1", line, item, "tab main",
+                           d._lead_job("kept", "none", True, "main"))
+    assert line == [newer, item]

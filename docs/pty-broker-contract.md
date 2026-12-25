@@ -395,7 +395,9 @@ composed and typed, per handle. A line is remembered only where its composer
 marked it (`steering.composing`); any other line, a person's Comm, phone or
 typed reply among them, drops the handle's memory, so one left unsent is never
 cleared. The one exception: a retype after a reload that finds exactly its own
-words in the box, with no key since, clears and types them again. Words in the box that are those (ignoring wrapping, or a piece of 40
+words in the box, with no key since, clears and types them again; where a key
+has followed, the person has taken the line over and it is not retyped. Words
+in the box that are those (ignoring wrapping, or a piece of 40
 characters or more of them), with no key of the person's since, are Dark
 Army's (a key pressed while a permission prompt or a question was open on the
 session answers the dialog and does not count): a dialog left them unsent. It looks again up to 20 times at 0.05 s,

@@ -319,9 +319,10 @@ class LeadFreshMixin:
             taking.discard(tab)
         where = chief.who_of("mission", label)
         if not ok and reason == session_io.PTY_DRAFT_REFUSAL:
-            # Nothing was typed: the job goes back to the front of the line.
+            # Nothing was typed: the job goes back to the front of the line,
+            # behind a replacing hand-off that arrived meanwhile.
             self._permission_restamp(item, tab, stamp)
-            line.insert(0, item)
+            line.insert(1 if line and line[0].get("now") else 0, item)
             self._chief_note_hold(tab, "draft")
             self._chief_save_lines()
             return
