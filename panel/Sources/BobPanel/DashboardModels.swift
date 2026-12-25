@@ -645,16 +645,6 @@ enum DashboardRules {
             : "API-priced · " + turns(section.todayTurns)
         return Spend(value: money(today), line: line, bars: bars)
     }
-
-    /// The live pulse's state: green and beating while the daemon answers
-    /// and something works; steady green when connected and quiet; red when
-    /// the daemon is gone.
-    enum Pulse: Equatable { case live, quiet, offline }
-
-    static func pulse(connected: Bool, working: Int) -> Pulse {
-        guard connected else { return .offline }
-        return working > 0 ? .live : .quiet
-    }
 }
 
 /// The machine panel's rules ("machine · last hour"): the series out of

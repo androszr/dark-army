@@ -144,9 +144,6 @@ struct LookOptionButton: View {
     }
 }
 
-/// How a card that answers takes the keyboard: fresh presses only, and none
-/// in the first `guardSeconds` on screen, so a key already going down when the
-/// card appeared decides nothing.
 private struct LookKeysSinceKey: EnvironmentKey {
     static let defaultValue = Date.distantPast
 }
@@ -160,6 +157,9 @@ extension EnvironmentValues {
     }
 }
 
+/// How a card that answers takes the keyboard: fresh presses only, and none
+/// in the first `guardSeconds` on screen, so a key already going down when the
+/// card appeared decides nothing.
 struct LookCardKeys: ViewModifier {
     /// False: no keyboard stop and no ring at all.
     var keyboard: Bool
@@ -221,9 +221,13 @@ struct LookPlaceLine: View {
     let place: String
     /// 0 unknown: no age.
     var since: Double = 0
+    /// Off while the window cannot be seen: no clock runs behind it.
+    @Environment(\.agentChatterRunning) private var running
 
     var body: some View {
-        if since > 0 {
+        if since > 0, !running {
+            line(AskRules.waited(since: since, now: Date().timeIntervalSince1970))
+        } else if since > 0 {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 line(AskRules.waited(since: since,
                                      now: context.date.timeIntervalSince1970))

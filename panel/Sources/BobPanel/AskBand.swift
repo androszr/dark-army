@@ -136,6 +136,13 @@ enum AskBandRules {
         }
     }
 
+    /// A text field or a hosted terminal has the caret: the band never takes
+    /// the keyboard from it.
+    @MainActor
+    static func someoneTypes(in window: NSWindow?) -> Bool {
+        window?.firstResponder is NSText || TerminalFocus.holdsCaret(window)
+    }
+
     enum Page: Equatable { case loading, quiet, waiting }
 
     /// Nothing is said to wait nowhere before the first picture, or while
@@ -301,7 +308,6 @@ struct AskBand: View {
                 }
             }
         }
-        .stalePicture(link)
         .onChange(of: drawn.shown.map(AskBandState.Target.init), initial: true) { _, now in
             order = now.map(\.key)
             state.keep(Set(now))
@@ -350,7 +356,7 @@ struct AskBand: View {
         guard !headOnly, let lead = shown.first, lead.answerableHere, lead.shape == .pickOne
         else { return }
         DispatchQueue.main.async {
-            if NSApp.keyWindow?.firstResponder is NSText { return }
+            guard !AskBandRules.someoneTypes(in: NSApp.keyWindow) else { return }
             state.wanted = AskBandState.Target(lead)
         }
     }
@@ -413,7 +419,11 @@ struct AskBand: View {
         .onHover { hovered = $0 }
         // The window's Undo toast stays away while these cards are on screen.
         .onAppear { presses.showing(.band, true) }
-        .onDisappear { presses.showing(.band, false) }
+        .onDisappear {
+            presses.showing(.band, false)
+            // Taken away under the pointer, it is never told the pointer left.
+            hovered = false
+        }
     }
 
     private func item(_ ask: Ask) -> InboxItem? {

@@ -1004,7 +1004,8 @@ waits anywhere, and the bar's count stays fleet-wide.
 **The clock is a leaf.** Each wait (a card's age from `InboxItem.since`;
 undated draws nothing), each running age (the fleet, from `Agent.startedAt`;
 undated draws the table's dash) and each held answer's seconds left are one
-`Text` inside its own `TimelineView`. Never a `ForEach`, a panel or `body`
+`Text` inside its own `TimelineView`; a card's age stands still while the
+window cannot be seen. Never a `ForEach`, a panel or `body`
 (`plans/2026-12-05-panel-redraw-speed.md`).
 
 **Every press leaves a way back.** A press on the dashboard (a tile, a row,
@@ -1120,11 +1121,11 @@ draw each entry as an `AskCard`.
 - **The band:** the headline (`AskRules.headline`), the oldest answerable ask
   at the left and up to three beside it (under it below 760pt), "All N",
   "+N elsewhere", Dismiss all and *Next waiting*. With nothing waiting, one
-  line with the working count and the soonest finish. A silent daemon dims it;
+  line with the working count and the soonest finish. A silent daemon dims the whole page once (`WindowScaffold`), never the band again;
   it never says nothing waits before it knows. With the Map expanded only the
   head line stays. The order never changes under the pointer, a held card or
   an open field.
-- **Keys:** at the first picture, with nobody typing, a leading question takes
+- **Keys:** at the first picture, with nobody typing (in a field or a hosted terminal), a leading question takes
   the keyboard; a permission never does until a click or ⌘J, and a later
   question never does, one replaced in place included. A window really put
   away (hidden or closed, never merely covered) offers it once more on the

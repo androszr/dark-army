@@ -99,12 +99,4 @@ struct NeedsYouList: View {
             }
         }
     }
-
-    static func age(since: Double, now: Date) -> String {
-        let seconds = max(0, Int(now.timeIntervalSince1970 - since))
-        if seconds < 60 { return "now" }
-        if seconds < 3_600 { return "\(seconds / 60)m" }
-        if seconds < 86_400 { return "\(seconds / 3_600)h" }
-        return "\(seconds / 86_400)d"
-    }
 }

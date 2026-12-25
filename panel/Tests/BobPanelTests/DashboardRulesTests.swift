@@ -532,12 +532,6 @@ final class DashboardRulesTests: XCTestCase {
                        "resets 13 Dec, 01:00")
     }
 
-    func testPulse() {
-        XCTAssertEqual(DashboardRules.pulse(connected: false, working: 3), .offline)
-        XCTAssertEqual(DashboardRules.pulse(connected: true, working: 3), .live)
-        XCTAssertEqual(DashboardRules.pulse(connected: true, working: 0), .quiet)
-    }
-
     /// The working figure counts the listed rows' running ones only, so it
     /// cannot exceed what the live-fleet panel shows.
     func testWorkingCountIsTheListedRunningRows() {
