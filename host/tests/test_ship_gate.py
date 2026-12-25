@@ -822,6 +822,7 @@ def test_the_gates_table_adds_no_cd_where_the_helper_moves():
     flat = _flat(IMPLEMENTER)
     assert "the `pytest-*` gates in `host/`, the swift gate in `panel/`" in flat
     assert "cwd you are in" not in flat
+    assert "give it those commands without their `cd`" in _flat(IMPLEMENT)
 
 
 def test_the_usage_text_says_where_a_gate_runs_and_ends_at_the_header(tmp_path):

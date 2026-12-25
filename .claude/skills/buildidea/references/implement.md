@@ -353,6 +353,9 @@ Run gates reached by the final delta:
 person's switch, never set by an agent. Priority is no part of a command's
 identity: a comparison of commands strips the helper.
 
+`gate.sh run` goes into `host/` for the pytest gates and `panel/` for swift by itself, so
+give it those commands without their `cd`.
+
 Development packaging uses `--allow-untagged` for the version gate alone;
 panel and extension freshness stay strict. Never use `--dev` or `--install`
 for this gate. Release builds keep their strict tagged, clean version gate.
