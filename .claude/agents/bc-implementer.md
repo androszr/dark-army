@@ -5,6 +5,8 @@ effort: medium
 description: Builds an approved plan, then runs the tests and the lint.
   Runs when somebody presses Start. Changes code; never commits or pushes.
 tools: Read, Write, Edit, Glob, Grep, Bash
+experimental:
+  cacheTtl: 1h
 ---
 
 > **What I do:** Build an accepted plan end to end — daemon modules, menu-bar
