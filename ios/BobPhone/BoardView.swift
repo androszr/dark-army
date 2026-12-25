@@ -500,7 +500,10 @@ struct BoardView: View {
             shipRow(project: project)
             mergeResult
         }
-        if stage == .prep { unsentRow }
+        if stage == .prep {
+            IdeaDraftRow(client: client, outbox: outbox, project: project)
+            unsentRow
+        }
         if cards.isEmpty {
             empty(stage, project: project)
             // An empty line still says how many agents each project runs.

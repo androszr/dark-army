@@ -27,10 +27,8 @@ PANEL_GATE = "if isComposer, board.dispatchEnabled {"
 PANEL_SAVE = 'Button(isComposer ? "Add to Prep" : "Save")'
 PANEL_CLOSE = 'Button("Close") { state.closeEditor() }'
 
-PHONE_BUTTON = '"Save & refine"'  # sentence case (UI audit F6)
-# The third term: a scout has no plan to refine, so the button is absent
-# for a scout draft (`test_scout_cards.py` pins that side).
-PHONE_GATE = 'if board.dispatchEnabled && !offline && kind != "scout" {'
+# The phone's planning press is Plan it now (8a), offered by `IdeaRules`.
+PHONE_RULES = PHONE.with_name("IdeaRules.swift")
 
 
 def _read(path: Path) -> str:
@@ -78,40 +76,35 @@ def test_panel_client_sends_refine_as_envelope():
     assert client.count('body["refine"] = "true"') == 1
 
 
-def test_phone_composer_draws_save_and_refine_gated_on_reach_and_dispatch():
+def test_phone_plan_it_now_is_gated_on_reach_and_dispatch():
+    rules = _read(PHONE_RULES)
+    assert "!offline && launcherOn && hasProject && !scout && !pictureOnPhone" \
+        in rules
     phone = _read(PHONE)
-    assert phone.count(PHONE_BUTTON) == 1
-    assert phone.count(PHONE_GATE) == 1
-    assert phone.index(PHONE_GATE) < phone.index("Button(saveRefineLabel)")
-    assert phone.index('Button(saving && !refinePressed ? "SAVING…" : "Save")') \
-        < phone.index(PHONE_GATE)
-    # Arm-then-tap, the phone's own Refine restated, keyed on the composer's
-    # staging id so a confirm cannot match a slot armed for nothing.
-    assert "arm.confirm(.refine, id: stagingId)" in phone
-    assert "arm.arm(.refine, id: stagingId)" in phone
-    assert "@StateObject private var arm = Arm()" in phone
-    assert '"Really refine?"' in phone
+    assert "facts.launcherOn = board.dispatchEnabled" in phone
+    assert 'facts.scout = kind == "scout"' in phone
+    # Five seconds of Undo, never a second press to confirm.
+    assert "CardPress.hold(.refine, card: draftID" in phone
+    assert "arm." not in phone and "Really" not in phone
 
 
 def test_phone_banked_path_never_carries_the_flag():
     phone = _read(PHONE)
-    save = phone.index("private func save(refine: Bool = false) async {")
-    body = phone[save:]
+    save = phone.index("private func save() async {")
+    body = phone[save:phone.index("private func planNow()", save)]
     offline = body.index("if offline || !localPhotos.isEmpty {")
-    bank = body.index("bank()", offline)
-    flag = body.index('fields["refine"] = "true"')
-    post = body.index("client.post(action: PhoneActions.boardCreate")
-    assert offline < bank < flag < post
-    assert body.count('fields["refine"] = "true"') == 1
+    assert offline < body.index("bank()", offline) \
+        < body.index("createFields(refine: false)") \
+        < body.index("client.post(action: PhoneActions.boardCreate")
+    assert phone.count('fields["refine"] = "true"') == 1
+    assert phone.count("createFields(refine: true)") == 1
 
 
 def test_live_save_sends_create_token():
     phone = _read(PHONE)
-    save = phone.index("private func save(refine: Bool = false) async {")
-    body = phone[save:]
-    token = body.index('fields["create_token"] = stagingId')
-    post = body.index("client.post(action: PhoneActions.boardCreate")
-    assert token < post
+    create = phone.index("func createFields(refine: Bool)")
+    body = phone[create:phone.index("private func save()", create)]
+    assert 'fields["create_token"] = stagingId' in body
 
 
 def test_panel_client_sends_create_token_when_non_empty():

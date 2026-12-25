@@ -176,7 +176,7 @@ anonymous `distinct_id`.
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
 | `phone_goal_thread_viewed` | a goal card's GOAL THREAD block first appears on the phone's card screen | `posts`, `more` | Do people follow a goal's conversation from the phone, and how long are the conversations they open there? | live |
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
-| `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
+| `phone_composer_closed` | the new-card composer closes | `outcome` (`saved`, `planned`, `kept_draft`, `discarded`, `left`), `step` (`idea`, `written`, `details`), `prepared`, `duration_seconds` | Now that a bare idea can be saved, does the person file ideas from the phone? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
 | `phone_undo_pressed` | Undo stops a press still held on the phone | `action` (`allow` \| `deny` \| `answer` \| `dismiss`, or a card's verb including `pause` and `promote`, the Board's `merge_all`, `merge_batch`, `start_batch`, `plan_batch`, `start_epic`, or `follow_up`, `plan_ideas`, `hide_project`, `other` for an unknown one) | Do people answer from the first page, and how often do they take an answer back? | live |
 | `phone_retry_pressed` | Retry or Retry now on the phone | `screen`, `refusal` (only a Retry under a refusal) | Where do people hit a failure and retry? | live |

@@ -26,7 +26,6 @@ ABSENT = (
 ARM_SLOTS = (
     "start",
     "startHere",
-    "refine",
     "stop",
     "deleteCard",
     "deleteAgent",
@@ -154,8 +153,10 @@ def test_the_outbox_rows_controls_are_real_tap_targets():
     row = sheet[sheet.index("struct UnsentIdeaRow"):]
     row = row[:row.index(".lookAsk($ask)")]
     assert row.count(".buttonStyle(.look(") == 2
-    composer = _read(PHONE / "ComposerView.swift")
-    assert composer.count(".frame(minWidth: 44, minHeight: 44)") == 2
+    # A picture's Remove is the new look's button, 44 points by its style.
+    composer = _read(PHONE / "IdeaPages.swift")
+    assert ('DecryptButton("Remove") { remove(picture) }\n'
+            '                            .buttonStyle(.look(.plain, .small))') in composer
 
 
 def test_plan_gate_prefix_is_the_daemon_s_opening_words():

@@ -152,6 +152,12 @@ Each must be checkable by running something. Prefix human-only checks `MANUAL:`.
 This list is what the blind verifier executes — it stays fully technical; its
 human-readable counterpart lives in `## How you'll know it worked` above.
 
+**The planner ran each command once before filing.** `now` is what it printed
+on the project as it was, `after` is what it must print when the work is done;
+the verifier judges `after` alone. `now: not there yet` means the test does not
+exist, `now: not run (<why>)` a whole suite, an app or simulator build, or a
+command that writes outside a scratch folder.
+
 **A `MANUAL:` criterion has to earn its place.** It is legitimate only where
 the observation genuinely cannot be made in-process — a real screen, a real
 device, a second real terminal, a timing you can only feel. Everything else has
@@ -166,9 +172,9 @@ they should see, in words a non-developer could act on. Then one line beginning
 `Why not automated:` — required, because a check that cannot say why it is
 manual is one that should have been a test.
 
-- [ ] `<test gate from docs/context.md>` exits 0
-- [ ] <`command` → expected result>
-- [ ] <`grep -c ...` → expected count>
+- [ ] `<test gate from docs/context.md>` — now: not run (whole suite); after: exits 0
+- [ ] <`command`> — now: <what it prints today>; after: <what it must print>
+- [ ] <`grep -c ...`, only when no test can show it> — now: <count>; after: <count>
 - [ ] MANUAL: <one line saying what is being judged.>
       Steps: <1. open this → 2. press that → 3. expect this.>
       Why not automated: <the one sentence.>
