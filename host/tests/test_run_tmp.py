@@ -135,7 +135,8 @@ def test_a_run_the_queue_ends_leaves_nothing(shared, tmp_path):
     mark = tmp_path / "mark"
     child = (f"import os,time; open({str(mark)!r},'w').write(os.environ['TMPDIR']); "
              "time.sleep(60)")
-    done = _run("--run-limit", "1", "--idle-limit", "0", "--", sys.executable, "-c", child)
+    # Long enough for a busy runner to start Python and write the mark.
+    done = _run("--run-limit", "8", "--idle-limit", "0", "--", sys.executable, "-c", child)
     assert done.returncode == 76, done.stderr
     assert _is_run_folder(_text(mark))
     assert not os.path.lexists(_text(mark))
