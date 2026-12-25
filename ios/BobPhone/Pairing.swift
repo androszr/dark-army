@@ -430,6 +430,27 @@ final class PairingStore: ObservableObject {
         return stored.relayPass
     }
 
+    /// The live line's address a home check-in delivered:
+    /// `persistRelayPass`'s token guard and read-merge-write, and **never** a
+    /// publish.
+    func persistSocketAddress(token: String, address: String) {
+        guard RelaySocket.accepts(address),
+              var current = Self.readKeychain(service: service,
+                                              account: account) else { return }
+        guard token == current.token, address != current.relayWSURL else { return }
+        current.relayWSURL = address
+        try? Self.writeKeychain(current, service: service, account: account)
+    }
+
+    /// The Keychain's own address, which may be ahead of the published
+    /// `record`. Nil when none.
+    func storedSocketAddress() -> String? {
+        guard let stored = Self.readKeychain(service: service,
+                                             account: account),
+              !stored.relayWSURL.isEmpty else { return nil }
+        return stored.relayWSURL
+    }
+
     /// A pair reply's `relay_pass`: 64 hex or empty.
     private static func passOrEmpty(_ value: Any?) -> String {
         guard let text = value as? String, RelayPass.isPassHex(text) else { return "" }
@@ -467,6 +488,8 @@ final class PairingStore: ObservableObject {
             // The relay pass is persisted without a publish too: the
             // Keychain's is never wound back by the published copy's.
             if !stored.relayPass.isEmpty { current.relayPass = stored.relayPass }
+            // And the live line's address, learned the same way.
+            if !stored.relayWSURL.isEmpty { current.relayWSURL = stored.relayWSURL }
         }
         try? Self.writeKeychain(current, service: service, account: account)
         record = current
@@ -503,6 +526,8 @@ final class PairingStore: ObservableObject {
             // The relay pass is persisted without a publish too: the
             // Keychain's is never wound back by the published copy's.
             if !stored.relayPass.isEmpty { current.relayPass = stored.relayPass }
+            // And the live line's address, learned the same way.
+            if !stored.relayWSURL.isEmpty { current.relayWSURL = stored.relayWSURL }
         }
         try? Self.writeKeychain(current, service: service, account: account)
         record = current
@@ -591,9 +616,10 @@ struct PairingRecord: Codable, Equatable {
     var relayKey: String
     /// The mailbox address the Mac had on file when this phone paired.
     var relayURL: String
-    /// The socket relay's address the Mac had on file when this phone
-    /// paired — the away link's fast lane. Empty means no socket: the
-    /// mailbox alone, and re-pairing at home is how a phone gains it.
+    /// The socket relay's address — the away link's fast lane. From the pair
+    /// reply, or, for a phone paired while Socket link was off, collected
+    /// from a sealed home `state` reply. Empty means none yet: the mailbox
+    /// alone.
     var relayWSURL: String
     /// The relay's pass for this channel, 64 hex — the credential both relays
     /// ask for before they touch storage or a held line. Delivered by the Mac

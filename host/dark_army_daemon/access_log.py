@@ -205,7 +205,8 @@ HOP_KEYS = (
 #: id, `frame` / `wire` a sealed envelope, `digest` the ledger's stored hash.
 FORBIDDEN_KEYS = event_log.FORBIDDEN_KEYS + tuple(
     k for k in ("chan", "channel", "frame", "wire", "code", "home_key",
-                "relay_key", "relay_pass", "digest", "claim")
+                "relay_key", "relay_pass", "relay_ws_url", "digest",
+                "claim")
     if k not in event_log.FORBIDDEN_KEYS)
 
 #: The words a refusal for a missing alert is answered with.

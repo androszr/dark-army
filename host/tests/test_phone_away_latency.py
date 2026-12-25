@@ -158,28 +158,27 @@ def test_the_away_poll_probes_home_briefly_before_the_relay():
     address on file *first* (`awayHomeFirstProbe`), and only on a miss the
     relay round — several mailbox trips that left a phone at home reading
     AWAY for a minute when the probe waited behind them (8 Dec 2026). Once
-    a minute every address is walked behind the relay, in case the Mac's own
+    a minute every address is walked beside the relay, in case the Mac's own
     address changed. A 200 sets `via = .lan` through the existing
     assignment, and a hit skips the relay entirely."""
     client = _read(CLIENT)
     body = _body(client, "private func pollOnce(_ record: PairingRecord, "
                          "probeHome: Bool = true) async {")
-    assert "knowsItIsAway" in body
-    away = body[body.index("if knowsItIsAway"):]
-    assert away.index("pollDirect(") < away.index("pollViaRelay"), (
-        "the away branch must probe home before the relay round")
+    assert "away: knowsItIsAway" in body
+    away = body[body.index("case .liveAway"):body.index("case .seek:")]
+    assert away.index("pollDirect(") < away.index("relayBesideWalk(")
+    assert "firstTimeout: homeFirst" in away
+    assert "via == .lan {\n                    return" in away, (
+        "a home answer must skip the relay round")
+    rules = _read(CLIENT.with_name("AwayRules.swift"))
+    assert "return .liveAway(homeFirst: probeHome ? 2 : nil)" in rules
     assert client.count(
         "static let awayHomeFirstProbe: TimeInterval = 2") == 1
-    assert "firstTimeout: Self.awayHomeFirstProbe" in away
-    assert "let homeFirst = probeHome || waking" in away
-    first = away[:away.index("pollViaRelay")]
-    assert "via == .lan {\n                    return" in first, (
-        "a home answer must skip the relay round")
     assert client.count(
         "static let homeRediscoveryInterval: TimeInterval = 60") == 1
-    assert "Self.homeRediscoveryInterval" in body
-    assert "lastFullDirectWalk = Date()" in body
-    assert "Date().timeIntervalSince(lastFullDirectWalk)" in body
+    walk = _body(client, "private func startHomeWalk(")
+    assert "Self.homeRediscoveryInterval" in walk
+    assert "lastFullDirectWalk = world.now()" in walk
     # The probe is a probe: away, even the address on file gets `directProbe`.
     direct = _body(client, "private func pollDirect(")
     assert "(patientFirst && index == 0)" in direct
@@ -197,7 +196,8 @@ def test_a_refresh_a_person_is_waiting_on_skips_the_homecoming_probe():
     assert "await poll(record, probeHome: false)" in client
     body = _body(client, "private func pollOnce(_ record: PairingRecord, "
                          "probeHome: Bool = true) async {")
-    assert "guard probeHome else { return }" in body
+    # A refresh takes no home look and starts no walk: the relay alone.
+    assert "await pollViaRelay(channel, record: record)\n        case .seek:" in body
     # The timer's own poll takes the default and keeps probing.
     assert "await self?.poll(record)" in client
 
