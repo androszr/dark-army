@@ -98,7 +98,8 @@ PHONE_EVENTS: dict = {
                            "work_file", "notification"}),
         "acted": bool, "duration_seconds": (0, 3600)},
     "phone_composer_closed": {
-        "outcome": frozenset({"saved", "kept_draft", "discarded", "left"}),
+        "outcome": frozenset({"saved", "planned", "kept_draft", "discarded", "left"}),
+        "step": frozenset({"idea", "written", "details"}),
         "prepared": bool, "duration_seconds": (0, 3600)},
     "phone_refreshed": {"screen": _SCREENS},
     "phone_retry_pressed": {"screen": _SCREENS,

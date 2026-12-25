@@ -156,4 +156,6 @@ def test_each_surface_draws_the_shared_words():
 def test_the_away_line_says_it_in_plain_words():
     composer = _read(PHONE / "ComposerView.swift")
     assert "through the relay" not in composer
-    assert 'Text("Writing from away — this can take up to two minutes.")' in composer
+    rules = _read(PHONE / "IdeaRules.swift")
+    assert '"Writing from away. This can take two minutes."' in rules
+    assert "through the relay" not in rules
