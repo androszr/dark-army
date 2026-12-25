@@ -73,9 +73,11 @@ lets every ⌘ chord through except the line-editing keys, copy, paste and
 select all; ⌃ digits stay the terminal's. So **⌘K no longer clears a
 terminal**. Escape climbs one ladder, `RailLayout.escapeRung`: end typing,
 close the list under the coral label (the palette steers its own Escape, and
-a popover of the window closes itself), close the floating column, close a
-report, close the open agent, leave a drill, then go Back. It never puts the
-window away. `RailLayout.pane(for:)` turns the spot into the pane
+a popover of the window closes itself), close the floating column, close the
+open agent, leave a drill, then go Back. It never puts the
+window away. **One press delivers one intent** (`KeyRouter.escapeText`): with a
+caret it ends typing, the next press clears the search on show (the
+Library's, or the Board's on the Board). `RailLayout.pane(for:)` turns the spot into the pane
 `ChiefPlacement` and the usage rules read.
 
 **An agent beside the Board.** On the Board, where the wide pane keeps 420
@@ -399,8 +401,8 @@ those keys itself through `onKeyPress`. The monitor's guard is
 keyboard** (`nil` for none), `searchFocused`'s route with an identity in
 place of a bool — and it sits **below** the terminal guard and **above**
 Escape and the letter verbs, returning the event untouched. It is
-deliberately not `keys.editing`: Escape on `editing` sends `.clearFilter`,
-which empties the board search, and a focused switcher must not. Every card
+deliberately not `keys.editing`: Escape on `editing` ends typing and the
+next press empties the search, and a focused switcher must not. Every card
 face reports through `noteSwitcherFocus(card:focused:)`: a claim always
 lands, a release lands only from the card holding the slot — a snapshot
 that rebinds or recycles *another* card's tile fires that tile's
@@ -1149,3 +1151,46 @@ flushed by both hide paths and by Quit.
 **Later steps** add the board tile (4), the agent tile (6), the message field
 (7) and light for the whole app (12). The sidebar and banners are built
 (*The window's frame*).
+
+## The Library
+
+The sidebar's **Library** draws `LibraryView` in the wide pane: three `PageSplit` columns (sources, list,
+reader) over `LibraryState`, which `PanelView` holds unobserved; the page and the toolbar's line
+(`LibraryWatch`) observe it, so a keystroke or an arrow never redraws the panel.
+
+- **Sources.** *Waiting for you* (**Plans to approve**), **Plans**, **Scout reports**. A count shows only
+  where it is known. Under 900 points of content the sources move to the toolbar's menu; under 620 the list
+  stands above the reader. The choice is remembered (`library_source`).
+- **Waiting first.** A plan waits by `LibraryRules.waits` (byte-pinned with the phone). *Plans* opens with the
+  waiting group (three, then *Show all*), then one group per project (eight, then *Show all*); a waiting plan
+  is never listed twice. A waiting card the list does not carry is built from the card, so it never vanishes.
+  Scout reports carry one quiet row naming the waiting plans. The sidebar's project choice narrows everything.
+- **Reading a plan.** The text is read from its file once (`PlanDocument.load`), never through `/api/plan`;
+  the hash is of that same whole text. A missing or too large file is refused by name.
+- **Approve the plan** is the one filled button, offered only where the board says `plan_approval_supported`,
+  the card still waits and its plan is the file on screen. It is held five seconds with Undo (`LookPresses`),
+  checks the card again at the send and sends nothing when it moved on.
+- **A report** is titled by its answer, the question under it; the reader draws Answer, Why, the follow-ups
+  (**File as card** into Prep, the same create token on a second try) and Confidence over the full text.
+- **Reads** happen when a source is opened, on **Refresh** (⇧⌘R), after the page's own presses, when a card
+  attaches a report and when a silent link comes back. No timer. Refresh, the link's return and a refused
+  approval also re-read the chosen plan or report; the old text stays until the new one arrives.
+- **Never blank.** A project with no plans or reports draws the page's empty page; narrowing chooses the
+  first row again. A report that failed its shape check says *unchecked* on its row and reader head.
+- **Keys.** ↑ ↓ choose in the list, Space scrolls the reader, ⌘↩ presses the filled button, ⌥⌘C copies the
+  path, Escape ends typing, then clears the search, then goes back. ⌘↩ waits while the Needs you list or the
+  floating column is drawn over the page. ⇧⌘R, ⌘↩ and ⌥⌘C stay with a text field and a hosted
+  terminal (`WindowCommands.pageKeys`).
+
+## A fetched page loads and fails one way
+
+A page that reads from the daemon holds one `Fetched<Value>` per subject and draws it through `FetchedPage`
+(`FetchedPage.swift`, the iPhone's rule and cases): **loading** (`LookLoading`), **failed** (`LookFailed`, "…
+did not load", the daemon's words or "Dark Army did not answer.", **Try again**), **empty** (the page's own
+`LookEmptyPage` with one verb) and **shown**. A later read that fails keeps what was on screen under one amber
+banner naming when it was read; while the link is silent that banner is withheld, because the window's own
+says it. A search with no match is its own page, *Clear search*, never the empty one.
+
+A page with columns uses `PageSplit` (`PageSplit.swift`): dragged dividers kept in `page_column_widths` as
+`<id>.sources` and `<id>.list`, a width out of range reading as the default, and a reader that never goes
+under 300 points.

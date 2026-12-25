@@ -28,7 +28,9 @@ struct PanelView: View {
 
     @MainActor
     init(client: DaemonClient, keys: KeyRouter? = nil,
-         focus: FocusRouter? = nil, board: BoardState, nav: WindowNav? = nil) {
+         focus: FocusRouter? = nil, board: BoardState, nav: WindowNav? = nil,
+         library: LibraryState? = nil) {
+        if let library { _library = State(initialValue: library) }
         self.nav = nav ?? WindowNav()
         self.client = client
         self.keys = keys ?? KeyRouter()
@@ -62,9 +64,8 @@ struct PanelView: View {
         /// The desk-only report over `history.db`. Back on 20 Sep 2026 after
         /// a same-day removal; the phone never had it and still does not.
         case history = "History"
-        /// Every scout report Dark Army lists, newest first, and one opened
-        /// as a document — the wide pane (`ScoutReportsPane`); the rail
-        /// holds the search and the project rows (`ScoutReportsRail`).
+        /// The Library: plans and scout reports in the wide pane, the plans
+        /// that wait on top (`LibraryView`).
         case reports = "Reports"
         /// Every goal Autopilot ran or runs, and the chosen one's progress,
         /// its cards, what needs the person and what went wrong
@@ -153,15 +154,11 @@ struct PanelView: View {
     /// panel (`plans/2026-12-05-history-speed.md`, C). The Escape rungs follow
     /// `day` and `run` through `onReceive` below.
     @State private var history = HistoryPageState()
-    /// The Reports tab's search, project, list, hits, highlight and read
-    /// state: a plain `@State` reference this view does not observe — a
-    /// keystroke or an arrow redraws the Reports page, not the panel
-    /// (`plans/2026-12-05-panel-redraw-speed.md`, item 1). The open report
-    /// and Refresh stay here: they move rarely and `syncKeyFlags` reads them.
-    @State private var reports = ReportsPageState()
-    @State private var openReportPath = ""
-    /// Bumped by the rail's Refresh; part of the pane's load key.
-    @State private var reportsReload = 0
+    /// The Library's source, choices, search and reads: a plain `@State`
+    /// reference this view does not observe — a keystroke or an arrow redraws
+    /// the page and the toolbar's line, not the panel
+    /// (`plans/2026-12-05-panel-redraw-speed.md`, item 1).
+    @State private var library = LibraryState()
     /// The Autopilot page's list, chosen goal and detail, and its Refresh.
     @State private var autopilot = AutopilotPageState()
     @State private var autopilotReload = 0
@@ -742,6 +739,7 @@ struct PanelView: View {
                               : "") },
             content: { content(needs: needs) },
             column: { chiefColumn() })
+        .onChange(of: pageCovered) { _, _ in publishCommandState() }
         .onChange(of: boardMirror.searchFocused) { _, focused in
             keys.editing = focused || filterFocused || stripEditing
         }
@@ -794,8 +792,9 @@ struct PanelView: View {
         let hint = columnWaiting && !columnShown
             ? "The Chief Agent is asking · \(WindowCommands.glyph(.column)) shows him"
             : FleetRailLayout.tooltip(hidden: !columnShown)
-        return WindowToolbar(
-            client: client, bar: placeBar(for: place), board: board, reports: reports,
+        // The Library's line, menu and freshness move with its own state.
+        return LibraryWatch(state: library) { WindowToolbar(
+            client: client, bar: placeBar(for: place), board: board,
             needs: needs.count, folded: sidebarFolded,
             canBack: nav.canBack, canForward: nav.canForward,
             columnOpen: columnShown, columnWaiting: columnWaiting, columnHint: hint,
@@ -823,7 +822,7 @@ struct PanelView: View {
                     },
                     close: { needsShown = false },
                     dismiss: dismissals.controls(available: client.snapshot.inbox.available)))
-            })
+            }) }
         .onChange(of: bands) { _, now in nav.bandsChanged(now) }
         // Escape closes the list before it goes anywhere.
         .onChange(of: needsShown) { _, _ in syncKeyFlags() }
@@ -836,7 +835,17 @@ struct PanelView: View {
             shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link))
         switch place {
         case .board: bar.search = .board
-        case .library: bar.search = .library
+        case .library:
+            bar.search = .page(library.search)
+            bar.freshness = library.freshness
+            if library.sourcesInMenu {
+                bar.menu = PlaceMenu(
+                    title: library.source.title, symbol: library.source.symbol,
+                    rows: LibrarySource.allCases.map {
+                        (id: $0.rawValue, title: $0.title, on: $0 == library.source)
+                    },
+                    pick: { library.show(LibrarySource.named($0)) })
+            }
         default: bar.search = .find
         }
         if !shown.isEmpty {
@@ -844,7 +853,36 @@ struct PanelView: View {
                                          label: "Show all projects — \(WindowCommands.glyph(.allProjects))",
                                          action: { perform(.allProjects) })]
         }
+        if place == .library {
+            bar.buttons.insert(
+                LookBarButton(id: "refresh", symbol: "arrow.clockwise",
+                              label: "Refresh — \(WindowCommands.glyph(.refresh))",
+                              action: { refreshPage(place) }), at: 0)
+        }
         return bar
+    }
+
+    /// Refresh always reads again.
+    private func refreshPage(_ place: WindowPlace) {
+        if place == .library { library.refresh() }
+    }
+
+    /// The page's one marked button, what ⌘↩ presses.
+    private func mainPress(for place: WindowPlace) -> LookVerb? {
+        place == .library && !pageCovered ? LibraryActions(state: library, client: client).mainPress : nil
+    }
+
+    /// The Needs you list or the floating Chief column is drawn over the
+    /// page: its button is not pressed from the keyboard.
+    private var pageCovered: Bool {
+        needsShown || (columnShown && bands.overlayColumn)
+    }
+
+    /// The path of what the Library has chosen.
+    private func copyChosenPath() {
+        guard page == .reports else { return }
+        let path = LibraryActions(state: library, client: client).chosenPath
+        if !path.isEmpty { LibraryFiles.copy(path) }
     }
 
     private func pressLabel() {
@@ -1193,20 +1231,26 @@ struct PanelView: View {
             // the Chief column; there is no field for the key to focus.
             break
         case .clearFilter:
+            // The search of the page on show, and no other's.
+            if page == .reports { library.search.text = "" }
+            if RailLayout.boardSearchOnShow(spot: nav.spot, query: board.query) {
+                board.query = ""
+            }
             filter = ""
             filterFocused = false
-            board.query = ""
             board.searchFocused = false
         case .endEditing:
             // Only the flags. The caret is released by the monitor resigning
             // first responder on the window — the reply field's `@FocusState`
             // lives inside `ReplyBar`, and reaching down into it from here is
             // exactly the two-copies-of-one-state mistake `RowActions` records.
+            filterFocused = false
+            board.searchFocused = false
             setStripEditing(false)
         case .up:
-            if !walkReports(step: -1) { move2D(dx: 0, dy: -1) }
+            if !walkLibrary(step: -1) { move2D(dx: 0, dy: -1) }
         case .down:
-            if !walkReports(step: 1) { move2D(dx: 0, dy: 1) }
+            if !walkLibrary(step: 1) { move2D(dx: 0, dy: 1) }
         case .left:
             move2D(dx: -1, dy: 0)
         case .right:
@@ -1225,9 +1269,6 @@ struct PanelView: View {
             deselect()
         case .closeList:
             needsShown = false
-        case .closeReport:
-            openReportPath = ""
-            syncKeyFlags()
         case .leavePlace:
             leavePlace()
         case .showSummary:
@@ -1237,7 +1278,8 @@ struct PanelView: View {
         case .showTerminal:
             if let shown = shownDetail() { shown.memory.setTab(.terminal, for: shown.session) }
         case .open:
-            if openHighlightedReport() { break }
+            // Space scrolls the Library's reader.
+            if page == .reports { library.scrollRequest += 1; break }
             if let item = selectedItem {
                 if item.region == .band {
                     // Space unfolds the strip message. There is no in-place
@@ -1254,7 +1296,7 @@ struct PanelView: View {
                 }
             }
         case .jump:
-            if openHighlightedReport() { break }
+            if page == .reports { break }
             if let agent = selectedAgent { actions.jump(agent, client: client) }
         case .dismiss:
             if let agent = selectedAgent { actions.dismiss(agent, client: client) }
@@ -1274,31 +1316,12 @@ struct PanelView: View {
 
     private var selectedAgent: Agent? { selectedItem?.agent }
 
-    /// The Reports list in the order the pane draws it — what the keyboard
-    /// highlight indexes (R4).
-    private var shownReports: [ScoutReportRow] {
-        reports.shown(sortRaw: UserDefaults.standard.string(
-            forKey: ScoutReportsPane.sortKey) ?? "")
-    }
-
-    /// ↑/↓ on the Reports list (R4): with the list showing, the arrows move
-    /// the highlight and never reach the fleet rail. True when it took the key.
-    private func walkReports(step: Int) -> Bool {
-        guard page == .reports, openReportPath.isEmpty else { return false }
-        reports.highlight = ScoutReportListNav.next(index: reports.highlight,
-                                                    count: shownReports.count, step: step)
-        return true
-    }
-
-    /// Return or Space on the Reports list opens the highlighted report.
-    /// True when it took the key — on the list, even with nothing
-    /// highlighted, so the key never jumps to a fleet row behind the page.
-    private func openHighlightedReport() -> Bool {
-        guard page == .reports, openReportPath.isEmpty else { return false }
-        if let path = ScoutReportListNav.path(at: reports.highlight, in: shownReports) {
-            openReportPath = path
-            syncKeyFlags()
-        }
+    /// ↑/↓ in the Library choose in its list and never reach the fleet. True
+    /// when it took the key.
+    private func walkLibrary(step: Int) -> Bool {
+        guard page == .reports else { return false }
+        LibraryActions(state: library, client: client)
+            .walk(step: step, scope: boardMirror.projectFilter)
         return true
     }
 
@@ -1413,8 +1436,9 @@ struct PanelView: View {
         case .find:
             if paletteShown { closeFind() } else { openFind() }
         case .searchView:
-            if placeBar(for: nav.spot.place).search == .find
-                || nav.toolbarCompact {
+            var findsAnything = false
+            if case .find = placeBar(for: nav.spot.place).search { findsAnything = true }
+            if findsAnything || nav.toolbarCompact {
                 openFind()
             } else {
                 searchRequest += 1
@@ -1433,6 +1457,12 @@ struct PanelView: View {
             NotificationCenter.default.post(name: .panelOpenFlags, object: nil)
         case .settings:
             NotificationCenter.default.post(name: .panelOpenSettings, object: nil)
+        case .refresh:
+            refreshPage(nav.spot.place)
+        case .mainPress:
+            mainPress(for: nav.spot.place)?.action()
+        case .copyPath:
+            copyChosenPath()
         case .newCard:
             board.openComposer(defaultProject: boardMirror.projectFilter.count == 1
                                    ? boardMirror.projectFilter.first ?? "" : "",
@@ -1549,7 +1579,8 @@ struct PanelView: View {
                                               selected: [])
         nav.commandState = WindowCommandState(
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
-            projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal)
+            projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
+            pageKeys: nav.spot.place == .library, pageCovered: pageCovered)
     }
 
     /// Everything that follows a move, however it was made.
@@ -1608,11 +1639,10 @@ struct PanelView: View {
     /// Escape reads these, not the view tree. Keep them in lockstep with
     /// what is actually on screen.
     private func syncKeyFlags() {
-        keys.filterActive = !filter.isEmpty
+        keys.filterActive = !filter.isEmpty || (page == .reports && !library.query.isEmpty)
         keys.listOpen = needsShown
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
         keys.detailOpen = tab.showsFleet && !terminalsOpen && selected != nil
-        keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.detailTabsShown = shownDetail() != nil
     }
 
@@ -1640,21 +1670,10 @@ struct PanelView: View {
         goBack()
     }
 
-    /// Leave the Library: the open report closes. The search and the list are
-    /// kept, so a return finds them where they were.
-    private func leaveReports() {
-        openReportPath = ""
-        reports.hits = ScoutReportIndex()
-        reports.searching = false
-        reports.highlight = nil
-        goBack()
-    }
-
     /// Escape's last rung: Back, after the page on show tidies itself.
     private func leavePlace() {
         switch page {
         case .history: leaveHistory()
-        case .reports: leaveReports()
         default: nav.escapeBack()
         }
     }
@@ -1669,12 +1688,21 @@ struct PanelView: View {
         return "\(scoutingReload)\u{1}" + cards.sorted().joined(separator: "\u{1}")
     }
 
-    /// The key that reloads the report list: the tab shown, the board's set
-    /// of attached reports (a scout attaching one moves it) and Refresh.
-    private var reportsLoadKey: String {
-        let paths = Set(client.snapshot.board.cards.map(\.reportPath)
-            .filter { !$0.isEmpty })
-        return "\(reportsReload)\u{1}" + paths.sorted().joined(separator: "\u{1}")
+    /// The Library's page.
+    private func library(scope: Set<String>) -> some View {
+        LibraryView(
+            state: library, client: client, scope: scope,
+            onOpenCard: { card in board.openEditor(card, client: client) },
+            onShowOnBoard: { card in showCard(card: card) },
+            onOpenBoard: { goPlace(.board) },
+            onScout: { scoutAQuestion() },
+            onSearchChange: { syncKeyFlags() })
+    }
+
+    /// The composer with *Scout* chosen.
+    private func scoutAQuestion() {
+        perform(.newCard)
+        if board.editing == BoardState.newCard { board.editor.draft.kind = "scout" }
     }
 
     /// The board, covered by History or a detail and narrowed on Comm.
@@ -1724,27 +1752,7 @@ struct PanelView: View {
                     .background(Theme.bg)
             }
             if case .reports = workspacePane {
-                pageWithColumn {
-                    ScoutReportsRail(page: reports,
-                                     onEditing: setStripEditing,
-                                     onRefresh: { reportsReload += 1 },
-                                     onBoard: { leaveReports() },
-                                     boardTitle: backTitle)
-                } pane: {
-                    ScoutReportsPane(client: client, page: reports,
-                                     openPath: $openReportPath,
-                                     loadKey: reportsLoadKey,
-                                     onOpenCard: { id in
-                                         if let card = client.snapshot.board.cards
-                                             .first(where: { $0.id == id }) {
-                                             board.openEditor(card, client: client)
-                                         }
-                                     })
-                        // Here rather than on `watchOpening`'s chain, which
-                        // is at the type checker's limit: Escape's report
-                        // rung follows the open report.
-                        .onChange(of: openReportPath) { _, _ in syncKeyFlags() }
-                }
+                library(scope: boardMirror.projectFilter)
             }
             if case .autopilot = workspacePane {
                 pageWithStrip {
@@ -1871,12 +1879,6 @@ struct PanelView: View {
             besideMeasure.width = width
             let fits = WindowLayout.agentPlacement(place: .board, content: width) == .beside
             if fits != boardFits { boardFits = fits }
-        }
-        // However Reports is left — the chip, ⌃Tab, Board, a rail row — the
-        // highlight goes with it: a list re-sorted meanwhile would otherwise
-        // put the bar on a different report.
-        .onChange(of: page) { _, now in
-            if now != .reports { reports.highlight = nil }
         }
     }
 
@@ -2054,9 +2056,8 @@ struct PanelView: View {
         openMissionTab(MissionTabChoice.shared.selected)
     }
 
-    /// Turn Terminals, Reports and History to the rail's choice
-    /// (`ProjectRailRules.follow`). An open report from another project
-    /// closes, so the page shows the project the rail names.
+    /// Turn Terminals and History to the rail's choice
+    /// (`ProjectRailRules.follow`); the Library narrows itself by the choice.
     private func followRail(_ chosen: Set<String>) {
         let follow = ProjectRailRules.follow(
             selected: chosen,
@@ -2067,13 +2068,6 @@ struct PanelView: View {
         if terminalsMission { nav.go(.terminals) }
         if let name = follow.terminalsProject, name != terminalsProject {
             terminalsProject = name
-        }
-        if let name = follow.reportsProject, name != reports.project {
-            reports.project = name
-            if !name.isEmpty, !openReportPath.isEmpty,
-               reports.index.rows.first(where: { $0.path == openReportPath })?.project != name {
-                openReportPath = ""
-            }
         }
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
