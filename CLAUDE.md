@@ -37,8 +37,7 @@ symbols (`BobDaemon`, `BobCompanionApp`, …), which reach no person. The
 Chief Agent's persona name stands capitalised only in the closed list of
 files `CHIEF_PERSONA_FILES` names (`docs/chief-agent.md`).
 `host/tests/test_product_name.py` holds the list. The shell-style prompt
-line on the phone and the widget names the host `darkarmy` (one
-word: a hostname holds no space), and the surface-string test catches a
+line on the phone and the widget names the host `darkarmy` (one word), and the surface-string test catches a
 bare lowercase `bob` too.
 
 Dark Army monitors Claude Code sessions.
@@ -181,6 +180,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   never moved to Done by the daemon on its own (`docs/context-board.md`,
   *dispatch.py*) — only by a person's Done press, a session's own close, or
   that press lent to Lead Agents on a Chief Agent hand-off (below).
+  Or a switched-on fast track.
   An account hand-off continues a session a person started, under its switch,
   and re-runs its guard under `_dispatch_lock`. The one exception:
   the daily analytics review types one line into an already-open, idle Lead
@@ -264,8 +264,8 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   merges, tags, installs or releases (`docs/card-worktrees.md`); a Fix on
   unsaved edits on main also commits those edits on main, once, at the
   person's press; a hand-off's Deploy is the person's quoted word, its
-  Rebuild & restart that or the Chief Agent's decision. Never kill
-  the pty broker (`docs/pty-broker-contract.md`).
+  Rebuild & restart that or the Chief Agent's decision. Dark Army
+  commits a fast track. Never kill the pty broker (`docs/pty-broker-contract.md`).
 
 ## What to read
 
@@ -352,6 +352,8 @@ not fit to file, so that one does end on a question. An **explicit instruction t
 build it now** outranks the default — say in one sentence that the usual route is
 the card, then do it. And **questions, explanations, one-line reads and anything
 that changes no code** are not requests for a change.
+
+A Lead may fast-track: `docs/fast-track.md`.
 
 ## Reviewing a change
 

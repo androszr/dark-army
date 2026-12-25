@@ -174,7 +174,7 @@ matches any reviewer row; **full** otherwise. The helper rebuilds the delta
 Phase 0 baseline each time.
 
 - **fast** → skip Phase 6.7 and 6.8 and go to Phase 7; the handoff says
-  `Lane: fast (<n> lines; no reviewer path)`. A fast lane is not a blind one:
+  `Lane: fast (<n> lines; no reviewer path)`. A short review is not a blind one:
   when the delta does a thing the *floor* paragraph of 6.8 names — a new
   outbound call, a new background task, a new file read at runtime, a new
   persisted key — spawn that reviewer anyway and say why.

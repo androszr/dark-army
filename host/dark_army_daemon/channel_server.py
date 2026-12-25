@@ -108,8 +108,8 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
-         "handoff_action", "speed_up", "change_waits", "cancel_card",
-         "waiting")
+         "handoff_action", "fast_track", "speed_up", "change_waits",
+         "cancel_card", "waiting")
 
 
 def _known_name(name) -> str:
@@ -2187,7 +2187,46 @@ def _tools_for_host(host: str) -> list[dict]:
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
-            SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL, WAITING_TOOL]
+            FAST_TRACK_TOOL, SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL,
+            WAITING_TOOL]
+
+
+#: A Lead's fast track (`daemon_fast_track.FastTrackMixin`,
+#: `docs/fast-track.md`). Claude only: Lead Agents is a Claude session.
+FAST_TRACK_TOOL_NAME = tool_name("fast_track")
+FAST_TRACK_ACTIONS = ("start", "land", "stop", "take_back")
+
+FAST_TRACK_TOOL = {
+    "name": FAST_TRACK_TOOL_NAME,
+    "description": (
+        "Plan, make and commit one small change on main in one run, with no "
+        "Review & merge. Only Lead Agents may call it, only while the person "
+        "has the Settings switch on, and Dark Army's own checkout only. "
+        "start (card_id of a Prep or Backlog card, plan of a few lines, "
+        "files you will change) needs the person's request typed into this "
+        "tab, or a card handed to you with persons_word quoting them; Dark "
+        "Army prepares the card's folder and tells you where. Work only "
+        "there, run the covering tests, commit on the card's branch, never "
+        "on main, then land: Dark Army judges the change, runs the tests and "
+        "a reader, and itself puts one commit on main; it never pushes. stop "
+        "ends your own run with the work kept. take_back (card_id, on the "
+        "person's word) adds one commit undoing a landed one. Small means "
+        "screens, their tests and their docs, at most 5 product files and "
+        "150 product lines; anything else takes the full route."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": list(FAST_TRACK_ACTIONS)},
+            "card_id": {"type": "string", "maxLength": 64},
+            "plan": {"type": "string", "maxLength": 1200},
+            "files": {"type": "array", "maxItems": 12,
+                      "items": {"type": "string", "maxLength": 300}},
+            "persons_word": {"type": "string", "maxLength": 300},
+        },
+        "required": ["action", "card_id"],
+    },
+}
 
 
 def host_from_argv(argv=None) -> str:
@@ -2921,6 +2960,8 @@ class ChannelServer:
             return self._call_speed_up(args)
         if verb == "waiting":
             return self._call_waiting(args)
+        if verb == "fast_track":
+            return self._call_fast_track(args)
         if verb == "change_waits":
             return self._call_change_waits(args)
         if verb == "cancel_card":
@@ -3363,6 +3404,36 @@ class ChannelServer:
         return self._tool_result(
             f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
             "the Chief Agent in one line.")
+
+    def _call_fast_track(self, args: dict) -> dict:
+        """`dark_army_fast_track`. See `FAST_TRACK_TOOL`."""
+        action = str(args.get("action") or "").strip()[:16]
+        if action not in FAST_TRACK_ACTIONS:
+            return self._tool_result("action is start, land, stop or "
+                                     "take_back", is_error=True)
+        files = args.get("files")
+        reply = self.call_daemon({
+            "type": "fast_track_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "action": action,
+            "card_id": str(args.get("card_id") or "").strip()[:64],
+            "plan": str(args.get("plan") or "").strip()[:1201],
+            "files": [f[:300] for f in files[:13] if isinstance(f, str)]
+            if isinstance(files, list) else [],
+            "persons_word": str(args.get("persons_word") or "").strip()[:300],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer — check the card's thread before "
+                "trying again.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused it."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "done"))
 
     def _call_speed_up(self, args: dict) -> dict:
         """`dark_army_speed_up`. See `SPEED_UP_TOOL`."""

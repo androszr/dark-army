@@ -530,6 +530,20 @@ async def test_the_rebuild_switch_is_the_persons_alone(daemon, monkeypatch,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("word", ["", "turn it on"])
+async def test_the_fast_track_switch_is_the_persons_alone(daemon, monkeypatch,
+                                                          word):
+    d, _store = daemon
+    _lead_on_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [{
+        "id": "toggle:set_fast_track", "section": "board",
+        "title": "Fast track", "kind": "toggle", "crumb": ""}])
+    ok, detail, _ = await d.handoff_action("lead-main", "setting", {
+        "row": "toggle:set_fast_track", "persons_word": word, "on": True})
+    assert not ok and detail == hv.FAST_TRACK_REFUSAL
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("row", sorted(hv.WORD_ROWS))
 async def test_the_footers_rows_need_the_persons_word(daemon, monkeypatch,
                                                       row):

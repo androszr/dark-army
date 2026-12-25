@@ -893,6 +893,9 @@ Mac sees none of the merge controls (no marker, no keys). `preferences.json` gai
 
 ## Review and merge
 
+A small change may instead land as a fast track, with no Review & merge press:
+`docs/fast-track.md`.
+
 `plans/2026-10-03-review-and-merge-done-card.md` (it supersedes the 28 Sep
 plan, which wanted a rebase, a new crew member and no phone). A Done card that
 remembers its branch (`merges.py` is the pure half; `daemon_board.py` performs

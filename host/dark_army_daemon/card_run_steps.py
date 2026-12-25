@@ -44,7 +44,7 @@ _LINE_NAMES = {"preflight": "Preflight", "verify": "Verify", "audit": "Audit",
 _CAUSE_WORDS = {"verify": "blind verify", "audit": "bug scan",
                 "integration": "integration review",
                 "security": "security review"}
-_REASON_WORDS = {"fast_lane": "fast lane", "not_triggered": "not triggered",
+_REASON_WORDS = {"fast_lane": "short review", "not_triggered": "not triggered",
                  "budget_spent": "budget spent", "other": "other"}
 JOINER = " · "
 

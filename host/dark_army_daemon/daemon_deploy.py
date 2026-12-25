@@ -39,6 +39,7 @@ from . import releases
 from . import review_run
 from . import work_record
 from . import worktrees
+from . import fast_track
 from .daemon_rebuild import HELD
 
 logger = logging.getLogger("dark-army.deploy")
@@ -913,6 +914,8 @@ class DeployVerbsMixin:
                     for r in enrollment.enrolled_roots() if r}
         if canonical not in enrolled:
             return False, "that folder is not one of Dark Army's projects"
+        if self._fast_landing_in(canonical):
+            return False, fast_track.DEPLOY_REFUSAL
         loop = asyncio.get_running_loop()
         reading = await loop.run_in_executor(
             None, self._deploy_reading_sync, canonical)

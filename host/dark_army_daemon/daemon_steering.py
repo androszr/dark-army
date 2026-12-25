@@ -102,6 +102,8 @@ class SteeringMixin:
         if lanes.running_key() == key:
             # Already inside this lane's entry: waiting for the lane would
             # wait for ourselves.
+            if not from_door and kind in steering.MESSAGE_KINDS:
+                self._fast_wrote(session_id)
             return await self._steer_inline(kind, session_id, payload, work)
         kd = steering.KINDS[kind]
         caller = steering.CALLER.get()
@@ -325,8 +327,12 @@ class SteeringMixin:
                              arrived: bool = False) -> None:
         """The person's own words, noted at their turn in the lane
         (`daemon_lead_route.py`), so one sent again or typed after a restart
-        counts and one cancelled while it waited does not. Never raises."""
+        counts and one cancelled while it waited does not. Words no person's
+        door sent are Dark Army's own, marked before they are typed so a fast
+        track does not take them for the person's. Never raises."""
         if not entry.from_door:
+            if not arrived and entry.kind in steering.MESSAGE_KINDS:
+                self._fast_wrote(entry.session_id)
             return
         try:
             if not arrived:

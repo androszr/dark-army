@@ -119,6 +119,9 @@ DIARY_EVENTS = {
     # `action` enum (`daemon_handoff_verbs`), so the diary line sends nothing
     # (`SENT_AT_SOURCE`).
     "handoff_action": "handoff_action_used",
+    # A fast track's verbs send their own events (`daemon_fast_track`); the
+    # line holds the person's word and sends nothing (`SENT_AT_SOURCE`).
+    "fast_track_asked": "fast_track_started",
     # Sent by `daemon_rebuild` with the outcome and the wait.
     "app_rebuilt": "app_rebuild_ended",
     "local_speed_tested": "local_speed_tested",
@@ -217,7 +220,8 @@ def clean_props(props: Optional[dict]) -> dict:
 #: Diary kinds whose event their own verb sends, with properties the diary
 #: line does not carry; mapped above for the catalogue, never sent from here.
 SENT_AT_SOURCE = frozenset({"handoff_action", "chief_card_cancelled",
-                            "chief_waits_changed", "app_rebuilt"})
+                            "chief_waits_changed", "app_rebuilt",
+                            "fast_track_asked"})
 
 
 #: Diary kinds sent with no properties at all.

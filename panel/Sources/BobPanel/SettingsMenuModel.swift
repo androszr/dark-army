@@ -375,6 +375,7 @@ enum SettingsMenuModel {
         "set_stuck_nudge_enabled",
         "set_board_dispatch",
         "set_chief_rebuilds",
+        "set_fast_track",
         "set_board_autostart",
         "set_model_router",
         "set_launch_accounts_enabled",
@@ -543,6 +544,14 @@ enum SettingsMenuModel {
                 + "moment and tells you what is new. At most once an hour. "
                 + "Off, only your own press rebuilds it. Only you can change "
                 + "this."))
+
+        out.append(toggle(
+            "Fast track: a Lead makes small changes on main",
+            action: "set_fast_track", isOn: s.fastTrack,
+            tooltip: "A Lead may plan, make and commit a small change in one "
+                + "run, with no Review & merge. Dark Army decides what is "
+                + "small, runs the tests and has a second agent read it first. "
+                + "Nothing is pushed. Only you can change this."))
 
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",

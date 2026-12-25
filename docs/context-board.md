@@ -1158,6 +1158,11 @@ real columns and to what the prompt builders send.
   fast-forwards local main — never a push: `docs/card-worktrees.md`,
   *Review and merge*, whose review rubric (v37) the merge commit carries, and a landed `Cleanup: needed` files one Prep card unless one waits (*Review and merge*); several at once from the phone, one after another
   through the same engine, in *Several finished cards merge one after another*.
+
+  **Fast track** (`fast_track.py`, `daemon_fast_track.py`): a Lead Agents tab
+  may make one small change in a card's folder, which Dark Army checks and puts
+  on main as one commit, never pushed, with no Review & merge:
+  `docs/fast-track.md`.
   Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
 
   Deliberately **not** passed: `--no-session-persistence`,

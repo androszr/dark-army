@@ -530,6 +530,12 @@ they did not have:
   `CANCEL_CALL_TIMEOUT`. With no reply the tool says to show the list again,
   never that nothing was sent.
 
+## The fast track
+
+`dark_army_fast_track` (`start` / `land` / `stop` / `take_back`) lists on
+Claude only and answers only a Lead Agents tab: one small change planned, made
+and committed on main in one run (`docs/fast-track.md`).
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on

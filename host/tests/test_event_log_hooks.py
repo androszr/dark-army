@@ -551,7 +551,7 @@ def test_the_diarys_kind_tuple_is_unchanged_by_the_auto_start():
         "chief_briefing_sent", "chief_card_started", "chief_card_reviewed",
         "chief_card_done", "chief_card_cancelled", "chief_waits_changed",
         "chief_delegated", "handoff_action",
-        "mission_tab_opened", "app_rebuilt",
+        "mission_tab_opened", "fast_track_asked", "app_rebuilt",
     )
 
 

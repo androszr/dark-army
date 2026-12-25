@@ -221,6 +221,8 @@ KINDS = (
     "chief_delegated",
     "handoff_action",
     "mission_tab_opened",
+    # A fast track's start or take back, with the person's word.
+    "fast_track_asked",
     # One per Rebuild & restart, saying whose decision it was.
     "app_rebuilt",
 )
@@ -408,6 +410,11 @@ def sentence(kind: str, **fields) -> str:
     project = merged.get("project", "")
     title = str(merged.get("title") or "").strip()
 
+    if kind == "fast_track_asked":
+        card = title or "a card"
+        if merged.get("action") == "take_back":
+            return f"A fast track of {card} is being taken back"
+        return f"A fast track of {card} started"
     if kind == "app_rebuilt":
         by = {"chief": "the Chief Agent's decision",
               "person_word": "on your word"}.get(
