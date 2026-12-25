@@ -225,6 +225,12 @@ still wins for Start. The choice reaches a project's briefs at the press
 The shared pack includes generic integration and security reviewers; profiles
 may supply more specific briefs.
 
+`bc-implementer` and `bc-verifier` carry `experimental: cacheTtl: 1h`, so what
+they read is kept for an hour, not five minutes. **Agent models** leaves it
+alone. It is ignored on usage credits, and its maker marks it experimental.
+The Codex, Grok and pack copies have no such line. To undo it, remove the two
+header lines, `test_the_real_briefs_keep_the_one_hour_memory` and this paragraph.
+
 ## Running a card with a partner
 
 A card has a switch, **Run with a partner** (`with_partner`, off by default,
