@@ -342,7 +342,8 @@ class ReviewVerbsMixin:
                 # close too, until a newer deploy replaces it. Not counted
                 # as `deploy_closed_itself`.
                 keep = {"closed_itself": True} \
-                    if review_run.check_failed_after_push(r) else {}
+                    if review_run.check_failed_after_push(r) \
+                    or review_run.check_waiting_after_push(r) else {}
                 ok, detail = await self._review_close_run(
                     str(r.get("id") or ""), r, **keep)
                 if not ok:
@@ -619,12 +620,14 @@ class ReviewVerbsMixin:
 
     def _closes_itself(self, rec: dict) -> bool:
         """A clean deploy always, and one whose only failure is the GitHub
-        check after a landed push; a clean merge only while Merge all has
+        check after a landed push, or whose check is waiting for a GitHub
+        machine; a clean merge only while Merge all has
         branches queued for its project — the chain waits on this very
         terminal (`deploys.TERMINAL_OPEN_REFUSAL`), and nothing else would
         ever close it."""
         if review_run.finished_clean(rec) \
-                or review_run.finished_check_failed(rec):
+                or review_run.finished_check_failed(rec) \
+                or review_run.finished_check_waiting(rec):
             return True
         if not review_run.merge_finished_clean(rec):
             return False
@@ -693,8 +696,11 @@ class ReviewVerbsMixin:
                             rec, time.time()):
                         continue
                     deploy = rec.get("mode") == "deploy"
-                    outcome = "check_failed" \
-                        if review_run.finished_check_failed(rec) else "clean"
+                    outcome = "clean"
+                    if review_run.finished_check_failed(rec):
+                        outcome = "check_failed"
+                    elif review_run.finished_check_waiting(rec):
+                        outcome = "check_waiting"
                     ok, detail = await self._review_close_run(
                         run_id, rec,
                         **({"closed_itself": True} if deploy else {}))

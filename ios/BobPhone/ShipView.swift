@@ -203,7 +203,7 @@ struct ShipView: View {
         }
         if let url = DeployRules.checkURL(project.run) {
             Link(destination: url) {
-                Text(DeployRules.checkLinkLabel)
+                Text(DeployRules.checkLinkLabel(project.run))
                     .lookFont(.detail, .semibold)
                     .foregroundStyle(Look.accent)
                     .frame(maxWidth: .infinity, minHeight: Look.Size.target,
