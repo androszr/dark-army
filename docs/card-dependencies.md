@@ -185,7 +185,9 @@ clients:
 - `_dependency_line(entries)` — `Waits on: "X" (done) · "Y" (check pending) ·
   "Z" (not yet) · "W" (merge pending)`, each word the entry's `word` (the old
   column / met rule where an entry has none).
-- `_dependents_line(titles)` — `Unblocks: "A" · "B"`.
+- `_dependents_line(titles)` — `Unblocks: "A" · "B"`. The published
+  `dependents_line` may open with the plan's size words (`docs/card-size.md`);
+  `unblocks_line` then keeps the bare words.
 
 The snapshot publishes, per card, `dependencies` (`[{id, title, column_name,
 met, word}]`), `dependents` (`[{id, title}]`, Done cards left out), `dependency_line`

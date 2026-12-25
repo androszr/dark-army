@@ -61,6 +61,7 @@ anonymous `distinct_id`.
 | `card_plan_attached` | a planning run attaches its plan | — | How many plans are written? | mapped |
 | `card_plan_approved` | a person approves a plan | — | How long do plans wait for approval? | mapped |
 | `card_nothing_to_plan` | a planning run reports a Prep card needs no work | — | How often does a refinement find nothing to plan? | mapped |
+| `card_split` | a too-big card is split into stages, or the split is refused | `status`, `count`, `own_project` | How often are too-big plans really split? | mapped |
 | `card_decision_requested` | a card parks a one-way question | `status` | How often is a person's call needed? | mapped |
 | `card_decision_answered` | the person answers it | `duration_seconds` | Are decisions answered or left? | mapped |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
@@ -88,6 +89,8 @@ anonymous `distinct_id`.
 | `deploy_closed_itself` | Dark Army closes a finished deploy's terminal unasked (daemon) | `outcome` (`clean` / `check_failed`) | How often does a deploy's terminal close by itself, and how often after a red check? | live |
 | `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
+| `card_size_checked` | once per start of Dark Army, after the first board pass | `total`, `over`, `excepted`, `unreadable` | How many planned cards that wait are too big? | live |
+| `card_over_size` | a version of a plan is first seen over the size limit | `trigger` (`steps` / `text` / `both`), `steps`, `chars_k`, `excepted`, `own_project` | Which limit trips, by how much, and how often does somebody write a reason instead? | live |
 | `pilot_lessons_read` | a pilot's read of the shared pilot lessons is answered | `version`, `chars`, `empty` | Do pilots read the lessons at START? | live |
 | `pilot_lessons_written` | a write of the pilot lessons is stored or found unchanged | `by`, `status`, `chars`, `version` | Do pilots write a lesson at the finish, do people edit or restore, and does the page grow towards its limit? | live |
 | `pilot_lessons_write_failed` | a write of the pilot lessons is refused | `by`, `reason` | Why are lesson writes refused (over the cap, stale, undated, not the pilot)? | live |

@@ -521,7 +521,8 @@ class HandoffVerbsMixin:
         self._log_card_event(attached, "card_plan_attached", session_id="",
                              plan_path=os.path.basename(str(resolved or "")))
         self._schedule_auto_start(attached)
-        return True, "plan attached"
+        note = await loop.run_in_executor(None, self._size_note, attached)
+        return True, f"plan attached. {note}" if note else "plan attached"
 
     # --- deploys -----------------------------------------------------------
 

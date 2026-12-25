@@ -796,21 +796,21 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_twenty_seven_verbs():
-    """Twenty-five — the board verbs, the goal thread's post and read, the two
+def test_tools_list_names_exactly_the_thirty_six_verbs():
+    """Thirty-six — the board verbs, the goal thread's post and read, the two
     knowledge ones, Lead Agents' ask to start a card, a batch session's
     move to its next card, Lead Agents' new project and its daily-review
     card, the pilot's route, the tidy verb and Lead Agents' two Settings
     verbs (propose a switch, open a row) and the two pilot-lessons ones — and the list is exhaustive on
     purpose: every name here is something an agent can do to Dark Army, and a
-    twenty-third arriving unnoticed is the thing this assertion exists to
+    thirty-seventh arriving unnoticed is the thing this assertion exists to
     prevent."""
     reply = _run(_server(), [{"jsonrpc": "2.0", "id": 2,
                               "method": "tools/list"}])[0]
     tools = reply["result"]["tools"]
     assert [t["name"] for t in tools] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_nothing_to_plan", "dark_army_split_card", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_answer_card",
         "dark_army_goal_post", "dark_army_goal_read",
         "dark_army_knowledge_read", "dark_army_knowledge_write",
@@ -856,7 +856,7 @@ def test_codex_lists_only_the_board_verbs():
                            "method": "tools/list"}])[0]
     assert [tool["name"] for tool in reply["result"]["tools"]] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_nothing_to_plan", "dark_army_split_card", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
         "dark_army_report_papercut", "dark_army_file_route",
@@ -864,7 +864,7 @@ def test_codex_lists_only_the_board_verbs():
         "dark_army_report_step"]
     assert [tool["name"] for tool in cs.tools_for_host(cs.HOST_CODEX)] == [
         "dark_army_add_card", "dark_army_close_card", "dark_army_attach_plan",
-        "dark_army_nothing_to_plan", "dark_army_attach_report", "dark_army_needs_manual_check",
+        "dark_army_nothing_to_plan", "dark_army_split_card", "dark_army_attach_report", "dark_army_needs_manual_check",
         "dark_army_needs_decision", "dark_army_next_card",
         "dark_army_report_issue",
         "dark_army_report_papercut", "dark_army_file_route",
@@ -1117,7 +1117,7 @@ def test_tools_for_host_spells_every_verb_with_its_own_prefix(name, prefix):
     codex = [t["name"] for t in cs.tools_for_host(cs.HOST_CODEX, name)]
     assert codex == [prefix + verb for verb in
                      ("add_card", "close_card", "attach_plan",
-                      "nothing_to_plan", "attach_report",
+                      "nothing_to_plan", "split_card", "attach_report",
                       "needs_manual_check", "needs_decision", "next_card",
                       "report_issue", "report_papercut", "file_route",
                       "pilot_lessons_read", "pilot_lessons_write",
