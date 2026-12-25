@@ -109,7 +109,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   finding a free lock and live tickets queues behind them. No folder or no
   permission: one line says so and turns are taken without order. A card folder
   cut before this keeps its old copy of the tool: it shares the lock safely, but
-  its runs are not watched and it may give up after 15 min.
+  its runs are not watched and it may give up after 15 min. The 15-minute rows
+  of 23 and 24 Dec were not old folders but the merge check's own
+  `--timeout 900`, since removed.
 - **The wait line.** A run that has to wait prints
   `suite lock: waiting for another suite (pid N, label, since HH:MM:SS, Nm Ns ago), N ahead of you`
   on stderr, repeats it every 60 s as `still waiting for ...`, and says
@@ -122,15 +124,51 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   not an attempt. A wait also counts against the agent's shell-call timeout, so
   whole-suite calls get the tool's longest one. *A caller with a time limit of
   its own passes `--timeout` below it, and treats 75 and 76 alike: nothing was
-  tested.*
+  tested.* After `gave up` and `left the line` the tool adds what to do: run the
+  same command once more, and if that wait runs out too, stop and report it.
+  No retry loop: a call moved to the background keeps its place.
+- **A command that cannot start never joins the line** (24 Dec 2026).
+  `tools/phone_run_check.py` reads a command that names `xcodebuild` as its
+  shell expands it, without running it (a function named `xcodebuild` prints
+  the words, with an empty `PATH`), and only when it is one bare `xcodebuild`,
+  alone or after one `cd`, naming a `-project` that is on disk. In order: each
+  simulator named is on this Mac, each `-only-testing:` / `-skip-testing:`
+  target, class and method is there, and `xcodebuild … -showBuildSettings`
+  (without the destination and result paths, 20 s) does not answer with an
+  unknown build action, an invalid option, a missing value or a missing
+  scheme. A refusal says `not queued: <why>; nothing ran`, records `refused`
+  and exits **77**; `gate.sh run` prints `NOT QUEUED` and it is no attempt.
+  Anything it cannot read for certain, a timeout or a failed check goes ahead,
+  and the merge check's `--front` runs are never read. About 2 s for a command
+  that can start.
+- **App builds take a short lane** (24 Dec 2026). A build with no test action
+  goes next after the current run, still one at a time, and behind the merge
+  check's front runs: `docs/card-worktrees.md`, *The merge's place in the
+  queue*, has the order. Nobody asks for the lane; it is read from the command.
+  A card folder whose last app build held more than 300 s waits in the
+  ordinary line until one is quicker. It is never ended early for that: its
+  limits are the ordinary ones.
 - **A stuck or runaway run is ended** (22 Dec 2026). Every 10 s the holder looks
   at its own programs: everything below the command by parent, plus any seen
   there before and since left to `launchd`, known by pid and start time.
 
+  **The app on the iPhone counts too** (24 Dec 2026). Phone tests run in an app
+  the simulator starts, nobody's child here, so a healthy run read as stuck:
+  one `xcodebuild` gained 0.25 s while `BobPhone` gained 11.3 s, and that run
+  ended green with `quiet_s` 210.6 (another had 230.8). While one of the run's
+  own programs is an `xcodebuild` running `test` or `test-without-building`,
+  what the apps on *its* phone gain is added to the run's work. The phone is
+  read from that program's arguments (`id=` or `name=`) and from the phone's
+  `device.plist`; an app is left out only when it is known to be on another
+  phone, so arguments or a `device.plist` that cannot be read count every app.
+  An app is only counted, never signalled or measured, and a widget is not one.
+  A frozen run still ends 300 s after its last work; a hung test whose app
+  keeps drawing ends by *Too long*.
+
   | Limit | Ends the run when | Flag (0 is off) |
   |---|---|---|
-  | Stuck | under 1.0 s of processor time in 300 s, all its programs together | `--idle-limit` |
-  | Too long | 900 s since its turn began, 1800 when the command says `pytest`, 3000 for `phone_archive_check.py` (its own limit is 45 min) and `phone_look_pictures.py` | `--run-limit` |
+  | Stuck | under 1.0 s of processor time in 300 s, all its programs and, while it tests, that phone's app together | `--idle-limit` |
+  | Too long | 900 s since its turn began, 1800 when the command says `pytest` and for `phone_look_pictures.py`, 3000 for `phone_archive_check.py` (its own limit is 45 min) | `--run-limit` |
   | Memory | one program holds over 12 GB of physical footprint on two looks | `--memory-limit` |
 
   Only those programs are signalled (`SIGTERM`, then `SIGKILL` after 15 s), each
@@ -145,14 +183,16 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   the time limit holds, and ends the direct child alone.
 
   *Why processor time and not silence:* output is often hidden behind `tail`.
-  Measured 22 Dec: frozen phone runs used 6.7 s in 40 min, 5.9 s in 963 s and
-  5.2 s in 947 s (at most about 0.9 s per 5 min); a good traced run used 0.5 to
-  1.6 s a minute. A good phone run is 2.3 to 4.6 min. The memory limit comes
+  Measured 22 Dec, by the run's own programs: frozen phone runs used 6.7 s in
+  40 min, 5.9 s in 963 s and 5.2 s in 947 s (at most about 0.9 s per 5 min); a
+  good traced run used 0.5 to 1.6 s a minute. A good phone run is 2.3 to 4.6 min. The memory limit comes
   from one Swift test that grew past 58 GB.
 - **The record.** `suite-runs.jsonl` beside the lock (0600): one line a run or a
   waiter that left, with `at`, `label`, `cwd`, `wait_s`, `held_s`, `device`,
-  `ended` (`own`, `stuck`, `over_time`, `memory`, `gave_up`, `left`), `tries`,
-  `code`, `quiet_s` and `peak_gb`; never the command. Kept to 2,000 lines past
+  `ended` (`own`, `stuck`, `over_time`, `memory`, `gave_up`, `left`,
+  `refused`), `tries`, `code`, `quiet_s` and `peak_gb`; never the command. An
+  app build's row also says `"build": "lane"` or `"line"`, and the holder line
+  of one in the lane says `"short": true`. Kept to 2,000 lines past
   3,000. A merge check's rows also carry `"front": true`, read by the report's
   `--merges` view (`docs/card-worktrees.md`, *The merge's place in the
   queue*). `python3 tools/suite_line_report.py --since <ISO> --builds 10` reads it
@@ -508,6 +548,19 @@ green builds, so with `ios/` untouched `test_every_phone_source_parses` took
 0.09 s and `test_phone_card_hold.py` 14 tests in 0.26 s. They are the always-on
 floor the `host` job and the verifier rely on.
 
+**Just a few test classes.** Inside a `/buildidea` run, `gate.sh run
+phone-targeted <dispatch> [--on <iPhone>] -- <Class | Class/testName |
+Target/Class>…` writes the long command itself: the class names are looked up in
+the test targets (a wrong one is answered with the closest, exit 2), the iPhone
+is `simulator-pick`'s, and it queues like `run phone`. Its green runs spend no
+attempt and it never satisfies `reuse phone`.
+
+**Which iPhone.** Full phone tests use the **iPhone Air**. `gate.sh
+simulator-pick` names it when the newest plain iOS has one that has not kept
+crashing lately, whether it is off (the helper starts it) or busy (the run
+waits its turn); otherwise it names another and says why on stderr. Another
+iPhone is for a plan that names one, or for a frozen run's one repeat.
+
 **The command.** `python3 tools/suite_lock.py --label phone -- bash
 .claude/skills/buildidea/gate.sh simulator -- sh -c 'cd ios && xcodebuild test
 -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS
@@ -564,9 +617,9 @@ after a 120 s wait for the phone); a phone
 already on costs one look at the device list. A failure is one line and the run
 goes ahead. The helper never shuts a healthy simulator down, and nobody else
 should; it switches off only a phone that keeps crashing, and removes only one
-it made (below). `gate.sh simulator-pick` names a phone that is on and free,
-else one that is on, else any; the test line's repeat asks it for another one that is
-already on.
+it made (below). `gate.sh simulator-pick` names the iPhone Air (*Which iPhone*),
+else a phone that is on and free, else one that is on, else any; the test
+line's repeat asks it for another one that is already on.
 
 **A home screen crash is not an attempt.** Only `gate.sh run` judges crashes,
 from the moment the run got its phone (`simulator-since:` in its log). A red

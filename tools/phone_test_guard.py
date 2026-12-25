@@ -72,6 +72,10 @@ turned away. Run the tests like this, with the name `bash \
 
 python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- sh -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'
 
+Just a few test classes (in a /buildidea run; it picks the iPhone itself):
+
+SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone-targeted <dispatch> -- <Class> <Class/testName>
+
 Look pictures:
 
 python3 tools/suite_lock.py -- python3 tools/phone_look_pictures.py --device '<iPhone>' --derived-data <dir> --drawings <dir> --out <dir>

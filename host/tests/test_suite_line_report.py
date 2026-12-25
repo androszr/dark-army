@@ -205,6 +205,15 @@ def test_merges_not_met_by_the_builders_growth(tmp_path):
     assert grown_by_one_run.returncode == 0, grown_by_one_run.stdout
 
 
+def test_a_refused_run_is_no_wait_in_the_builders_median(tmp_path):
+    def extra(root):
+        return [_row(root, 70 + i, BASE + 3000 + i, 0, 0, ended="refused", code=2)
+                for i in range(10)]
+    done = _merge_report(tmp_path, _merges(3, 1, before=10, since=13.1, extra=extra))
+    assert "10.0 min before, 13.1 min since (one run: 3.0 min)" in done.stdout, done.stdout
+    assert done.returncode == 1, done.stdout
+
+
 @pytest.mark.parametrize("kwargs", [
     {"count": 2}, {"count": 3, "before": None}], ids=["too-few-merges", "no-runs-before"])
 def test_merges_too_few(tmp_path, kwargs):
