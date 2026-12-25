@@ -1107,8 +1107,19 @@ the run in progress. The rule:
    first. So a merge run and a waiting build take turns.
 3. Front tickets go in the order they joined.
 
+**App builds, the short lane** (24 Dec 2026,
+`plans/2026-12-24-test-queue-healthy-phone-runs.md`). A build with no test
+action (`docs/machine-load.md`, *One suite at a time*) stands first after the
+front names, `00-short-<stamp>`. If the last run to hold the lock was a front or
+a short one, it stands behind the live ordinary ticket that joined first,
+whether that one joined before or after it
+(`<that ticket's name>-short-<stamp>`), so at most one build goes ahead of a
+waiting test run each time. A short ticket waits for every live front ticket,
+even one not yet moved to its new place. Short tickets keep the order they joined in, the front
+rules are unchanged, and the holder line says `"short": true`.
+
 The place is only a file name, so a copy of the tool that knows nothing of it
-honours both: `00-front-<stamp>` sorts before every ordinary name, and
+honours all of them: `00-front-<stamp>` sorts before every ordinary name, and
 `<that ticket's name>-front-<stamp>` sorts right after it. A front waiter
 re-reads the holder line before every look, and once more after taking the
 lock, giving it back where rule 2 now applies. The holder line and the

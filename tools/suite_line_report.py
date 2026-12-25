@@ -172,7 +172,7 @@ def report_merges(rows: List[dict], since: float, wanted: int) -> int:
                  waits[-1], len(group)))
     until = max((_end(r) for g in merges for r in g), default=since)
     ran = [r for r in rows if r.get("front") is not True
-           and r.get("ended") not in ("gave_up", "left")]
+           and r.get("ended") not in ("gave_up", "left", "refused")]
     before = [_number(r.get("wait_s")) / 60.0 for r in ran if r["at"] < since]
     after = [r for r in ran if since <= r["at"] <= until]
 
