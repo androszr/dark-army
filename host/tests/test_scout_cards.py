@@ -25,6 +25,8 @@ from dark_army_daemon.board import (
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.daemon_board import BoardVerbsMixin
 
+from tests.composer_source import composer_text
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -939,17 +941,17 @@ def test_the_daemon_marks_scout_support_for_the_phone():
 
 
 def test_the_phone_composer_offers_scout_and_sends_kind_only_for_a_scout():
-    composer = (ROOT / "ios/BobPhone/ComposerView.swift").read_text()
+    composer = composer_text()
     assert re.search(r"if board\.scoutSupported \{\s+kindControl", composer)
     assert 'kindChip("Build", selected: kind != "scout") { kind = "" }' in composer
     assert 'kindChip("Scout", selected: kind == "scout") { kind = "scout" }' in composer
-    start = composer.index("private func save(refine: Bool = false) async {")
-    body = composer[start:composer.index("private func priorityAcceptable", start)]
+    start = composer.index("func createFields(refine: Bool)")
+    body = composer[start:composer.index("private func save()", start)]
     assert 'if board.scoutSupported && kind == "scout" { fields["kind"] = kind }' in body
     # A scout has no plan: start-when-planned never rides with it, and the
-    # Save & Refine button is absent for it.
+    # Plan it now button is absent for it.
     assert 'if startWhenPlanned && kind != "scout" {' in body
-    assert 'if board.dispatchEnabled && !offline && kind != "scout" {' in composer
+    assert 'facts.scout = kind == "scout"' in composer
     # The draft keeps the choice and the bank carries it.
     assert "_kind = State(initialValue: d?.kind ?? \"\")" in composer
     assert "priority: draftPriority, area: area, kind: kind)" in composer

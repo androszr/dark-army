@@ -555,7 +555,7 @@ def test_the_receipt_retry_dims_on_the_id_it_pressed():
 ACTING_VIEWS = [
     "NeedsYouView.swift", "AgentDetailView.swift", "AnswerBox.swift",
     "CardDetailView.swift", "BoardQueueGroup.swift", "ShipView.swift",
-    "ComposerView.swift",
+    "IdeaPages.swift",
     "BoardView.swift", "ProfileView.swift", "CatchUpView.swift",
 ]
 #: Files that draw no acting control at all. A `Button(` appearing in one is
