@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import BobPanel
 
@@ -10,6 +11,48 @@ final class TerminalTabsTests: XCTestCase {
         TerminalTabs.Entry(sessionId: sid, project: project, cardTitle: card,
                            nickname: nick, bucket: bucket, startedAt: started,
                            originBy: origin)
+    }
+
+    private func waitingEntry(_ sid: String, _ reason: String) -> TerminalTabs.Entry {
+        TerminalTabs.Entry(sessionId: sid, project: "dark-army", cardTitle: sid,
+                           nickname: "Zosia", bucket: "waiting", startedAt: 1,
+                           waitingReason: reason)
+    }
+
+    func testAFailedTurnStillWaitsAndWearsTheFailedMark() {
+        let failed = waitingEntry("f", "failure")
+        XCTAssertEqual(failed.state, .waiting)
+        XCTAssertEqual(failed.mark, .failed)
+        XCTAssertEqual(failed.mark.glyph, "✗")
+        XCTAssertEqual(failed.mark.word, "failed")
+        XCTAssertEqual(TerminalTabs.projects([failed]).map(\.waiting), [1])
+        let rows = [entry("a", "dark-army"), failed]
+        XCTAssertEqual(TerminalTabs.session(selected: nil, project: "dark-army", in: rows), "f")
+    }
+
+    func testAnEntryWithoutAReasonKeepsItsStatesMark() {
+        for bucket in ["waiting", "running", "sleeping"] {
+            let plain = entry("s", "dark-army", bucket: bucket)
+            XCTAssertEqual(plain.mark, plain.state.mark, bucket)
+        }
+    }
+
+    func testTheSpokenTabSaysFailed() {
+        XCTAssertTrue(TerminalTabs.spoken(waitingEntry("f", "failure"), selected: false)
+            .hasSuffix(", failed"))
+        XCTAssertTrue(TerminalTabs.spoken(waitingEntry("q", "question"), selected: false)
+            .hasSuffix(", needs you"))
+    }
+
+    func testAFailedTurnAndAQuestionDrawDifferentMarks() {
+        let failed = waitingEntry("f", "failure")
+        let asking = waitingEntry("q", "question")
+        XCTAssertNotEqual(failed.mark.glyph, asking.mark.glyph)
+        XCTAssertNotEqual(failed.mark.word, asking.mark.word)
+        XCTAssertEqual(asking.mark.glyph, "!")
+        XCTAssertEqual(asking.mark.word, "needs you")
+        XCTAssertEqual(TerminalsPane<EmptyView, EmptyView>.colour(failed.state),
+                       TerminalsPane<EmptyView, EmptyView>.colour(asking.state))
     }
 
     func testEntriesDropALeadTabStampedMissionWithHelpers() {

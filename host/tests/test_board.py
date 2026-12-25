@@ -4495,3 +4495,27 @@ def test_close_run_round_trips_the_partner_and_an_old_shape_lands_with_defaults(
         "UPDATE card_runs SET verdict = 'x', shunt_delegations = 1 WHERE card_id = ?", (cid,))
     store._conn.commit()
     assert store.run_for(cid)["partner_handoffs"] == 0
+
+
+def test_split_card_is_the_one_named_second_writer_of_plan_path(tmp_path):
+    """`plan_path` keeps its ring entry; `split_card` swaps it only on a
+    Backlog card still holding the plan it was split from."""
+    from dark_army_daemon import board as board_mod
+    assert board_mod.SINGLE_WRITER["plan_path"] == "attach_plan"
+    store = board_mod.BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        card, _ = store.create({"title": "Big", "root": str(tmp_path),
+                                "column_name": "prep"})
+        store.attach_plan(card["id"], "/p/whole.md", "s1")
+        stages = [{"title": "A", "summary": "", "plan": "/p/a.md"},
+                  {"title": "B", "summary": "", "plan": "/p/b.md"}]
+        made, words = store.split_card(card["id"], "/p/other.md", stages,
+                                       "bob", 1.0)
+        assert made is None and words == store.SPLIT_MOVED_REFUSAL
+        assert len(store.cards()) == 1
+        made, _ = store.split_card(card["id"], "/p/whole.md", stages,
+                                   "bob", 1.0)
+        assert [c["plan_path"] for c in made] == ["/p/a.md", "/p/b.md"]
+    finally:
+        store.close()

@@ -133,6 +133,7 @@ from . import trust_marks
 from .session_store import save_sessions, load_sessions, load_pending_questions
 from .paths import PID_PATH, LOCK_PATH, STATE_DIR, ensure_state_dir
 from .daemon_board import BoardVerbsMixin
+from .daemon_card_size import CardSizeMixin
 from .daemon_work import WorkMixin
 from .daemon_issues import IssueVerbsMixin
 from .daemon_recovery import RecoveryMixin
@@ -1638,6 +1639,7 @@ CHANNEL_MESSAGE_TYPES = (
     "board_attach_request", "board_attach_report_request",
     "board_manual_request", "board_decision_request", "board_answer_request",
     "board_no_work_request", "board_run_step_request",
+    "board_split_request",
     # A goal's thread (`daemon_goal_thread.py`): a post and a read, both
     # answered, both attributed from the port alone.
     "goal_post_request", "goal_read_request",
@@ -2103,7 +2105,8 @@ class _HookStep(NamedTuple):
     own_prompt: bool = False
 
 
-class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
+class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
+                ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
@@ -3808,7 +3811,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                         "board_attach_request", "board_attach_report_request",
                         "board_manual_request", "board_decision_request",
                         "board_answer_request", "board_no_work_request",
-                        "board_run_step_request",
+                        "board_run_step_request", "board_split_request",
                         "knowledge_read_request", "knowledge_write_request",
                         "board_start_ask_request", "board_next_request",
                         "project_create_request", "board_propose_request",
@@ -3873,6 +3876,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             return await self._handle_board_no_work_request(msg)
         if msg.get("type") == "board_run_step_request":
             return await self._handle_board_run_step_request(msg)
+        if msg.get("type") == "board_split_request":
+            return await self._handle_board_split_request(msg)
         if msg.get("type") == "board_attach_report_request":
             return await self._handle_board_attach_report_request(msg)
         if msg.get("type") == "board_manual_request":
@@ -4916,6 +4921,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         back. Shared by the menu-bar banner's Dismiss, the API dismiss action,
         and the wrap-up / low-priority / close-terminal paths. Drops the card (so
         the panel row also disappears), then updates the observer and persists."""
+        self._turn_failed().discard(session_id)
         if session_id not in self._active_notifications:
             return
         self._active_notifications.pop(session_id, None)
@@ -8051,6 +8057,13 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
     def _step_compact(self, session_id: str, step) -> None:
         self._touch_session(session_id, step.now)
 
+    def _turn_failed(self) -> set:
+        """Sessions whose last turn ended on a `StopFailure`, for
+        `waiting_reason` alone: no bucket, count or card reads it. Memory
+        only; a new prompt, a later `Stop`, a dismissal and `_forget_session`
+        take an id out."""
+        return self.__dict__.setdefault("_turn_failed_sessions", set())
+
     def _step_add(self, session_id: str, step) -> None:
         entry = self._session_states.setdefault(
             session_id, {"state": "idle", "last_event": step.now})
@@ -8063,6 +8076,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # non-parked stop takes it away.
         if not step.parked:
             self._drop_parked_turn(session_id)
+        if step.hook == "Stop":
+            # A later turn ended properly, parked or not.
+            self._turn_failed().discard(session_id)
         if step.parked:
             entry["turn_parked_at"] = step.now
         elif step.hook == "Stop" or step.quiet:
@@ -8080,6 +8096,9 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             entry.pop("turn_parked_at", None)
             already_failing = entry.get("state") == "error"
             entry["state"] = "error"
+            # Outlives the state and the card: Claude Code's idle Notification
+            # moves both on 60s later, and the turn still failed.
+            self._turn_failed().add(session_id)
             # One run-health step per failed turn, but one diary line per
             # fall into error: a flapping API retries into this every time.
             self._count_on_session(session_id, "stop_failures")
@@ -8127,6 +8146,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         # over (`_turn_over`).
         entry.pop("turn_parked_at", None)
         getattr(self, "_parked_turns", {}).pop(session_id, None)
+        # A new turn, whoever started it, takes the card and the failure.
+        getattr(self, "_turn_failed_sessions", set()).discard(session_id)
         if machine:
             entry.update(state="thinking", last_event=now)
         else:
@@ -8328,6 +8349,35 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     changed = True
         if changed:
             self._notify_activity()
+
+    def _note_waiting_reasons(self, snapshot: dict) -> None:
+        """Count a wait when its published reason first appears or changes.
+
+        Loop only. A row that left its wait is forgotten, so its next wait
+        counts again. One the hysteresis alone is holding in `running` (the
+        idle Notification refreshes `last_event`) is still in it, and kept."""
+        seen = self.__dict__.setdefault("_waiting_reasons_seen", {})
+        current: dict[str, str] = {}
+        for row in snapshot.get("waiting") or []:
+            sid = str(row.get("session_id") or "")
+            reason = row.get("waiting_reason")
+            if not sid or not reason:
+                continue
+            current[sid] = reason
+            if seen.get(sid) != reason:
+                try:
+                    self.analytics().track("session_wait_started", {
+                        "reason": reason,
+                        "provider": row.get("provider") or "claude"})
+                except Exception:
+                    logger.debug("waiting reason count failed", exc_info=True)
+        for sid, reason in seen.items():
+            state = self._session_states.get(sid)
+            if sid not in current and state is not None and ss.categorize(
+                    state.get("state"), len(state.get("subagents") or ()),
+                    sid in self._active_notifications) == "waiting":
+                current[sid] = reason
+        self._waiting_reasons_seen = current
 
     def _apply_grok_finished_demote(self, snapshot: dict) -> None:
         """Idle hook state and drop leftover Stop cards for finished Grok.
@@ -10899,6 +10949,11 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 **{key: int(st.get(key) or 0) for key in run_health.COUNTER_KEYS},
                 # Survives onto the published row. Absent is not gone.
                 "tab_gone": bool(st.get("tab_gone")),
+                # Which hook raised the row's card, for `waiting_reason`: a
+                # StopFailure card outlives the `error` state.
+                "_card_hook": str((self._active_notifications.get(sid)
+                                   or {}).get("hook") or ""),
+                "_turn_failed": sid in self._turn_failed(),
                 "_category": categories.get(sid, "sleeping"),
             })
 
@@ -11645,7 +11700,8 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                 if stamped_run.get("by") == "review":
                     name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
-                     if k not in ("_category", "_codex_stats",
+                     if k not in ("_category", "_codex_stats", "_card_hook",
+                                  "_turn_failed",
                                   "_codex_metrics", "origin", "launch_plan")}
             entry["name"] = name
             # The identity, as opposed to the description above. Held separately
@@ -11834,6 +11890,18 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
                     entry["_grok_finished_seen_event"] = (
                         (st.get("last_event") if st is not None else 0) or 0
                     )
+            # Why a waiting row waits, composed here because the bucket is
+            # final only after the Grok promote and demote above. Absent on
+            # every other bucket. A Codex record's `waiting` activity is an
+            # ended turn, not the hook stream's dialog state.
+            if stub.get("_category") == "waiting":
+                entry["waiting_reason"] = ss.waiting_reason(
+                    stub.get("state"),
+                    asking=(bool(question) or sid in open_prompt_sids
+                            or (stub.get("state") == "waiting"
+                                and stub.get("provider") != "codex")),
+                    card_hook=stub.get("_card_hook") or "",
+                    turn_failed=bool(stub.get("_turn_failed")))
             # And the answers it offered, if it offered any (`bob-actions`).
             # A surface may draw these as buttons; each one is sent back
             # verbatim as a reply. Empty means the agent proposed nothing to
@@ -14662,6 +14730,10 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
             )
             self._apply_grok_live_subagents(snapshot)
             self._apply_grok_finished_demote(snapshot)
+            try:
+                self._note_waiting_reasons(snapshot)
+            except Exception:
+                logger.debug("waiting reason memo failed", exc_info=True)
             # The first-run checklist's facts, off the same cycle. Its own
             # try: a failure here is a stale checklist, never a lost fleet.
             if full:
@@ -16612,6 +16684,7 @@ class BobDaemon(BoardVerbsMixin, IssueVerbsMixin, ReviewVerbsMixin,
         self._grok_origin_probed.pop(sid, None)
         self._lead_route_forget(sid)
         state = self._session_states.pop(sid, None)
+        self._turn_failed().discard(sid)
         # The repo economy's per-session memory (the stuck counter, the nudge
         # policy, the trail offset, the used tool servers), folded into the
         # project's tool usage on the way out.

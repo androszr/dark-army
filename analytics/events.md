@@ -41,6 +41,7 @@ anonymous `distinct_id`.
 | `terminal_window_opened` | Dark Army opens a Terminal window for a sign-in (`open_account_login`) or a new terminal under the Terminal app launcher (`open_adhoc_terminal`) | `kind` (`sign_in` / `adhoc`), `receipt` (bool: the launch helper wrote its pid within `LAUNCH_RECEIPT_SECONDS`) | Does the agent in a Terminal window Dark Army opened actually start, or does the window die before it answers? | live |
 | `session_ended` | a logged session finishes | `provider`, `end_reason`, `duration_seconds` | How long do sessions run, and how do they end? | mapped |
 | `session_errored` | a session reports an error | `provider` | Which assistant fails most? | mapped |
+| `session_wait_started` | an agent's published waiting reason first appears or changes (daemon) | `reason` (`failure` / `question` / `turn`), `provider` | How often does a wait start because a turn failed rather than because the agent asked? | live |
 | `permission_asked` | a permission prompt is raised | `tool`, `via`, `provider` | Which tools ask most often? Which deserve an allow rule? | mapped |
 | `permission_answered` | a prompt is answered, denied or lapses | `outcome`, `tool`, `via` | How many prompts lapse unanswered? | mapped |
 | `steer_dropped` | a queued message was not typed after a restart | — | Does the steering queue lose messages? | mapped |
@@ -54,13 +55,14 @@ anonymous `distinct_id`.
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste`, `restart` | How many cards start each day, and on which assistant? | mapped |
+| `card_started` | a card is dispatched to a session | `tool`, `phase`, `taste`, `restart`, `another_pass` | How many cards start each day, and on which assistant? | mapped |
 | `card_start_failed` | a dispatch is refused or fails | `reason` | Why do starts fail: busy, cooldown, no tool, launcher, or a session already in the card's folder? | mapped |
 | `card_finished` | a card closes to Done | `closed_by`, `status` | Do agents or people close cards? | mapped |
 | `card_friction_filed` | an agent files a card whose title starts `Friction: ` (the improvement loop) | `pack` (bool) | Do runs in other projects leave friction cards, and how many next to Dark Army's own? | live |
 | `card_plan_attached` | a planning run attaches its plan | — | How many plans are written? | mapped |
 | `card_plan_approved` | a person approves a plan | — | How long do plans wait for approval? | mapped |
 | `card_nothing_to_plan` | a planning run reports a Prep card needs no work | — | How often does a refinement find nothing to plan? | mapped |
+| `card_split` | a too-big card is split into stages, or the split is refused | `status`, `count`, `own_project` | How often are too-big plans really split? | mapped |
 | `card_decision_requested` | a card parks a one-way question | `status` | How often is a person's call needed? | mapped |
 | `card_decision_answered` | the person answers it | `duration_seconds` | Are decisions answered or left? | mapped |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
@@ -88,6 +90,8 @@ anonymous `distinct_id`.
 | `deploy_closed_itself` | Dark Army closes a finished deploy's terminal unasked (daemon) | `outcome` (`clean` / `check_failed`) | How often does a deploy's terminal close by itself, and how often after a red check? | live |
 | `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
+| `card_size_checked` | once per start of Dark Army, after the first board pass | `total`, `over`, `excepted`, `unreadable` | How many planned cards that wait are too big? | live |
+| `card_over_size` | a version of a plan is first seen over the size limit | `trigger` (`steps` / `text` / `both`), `steps`, `chars_k`, `excepted`, `own_project` | Which limit trips, by how much, and how often does somebody write a reason instead? | live |
 | `pilot_lessons_read` | a pilot's read of the shared pilot lessons is answered | `version`, `chars`, `empty` | Do pilots read the lessons at START? | live |
 | `pilot_lessons_written` | a write of the pilot lessons is stored or found unchanged | `by`, `status`, `chars`, `version` | Do pilots write a lesson at the finish, do people edit or restore, and does the page grow towards its limit? | live |
 | `pilot_lessons_write_failed` | a write of the pilot lessons is refused | `by`, `reason` | Why are lesson writes refused (over the cap, stale, undated, not the pilot)? | live |
@@ -294,6 +298,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `jump_palette_chosen` | a session is chosen from the jump palette | `rank`, `filtered`, `via` | Which slot do people pick, and is the order right? | planned |
 | `plan_stamp_checked` | Start on a stamped plan counts the commits since (diary `card_plan_stamp`) | `count`, `files` | How stale are plans when Start is pressed? | planned |
 | `card_decisions_recorded` | a plan's decision records are copied onto its card (diary `card_decisions`) | `count`, `assumed` | How many plan decisions are assumed rather than picked? | mapped |
+| `card_reopened` | a card leaves Done through `board_reset`, from any surface (diary `card_reopened`) | `with_words` | When people reopen a finished card, do they say what should change? | mapped |
 | `card_decision_reopened` | Reopen is pressed on a card's decision (diary `card_decision_reopened`) | — | Are recorded decisions ever revisited? | mapped |
 | `merge_batch_finished` | a batch Review & merge lands or stops (diary `merge_batch_done`) | `verdict`, `count`, `set_aside`, `ejected` | Do batches land on their first review? | planned |
 | `diff_notes_sent` | notes on changed lines are sent to a card (diary `card_diff_notes`) | `count`, `files`, `status` | Do people send line notes to the agent? | mapped |

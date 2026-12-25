@@ -566,8 +566,11 @@ already names the state. The long form is `docs/panel-window-contract.md`,
 
 **The page answers asks and routes everything else.** A permission or a
 question is answered on the page (*The answer comes first*); a row is one
-press that opens the agent or card sheet, where the answer box, Mark done /
-Send back and Mark checked / Mark reviewed (`board_manual_clear` /
+press that opens the agent or card sheet, where the answer box, Mark done,
+Reopen (a finished card: it asks what should change, and sends the words with
+the move in one `board_reset`, only against a Mac publishing
+`change_request_supported`; the column menu from Done to Prep or Backlog asks
+too) and Mark checked / Mark reviewed (`board_manual_clear` /
 `board_review`, with Passed / Failed as `board_manual_outcome`, each on its
 own line of both phone tuples and carrying a current-state echo) live;
 outcome accept/revise are not phone verbs. Navigation posts no action.
@@ -1736,7 +1739,11 @@ against (`draftTouched` stops the reseed and `editRevision` is what Save
 quotes, so a card changed since is refused with the Mac's copy, never
 overwritten; touched text with no revision is not restored, and an editor
 reopens only with its own text), its message
-box. The card's status note is the Mac's words, not the person's, and is
+box and its *What should change?* box. That box's words also outlive a closed,
+backed-out or swapped sheet (memory only, this pairing only). Words typed for
+a Reopen are dropped once the card is seen to have left that finished round
+(`done_at`), and a box left open over an edit that landed meanwhile closes. The
+card's status note is the Mac's words, not the person's, and is
 not kept; nor is an open conflict, which the next Save raises again.
 `PhonePlaceStore`
 (`ios/BobPhone/PhonePlace.swift`, Foundation only) holds it under
