@@ -294,14 +294,16 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
                          "KnowledgeView.swift", "OutcomeScreens.swift",
                          "PlansView.swift", "ProjectGitView.swift",
                          "ProjectScreen.swift", "ScoutReportReaderView.swift",
-                         "ScoutReportsView.swift", "ScoutingScreen.swift"):
+                         "ScoutReportsView.swift", "ScoutingScreen.swift",
+                         "YourMacView.swift"):
             continue
         found += 1
         assert ".tint(Theme.phosphor)" in text, f"{path.name}: the pull indicator is not phosphor"
         assert ("wait: .refreshing" in text
                 or "refreshing ? .refreshing : .readingHistory" in text), (
             f"{path.name}: nothing says .refreshing while the pull is out")
-    assert found >= 14, f"only {found} refreshable screens found; the sweep is not looking"
+    # 11 since 25 Dec 2026: Accounts, Rebuild and Flags are parts of Your Mac.
+    assert found >= 11, f"only {found} refreshable screens found; the sweep is not looking"
 
 
 def test_the_refresh_flag_is_published_and_write_refresh_never_raises_it():

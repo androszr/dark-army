@@ -13,8 +13,6 @@ import Foundation
 
 enum MaintenanceRules {
     static let masterLabel = "Run maintenance at night"
-    static let unsupportedLine =
-        "Maintenance opens here once the Mac's Dark Army runs scheduled chores."
     static let readOnlyLine =
         "This Mac shows the schedule but does not take switches from the phone."
     static let deskLine = "The start hour is set at the desk."

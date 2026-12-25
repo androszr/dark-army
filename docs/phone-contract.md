@@ -852,24 +852,25 @@ Pinned by `host/tests/test_phone_terminal.py` and
 
 ## The Menu tab's Accounts page
 
-Menu ▸ Accounts (`AccountsView.swift`, the last `MenuSection`, symbol
-`person.2.circle`) is lit only when `AccountsScreen.published` holds: the Mac
-publishes the `accounts` section, the master switch is on and more than Main
-is registered; against an older Mac the section's absence decodes
-`available == false` and the tile is absent (a deep link lands on
-`MenuNotYet`). The page is three `Theme.card` rounded blocks — Sessions start
-on (Automatic, Main, each account by name), Switch accounts at (the two
-limits as outlined chips from the section's own `five_hour_choices` /
-`seven_day_choices`, and the hand-off switch) and one tile per account with
-an outlined badge, both readings and the sessions line. Every word is the
-Mac's (`accounts_section`), drawn verbatim; text follows Dynamic Type with
-no ceiling and no prose is clipped. A press posts `set_launch_account_choice`,
-`set_account_thresholds` or `set_account_handoff` and the control holds its
-value until a snapshot carries it (`PhoneClient.beginSettlingPreference`).
-It never shows or sends a folder, an email or a reset clock, and there is no
-"Hand off now" on the phone. A row that a hand-off touched draws the Mac's
-`handoff_line` under its `originLine`. Tests: `AccountsRulesTests`,
-`DecodeToleranceTests`, `test_phone_accounts.py`.
+There is no Accounts page: the accounts are on **Your Mac** (*Your Mac*,
+below) and the word `accounts` lands there. `AccountsCard` is drawn where the
+Mac publishes the `accounts` section with its switch on
+(`AccountsScreen.listed`): Automatic, Main, then each account, the chosen one
+ticked and spoken as selected, each account with its state word as a tag, the
+Mac's `reading_line`, a `LookProgressBar` of its five-hour share (no reading,
+no bar) and its sessions line. With one account it says there is nothing to
+choose. `AccountDials`, under **Advanced**, holds the two switch points (the
+section's own `five_hour_choices` / `seven_day_choices`) and the hand-off
+switch, where more than Main is registered (`published`). Every word is the
+Mac's (`accounts_section`), drawn verbatim. A press posts
+`set_launch_account_choice`, `set_account_thresholds` or
+`set_account_handoff` and the control holds its value until a snapshot carries
+it (`PhoneClient.beginSettlingPreference`); a Mac's refusal stands under the
+pressed row until it is pressed again. It never shows or sends a folder, an
+email or a reset clock, and there is no "Hand off now" on the phone. A row
+that a hand-off touched draws the Mac's `handoff_line` under its
+`originLine`. Tests: `AccountsRulesTests`, `DecodeToleranceTests`,
+`test_phone_accounts.py`.
 
 ## The card screen says which account ran it
 
@@ -882,7 +883,7 @@ directly after the cost-and-time line: faint, wrapping, no `.lineLimit`. The
 phone never composes the sentence from `run_account`. Absent or empty means
 nothing to draw (a Main run, a card from before accounts, an older Mac), so
 the line needs no `*_supported` marker. It is read-only: no verb, no press,
-and the choice stays on Menu > Accounts. The board line deliberately does not
+and the choice stays on Your Mac. The board line deliberately does not
 carry it. The label is the only account fact that reaches the phone, never a
 folder, an email or a sign-in. Tests: `DecodeToleranceTests`,
 `test_phone_card_account_line.py`, `test_launch_accounts.py`.
@@ -928,7 +929,7 @@ record's `partner_words` is drawn verbatim under `shuntWords`, only where
 
 ## The Menu gathers the sections that have no tab
 
-It also lists Accounts (*The Menu tab's Accounts page*).
+It lists **Your Mac**, which holds the accounts (*Your Mac*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
@@ -940,8 +941,9 @@ Needs you list** is pushed on the Dashboard's own stack; a buzz or
 `bobphone://needs` lands on the Dashboard with the first ask at its top. It
 decides nothing itself (`DashboardRules`, `AskRules`) and the limits row
 opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`). The
-Mac row pushes `MacNowView`: the machine's figures, the resources and the
-local model. The phone draws no ring in its top bar; the composer's figures
+Mac row opens **Your Mac** (*Your Mac*), whose first card pushes
+`MacNowView`, "What your Mac is doing": the machine's figures, the resources
+and the local model. The phone draws no ring in its top bar; the composer's figures
 and the widget stay Main's (`ComposerUsageRule.isMainAccount`;
 `docs/transport-contract.md`, *Usage bars name their account, never its
 email*). With two Claude accounts connected the usage sheet lists each
@@ -1016,7 +1018,13 @@ it behind the face check.
 | `usage` | the Dashboard, its usage sheet open |
 | `menu` | the Menu over the Dashboard |
 | `comm` | the Agents tab with the leads' chat pushed |
+| `accounts`, `rebuild` | Your Mac, over the tab in front |
+| `maintenance`, `flags` | Your Mac, with Night maintenance or Advanced pushed |
 | a Menu section | that page of the Menu, over the tab in front |
+
+`PhoneLanding.moved` answers those four for links and for saved places, so a
+page saved by an older build lands the same way; a place written here saves
+`yourMac`, which an older build opens as the Menu.
 
 A saved place with `tab: "menu"` opens the Menu over its `menuHost`; a section
 `fleet` there opens the Agents tab, a section `comm` the Agents tab with the
@@ -1060,14 +1068,45 @@ far down, so the fade never lies on the first line.
 
 ### The Menu
 
-The Menu (`MenuView.swift`) is the page behind the mask, pushed on the tab in
-front, one at a time: the headline, three unnamed groups of rows (Library,
-Ideas to borrow, Goals, Manual checks, Magpie; Comm, Map, Terminals,
-History; Accounts, Maintenance, Flags, Rebuild & restart, **Settings** and
-**Classic look**), each with one plain line and no live count. Settings is
-`ProfileView`; the bundled Design system opens from its ABOUT row. **A section
-the Mac does not light is hidden, never dimmed** (`MenuView.visible`); a link
-naming one still lands on its page, which says what the Mac lacks (below).
+The Menu (`MenuView.swift`, rows from `MenuRules`) is the page behind the
+mask, pushed on the tab in front, one at a time: the headline and three
+groups of rows, each with a line about its state. The mask in its bar is
+ringed and spoken "Close the Menu".
+
+| Group | Row | Line, and what it says without a number |
+|---|---|---|
+| 1 | Library | "1 plan waits for approval" / "Plans, reports and notes" |
+| 1 | Goals | "1 running" / "Long work, step by step" |
+| 1 | Checks for you | "2 open" / "Things only you can check" |
+| 1 | Magpie | "Last link sent 13:03" (an older day by its date) / "Send a link or ask" |
+| 2 | History | "23 cards this week" / "What the work took" |
+| 2 | Ideas to borrow | "Ideas from articles you shared" |
+| 2 | Terminals, Map | their own lines |
+| 3 | Your Mac | "Connected", "Away, connected", "As of 12 min ago" or "Rebuilding" |
+| 3 | Settings, then **Classic look** | "This phone, your Mac and pairing" |
+
+The Menu asks the Mac for nothing: the numbers are what the phone already
+holds, and one it does not hold reads as the fixed words, never zero.
+**A row the Mac does not light is hidden, never dimmed**, and a group with no
+rows is not drawn; Terminals and Map also leave by themselves once
+`PhoneLanding.link` stops opening a Menu page for their word. A link naming a
+hidden page still lands on it, and it says what the Mac lacks on one page for
+all (`FetchedNotYet`). Settings is `ProfileView`; the bundled Design system
+opens from its ABOUT row.
+
+### Your Mac
+
+`YourMacView`, from the Menu's row and the Dashboard's Mac row, in the new
+look with its own bar:
+
+- **The connection**: "Connected", "Away, connected" or "Not answering", with
+  the Mac's facts and "away access on" under it; not answering, only "Last
+  heard 12 min ago" (`YourMacRules`). A press opens `MacNowView`.
+- **Accounts** (*The Menu tab's Accounts page*).
+- **Dark Army on this Mac**: *Rebuild and restart*, *Night maintenance* (a row
+  that opens its page and, beside it, a separate master switch) and
+  **Advanced**: the projects' flags (read-only, a press opens one flag's half
+  sheet), the account switch points and the **Access log**.
 
 ### Search
 
@@ -1082,38 +1121,45 @@ stores or counts the typed words; from three characters they also go, sealed,
 to the Mac as `q` on `scout_reports` and are kept in memory as that read's memo
 key. The project choice does not narrow the search.
 
-**Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
-last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
-section says `available` or carries a reason, so Dark Army starting and a
-damaged store still show the tile and an older Mac with no section hides it
-(`bobphone://flags` lands on a page
-saying what the Mac lacks). `FlagsView` reads `client.snapshot.flags`, which
-the check-in already carries at the 4 s home and 8 s mailbox cadence, and
-pulling asks `client.refreshNow()`. It draws each switch's `summary`, notes and
-one row per project with the daemon's own `on` and `why`, verbatim
-(`FlagsScreen.places`; the phone computes no flag state), and an unavailable
-store's reason in place of the list. It is read-only: no verb, no
-`NavigationLink`, no timer, no `client.clock`. Pinned by
+**Feature flags are under Your Mac, Advanced** (`FlagRows`); `bobphone://flags`
+lands there. It reads `client.snapshot.flags`, which the check-in already
+carries, and pulling the page asks `client.refreshNow()`. Each flag is its key,
+`FlagsScreen.countLine` and a tag On, Off or "On in 2 of 5"; a press opens a
+half sheet with its summary, notes and one card per project with the daemon's
+own `on` and `why`, verbatim (`FlagsScreen.places`; the phone computes no flag
+state). An unavailable store shows its reason in place of the list, and an
+older Mac with no section says it has none yet. It is read-only: no verb, no
+timer, no `client.clock`. Pinned by
 `host/tests/test_phone_flags_screen.py`; the rule is `docs/feature-flags.md`.
 
-**Rebuild & restart opens from the Menu's Rebuild tile.** `MenuSection.rebuild`
-is lit once the Mac's `rebuild` section says `available` and the phone is home
+**Rebuild and restart is a row on Your Mac** (`RebuildRow`). Its button is
+drawn once the Mac's `rebuild` section says `available` and the phone is home
 or the board says `rebuild_away_supported` (`RebuildRules.offered`); the verb
 `rebuild_app` is on both of the Mac's lists (`docs/transport-contract.md`) and
-away rides the lease and the app's Face ID unlock. Against an older Mac away,
-the tile is hidden and `RebuildView` (reached by a link) says the Mac offers it at home only. The
-first press arms (`Arm.Slot.rebuild`, "Really rebuild and restart?"), the
-second sends through `client.post` — never `enqueue`, and a lost reply is never
-replayed (`ReceiptLedger.neverReplayed`; a person's RETRY sends once), so a rebuild is never banked and fired on
-the phone's clock — and the screen reads "Rebuilding…" and
-warns the Mac will drop off the link (away, `awayArmedWarning` adds that it is a minute or two and a failed build's last lines show here). `RebuildRules.line` owns the words: a
-dropped link after a press (or a held picture still saying `rebuilding`) reads
-"Restarting — waiting for the Mac", and "Rebuilt at HH:MM" only when
-`lastFinishedAt >= pressedAt`, so last week's stamp never reads as this press
-landing; a failure is the Mac's own words in `Theme.alarm`. An agent whose row
-says `rebuild_offered` (its report's `dark-army-next` marker,
-`docs/session-state-contract.md`) draws `rebuildBox` on its screen with the same
-arm. Pinned by `RebuildRulesTests.swift` and `test_phone_menu.py`.
+away rides the lease and the app's Face ID unlock. Where it is not offered
+there is no button and the row says why. The button asks one question
+(`lookAsk`, "Rebuild and restart Dark Army?", `RebuildRules.ask`: what it
+builds, how long the Mac is gone, how many agents keep working, and away
+`awayArmedWarning`); only *Rebuild and restart* sends, once, through
+`client.post` — never `enqueue`, and a lost reply is never replayed
+(`ReceiptLedger.neverReplayed`; a person's RETRY sends once), so a rebuild is
+never banked and fired on the phone's clock. A confirm that can no longer go (the link dropped, or
+the Mac stopped offering it) sends nothing and says so on the row. Steps opened
+on a run this screen did not press are measured from the Mac's start stamp
+(`RebuildRules.since`); one already restarting carries none, so there Back
+waits for the restart alone. After the Mac accepts it, a half
+sheet shows four steps (`RebuildRules.steps`: Asked your Mac, Building,
+Restarting, Back), each ticked only on what the Mac sent, and Back only when
+`lastFinishedAt >= pressedAt`; closing it stops nothing and a tap on the row
+opens it again while the rebuild runs. A refusal opens no sheet: the Mac's
+words stand on the row. `RebuildRules.line` owns the state words: a dropped
+link after a press (or a held picture still saying `rebuilding`) reads
+"Restarting — waiting for the Mac", "Rebuilt at HH:MM" only for this press,
+and a failure is the Mac's own words. An agent whose row says
+`rebuild_offered` (its report's `dark-army-next` marker,
+`docs/session-state-contract.md`) draws `rebuildBox` on its screen with the
+two-press arm (`Arm.Slot.rebuild`). Pinned by `RebuildRulesTests.swift` and
+`test_phone_your_mac.py`.
 
 **The week's token cost opens from the Menu's History tile.** Against a Mac
 that publishes `history_week_supported` the tile is lit
@@ -1159,8 +1205,8 @@ models and the geometry are `Insights`, byte-pinned with the Mac from
 `enum Insights {` down (`test_insights_pin.py`); no card name, id or folder
 ever rides the read.
 
-**Manual checks open from the Menu's Manual checks tile.** Against a Mac
-that publishes `manual_checks_supported` the tile is lit
+**Manual checks open from the Menu's Checks for you row.** Against a Mac
+that publishes `manual_checks_supported` the row is shown
 (`MenuSection.lit(scoutReports:manualChecks:)`) and pushes
 `ManualChecksView` (`.navigationTitle("manual checks")`): a search line, a
 status filter (`all` / `open` / `passed` / `failed`) and the list off the
@@ -2944,9 +2990,8 @@ circular view deliberately omits `.privacySensitive()`.
 `finishing`). **No clock rides it** — the time estimate is dropped, so the
 section is news only when the battery moved. `MacPower.line`
 (`FleetView.swift`) owns the words — charging, on battery, charged, on
-power, on power, not charging, finishing charge — drawn as one label
-between the refresh notice and **Catch up across projects**, spoken the
-same. A desktop (`present` false) or an older Mac draws nothing. The
+power, on power, not charging, finishing charge — drawn as one label on
+`MacNowView`, behind Your Mac's first card; the list of agents shows none. A desktop (`present` false) or an older Mac draws nothing. The
 panel decodes it since 6 Dec 2026 for the dashboard's machine strip.
 Pinned by `test_power_source.py` and `test_phone_mac_power.py`.
 
@@ -2963,7 +3008,7 @@ memoised `VITALS_INTERVAL` (15s) on both clocks, and publishes the omittable
 first CPU reading after start measures nothing and is `null`. The echo is
 the only outbound traffic: a few dozen bytes every 15 seconds. `MacVitals.line`
 (`FleetView.swift`) owns the phone's words — `mac cpu 35% · gpu 60% · ram
-64% · net 15 ms`, or `net offline` — drawn as a label under the battery line; an
+64% · net 15 ms`, or `net offline` — drawn on `MacNowView` with the battery line; an
 unmeasured figure is left out, never said as zero, and an older Mac draws
 nothing. The Mac panel draws the same section on the dashboard
 (`DashboardRules.gauges`, gpu beside cpu) and keeps `gpu_pct` in the hour's

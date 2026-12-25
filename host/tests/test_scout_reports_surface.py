@@ -302,7 +302,7 @@ def test_the_menu_gates_scouting_on_the_macs_marker():
     assert "LibraryView(client: client, part: .reports)" in screen
     library = _read(PHONE / "LibraryView.swift")
     assert "ScoutReportsView(client: client, project: project, fetched: reports)" in library
-    assert "MenuNotYet(" in screen, "an older Mac keeps the page that says so"
+    assert "FetchedNotYet(" in screen, "an older Mac keeps the page that says so"
     models = _read(PHONE / "Models.swift")
     assert 'case scoutReportsSupported = "scout_reports_supported"' in models
     assert "scoutReportsSupported = c.value(.scoutReportsSupported, false)" in models

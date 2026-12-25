@@ -41,15 +41,16 @@ def _enum(text: str, name: str) -> str:
     return match.group(0)
 
 
-def test_the_grid_holds_sections_in_order():
+def test_the_sections_keep_their_order_and_titles():
     menu = _enum(_read(MENU), "MenuSection")
     assert "case usage, history, scouting, checks, plans, rebuild, designSystem" in menu
     # Accounts is appended last (13 Dec 2026), so every pin on the order above
     # still reads as before.
     assert re.search(r"case usage, [^\n]*autopilot, accounts\n", menu)
     assert 'case .accounts: return "Accounts"' in menu
-    for title in ('"Usage"', '"History"', '"Ideas to borrow"', '"Manual checks"',
-                  '"Library"', '"Goals"', '"Rebuild & restart"', '"Design system"'):
+    for title in ('"Usage"', '"History"', '"Ideas to borrow"', '"Checks for you"',
+                  '"Library"', '"Goals"', '"Rebuild & restart"', '"Design system"',
+                  '"Your Mac"'):
         assert f"return {title}" in menu, title
     # Review and Worktrees have no section: their words land on a tab
     # (`PhoneTab.retired`), never on a Menu page.
@@ -62,15 +63,14 @@ def test_the_grid_holds_sections_in_order():
 
 
 def test_the_places_are_rows_in_three_groups():
+    rules = _read(PHONE / "MenuRules.swift")
+    assert "return [work, back, mac].filter { !$0.isEmpty }" in rules
+    order = re.findall(r'Item\(id: "(\w+)"', rules)
+    assert order == ["plans", "autopilot", "checks", "magpie", "history",
+                     "scouting", "yourMac", "settings"]
     view = _read(MENU)
-    assert "static let groups: [[MenuSection]] = [" in view
-    groups = view[view.index("static let groups"):]
-    groups = groups[:groups.index("\n    ]\n")]
-    listed = re.findall(r"\.(\w+)", groups)
-    assert listed == ["plans", "scouting", "autopilot", "checks", "magpie",
-                      "map", "terminals", "history",
-                      "accounts", "maintenance", "flags", "rebuild"]
     assert "LazyVGrid" not in view
+    assert "MenuRules.groups(" in view
 
 
 def test_the_dashboard_keeps_no_jump_list():
@@ -86,9 +86,9 @@ def test_the_dashboard_keeps_no_jump_list():
 
 def test_every_row_has_an_icon_a_name_and_a_line():
     view = _read(MENU)
-    assert ("LookRow(symbol: section.symbol, title: section.title, "
-            "detail: section.detail)") in view
-    assert 'title: "Settings"' in view
+    assert ('LookRow(symbol: section?.symbol ?? "gearshape", title: item.title,'
+            in view)
+    assert "detail: item.line" in view
     assert "classicLookRow" in view
 
 
@@ -98,21 +98,20 @@ def test_a_row_pushes_onto_the_tab_stack_with_a_back_button():
     # Registered on the scroll view, never inside a group's card.
     surface_at = code.index('.decryptSurface("MenuView")')
     dest_at = code.index(".navigationDestination(item: $open)")
-    assert code.index("group(MenuSection.groups[0])") < surface_at < dest_at
+    assert code.index("rows(at: context.date)") < surface_at < dest_at
     assert ".toolbar(.visible, for: .navigationBar)" in code
 
 
 def test_the_unbuilt_sections_say_so():
-    # UI audit Q11: an unavailable tile is hidden, never dimmed — the grid
+    # UI audit Q11: an unavailable row is hidden, never dimmed — the Menu
     # draws only the sections this Mac lights. A link naming a hidden one
     # still lands on the page that says what the Mac lacks.
     view = _read(MENU)
     assert "case .scouting, .checks, .plans, .history, .rebuild: return false" in view
-    assert "MenuNotYet(" in view
+    assert "FetchedNotYet(" in view
     assert "case .flags: return flags" in view
-    assert 'MenuNotYet(path: "~/flags"' in view
-    assert "MenuSection.onGrid.filter(lit)" in view
-    assert "sections.filter(visible.contains)" in view
+    assert "MenuNotYet" not in view
+    assert "f.history = lit(.history)" in view
     assert '"Not built yet"' not in view
     assert "lit ? Theme.phosphor : Theme.faint" not in view
 

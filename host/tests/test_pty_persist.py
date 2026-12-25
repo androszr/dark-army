@@ -92,7 +92,7 @@ def _brokers_on(sock: str) -> list:
 def _short_sock() -> str:
     # AF_UNIX paths are capped at 104 bytes on macOS; pytest's tmp_path is
     # longer than that.
-    return os.path.join(tempfile.mkdtemp(prefix="bobpty-", dir="/tmp"), "s.sock")
+    return os.path.join(tempfile.mkdtemp(prefix="bobpty-"), "s.sock")
 
 
 @pytest.fixture

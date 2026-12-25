@@ -77,6 +77,7 @@ Real state is fenced (`tests/state_fence.py`): patch a missing name from a
 `-p` plugin, never a `sitecustomize.py` importing the daemon.
 
 `tools/machine_load_probe.py`, `docs/machine-load.md`: what loads the Mac.
+Runs get a temp folder (*A run's own temporary folder* there).
 Agent gates run at low priority through `.claude/skills/buildidea/low-priority.sh`;
 CI does not (`docs/machine-load.md`, *Agent suites at low priority*).
 
@@ -84,8 +85,7 @@ CI does not (`docs/machine-load.md`, *Agent suites at low priority*).
 workers from one machine-wide budget (`host/tests/worker_share.py`): a run
 records its count under `/tmp/dark-army-test-slots-<uid>/`, takes what the
 other live runs left, at most half the cores and at least two, and frees it
-on exit; `-n N` is a ceiling, `DARK_ARMY_TEST_WORKERS=N` overrides. Four card
-runs once stacked 62 workers on 18 cores (load 115, 7 Dec 2026).
+on exit; `-n N` is a ceiling, `DARK_ARMY_TEST_WORKERS=N` overrides.
 
 Every run across workers, and the panel's build-and-test, goes through `tools/suite_lock.py` — one at a time per Mac, eight workers (`docs/machine-load.md`, *One suite at a time*). CI keeps `-n auto`.
 

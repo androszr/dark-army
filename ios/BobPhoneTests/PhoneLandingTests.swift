@@ -40,11 +40,50 @@ final class PhoneLandingTests: XCTestCase {
             if section == .comm {
                 // The leads left the Menu for Agents.
                 XCTAssertEqual(spot, Spot(tab: "fleet", leads: true))
-            } else if section != .fleet && section != .usage && section != .scouting {
+            } else if section != .fleet && section != .usage && section != .scouting
+                && PhoneLanding.moved(section.rawValue) == nil {
                 XCTAssertEqual(spot, Spot(tab: nil, menu: true, section: section.rawValue))
             }
         }
         for word in PushRoute.words { XCTAssertNotNil(link(word), word) }
+    }
+
+    /// Every old Menu tile and its home. A `MenuSection` this table does not
+    /// name fails, so a word without a home cannot ship.
+    func testEveryOldTileHasAHome() {
+        let mac: (String) -> Spot = { Spot(tab: nil, menu: true, section: "yourMac", part: $0) }
+        let page: (String) -> Spot = { Spot(tab: nil, menu: true, section: $0) }
+        let homes: [MenuSection: Spot] = [
+            .accounts: mac(""), .rebuild: mac(""),
+            .maintenance: mac("maintenance"), .flags: mac("advanced"),
+            .history: page("history"), .magpie: page("magpie"), .checks: page("checks"),
+            .plans: page("plans"), .autopilot: page("autopilot"), .files: page("files"),
+            .scouting: Spot(tab: nil, menu: true, section: "plans", part: "reports"),
+            .designSystem: page("designSystem"),
+            .fleet: Spot(tab: "fleet"), .usage: Spot(tab: "dashboard", usage: true),
+            .terminals: page("terminals"), .map: page("map"), .comm: page("comm"),
+            .yourMac: page("yourMac"),
+        ]
+        for section in MenuSection.allCases {
+            XCTAssertEqual(link(section.rawValue), homes[section], section.rawValue)
+        }
+    }
+
+    /// A place saved by an older build with one of the four old pages.
+    func testAnOldSavedPageLandsOnYourMac() {
+        for (old, part) in [("accounts", ""), ("rebuild", ""),
+                            ("maintenance", "maintenance"), ("flags", "advanced")] {
+            XCTAssertEqual(place("menu", old, "", "board"),
+                           Spot(tab: "board", menu: true, section: "yourMac", part: part), old)
+        }
+    }
+
+    /// An older build does not know `yourMac`: it opens the Menu.
+    func testAnOlderBuildOpensTheMenuForYourMac() {
+        let older = sections.subtracting(["yourMac"])
+        XCTAssertEqual(PhoneLanding.place(tab: "menu", section: "yourMac", push: "",
+                                          menuHost: "board", sections: older),
+                       Spot(tab: "board", menu: true))
     }
 
     /// The buzz "Scout report ready" opens the reports, in the Library.

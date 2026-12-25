@@ -115,7 +115,7 @@ def test_usage_lives_in_the_menu_once():
     assert '"~/usage"' not in app
     menu = _read(PHONE / "MenuView.swift")
     assert "UsageView(" not in menu
-    assert "MenuSection.onGrid.filter(lit)" in menu
+    assert "MenuRules.groups(" in menu
     assert ("$0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm"
             in menu)
     bar = _read(PHONE / "BrandBar.swift")

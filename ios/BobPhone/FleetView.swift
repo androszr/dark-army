@@ -213,34 +213,6 @@ struct FleetView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
-            // The host Mac's battery: a label, never a control. Absent on
-            // a desktop and on an older Mac.
-            if let line = MacPower.line(available: snapshot.power.available,
-                                        present: snapshot.power.present,
-                                        percent: snapshot.power.percent,
-                                        source: snapshot.power.source,
-                                        charge: snapshot.power.charge) {
-                CommentLine(text: line)
-                    .accessibilityLabel(line)
-                    .id("power")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            // CPU, GPU, memory and the internet round trip: a label too.
-            if let line = MacVitals.line(available: snapshot.vitals.available,
-                                         cpuPct: snapshot.vitals.cpuPct,
-                                         gpuPct: snapshot.vitals.gpuPct,
-                                         ramPct: snapshot.vitals.ramPct,
-                                         pingMs: snapshot.vitals.pingMs,
-                                         online: snapshot.vitals.online) {
-                CommentLine(text: line)
-                    .accessibilityLabel(line)
-                    .id("vitals")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
             // The historical episode list lives beside the fleet, not above
             // the decisions: Needs you is what blocks you now, and a button
             // over that list was one more thing between you and it.
