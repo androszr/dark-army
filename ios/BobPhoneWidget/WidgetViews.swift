@@ -193,6 +193,14 @@ extension FleetSummary {
     /// The number a tile leads with.
     var leadingNumber: Int { heroIsNeedsYou ? needsYou : working }
 
+    /// The face beside that number. A waiter with no cast face of its own (a
+    /// review run no session is bound to) keeps its empty slug and wears the
+    /// mark, never another agent's face.
+    var leadingFace: Face? {
+        if heroIsNeedsYou, let top { return Face(slug: top.slug, name: top.name, rule: "alert") }
+        return faces.first
+    }
+
     /// The large tile's heading: nobody is counted as nobody, never "0".
     var largeHead: String {
         !heroIsNeedsYou && working <= 0 ? "Nobody is working" : heroLine
@@ -228,9 +236,7 @@ struct SmallFleetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 6) {
-                if let top = summary.top, !top.slug.isEmpty, summary.heroIsNeedsYou {
-                    WidgetRingFace(slug: top.slug, rule: stale ? "sleep" : "alert", size: 38)
-                } else if let face = summary.faces.first {
+                if let face = summary.leadingFace {
                     WidgetRingFace(slug: face.slug, rule: stale ? "sleep" : face.rule, size: 38)
                 } else {
                     WidgetBrandMark(size: 30)
@@ -632,7 +638,7 @@ struct AgeLine: View {
 /// go out of scope. Misses are cached too, as `Cast.portrait(_:)` does.
 ///
 /// A slug with no art draws its initial on a plain tile — the phone's and
-/// the panel's rule: never a hashed stranger.
+/// the panel's rule: never a hashed stranger. No slug at all draws the mark.
 struct WidgetFacePortrait: View {
     let slug: String
     var size: CGFloat = 44
@@ -642,6 +648,8 @@ struct WidgetFacePortrait: View {
             if let image = Self.portrait(slug) {
                 accented(Image(uiImage: image).resizable().interpolation(.high))
                     .scaledToFill()
+            } else if slug.isEmpty {
+                WidgetBrandMark(size: size * 0.7)
             } else {
                 ZStack {
                     Rectangle().fill(WidgetTheme.line)

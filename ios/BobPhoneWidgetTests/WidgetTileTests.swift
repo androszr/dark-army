@@ -348,6 +348,22 @@ final class WidgetTileTests: XCTestCase {
         XCTAssertEqual(ChiefTalkWidget.waitingLine(3), "3 questions wait")
     }
 
+    /// A review run no session is bound to has no cast face: the small tile
+    /// never puts another agent's face beside "<project> asks".
+    func testAWaiterWithNoFaceNeverWearsAnotherAgents() {
+        let worker = FleetSummary.Face(slug: "vex", name: "Vex", rule: "work")
+        var note = FleetSummary(needsYou: 1, working: 1, faces: [worker])
+        note.top = FleetSummary.Top(kind: "review", name: "dark-army")
+        XCTAssertEqual(note.leadingFace?.slug, "")
+        XCTAssertEqual(note.leadingFace?.rule, "alert")
+        note.top = FleetSummary.Top(kind: "permission", name: "Ledger", slug: "ledger")
+        XCTAssertEqual(note.leadingFace?.slug, "ledger")
+        // An older note names no waiter, and a quiet one has none.
+        note.top = nil
+        XCTAssertEqual(note.leadingFace, worker)
+        XCTAssertEqual(FleetSummary(working: 1, faces: [worker]).leadingFace, worker)
+    }
+
     func testTheChiefsTileTurnsOldAtTheNotesOwnTime() {
         var note = FleetSummary(generatedAt: 1_000, dimAfter: 900)
         note.chiefWaiting = 3
