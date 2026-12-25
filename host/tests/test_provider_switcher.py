@@ -268,11 +268,13 @@ def test_a_hide_releases_the_focus_and_not_only_the_flag():
     """`hide()`, the close path and the occlusion edge resign the first
     responder while a switcher holds the slot, so `@FocusState` really goes
     false; a cleared flag over a still-focused row would come back with the
-    ring drawn and every key eaten. Guarded on the switcher, so the terminal's
+    ring drawn and every key eaten. Guarded on the switcher or an answer card
+    holding the keys, so the terminal's
     caret and a dictation-promoted field are never the responder resigned."""
     text = _read(MAIN)
     helper = _block(text, "private func releaseSwitcherFocus(reason: String) {")
-    assert "guard boardState.switcherFocused != nil else { return }" in helper
+    assert ("guard boardState.switcherFocused != nil || AskBandState.keyboardHeld "
+            "else { return }") in helper
     assert "panel?.makeFirstResponder(nil)" in helper
     assert 'releaseSwitcherFocus(reason: "hide")' in text
     assert 'releaseSwitcherFocus(reason: "close")' in text

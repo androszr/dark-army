@@ -116,6 +116,13 @@ enum WindowCommands {
     /// key does; ⌃ digits and Escape do not.
     static func passesTerminal(_ key: WindowKey) -> Bool { key.command }
 
+    /// The keys a Needs you card takes while it has the keyboard. The card
+    /// hears them itself (`LookCardKeys`); no window monitor does.
+    static let questionKeys: [(glyph: String, word: String)] = [
+        ("1–9", "Mark an answer"), ("⏎", "Send it, or Allow"),
+        ("O", "Something else"), ("Esc", "Deny, or let go"),
+    ]
+
     static let table: [Row] = places + projects + agents + going + window
 
     private static let places: [Row] = WindowPlace.views.map { place in

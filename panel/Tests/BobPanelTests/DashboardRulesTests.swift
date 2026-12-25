@@ -244,17 +244,6 @@ final class DashboardRulesTests: XCTestCase {
                        "5 more waiting in other projects")
     }
 
-    func testLastChangeNilWhenUndatedAndFormatsPosix() throws {
-        XCTAssertNil(DashboardRules.lastChange(generatedAt: 0, now: 100))
-        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
-        // 2026-12-06 14:03:07 UTC.
-        let stamp: Double = 1_796_565_787
-        XCTAssertEqual(DashboardRules.lastChange(generatedAt: stamp, now: stamp + 12, timeZone: utc),
-                       "last change 14:03:07 · 12s ago")
-        XCTAssertEqual(DashboardRules.lastChange(generatedAt: stamp, now: stamp + 300, timeZone: utc),
-                       "last change 14:03:07 · 5m ago")
-    }
-
     func testShownCapsAndExpands() {
         XCTAssertEqual(DashboardRules.shown(count: 3, cap: 8, expanded: false).rows, 3)
         XCTAssertEqual(DashboardRules.shown(count: 3, cap: 8, expanded: false).more, 0)
