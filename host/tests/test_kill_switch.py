@@ -171,6 +171,27 @@ def test_the_pressing_process_is_left_off_the_list_but_its_tree_is_not():
     assert {101, 102, 103, 104} <= set(pids)
 
 
+def test_a_terminal_carrier_and_its_agent_are_both_victims_child_first():
+    """A carrier's parent is launchd, so it is named by its own argv; the
+    agent below it by the tree."""
+    procs = _fleet() + [
+        P(400, 1, BUNDLE + "/Contents/MacOS/python", "-m",
+          "dark_army_daemon.terminal_carrier", "--sock",
+          STATE + "/carrier-0123456789ab.sock"),
+        P(401, 400, "/Users/someone/.local/bin/claude"),
+    ]
+    plan = ks.plan(procs, bundle_root=BUNDLE, state_dir=STATE, own_pid=0)
+    order = [p.pid for p in plan.victims]
+    assert order.index(401) < order.index(400)
+    # In a checkout there is no bundle root: the module rule names it.
+    plan = ks.plan(procs, bundle_root="", state_dir=STATE, own_pid=0)
+    assert {400, 401} <= {p.pid for p in plan.victims}
+
+
+def test_one_carrier_per_terminal_leaves_room():
+    assert ks.MAX_VICTIMS == 240
+
+
 def test_an_over_wide_sweep_signals_nothing_at_all():
     """The one failure this button must never have. A rule gone wrong is a
     refusal with the evidence, not a thousand signals."""
@@ -486,3 +507,37 @@ def test_a_refused_sweep_puts_the_row_back(monkeypatch):
 
     app_module.BobCompanionApp._kill_now(app)
     assert row.title == app_module.KILL_SWITCH_TITLE
+
+
+def _broker_note(monkeypatch, tmp_path):
+    from dark_army_daemon import broker_stop, paths
+    pidfile = tmp_path / "pty.pid"
+    pidfile.write_text("11")
+    monkeypatch.setattr(paths, "PTY_PID_PATH", pidfile)
+    return broker_stop, broker_stop.beside(str(pidfile))
+
+
+def test_the_press_is_noted_before_anything_is_signalled(monkeypatch, tmp_path):
+    broker_stop, stops = _broker_note(monkeypatch, tmp_path)
+    plan = ks.Plan(victims=[P(11, 1, "x")], reasons={11: "app bundle"})
+    app_module, app, exits, _signalled = _kill_now_app(monkeypatch, plan)
+    seen = []
+    monkeypatch.setattr(app_module.kill_switch, "terminate",
+                        lambda victims, **kw: seen.extend(broker_stop.load(stops)))
+    app_module.BobCompanionApp._kill_now(app)
+    assert [(e["pid"], e["cause"], e["noted"]) for e in seen] == \
+        [(11, "kill_switch", False)]
+    assert exits == [0]
+
+
+def test_a_note_that_fails_never_stops_the_press(monkeypatch, tmp_path):
+    broker_stop, _stops = _broker_note(monkeypatch, tmp_path)
+
+    def boom(*a, **k):
+        raise OSError("full disk")
+
+    monkeypatch.setattr(broker_stop, "record", boom)
+    plan = ks.Plan(victims=[P(11, 1, "x")], reasons={11: "app bundle"})
+    app_module, app, exits, signalled = _kill_now_app(monkeypatch, plan)
+    app_module.BobCompanionApp._kill_now(app)
+    assert signalled == [11] and exits == [0]
