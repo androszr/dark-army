@@ -208,8 +208,15 @@ extension AppDelegate {
                 option: chordFlags.contains(.option),
                 control: chordFlags.contains(.control),
                 shift: chordFlags.contains(.shift)) {
-                self.keys.send(.window(command))
-                return nil
+                // A page's keys stay with a field that has the caret, and
+                // with whoever owns them where the page has none.
+                if !WindowCommands.pageKeys.contains(command)
+                    || (!self.keys.editing
+                        && !DictationFocus.isEditing(event.window ?? NSApp.keyWindow)
+                        && self.windowNav.commandState.enabled(command)) {
+                    self.keys.send(.window(command))
+                    return nil
+                }
             }
             // **A focused control owns every key it is sent** — the rung
             // below the terminal and above Escape and the verbs. Today that
@@ -274,28 +281,25 @@ extension AppDelegate {
                 // label, the floating Chief column, an open report, the open
                 // agent and the drill; then Back. It never hides the window.
                 switch RailLayout.escapeRung(editing: self.keys.editing,
-                                             filterActive: self.keys.filterActive,
+                                             filterActive: self.keys.filterActive
+                                                 || RailLayout.boardSearchOnShow(
+                                                    spot: self.windowNav.spot,
+                                                    query: self.boardState.query),
                                              listOpen: self.keys.listOpen,
                                              columnOpen: self.windowNav.column.overlayOpen,
-                                             reportOpen: self.keys.reportOpen,
                                              detailOpen: self.keys.detailOpen,
                                              drilledIn: self.keys.drilledIn) {
                 case .endEditing:
-                    // A filter is a thing you back out of even when the
-                    // field itself no longer has focus.
-                    self.keys.send(.clearFilter)
-                    // …and a focused reply field is a *second* thing Escape
-                    // has to be able to leave: resign first responder here,
-                    // because the field's focus lives inside `ReplyBar`; the
-                    // intent clears the flag that says letters are typed.
-                    self.keys.send(.endEditing)
+                    // Ends typing, or clears the search that is left: a
+                    // filter is a thing you back out of even when the field
+                    // no longer has focus. A focused reply field's caret
+                    // lives inside `ReplyBar`, so it is resigned here too.
+                    self.keys.escapeText()
                     self.panel?.makeFirstResponder(nil)
                 case .closeList:
                     self.keys.send(.closeList)
                 case .closeColumn:
                     self.windowNav.column.overlayOpen = false
-                case .closeReport:
-                    self.keys.send(.closeReport)
                 case .deselect:
                     self.keys.send(.deselect)
                 case .popDrill:

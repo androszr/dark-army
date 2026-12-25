@@ -20,6 +20,7 @@ enum PanelScreen: String {
     case comm = "comm"
     case history = "history"
     case reports = "reports"
+    case libraryPlans = "library_plans"
     case autopilot = "autopilot"
     case scouting = "scouting"
     case other = "other"
@@ -70,6 +71,7 @@ enum CardVerb: String {
     case start = "start"
     case startHere = "start_here"
     case startUnplanned = "start_unplanned"
+    case approve = "approve"
     case refine = "refine"
     case done = "done"
     case reviewed = "reviewed"
@@ -108,6 +110,7 @@ enum CardVia: String {
     case drop = "drop"
     case batch = "batch"
     case row = "row"
+    case library = "library"
 }
 
 enum SessionVerb: String {
@@ -152,6 +155,7 @@ enum UndoAction: String {
     case done = "done"
     case merge = "merge"
     case clear = "clear"
+    case followUp = "follow_up"
     case other = "other"
 }
 
@@ -160,6 +164,7 @@ enum PanelReadKind: String {
     case events = "events"
     case card = "card"
     case reports = "reports"
+    case plans = "plans"
     case autopilot = "autopilot"
     case history = "history"
     case projectGit = "project_git"
@@ -190,7 +195,7 @@ enum PanelUsageRules {
     /// The screen the panel draws, from the inputs it is already derived from.
     static func screen(dashboardOpen: Bool, pane: RailLayout.LeftPane,
                        detailTab: DetailTab, terminalsMission: Bool,
-                       terminalsGit: Bool) -> PanelScreen {
+                       terminalsGit: Bool, libraryPlans: Bool = false) -> PanelScreen {
         if dashboardOpen { return .dashboard }
         switch pane {
         case .board: return .board
@@ -201,7 +206,7 @@ enum PanelUsageRules {
             case .terminal: return .detailTerminal
             }
         case .history: return .history
-        case .reports: return .reports
+        case .reports: return libraryPlans ? .libraryPlans : .reports
         case .autopilot: return .autopilot
         case .scouting: return .scouting
         case .terminals:
@@ -290,7 +295,6 @@ enum PanelUsageRules {
         case .endEditing: return "end_editing"
         case .deselect: return "deselect"
         case .closeList: return "close_list"
-        case .closeReport: return "close_report"
         case .showSummary: return "show_summary"
         case .showCard: return "show_card"
         case .showTerminal: return "show_terminal"

@@ -56,6 +56,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let menu = make("View")
         for place in WindowPlace.views { add(.go(place), to: menu) }
         add(.map, to: menu)
+        add(.refresh, to: menu)
         menu.addItem(.separator())
         for command in [WindowCommand.sidebar, .column] { add(command, to: menu) }
         menu.addItem(.separator())
@@ -132,7 +133,9 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// A greyed item gives its key up, so the press reaches whoever owns it.
     func refresh() {
         for (item, command, key) in items {
-            let terminalOwns = keys.terminalFocused && !(key.map(WindowCommands.passesTerminal) ?? true)
+            let terminalOwns = keys.terminalFocused
+                && (!(key.map(WindowCommands.passesTerminal) ?? true)
+                    || WindowCommands.pageKeys.contains(command))
             if otherWindowIsKey || sheetUp || terminalOwns || !nav.commandState.enabled(command) {
                 item.keyEquivalent = ""
             } else {

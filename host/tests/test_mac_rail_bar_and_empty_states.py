@@ -85,8 +85,6 @@ def test_every_loading_sentence_wears_the_mark_and_nothing_spins():
         ("ManualChecksView.swift", 'LoadingLine(text: "loading…"'),
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the project\'s git…"'),
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the diff…"'),
-        ("ScoutReportsPane.swift", 'LoadingLine(text: "fetching…"'),
-        ("ScoutReportsPane.swift", 'if emptyLine.hasSuffix("…") {'),
         ("AccessLogWindow.swift", 'LoadingLine(text: "Loading…"'),
         ("BoardView.swift", 'LoadingLine(text: "Reading the \\(doneCount) finished items…"'),
         ("BoardCardSheet.swift", 'LoadingLine(text: "Reading the branch…"'),
