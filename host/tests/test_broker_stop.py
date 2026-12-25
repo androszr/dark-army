@@ -619,6 +619,13 @@ def _stop(**over):
     return stop
 
 
+def test_the_daemon_listens_for_a_stop_and_for_a_start(tmp_path, monkeypatch):
+    """Both callbacks sit on one host; losing either is silent."""
+    daemon = _Desk(tmp_path, monkeypatch).daemon
+    assert daemon._pty.on_broker_stop == daemon._on_broker_stop
+    assert daemon._pty.on_started == daemon._note_terminal_group
+
+
 @pytest.mark.asyncio
 async def test_a_kill_with_terminals_gives_one_line_and_one_notice(
         tmp_path, monkeypatch):
